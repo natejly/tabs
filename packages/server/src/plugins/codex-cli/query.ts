@@ -94,6 +94,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let turnAt = Date.now()
   let lastText = ''
   let interrupting = false
+  let starting = false // a turn/start is in flight: its turn id is not known yet
+  let stopRequested = false // a Stop that landed in that window
   const subs = new SubAgents(() => tid)
   const meter = new TokenMeter(!!options.resume, () => tid) // a resumed thread's first total holds earlier spend: baseline only
   const turnCfg = new TurnConfig(rec.effort)
@@ -240,6 +242,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const turnParams = (input: unknown): Record<string, unknown> => {
     const c = turnCfg.take()
     if (c.model) curModel = c.model
+    const ok = offered.find((m) => (m.model ?? m.id) === curModel)?.supportedReasoningEfforts?.map((e) => e.reasoningEffort) // an effort the model does not list is dropped: Codex would reject the whole turn
+    if (c.effort && ok?.length && !ok.includes(c.effort)) delete c.effort
     return { threadId: tid, input, ...c }
   }
   /** Mid-session switch (modelswitch.ts): applied on the next turn. A model Codex does not list is refused. */
@@ -375,7 +379,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume
-        ? await rpc!.request<Started>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+        ? await rpc!.request<Started>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && e.code !== -32001 && /not found|no rollout|no such|does not exist|unknown thread/i.test(e.message) && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
         : await rpc!.request<Started>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
     }
     let t: Started | undefined
@@ -404,9 +408,17 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
       // A message while a turn runs steers it (rejected: it starts the next turn instead); otherwise it starts the next turn. A uuid marks a message the runner tracks as queued: echo it once Codex has it, so the bubble clears.
       const sent = (): void => { if (m.uuid) msg({ type: 'user', isReplay: true, uuid: m.uuid, parent_tool_use_id: null, message: { role: 'user', content: typeof m.message.content === 'string' ? m.message.content : '' } }) }
-      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', turnParams(body))).then(sent)
-      else { open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id); sent() }
+      const lost = (e: unknown): void => options.stderr?.(`Codex: the message was not delivered: ${errMsg(e)}\n`) // a failed steer or start loses this message, not the session
+      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => startTurn(body)).then(sent, lost)
+      else await startTurn(body).then(sent, lost)
     }
+  }
+
+  /** `turn/start`, honouring a Stop that came while the request was in flight (the turn id is unknown then, so interrupt() could only note it). */
+  async function startTurn(body: ReturnType<typeof toCodexInput>): Promise<void> {
+    starting = true; stopRequested = false
+    try { open((await rpc!.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id) } finally { starting = false }
+    if (stopRequested) { stopRequested = false; await interrupt() }
   }
 
   /** Codex's own thread goal (app-server `thread/goal/*`, codex 0.164). Setting it also starts the work when Codex has not; the runner is waiting for a turn to end, so a clear (which runs none) ends one itself. */
@@ -419,10 +431,11 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   }
 
   async function interrupt(): Promise<void> {
+    if (starting && !turnId) { stopRequested = true; return }
     if (!rpc || !tid || !turnId || interrupting) return
     interrupting = true
     for (const c of asks) c.abort()
-    await rpc.request('turn/interrupt', { threadId: tid, turnId }, 10_000).catch(() => undefined)
+    await rpc.request('turn/interrupt', { threadId: tid, turnId }, 10_000).catch(() => { interrupting = false }) // not confirmed: a second Stop may try again
   }
   function close(): void {
     if (closed) return

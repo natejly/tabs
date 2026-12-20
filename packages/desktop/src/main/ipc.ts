@@ -34,7 +34,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
@@ -73,6 +73,9 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 }
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+/** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode'])
+
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
@@ -84,7 +87,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
       const ov = deps.overlay()
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
-      const fromPop = !!deps.popouts.owns(event.sender) && POPOUT_CHANNELS.has(channel)
+      const fromPop = !!deps.popouts.owns(event.sender) && (POPOUT_CHANNELS.has(channel) || (deps.popouts.isApp(event.sender) && !MAIN_ONLY_CHANNELS.has(channel)))
       if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
       return fn(...args)
     })
@@ -106,9 +109,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
   })
+  handle('desktop:setGlass', (on) => deps.quick.setGlass(on === true))
   handle('desktop:setTheme', (t) => {
-    if (!THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
-    nativeTheme.themeSource = themeById(t).base // native chrome follows the theme's light/dark base
+    if (t !== 'system' && !THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
+    nativeTheme.themeSource = t === 'system' ? 'system' : themeById(t as string).base // native chrome follows the theme's light/dark base, or the OS
   })
   // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
   const keyFile = () => dataFile('touchid.key')
@@ -131,6 +135,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
+  handle('desktop:appVersion', () => app.getVersion())
   handle('desktop:setDevMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setDevMode(v)
@@ -251,7 +256,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:openOfficeCopy', (name, data) => office.open(name, data))
   handle('desktop:readOfficeCopy', (id) => office.read(id))
   handle('desktop:closeOfficeCopy', (id) => office.close(id))
-  handle('desktop:openInEditor', (file, editor) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor))
+  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
@@ -273,8 +278,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webGoogleSignedIn', () => ownerGoogleSignedIn())
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:webPick', (guestId, x, y, commit) => webPick(Number(guestId), Number(x), Number(y), commit === true))
+  handle('desktop:webShot', (guestId, x, y, w, h) => webShot(Number(guestId), Number(x), Number(y), Number(w), Number(h)))
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
+  handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
+  handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
+  handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
+  handle('desktop:webNavList', (guestId) => webNavList(Number(guestId)))
+  handle('desktop:webGoToIndex', (guestId, i) => webGoToIndex(Number(guestId), Number(i)))
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)

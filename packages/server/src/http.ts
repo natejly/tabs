@@ -11,7 +11,8 @@ import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
-import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { bodyLimit } from 'hono/body-limit'
+import { browserGuard, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -28,6 +29,8 @@ import { redact } from './redact.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
+/** One JSON request body on /api/*: a prompt with 10 base64 images fits well inside it. */
+const MAX_API_BODY = 64 * 1024 * 1024
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
@@ -106,7 +109,7 @@ const viewingOf = (ctx: Ctx, { kind, id, version, url, title, ...raw }: ViewingR
 const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
-  text: z.string(),
+  text: z.string().max(1_000_000),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
   attachments: z.array(z.string().min(1)).max(10).optional(),
@@ -141,6 +144,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ error: 'Internal error' }, 500)
   })
 
+  app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
+  const jsonLimit = bodyLimit({ maxSize: MAX_API_BODY, onError: (c) => c.json({ error: 'Request body too large' }, 413) })
+  app.use('/api/*', (c, next) => ((c.req.header('content-type') ?? '').toLowerCase().includes('json') ? jsonLimit(c, next) : next())) // JSON only: uploads stream to disk with no cap on purpose
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx) } : {}) }))
@@ -199,29 +205,36 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const principal = pc(c).get('principal')!
     try { (c.env as { incoming?: { socket?: { setKeepAlive?(on: boolean, ms?: number): void } } } | undefined)?.incoming?.socket?.setKeepAlive?.(true, 30_000) } catch { /* not a node socket */ }
     const res = streamSSE(c, async (stream) => {
-      if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
-      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }), { onClose: () => stream.abort() }) // a stalled or over-limit reader is cut loose; it reconnects with ?since=
-      const sendEntry = entrySender(send, wantsDelta)
-      // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
-      const off = ctx.hub.subscribe((ch, p) => {
-        if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
-        if (ch === 'activity' && !wantsActivity) return
-        if (ch === 'inbox') return // server-internal now (tells the phone push it is stale); there is no Inbox to sync
-        if (ch === 'entry') sendEntry(p as Entry)
-        else send(ch, p)
-      })
-      stream.onAbort(off)
-      const untrack = trackSession(ctx, pc(c).get('principal'), () => stream.abort()) // revoke ends it now; the heartbeat recheck below is the backstop
-      stream.onAbort(untrack)
-      const replay = ctx.tx.replay(since, agentId)
-      if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
-      for (const e of replay.entries) sendEntry(e)
-      while (!stream.aborted) {
-        await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
-        if (stream.aborted || (principal.kind !== 'owner' || principal.via) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
-        if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
+      let counted = wantsActivity
+      if (counted) ctx.hub.activityViewers++
+      let off = () => {}
+      let untrack = () => {}
+      // Every way out (abort, revoke or expiry break, a throw) runs the same cleanup; the abort hook alone misses a stream that ends by returning.
+      const cleanup = () => { off(); untrack(); if (counted) { counted = false; ctx.hub.activityViewers-- } }
+      stream.onAbort(cleanup)
+      try {
+        const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }), { onClose: () => stream.abort() }) // a stalled or over-limit reader is cut loose; it reconnects with ?since=
+        const sendEntry = entrySender(send, wantsDelta)
+        // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
+        off = ctx.hub.subscribe((ch, p) => {
+          if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
+          if (ch === 'activity' && !wantsActivity) return
+          if (ch === 'inbox') return // server-internal now (tells the phone push it is stale); there is no Inbox to sync
+          if (ch === 'entry') sendEntry(p as Entry)
+          else send(ch, p)
+        })
+        untrack = trackSession(ctx, pc(c).get('principal'), () => stream.abort()) // revoke ends it now; the heartbeat recheck below is the backstop
+        const replay = ctx.tx.replay(since, agentId)
+        if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
+        for (const e of replay.entries) sendEntry(e, true)
+        while (!stream.aborted) {
+          await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
+          if (stream.aborted || (principal.kind !== 'owner' || principal.via) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
+          if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
+        }
+      } finally {
+        cleanup()
       }
-      untrack() // ending here is not an abort, so the abort hook never runs
     })
     for (const [k, v] of Object.entries(SSE_HEADERS)) res.headers.set(k, v) // after streamSSE, which sets a bare no-cache
     return res
@@ -261,6 +274,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!a) throw new HttpError(404, 'No such agent')
     if (a.isMain) throw new HttpError(400, 'The main Bot cannot be deleted')
     ctx.loop.interrupt(id)
+    // Per-chat state (taint latch, loaded tools, request-time clears) of every session the Bot ran, read before the plugins drop its entries.
+    for (const sid of new Set([a.currentSessionId, ...(ctx.db.prepare('SELECT DISTINCT session_id s FROM entries WHERE agent_id=?').all(id) as { s: string }[]).map((r) => r.s)])) ctx.loop.forgetChat(id, sid)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     for (const p of ctx.plugins.list()) {
       try { await p.onAgentDelete?.(ctx, id) } catch (e) { log.error('plugin', `[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
@@ -401,14 +416,21 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!(await ctx.loop.queued(agentId, id, action))) throw new HttpError(409, action === 'edit' || action === 'remove' ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
     return c.json({ ok: true, ...(action === 'edit' && text?.kind === 'user_message' ? { text: text.text } : {}) })
   })
-  app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
-  app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
+  // A coding-scoped token (pairing scope `code`) reaches only the Claude Code cards: not other Bots' approvals, and not the bulk or rule routes.
+  const codeOnly = (c: { get(k: string): unknown }) => (c.get('principal') as Principal | undefined)?.scope === 'code'
+  app.get('/api/approvals', (c) => c.json(ctx.approvals.pending().filter((a) => !codeOnly(c) || a.toolName.startsWith('claude_code.'))))
+  app.post('/api/approvals/deny-all', (c) => {
+    if (codeOnly(c)) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
+    return c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') })
+  })
   const HASH = z.string().regex(/^[0-9a-f]{64}$/)
   app.post('/api/approvals/:id/rule', async (c) => {
     const no = denyNonOwner(c); if (no) return no // writes autoReview
+    if (codeOnly(c)) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
     return c.json(ctx.approvals.makeRule(c.req.param('id'), z.object({ actionHash: HASH }).parse(await c.req.json()).actionHash))
   })
   app.post('/api/approvals/:id/resolve', async (c) => {
+    if (codeOnly(c) && !ctx.approvals.pending().some((a) => a.approvalId === c.req.param('id') && a.toolName.startsWith('claude_code.'))) throw new HttpError(404, 'No pending approval with that id')
     const { resolution, actionHash, proof, edits } = z.object({ actionHash: HASH, resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
     if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device'))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
@@ -442,7 +464,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox', 'runOn', 'instanceName', 'modelOverrides', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'routineGateScripts', 'agentSchedules', 'agentBox', 'runOn', 'instanceName', 'modelOverrides', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
       const loop = !!rl && typeof rl === 'object' && ['profile', 'globalInstructions', 'maxRounds', 'subagentMaxConcurrent', 'subagentMaxRounds'].some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
       if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)

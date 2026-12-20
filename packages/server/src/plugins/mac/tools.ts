@@ -43,7 +43,7 @@ const hostCard = (tool: string, verb: string): NonNullable<ToolDef['present']> =
 }
 
 /** The one optional input every host_* tool takes. */
-const MACHINE_PROP = { machine: S("Which computer to run this on: its name from \"Your computers\". Leave it out and Tabs picks by the owner's Run work on setting. To run the same thing on several computers, make one call per computer. Session tools (host_session_*) and host_undo_write must name the same computer as the call that began them.") }
+const MACHINE_PROP = { machine: S("Computer to run on: its name from \"Your computers\" (omit: Run work on setting). One call per computer. Session tools and host_undo_write name the same computer as their start.") }
 
 /** A path only the owner's own (local) computer is likely to have: macOS home folders, when the default computer is not a Mac. */
 const LOCAL_PATH = /^\/Users\//
@@ -350,7 +350,9 @@ export function sessionTarget(name: unknown): string {
 }
 export const startCmd = (name: unknown, command: string, cwd?: string, log?: string): string => {
   const n = sessionTarget(name)
-  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(command)}`
+  // With a log, the program runs in `sh -c` and its status goes to <log>.exit, so a session that ends by itself is told apart from a killed one.
+  const run = log ? `rm -f ${q(`${log}.exit`)}; sh -c ${q(command)}; echo $? > ${q(`${log}.exit`)}` : command
+  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(run)}`
   if (!log) return base
   const t = q(`=${n}`), p = q(`=${n}:`)
   // pipe-pane writes the log; the pane pid is how we watch the process. Not a screen scrape.

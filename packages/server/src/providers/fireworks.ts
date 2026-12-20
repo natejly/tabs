@@ -6,6 +6,7 @@ import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf,
 
 export const NO_FIREWORKS_KEY = 'No Fireworks API key: add one in Settings → Models'
 const BASE = 'https://api.fireworks.ai/inference/v1'
+const REVIEW_TIMEOUT_MS = 120_000
 const VISION = /vl|vision|llava|maverick|scout|gemma-3/i
 
 export const fireworksCaps = (model: string): Caps => ({
@@ -81,9 +82,9 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
       const t0 = Date.now()
       const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(), body, req.signal, GUARDED)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
-      let started = false, thinkStarted = false
+      let started = false, thinkStarted = false, done = false
       for await (const e of sse(res, undefined, { provider: name.toLowerCase(), model: req.model, source: req.source, t0 })) {
-        if (e.data === '[DONE]') break
+        if (e.data === '[DONE]') { done = true; break }
         const d = JSON.parse(e.data)
         if (d.error) throw streamError(name, d, res)
         acc.id ??= d.id
@@ -111,6 +112,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
           if (tc.function?.arguments) slot.args += tc.function.arguments
         }
       }
+      if (!done && !acc.finish) throw new ProviderError(name, undefined, 'The stream ended before the response finished') // a closed socket is not a finished reply
       acc.calls = acc.calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }))
       return fromChat(acc)
     },
@@ -119,7 +121,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
         model: splitModel(req.model).id,
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
         response_format: { type: 'json_schema', json_schema: { name: 'review', schema: req.schema } },
-      }, req.signal)
+      }, req.signal, { retries: 0, timeoutMs: REVIEW_TIMEOUT_MS }) // non-streamed: headers arrive only when generation is done
       const j = (await res.json()) as any
       const cached = j.usage?.prompt_tokens_details?.cached_tokens ?? 0
       req.onUsage?.({ input: (j.usage?.prompt_tokens ?? 0) - cached, output: j.usage?.completion_tokens ?? 0, cacheRead: cached, cacheWrite: 0, serverTools: 0 })

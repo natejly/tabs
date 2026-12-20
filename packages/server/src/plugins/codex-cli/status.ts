@@ -40,6 +40,28 @@ async function probe(): Promise<Raw> {
   } finally { server.kill() }
 }
 
+const homeAuth = new Map<string, { at: number; auth?: 'chatgpt' | 'apiKey' }>()
+/** The sign-in type of one engine account (its own CODEX_HOME): the global probe reads the default account only. Unreadable = undefined, which callers treat as attended. */
+export async function authOfHome(home: string): Promise<'chatgpt' | 'apiKey' | undefined> {
+  const hit = homeAuth.get(home)
+  if (hit && Date.now() - hit.at < TTL) return hit.auth
+  const bin = resolveCodex()
+  let auth: 'chatgpt' | 'apiKey' | undefined
+  if (bin) {
+    let server: Server | undefined
+    try {
+      server = startServer(bin, os.tmpdir(), process.env, { home })
+      const rpc = new Rpc(server)
+      void server.exited.then(() => rpc.failAll(new Error('Codex exited')))
+      await handshake(rpc, '1')
+      const a = (await rpc.request<{ account: { type: string } | null }>('account/read', {}, 15_000)).account
+      if (a?.type === 'chatgpt' || a?.type === 'apiKey') auth = a.type
+    } catch { auth = undefined } finally { server?.kill() }
+  }
+  homeAuth.set(home, { at: Date.now(), auth })
+  return auth
+}
+
 function derive(ctx: Ctx, r: Raw | undefined): CodexStatus {
   const base = { enabled: !ctx.plugins.isOff('codex-cli'), models: [] as CodexStatus['models'] }
   if (!r) return { state: 'ready', ...base } // not looked at yet

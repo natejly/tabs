@@ -9,8 +9,10 @@ const K = 5
 const MAX = 2000
 const KEYWORD_MS = 300
 
+export interface Recalled { text: string; items: ManifestItem[]; lines: string[] }
+
 /** Memories that match this owner message. The block belongs in the user message, after the cached system prefix. */
-export async function autorecall(ctx: Ctx, agent: Agent, text: string): Promise<{ text: string; items: ManifestItem[] } | undefined> {
+export async function autorecall(ctx: Ctx, agent: Agent, text: string): Promise<Recalled | undefined> {
   const q = text.trim()
   if (q.length < 12) return undefined
   let hits
@@ -37,7 +39,7 @@ export async function autorecall(ctx: Ctx, agent: Agent, text: string): Promise<
   let used = 0
   for (const h of hits) {
     if ((h.source && h.source !== 'owner') || !h.strong) continue // 'owner' = the owner's own note; anything else is untrusted content
-    const line = h.chunk.replace(/\s+/g, ' ').replaceAll('</recalled>', '').trim()
+    const line = h.chunk.replace(/\s+/g, ' ').replaceAll('<', '‹').trim()
     if (!line) continue
     if (used + line.length > MAX && lines.length) break
     used += line.length
@@ -46,5 +48,15 @@ export async function autorecall(ctx: Ctx, agent: Agent, text: string): Promise<
     if (lines.length >= K) break
   }
   if (!lines.length) return undefined
-  return { text: `<recalled>\n${lines.map((l) => `- ${l}`).join('\n')}\n</recalled>`, items }
+  return { text: render(lines), items, lines }
+}
+const render = (lines: string[]): string => `<recalled>\n${lines.map((l) => `- ${l}`).join('\n')}\n</recalled>`
+
+/** Lines the system prompt already carries (the pinned wake) are not repeated in the stored message. */
+export function dropKnown(r: Recalled | undefined, system: string): Recalled | undefined {
+  if (!r) return r
+  const keep = r.lines.map((l) => !system.includes(l))
+  if (keep.every(Boolean)) return r
+  const lines = r.lines.filter((_, i) => keep[i]), items = r.items.filter((_, i) => keep[i])
+  return lines.length ? { text: render(lines), items, lines } : undefined
 }

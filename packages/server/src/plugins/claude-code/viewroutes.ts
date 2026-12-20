@@ -15,12 +15,14 @@ import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
 import { onOtherComputer, remoteListDir, remoteReadFile } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
+import { readProjectFile } from './projectfile.js'
+import { runProjectAction } from './projectactions.js'
 import { claudeUnder } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
 import { listFiles } from './attach.js'
 import { searchContents } from './filesearch.js'
-import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
+import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, readRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
 /** A script run names the script AND the body the owner confirmed: if package.json changed since, the run is refused. */
@@ -72,6 +74,27 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const diff = await changedPmFiles(confine(s.cwd), baseRef)
     return c.json({ ...found, pmPath, ...(pmError ? { pmError } : {}), baseKnown: diff.known, changed: diff.changed })
   })
+  /** Project actions from .tabs/project.json (read from the owner's checkout): the list for the session, and a run that names the exact command the owner saw. */
+  app.get(`${base}/actions`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const repo = repoOf(ctx, s.repoId)
+    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts })
+  })
+  app.post(`${base}/actions/:aid/run`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ command: z.string().max(2000) }).safeParse(await c.req.json().catch(() => ({})))
+    if (!p.success) throw new HttpError(400, 'Bad request')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
+    const s = wt(c.req.param('id'))
+    if (s.remote) throw new HttpError(409, 'Project actions run on the server, not on another computer')
+    const repo = repoOf(ctx, s.repoId)
+    const hit = repo ? readProjectFile(repo.path).find((x) => x.id === c.req.param('aid')) : undefined
+    if (!hit) throw new HttpError(404, 'No such action in the project file')
+    if (p.data.command !== hit.command) throw new HttpError(409, 'The action changed since you looked at it. Review it again.')
+    ctx.audit.log('code_project_action', s.agentId, { session: s.id, action: hit.id, by: 'owner' })
+    return c.json(await runProjectAction(ctx, s, hit, 'manual'))
+  })
   app.get(`${base}/files`, async (c) => {
     const no = ownerOrPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
@@ -94,6 +117,20 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadFile(ctx, s, c.req.query('path') ?? '')) } catch (e) { return refuse(() => { throw e }) } }
     return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? '')))
+  })
+  // Large text in slices (Preview.truncated files) and image/audio/video bytes. Same containment and the same phone read access as GET file; not for sessions on another computer.
+  app.get(`${base}/file/range`, async (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Large files open only on the computer the session runs on')
+    return c.json(refuse(() => readRange(confine(s.cwd), c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))))
+  })
+  app.get(`${base}/file/raw`, async (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Media opens only on the computer the session runs on')
+    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? ''))
+    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': r.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no

@@ -28,6 +28,8 @@ import { ApprovalTuning, ResumeSetting, SafetyPage } from './SettingsSafety'
 import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
 import { ShortcutsPage } from './SettingsShortcuts'
+import { AboutPage } from './SettingsAbout'
+import { LabsPage } from './SettingsLabs'
 import { RecentErrors } from './RecentErrors'
 import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
@@ -39,7 +41,7 @@ const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: 
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
 const ICONS: Record<SettingsPage, IconName> = {
-  general: 'settings', backends: 'laptop', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool',
+  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool', labs: 'asterisk', about: 'info',
   'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
 const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
@@ -64,7 +66,7 @@ function RestoreDefaults() {
 }
 
 export function Settings() {
-  const { patchSettings, devMode, setDevMode, page, setPage, setView, setEditor } = useApp()
+  const { patchSettings, devMode, page, setPage, setView, setEditor } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -129,7 +131,6 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <GetStarted />
-            <Appearance save={save} />
             <Placed title="Browser" place="browser" setting="general.browser" />
             <AppViewBlock id="boathouse-browser" bare />
             <Sec title="Bots">
@@ -137,12 +138,13 @@ export function Settings() {
                 <Button icon="plus" onClick={() => setEditor({})}>New Bot</Button>
               </SettingRow>
             </Sec>
-            <Sec title="Time and work"><TimezoneSection save={save} /><ResumeSetting /></Sec>
-            <Sec title="Dev mode">
-              <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
-            </Sec>
+            <Sec title="Time and work"><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /></Sec>
             </>
           )}
+          {cur === 'appearance' && <Appearance save={save} />}
+          {cur === 'chat' && <ChatSettings save={save} />}
+          {cur === 'labs' && <LabsPage />}
+          {cur === 'about' && <AboutPage />}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
             : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
@@ -189,8 +191,16 @@ function Appearance({ save }: { save: Save }) {
     <>
     <Sec title="Look and feel">
       <SettingRow setting="appearance.theme" label="Theme">
-        <Segmented<string> label="Theme" value={settings.theme} options={(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label }))} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
+        <Segmented<string> label="Theme" value={settings.theme} options={[...(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label })), { value: 'system', label: 'System' }]} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
       </SettingRow>
+      <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
+        <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
+      </SettingRow>
+      {settings.liquidGlass !== false && (
+        <SettingRow setting="appearance.glass-opacity" label="Glass opacity" desc="How see-through the glass is. Lower shows more of the desktop.">
+          <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label="Glass opacity" onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
+        </SettingRow>
+      )}
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
@@ -218,9 +228,37 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Text size" value={settings.density ?? 'default'} options={[{ value: 'compact', label: 'Small' }, { value: 'default', label: 'Default' }, { value: 'comfortable', label: 'Large' }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
     </Sec>
+    </>
+  )
+}
+
+/** Settings > Chat: what the chat transcripts show. */
+function ChatSettings({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <>
     <Sec title="Bot chats">
       <SettingRow setting="appearance.bot-tool-calls" label="Show tool calls" desc="Show the tools a Bot runs in Bot and Crew chats. Off keeps just the messages, files and approvals.">
         <Switch checked={settings.showBotToolCalls !== false} label="Show tool calls in Bot chats" onChange={(v) => void save({ showBotToolCalls: v })} />
+      </SettingRow>
+    </Sec>
+    <Sec title="Bot replies">
+      <SettingRow setting="chat.tool-call-filter" label="Tool calls to keep" desc="With tool calls shown, keep every one or only the ones that failed (a call stays visible while it runs).">
+        <Segmented<string> label="Tool calls to keep" value={settings.toolCallFilter ?? 'all'} options={[{ value: 'all', label: 'All' }, { value: 'failures', label: 'Failures only' }]} onChange={(v) => void save({ toolCallFilter: v as SettingsT['toolCallFilter'] })} />
+      </SettingRow>
+      <SettingRow setting="chat.response-streaming" label="Response streaming" desc="Wait shows a reply once it is finished. Paragraphs shows each finished paragraph or code block as it completes (Dev mode always shows the live text).">
+        <Segmented<string> label="Response streaming" value={settings.responseStreaming ?? 'full'} options={[{ value: 'full', label: 'Wait for full reply' }, { value: 'paragraph', label: 'Finished paragraphs' }]} onChange={(v) => void save({ responseStreaming: v as SettingsT['responseStreaming'] })} />
+      </SettingRow>
+    </Sec>
+    <Sec title="Composer">
+      <SettingRow setting="chat.send-shortcut" label="Send shortcut" desc="Shift+Enter always adds a new line.">
+        <Segmented<string> label="Send shortcut" value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: 'Enter' }, { value: 'modMultiline', label: '⌘/Ctrl+Enter for multi-line' }, { value: 'mod', label: 'Always ⌘/Ctrl+Enter' }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />
+      </SettingRow>
+      <SettingRow setting="chat.large-paste" label="Attach large pastes" desc="A paste of 32 KiB or more becomes a text file instead of filling the box. ⌘/Ctrl+Shift+V pastes it inline.">
+        <Switch checked={settings.largePasteAttach !== false} label="Attach large pastes" onChange={(v) => void save({ largePasteAttach: v })} />
+      </SettingRow>
+      <SettingRow setting="chat.secret-paste" label="Protect pasted API keys" desc="A pasted API key becomes a chip you save to the vault; the message carries a reference, not the key. ⌘/Ctrl+Shift+V pastes it as text.">
+        <Switch checked={settings.secretPasteGuard !== false} label="Protect pasted API keys" onChange={(v) => void save({ secretPasteGuard: v })} />
       </SettingRow>
     </Sec>
     <Sec title="Coding sessions">
@@ -235,9 +273,17 @@ function Appearance({ save }: { save: Save }) {
 function Webhooks({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   return (
+    <>
     <SettingRow setting="health.webhooks" label="Let other apps start routines" desc={devMode ? 'Lets a routine be started by a web link (webhook).' : 'Lets another app start a routine by opening a private link.'}>
       <Switch checked={settings.allowWebhooks !== false} label="Let other apps start routines" onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
+    <SettingRow setting="health.gate-scripts" label="Gate scripts on routines" desc="Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer.">
+      <Switch checked={settings.routineGateScripts === true} label="Gate scripts on routines" onChange={(v) => void save({ routineGateScripts: v })} />
+    </SettingRow>
+    <SettingRow setting="health.agent-schedules" label="Let coding agents schedule tasks" desc="Lets a coding session's agent create, list, run and delete scheduled tasks. Off by default: the tasks run unattended later.">
+      <Switch checked={settings.agentSchedules === true} label="Let coding agents schedule tasks" onChange={(v) => void save({ agentSchedules: v })} />
+    </SettingRow>
+    </>
   )
 }
 
@@ -255,6 +301,20 @@ const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
 
+function PowerSection({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <>
+      <SettingRow setting="general.keep-awake" label="Keep this Mac awake while work runs" desc="Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.">
+        <Switch checked={settings.keepAwake !== false} label="Keep this Mac awake while work runs" onChange={(v) => void save({ keepAwake: v })} />
+      </SettingRow>
+      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver also pauses background indexing whenever the Mac is on battery.">
+        <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
+      </SettingRow>
+    </>
+  )
+}
+
 function TimezoneSection({ save }: { save: Save }) {
   const { settings, instance } = useApp()
   const AUTO_ZONE = `Auto (${instance?.name ?? 'the server'})` // follows the server's own zone
@@ -263,19 +323,6 @@ function TimezoneSection({ save }: { save: Save }) {
       {(id) => (
         <Combobox id={id} label="Timezone" value={settings.timezone || AUTO_ZONE} options={[AUTO_ZONE, ...ZONES]} onChange={(v) => save({ timezone: v === AUTO_ZONE ? '' : v })} />
       )}
-    </SettingRow>
-  )
-}
-
-/** Desktop-local on/off preference; shows the error if the main process rejects it. */
-function LocalSwitch({ setting, label, hint, checked, set }: { setting: string; label: string; hint?: string; checked: boolean; set(v: boolean): Promise<void> }) {
-  const [err, setErr] = useState<string | null>(null)
-  return (
-    <SettingRow setting={setting} label={label} desc={hint}>
-      <>
-        <Switch checked={checked} label={label} onChange={(v) => { setErr(null); set(v).catch((e) => setErr(errText(e))) }} />
-        {err && <span className="error-text" role="alert">{err}</span>}
-      </>
     </SettingRow>
   )
 }

@@ -1,5 +1,5 @@
 import type { Ctx } from '../../ctx.js'
-import { S, str, type ToolDef } from '../../tools/types.js'
+import { S, str, botIdOf, type ToolDef } from '../../tools/types.js'
 
 /** A standing outcome: the record keyed by the id of the routine that checks it. */
 export interface Outcome { id: string; agentId: string; goal: string; check: string }
@@ -31,7 +31,7 @@ export const outcomeTools: ToolDef[] = [
     summary: (i) => `Own outcome "${i.goal}"`,
     detail: (i) => `${i.goal}\ncheck: ${i.check}\ncron: ${i.cron ?? '0 8 * * *'}`,
     async run(i, c) {
-      const o: Outcome = { id: '', agentId: c.t.tAgentId, goal: str(i.goal, 'goal').trim().slice(0, 300), check: str(i.check, 'check').trim().slice(0, 1000) }
+      const o: Outcome = { id: '', agentId: botIdOf(c.t), goal: str(i.goal, 'goal').trim().slice(0, 300), check: str(i.check, 'check').trim().slice(0, 1000) }
       const r = c.ctx.scheduler.create(o.agentId, { name: name(o.goal), prompt: '-', isolated: true, cron: typeof i.cron === 'string' && i.cron.trim() ? i.cron : '0 8 * * *' })
       o.id = r.id
       c.ctx.scheduler.update(r.id, { prompt: promptOf(o) })
@@ -49,7 +49,7 @@ export const outcomeTools: ToolDef[] = [
     gateWhenChatTainted: true,
     summary: (i) => `Update outcome ${i.id}`,
     async run(i, c) {
-      const o = liveOutcomes(c.ctx, c.t.tAgentId).find((x) => x.id === str(i.id, 'id'))
+      const o = liveOutcomes(c.ctx, botIdOf(c.t)).find((x) => x.id === str(i.id, 'id'))
       if (!o) throw new Error('No such outcome')
       if (typeof i.goal === 'string' && i.goal.trim()) o.goal = i.goal.trim().slice(0, 300)
       if (typeof i.check === 'string' && i.check.trim()) o.check = i.check.trim().slice(0, 1000)
@@ -66,7 +66,7 @@ export const outcomeTools: ToolDef[] = [
     required: [],
     summary: () => 'List outcomes',
     async run(_i, c) {
-      const os = liveOutcomes(c.ctx, c.t.tAgentId)
+      const os = liveOutcomes(c.ctx, botIdOf(c.t))
       return os.length ? os.map((o) => `${o.id}: ${o.goal} [check: ${o.check}]`).join('\n') : 'No outcomes.'
     },
   },

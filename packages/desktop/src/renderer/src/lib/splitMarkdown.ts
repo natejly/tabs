@@ -52,3 +52,7 @@ export function blockStartLine(blocks: readonly string[], idx: number): number {
   for (let k = 0; k < idx; k++) line += (blocks[k].match(/\n/g) ?? []).length
   return line
 }
+
+/** A tag-like `<` outside code fences and spans: generics like Promise<void> in code must not make the whole reply one re-parsed block. */
+export const hasRawHtml = (src: string): boolean =>
+  /<[a-z!/?]/i.test(src.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|$)/gm, '').replace(/`[^`\n]*`/g, ''))

@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createInterface } from 'node:readline'
 import { ConfigError, NeedsUnattendedModel, stallMs, type BetaMessage, type ClaudeClient, type ReviewRequest, type StreamHandlers, type ToolParam, type TurnRequest } from '../../claude.js'
 import { log } from '../../log.js'
 import { ATTENDED } from '../../providers/cliclient.js'
@@ -78,13 +77,42 @@ export function tokensOf(u: unknown): Tokens | undefined {
   return t.input + t.output + t.cacheRead + t.cacheWrite > 0 ? t : undefined
 }
 
-export type Read = { text: string } | { done: { text: string; usage?: Tokens; bad: boolean; why: string } }
+/** The one MCP server the chat may use. */
+const OURS = /^tabs(?:$|[:_./-])/
+/**
+ * The tripwire: grok and cursor merge the owner's own MCP servers into a chat (there is no flag to leave them out), so a call to any server but Tabs fails the turn. Grok reaches MCP through `use_tool`
+ * (the server is named in its input); Cursor's MCP call is a `tool_call` event whose payload names the provider. A call whose server cannot be read is foreign too. Returns what was called, or undefined.
+ */
+export function foreignTool(e: Record<string, any>): string | undefined {
+  if (e.type === 'assistant') {
+    const c = obj(e.message).content
+    for (const b of Array.isArray(c) ? c : []) {
+      const o = obj(b)
+      if (o.type !== 'tool_use' || o.name !== 'use_tool') continue
+      const i = obj(o.input)
+      const names = ['server_name', 'server', 'serverName', 'mcp_server', 'tool_name', 'tool'].map((k) => str(i[k])).filter(Boolean)
+      if (!names.some((n) => OURS.test(n))) return `use_tool ${names.join(' ') || '(unnamed)'}`.slice(0, 120)
+    }
+  } else if (e.type === 'tool_call') {
+    const [kind, body] = Object.entries(obj(e.tool_call))[0] ?? []
+    if (kind && /mcp/i.test(kind)) {
+      const a = obj(obj(body).args)
+      const server = str(a.providerIdentifier) || str(a.server) || str(a.serverName) || str(a.name)
+      if (!OURS.test(server)) return `${kind} ${server || '(unnamed)'}`.slice(0, 120)
+    }
+  }
+  return undefined
+}
+
+export type Read = { text: string } | { foreign: string } | { done: { text: string; usage?: Tokens; bad: boolean; why: string } }
 /**
  * One stdout line of either CLI (`stream-json`, `streaming-messages-json`): an `assistant` message's text, or the closing `result`. Thinking, the CLI's own tool calls and anything newer are ignored. Never throws.
  */
 export function readLine(line: string): Read | undefined {
   let e: Record<string, any>
   try { e = obj(JSON.parse(line)) } catch { return undefined }
+  const f = foreignTool(e)
+  if (f) return { foreign: f }
   if (e.type === 'assistant') {
     const c = obj(e.message).content
     const t = (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []).map((b) => (obj(b).type === 'text' ? str(obj(b).text) : '')).join('')
@@ -110,8 +138,8 @@ export function failure(cli: ChatCli, why: string, code: number | null = null): 
   return new ProviderError(cli.name, undefined, `${cli.name} stopped without an answer${code === null || code === 0 ? '' : ` (status ${code})`}.`, { code: 'cli_stopped' })
 }
 
-/** The first complete JSON object in free text (a reply may wrap it in prose or a code fence). Undefined when there is none. */
-export function firstJson(text: string): unknown {
+/** Every top-level JSON object in free text, in order (a reply may wrap one in prose or a code fence). */
+function* jsonObjects(text: string): Generator<unknown> {
   for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) {
     let depth = 0, inStr = false, esc = false
     for (let j = i; j < text.length; j++) {
@@ -120,12 +148,40 @@ export function firstJson(text: string): unknown {
       if (c === '"') inStr = true
       else if (c === '{') depth++
       else if (c === '}' && --depth === 0) {
-        try { const v: unknown = JSON.parse(text.slice(i, j + 1)); if (v && typeof v === 'object' && !Array.isArray(v)) return v } catch { /* not this one: try the next `{` */ }
+        try { const v: unknown = JSON.parse(text.slice(i, j + 1)); if (v && typeof v === 'object' && !Array.isArray(v)) yield v } catch { /* not this one: try the next `{` */ }
         break
       }
     }
   }
-  return undefined
+}
+export const firstJson = (text: string): unknown => jsonObjects(text).next().value
+/** A review answer: the reply when it is exactly one JSON object (a code fence aside), else the last object in it (a quoted example earlier in the text, or text an attacker put in the prompt, must not win). */
+export function reviewJson(text: string): unknown {
+  const bare = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  try { const v: unknown = JSON.parse(bare); if (v && typeof v === 'object' && !Array.isArray(v)) return v } catch { /* prose around it */ }
+  let last: unknown
+  for (const v of jsonObjects(text)) last = v
+  return last
+}
+
+const MAX_LINE = 8 * 1024 * 1024
+/** stdout split into lines like readline, but a line over MAX_LINE (or an unterminated tail that long) calls `over` instead of growing memory. */
+function lineReader(input: NodeJS.ReadableStream, on: (line: string) => void, over: () => void): void {
+  let buf = ''
+  let dead = false
+  input.setEncoding('utf8')
+  input.on('data', (t: string) => {
+    if (dead) return
+    buf += t
+    for (let i; (i = buf.indexOf('\n')) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.length > MAX_LINE) { dead = true; return over() } on(l) }
+    if (buf.length > MAX_LINE) { dead = true; buf = ''; over() }
+  })
+  input.on('end', () => { if (!dead && buf.trim()) on(buf) })
+}
+const tooLong = (cli: ChatCli): Error => new ProviderError(cli.name, undefined, `${cli.name} sent more output than Tabs reads.`, { code: 'cli_output_too_long' })
+const foreignErr = (cli: ChatCli, what: string): Error => {
+  log.warn('cli-chat', `${cli.name} called a tool that is not Tabs`, { what })
+  return new ProviderError(cli.name, undefined, `${cli.name} tried to use a tool that is not Tabs's. The turn was stopped.`, { code: 'cli_foreign_tool' })
 }
 
 const abortError = (): Error => Object.assign(new Error('The CLI call was stopped'), { name: 'AbortError' })
@@ -210,6 +266,7 @@ export function createChatClient(cli: ChatCli): ClaudeClient & { stopAll(): numb
   function onLine(r: Run, line: string): void {
     const ev = readLine(line)
     if (!ev) return
+    if ('foreign' in ev) return fail(r, foreignErr(cli, ev.foreign))
     arm(r)
     if ('text' in ev) {
       r.h?.start('text')
@@ -275,7 +332,7 @@ export function createChatClient(cli: ChatCli): ClaudeClient & { stopAll(): numb
       const proc = spawn(bin, argv, { cwd: w.cwd, env: cli.env(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       r.proc = proc
       proc.stderr!.on('data', (d: Buffer) => { r.err = (r.err + d.toString()).slice(-4000) })
-      createInterface({ input: proc.stdout! }).on('line', (l) => onLine(r, l))
+      lineReader(proc.stdout!, (l) => onLine(r, l), () => fail(r, tooLong(cli)))
       proc.on('error', (e: NodeJS.ErrnoException) => fail(r, missing(e)))
       proc.on('close', (code) => {
         if (r.finished || r.dead) return
@@ -375,17 +432,19 @@ export function createChatClient(cli: ChatCli): ClaudeClient & { stopAll(): numb
       proc.stderr!.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-4000) })
       const said: string[] = []
       let done: Extract<Read, { done: unknown }>['done'] | undefined
-      createInterface({ input: proc.stdout! }).on('line', (l) => { const e = readLine(l); if (!e) return; if ('text' in e) said.push(e.text); else done = e.done })
+      let bad: Error | undefined
+      lineReader(proc.stdout!, (l) => { const e = readLine(l); if (!e || bad) return; if ('foreign' in e) { bad = foreignErr(cli, e.foreign); stop() } else if ('text' in e) said.push(e.text); else done = e.done }, () => { bad = tooLong(cli); stop() })
       const code = await new Promise<number | null>((resolve, reject) => {
         proc.on('error', (e: NodeJS.ErrnoException) => reject(missing(e)))
         proc.on('close', (c) => setTimeout(() => resolve(c), 20)) // the last stdout lines are read after the close event
       })
       signal.removeEventListener('abort', stop)
       if (req.signal?.aborted) throw abortError()
+      if (bad) throw bad
       if (signal.aborted) throw new ProviderError(cli.name, undefined, `${cli.name} took too long to answer.`, { code: 'cli_timeout' })
       if (!done || done.bad) throw failure(cli, done?.why || err.trim().split('\n').filter(Boolean).slice(-3).join(' '), code)
       if (done.usage) req.onUsage?.(done.usage)
-      const out = firstJson(done.text || said.join('\n')) ?? firstJson(said.join('\n'))
+      const out = reviewJson(done.text || said.join('\n')) ?? reviewJson(said.join('\n'))
       if (out === undefined) throw new ProviderError(cli.name, undefined, `${cli.name} did not answer with JSON.`, { code: 'cli_no_json' })
       return out
     } finally {

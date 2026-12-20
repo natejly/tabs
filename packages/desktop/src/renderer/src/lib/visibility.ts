@@ -1,3 +1,4 @@
+import { finishedBlocks } from './composerPrefs'
 import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
@@ -47,7 +48,7 @@ export function isSettledCard(b: EntryBody, dev: boolean): boolean {
 export const replyText = (b: { text: string; streaming?: boolean }): string => stripInjected(b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
 
 /** `showTools` false (Settings > Appearance > Show tool calls (Bot chats)) drops the tool rows; Bot-to-Bot cards, replies, media, errors and approvals stay. */
-export function visibleEntry(e: Entry, dev: boolean, showTools = true): boolean {
+export function visibleEntry(e: Entry, dev: boolean, showTools = true, failuresOnly = false, streamParagraphs = false): boolean {
   const b = e.body
   if (!dev && b.kind === 'notice' && classifyNotice(b.text) === 'status') return false // passing status (a fallback model, a retry, a restart) is a toast now; rows older servers stored stay out of the chat
   if (b.kind === 'user_message' && b.withdrawn) return false // the owner took it back from the queue (Edit or Remove)
@@ -61,9 +62,9 @@ export function visibleEntry(e: Entry, dev: boolean, showTools = true): boolean 
   if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
-  if (b.kind === 'tool_call') return showTools // the command list shows in every mode unless the owner turned tool calls off
+  if (b.kind === 'tool_call') return showTools && (!failuresOnly || b.status !== 'done') // the command list shows in every mode unless the owner turned tool calls off
   if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
-  if (!dev && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
+  if (!dev && b.kind === 'assistant_text' && b.streaming) return streamParagraphs && !!finishedBlocks(replyText(b)) // simple mode shows the bubble once it is finished
   if (dev) return true
   if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
@@ -77,7 +78,7 @@ export function dedupeEventLines(entries: Entry[]): Entry[] {
 
 export const PLAIN_ERROR = 'Something went wrong.'
 /** A send that never reached the server. The Composer restores the draft on any failure, so "kept" is true; it does not auto-resend. Agrees with the "Reconnecting…" strip. */
-export const OFFLINE_ERROR = "Tabs can't reach its server. Your message is kept; send it again when it reconnects."
+export const OFFLINE_ERROR = "Tabs can't reach its server. Your message is kept; it is sent when it reconnects, or press Retry."
 /** The same dropped connection while saving a file edit: no message is involved, and the editor does retry the pending text. */
 export const FILE_OFFLINE_ERROR = "Couldn't save. Tabs will retry when the connection is back."
 /** fetch rejects with a TypeError when the connection fails (Chromium "Failed to fetch", undici "fetch failed"); an HTTP error is an ApiError instead. */
