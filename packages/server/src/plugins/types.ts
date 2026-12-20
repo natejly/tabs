@@ -38,7 +38,7 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
 
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
- * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
+ * with `ctx.plugins.register(manifest)`.
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]

@@ -143,3 +143,25 @@ test('no plugin manifest points More at a Settings page that does not exist', ()
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/more:\s*\{[^}]*to:\s*'([^']+)'/g)) assert.notEqual(settingsPage(m[1]!), null, `${d}: ${m[1]}`)
   }
 })
+
+test('a hook that throws leaves the plugin recorded, keeps the earlier stops, and does not stop the next plugin from syncing', () => {
+  const order: string[] = []
+  const h = createPluginHost()
+  const log = console.error
+  console.error = () => {}
+  try {
+    h.add({ id: 'a', windows: () => { order.push('a-windows'); return () => order.push('-a-windows') }, shortcuts: () => { throw new Error('boom') }, ipc: () => { order.push('a-ipc'); return () => order.push('-a-ipc') } })
+    h.add({ id: 'b', windows: () => { order.push('b-windows'); return () => order.push('-b-windows') } })
+    assert.doesNotThrow(() => h.sync(['a', 'b']))
+    assert.deepEqual(h.snapshot().enabled.sort(), ['a', 'b'], 'both are enabled')
+    assert.deepEqual(order, ['a-windows', 'a-ipc', 'b-windows'], 'the hook after the throwing one still ran')
+    h.sync(['b']) // a is released: its stops run, so a later sync cannot register a second window
+    assert.deepEqual(order.slice(3), ['-a-ipc', '-a-windows'])
+    h.sync(['a', 'b'])
+    assert.equal(order.filter((x) => x === 'a-windows').length, 2, 'one window per enable, never two at once')
+    h.add({ id: 'c', windows: () => () => { throw new Error('stop boom') }, ipc: () => () => { order.push('-c-ipc') } })
+    h.setEnabled('c', true)
+    assert.doesNotThrow(() => h.setEnabled('c', false))
+    assert.equal(order.includes('-c-ipc'), true, 'a stop that throws does not skip the others')
+  } finally { console.error = log }
+})
