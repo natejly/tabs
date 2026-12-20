@@ -188,6 +188,10 @@ export interface Settings {
   chatWidth: 'narrow' | 'default' | 'wide'
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
+  /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
+  keepAwake: boolean
+  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery. */
+  powerProfile: 'balanced' | 'battery'
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -488,6 +492,8 @@ export const DEFAULT_SETTINGS: Settings = {
   radius: 'default',
   chatWidth: 'default',
   stageSide: 'right',
+  keepAwake: true,
+  powerProfile: 'balanced',
   searchEngine: 'google',
   messageBubbles: 'on',
   showBotToolCalls: true,
