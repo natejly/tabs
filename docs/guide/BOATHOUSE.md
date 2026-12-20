@@ -74,6 +74,10 @@ Type `/talk` in the composer, or pick "Hands-free voice" in the command palette,
 - **Approvals stay on screen**: when the Bot needs your OK, it says so, but you can only approve with a click. Voice never approves anything.
 - The call stays with the Bot you started it with, even if you look at another one. It ends by itself after 5 minutes of silence, when you close the window, or when you quit.
 
+### Talk on the iPhone
+
+On the phone, tap the waveform button in a chat (it shows when the message box is empty), say "Hey Siri, call Tabs", press the Action button if it runs the Call Tabs shortcut, or add the Call Tabs control to Control Center. The call screen listens with on-device speech recognition, sends what you say into that Bot's chat, and reads the reply aloud a sentence at a time. Mute, speaker or headset, push to talk, speed and voice are on the call screen and in This phone > Voice. A call never opens while the phone is locked, and approvals stay on screen. Hold the mic button in the message box to dictate into it (your Mac does the transcribing; the phone's own recognizer is the fallback). Microphone, Siri, Action button and Control Center behaviour is unverified until a signed build runs on a device.
+
 ## The Bot pane tabs
 
 The right pane beside a chat has four tabs: **Details** (recent activity, tasks and routines), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer, and a live view of its screen). Switch with the mouse or the arrow keys, Home and End. What a Bot remembers is in Settings → Memory, not on Details.

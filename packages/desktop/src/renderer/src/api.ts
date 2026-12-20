@@ -521,7 +521,11 @@ export const api = {
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   /** Server-side look inside an archive, SQLite file or EPUB (`base` is `/api/files/:id` or `/api/attachments/:id`). */
-  inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}) => req<T>('GET', `${base}/inspect${q(params)}`),
+  inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}, password?: string) => (password === undefined ? req<T>('GET', `${base}/inspect${q(params)}`) : req<T>('POST', `${base}/inspect`, { ...params, password })),
+  /** What password-protects the original (null = nothing). The password itself only ever goes in a POST body. */
+  protection: (base: string) => req<{ protection: 'pdf' | 'zip' | 'office' | 'odf' | null }>('GET', `${base}/protection`),
+  unlockText: (base: string, password: string) => req<{ text: string }>('POST', `${base}/unlock-text`, { password }),
+  unlockBytes: async (base: string, password: string): Promise<ArrayBuffer> => (await rawOk(await rawFetch(`${base}/unlock`, jsonInit('POST', { password })))).arrayBuffer(),
   bytes,
   thumb,
   slides: (path: string) => req<SlidesDoc>('GET', path),
@@ -639,7 +643,7 @@ export const api = {
   bookmarkImport: (rows: { title: string; url: string; path?: string }[]) => req<{ added: number }>('POST', '/api/bookmarks/import', { rows }),
   localServers: () => req<{ servers: { port: number; pid: number; name: string; cwd?: string; ours: boolean }[] }>('GET', '/api/boathouse-browser/servers'),
   /** Linked servers' dev-server ports (each peer lists none while its Port forwarding setting is off) and the forwards open on this computer. */
-  remotePorts: () => req<{ peers: { id: string; name: string; ports: { port: number; name: string; folder?: string }[]; error?: string }[]; forwards: { id: string; peer: string; peerName: string; remotePort: number; localPort: number }[] }>('GET', '/api/mesh/remote-ports'),
+  remotePorts: () => req<{ peers: { id: string; name: string; ports: { port: number; name: string; folder?: string }[]; any?: boolean; error?: string }[]; forwards: { id: string; peer: string; peerName: string; remotePort: number; localPort: number }[] }>('GET', '/api/mesh/remote-ports'),
   forwardPort: (peer: string, port: number) => req<{ forward: { id: string; peer: string; peerName: string; remotePort: number; localPort: number } }>('POST', '/api/mesh/forward', { peer, port }),
   unforwardPort: (id: string) => req<{ ok: true }>('DELETE', `/api/mesh/forward/${encodeURIComponent(id)}`),
   stopLocalServer: (pid: number, port: number) => req<{ ok: true }>('POST', '/api/boathouse-browser/servers/stop', { pid, port }),

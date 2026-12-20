@@ -139,14 +139,18 @@ export interface CodeMediaRef { id: string; name: string; kind: CodeMediaKind; m
 /** Caps per file, per message and per session. The server enforces them; the composer shows them. */
 export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024 * 1024, perMessage: 6, messageBytes: 20 * 1024 * 1024, perSession: 60, sessionBytes: 256 * 1024 * 1024, globalBytes: 2 * 1024 * 1024 * 1024, unsentMs: 24 * 3600_000, imageBytes: 3 * 1024 * 1024 + 768 * 1024, imagePx: 7900, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
 /** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */
-export interface CodeSendExtras { attachments?: string[]; files?: string[]; /** `@session` mentions: ids of other sessions of the same repo; their record rides the message as context (owner only). */ sessions?: string[]; /** `@model` mentions: model ids the agent should use for work it delegates this turn (its own model is unchanged). */ models?: string[]; /** `#123` mentions: pull request numbers of this repo, named to the agent as context. */ prs?: number[] }
+export interface CodeSendExtras { attachments?: string[]; files?: string[]; /** `@session` mentions: ids of other sessions of the same repo; their record rides the message as context (owner only). */ sessions?: string[]; /** `@model` mentions: model ids the agent should use for work it delegates this turn (its own model is unchanged). */ models?: string[]; /** `#123` mentions: pull request numbers of this repo, named to the agent as context. */ prs?: number[]; /** `@computer` mentions: machine ids, named to the agent as context. */ machines?: string[] }
 /** One row of the `@` list's second group: another coding session of the same repo. */
-export interface CodeMentionSession { id: string; title: string; engine: CodeEngineId }
+export interface CodeMentionSession { id: string; title: string; engine: CodeEngineId; /** Owned by a linked server: only a snapshot of its record travels, with the owner's name here. */ snapshot?: string }
+/** A folder row of the `@` list's Projects group: a pick inserts its path. */
+export interface CodeMentionProject { id: string; label: string; path: string }
+/** A computer row of the `@` list's Machines group. */
+export interface CodeMentionMachine { id: string; label: string }
 /** A model row of the `@` list. */
 export interface CodeMentionModel { id: string; label: string; engine: CodeEngineId }
 /** A pull request row of the `#` list. */
 export interface CodeMentionPr { number: number; title: string }
-export interface CodeMentionsRes { files: string[]; sessions?: CodeMentionSession[]; models?: CodeMentionModel[] }
+export interface CodeMentionsRes { files: string[]; sessions?: CodeMentionSession[]; models?: CodeMentionModel[]; projects?: CodeMentionProject[]; machines?: CodeMentionMachine[] }
 export interface CodePrsRes { prs: CodeMentionPr[] }
 
 /** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
@@ -160,6 +164,7 @@ export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent
   'cursor-cli': { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   grok: { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
+  cursor: { images: true, pdf: false, goal: 'pinned', compact: false }, // the SDK takes `images` on a send; a PDF has no slot
 }
 /** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git; Cursor's and Grok's CLIs have no approval hook, so Boathouse does its git too. */
 export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex' && engine !== 'cursor-cli' && engine !== 'grok'

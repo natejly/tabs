@@ -10,6 +10,8 @@ final class DeepLinkTests: XCTestCase {
     func testScreen() {
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://screen/agent1")!), .screen(agentId: "agent1"))
         XCTAssertNil(DeepLink.parse(URL(string: "boathouse://screen")!))
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://talk/agent1")!), .talk(agentId: "agent1"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://talk")!), .talk(agentId: nil))
     }
     func testFramesAndTaps() {
         let jpeg = Data([0xff, 0xd8, 0xff, 0xd9])
