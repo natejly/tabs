@@ -71,6 +71,8 @@ export interface BoxSource {
   servers?: LocalServer[]
   /** Dev servers on linked servers whose Port forwarding setting is on. */
   remote?: RemoteServer[]
+  /** Linked servers; `any` is set when that server lets a typed port through (Port forwarding: Any port). */
+  peers?: { id: string; name: string; any?: boolean }[]
   /** False when coding is off or the open chat is not a Bot: no Sessions panel, so no "Start a coding task…" row. */
   coding?: boolean
   /** The claude-code plugin is on: the New tab offers "New terminal". */
@@ -96,6 +98,13 @@ const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code',
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'terminal'>): OpenItem => itemFor({ type: 'code', id: s.terminal ? `term:${s.id}` : s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
 const codeRow = (): BoxRow => ({ id: 'startcode', group: 'Computer', kind: 'code', hint: 'Coding', label: 'Start coding session', act: { do: 'compose' } })
+/** T3's "forward a port": `forward 8080` (or `fwd 8080`) on the New tab; a port from 1024 up, or null. */
+export const typedPort = (q: string): number | null => { const m = /^(?:forward|fwd)\s+(\d{4,5})$/i.exec(q.trim()); const n = m ? Number(m[1]) : 0; return n >= 1024 && n <= 65535 ? n : null }
+/** The typed port on each linked server that allows it, as server rows (an existing forward of it keeps its address). */
+export const typedRemote = (q: string, peers: BoxSource['peers'], have: RemoteServer[] = []): RemoteServer[] => {
+  const port = typedPort(q)
+  return port === null ? [] : (peers ?? []).filter((p) => p.any).map((p) => have.find((h) => h.peer === p.id && h.port === port) ?? { peer: p.id, peerName: p.name, port, name: 'Port you typed' })
+}
 const serverRow = (v: LocalServer): BoxRow => ({ id: `server-${v.pid}-${v.port}`, group: 'Servers', kind: 'page', hint: 'Server', label: `localhost:${v.port}`, sub: [v.name, v.cwd?.split('/').pop()].filter(Boolean).join(' · '), url: `http://localhost:${v.port}`, act: { do: 'web', url: `http://localhost:${v.port}` } })
 const remoteRow = (v: RemoteServer): BoxRow => ({ id: `remote-${v.peer}-${v.port}`, group: 'Servers', kind: 'page', hint: 'Server', label: v.localPort ? `localhost:${v.localPort}` : `${v.peerName}:${v.port}`, sub: [v.localPort ? `${v.peerName}:${v.port}` : 'Forward to localhost', v.name, v.folder].filter(Boolean).join(' · '), ...(v.localPort ? { url: `http://localhost:${v.localPort}`, act: { do: 'web' as const, url: `http://localhost:${v.localPort}` } } : { act: { do: 'web' as const } }) })
 const termRow = (): BoxRow => ({ id: 'newterm', group: 'Computer', kind: 'terminal', hint: 'Terminal', label: 'New terminal', sub: 'A shell in your home folder', act: { do: 'terminal' } })
@@ -239,6 +248,8 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
       { id: 'servers', title: 'Local servers', layout: 'list', rows: [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)] },
     ]
+  } else if (typedRemote(q, src.peers).length) {
+    sections = [{ id: 'servers', title: `Forward port ${typedPort(q)}`, layout: 'list', rows: typedRemote(q, src.peers, src.remote).map(remoteRow) }]
   } else if (slashShortcuts(q, src).length) {
     const rows = slashShortcuts(q, src)
     sections = [{ id: 'shortcuts', title: 'Shortcuts', layout: 'list', rows }]

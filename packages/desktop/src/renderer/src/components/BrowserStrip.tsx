@@ -31,6 +31,7 @@ import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
 import { pinTab } from '../lib/pinnedActions'
 import { Avatar, Tooltip } from '../ui'
 import { api } from '../api'
+import { tunnelMoves, type TunnelMove } from '../lib/previewTunnel'
 import { Favicon } from './Favicon'
 import { GroupBubble } from './GroupBubble'
 import { addToGroup, editGroup, groupOf, newGroup, placeInGroup, pruneGroups, removeFromGroup, useTabGroups, type TabGroup } from '../lib/tabGroups'
@@ -339,6 +340,10 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   const lv = useTabLive(tab?.id ?? '')
   const { toast } = useApp()
   const [sub, setSub] = useState<'move' | 'send' | 'group' | null>(null) // the menu shows the Bots a tab can move or be sent to
+  const [tunnel, setTunnel] = useState<TunnelMove[]>([]) // a localhost page: show it from a linked server (or back from one)
+  const tabUrl = tab?.kind === 'web' ? webUrlOf(tab.ref) : ''
+  useEffect(() => { if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+/.test(tabUrl)) api.remotePorts().then((r) => setTunnel(tunnelMoves(tabUrl, r.peers, r.forwards))).catch(() => {}) }, [tabUrl])
+  const moveTunnel = (m: TunnelMove) => { onClose(); void (async () => { try { const to = m.forward ? new URL(m.url) : null; if (to && m.forward) { to.port = String((await api.forwardPort(m.forward.peer, m.forward.port)).forward.localPort) } openWebTab(tab!.botId, to ? to.href : m.url, { from: tab!.id }); if (count < 2) onAct('close') } catch (e) { toast(e instanceof Error ? e.message : 'Could not move this page') } })() }
   if (!tab) return null
   const mode = sendMode(tab)
   const cur = st.current, prev = st.mru.find((x) => x !== cur && st.items.some((i) => i.id === x))
@@ -390,6 +395,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
         {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
         {tab.kind === 'web' && !isFileRef(tab.ref) && <>
           {bots.length > 1 && entry({ label: 'Move to…', run: () => setSub('move') })}
+          {tunnel.map((m) => entry({ label: m.label, run: () => moveTunnel(m) }))}
           {bots.some((b) => b.id !== tab.botId) && <>
             <div className="bs-menu-head">Hand to</div>
             {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, hand))} {/* not the Bot that already holds the tab: handing it to itself does nothing */}
