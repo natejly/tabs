@@ -2361,6 +2361,7 @@ button.reaction-pill { cursor: pointer; }
 
 /* Idle CPU: a window without focus pauses every animation; reduced motion also stops the idle-only avatar loops (blink, rock, breathe, drift). Status motion (spinners, working/thinking) is untouched. */
 html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-state: paused !important; }
+/* ...but only looping ones. A one-shot entrance (a new chat's fade, a tab's tab-in, a new message's msg-rise) starts at opacity 0: paused, it left new chats and newly shown tabs invisible until the window was clicked. Finite animations keep running while unfocused; they end in a fraction of a second. (motion.css) */
 @media (prefers-reduced-motion: reduce) {
   .pb .eyes, .bhm[data-anim="blink"] .bhm-eyes, .rower .eyes, .rower.st-idle .boat, .rower.st-idle .body, .rower.st-idle .waves, .rower.st-idle .zz, .mow-bob > .bhm, .mow-wave, .mow-ripple { animation: none; }
 }

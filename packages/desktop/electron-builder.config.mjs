@@ -43,7 +43,7 @@ export default {
     hardenedRuntime: !localSelfSigned,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
-    sign: 'build/sign.mjs', // only narrows the Computer Use helper's entitlements; otherwise electron-builder's default signer
+    sign: 'build/sign.mjs', // narrows the Computer Use helper's entitlements and ad-hoc signs when package.mjs chose an unsigned build; otherwise electron-builder's default signer
     binaries,
     notarize,
     extendInfo: {
