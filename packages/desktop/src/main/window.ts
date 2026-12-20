@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeTheme, session, shell, systemPreferences } from 'electron'
+import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
 import { installAppTextMenu } from './webMenu'
 import { isOpenableExternally } from './external'
@@ -8,6 +8,7 @@ import { pageCsp } from './remote'
 import { remoteServer } from './server'
 import { darwinFrame, vibrancyMaterial } from './frame'
 import { mediaAllowed } from './shortcuts'
+import { watchGlassAccent } from './accent'
 import { reloadOnCrash, savedBounds, trackWindowState } from './windowLifecycle'
 
 export function openExternalSafe(raw: string): boolean {
@@ -84,10 +85,10 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
 }
 
 /** macOS sidebar vibrancy behind a transparent page; the renderer keeps .main solid. Off elsewhere and under Reduce Transparency (the page then paints opaque). */
-const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !systemPreferences.accessibilityDisplayShouldReduceTransparency
+export const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !nativeTheme.prefersReducedTransparency
 
 export function createWindow(): BrowserWindow {
-  const vibrant = wantVibrancy()
+  let vibrant = wantVibrancy() // live: Reduce Transparency can flip while the window is open (syncVibrancy)
   const saved = savedBounds()
   const win = new BrowserWindow({
     width: saved?.width ?? 1280,
@@ -106,8 +107,18 @@ export function createWindow(): BrowserWindow {
   trackWindowState(win)
   reloadOnCrash(win)
   if (process.platform !== 'darwin') win.setMenuBarVisibility(false) // Linux/Windows: no File/Edit bar; the app menu (and its accelerators) stays installed
-  const sync = () => { win.setBackgroundColor(vibrant ? '#00000000' : windowBg()); if (vibrant) win.setVibrancy(vibrancyMaterial(nativeTheme.shouldUseDarkColors)) } // themeSource follows the app theme (ipc setTheme), so the material follows it too
+  // themeSource follows the app theme (ipc setTheme), so the material follows it too. Also the live path for Reduce Transparency / Increase Contrast.
+  const sync = () => {
+    if (win.isDestroyed()) return
+    vibrant = wantVibrancy()
+    win.setVibrancy(vibrant ? vibrancyMaterial(nativeTheme.shouldUseDarkColors) : null)
+    win.setBackgroundColor(vibrant ? '#00000000' : windowBg())
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:a11y', { vibrancy: vibrant, highContrast: nativeTheme.shouldUseHighContrastColors })
+  }
   nativeTheme.on('updated', sync)
+  win.on('focus', sync) // backstop: prefersReducedTransparency is not one of nativeTheme's 'updated' triggers
+  win.webContents.on('ipc-message', (_e, ch) => { if (ch === 'desktop:a11yChanged') sync() }) // the page's own media-query change events
+  watchGlassAccent(win)
   win.on('closed', () => nativeTheme.off('updated', sync))
   win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))
   const fs = (on: boolean) => { if (!win.webContents.isDestroyed()) win.webContents.send('desktop:fullscreen', on) }

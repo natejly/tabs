@@ -86,7 +86,7 @@
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: inset 0 0 0 0 transparent; /* no inner highlight (kept as a token for themes) */
   --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.32), 0 24px 56px rgba(0, 0, 0, 0.28);
-  --glass-blur: 0px; /* backdrop blur is only the Quick panel's (glass.css .quick-card) */
+  --glass-blur: 0px; /* backdrop blur is only the Quick panel's (glass.css .quick-card) and the Liquid Glass surfaces (ui/glass.css) */
   --glass-saturate: 1;
 
   /* Continuous, concentric scale: inner radius = outer radius - padding (--r-inner). Settings > radius still overrides sm..xl inline. */
@@ -925,6 +925,15 @@ html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 .codeblock pre { margin: 0; padding: var(--s-3); overflow-x: auto; font: 13px/1.55 var(--mono); }
 .subagent-log .codeblock pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
 .codeblock pre { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; } /* the one place a scrollbar shows: a long line has a visible way to scroll, beyond the edge fade */
+.codeblock pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+.codeblock-head > .ui-btn:first-of-type, .codeblock-head > button:first-of-type { margin-left: auto; }
+.codeblock-preview { padding: var(--s-3); }
+.codeblock-preview > .md > :last-child { margin-bottom: 0; }
+.md-alert { margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-4); border-left: 3px solid var(--alert, var(--border-strong)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--alert, var(--border-strong)) 10%, transparent); }
+.md-alert > :last-child { margin-bottom: 0; }
+.md-alert-title { font-weight: 600; font-size: var(--fs-1); color: var(--alert, var(--text)); margin-bottom: var(--s-1); }
+.md-alert-note { --alert: var(--accent, #4493f8); } .md-alert-tip { --alert: var(--ok, #3fb950); } .md-alert-important { --alert: #ab7df8; }
+.md-alert-warning { --alert: var(--warn, #d29922); } .md-alert-caution { --alert: var(--danger, #f85149); }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 /* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
 :root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #8b949e; }

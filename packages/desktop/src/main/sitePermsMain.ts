@@ -56,7 +56,7 @@ function askOwner(wc: WebContents, origin: string, kinds: SitePermKind[]): Promi
       if (!host.isDestroyed()) host.send('web:permission-end', { reqId })
       resolve(allow)
     }
-    const off = whileOpen(wc, PROMPT_MS, (timedOut) => end(false, false, timedOut)) // a timeout counts as a dismissal, leaving the page does not
+    const off = whileOpen(wc, PROMPT_MS, () => end(false, false)) // neither a timeout nor leaving the page counts as a dismissal: a prompt on a hidden keep-alive tab is invisible, and three of them must not deny the site until restart
     held.set(reqId, { host, wcId: wc.id, end })
     host.send('web:permission', { reqId, guestId: wc.id, origin, kinds })
   })
