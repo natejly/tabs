@@ -71,6 +71,9 @@ function rangeLabel(blocks: Block[]): string {
   return a === b ? a : `${a}-${b}`
 }
 
+/** Prefix of the fold reminder: it moves or vanishes between rounds, so history fingerprints (claude-plan fp) skip text that starts with it. */
+export const NUDGE_TAG = '<ctx-nudge/>'
+
 export function nudgeText(msgs: Msg[], blocks: Block[]): string | undefined {
   const folded = dueBlocks(blocks)
   if (folded) {
@@ -102,7 +105,8 @@ export function fold(ctx: Ctx, session: string, msgs: Msg[]): Msg[] {
   const blocks = rows(ctx, session)
   const open: Msg[] = []
   msgs.forEach((m, i) => { if (!covers(blocks, i)) open.push(tag(m, i)) })
-  const nudge = nudgeText(msgs, blocks)
+  const raw = nudgeText(msgs, blocks)
+  const nudge = raw && `${NUDGE_TAG}\n${raw}`
   if (nudge) {
     if (!open.length) open.push({ role: 'user', content: [{ type: 'text', text: nudge }] })
     else {
