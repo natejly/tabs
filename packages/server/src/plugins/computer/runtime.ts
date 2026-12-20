@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { arch, homedir, release } from 'node:os'
+import { arch, homedir, release, totalmem } from 'node:os'
 import type { BoxRuntimeInfo } from '@boathouse/protocol'
 import { findCli, spawnCli, type CliResult } from './backend.js'
 
@@ -65,6 +65,9 @@ export async function detect(d: Deps = realDeps): Promise<BoxRuntimeInfo[]> {
   ]
 }
 
+/** Colima's VM defaults to 2 GB, one box. Half the Mac's memory, 4 to 12 GB: room for the box cap (see createDockerBox) without starving macOS. */
+export const colimaMemoryGb = (total: number = totalmem()): number => Math.min(12, Math.max(4, Math.floor(total / 1024 ** 3 / 2)))
+
 const lastLine = (s: string) => s.trim().split('\n').pop()?.trim() ?? ''
 
 /** Start a stopped runtime and wait until it answers. Returns an owner-readable error, or undefined when it is up. Total time capped at `limitMs`. */
@@ -77,7 +80,7 @@ export async function startRuntime(r: BoxRuntimeInfo, d: Deps = realDeps, limitM
     return p.code === 0 ? undefined : /permission denied/i.test(p.combined) ? LINUX_DOCKER_GROUP : LINUX_DOCKER_START
   }
   const kick: [string, string[]] | undefined = r.id === 'apple-container' ? ['container', ['system', 'start', '--enable-kernel-install']]
-    : r.flavor === 'colima' ? ['colima', ['start']]
+    : r.flavor === 'colima' ? ['colima', ['start', '--memory', String(colimaMemoryGb())]]
     : r.flavor === 'orbstack' ? ['open', ['-a', 'OrbStack']]
     : r.flavor === 'docker-desktop' ? ['open', ['-a', 'Docker']] : undefined
   // ponytail: a bare docker CLI with no known app behind it (remote context, Podman shim) cannot be started from here.

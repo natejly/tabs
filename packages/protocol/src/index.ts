@@ -177,6 +177,10 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeId
+  /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
+  liquidGlass: boolean
+  /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
+  glassOpacity: number
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -464,6 +468,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  liquidGlass: true,
+  glassOpacity: 80,
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
@@ -1940,6 +1946,14 @@ export interface DesktopApi {
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); the native chrome follows the theme's light/dark base. */
   setTheme(t: Settings['theme']): Promise<void>
+  /** Reports the Liquid Glass switch; main rebuilds the quick-entry window as a native-vibrancy panel (or the plain one). */
+  setGlass?(on: boolean): Promise<void>
+  /** The page's Reduce Transparency / Increase Contrast media query changed: main re-syncs vibrancy. */
+  a11yChanged?(): void
+  /** Main's live vibrancy and contrast state (Reduce Transparency, Increase Contrast). */
+  onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
+  /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
+  onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
@@ -1968,7 +1982,9 @@ export interface DesktopApi {
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
-    onNav(cb: (dir: 'back' | 'forward') => void): () => void
+    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source') => void): () => void
+    /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
+    dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
