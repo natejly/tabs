@@ -1,0 +1,83 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Ctx } from '../../ctx.js'
+import { HttpError, errMsg } from '../../util.js'
+import { env as gitEnv, NO_EXEC } from './git.js'
+import { env as ghEnv, ghProblem } from './gh.js'
+import { addRepo, isRepo } from './repos.js'
+import { config, repoOf, saveConfig } from './store.js'
+import { childEnv } from './term.js'
+
+/** Add a project (docs/coding-orchestration.md P25): clone from a URL, create a new folder with a first commit, initialise git in a plain folder, publish to GitHub. Owner-only routes call these; each one ends in the same approved-folder record as "Choose a folder". */
+export const DEFAULT_PROJECTS_ROOT = (): string => path.join(os.homedir(), 'boathouse-projects')
+const IDENT = ['-c', 'user.name=Tabs', '-c', 'user.email=tabs@localhost'] // only a fallback: a configured identity still wins through the env below
+
+/** `owner/repo` is GitHub shorthand; https://, ssh:// and git@host:path URLs are cloned as given. Anything else (a local path, `ext::`, a leading dash) is refused. */
+export function cloneUrl(raw: string): string {
+  const v = raw.trim()
+  if (/^\w[\w.-]*\/\w[\w.-]*$/.test(v)) return `https://github.com/${v.replace(/\.git$/, '')}.git`
+  if (/^(https:\/\/|ssh:\/\/)[\w.@:~+-]+(\/[\w.@:~+%-]+)+\/?$/.test(v) || /^git@[\w.-]+:[\w.@~+/-]+$/.test(v)) return v
+  throw new HttpError(400, 'Use an https:// or ssh URL, git@host:owner/repo, or owner/repo for GitHub.')
+}
+/** The folder name a clone URL or a project name gives. */
+export const folderName = (v: string): string => v.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop()!.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 64)
+
+const run = async (cwd: string, args: string[], timeout = 60_000): Promise<string> => {
+  const e = { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv
+  return String((await gitEnv.execFile('git', [...NO_EXEC, ...args], { cwd, timeout, maxBuffer: 4 * 1024 * 1024, env: e })).stdout)
+}
+const fail = (what: string, e: unknown): never => { throw new HttpError(400, `${what}: ${errMsg(e)}`.slice(0, 300)) }
+
+function parentDir(ctx: Ctx, parent: string | undefined, safeDir: (p: string) => string | undefined): string {
+  const root = parent ?? DEFAULT_PROJECTS_ROOT()
+  if (parent) { const m = safeDir(parent); if (m) throw new HttpError(400, `parent: ${m}`) } else fs.mkdirSync(root, { recursive: true })
+  return fs.realpathSync(root)
+}
+function freeDir(root: string, name: string): string {
+  if (!name) throw new HttpError(400, 'Give the project a name.')
+  for (let n = 1; n < 100; n++) { const d = path.join(root, n === 1 ? name : `${name}-${n}`); if (!fs.existsSync(d)) return d }
+  throw new HttpError(409, 'That folder name is taken.')
+}
+const firstCommit = async (dir: string, readme?: string): Promise<void> => {
+  await run(dir, ['init', '-q']); await run(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+  if (readme) { fs.writeFileSync(path.join(dir, 'README.md'), `# ${readme}\n`); await run(dir, ['add', '--', 'README.md']) }
+  await run(dir, [...IDENT, '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', readme ? 'Initial commit' : 'Initial commit (Tabs)'])
+}
+
+export async function cloneProject(ctx: Ctx, url: string, parent: string | undefined, safeDir: (p: string) => string | undefined) {
+  const u = cloneUrl(url)
+  const dir = freeDir(parentDir(ctx, parent, safeDir), folderName(u))
+  try { await run(path.dirname(dir), ['-c', 'protocol.ext.allow=never', '-c', 'protocol.file.allow=never', 'clone', '--', u, dir], 600_000) } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); return fail('Clone failed', e) }
+  return addRepo(ctx, dir)
+}
+
+export async function createProject(ctx: Ctx, name: string, parent: string | undefined, safeDir: (p: string) => string | undefined) {
+  const dir = freeDir(parentDir(ctx, parent, safeDir), folderName(name))
+  try { fs.mkdirSync(dir); await firstCommit(dir, path.basename(dir)) } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); return fail('Could not create the project', e) }
+  return addRepo(ctx, dir, name.trim().slice(0, 80))
+}
+
+/** A plain folder becomes a git repo with one empty commit (never `add -A`: it may hold secrets), and its record switches to git. */
+export async function initProject(ctx: Ctx, id: string) {
+  const r = repoOf(ctx, id)
+  if (!r || r.machineId || !fs.existsSync(r.path)) throw new HttpError(404, 'No such folder on this computer')
+  if (isRepo(r.path)) throw new HttpError(409, 'That folder is already a git repository.')
+  try { await firstCommit(r.path) } catch (e) { return fail('git init failed', e) }
+  const cfg = config(ctx)
+  saveConfig(ctx, { ...cfg, repos: cfg.repos.map((x) => { if (x.id !== id) return x; const { vcs: _v, ...rest } = x; return { ...rest, base: 'main' } }) })
+  return config(ctx)
+}
+
+/** `gh repo create --source . --push` for a repo with no origin. Private unless the owner picks public. Needs a signed-in gh; the shape is allowlisted in gh.ts. */
+export async function publishProject(ctx: Ctx, id: string, visibility: 'private' | 'public') {
+  const r = repoOf(ctx, id)
+  if (!r || r.machineId || !isRepo(r.path)) throw new HttpError(404, 'No such git folder on this computer')
+  if ((await run(r.path, ['remote']).catch(() => '')).trim()) throw new HttpError(409, 'This repository already has a remote.')
+  const bad = await ghProblem(); if (bad) throw new HttpError(409, `${bad}. Sign in with gh to publish.`)
+  const name = folderName(r.path)
+  try {
+    const out = await ghEnv.execFile('gh', ['repo', 'create', name, `--${visibility}`, '--source', '.', '--remote', 'origin', '--push'], { cwd: r.path, timeout: 120_000, maxBuffer: 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } })
+    return { ok: true as const, output: String(out.stdout).trim().slice(0, 500) }
+  } catch (e) { return fail('Publish failed', e) }
+}
