@@ -221,6 +221,8 @@ export interface Settings {
   toolCallFilter: 'all' | 'failures' | 'zen'
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
   followUpDefault: 'steer' | 'queue'
+  /** Clicking a subagent in a coding transcript opens its timeline as a tab beside the session (`tab`) or expands it in place (`main`); ⌘/Ctrl-click or middle-click does the other. */
+  subagentClick: 'tab' | 'main'
   /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
   resizeImages: boolean
   /** Installed skills of the Bot show in the slash menu. */
@@ -550,6 +552,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',
+  subagentClick: 'tab',
   resizeImages: true,
   slashSkills: true,
   openAtLastMessage: false,
