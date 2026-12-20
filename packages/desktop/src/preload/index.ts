@@ -98,6 +98,7 @@ const api: DesktopApi = {
     onPermission: (cb) => sub('web:permission', cb),
     onPermissionEnd: (cb) => sub('web:permission-end', cb),
     onPointerLock: (cb) => sub('web:pointer-lock', cb),
+    onCapture: (cb) => sub('web:capture', cb),
     permissionAnswer: (reqId, allow) => ipcRenderer.invoke('web:permission-answer', reqId, allow),
     sitePermissions: {
       get: () => ipcRenderer.invoke('web:sitePermissions:get'),
@@ -105,6 +106,7 @@ const api: DesktopApi = {
       forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
     },
     clearSiteData: (origin, profile) => ipcRenderer.invoke('web:clearSiteData', origin, profile),
+    clearCache: (profile) => ipcRenderer.invoke('web:clearCache', profile),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),

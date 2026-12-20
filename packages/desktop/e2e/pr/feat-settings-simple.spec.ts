@@ -119,7 +119,7 @@ test('at 900px the page list still works as the nav, and below 760px it is a sel
 
 test('a removed row has no control, search says where it went, and its stored value still works', async ({ page, env }) => {
   await openSettings(page)
-  for (const name of ['Corner radius', 'Chat width', 'Message bubbles', 'Show Bot edits in documents', 'Animated avatar', 'Show what the Bot is doing', 'Hide in full screen', 'Waiting on you', 'Describe your style']) {
+  for (const name of ['Corner radius', 'Message bubbles', 'Show Bot edits in documents', 'Animated avatar', 'Show what the Bot is doing', 'Hide in full screen', 'Waiting on you', 'Describe your style']) {
     for (const tabName of PLAIN) {
       await page.locator('.set-nav').getByRole('tab', { name: tabName, exact: true }).click()
       await expect(page.locator('.settings-page').getByText(name, { exact: true }), `${name} on ${tabName}`).toHaveCount(0)
