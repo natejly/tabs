@@ -13,7 +13,7 @@ function initOf(chord: string, mac: boolean): KeyboardEventInit {
     shiftKey: p.includes('Shift'), altKey: p.includes('Alt'), metaKey: mod && mac, ctrlKey: (mod && !mac) || p[0] === 'Ctrl', bubbles: true, cancelable: true }
 }
 
-const AREAS = ['.rail', '.cs-chat', '.stage']
+const AREAS = ['.rail', '.cs-chat', '.tp', '.stage'] // .tp: a terminal pane on the Stage (before .stage: focus inside it matches both)
 const shown = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).offsetParent !== null
 /** F6 / Shift+F6: move focus to the next / previous area (sidebar, chat, tabs), wrapping. */
 function cycleArea(dir: 1 | -1) {
@@ -23,6 +23,7 @@ function cycleArea(dir: 1 | -1) {
   const to = vis[(cur + dir + vis.length * 2) % vis.length]!
   if (to === '.cs-chat') return emit('focus-composer')
   const root = document.querySelector<HTMLElement>(to)!
+  if (to === '.tp') return void root.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus()
   root.querySelector<HTMLElement>('[data-nav-item][aria-current], [data-nav-item], [role="tab"][aria-selected="true"], button, [href], input, [tabindex="0"]')?.focus()
 }
 /** Shift+F10: the context menu of the focused item, as a right click on it. */
