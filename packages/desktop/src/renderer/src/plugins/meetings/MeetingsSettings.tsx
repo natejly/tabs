@@ -8,17 +8,18 @@ import { Sec } from '../../pages/common'
 import { ShortcutField } from '../../pages/ShortcutField'
 import { Field, Switch } from '../../ui'
 import { TranscriberFields } from '../../components/TranscriberFields'
+import { t } from '../../../../shared/i18n'
 
 const SWITCHES: { key: 'summary' | 'liveExpand' | 'liveAnswers' | 'diarize' | 'autoAnswer'; label: string; hint?: string }[] = [
-  { key: 'summary', label: 'Write enhanced notes when a meeting ends' },
-  { key: 'liveExpand', label: 'Expand notes live' },
-  { key: 'liveAnswers', label: 'Live answers from my documents' },
-  { key: 'diarize', label: 'Label speakers', hint: 'Needs the Small (English, speaker turns) whisper model.' },
-  { key: 'autoAnswer', label: 'Answer questions automatically', hint: 'The assist overlay answers questions it hears from the other side.' },
+  { key: 'summary', get label() { return t('Write enhanced notes when a meeting ends') } },
+  { key: 'liveExpand', get label() { return t('Expand notes live') } },
+  { key: 'liveAnswers', get label() { return t('Live answers from my documents') } },
+  { key: 'diarize', get label() { return t('Label speakers') }, get hint() { return t('Needs the Small (English, speaker turns) whisper model.') } },
+  { key: 'autoAnswer', get label() { return t('Answer questions automatically') }, get hint() { return t('The assist overlay answers questions it hears from the other side.') } },
 ]
 const PAUSES = [400, 500, 600, 700, 800, 1000]
 const SHORTCUTS: { key: OverlayShortcutKey; label: string }[] = [
-  { key: 'toggle', label: 'Show overlay' }, { key: 'say', label: 'What should I say' }, { key: 'screen', label: 'Ask about my screen' },
+  { key: 'toggle', get label() { return t('Show overlay') } }, { key: 'say', get label() { return t('What should I say') } }, { key: 'screen', get label() { return t('Ask about my screen') } },
 ]
 
 /** Settings > General > Meetings. Per device (localStorage), not synced to the server. */
@@ -60,8 +61,8 @@ export function MeetingsSettings() {
     </select>
   )
   return (
-    <Sec title="Preferences">
-      <Field label="Default Bot for meeting notes">
+    <Sec title={t('Preferences')}>
+      <Field label={t('Default Bot for meeting notes')}>
         {(id) => <select id={id} value={agent} onChange={(e) => { setAgent(e.target.value); prefs.set('meetings.defaultAgent', e.target.value) }}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </Field>
       <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
@@ -76,23 +77,23 @@ export function MeetingsSettings() {
           </div>
         </div>
       ))}
-      <Field label="Overlay pause before answering">
+      <Field label={t('Overlay pause before answering')}>
         {(id) => (
           <>
-            <select id={id} value={mp.fastSilenceMs} onChange={(e) => void savePrefs({ fastSilenceMs: Number(e.target.value) })}>{PAUSES.map((n) => <option key={n} value={n}>{n} ms</option>)}</select>
-            <span className="hint desc">How long the other side must pause before the overlay hears a question. Lower is faster but cuts more mid-sentence. Applies from the next meeting.</span>
+            <select id={id} value={mp.fastSilenceMs} onChange={(e) => void savePrefs({ fastSilenceMs: Number(e.target.value) })}>{PAUSES.map((n) => <option key={n} value={n}>{t('{n} ms', { n })}</option>)}</select>
+            <span className="hint desc">{t('How long the other side must pause before the overlay hears a question. Lower is faster but cuts more mid-sentence. Applies from the next meeting.')}</span>
           </>
         )}
       </Field>
-      <Field label="Check questions before answering">
+      <Field label={t('Check questions before answering')}>
         {(id) => (
           <>
             <select id={id} value={mp.questionCheck} onChange={(e) => void savePrefs({ questionCheck: e.target.value as MeetingPrefs['questionCheck'] })}>
-              <option value="off">Off</option>
-              <option value="local">On this Mac</option>
-              <option value="openai">Background model (higher accuracy)</option>
+              <option value="off">{t('Off')}</option>
+              <option value="local">{t('On this Mac')}</option>
+              <option value="openai">{t('Background model (higher accuracy)')}</option>
             </select>
-            <span className="hint desc">{mp.questionCheck === 'openai' ? 'Asks the Background model (Settings > Models) whether the line is a question for you.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : 'Every line that looks like a question gets an answer.'}</span>
+            <span className="hint desc">{mp.questionCheck === 'openai' ? t('Asks the Background model (Settings > Models) whether the line is a question for you.') : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : t('Every line that looks like a question gets an answer.')}</span>
           </>
         )}
       </Field>
@@ -105,26 +106,26 @@ export function MeetingsSettings() {
         <div className="field">
           <div className="row gap-3">
             <div className="grow stack">
-              <span className="item-title">Hide overlay from screen share</span>
-              <span className="hint">Off: the overlay is a normal window and shows up in screen shares and recordings. Don't use this in interviews or exams that ban AI help. Some capture tools can still see it.</span>
+              <span className="item-title">{t('Hide overlay from screen share')}</span>
+              <span className="hint">{t('Off: the overlay is a normal window and shows up in screen shares and recordings. Don\'t use this in interviews or exams that ban AI help. Some capture tools can still see it.')}</span>
             </div>
-            <Switch checked={os.hideFromShare} label="Hide overlay from screen share" onChange={(v) => void saveOverlay({ hideFromShare: v })} />
+            <Switch checked={os.hideFromShare} label={t('Hide overlay from screen share')} onChange={(v) => void saveOverlay({ hideFromShare: v })} />
           </div>
         </div>
       )}
-      <Field label="Microphone">{dev(mic, setMic, 'meetings.micDevice', 'Default microphone')}</Field>
-      <Field label="System audio device">{dev(sys, setSys, 'meetings.systemDevice', 'None')}</Field>
-      <p className="hint desc">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Tabs installs nothing.</p>
+      <Field label={t('Microphone')}>{dev(mic, setMic, 'meetings.micDevice', 'Default microphone')}</Field>
+      <Field label={t('System audio device')}>{dev(sys, setSys, 'meetings.systemDevice', 'None')}</Field>
+      <p className="hint desc">{t('To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Tabs installs nothing.')}</p>
       <div className="field">
         <div className="row gap-3">
           <div className="grow stack">
-            <span className="item-title">Suggest taking notes</span>
-            <span className="hint desc">Shows a banner when a calendar meeting is about to start. It never records by itself.</span>
+            <span className="item-title">{t('Suggest taking notes')}</span>
+            <span className="hint desc">{t('Shows a banner when a calendar meeting is about to start. It never records by itself.')}</span>
           </div>
-          <Switch checked={suggest} label="Suggest taking notes" onChange={(v) => { setSuggest(v); prefs.setSuggest(v) }} />
+          <Switch checked={suggest} label={t('Suggest taking notes')} onChange={(v) => { setSuggest(v); prefs.setSuggest(v) }} />
         </div>
       </div>
-      <p className="hint desc">Audio goes to the transcription engine chosen in Settings (local whisper.cpp by default, OpenAI if you pick it) and transcripts are stored on the server host.</p>
+      <p className="hint desc">{t('Audio goes to the transcription engine chosen in Settings (local whisper.cpp by default, OpenAI if you pick it) and transcripts are stored on the server host.')}</p>
     </Sec>
   )
 }

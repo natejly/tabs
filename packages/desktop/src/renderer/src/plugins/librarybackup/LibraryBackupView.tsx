@@ -5,6 +5,7 @@ import { formatRelative } from '../../lib/format'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 import { askConfirm, Banner, Button, Checkbox, Field, SegmentedControl, Select, Spinner, Switch } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 // Client types for /api/apps/librarybackup (server: packages/server/src/plugins/librarybackup).
 type Schedule = 'off' | 'daily' | 'weekly'
@@ -28,7 +29,7 @@ const api = {
   remote: () => req<Remote[]>('GET', `${base}/remote`),
   restore: (b: { scope: string; into?: string; itemId?: string }) => req<Restored>('POST', `${base}/restore`, b),
 }
-const SCHEDULES: { value: Schedule; label: string }[] = [{ value: 'off', label: 'Off' }, { value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }]
+const SCHEDULES: { value: Schedule; label: string }[] = [{ value: 'off', get label() { return t('Off') } }, { value: 'daily', get label() { return t('Daily') } }, { value: 'weekly', get label() { return t('Weekly') } }]
 
 const restoredText = (r: Restored) => {
   const parts = [`${r.restored} restored`, `${r.unchanged} already up to date`, ...(r.copies ? [`${r.copies} kept beside a newer local copy as "(restored)"`] : []), ...(r.failed ? [`${r.failed} failed`] : [])]
@@ -50,29 +51,29 @@ function RestorePanel({ bots, enabled }: { bots: State['bots']; enabled: boolean
   const restore = async (r: Remote, item?: RemoteItem) => {
     const to = target(r)
     const toName = bots.find((b) => b.id === to)?.name ?? r.name
-    if (!(await askConfirm({ title: item ? `Restore ${item.title}?` : `Restore ${r.name}'s Library?`, body: `Into ${toName}. Items that are newer here are never overwritten: the backup copy is saved beside them with "(restored)" in the name.`, confirmLabel: 'Restore' }))) return
+    if (!(await askConfirm({ title: item ? `Restore ${item.title}?` : `Restore ${r.name}'s Library?`, body: `Into ${toName}. Items that are newer here are never overwritten: the backup copy is saved beside them with "(restored)" in the name.`, confirmLabel: t('Restore') }))) return
     setBusy(true); setMsg(null)
     try { setMsg({ ok: true, text: restoredText(await api.restore({ scope: r.scope, into: to, ...(item ? { itemId: item.id } : {}) })) }) } catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false) }
   }
   return (
     <div className="stack">
-      <strong>Restore from Drive</strong>
-      <span className="row gap"><Button size="sm" disabled={busy || !enabled} loading={busy && !remote} onClick={() => void load()}>{remote ? 'Refresh' : 'Show what is in Drive'}</Button></span>
-      {!enabled && <span className="hint">Turn on Library backup and choose its account to see what is in Drive.</span>}
-      {remote && !remote.length && <span className="hint">No Library backup in this account's Drive yet.</span>}
+      <strong>{t('Restore from Drive')}</strong>
+      <span className="row gap"><Button size="sm" disabled={busy || !enabled} loading={busy && !remote} onClick={() => void load()}>{remote ? t('Refresh') : t('Show what is in Drive')}</Button></span>
+      {!enabled && <span className="hint">{t('Turn on Library backup and choose its account to see what is in Drive.')}</span>}
+      {remote && !remote.length && <span className="hint">{t('No Library backup in this account\'s Drive yet.')}</span>}
       {remote?.map((r) => (
         <div key={r.scope} className="card stack">
-          <span className="row gap"><span>{r.name}</span><span className="hint">{r.items.length} items, backed up {formatRelative(r.updatedAt, Date.now())}</span></span>
+          <span className="row gap"><span>{r.name}</span><span className="hint">{t('{length} items, backed up {v1}', { length: r.items.length, v1: formatRelative(r.updatedAt, Date.now()) })}</span></span>
           {r.kind === 'bot' && (
-            <Field label="Restore into">{(id) => <Select id={id} label="Restore into" value={target(r)} placeholder="Choose a Bot" options={bots.map((b) => ({ value: b.id, label: b.name }))} onChange={(v) => setInto({ ...into, [r.scope]: v })} />}</Field>
+            <Field label={t('Restore into')}>{(id) => <Select id={id} label={t('Restore into')} value={target(r)} placeholder={t('Choose a Bot')} options={bots.map((b) => ({ value: b.id, label: b.name }))} onChange={(v) => setInto({ ...into, [r.scope]: v })} />}</Field>
           )}
           <span className="row gap">
-            <Button size="sm" variant="primary" disabled={busy || !target(r)} onClick={() => void restore(r)}>Restore all</Button>
-            <Button size="sm" variant="ghost" onClick={() => setOpen(open === r.scope ? null : r.scope)}>{open === r.scope ? 'Hide items' : 'Pick one item'}</Button>
+            <Button size="sm" variant="primary" disabled={busy || !target(r)} onClick={() => void restore(r)}>{t('Restore all')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setOpen(open === r.scope ? null : r.scope)}>{open === r.scope ? t('Hide items') : t('Pick one item')}</Button>
           </span>
           {open === r.scope && (
             <ul className="stack">{r.items.map((i) => (
-              <li key={i.id} className="row gap"><span className="mono">{i.path}</span><Button size="sm" variant="ghost" disabled={busy || !target(r)} onClick={() => void restore(r, i)}>Restore</Button></li>
+              <li key={i.id} className="row gap"><span className="mono">{i.path}</span><Button size="sm" variant="ghost" disabled={busy || !target(r)} onClick={() => void restore(r, i)}>{t('Restore')}</Button></li>
             ))}</ul>
           )}
         </div>
@@ -91,7 +92,7 @@ export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): 
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => api.get().then((s) => { setSt(s); setCfg(s.config) }).catch((e) => setErr(errText(e))), [])
   useEffect(() => { void load() }, [load])
-  if (!st || !cfg) return <Sec title="Library backup" setting={setting}>{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label="Loading…" />}</Sec>
+  if (!st || !cfg) return <Sec title={t('Library backup')} setting={setting}>{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label={t('Loading…')} />}</Sec>
 
   const act = async (fn: () => Promise<string | void>) => {
     setBusy(true); setErr(null); setNote(null)
@@ -105,38 +106,38 @@ export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): 
   const r = st.lastRun
 
   return (
-    <Sec title="Library backup" setting={setting}>
-      <p className="hint desc">Copies each Bot's Library (files, canvases and crew files) into a "Tabs Backup" folder in your Google Drive, so it survives a lost computer. Only what changed is uploaded. Off by default.</p>
+    <Sec title={t('Library backup')} setting={setting}>
+      <p className="hint desc">{t('Copies each Bot\'s Library (files, canvases and crew files) into a "Tabs Backup" folder in your Google Drive, so it survives a lost computer. Only what changed is uploaded. Off by default.')}</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {!usable.length && <Banner kind="info">Connect a Google account in {SETTINGS_PATHS.google} first.</Banner>}
+      {!usable.length && <Banner kind="info">{t('Connect a Google account in {google} first.', { google: SETTINGS_PATHS.google })}</Banner>}
       <div className="stack gap-3">
-        <SettingRow label="Back up Library to Google Drive"><Switch label="Back up Library to Google Drive" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
-        <Field label="Google account">
-          {(id) => <Select id={id} label="Google account" value={cfg.accountId ?? ''} placeholder="Choose an account" options={st.accounts.map((a) => ({ value: a.id, label: a.label ? `${a.email} (${a.label})` : a.email, disabled: a.invalid }))} onChange={(v) => set({ accountId: v || null })} />}
+        <SettingRow label={t('Back up Library to Google Drive')}><Switch label={t('Back up Library to Google Drive')} checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
+        <Field label={t('Google account')}>
+          {(id) => <Select id={id} label={t('Google account')} value={cfg.accountId ?? ''} placeholder={t('Choose an account')} options={st.accounts.map((a) => ({ value: a.id, label: a.label ? `${a.email} (${a.label})` : a.email, disabled: a.invalid }))} onChange={(v) => set({ accountId: v || null })} />}
         </Field>
-        {acct && !acct.canWrite && <Banner kind="warn">{acct.email} can't write to Drive yet. In {SETTINGS_PATHS.google}, set Drive to Full for it and grant access.</Banner>}
+        {acct && !acct.canWrite && <Banner kind="warn">{t('{email} can\'t write to Drive yet. In {google}, set Drive to Full for it and grant access.', { email: acct.email, google: SETTINGS_PATHS.google })}</Banner>}
         <div className="stack">
-          <Checkbox label="All Bots" checked={cfg.bots === null} onChange={(v) => set({ bots: v ? null : st.bots.map((b) => b.id) })} />
+          <Checkbox label={t('All Bots')} checked={cfg.bots === null} onChange={(v) => set({ bots: v ? null : st.bots.map((b) => b.id) })} />
           {cfg.bots !== null && st.bots.map((b) => <Checkbox key={b.id} label={b.name} checked={picked.has(b.id)} onChange={(v) => toggleBot(b.id, v)} />)}
-          <Checkbox label="Crew (shared) files" checked={cfg.crews} onChange={(v) => set({ crews: v })} />
+          <Checkbox label={t('Crew (shared) files')} checked={cfg.crews} onChange={(v) => set({ crews: v })} />
         </div>
-        <Field label="Back up automatically">{() => <SegmentedControl label="Back up automatically" value={cfg.schedule} options={SCHEDULES} onChange={(v) => set({ schedule: v })} />}</Field>
+        <Field label={t('Back up automatically')}>{() => <SegmentedControl label={t('Back up automatically')} value={cfg.schedule} options={SCHEDULES} onChange={(v) => set({ schedule: v })} />}</Field>
         <span className="row gap">
-          <Button variant="primary" disabled={busy} loading={busy && !st.running} onClick={() => void act(async () => { const s = await api.save(cfg); setSt(s); setCfg(s.config); return 'Saved.' })}>Save</Button>
-          <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const s = await api.run(); setSt(s); return s.lastRun?.ok ? 'Backup finished.' : undefined })}>Back up now</Button>
+          <Button variant="primary" disabled={busy} loading={busy && !st.running} onClick={() => void act(async () => { const s = await api.save(cfg); setSt(s); setCfg(s.config); return 'Saved.' })}>{t('Save')}</Button>
+          <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const s = await api.run(); setSt(s); return s.lastRun?.ok ? 'Backup finished.' : undefined })}>{t('Back up now')}</Button>
         </span>
         {note && <span className="badge ok" role="status">{note}</span>}
       </div>
       <div className="stack">
-        <strong>Last backup</strong>
+        <strong>{t('Last backup')}</strong>
         {r ? (
           <>
             <span className="row gap"><span className={`badge ${r.ok ? 'ok' : 'bad'}`}>{r.ok ? 'ok' : 'problem'}</span><span className="hint">{formatRelative(r.finishedAt, Date.now())}{r.account ? ` to ${r.account}` : ''}</span></span>
-            <span className="hint">{r.uploaded} uploaded, {r.skipped} unchanged, {r.removed} moved to _removed, {r.failed} failed</span>
-            {r.error && <span className="hint pre-wrap">Last error: {r.error}</span>}
+            <span className="hint">{t('{uploaded} uploaded, {skipped} unchanged, {removed} moved to _removed, {failed} failed', { uploaded: r.uploaded, skipped: r.skipped, removed: r.removed, failed: r.failed })}</span>
+            {r.error && <span className="hint pre-wrap">{t('Last error: {error}', { error: r.error })}</span>}
           </>
-        ) : <span className="hint">Never</span>}
-        {st.lastRestore && <span className="hint">Last restore {formatRelative(st.lastRestore.at, Date.now())}: {st.lastRestore.error ?? `${st.lastRestore.restored} restored, ${st.lastRestore.copies} copies, ${st.lastRestore.failed} failed`}</span>}
+        ) : <span className="hint">{t('Never')}</span>}
+        {st.lastRestore && <span className="hint">{t('Last restore {v0}: {v1}', { v0: formatRelative(st.lastRestore.at, Date.now()), v1: st.lastRestore.error ?? `${st.lastRestore.restored} restored, ${st.lastRestore.copies} copies, ${st.lastRestore.failed} failed` })}</span>}
       </div>
       <RestorePanel bots={st.bots} enabled={st.config.enabled && !!st.config.accountId} />
     </Sec>

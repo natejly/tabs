@@ -1,8 +1,11 @@
-import { WORKFLOW_TERMINAL, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowWait } from '@boathouse/protocol'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { WORKFLOW_TERMINAL, type WorkflowBufferedSignal, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowSignalAddress, type WorkflowSignalResult, type WorkflowWait } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError, uid } from '../../util.js'
+import { Pools } from './pools.js'
+import { makeStore, none, some, type Opt, type WorkflowStore } from './store.js'
 
 /** Knobs the tests turn; production values otherwise. */
 export const tuning = {
@@ -42,7 +45,15 @@ export interface WorkflowApi {
   agent: { (name: string, spec: AgentSpec): Promise<AgentResult>; try(name: string, spec: AgentSpec): Promise<Tried<AgentResult>> }
   ask(name: string, q: { question: string; options?: string[]; timeout?: Dur }): Promise<string | null>
   /** Resolves with the value a signal carried (`null` on timeout). A signal sent before the wait is kept. */
-  wait<T = unknown>(name: string, o?: { timeout?: Dur }): Promise<T | null>
+  wait<T = unknown>(name: string, o?: { timeout?: Dur; /** Wake on a channel signal for this workflow (`signal({ workflow, channel }, v)`), not only on a signal addressed to this run. */ channel?: string }): Promise<T | null>
+  /** Holds one of `limit` places in the named pool (shared by every run of every workflow) while `body` runs. `limit: 1` is a lock. A run that cannot get a place shows as queued, first come first served. */
+  within<T>(pool: string, o: { limit: number }, body: () => T | Promise<T>): Promise<T>
+  /** Inside a `step` or `onEnd` only. Wakes one wait; buffered (7 days unless `ttl`) when nothing waits yet. */
+  signal(address: WorkflowSignalAddress, value?: unknown, o?: { ttl?: Dur }): WorkflowSignalResult
+  /** Inside a `step` or `onEnd` only. Wakes every run waiting on `channel`; keeps nothing for later. Returns how many woke. */
+  signalAll(address: { channel: string; workflow?: string }, value?: unknown): number
+  /** Inside a `step` or `onEnd` only. Durable key-value state shared by all workflows. */
+  store: WorkflowStore
   sleep(name: string, duration: Dur): Promise<void>
   invoke<T = unknown>(name: string, workflow: string, input?: unknown): Promise<T>
   title(text: string): void
@@ -54,9 +65,9 @@ export interface WorkflowApi {
   Duration: { millis(n: number): number; seconds(n: number): number; minutes(n: number): number; hours(n: number): number; days(n: number): number }
   Schedule: { recurs(times: number): Retry; spaced(times: number, delay: Dur): Retry; exponential(times: number, delay: Dur, factor?: number): Retry }
   Schema: typeof z
-  Option: { some<T>(v: T): { _tag: 'Some'; value: T }; none: { _tag: 'None' }; isSome(o: { _tag: string }): boolean; getOrElse<T>(o: { _tag: string; value?: T }, d: T): T }
+  Option: { some<T>(v: T): Opt<T>; none: Opt<never>; isSome(o: { _tag: string }): boolean; getOrElse<T>(o: Opt<T>, d: T): T }
 }
-export interface WorkflowDef { name: string; version: string; description?: string; run(w: WorkflowApi, input: unknown): unknown }
+export interface WorkflowDef { name: string; version: string; description?: string; /** At most this many runs of the workflow at once (all versions); later ones queue. */ concurrency?: number; run(w: WorkflowApi, input: unknown): unknown }
 export interface Resolver { resolve(name: string, version?: string): WorkflowDef | undefined; latest(name: string): WorkflowDef | undefined }
 
 /** The Bot side of an agent step and the owner-facing card of an ask. */
@@ -88,6 +99,12 @@ const terminal = (s: WorkflowRunStatus): boolean => WORKFLOW_TERMINAL.includes(s
 /** What a replay returns must equal what the first run returned, so both go through JSON. */
 const norm = <T>(v: T): T => (v === undefined ? null : JSON.parse(JSON.stringify(v))) as T
 const NAME = /^[^\n\r|]{1,100}$/
+const POOL = /^[A-Za-z0-9][\w.:-]{0,63}$/
+/** Marks code running inside a step or an onEnd handler: the only place `store` and `signal` may be called. */
+const inStep = new AsyncLocalStorage<true>()
+/** The pools the current code is already inside: asking for one of them again would wait for itself. */
+const poolChain = new AsyncLocalStorage<string[]>()
+export const SIGNAL_TTL_MS = 7 * 86_400_000
 const sleepFor = (ms: number, signal: AbortSignal): Promise<void> => new Promise((res, rej) => {
   if (signal.aborted) return rej(new Aborted())
   const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); res() }, ms)
@@ -99,9 +116,12 @@ export class Engine {
   private live = new Map<string, AbortController>()
   private again = new Set<string>()
   private ending = new Set<string>()
+  private pools = new Pools()
+  private hydrated = false
   constructor(readonly ctx: Ctx, readonly host: Host, readonly defs: Resolver, readonly enabled: () => boolean) {}
 
   private runs = () => this.ctx.store<WorkflowRun>('workflow_runs')
+  private signals = () => this.ctx.store<WorkflowBufferedSignal>('workflow_signals')
   private journalStore = () => this.ctx.store<WorkflowJournalEntry>('workflow_journal')
   get = (id: string): WorkflowRun | undefined => this.runs().get(id)
   list = (): WorkflowRun[] => this.runs().list()
@@ -143,6 +163,7 @@ export class Engine {
   }
 
   private finish(id: string, status: WorkflowRunStatus, o: { output?: unknown; error?: string }, ends?: Array<(i: EndInfo) => unknown>): void {
+    this.releaseRun(id, true)
     const run = this.patch(id, (r) => { r.status = status; r.endedAt = Date.now(); delete r.waiting; if (o.output !== undefined) r.output = norm(o.output); if (o.error) r.error = o.error.slice(0, 500) })
     if (run.parentId) void this.execute(run.parentId)
     void this.runEnds(id, ends)
@@ -153,9 +174,13 @@ export class Engine {
     if (this.live.has(id)) { this.again.add(id); return }
     const run = this.get(id)
     if (!run || terminal(run.status)) return
-    if (!this.enabled()) { if (run.status !== 'paused') this.patch(id, (r) => { r.status = 'paused' }); return }
+    if (!this.enabled()) { this.releaseRun(id, false); if (run.status !== 'paused') this.patch(id, (r) => { r.status = 'paused' }); return }
     const def = this.defs.resolve(run.workflow, run.version)
-    if (!def) { this.patch(id, (r) => { r.status = 'paused'; r.error = `Workflow "${r.workflow}" version ${r.version} is not loaded. The run resumes when a file defines it.` }); return }
+    if (!def) { this.releaseRun(id, false); this.patch(id, (r) => { r.status = 'paused'; r.error = `Workflow "${r.workflow}" version ${r.version} is not loaded. The run resumes when a file defines it.` }); return }
+    if (def.concurrency) {
+      const key = `@pool:${run.workflow}`
+      if (!this.acquire(id, run.workflow, key, def.concurrency, true)) { this.patch(id, (r) => { r.status = 'waiting'; r.waiting = { kind: 'queue', name: key, pool: r.workflow, ahead: this.pools.ahead(r.workflow, id, key) }; delete r.error }); return }
+    }
     const ac = new AbortController()
     this.live.set(id, ac)
     const ends: Array<(i: EndInfo) => unknown> = []
@@ -175,15 +200,16 @@ export class Engine {
 
   /** Runs that were mid-flight, asleep past their time, or paused: pick each up from its journal. */
   async tick(): Promise<void> {
+    this.hydrate()
     const now = Date.now()
     for (const r of this.list()) {
       if (terminal(r.status)) { if (r.end && !r.end.done && r.end.nextAt !== undefined && r.end.nextAt <= now) void this.runEnds(r.id); continue }
-      if (!this.enabled()) { if (r.status !== 'paused') this.patch(r.id, (x) => { x.status = 'paused' }); continue }
+      if (!this.enabled()) { this.releaseRun(r.id, false); if (r.status !== 'paused') this.patch(r.id, (x) => { x.status = 'paused' }); continue }
       if (this.live.has(r.id)) continue
       const w = r.waiting
       if (w?.wakeAt !== undefined && w.wakeAt > now) continue
       if ((w?.kind === 'ask' || w?.kind === 'wait') && w.wakeAt !== undefined) { this.close(r.id, w, null); this.put(r.id, w.name, w.kind, 'ok', {}) }
-      if (r.status === 'waiting' && w?.kind !== 'sleep' && w?.wakeAt === undefined) continue // asks and waits only move on an answer or signal
+      if (r.status === 'waiting' && w?.kind !== 'sleep' && w?.wakeAt === undefined) continue // asks, waits and queued runs only move on an answer, a signal or a free place
       if (r.status === 'sleeping' && w?.wakeAt === undefined) continue
       void this.execute(r.id)
     }
@@ -198,6 +224,7 @@ export class Engine {
     if (run.waiting?.kind === 'ask') this.host.closeAsk(run.waiting.cardId, why)
     this.live.get(id)?.abort()
     this.host.halt(id)
+    this.releaseRun(id, true) // the whole-run place stays until onEnd is done
     for (const c of this.list()) if (c.parentId === id) this.cancel(c.id, 'The parent run was cancelled')
     this.patch(id, (r) => { r.status = 'cancelled'; r.endedAt = Date.now(); delete r.waiting; r.error = why })
     void this.runEnds(id)
@@ -217,6 +244,7 @@ export class Engine {
     const run = this.get(id)
     if (!run) throw new HttpError(404, 'No such workflow run')
     if (terminal(run.status)) throw new HttpError(409, `The run is ${run.status}.`)
+    if (name.startsWith('@pool:')) throw new HttpError(409, 'A queue step cannot be signalled.')
     const e = this.entry(id, name)
     if (e?.state === 'ok') throw new HttpError(409, `"${name}" already got its signal.`)
     this.put(id, name, 'wait', 'ok', { value: norm(value) })
@@ -234,6 +262,106 @@ export class Engine {
     this.host.closeAsk(w.cardId, choice === null ? 'You withdrew the question' : `You answered: ${choice}`)
     void this.execute(id)
     return this.get(id)!
+  }
+
+  // ---- signals (P83) ----
+  /** Runs waiting on `channel` (of one workflow, or any), longest waiting first. */
+  private channelWaiters(workflow: string | undefined, channel: string): WorkflowRun[] {
+    return this.list().filter((r) => !terminal(r.status) && r.waiting?.kind === 'wait' && r.waiting.channel === channel && (!workflow || r.workflow === workflow)).sort((a, b) => a.updatedAt - b.updatedAt)
+  }
+  /** One signal for one wait, by run and wait name or by workflow and channel. `buffered` means no wait took it yet. */
+  send(address: WorkflowSignalAddress, value: unknown, o: { ttl?: Dur } = {}): WorkflowSignalResult {
+    if ('runId' in address) {
+      if (typeof address.wait !== 'string' || !address.wait) throw new HttpError(400, 'A signal to a run names the wait.')
+      if (address.wait.startsWith('@pool:')) throw new HttpError(409, 'A queue step cannot be signalled.')
+      const run = this.get(address.runId)
+      if (!run) throw new HttpError(404, 'No such workflow run')
+      const open = run.waiting?.kind === 'wait' && run.waiting.name === address.wait
+      this.signal(address.runId, address.wait, value)
+      return open ? 'delivered' : 'buffered'
+    }
+    if (typeof address.workflow !== 'string' || !address.workflow || typeof address.channel !== 'string' || !address.channel) throw new HttpError(400, 'A channel signal names the workflow and the channel.')
+    const first = this.channelWaiters(address.workflow, address.channel)[0]
+    if (first) { this.signal(first.id, first.waiting!.name, value); return 'delivered' }
+    const now = Date.now(), ttl = Math.min(dur(o.ttl, SIGNAL_TTL_MS), 30 * 86_400_000)
+    const body = JSON.stringify(value === undefined ? null : value)
+    if (body.length > tuning.maxInputBytes) throw new HttpError(400, 'The signal value is too large.')
+    for (const s of this.signals().list()) if (s.expiresAt <= now) this.signals().del(s.id)
+    if (this.signals().list().length >= 1000) throw new HttpError(409, 'Too many buffered signals.')
+    this.signals().put({ id: uid(), workflow: address.workflow, channel: address.channel, value: JSON.parse(body), at: now, expiresAt: now + ttl })
+    return 'buffered'
+  }
+  /** Wakes every run waiting on the channel now. Keeps nothing for later arrivals. */
+  signalAll(address: { channel: string; workflow?: string }, value?: unknown): number {
+    if (typeof address?.channel !== 'string' || !address.channel) throw new HttpError(400, 'signalAll names the channel.')
+    let n = 0
+    for (const r of this.channelWaiters(address.workflow, address.channel)) { this.signal(r.id, r.waiting!.name, value); n++ }
+    return n
+  }
+  /** The oldest unexpired buffered signal for this workflow and channel, taken out of the buffer. */
+  private takeBuffered(workflow: string, channel: string): WorkflowBufferedSignal | undefined {
+    const now = Date.now()
+    let hit: WorkflowBufferedSignal | undefined
+    for (const s of this.signals().list()) {
+      if (s.expiresAt <= now) { this.signals().del(s.id); continue }
+      if (!hit && s.workflow === workflow && s.channel === channel) hit = s
+    }
+    if (hit) this.signals().del(hit.id)
+    return hit
+  }
+  /** Buffered signals still waiting for a wait (owner view). */
+  buffered = (): WorkflowBufferedSignal[] => { const now = Date.now(); return this.signals().list().filter((s) => s.expiresAt > now) }
+
+  // ---- concurrency pools (P83) ----
+  /** After a restart the pools are rebuilt from the journal's queue entries: holders first, then the queue in its old order. */
+  private hydrate(): void {
+    if (this.hydrated) return
+    this.hydrated = true
+    const rows: Array<{ run: WorkflowRun; e: WorkflowJournalEntry }> = []
+    for (const run of this.list()) {
+      if (terminal(run.status) && (!run.end || run.end.done)) continue
+      for (const e of this.journal(run.id)) if (e.kind === 'queue' && e.state === 'started' && e.data?.pool) rows.push({ run, e })
+    }
+    rows.sort((a, b) => a.e.at - b.e.at)
+    for (const { run, e } of rows) {
+      const d = e.data!, p = { runId: run.id, key: e.name, limit: d.limit ?? 1, runLevel: !!d.runLevel }
+      if (d.held) this.pools.add(d.pool!, p); else this.pools.request(d.pool!, p, !!d.resumed)
+    }
+    for (const pool of this.pools.names()) this.pump(pool)
+  }
+  private mark(p: { runId: string; key: string; limit: number; runLevel: boolean }, pool: string, held: boolean, resumed = false): void {
+    this.put(p.runId, p.key, 'queue', 'started', { data: { pool, limit: p.limit, held, ...(resumed ? { resumed } : {}), ...(p.runLevel ? { runLevel: true } : {}) } })
+  }
+  /** True when the run holds the place now; false when it joined the queue (the caller suspends). */
+  private acquire(runId: string, pool: string, key: string, limit: number, runLevel: boolean): boolean {
+    this.hydrate()
+    if (this.pools.holding(pool, runId, key)) return true
+    const e = this.entry(runId, key)
+    const front = !!e?.data?.resumed // held a place before a pause or failure: re-takes it ahead of the queue
+    const place = { runId, key, limit, runLevel }
+    if (this.pools.request(pool, place, front) === 'granted') { this.mark(place, pool, true); return true }
+    if (!e || e.data?.held !== false) this.mark(place, pool, false, front)
+    this.refreshAhead(pool)
+    return false
+  }
+  private release(pool: string, runId: string, key: string): void { this.pools.release(pool, runId, key); this.pump(pool) }
+  /** Gives back what a run holds and takes it out of every queue. A paused or cancelled run gives its places back at once; the whole-run place waits for onEnd (`keepRunLevel`). */
+  private releaseRun(runId: string, keepRunLevel: boolean): void {
+    this.hydrate()
+    const { held, waiting } = this.pools.drop(runId, keepRunLevel)
+    for (const h of held) this.mark(h, h.pool, false, true)
+    for (const pool of new Set([...held, ...waiting].map((x) => x.pool))) this.pump(pool)
+  }
+  /** Hands free places to the head of the queue (first come, first served) and wakes those runs. */
+  private pump(pool: string): void {
+    for (const p of this.pools.grant(pool)) { this.mark(p, pool, true); void this.execute(p.runId) }
+    this.refreshAhead(pool)
+  }
+  private refreshAhead(pool: string): void {
+    this.pools.queue(pool).forEach((q, i) => {
+      const r = this.get(q.runId)
+      if (r?.waiting?.kind === 'queue' && r.waiting.pool === pool && r.waiting.ahead !== i) this.patch(q.runId, (x) => { if (x.waiting) x.waiting.ahead = i })
+    })
   }
 
   // ---- onEnd cleanup ----
@@ -263,14 +391,15 @@ export class Engine {
       const tries = (run.end?.tries ?? 0) + 1
       const gaps = run.status === 'cancelled' ? tuning.cancelRetryMs : tuning.endRetryMs
       this.patch(id, (r) => { r.end = !failed ? { tries, ran, done: true } : tries - 1 < gaps.length ? { tries, ran, nextAt: Date.now() + gaps[tries - 1]! } : { tries, ran, done: true } })
-    } finally { this.ending.delete(id) }
+    } finally { this.ending.delete(id); if (this.get(id)?.end?.done) this.releaseRun(id, false) }
   }
 
   // ---- the primitives ----
   private api(run: WorkflowRun, ac: AbortController, ends: Array<(i: EndInfo) => unknown>, cleanup: boolean): WorkflowApi {
-    const id = run.id, used = new Set<string>()
+    const id = run.id, used = new Set<string>(), poolCalls = new Map<string, number>()
     const claim = (name: string): void => {
       if (typeof name !== 'string' || !NAME.test(name)) throw new Error(`Step name "${String(name).slice(0, 40)}" is not allowed: use 1 to 100 characters, no line breaks or |.`)
+      if (name.startsWith('@pool:')) throw new Error('Names starting with @pool: are reserved for pool queue steps.')
       if (used.has(name)) throw new Error(`Step name "${name}" is used twice in this run. Names are journal keys and must be unique.`)
       used.add(name)
     }
@@ -292,7 +421,7 @@ export class Engine {
       for (let i = 0; i <= rt.n; i++) {
         alive()
         try {
-          const v = norm(await fn())
+          const v = norm(await inStep.run(true, async () => fn()))
           this.put(id, name, 'step', 'ok', { value: v })
           return tryMode ? { ok: true, value: v } : v
         } catch (err) {
@@ -350,10 +479,43 @@ export class Engine {
         const e = this.entry(id, name)
         if (e?.state === 'ok') return (e.value ?? null) as never
         if (cleanup) throw new Suspend()
+        const channel = o?.channel
+        if (channel !== undefined && (typeof channel !== 'string' || !POOL.test(channel))) throw new Error(`wait "${name}": channel must be 1 to 64 letters, digits, . : - or _.`)
+        if (channel) {
+          const early = this.takeBuffered(run.workflow, channel) // a signal sent before this wait opened
+          if (early) { this.put(id, name, 'wait', 'ok', { value: early.value }); return (early.value ?? null) as never }
+        }
         const cur = this.get(id)!
         const wake = o?.timeout !== undefined ? (cur.waiting?.name === name && cur.waiting.wakeAt ? cur.waiting.wakeAt : Date.now() + dur(o.timeout)) : undefined
-        return wait({ kind: 'wait', name, ...(wake ? { wakeAt: wake } : {}) }, 'waiting')
+        return wait({ kind: 'wait', name, ...(channel ? { channel } : {}), ...(wake ? { wakeAt: wake } : {}) }, 'waiting')
       },
+      async within(pool, o, fn) {
+        if (typeof pool !== 'string' || !POOL.test(pool)) throw new Error(`within: pool name "${String(pool).slice(0, 40)}" must be 1 to 64 letters, digits, . : - or _.`)
+        const limit = o?.limit
+        if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 1000) throw new Error(`within("${pool}"): limit must be a whole number from 1 to 1000.`)
+        if (typeof fn !== 'function') throw new Error(`within("${pool}") needs a function to run.`)
+        if (cleanup) return fn() // the cleanup replay only finds handlers: no places are taken
+        alive()
+        const chain = poolChain.getStore() ?? []
+        if (chain.includes(pool) || (pool === run.workflow && this.defs.resolve(run.workflow, run.version)?.concurrency)) throw new Error(`within("${pool}") is inside that same pool (or the workflow's own concurrency pool): the run would wait for itself.`)
+        const n = (poolCalls.get(pool) ?? 0) + 1
+        poolCalls.set(pool, n)
+        const key = `@pool:${pool}${n > 1 ? `#${n}` : ''}`
+        const done = this.entry(id, key)?.state === 'ok' // the body finished in an earlier replay: its steps replay from the journal
+        if (!done && !this.acquire(id, pool, key, limit as number, false)) return wait({ kind: 'queue', name: key, pool, ahead: this.pools.ahead(pool, id, key) }, 'waiting')
+        try {
+          const v = await poolChain.run([...chain, pool], async () => fn())
+          if (!done) { this.put(id, key, 'queue', 'ok', { data: { pool, limit: limit as number } }); this.release(pool, id, key) }
+          return v
+        } catch (err) {
+          if (err instanceof Suspend) throw err // asleep inside the section: the place stays held
+          if (!done) { this.release(pool, id, key); this.journalStore().del(`${id}|${key}`) } // a failed section goes back in the queue when the run resumes
+          throw err
+        }
+      },
+      signal: (address, value, o) => this.send(address, value, o),
+      signalAll: (address, value) => this.signalAll(address, value),
+      store: makeStore(this.ctx, () => { if (!inStep.getStore()) throw new Error('store and signal calls belong inside a step or onEnd: the body replays, so a call outside a step would repeat.') }),
       async sleep(name, d) {
         claim(name); alive()
         const e = this.entry(id, name)
@@ -387,14 +549,14 @@ export class Engine {
       subject: (t) => { if (!cleanup) this.patch(id, (r) => { r.subject = String(t).slice(0, 200) }) },
       stop: (reason) => { throw new EndRun('stopped', reason) },
       skip: (reason) => { throw new EndRun('skipped', reason) },
-      onEnd: (fn) => { if (typeof fn === 'function') ends.push(fn) },
+      onEnd: (fn) => { if (typeof fn === 'function') ends.push((i) => inStep.run(true, () => fn(i))) },
       Duration: { millis: (n) => n, seconds: (n) => n * 1000, minutes: (n) => n * 60_000, hours: (n) => n * 3_600_000, days: (n) => n * 86_400_000 },
       Schedule: { recurs: (times) => ({ times }), spaced: (times, delay) => ({ times, delay }), exponential: (times, delay, factor = 2) => ({ times, delay, factor }) },
       Schema: z,
-      Option: { some: (value) => ({ _tag: 'Some' as const, value }), none: { _tag: 'None' as const }, isSome: (o) => o._tag === 'Some', getOrElse: (o, d) => (o._tag === 'Some' ? (o as unknown as { value: never }).value : d) },
+      Option: { some, none, isSome: (o) => o._tag === 'Some', getOrElse: (o, d) => (o._tag === 'Some' ? (o as unknown as { value: never }).value : d) },
     } satisfies Partial<WorkflowApi> & ThisType<Engine>
     // the methods above use `this` for the engine; bind them
-    for (const k of ['ask', 'wait', 'sleep', 'invoke'] as const) (w as Record<string, unknown>)[k] = (w[k] as (...a: never[]) => unknown).bind(this)
+    for (const k of ['ask', 'wait', 'sleep', 'invoke', 'within'] as const) (w as Record<string, unknown>)[k] = (w[k] as (...a: never[]) => unknown).bind(this)
     return w as unknown as WorkflowApi
   }
 }

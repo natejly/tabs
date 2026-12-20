@@ -21,6 +21,7 @@ const api: DesktopApi = {
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
   setTheme: (t) => ipcRenderer.invoke('desktop:setTheme', t),
   setGlass: (on) => ipcRenderer.invoke('desktop:setGlass', on),
+  setLocale: (id) => ipcRenderer.invoke('desktop:setLocale', id),
   a11yChanged: () => ipcRenderer.send('desktop:a11yChanged'),
   onA11y: (cb) => sub('desktop:a11y', cb),
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),

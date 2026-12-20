@@ -26,6 +26,8 @@
     "smoke": "pnpm --filter @boathouse/desktop e2e:smoke",
     "test:scoped": "node scripts/test-scoped.mjs",
     "test:full": "pnpm typecheck && pnpm test && pnpm e2e",
+    "i18n": "node scripts/i18n.mjs",
+    "i18n:check": "node scripts/i18n.mjs check",
     "audit:deps": "node scripts/audit.mjs",
     "postinstall": "node scripts/ensure-native.mjs"
   },

@@ -6,6 +6,7 @@ import { useDevMode } from '../lib/devMode'
 import { shownError } from '../lib/visibility'
 import { Icon } from '../components/icons'
 import { Banner } from '../ui'
+import { t } from '../../../shared/i18n'
 
 export type Save = (patch: Partial<Settings>) => Promise<void>
 
@@ -28,7 +29,7 @@ export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onR
   const dev = useDevMode()
   if (error === null || error === undefined || error === '') return null
   if (error instanceof ApiError && error.notImplemented) {
-    return <Banner kind="info" onDismiss={onDismiss}>Not available yet</Banner>
+    return <Banner kind="info" onDismiss={onDismiss}>{t('Not available yet')}</Banner>
   }
   // A refused request (4xx other than timeout and rate limit) fails the same way again: no Retry for it.
   const retry = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429 ? undefined : onRetry
@@ -44,8 +45,8 @@ export function MoreSec({ children, title, open: shown, onOpen }: { children: Re
   const open = shown ?? own
   const setOpen = (v: boolean) => { setOwn(v); onOpen?.(v) }
   return (
-    <section className="sec" aria-label={title ?? 'More'} data-more>
-      <h2 className="sec-title"><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{title ?? 'More'}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></h2>
+    <section className="sec" aria-label={title ?? t('More')} data-more>
+      <h2 className="sec-title"><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{title ?? t('More')}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></h2>
       {open && children}
     </section>
   )
@@ -56,7 +57,7 @@ export function MoreRows({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <div className="set-row" data-more><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>More<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></div>
+      <div className="set-row" data-more><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{t('More')}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></div>
       {open && children}
     </>
   )
