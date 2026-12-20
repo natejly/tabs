@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { downloadName } from '../main/webGuard'
-import { DL_MAX, canOpenWithApp, capList, markMissing, parseList, parsePrefs, resolveDownload, withType, toRow, viewIdOf, viewType, viewUrl, type DownloadEntry } from '../shared/downloads'
+import { DL_MAX, canOpenWithApp, capList, markMissing, parseList, persistable, parsePrefs, resolveDownload, withType, toRow, viewIdOf, viewType, viewUrl, type DownloadEntry } from '../shared/downloads'
 import { RECENT_MS, buttonShown, detailOf, freshStarts, groupByDay, hideIn, matchesQuery, progressOf, sizeLabel, unseenOf } from '../renderer/src/lib/downloads'
 
 const e = (o: Partial<DownloadEntry> = {}): DownloadEntry => ({ id: 'a1', name: 'a.pdf', path: '/dl/a.pdf', url: 'https://www.example.com/a.pdf', mime: 'application/pdf', received: 10, total: 10, started: 1, ended: 2, state: 'done', ...o })
@@ -67,7 +67,7 @@ test('resolveDownload: id -> path only for a finished regular file directly in t
 })
 
 test('only documents and media open with the default app; scripts, installers, images of disks, archives, links and extensionless files are Show in Finder only', () => {
-  for (const n of ['Setup.app', 'x.command', 'a.SH', 'i.pkg', 'x.dmg', 'x.iso', 'x.sparsebundle', 'x.xip', 'x.tool', 'x.fileloc', 'x.mobileconfig', 'x.shortcut', 'x.jnlp', 'x.docm', 'x.html', 'x.svg', 'x.zip', 'run.jar', 'evil.webloc', 'a.exe', 'x.js', 'noext', '.hidden', 'a.pdf.app']) assert.equal(canOpenWithApp(n), false, n)
+  for (const n of ['Setup.app', 'x.command', 'a.SH', 'i.pkg', 'x.dmg', 'x.iso', 'x.sparsebundle', 'x.xip', 'x.tool', 'x.fileloc', 'x.mobileconfig', 'x.shortcut', 'x.jnlp', 'x.docm', 'x.doc', 'x.xls', 'x.ppt', 'X.DOC', 'x.xlsm', 'x.xlsb', 'x.pptm', 'x.dotm', 'x.dot', 'x.xltm', 'x.xlt', 'x.xla', 'x.xlam', 'x.ppsm', 'x.pps', 'x.potm', 'x.pot', 'x.sldm', 'x.ppam', 'x.docx.doc', 'x.html', 'x.svg', 'x.zip', 'run.jar', 'evil.webloc', 'a.exe', 'x.js', 'noext', '.hidden', 'a.pdf.app']) assert.equal(canOpenWithApp(n), false, n)
   for (const n of ['a.pdf', 'B.PNG', 'c.docx', 'd.xlsx', 'e.key', 'f.mp3', 'g.mp4', 'h.csv', 'i.md']) assert.equal(canOpenWithApp(n), true, n)
 })
 
@@ -161,4 +161,15 @@ test('Downloads page: search by every word, grouped by day', () => {
   const now = new Date(2026, 11, 20, 15).getTime()
   const g = groupByDay([row({ id: '1', started: now - 1000 }), row({ id: '2', started: now - 2000 }), row({ id: '3', started: now - 86_400_000 })], now)
   assert.deepEqual(g.map((x) => [x.label, x.rows.length]), [['Today', 2], ['Yesterday', 1]])
+})
+
+test('sec-2-05: a saved "always open" list loses the legacy and macro-capable Office types', () => {
+  assert.deepEqual(parsePrefs({ alwaysOpen: ['pdf', 'doc', 'XLS', 'ppt', 'docm', 'docx'] }).alwaysOpen, ['pdf', 'docx'])
+  assert.deepEqual(withType(parsePrefs({}), 'doc', true).alwaysOpen, [])
+})
+
+test('sec-2-02: a Private profile download is never persisted', () => {
+  const e = (id: string, priv: boolean): DownloadEntry => ({ id, name: 'a.pdf', path: '/Users/x/Downloads/a.pdf', url: 'https://secret.example/a.pdf', mime: '', received: 1, total: 1, started: 1, ended: 2, state: 'done', ...(priv ? { private: true as const } : {}) })
+  assert.deepEqual(persistable([e('a', false), e('b', true)]).map((x) => x.id), ['a'])
+  assert.deepEqual(parseList({ items: [{ ...e('c', true) }] }).map((x) => x.private), [undefined], 'a hand-edited file cannot bring it back as private either')
 })

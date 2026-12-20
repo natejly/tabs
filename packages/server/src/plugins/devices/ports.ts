@@ -52,6 +52,7 @@ export function dialPeer(urls: string[], token: string, port: number): Promise<W
 const forwards = new CtxWeakMap<Map<string, Forward & { server: net.Server; socks: Set<net.Socket> }>>()
 const fwd = (ctx: Ctx) => forwards.get(ctx) ?? forwards.set(ctx, new Map()).get(ctx)!
 /** Listens on a free loopback port; every connection goes through `dial` (the peer tunnel; a test passes its own). */
+// Known gap (QF-C2 sec-1-06): a raw TCP loopback forwarder with no Host check, so a DNS-rebound page can reach the forwarded remote dev server. Fixing it needs an HTTP-aware forwarder.
 export function listenForward(dial: () => Promise<WebSocket>): Promise<{ server: net.Server; localPort: number; socks: Set<net.Socket> }> {
   const socks = new Set<net.Socket>()
   const server = net.createServer((sock) => {
