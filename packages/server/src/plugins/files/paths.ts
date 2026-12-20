@@ -122,12 +122,16 @@ export function assertUnder(root: string, dir: string): void {
  * Read a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
  * (O_NONBLOCK), and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those.
  */
-export function readFileSafe(abs: string, max = Infinity): Buffer | undefined {
+export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
   let fd: number | undefined
   try {
     fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
     const st = fs.fstatSync(fd)
     if (!st.isFile() || st.size > max) return undefined
+    if (root) { // a parent swapped for a link between the listing and this open: the opened inode must be the one at the real path, inside the root
+      const real = fs.realpathSync.native(abs), r = fs.realpathSync.native(root), at = fs.lstatSync(real)
+      if (!real.startsWith(r + path.sep) || at.ino !== st.ino || at.dev !== st.dev) return undefined
+    }
     return fs.readFileSync(fd)
   } catch { return undefined } finally { if (fd !== undefined) fs.closeSync(fd) }
 }

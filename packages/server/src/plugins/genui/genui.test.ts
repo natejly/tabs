@@ -188,3 +188,38 @@ test('restore brings back the version\'s data and a fresh fallback', withS(async
   assert.deepEqual((u.data as { rows: unknown }).rows, [{ a: 1 }])
   assert.match(u.fallback, /Old/)
 }))
+
+test('html_preview: folds console lines, renders through the launcher, attaches a PNG', withS(async (s) => {
+  const { consoleLines } = await import('./htmlpreview.js')
+  assert.deepEqual(consoleLines([
+    { method: 'Runtime.consoleAPICalled', params: { type: 'log', args: [{ value: 'hi' }] } },
+    { method: 'Runtime.consoleAPICalled', params: { type: 'error', args: [{ value: 'boom' }] } },
+    { method: 'Runtime.consoleAPICalled', params: { type: 'error', args: [{ value: 'boom' }] } },
+    { method: 'Runtime.exceptionThrown', params: { exceptionDetails: { exception: { description: 'ReferenceError: x' } } } },
+  ]), ['error: boom (x2)', 'exception: ReferenceError: x'])
+  const { launcher } = await import('../boathouse-browser/session.js')
+  const real = launcher.launch
+  const sent: string[] = []
+  let sub: ((e: never) => void) | undefined
+  launcher.launch = async () => ({
+    cdp: { close() {}, async send(m: string) {
+      sent.push(m)
+      if (m === 'Target.createTarget') return { targetId: 't' }
+      if (m === 'Target.attachToTarget') return { sessionId: 'sid' }
+      if (m === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f' } } }
+      if (m === 'Page.setDocumentContent') { sub?.({ method: 'Runtime.exceptionThrown', sessionId: 'sid', params: { exceptionDetails: { text: 'bad' } } } as never); return {} }
+      if (m === 'Runtime.evaluate') return { result: { value: 'complete' } }
+      if (m === 'Page.captureScreenshot') return { data: 'UE5H' }
+      return {}
+    } },
+    close() {}, onExit() {}, onEvent: (cb: never) => { sub = cb; return () => {} },
+  }) as never
+  try {
+    const attached: unknown[] = []
+    const def = s.ctx.plugins.get('genui')!.tools.find((t) => t.name === 'html_preview')!
+    const out = await def.run({ html: '<p>x</p>', width: 100 }, { ctx: s.ctx, attach: (i: unknown[]) => attached.push(...i) } as never)
+    assert.match(out, /Rendered at 320px wide\..*exception: bad/s)
+    assert.equal(attached.length, 1)
+    assert.ok(sent.includes('Page.captureScreenshot'))
+  } finally { launcher.launch = real }
+}))
