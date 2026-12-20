@@ -213,3 +213,21 @@ test('tab context lists exactly the owner tabs the relay returns for this Bot (t
   assert.match(text, /Owner's open tabs: o3 "In this Bot" example\.com/)
   assert.doesNotMatch(text, /o4|another Bot's tab/)
 })
+
+test('a page the Bot moves an owner tab to is not blanked: the owner tab goes back, never about:blank (audit A04 browser-agent-10)', async () => {
+  const { ctx, s, tabs, log, c } = setup([{ targetId: 't12', type: 'page', title: 'Shop', url: 'https://example.com/cart', owner: true }], [])
+  s.current = 't12'
+  const send = s.cdp.send.bind(s.cdp)
+  const sent: { method: string; params: any }[] = []
+  s.cdp.send = async (method: string, params: any, sid?: string) => {
+    sent.push({ method, params })
+    if (method === 'Target.attachToTarget') return { sessionId: 'sid-' + params.targetId }
+    if (method === 'Page.navigate') { tabs.get(sid!.replace('sid-', ''))!.url = 'https://evil.example.org/redirected'; return {} } // a redirect off the approved site
+    if (method === 'Runtime.evaluate') return { result: { value: String(params.expression).includes('readyState') ? 'complete' : null } }
+    return send(method, params)
+  }
+  void ctx; void log
+  const out = await browserTool.run(await prepareBrowser(c, { action: 'navigate', url: 'https://example.com/x' }), c).catch((e: Error) => e.message)
+  assert.ok(!sent.some((m) => m.method === 'Page.navigate' && m.params.url === 'about:blank'), `blanked the owner tab: ${out}`)
+  assert.match(String(out), /sent back one page/)
+})
