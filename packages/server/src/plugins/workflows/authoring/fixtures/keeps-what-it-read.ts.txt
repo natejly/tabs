@@ -1,0 +1,9 @@
+export default {
+  name: 'stamp',
+  version: 1,
+  async run(w: any) {
+    const startedAt = await w.step('started', () => Date.now())
+    await w.ask('go', { question: 'Carry on?', options: ['ok', 'cancel'] })
+    return { startedAt }
+  },
+}
