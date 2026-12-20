@@ -23,6 +23,8 @@ export interface TermPage { text: string; next: number; reset: boolean; source: 
 export interface Details {
   machine: string; cwd: string; editors: { id: string; label: string }[]; live: boolean; forge?: string; folderGone: boolean
   branch?: string
+  /** The session works in its own git worktree, not the project's own folder. */
+  worktree?: boolean
   /** Commits behind and ahead of origin (sessions on another computer only; for the others the git view says). */
   behind?: number; ahead?: number
   /** `base` null = nothing to compare with, so these are the uncommitted changes. */

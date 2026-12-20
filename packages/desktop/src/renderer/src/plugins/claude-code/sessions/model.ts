@@ -13,8 +13,18 @@ const RANK: Record<ListState, number> = { 'needs-you': 0, running: 1, waiting: 2
 export const pinKey = (s: Pick<CodeSession, 'pinnedAt' | 'pinOrder'>): number => (s.pinnedAt ? (s.pinOrder ?? -s.pinnedAt) : 0)
 
 export interface Recent { rows: CodeSession[]; settled: CodeSession[]; snoozed: CodeSession[] }
-export type SortBy = 'updated' | 'created'
+/** `manual`: the owner's own order (drag a row); no date headings. */
+export type SortBy = 'updated' | 'created' | 'manual'
 export const at = (s: CodeSession, by: SortBy = 'updated'): number => (by === 'created' ? s.createdAt : s.endedAt ?? s.startedAt ?? s.createdAt)
+/** Where an unpinned session sits in custom order: its dragged place, else newest first ahead of every dragged one (a negative time sorts before any order number). */
+export const manualKey = (s: Pick<CodeSession, 'manualOrder' | 'createdAt'>): number => s.manualOrder ?? -s.createdAt
+/** `ids` with `moved` taken out and put just before `before` (or last when `before` is not there). */
+export const moveBefore = (ids: readonly string[], moved: string, before: string): string[] => {
+  const rest = ids.filter((id) => id !== moved)
+  const i = rest.indexOf(before)
+  rest.splice(i < 0 ? rest.length : i, 0, moved)
+  return rest
+}
 
 /**
  * One list across every project, newest first: pinned, then what needs you or runs, then by last activity. Settled sessions leave it and wait in `settled`.
@@ -25,7 +35,7 @@ export function recent(list: readonly CodeSession[], repoLabel: (id: string) => 
   const keep = (s: CodeSession) => !needle || [s.title, s.branch ?? '', s.engine ?? 'claude-code', repoLabel(s.repoId)].some((x) => x.toLowerCase().includes(needle))
   const shown = list.filter(keep)
   const order = (a: CodeSession, b: CodeSession) =>
-    Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || pinKey(a) - pinKey(b) || Number(RANK[stateOf(a)] > 1) - Number(RANK[stateOf(b)] > 1) || at(b, by) - at(a, by)
+    Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || pinKey(a) - pinKey(b) || (by === 'manual' ? manualKey(a) - manualKey(b) : Number(RANK[stateOf(a)] > 1) - Number(RANK[stateOf(b)] > 1) || at(b, by) - at(a, by))
   const asleep = (s: CodeSession) => !s.settledAt && isSnoozed(s, now) // hidden until it wakes; it keeps working
   return { rows: shown.filter((s) => !s.settledAt && !asleep(s)).sort(order), settled: shown.filter((s) => s.settledAt).sort((a, b) => (by === 'created' ? b.createdAt - a.createdAt : b.settledAt! - a.settledAt!)), snoozed: shown.filter(asleep).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!) }
 }
@@ -45,6 +55,7 @@ export function dateBucket(ts: number, now: number): DateBucket {
 /** The rows split under date headers. Pinned and running/needs-you rows lead with no header (the group's order already puts them first); the rest follow newest first, a header at each change of bucket. */
 export function byDate(all: readonly CodeSession[], now: number, by: SortBy = 'updated'): { label: DateBucket | null; rows: CodeSession[] }[] {
   const { top: rows, kids } = nestHelpers(all)
+  if (by === 'manual') return rows.length ? [{ label: null, rows: rows.flatMap((s) => [s, ...(kids.get(s.id) ?? [])]) }] : [] // custom order: the list as dragged, no date headers
   const lead = rows.filter((s) => s.pinnedAt || RANK[stateOf(s)] <= 1)
   const rest = rows.filter((s) => !lead.includes(s)).sort((a, b) => at(b, by) - at(a, by))
   const out: { label: DateBucket | null; rows: CodeSession[] }[] = lead.length ? [{ label: null, rows: lead }] : []
@@ -133,6 +144,8 @@ export function scopeOptions(list: readonly CodeSession[], repoLabel: (id: strin
   const opts = (all: string, m: Map<string, string>) => [{ value: '', label: all }, ...[...m].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label }))]
   return { projects: opts('All projects', projects), machines: opts('All computers', machines) }
 }
-/** The sessions in the chosen project and on the chosen computer ('' = any). */
-export const inScope = (list: readonly CodeSession[], project: string, machine: string): CodeSession[] =>
-  project || machine ? list.filter((s) => (!project || s.repoId === project) && (!machine || (s.peer?.id ?? s.machineId ?? '') === machine)) : [...list]
+/** The sessions in the chosen projects and on the chosen computers (none chosen = any). A lone id is accepted too. */
+export const inScope = (list: readonly CodeSession[], project: string | readonly string[], machine: string | readonly string[]): CodeSession[] => {
+  const ps = typeof project === 'string' ? (project ? [project] : []) : project, ms = typeof machine === 'string' ? (machine ? [machine] : []) : machine
+  return ps.length || ms.length ? list.filter((s) => (!ps.length || ps.includes(s.repoId)) && (!ms.length || ms.includes(s.peer?.id ?? s.machineId ?? ''))) : [...list]
+}

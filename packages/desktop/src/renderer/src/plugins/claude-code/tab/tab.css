@@ -242,6 +242,16 @@
 .ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 .ct-sha:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
 .ct-picker { width: 340px; display: flex; flex-direction: column; gap: var(--s-2); }
+.ct-picker-wide { width: 520px; max-width: calc(100vw - 32px); flex-direction: row; align-items: stretch; }
+.ct-picker-rail { display: flex; flex-direction: column; gap: 2px; width: 150px; flex: none; padding-right: var(--s-2); border-right: 1px solid var(--border); }
+.ct-picker-prov { justify-content: flex-start; gap: var(--s-2); width: 100%; }
+.ct-picker-prov.on { background: var(--ui-hv); }
+.ct-picker-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: none; }
+.ct-picker-dot.ok { background: var(--ok, var(--accent)); }
+.ct-picker-main { display: flex; flex-direction: column; gap: var(--s-2); flex: 1; min-width: 0; }
+.ct-picker-note { margin: 0; color: var(--text-3); font-size: var(--t-12); }
+.ct-picker-fold { justify-content: flex-start; color: var(--text-3); }
+.ct-picker-row[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .ct-picker-q { width: 100%; height: 32px; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); }
 .ct-picker-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
 .ct-picker-row[data-active] { background: var(--ui-hv); }
@@ -275,3 +285,13 @@
 .ct-text { content-visibility: auto; contain-intrinsic-size: auto 80px; } /* long replies far off screen are not laid out */
 .ct-mcpapp { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
 .ct-mcpapp > .ui-btn { align-self: flex-start; }
+
+/* Branch toolbar under the composer (ComposerContext.tsx): host, workspace and branch chips in one quiet row. */
+.ct-context { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); padding: var(--s-1) var(--s-3) 0; color: var(--text-3); font-size: var(--t-12); min-width: 0; }
+.ct-ctx-chip { max-width: 180px; gap: var(--s-1); color: var(--text-3); }
+.ct-ctx-branch { min-width: 140px; max-width: 240px; }
+/* A request or progress card in the transcript (the worktree setup card): a dot, what it is, its state, and the log behind Details. */
+.ct-reqcard { display: flex; flex-direction: column; gap: var(--s-1); margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--t-12); }
+.ct-reqcard-head { display: flex; align-items: center; gap: var(--s-2); margin: 0; min-width: 0; }
+.ct-reqcard-head .ct-divider-detail { flex: 1; min-width: 0; }
+.ct-reqcard-log summary { cursor: pointer; color: var(--text-3); }
