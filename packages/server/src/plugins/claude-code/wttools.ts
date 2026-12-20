@@ -1,4 +1,5 @@
 import type { Ctx } from '../../ctx.js'
+import { effective } from './projectdefaults.js'
 import { errMsg } from '../../util.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'
 import { gather } from './facts.js'
@@ -65,7 +66,7 @@ export async function callHandoff(ctx: Ctx, sid: string, args: Record<string, un
     const head = args.from === 'head' ? (await git(s.cwd, ['rev-parse', 'HEAD'])).trim() : undefined
     if (head && !REF_OK.test(head)) return errResult('Not moved: the current commit could not be read.')
     made = await addWorktree(repo.path, branch, head ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal }, false, s.id)
-    await prepareWorktree(repo, config(ctx), made.path, setup)
+    await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', made.path, setup)
     const rec = need(ctx, sid)!
     rec.cwd = made.path; rec.branch = made.branch; rec.madeWt = made.path
     rec.ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, cwd: made.path, forge: repo.forge })
