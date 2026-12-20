@@ -43,6 +43,8 @@ import { addPending, dropPending, onPendingActions, outbox } from '../lib/pendin
 import { scoped } from '../lib/workspace'
 import type { OutboxEntry } from '../lib/outbox'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
+import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
@@ -143,6 +145,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [chips, setChips] = useState<MentionChip[]>([])
   const [caret, setCaret] = useState(0)
   const pendingCaret = useRef<number | null>(null)
+  const dictOn = useDictationOn() && !isCrew
+  useDictateInsert(agentId, area, (v, c) => { pendingCaret.current = c; setText(v) })
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const recall = useRef({ at: -1, draft: '' }) // ArrowUp history: where the walk is, and the draft typed before it began
   const walk = (dir: 'up' | 'down'): boolean => {
@@ -555,6 +559,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   return (
     <div className="composer-wrap" ref={wrap}>
       {above}
+      {dictOn && <DictateStatus target={agentId} />}
       {error && (
         <Banner
           kind={stoppedMsg ? 'warn' : 'error'}
@@ -639,6 +644,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           <ComposerModel agentId={agentId} />
         </> : undefined}
         send={<>
+          {dictOn && <DictateButton target={agentId} className={`cshell-icon${glass ? ' g-round' : ''}`} disabled={halted} />}
           {stopShows ? (
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
@@ -668,7 +674,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
               if (files.length) { e.preventDefault(); void addFiles(files); return }
               pasted.paste(e, inline)
             }}
+            data-dictate
             onKeyDown={(e) => {
+              const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === agentId) : null
+              if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
               if ((e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)) pasteInline.current = true // ⌘/Ctrl+Shift+V pastes a long text inline
               if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (stash.onKeyDown(e)) return
