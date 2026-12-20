@@ -6,6 +6,7 @@ import { ErrorBanner, Sec } from '../pages/common'
 import { Segmented, Skeleton, Button, Select } from '../ui'
 import { blockTitles, forRendering } from '../lib/systemPrompt'
 import { Markdown } from './Markdown'
+import { t, localeTag } from '../../../shared/i18n'
 
 type Block = SystemPromptResponse['blocks'][number]
 const approxTokens = (chars: number) => Math.ceil(chars / 4)
@@ -18,10 +19,10 @@ function Card({ title, block }: { title: string; block: Block }) {
     <div className="card stack gap">
       <div className="row gap wrap">
         <strong className="grow">{title}</strong>
-        {block.cached && <span className="badge info">cached</span>}
-        <span className="hint tnum">{block.text.length.toLocaleString()} characters · ~{approxTokens(block.text.length).toLocaleString()} tokens</span>
-        <Segmented<'rendered' | 'raw'> label={`${title} view`} value={raw ? 'raw' : 'rendered'} onChange={(v) => setRaw(v === 'raw')} options={[{ value: 'rendered', label: 'Rendered' }, { value: 'raw', label: 'Raw' }]} />
-        <Button onClick={copy} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
+        {block.cached && <span className="badge info">{t('cached')}</span>}
+        <span className="hint tnum">{t('{v0} characters · ~{v1} tokens', { v0: block.text.length.toLocaleString(localeTag()), v1: approxTokens(block.text.length).toLocaleString(localeTag()) })}</span>
+        <Segmented<'rendered' | 'raw'> label={`${title} view`} value={raw ? 'raw' : 'rendered'} onChange={(v) => setRaw(v === 'raw')} options={[{ value: 'rendered', label: t('Rendered') }, { value: 'raw', label: t('Raw') }]} />
+        <Button onClick={copy} size="sm">{copied ? t('Copied') : t('Copy')}</Button>
       </div>
       {raw
         ? <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: '12px/1.5 var(--mono)', color: 'var(--text-2)' }}>{block.text}</pre>
@@ -51,10 +52,10 @@ export function SystemPromptView({ agentId }: { agentId?: string }) {
   const titles = data ? blockTitles(data.blocks) : []
   const body = (
     <>
-      <p className="hint">What this Bot is told before every conversation. Per-turn notes such as the clock are added to each message and are not shown. Read-only.</p>
+      <p className="hint">{t('What this Bot is told before every conversation. Per-turn notes such as the clock are added to each message and are not shown. Read-only.')}</p>
       {!agentId && (
-        <label className="row gap"><span className="item-title">Bot</span>
-          <Select label="Bot" className="inline" value={id} onChange={setPicked} options={bots.map((a) => ({ value: a.id, label: a.name }))} />
+        <label className="row gap"><span className="item-title">{t('Bot')}</span>
+          <Select label={t('Bot')} className="inline" value={id} onChange={setPicked} options={bots.map((a) => ({ value: a.id, label: a.name }))} />
         </label>
       )}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
@@ -62,13 +63,13 @@ export function SystemPromptView({ agentId }: { agentId?: string }) {
       {data && (
         <div className="stack gap">
           <div className="row gap wrap">
-            <span className="hint tnum grow">{data.chars.toLocaleString()} characters · ~{approxTokens(data.chars).toLocaleString()} tokens · {data.blocks.length} blocks</span>
-            <Button onClick={copyAll} size="sm">{copied ? 'Copied' : 'Copy all'}</Button>
+            <span className="hint tnum grow">{t('{v0} characters · ~{v1} tokens · {length} blocks', { v0: data.chars.toLocaleString(localeTag()), v1: approxTokens(data.chars).toLocaleString(localeTag()), length: data.blocks.length })}</span>
+            <Button onClick={copyAll} size="sm">{copied ? t('Copied') : t('Copy all')}</Button>
           </div>
           {data.blocks.map((b, i) => <Card key={i} title={titles[i]!} block={b} />)}
         </div>
       )}
     </>
   )
-  return agentId ? <div className="stack gap">{body}</div> : <Sec title="System prompt">{body}</Sec>
+  return agentId ? <div className="stack gap">{body}</div> : <Sec title={t('System prompt')}>{body}</Sec>
 }

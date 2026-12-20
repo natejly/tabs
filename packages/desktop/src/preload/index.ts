@@ -64,6 +64,8 @@ const api: DesktopApi = {
   defaultBrowser: { isDefault: () => ipcRenderer.invoke('desktop:isDefaultBrowser'), setDefault: () => ipcRenderer.invoke('desktop:setDefaultBrowser') },
   openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
   setChords: (chords) => ipcRenderer.send('desktop:chords', chords),
+  textReplacements: () => ipcRenderer.invoke('desktop:textReplacements'),
+  menuState: (state) => ipcRenderer.send('desktop:menuState', state),
   frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
   htmlPage: {
     open: (src) => ipcRenderer.invoke('htmlpage:open', src),

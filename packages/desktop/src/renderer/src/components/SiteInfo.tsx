@@ -5,8 +5,9 @@ import { blockedKinds, siteInfo } from '../../../shared/siteInfo'
 import { Icon, type IconName } from './icons'
 import { frontProfile } from '../lib/webProfiles'
 import { Button, MenuTrigger, Popover, Select } from '../ui'
+import { t } from '../../../shared/i18n'
 
-const CHOICES = [{ value: 'ask', label: 'Ask' }, { value: 'allow', label: 'Allow' }, { value: 'block', label: 'Block' }]
+const CHOICES = [{ value: 'ask', get label() { return t('Ask') } }, { value: 'allow', get label() { return t('Allow') } }, { value: 'block', get label() { return t('Block') } }]
 
 /**
  * The address bar's leading icon as a button (Chrome's page info): "Not secure" beside it for plain http, and a bubble with the connection, the site's saved permissions
@@ -27,18 +28,18 @@ export function SiteInfoButton({ url, prompt }: { url: string; /** A pending per
   return (
     <>
       <Button ref={ref} variant="ghost" size="sm" className={`ab-ico site-info ${info.kind}`} icon="tune" aria-label={`Site information: ${info.connection}`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>{info.label ?? undefined}</Button>
-      {prompt && !open && <Popover anchor={ref} onClose={() => {}} side="bottom" align="start" role="dialog" label="Site permission" className="site-info-card site-perm-prompt" takeFocus={false} trapFocus={false}>{prompt}</Popover>}
+      {prompt && !open && <Popover anchor={ref} onClose={() => {}} side="bottom" align="start" role="dialog" label={t('Site permission')} className="site-info-card site-perm-prompt" takeFocus={false} trapFocus={false}>{prompt}</Popover>}
       {open && (
-        <Popover anchor={ref} onClose={() => setOpen(false)} side="bottom" align="start" role="dialog" label="Site information" className="site-info-card">
+        <Popover anchor={ref} onClose={() => setOpen(false)} side="bottom" align="start" role="dialog" label={t('Site information')} className="site-info-card">
           <div className="si-head"><strong className="truncate">{info.host}</strong><span className={`si-conn ${info.kind}`}>{info.connection}</span></div>
           {web && (
-            <div className="si-perms" role="group" aria-label="Permissions">
+            <div className="si-perms" role="group" aria-label={t('Permissions')}>
               {kinds.map((k) => <div key={k} className="si-perm"><span>{KIND_LABEL[k]}</span><Select label={`${KIND_LABEL[k]} for ${info.host}`} value={row[k] ?? 'ask'} options={CHOICES} onChange={(v) => set(k, v)} /></div>)}
             </div>
           )}
           <div className="si-act">
-            {web && <Button size="sm" disabled={!Object.keys(row).length} onClick={() => void web.sitePermissions.forget(info.origin).then((p) => { setPerms(p); changed() }).catch(() => {})}>Reset permissions</Button>}
-            {web?.clearSiteData && <Button size="sm" onClick={() => void web.clearSiteData(info.origin, frontProfile()).then(() => setCleared(true)).catch(() => {})}>{cleared ? 'Cleared' : 'Clear site data'}</Button>}
+            {web && <Button size="sm" disabled={!Object.keys(row).length} onClick={() => void web.sitePermissions.forget(info.origin).then((p) => { setPerms(p); changed() }).catch(() => {})}>{t('Reset permissions')}</Button>}
+            {web?.clearSiteData && <Button size="sm" onClick={() => void web.clearSiteData(info.origin, frontProfile()).then(() => setCleared(true)).catch(() => {})}>{cleared ? t('Cleared') : t('Clear site data')}</Button>}
           </div>
         </Popover>
       )}
@@ -65,7 +66,7 @@ export function BlockedPerms({ url }: { url: string }) {
     const kind = k as SitePermKind
     const set = (v: 'allow' | 'ask') => void web.sitePermissions.set(origin, kind, v).then((p) => { setPerms(p); changed() }).catch(() => {})
     return (
-      <MenuTrigger key={k} label={`${KIND_LABEL[kind]} blocked`} side="bottom" align="end" items={[{ label: `Always allow ${KIND_LABEL[kind].toLowerCase()} on this site`, icon: 'check', onSelect: () => set('allow') }, { label: 'Keep blocking', icon: 'x', onSelect: () => {} }, { label: 'Ask again', onSelect: () => set('ask') }]}>
+      <MenuTrigger key={k} label={`${KIND_LABEL[kind]} blocked`} side="bottom" align="end" items={[{ label: `Always allow ${KIND_LABEL[kind].toLowerCase()} on this site`, icon: 'check', onSelect: () => set('allow') }, { label: t('Keep blocking'), icon: 'x', onSelect: () => {} }, { label: t('Ask again'), onSelect: () => set('ask') }]}>
         {(p) => <Button {...p} variant="ghost" size="sm" className="wtb-blocked" icon={ICON[kind]} aria-label={`${KIND_LABEL[kind]} is blocked on this site`} tip={`${KIND_LABEL[kind]} is blocked on this site`} />}
       </MenuTrigger>
     )

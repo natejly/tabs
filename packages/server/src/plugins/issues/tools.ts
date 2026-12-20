@@ -20,7 +20,7 @@ export async function resolveIssue(c: Pick<ToolCtx, 'ctx' | 't'>, input: string,
   if (byUrl) return byUrl
   const cfg = svc.getConfig(c.ctx)
   let m = /^([\w.-]+\/[\w.-]+)#(\d{1,9})$/.exec(w)
-  if (m) { const s = (await svc.allScopes(c.ctx)).find((x) => x.scope.toLowerCase() === m![1]!.toLowerCase() && ['github', 'gitlab', 'forgejo'].includes(x.tracker)); return { tracker: s?.tracker ?? 'github', ...(s?.host ? { host: s.host } : {}), scope: m[1]!, key: m[2]! } }
+  if (m) { const s = (await svc.allScopes(c.ctx)).find((x) => x.scope.toLowerCase() === m![1]!.toLowerCase() && ['github', 'gitlab', 'forgejo', 'gitcafe', 'tanstack'].includes(x.tracker)); return { tracker: s?.tracker ?? 'github', ...(s?.host ? { host: s.host } : {}), scope: m[1]!, key: m[2]! } }
   m = /^([A-Za-z][A-Za-z0-9_]{1,19})-(\d{1,9})$/.exec(w)
   if (m) {
     const team = m[1]!.toUpperCase(), key = `${team}-${m[2]}`
@@ -36,7 +36,7 @@ export async function resolveIssue(c: Pick<ToolCtx, 'ctx' | 't'>, input: string,
     const r = pickSession(c.ctx, c.t.agent.id, sessionWords)
     if ('ask' in r) throw new Error(r.ask)
     const at = await remoteOf(r.s.cwd)
-    const scope = at && (await svc.allScopes(c.ctx)).find((x) => at.path.replace(/^\/+/, '').toLowerCase() === x.scope.toLowerCase() && ['github', 'gitlab', 'forgejo'].includes(x.tracker))
+    const scope = at && (await svc.allScopes(c.ctx)).find((x) => at.path.replace(/^\/+/, '').toLowerCase() === x.scope.toLowerCase() && ['github', 'gitlab', 'forgejo', 'gitcafe', 'tanstack'].includes(x.tracker))
     if (!scope) throw new Error(`Could not tell which repository #${m[1]} belongs to: give the issue's address.`)
     return { tracker: scope.tracker, ...(scope.host ? { host: scope.host } : {}), scope: scope.scope, key: m[1]! }
   }
@@ -79,7 +79,7 @@ export const issueTools: ToolDef[] = [
     async run(i, c) {
       const all = await svc.allScopes(c.ctx)
       const want = opt(i.scope)?.toLowerCase(), kind = opt(i.tracker)
-      const pick = (kind || want ? all.filter((s) => (!kind || s.tracker === kind) && (!want || s.scope.toLowerCase() === want)) : ['linear', 'jira', 'github', 'gitlab', 'forgejo', 'azure'].flatMap((t) => all.filter((s) => s.tracker === t)))[0] as Scope | undefined
+      const pick = (kind || want ? all.filter((s) => (!kind || s.tracker === kind) && (!want || s.scope.toLowerCase() === want)) : ['linear', 'jira', 'github', 'gitlab', 'forgejo', 'azure', 'gitcafe', 'tanstack'].flatMap((t) => all.filter((s) => s.tracker === t)))[0] as Scope | undefined
       if (!pick) throw new Error('No place to file it: the owner has not connected a tracker or added a repository' + (want ? ` named ${want}` : '') + '.')
       const made = await svc.create(c.ctx, pick.tracker, pick.scope, pick.accountId, { title: str(i.title, 'title'), ...(opt(i.body) ? { body: opt(i.body)! } : {}), ...(Array.isArray(i.labels) ? { labels: i.labels.filter((x): x is string => typeof x === 'string').slice(0, 5) } : {}) })
       return `Filed ${made.displayKey} in ${pick.scope}: ${made.url}`

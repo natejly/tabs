@@ -1,4 +1,4 @@
-import { MISSION_LIMITS, MISSION_RETURN_TYPES, MISSION_STEP_EFFECTS, MISSION_STEP_MODES, type Crew, type MissionStep, type StepEffect, type StepMode, type StepReturnType } from '@boathouse/protocol'
+import { isElevatedMode, MISSION_LIMITS, MISSION_RETURN_TYPES, MISSION_STEP_EFFECTS, MISSION_STEP_MODES, type Crew, type MissionStep, type StepEffect, type StepMode, type StepReturnType } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
 const clip = (s: unknown, n: number): string => (typeof s === 'string' ? s.trim() : '').slice(0, n)
@@ -57,6 +57,10 @@ export function checkSteps(steps: MissionStep[], members: string[], max = MISSIO
       names.add(r.name)
     }
     if (s.mode && !MISSION_STEP_MODES.includes(s.mode)) throw new Error(`"${s.title}" has an unknown mode.`)
+    if (s.modeRequest !== undefined && !isElevatedMode(s.modeRequest)) throw new Error(`"${s.title}" asks for an unknown mode.`)
+    if ((s.mode === 'auto_accept_edits' || s.modeRequest === 'auto_accept_edits') && !s.workspace) throw new Error(`"${s.title}" auto-accepts edits, so it needs a workspace: the directory whose files may be edited without asking.`)
+    if (s.environment && s.environment.length > 100) throw new Error(`The environment of "${s.title}" is too long.`)
+    if (s.issue && !/^https:\/\/\S{1,380}$/.test(s.issue)) throw new Error(`The issue of "${s.title}" must be an https address.`)
     if (s.workspace && (s.workspace.length > 300 || !/^(\/|~\/)/.test(s.workspace))) throw new Error(`The workspace of "${s.title}" must be an absolute path.`)
     if (s.baseRef && (!s.workspace || !REF_OK.test(s.baseRef))) throw new Error(`"${s.title}" needs a workspace and a plain git ref (a branch name) to make a worktree.`)
     if (s.timeoutMin !== undefined && !(s.timeoutMin >= 1 && s.timeoutMin <= 1440)) throw new Error(`The time limit of "${s.title}" must be 1 to 1440 minutes.`)
@@ -72,11 +76,16 @@ export function checkSteps(steps: MissionStep[], members: string[], max = MISSIO
   if (left.size) throw new Error('The steps depend on each other in a circle.')
 }
 
+/** A Bot never sets an elevated mode: it can only ask, and the owner decides on the plan card. */
+export const grantRequests = (steps: MissionStep[], grant: boolean): MissionStep[] =>
+  steps.map((s) => { if (!s.modeRequest) return s; const { modeRequest, ...rest } = s; return grant ? { ...rest, mode: modeRequest } : rest })
+
 const extras = (r: Record<string, unknown>): Partial<MissionStep> => {
   const returns = parseReturns(r.returns), workspace = clip(r.workspace, 300), url = clip(r.waitForPr, 300), baseRef = clip(r.baseRef, 120), model = clip(r.model, 100)
+  const environment = clip(r.environment, 100), issue = clip(r.issue, 400)
   const mins = typeof r.timeoutMinutes === 'number' && r.timeoutMinutes >= 1 ? Math.min(1440, Math.round(r.timeoutMinutes)) : 0
   return {
-    ...(returns.length ? { returns } : {}), ...(workspace ? { workspace } : {}), ...(r.mode === 'read_only' ? { mode: 'read_only' as StepMode } : {}),
+    ...(returns.length ? { returns } : {}), ...(workspace ? { workspace } : {}), ...(r.mode === 'read_only' ? { mode: 'read_only' as StepMode } : {}), ...(isElevatedMode(r.mode) ? { modeRequest: r.mode } : {}), ...(environment ? { environment } : {}), ...(issue ? { issue } : {}),
     ...(url ? { waitMerged: { url, ...(r.waitUntil === 'checks' ? { until: 'checks' as const } : {}) } } : {}),
     ...(workspace && baseRef ? { baseRef } : {}), ...(model ? { model } : {}), ...(mins ? { timeoutMin: mins } : {}),
   }

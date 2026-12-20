@@ -9,7 +9,7 @@ const CODE: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight', 
 /** The key press a default chord stands for, so a rebound key can be replayed as it: handlers keep reading their own chord, and the rules only translate. */
 function initOf(chord: string, mac: boolean): KeyboardEventInit {
   const p = chord.split('+'), k = p[p.length - 1]!
-  const mod = p[0] === 'Mod'
+  const mod = p.includes('Mod')
   return { key: k.length === 1 ? (p.includes('Shift') ? k.toUpperCase() : k.toLowerCase()) : k, code: CODE[k] ?? (/^[A-Z]$/i.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : k),
     shiftKey: p.includes('Shift'), altKey: p.includes('Alt'), metaKey: mod && mac, ctrlKey: (mod && !mac) || p[0] === 'Ctrl', bubbles: true, cancelable: true }
 }
