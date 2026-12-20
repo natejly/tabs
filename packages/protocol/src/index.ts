@@ -1738,6 +1738,8 @@ export interface ThreadInfo {
   approval: boolean
   /** Plain-text excerpt (at most 140 chars) of the latest owner or Bot message; never tool output. '' before any. */
   lastMessage: string
+  /** Free-text tags the owner set (threadTags.ts). */
+  tags?: string[]
 }
 export interface SseChannelMap {
   entry: Entry
@@ -2181,7 +2183,7 @@ export interface DesktopApi {
   }
   /** Browser tabs (main/web.ts). Popups and swallowed shortcuts arrive as events; logins move main <-> server only, so no cookie value reaches the page code. */
   web?: {
-    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean }) => void): () => void
+    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean; /** "Open link in new window": a fresh tab shown in its own window. */ window?: boolean }) => void): () => void
     onDownload(cb: (e: { name: string; ok: boolean }) => void): () => void
     /** A page tried to open a popup or window with no click behind it and was blocked (main/popups.ts). `count` 0 = clear the chip (the tab navigated or it was answered). */
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
@@ -2806,6 +2808,10 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   gitHooks?: boolean
   /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
   trusted?: boolean
+  /** Cleanup rules for this repo only: 'off' or its own rules. Missing = follow `CodeConfig.cleanup`. */
+  cleanup?: 'off' | CodeCleanupRules
+  /** Folders a new worktree checks out (sparse checkout, cone mode); repo-relative. Missing or empty = everything. */
+  sparsePaths?: string[]
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean
   /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
@@ -2825,6 +2831,22 @@ export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell
 export interface CodeGroup { id: string; name: string; color: string; createdAt: number; pinnedAt?: number }
 /** How the Sessions list groups project folders: checkouts of one repository as one project, by folder path, or never merged. */
 export const SIDEBAR_GROUPINGS = ['repository', 'path', 'separate'] as const
+/** Worktree cleanup rules (wtcleanup.ts). A worktree goes when ANY rule matches and nothing can be lost: never one a live or shared session holds, never one with unpushed commits. */
+export interface CodeCleanupRules {
+  enabled: boolean
+  /** Days since the session last did anything. */
+  inactiveDays?: number
+  /** Days since the session was settled (marked done). */
+  settledDays?: number
+  /** When its pull request is merged. */
+  onMerged?: boolean
+  /** When the branch has no commits of its own and the folder is clean. */
+  noCommits?: boolean
+  /** What stops a removal: 'uncommitted' (default) = any change or new file git sees; 'files' = also ignored files such as node_modules; 'tracked' = only edited tracked files, so new untracked files are deleted with the folder. */
+  keep?: 'uncommitted' | 'files' | 'tracked'
+}
+/** One run of the cleanup (also GET /api/claude-code/cleanup/report): what went, what stayed and why, what no session owns. */
+export interface CodeCleanupReport { at: number; dryRun: boolean; removed: { id: string; title: string; path: string; rule: string; bytes?: number }[]; kept: { id: string; title: string; path: string; why: string }[]; orphaned: { path: string; branch?: string }[]; failed: { id?: string; path: string; why: string }[]; files: { captures: number; logs: number }; bytes: number }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2864,6 +2886,13 @@ export interface CodeConfig {
   worktreeFolder?: string
   /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
   autoCleanup?: boolean
+  /** Deleting a session whose worktree nothing else uses: 'ask' (the delete dialog offers it, ticked) or 'always' or 'never' remove it or not without asking. Plain remove only: git keeps anything that holds work. Default 'ask'. */
+  deleteWorktreeWithThread?: 'ask' | 'always' | 'never'
+  /** Automatic worktree cleanup rules (off until `enabled`): runs at startup, on a change and hourly. A repo's own `cleanup` overrides it. */
+  cleanup?: CodeCleanupRules
+  /** Days to keep browser captures and rotated logs; 0 or missing = keep. */
+  captureRetentionDays?: number
+  logRetentionDays?: number
   /** Clone into `<projects root>/<host>/<owner>/<repo>` instead of `<projects root>/<repo>` (T3 "Clone into host folders"). Default off. */
   cloneHostFolders?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
@@ -3051,6 +3080,8 @@ export interface CodeSession {
   mergedBackAt?: number
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
   scratch?: true
+  /** Free-text tags the owner set (threadTags.ts); the `hiddenThreadTags` setting hides sessions carrying one, with their helpers and side chats. */
+  tags?: string[]
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   /** Where a pinned session sits among the pinned ones (0 first), set by dragging; absent = newest pin first. */
@@ -3256,6 +3287,7 @@ export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './codeRowLayout.js'
 export * from './codeSnooze.js'
+export * from './threadTags.js'
 export * from './noticeClass.js'
 export * from './engineProfiles.js'
 
