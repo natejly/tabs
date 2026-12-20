@@ -274,7 +274,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const ctx = { project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }
     return (
       <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined} data-selected={sel.has(s.id) ? '' : undefined} data-sweep={sweepIds.includes(s.id) ? '' : undefined} data-dragging={drag === s.id ? '' : undefined} data-drop={dropAt === s.id ? '' : undefined}
-        draggable={!s.peer} onDragStart={(e) => { e.dataTransfer.setData('text/x-session', s.id); e.dataTransfer.effectAllowed = 'move'; setDrag(s.id) }} onDragEnd={() => { setDrag(null); setDropAt(null) }}
+        draggable={!s.peer} onDragStart={(e) => { e.dataTransfer.setData('text/x-session', s.id); e.dataTransfer.setData('text/x-session-title', s.title); e.dataTransfer.effectAllowed = 'move'; setDrag(s.id) }} onDragEnd={() => { setDrag(null); setDropAt(null) }}
         onDragOver={(e) => { if (drag && drag !== s.id && (s.pinnedAt || byId.get(drag)?.pinnedAt)) { e.preventDefault(); setDropAt(s.id) } }} onDragLeave={() => setDropAt((d) => (d === s.id ? null : d))} onDrop={(e) => { e.preventDefault(); void dropOnRow(s) }}
         onPointerEnter={() => { const sw = sweep.current; if (sw) { sw.ids = sweepRange(drawn(), sw.from, s.id, sw.on); setSweepIds(sw.ids) } }}
         onContextMenu={(e) => { e.preventDefault(); const ids = sel.has(s.id) ? [...sel] : [s.id]; if (!sel.has(s.id)) setSel(new Set()); setMenu({ x: e.clientX, y: e.clientY, ids }) }}>
