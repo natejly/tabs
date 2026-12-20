@@ -635,7 +635,7 @@ export const api = {
   bookmarkImport: (rows: { title: string; url: string; path?: string }[]) => req<{ added: number }>('POST', '/api/bookmarks/import', { rows }),
   localServers: () => req<{ servers: { port: number; pid: number; name: string; cwd?: string; ours: boolean }[] }>('GET', '/api/boathouse-browser/servers'),
   /** Linked servers' dev-server ports (each peer lists none while its Port forwarding setting is off) and the forwards open on this computer. */
-  remotePorts: () => req<{ peers: { id: string; name: string; ports: { port: number; name: string; folder?: string }[]; error?: string }[]; forwards: { id: string; peer: string; peerName: string; remotePort: number; localPort: number }[] }>('GET', '/api/mesh/remote-ports'),
+  remotePorts: () => req<{ peers: { id: string; name: string; ports: { port: number; name: string; folder?: string }[]; any?: boolean; error?: string }[]; forwards: { id: string; peer: string; peerName: string; remotePort: number; localPort: number }[] }>('GET', '/api/mesh/remote-ports'),
   forwardPort: (peer: string, port: number) => req<{ forward: { id: string; peer: string; peerName: string; remotePort: number; localPort: number } }>('POST', '/api/mesh/forward', { peer, port }),
   unforwardPort: (id: string) => req<{ ok: true }>('DELETE', `/api/mesh/forward/${encodeURIComponent(id)}`),
   stopLocalServer: (pid: number, port: number) => req<{ ok: true }>('POST', '/api/boathouse-browser/servers/stop', { pid, port }),
