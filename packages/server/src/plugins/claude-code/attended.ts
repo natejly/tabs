@@ -12,5 +12,5 @@ export const ATTENDED_MESSAGE = 'This session runs on an agent whose own sign-in
 export async function assertAttended(ctx: Ctx, source: string, s: Rec): Promise<void> {
   if (source === 'user') return
   const flag = engineFor(s)?.attendedOnly
-  if (typeof flag === 'function' ? await flag(ctx) : flag) throw new Error(ATTENDED_MESSAGE)
+  if (typeof flag === 'function' ? await flag(ctx, s) : flag) throw new Error(ATTENDED_MESSAGE)
 }
