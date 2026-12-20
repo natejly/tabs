@@ -16,6 +16,7 @@ const FRAME = 'You are answering as a chat assistant, not as a coding agent: do 
 const TOOLS = 'Tabs tools are the tools of the MCP server named "tabs". Call them by their plain names (for example host_shell), one JSON input each, and use no other tool.'
 const NO_TOOLS = 'You have no tools in this chat; answer in text.'
 
+const SUMMARY = /^(?:Owner|You): <ctx id=/
 const bytes = (s: string): number => Buffer.byteLength(s)
 /** Continuation lines are indented, so no text (a tool result, a web page) can start a line that reads like `Owner:`. */
 const ind = (s: string): string => s.replace(/\r\n|[\n\r\u2028\u2029]/g, '\n  ')
@@ -53,7 +54,12 @@ export function buildPrompt(o: { system: string; messages: Msg[]; tools: boolean
   const head = `<instructions>\n${defang(sys)}\n</instructions>\n\n${FRAME} ${o.tools ? TOOLS : NO_TOOLS}\n\n<conversation>\n`
   const tail = '\n</conversation>'
   const room = MAX_BYTES - bytes(head) - bytes(tail)
-  while (body.length > 1 && bytes(body.join('\n')) > room) body.shift()
+  // The leading folded-summary pairs are the oldest lines and the only record of what they cover: drop the oldest open messages first, the summaries last.
+  let sum = 0
+  while (sum < body.length && SUMMARY.test(body[sum]!)) sum++
+  const over = () => bytes(body.join('\n')) > room
+  while (body.length > sum + 1 && over()) body.splice(sum, 1)
+  while (body.length > 1 && over()) body.shift()
   let conv = body.join('\n')
   if (bytes(conv) > room) { const b = Buffer.from(conv); conv = `[cut]\n${b.subarray(b.length - Math.max(0, room - 8)).toString('utf8').replace(/^\uFFFD+/, '')}` } // one message longer than all the room: its end is kept, since the question is there
   return head + conv + tail

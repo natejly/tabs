@@ -176,7 +176,7 @@ export function Omnibox() {
   const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' ? r.botId : undefined)
 
   return (
-    <Dialog bare label="Open anything" className="palette omni" scrimClassName="palette-backdrop" onClose={close} onKeyDown={onKey}>
+    <Dialog bare label="Open anything" className="palette omni g-surface xl" scrimClassName="palette-backdrop" onClose={close} onKeyDown={onKey}>
       <>
         <div className="palette-input">
           <Icon name="search" />

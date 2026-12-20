@@ -19,6 +19,17 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_ELEMENTS = 200
 export const NAV_TEXT = 0 // navigate and tab_new send no page text
 export const GET_TEXT = 6000
+/** What a read_page may print: under guard()'s 30 000-character cap, which would otherwise drop the middle refs. */
+const SNAP_CHARS = 24_000
+/** A link for the model: its path on this site, or host and path elsewhere; never the query or fragment (tokens live there). */
+export function shortHref(href: string, page?: string): string {
+  try {
+    const u = new URL(href)
+    if (!/^https?:$/.test(u.protocol)) return u.protocol
+    const same = !!page && new URL(page).origin === u.origin
+    return (same ? u.pathname : `${u.host}${u.pathname}`).slice(0, 120)
+  } catch { return href.slice(0, 60) }
+}
 
 const setting = <T>(ctx: Ctx, key: string, d: T): T => (ctx.settings.pluginSetting(ID, key) as T | undefined) ?? d
 /** Whether this Bot's browser may run in a connected app: 'auto' and 'app' (the Bot's own pick, else the global one); 'cloud' never does. */
@@ -253,14 +264,18 @@ export async function snapshot(s: Session, epoch: number, o: { tabId?: string; q
   const tree = await s.cdp.send('Accessibility.getFullAXTree', {}, sid) as { nodes?: AxNode[] }
   const all = elementsOf(tree.nodes ?? [], o.query) as (El & { backend: number })[]
   const from = o.offset ?? 0
-  const shown = all.slice(from, from + MAX_ELEMENTS)
   const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const refs = new Map<string, { backend: number; role: string; name: string }>()
-  const lines = shown.map((e, i) => {
+  const lines: string[] = []
+  let size = 0
+  for (const [i, e] of all.slice(from, from + MAX_ELEMENTS).entries()) {
     const ref = `e${from + i + 1}`
+    const line = [`[${ref}]`, e.role, JSON.stringify(e.name), ...(e.value ? [`value=${JSON.stringify(e.value)}`] : []), ...(e.checked ? ['checked'] : []), ...(e.disabled ? ['disabled'] : []), ...(e.url ? [shortHref(e.url, t.url)] : [])].join(' ')
+    if (lines.length && size + line.length > SNAP_CHARS) break // guard() would cut the middle: stop at a whole line and offer the rest instead
+    lines.push(line); size += line.length + 1
     refs.set(ref, { backend: e.backend, role: e.role, name: e.name })
-    return [`[${ref}]`, e.role, JSON.stringify(e.name), ...(e.value ? [`value=${JSON.stringify(e.value)}`] : []), ...(e.checked ? ['checked'] : []), ...(e.disabled ? ['disabled'] : []), ...(e.url ? [e.url] : [])].join(' ')
-  })
+  }
+  const shown = { length: lines.length }
   s.snap = { id, targetId: t.targetId, epoch, refs }
   const more = all.length > from + shown.length ? `\nshowing ${from + 1}-${from + shown.length} of ${all.length}; pass offset ${from + shown.length} for more` : ''
   return { id, text: `${t.title ?? ''}\n${t.url ?? ''}\nsnapshotId: ${id}\n${lines.join('\n') || '(no interactive elements)'}${more}` }
@@ -311,11 +326,53 @@ async function assertUncovered(s: Session, sid: string, backend: number, x: numb
   const inside = (await s.cdp.send('Runtime.callFunctionOn', { objectId: a, functionDeclaration: 'function(h){return this.contains(h)}', arguments: [{ objectId: b }], returnByValue: true }, sid).catch(() => undefined)) as { result?: { value?: boolean } } | undefined
   if (inside?.result?.value === false) throw new Error('Another element covers that one, so the click was not sent. Close the overlay or dialog first, then call read_page again.')
 }
-export async function click(s: Session, targetId: string, backend: number): Promise<void> {
+export interface Pointer { button: 'left' | 'right' | 'middle'; clickCount: number; modifiers: number }
+const MODS: Record<string, number> = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, shift: 8 }
+/** The button, click count and modifier keys a call asks for, checked. Exported for tests. */
+export function pointerOf(i: { button?: unknown; clickCount?: unknown; modifiers?: unknown }): Pointer {
+  const button = i.button ?? 'left'
+  if (button !== 'left' && button !== 'right' && button !== 'middle') throw new Error('button must be left, right or middle.')
+  const clickCount = i.clickCount ?? 1
+  if (typeof clickCount !== 'number' || !Number.isInteger(clickCount) || clickCount < 1 || clickCount > 3) throw new Error('clickCount must be 1, 2 or 3.')
+  const mods = i.modifiers ?? []
+  if (!Array.isArray(mods) || mods.some((m) => typeof m !== 'string' || MODS[m.toLowerCase()] === undefined)) throw new Error('modifiers must be a list of alt, ctrl, meta or shift.')
+  return { button, clickCount, modifiers: (mods as string[]).reduce((m, k) => m | MODS[k.toLowerCase()]!, 0) }
+}
+async function press(s: Session, sid: string, x: number, y: number, o: Pointer): Promise<void> {
+  await s.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers: o.modifiers }, sid)
+  for (let n = 1; n <= o.clickCount; n++) for (const type of ['mousePressed', 'mouseReleased']) await s.cdp.send('Input.dispatchMouseEvent', { type, x, y, button: o.button, clickCount: n, modifiers: o.modifiers }, sid)
+}
+const LEFT: Pointer = { button: 'left', clickCount: 1, modifiers: 0 }
+export async function click(s: Session, targetId: string, backend: number, o: Pointer = LEFT): Promise<void> {
   const sid = await sidOf(s, targetId)
   const [x, y] = await centerOf(s, sid, backend)
   await assertUncovered(s, sid, backend, x, y)
-  for (const [type, extra] of [['mouseMoved', {}], ['mousePressed', { button: 'left', clickCount: 1 }], ['mouseReleased', { button: 'left', clickCount: 1 }]] as const) await s.cdp.send('Input.dispatchMouseEvent', { type, x, y, ...extra }, sid)
+  await press(s, sid, x, y, o)
+}
+
+/** A point checked against the visible page, in CSS pixels. */
+async function pointIn(s: Session, sid: string, x: unknown, y: unknown): Promise<[number, number]> {
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x and y must be numbers (CSS pixels from the top left of the page, as in a screenshot).')
+  const v = ((await s.cdp.send('Page.getLayoutMetrics', {}, sid).catch(() => undefined)) as { cssVisualViewport?: { clientWidth?: number; clientHeight?: number } } | undefined)?.cssVisualViewport
+  if (v?.clientWidth && v.clientHeight && (x < 0 || y < 0 || x >= v.clientWidth || y >= v.clientHeight)) throw new Error(`The point (${x}, ${y}) is outside the ${Math.round(v.clientWidth)}x${Math.round(v.clientHeight)} visible page.`)
+  return [x, y]
+}
+/** A click at a point, for canvases and widgets with no accessible name. */
+export async function clickAt(s: Session, targetId: string, x: unknown, y: unknown, o: Pointer = LEFT): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [px, py] = await pointIn(s, sid, x, y)
+  await press(s, sid, px, py, o)
+}
+export async function hoverAt(s: Session, targetId: string, x: unknown, y: unknown): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [px, py] = await pointIn(s, sid, x, y)
+  await s.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py }, sid)
+}
+/** The element drawn at a point, so a click there is judged by what it hits (a "Pay" button still asks). */
+export async function backendAt(s: Session, targetId: string, x: unknown, y: unknown): Promise<number | undefined> {
+  const sid = await sidOf(s, targetId)
+  const [px, py] = await pointIn(s, sid, x, y)
+  return ((await s.cdp.send('DOM.getNodeForLocation', { x: Math.round(px), y: Math.round(py), includeUserAgentShadowDOM: false }, sid).catch(() => undefined)) as { backendNodeId?: number } | undefined)?.backendNodeId
 }
 
 /** Moves the pointer onto the element (menus, tooltips and :hover styles react). A move is not owner input, so it needs no mark in main. */
@@ -346,10 +403,12 @@ async function callOn<T>(s: Session, sid: string, backend: number, fn: string, a
   return r.result?.value as T
 }
 const PICK = `function(w){if(this.tagName!=='SELECT')return {error:'That is not a native select. Click it open, then click the option.'};
-const o=[...this.options],t=(x)=>x.textContent.trim().toLowerCase(),v=String(w).trim().toLowerCase(),hit=o.find((x)=>x.value===w)||o.find((x)=>t(x)===v)||o.find((x)=>x.value.toLowerCase()===v);
-if(!hit)return {error:'No option "'+String(w).slice(0,60)+'". Options: '+o.slice(0,20).map((x)=>JSON.stringify(x.textContent.trim().slice(0,40))).join(', ')};
-if(hit.disabled)return {error:'That option is disabled.'};
-this.value=hit.value;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return {label:hit.textContent.trim().slice(0,80)}}`
+const o=[...this.options],t=(x)=>x.textContent.trim().toLowerCase(),want=this.multiple?String(w).split('\\n').map((x)=>x.trim()).filter(Boolean):[String(w)],hits=[];
+for(const q of want){const v=q.trim().toLowerCase(),hit=o.find((x)=>x.value===q)||o.find((x)=>t(x)===v)||o.find((x)=>x.value.toLowerCase()===v);
+if(!hit)return {error:'No option "'+q.slice(0,60)+'". Options: '+o.slice(0,20).map((x)=>JSON.stringify(x.textContent.trim().slice(0,40))).join(', ')};
+if(hit.disabled)return {error:'That option is disabled.'};hits.push(hit)}
+if(this.multiple){for(const x of o)x.selected=hits.includes(x);this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return {label:hits.map((x)=>x.textContent.trim().slice(0,40)).join(', ').slice(0,80)}}
+const hit=hits[0];this.value=hit.value;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return {label:hit.textContent.trim().slice(0,80)}}`
 /** Chooses an option of a native select by value or label and fires input and change, as picking it would. No mouse input: it also works on a tab handed to a Bot. */
 export async function selectOption(s: Session, targetId: string, backend: number, want: string): Promise<string> {
   const r = await callOn<{ label?: string; error?: string }>(s, await sidOf(s, targetId), backend, PICK, want)
@@ -414,16 +473,17 @@ export async function typeInto(s: Session, targetId: string, backend: number, te
   await s.cdp.send('Input.insertText', { text }, sid)
 }
 
-const VK: Record<string, number> = { enter: 13, tab: 9, escape: 27, esc: 27, backspace: 8, delete: 46, space: 32, arrowleft: 37, arrowup: 38, arrowright: 39, arrowdown: 40, home: 36, end: 35, pageup: 33, pagedown: 34 }
-const KEYNAME: Record<string, string> = { enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', backspace: 'Backspace', delete: 'Delete', space: ' ', arrowleft: 'ArrowLeft', arrowup: 'ArrowUp', arrowright: 'ArrowRight', arrowdown: 'ArrowDown', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown' }
+const VK: Record<string, number> = { ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`f${i + 1}`, 112 + i])), insert: 45, '+': 187, '=': 187, '-': 189, enter: 13, tab: 9, escape: 27, esc: 27, backspace: 8, delete: 46, space: 32, arrowleft: 37, arrowup: 38, arrowright: 39, arrowdown: 40, home: 36, end: 35, pageup: 33, pagedown: 34 }
+const KEYNAME: Record<string, string> = { ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`f${i + 1}`, `F${i + 1}`])), insert: 'Insert', enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', backspace: 'Backspace', delete: 'Delete', space: ' ', arrowleft: 'ArrowLeft', arrowup: 'ArrowUp', arrowright: 'ArrowRight', arrowdown: 'ArrowDown', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown' }
 /** What shift types on a US layout for the keys that change. */
 const SHIFTED: Record<string, string> = { '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^', '7': '&', '8': '*', '9': '(', '0': ')', '-': '_', '=': '+', '[': '{', ']': '}', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?', '`': '~', '\\': '|' }
 /** Edit chords the page does not run from a bare key event (Chromium runs them as commands). Never paste, copy or cut: paste reads the owner's system clipboard with no permission check, and copy and cut let a page-chosen text onto it. Desktop main refuses those commands too (protocol KEY_COMMANDS). */
 const EDIT: Record<string, string> = { a: 'selectAll', z: 'undo' }
 /** The CDP key event(s) for a combination such as "Enter", "shift+a" or "ctrl+a". Exported for tests. */
 export function keyEvent(combo: string): { key: string; code?: string; modifiers: number; windowsVirtualKeyCode: number; text?: string; commands?: string[] } {
-  const parts = combo.trim().split('+').map((p) => p.trim()).filter(Boolean)
-  const main = (parts.pop() ?? '').toLowerCase()
+  const plus = combo.trim().endsWith('+') // "ctrl++" is ctrl and the plus key
+  const parts = (plus ? combo.trim().slice(0, -1) : combo.trim()).split('+').map((p) => p.trim()).filter(Boolean)
+  const main = plus ? '+' : (parts.pop() ?? '').toLowerCase()
   if (!main) throw new Error('"keys" must name a key such as Enter or ctrl+a')
   const mods = parts.reduce((m, p) => m | ({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, shift: 8 }[p.toLowerCase()] ?? 0), 0)
   const named = KEYNAME[main]
@@ -441,9 +501,21 @@ export async function pressKey(s: Session, targetId: string, combo: string): Pro
   await s.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...e }, sid)
 }
 
-export async function scroll(s: Session, targetId: string, dir: string, amount: number): Promise<void> {
+export async function scroll(s: Session, targetId: string, dir: string, amount: number, at?: { backend?: number; x?: unknown; y?: unknown }): Promise<string> {
   const [dx, dy] = dir === 'up' ? [0, -1] : dir === 'left' ? [-1, 0] : dir === 'right' ? [1, 0] : [0, 1]
-  await evalIn(s, targetId, `window.scrollBy(${dx} * innerWidth * ${amount}, ${dy} * innerHeight * ${amount * 0.9}), true`)
+  let inner = ''
+  if (at?.backend !== undefined || at?.x !== undefined) {
+    // A wheel at a point moves the innermost scrollable thing there (a modal list, a feed, a grid), which window.scrollBy never does.
+    const sid = await sidOf(s, targetId)
+    const [x, y] = at.backend !== undefined ? await centerOf(s, sid, at.backend) : await pointIn(s, sid, at.x, at.y)
+    const v = ((await s.cdp.send('Page.getLayoutMetrics', {}, sid).catch(() => undefined)) as { cssVisualViewport?: { clientWidth?: number; clientHeight?: number } } | undefined)?.cssVisualViewport
+    await s.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx * (v?.clientWidth ?? 800) * amount, deltaY: dy * (v?.clientHeight ?? 600) * amount * 0.9 }, sid)
+    await wait(150)
+    const r = await evalIn<{ top: number; max: number } | null>(s, targetId, `(()=>{let e=document.elementFromPoint(${x},${y});while(e&&!(e.scrollHeight>e.clientHeight+1&&/(auto|scroll)/.test(getComputedStyle(e).overflowY)))e=e.parentElement;return e?{top:Math.round(e.scrollTop),max:e.scrollHeight-e.clientHeight}:null})()`).catch(() => null)
+    if (r) inner = `That area is at ${r.top} of ${r.max}. `
+  } else await evalIn(s, targetId, `window.scrollBy(${dx} * innerWidth * ${amount}, ${dy} * innerHeight * ${amount * 0.9}), true`)
+  const w = await evalIn<{ y: number; max: number } | null>(s, targetId, `({y:Math.round(scrollY),max:Math.max(0,document.documentElement.scrollHeight-innerHeight)})`).catch(() => null)
+  return `Scrolled. ${inner}${w ? `Page at ${w.y} of ${w.max}${w.max > 0 && w.y >= w.max ? ' (bottom)' : w.y <= 0 ? ' (top)' : ''}.` : ''}`.trim()
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -452,7 +524,24 @@ export async function go(s: Session, targetId: string, url: string): Promise<str
   const sid = await sidOf(s, targetId)
   const r = await s.cdp.send('Page.navigate', { url }, sid) as { errorText?: string }
   if (r.errorText) return r.errorText
+  await settle(s, targetId)
+  return undefined
+}
+async function settle(s: Session, targetId: string): Promise<void> {
   for (let i = 0; i < 100; i++) { if (s.l.desktop && (await pageState(s, targetId).catch(() => undefined))?.dialog) break /* a blocking alert() holds Runtime.evaluate for the relay's 30 s each poll: stop waiting, the dialog is reported by status */; if ((await evalIn<string>(s, targetId, 'document.readyState').catch(() => '')) === 'complete') break; await wait(150) }
+}
+/** Back, forward or reload with the tab's own history (the page keeps its state; navigating to a remembered address would not). Returns a message when there is no such step. */
+export async function history(s: Session, targetId: string, step: 'back' | 'forward' | 'reload'): Promise<string | undefined> {
+  const sid = await sidOf(s, targetId)
+  if (step === 'reload') await s.cdp.send('Page.reload', {}, sid)
+  else {
+    const h = await s.cdp.send('Page.getNavigationHistory', {}, sid) as { currentIndex: number; entries: { id: number }[] }
+    const e = h.entries[h.currentIndex + (step === 'back' ? -1 : 1)]
+    if (!e) return `There is no ${step === 'back' ? 'earlier' : 'later'} page in this tab's history.`
+    await s.cdp.send('Page.navigateToHistoryEntry', { entryId: e.id }, sid)
+  }
+  await wait(150)
+  await settle(s, targetId)
   return undefined
 }
 
