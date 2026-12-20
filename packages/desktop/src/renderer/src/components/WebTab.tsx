@@ -25,6 +25,7 @@ import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { showToast } from '../lib/toast'
+import { isRecording, startRecording, stopRecording } from '../lib/tabRecorder'
 import { Button, Combobox, ContextMenu, Tip } from '../ui'
 import { DEVICES, clampSize, deviceByName, lockedSize, nudge, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble, useWebToast } from '../lib/linkBubble'
@@ -141,6 +142,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [audible, setAudible] = useState(false)
   const [muted, setMuted] = useState(false)
   const [crashed, setCrashed] = useState(false)
+  const [recording, setRecording] = useState(false) // this tab is being recorded to a video file (lib/tabRecorder.ts)
   const [capture, setCapture] = useState(false) // the page was allowed camera, microphone or screen: the chip shows a recording dot until it navigates away
   const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
@@ -262,7 +264,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       else if (d === 'zoom-in' || d === 'zoom-out' || d === 'zoom-reset') { const g = el?.getWebContentsId(); if (g !== undefined) void window.desktop.web?.zoom(g, d === 'zoom-in' ? 'in' : d === 'zoom-out' ? 'out' : 'reset') }
       else if (d === 'find') openFind()
       else if (d === 'find-next' || d === 'find-prev' || d === 'find-sel') findAct.current(d === 'find-next' ? 'next' : d === 'find-prev' ? 'prev' : 'sel')
-      else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
+      else if (d === 'inspect-pick' && el) void window.desktop.web?.dev(el.getWebContentsId(), 'inspect')
+      else if ((d === 'console' || d === 'source' || d === 'save-page' || d === 'save-pdf') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
     } catch { /* not ready */ }
   }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useCallback(() => {
@@ -537,12 +540,29 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     clearCookies: () => { let o = ''; try { o = new URL(url).origin } catch { /* no address */ } if (o) void window.desktop.web?.clearSiteData(o, profileOfTab(tab.ref)).then(() => toast('Cleared cookies and site data for this site')).catch(() => toast('Could not clear the site data')) },
     clearCache: () => void window.desktop.web?.clearCache(profileOfTab(tab.ref)).then(() => toast('Cleared the cache')).catch(() => toast('Could not clear the cache')),
     viewSource: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'source') } catch { /* not ready */ } },
+    savePage: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'save-page') } catch { /* not ready */ } },
+    savePdf: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'save-pdf') } catch { /* not ready */ } },
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
     zoom: (op) => zoomBy(op),
     toggleDevice: () => setDeviceBar((o) => { if (o) setDevice(null); return !o }),
+    record: () => {
+      const g = guestId()
+      if (g === null) return
+      if (isRecording(g)) {
+        void stopRecording(g).then((r) => {
+          setRecording(false)
+          if (!r.ok) return toast(r.error)
+          showToast(r.truncated ? 'Recording saved (stopped at 50 MiB)' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: 'Attach to chat', run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: 'Reveal', run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
+          void navigator.clipboard?.writeText(r.path).catch(() => {}) // the path, ready to paste
+        })
+        return
+      }
+      void startRecording(g, { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true, keepDays: settings.browserArtifactsAfterDays }).then((r) => { if (r.ok) setRecording(true); else toast(r.error) })
+    },
     capture: () => {
+      if ((window.event as MouseEvent | undefined)?.shiftKey) { act.current!.record(); return } // Shift-click the camera records instead
       const g = guestId()
       void (g === null ? Promise.resolve(null) : window.desktop.web!.capture(g, settings.browserArtifactsAfterDays)).then((r) => {
         if (!r) return toast('Could not capture this page')
@@ -557,11 +577,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
-    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
-    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), savePage: () => act.current!.savePage(), savePdf: () => act.current!.savePdf(), settings: () => navigate('settings:browser'), importLogins: () => act.current!.importLogins(),
+    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), record: () => act.current!.record(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
-  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
+  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, recording, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, recording, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
+  useEffect(() => () => { const g = guestId(); if (g !== null && isRecording(g)) void stopRecording(g) }, []) // closing the tab saves what was recorded
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   const setMute = useCallback((m: boolean) => { try { wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   const siteHost = useMemo(() => { try { return new URL(url).hostname } catch { return '' } }, [url])
@@ -597,6 +618,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   return (
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
+      <div className="web-fs-hot" aria-hidden="true" />
       <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
