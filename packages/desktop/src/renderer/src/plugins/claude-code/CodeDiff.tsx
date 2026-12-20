@@ -1,5 +1,5 @@
 import type { CodeDiffFile } from '@boathouse/protocol'
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { Icon } from '../../components/icons'
 import { loadHighlight } from '../../components/Markdown'
@@ -19,6 +19,10 @@ import { buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parse
 
 type Parsed = ReturnType<typeof parsePatch>
 type Layout = 'stacked' | 'split'
+
+/** A pull request review hangs its threads and pending comments under diff lines, and lets a line be picked for a new comment (plugins/pulls). Absent for a session's own diff. */
+export interface LineExtra { render(path: string, l: DiffLine): ReactNode; pick?(path: string, l: DiffLine): void }
+const ExtraCtx = createContext<LineExtra | null>(null)
 
 /** A remembered viewer choice. localStorage can throw (private window, blocked data), so it is only ever a convenience. */
 function usePref<T extends string>(key: string, def: T, ok: readonly T[]): [T, (v: T) => void] {
@@ -46,14 +50,15 @@ function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; lay
   // A new or deleted file has one side only: split would leave half of it blank, so it reads as the plain patch.
   const oneSide = f.status === 'A' || f.status === '?' || f.status === 'D'
   const rows = useMemo(() => (layout === 'split' && !oneSide ? toSplit(p.lines) : []), [layout, oneSide, p.lines])
+  const ex = useContext(ExtraCtx)
   if (layout === 'stacked' || oneSide) {
-    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
+    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <Fragment key={i}><div data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}>{ex?.pick && l.no !== undefined && l.kind !== 'hunk' && l.kind !== 'meta' && <Button size="sm" variant="ghost" className="cd-add" icon="plus" aria-label={`Comment on line ${l.no}`} onClick={() => ex.pick!(f.path, l)} />}<span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>{ex?.render(f.path, l)}</Fragment>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
   }
   const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
   return (
     <div className="cd-patch cd-split" tabIndex={0}>
       <div className="cd-split-in">
-        {rows.map((r, i) => r.span ? <div key={i} className={`cd-line ${r.span.kind}`}>{r.span.text}</div> : <div key={i} className="cd-srow">{cell(r.left)}{cell(r.right)}</div>)}
+        {rows.map((r, i) => r.span ? <div key={i} className={`cd-line ${r.span.kind}`}>{r.span.text}</div> : <Fragment key={i}><div className="cd-srow">{cell(r.left)}{cell(r.right)}</div>{ex && (r.right ?? r.left) && ex.render(f.path, (r.right ?? r.left)!)}</Fragment>)}
         {(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}
       </div>
     </div>
@@ -121,7 +126,7 @@ function TreeRows({ nodes, depth, stats, shut, toggleDir, pick, active }: { node
 type Viewed = Record<string, string>
 const dirsOf = (nodes: TreeNode[]): string[] => nodes.flatMap((n) => (n.dir ? [n.path, ...dirsOf(n.children)] : []))
 
-function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; data: Loaded; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void }) {
+function Files({ sid, data, empty, hideTests, setHideTests, noSelect }: { sid: string; data: Loaded; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void; noSelect?: boolean }) {
   const [layout, setLayout] = usePref<Layout>('boathouse.diff.layout', 'stacked', ['stacked', 'split'])
   const [treeOn, setTreeOn] = usePref<'on' | 'off'>('boathouse.diff.tree', 'on', ['on', 'off'])
   const [treeW, setTreeW] = useState<number>(() => { try { return Math.max(140, Math.min(480, Number(localStorage.getItem('boathouse.diff.treeW')) || 200)) } catch { return 200 } })
@@ -196,7 +201,7 @@ function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; dat
       </div>
       {find !== null && <FindBar q={find} onQ={(v) => { setFind(v); setFi(0) }} count={matches.length} idx={Math.min(fi, Math.max(0, matches.length - 1))} onStep={(d) => setFi((i) => (matches.length ? (i + d + matches.length) % matches.length : 0))} onClose={() => setFind(null)} input={findIn} />}
       {hidden > 0 && <p className="hint cd-hidden">{n === 0 ? `Only test files changed: ${hidden} hidden.` : `${hidden} test ${hidden === 1 ? 'file' : 'files'} hidden.`} <Button size="sm" variant="ghost" onClick={() => setHideTests(false)}>Show</Button></p>}
-      <ReviewSelection root={body} sid={sid} mode="diff" />
+      {!noSelect && <ReviewSelection root={body} sid={sid} mode="diff" />}
       <div className="cd-main" ref={body}>
         {treeOn === 'on' && shown !== 'split' && n > 0 && (
           <nav className="cd-tree" aria-label="Changed files">
@@ -209,6 +214,11 @@ function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; dat
       </div>
     </div>
   )
+}
+
+/** A pull request's files in the same viewer (tree, find, split, viewed marks), with its review threads under the lines (plugins/pulls). `id` keys the viewed marks; give a new `key` when `files` changes. */
+export function PrDiffFiles({ id, base, files, hideTests, setHideTests, extra }: { id: string; base: string; files: CodeDiffFile[]; hideTests: boolean; setHideTests: (v: boolean) => void; extra: LineExtra }) {
+  return <ExtraCtx.Provider value={extra}><Files sid={id} data={{ base, files }} hideTests={hideTests} setHideTests={setHideTests} noSelect empty="No changes." /></ExtraCtx.Provider>
 }
 
 /** One diff view: loads `load` again when `k` changes. */
