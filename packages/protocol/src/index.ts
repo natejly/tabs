@@ -191,6 +191,8 @@ export interface Settings {
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
   glassOpacity: number
+  /** Panel animations: how long the sidebar and Stage take to slide in or out, 0..400 ms (200 = default). Reduced motion still wins. */
+  panelAnimation: number
   /** Voice page: transcribe while recording so the text is ready sooner. */
   voiceStreaming: boolean
   /** Voice page: where local speech recognition runs. `auto` uses the GPU and falls back to the CPU after one GPU error. */
@@ -571,6 +573,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   liquidGlass: true,
   glassOpacity: 80,
+  panelAnimation: 200,
   voiceStreaming: true,
   voiceDevice: 'auto',
   voiceIdleUnload: '10m',
