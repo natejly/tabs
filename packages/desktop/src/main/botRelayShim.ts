@@ -35,6 +35,11 @@ export interface PageLog { kind: 'console' | 'fail'; level?: string; text: strin
 export interface ShimHost {
   /** The Electron session of `persist:bot-<agentId>`. Every tab and every command is checked against it. */
   sessionOf(agentId: string): unknown
+  /** Downloads of this Bot waiting for the owner or being written, and a cancel by file name. */
+  activeDownloads?(agentId: string): { name: string; received: number; total: number; waiting: boolean }[]
+  cancelDownload?(agentId: string, name: string): boolean
+  /** The Bot's own downloads folder: an absolute path in it (from `downloads`) may go into a file input. */
+  downloadsDir?(agentId: string): string
   /** The downloads the owner let this Bot save (main/botDownloads.ts), newest first. */
   downloadsOf?(agentId: string): { name: string; path: string; size: number; host: string; at: number }[]
   /** The renderer opens a Bot tab (background, not focused) and returns its webContents. */
@@ -179,15 +184,15 @@ export class BotShim {
       } catch { /* the tab is gone */ }
     }
   }
-  /** The files a Bot may put in a file input: real files, not links, inside its own uploads folder (a link or `..` cannot lead out). */
+  /** The files a Bot may put in a file input: real files, not links, inside its own uploads or downloads folder (a link or `..` cannot lead out). */
   private staged(agentId: string, files: unknown): string[] {
-    const root = this.host.uploadsDir?.(agentId)
-    if (!root || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
+    const roots = [this.host.uploadsDir?.(agentId), this.host.downloadsDir?.(agentId)].filter((r): r is string => !!r)
+    if (!roots.length || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
     return files.map((f) => {
       try {
         if (typeof f !== 'string' || !path.isAbsolute(f) || fs.lstatSync(f).isSymbolicLink()) throw new Error('x')
-        const real = fs.realpathSync(f), base = fs.realpathSync(root)
-        if (!real.startsWith(base + path.sep) || !fs.statSync(real).isFile()) throw new Error('x')
+        const real = fs.realpathSync(f)
+        if (!roots.some((r) => { try { return real.startsWith(fs.realpathSync(r) + path.sep) } catch { return false } }) || !fs.statSync(real).isFile()) throw new Error('x')
         return real
       } catch { throw new Error('That file is not one the browser staged for this Bot') }
     })
@@ -420,7 +425,10 @@ export class BotShim {
         const ch = t.owner ? undefined : this.pages.get(t.wc)?.chooser
         return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}), ...(ch ? { chooser: ch } : {}) }
       }
-      case 'Boathouse.downloads': return { items: this.host.downloadsOf?.(agentId) ?? [] }
+      case 'Boathouse.downloads': {
+        if (typeof p?.cancel === 'string') return { cancelled: this.host.cancelDownload?.(agentId, p.cancel) ?? false }
+        return { items: this.host.downloadsOf?.(agentId) ?? [], active: this.host.activeDownloads?.(agentId) ?? [] }
+      }
       case 'Boathouse.notes': { const popups = (this.popups.get(agentId) ?? []).filter((id) => this.visible(agentId, id)); this.popups.delete(agentId); return { notes: this.host.notesOf?.(agentId) ?? [], popups } }
       case 'Boathouse.console': {
         const t = this.own(agentId, p.targetId)
