@@ -1,4 +1,4 @@
-import type { CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
@@ -94,21 +94,22 @@ export const codeApi = {
   },
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
-  diff: (id: string, o: { scope?: 'worktree'; base?: string; ws?: boolean; ctx?: number } = {}) => {
+  diff: (id: string, o: { scope?: 'worktree'; base?: string; ws?: boolean; ctx?: number; file?: string } = {}) => {
     const q = new URLSearchParams()
     if (o.scope) q.set('scope', o.scope)
     if (o.base) q.set('base', o.base)
     if (o.ws) q.set('w', '1')
     if (o.ctx !== undefined) q.set('u', String(o.ctx))
+    if (o.file) q.set('file', o.file)
     return req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff${q.size ? `?${q}` : ''}`)
   },
   /** Branches (local and remote) the Diff view can compare against. */
   refs: (id: string) => req<{ refs: string[] }>('GET', `${B}/sessions/${id}/refs`),
   /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Boathouse made. */
   checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[]; latest: number | null; redo: { at: number; turn: number } | null; /** Why the list is empty for good (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/checkpoints`),
-  turnDiff: (id: string, turn: number) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}`),
+  turnDiff: (id: string, turn: number, file?: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}${file ? `?file=${encodeURIComponent(file)}` : ''}`),
   commits: (id: string) => req<{ commits: { sha: string; at: string; subject: string }[] }>('GET', `${B}/sessions/${id}/commits`),
-  commitDiff: (id: string, sha: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}`),
+  commitDiff: (id: string, sha: string, file?: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}${file ? `?file=${encodeURIComponent(file)}` : ''}`),
   /** Dry run of Undo (or Redo): exactly which files would change. Writes nothing. */
   undoPlan: (id: string, kind: 'undo' | 'redo', turn?: number) => req<UndoPlan>('GET', `${B}/sessions/${id}/undo-plan?kind=${kind}${turn ? `&turn=${turn}` : ''}`),
   /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
@@ -129,6 +130,21 @@ export const codeApi = {
   /** Owner only: remove a stopped session and its worktree. 409 while live or for a scratch session. */
   del: (id: string) => req<{ ok: true }>('DELETE', `${B}/sessions/${encodeURIComponent(id)}`),
   settle: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/settle`, { on }),
+  /** The owner's drag order of the pinned sessions, first to last. */
+  pinOrder: (ids: string[]) => req<{ ok: true }>('POST', `${B}/sessions/pin-order`, { ids }),
+  /** A fresh title from the first brief. */
+  regenTitle: (id: string) => req<{ title: string }>('POST', `${B}/sessions/${id}/regen-title`, {}),
+  groups: () => req<CodeGroup[]>('GET', `${B}/groups`),
+  createGroup: (name: string, color: string) => req<CodeGroup>('POST', `${B}/groups`, { name, color }),
+  patchGroup: (id: string, p: { name?: string; color?: string; pinned?: boolean }) => req<CodeGroup>('PATCH', `${B}/groups/${id}`, p),
+  deleteGroup: (id: string) => req<{ ok: true }>('DELETE', `${B}/groups/${id}`),
+  setGroup: (id: string, groupId: string | null) => req<CodeSession>('POST', `${B}/sessions/${id}/group`, { groupId }),
+  /** Repo id -> the repository its folder is a checkout of (origin remote), for Group by repository. */
+  identities: () => req<Record<string, string | null>>('GET', `${B}/repo-identities`),
+  /** The pull requests on a session (the one it opened plus those linked by hand). */
+  linkedPrs: (id: string) => req<CodeLinkedPr[]>('GET', `${B}/sessions/${encodeURIComponent(id)}/prs`),
+  linkPr: (id: string, url: string) => req<CodeLinkedPr[]>('POST', `${B}/sessions/${encodeURIComponent(id)}/prs`, { url }),
+  unlinkPr: (id: string, url: string) => req<CodeLinkedPr[]>('DELETE', `${B}/sessions/${encodeURIComponent(id)}/prs`, { url }),
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),

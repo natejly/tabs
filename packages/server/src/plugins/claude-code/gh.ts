@@ -14,6 +14,8 @@ export const Q_THREADS = 'query($owner:String!,$name:String!,$number:Int!){repos
 export const Q_REPLY = 'mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}){comment{id}}}'
 export const Q_RESOLVE = 'mutation($thread:ID!){resolveReviewThread(input:{threadId:$thread}){thread{id isResolved}}}'
 export const Q_UNRESOLVE = 'mutation($thread:ID!){unresolveReviewThread(input:{threadId:$thread}){thread{id isResolved}}}'
+/** What a pull request checkout needs (prcheckout.ts). */
+export const CHECKOUT_FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository,headRepositoryOwner,headRepository'
 export const RUN_FIELDS = 'databaseId,name,conclusion,status,headSha'
 type Pat = string | ((a: string) => boolean)
 const REF_OK = (a: string): boolean => /^(?!-)[\w./:@-]{1,300}$/.test(a)
@@ -26,6 +28,7 @@ const SHAPES: Pat[][] = [
   ['pr', 'view', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--json', FIELDS],
   // PR watching and the Bot's `code_pr` tool (prwatch.ts, prtools.ts). Writes are gated by the tool's own surface, never reachable from a worker's Bash.
   ['pr', 'view', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--json', WATCH_FIELDS],
+  ['pr', 'view', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--json', CHECKOUT_FIELDS],
   ['pr', 'comment', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--body', (a) => a.length > 0 && a.length <= 20_000],
   ['pr', 'review', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), (a) => a === '--approve' || a === '--request-changes' || a === '--comment', '--body', (a) => a.length <= 20_000],
   ['run', 'list', '--branch', (a) => /^(?!-)[\w./@-]{1,300}$/.test(a), '--json', RUN_FIELDS, '--limit', '20'],

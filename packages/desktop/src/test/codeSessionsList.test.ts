@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CodeSession } from '@boathouse/protocol'
-import { byDate, dateBucket, recent, snippetParts, stateOf } from '../renderer/src/plugins/claude-code/sessions/model'
+import { byDate, byProject, dateBucket, rangeIds, recent, snippetParts, stateOf, urgentState, type RepoInfo } from '../renderer/src/plugins/claude-code/sessions/model'
 
 const s = (id: string, over: Partial<CodeSession> = {}): CodeSession => ({ id, agentId: 'a', repoId: 'r1', cwd: '/x', title: id, prompt: '', source: 'user', state: 'idle', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, ...over })
 const label = (id: string) => ({ r1: 'Alpha', r2: 'Beta' })[id] ?? id
@@ -73,4 +73,26 @@ test('byDate: pinned and running lead without a header, the rest are newest firs
   assert.deepEqual(out.map((b) => b.label), [null, 'Today', 'Yesterday', 'Earlier'])
   assert.deepEqual(out.map((b) => b.rows.map((r) => r.id)), [['pin', 'run'], ['t1', 't2'], ['y'], ['old']])
   assert.deepEqual(byDate([], now), [])
+})
+
+test('pinned rows follow the dragged order, newest pin first until one is dragged', () => {
+  const g = recent([s('p1', { pinnedAt: 10 }), s('p2', { pinnedAt: 20 }), s('p3', { pinnedAt: 30, pinOrder: 1 }), s('p4', { pinnedAt: 5, pinOrder: 0 })], label)
+  assert.deepEqual(g.rows.map((r) => r.id), ['p2', 'p1', 'p4', 'p3']) // no order yet: newest first, ahead of the dragged ones
+})
+
+test('Shift-click selects the rows between the anchor and the click, either way', () => {
+  const order = ['a', 'b', 'c', 'd']
+  assert.deepEqual(rangeIds(order, 'b', 'd'), ['b', 'c', 'd'])
+  assert.deepEqual(rangeIds(order, 'c', 'a'), ['a', 'b', 'c'])
+  assert.deepEqual(rangeIds(order, undefined, 'c'), ['c'])
+})
+
+test('project folders: checkouts of one repository merge in repository mode, stay apart in separate mode, and a project can override', () => {
+  const repos = new Map<string, RepoInfo>([['r1', { id: 'r1', path: '/a/tabs', label: 'Tabs' }], ['r2', { id: 'r2', path: '/b/tabs', label: 'Tabs laptop', machineId: 'm2' }], ['r3', { id: 'r3', path: '/c/other', label: 'Other', grouping: 'separate' }]])
+  const ident = { r1: 'github.com/acme/tabs', r2: 'github.com/acme/tabs', r3: 'github.com/acme/tabs' }
+  const rows = [s('x', { repoId: 'r1', endedAt: 1 }), s('y', { repoId: 'r2', endedAt: 9 }), s('z', { repoId: 'r3', endedAt: 5 })]
+  const merged = byProject(rows, repos, ident, 'repository')
+  assert.deepEqual(merged.map((f) => f.rows.map((r) => r.id)), [['x', 'y'], ['z']]) // r3 opts out
+  assert.equal(byProject(rows, repos, ident, 'separate').length, 3)
+  assert.equal(urgentState([s('a', { phase: 'done' }), s('b', { phase: 'needs_you' }), s('c', { phase: 'running', state: 'running', live: true })]), 'needs-you')
 })
