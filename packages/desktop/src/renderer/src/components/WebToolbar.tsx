@@ -71,14 +71,14 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
   const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), suggest: settings.searchSuggestions === true, input, go })
   // Long-press (or right-click) Back / Forward: the pages behind or ahead, nearest first.
   // Chrome keeps Stop up to 1350 ms after a load ends under the pointer, so a double click does not stop and then reload.
-  const [hold, setHold] = useState(false)
+  const [stopHeld, setStopHeld] = useState(false)
   const over = useRef(false), was = useRef(loading)
   useEffect(() => {
     const before = was.current; was.current = loading
-    if (loading) { setHold(false); return }
-    if (before && over.current) { setHold(true); const t = setTimeout(() => setHold(false), 1350); return () => clearTimeout(t) }
+    if (loading) { setStopHeld(false); return }
+    if (before && over.current) { setStopHeld(true); const t = setTimeout(() => setStopHeld(false), 1350); return () => clearTimeout(t) }
   }, [loading])
-  const stopShown = loading || hold
+  const stopShown = loading || stopHeld
   const upd = useDesktopUpdate()
   const pending = !!upd && (upd.phase === 'available' || upd.phase === 'downloading' || upd.phase === 'ready')
   const [reloadMenu, setReloadMenu] = useState<HTMLElement | null>(null) // right-click Reload
@@ -125,13 +125,12 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
       <Button variant="ghost" icon="arrowLeft" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
       <Button variant="ghost" icon="arrowRight" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
       {past && <Menu anchor={{ current: past.el } as RefObject<HTMLElement>} label={past.dir === 'back' ? 'Back history' : 'Forward history'} items={past.rows} onClose={() => setPast(null)} />}
-      <Button key={stopShown ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={stopShown ? 'x' : 'routines'} aria-label={stopShown ? 'Stop loading' : 'Reload'} tip={stopShown ? 'Stop loading' : 'Reload'} disabled={!url} onPointerEnter={() => { over.current = true }} onPointerLeave={() => { over.current = false; setHold(false) }} onClick={(e) => (loading ? act.stop() : hold ? undefined : e.shiftKey ? act.hardReload() : act.reload())} onContextMenu={(e) => { e.preventDefault(); setReloadMenu(e.currentTarget) }} />
+      <Button key={stopShown ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={stopShown ? 'x' : 'routines'} aria-label={stopShown ? 'Stop loading' : 'Reload'} tip={stopShown ? 'Stop loading' : 'Reload'} disabled={!url} onPointerEnter={() => { over.current = true }} onPointerLeave={() => { over.current = false; setStopHeld(false) }} onClick={(e) => (loading ? act.stop() : hold ? undefined : e.shiftKey ? act.hardReload() : act.reload())} onContextMenu={(e) => { e.preventDefault(); setReloadMenu(e.currentTarget) }} />
       {reloadMenu && <Menu anchor={{ current: reloadMenu } as RefObject<HTMLElement>} label="Reload" items={[{ label: 'Reload', onSelect: act.reload }, { label: 'Hard reload', onSelect: act.hardReload }, { label: 'Empty cache and hard reload', onSelect: () => { act.clearCache(); act.hardReload() } }]} onClose={() => setReloadMenu(null)} />}
       {!slim && settings.showHomeButton === true && <Button variant="ghost" icon="home" className="wtb-home" aria-label="Home" tip={settings.homepage ? 'Home' : 'Home (New tab)'} shortcut={`${typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}⇧H`} onClick={() => (settings.homepage ? act.go(settings.homepage) : act.home())} />}
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
-      {url && !file && <BlockedPerms url={url} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{url ? <BlockedPerms url={url} /> : null}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
       {file && chipEls}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? 'View page' : 'View source'}</Button>}
       {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}

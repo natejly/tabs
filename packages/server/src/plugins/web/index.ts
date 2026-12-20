@@ -14,7 +14,8 @@ const SERVER_TOOLS: Record<string, ToolParam[]> = {
 /** Set while the server runs, so the search key can come from Settings (sealed) as well as BRAVE_API_KEY. */
 let live: Ctx | undefined
 const braveKey = (): string | undefined => {
-  const v = live?.settings.pluginSetting('web', 'braveKey')
+  let v: unknown
+  try { v = live?.settings.pluginSetting('web', 'braveKey') } catch { /* the ctx that booted this plugin is closed (a later ctx in one process, as in tests): use the env */ }
   if (typeof v === 'string' && v) { try { return open(live!.cfg.dataRoot, v) } catch { /* unreadable: fall back to the env */ } }
   return process.env.BRAVE_API_KEY || undefined
 }

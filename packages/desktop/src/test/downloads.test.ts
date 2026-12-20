@@ -108,9 +108,10 @@ test('security: the viewer is its own partition, serves one validated file and e
   assert.ok(!/ipcMain/.test(dl), 'handlers are only registered through registerIpc\'s owner-window `handle`')
   assert.match(dl, /params\.partition !== DL_PARTITION/); assert.match(dl, /viewIdOf\(params\.src/)
   assert.match(dl, /NET\.has\(new URL\(d\.url\)\.protocol\)/)
-  assert.match(web, /if \(bot\) \{ console\.warn\([^)]*\); return item\.cancel\(\) \}/, 'a Bot tab download is still cancelled (and logged)')
-  assert.ok(!/downloads/.test(read('main/botRelay.ts')) && !/downloads/.test(read('main/botRelayShim.ts')), 'the Bot relay has no download ability')
-  assert.ok(!/downloads:/.test(ipc))
+  assert.match(web, /if \(bot\) return botId \? offerBotDownload\(item, botId, wc\) : item\.cancel\(\)/, 'a Bot tab download goes to the owner approval card (DECISIONS.md section 4, answer 4); with no Bot id it is cancelled')
+  // The relay may only READ the list of downloads the owner approved (decision 4); it never starts or saves one.
+  assert.ok(!/will-download|setSavePath|downloadURL/.test(read('main/botRelay.ts') + read('main/botRelayShim.ts')), 'the Bot relay cannot start or save a download')
+  assert.ok(!/handle\('downloads:/.test(ipc)) // no IPC channel for the downloads list (a `downloads:` object key in the copy-to-Downloads handler is not one)
   assert.match(read('main/preview.ts'), /ses\.on\('will-download', \(e\) => e\.preventDefault\(\)\)/)
 })
 

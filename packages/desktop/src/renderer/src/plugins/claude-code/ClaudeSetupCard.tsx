@@ -5,6 +5,7 @@ import { askConfirm, Banner, Button, Field, Select, Skeleton } from '../../ui'
 import { Combobox } from '../../ui/index'
 import { useCodeConfig } from '../coding/hooks'
 import { codeApi } from './api'
+import { t } from '../../../../shared/i18n'
 
 // Claude Code's own management (claude mcp, plugin, agents, doctor, auth), which the server runs for the owner.
 // The CLI's JSON is its own and changes between versions, so every reader below is defensive and pure (tested without the network).
@@ -39,8 +40,8 @@ export const safeLink = (url?: string): string | undefined => (url && /^https?:\
 
 export const MCP_SCOPES = ['user', 'project', 'local'] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
-const SCOPE_OPTIONS = [{ value: 'user', label: 'User: every folder' }, { value: 'project', label: 'Project: shared in the folder\'s .mcp.json' }, { value: 'local', label: 'Local: this folder, only you' }]
-const REMOVE_SCOPES = [{ value: '', label: 'Any scope' }, ...MCP_SCOPES.map((value) => ({ value, label: cap(value) }))]
+const SCOPE_OPTIONS = [{ value: 'user', get label() { return t('User: every folder') } }, { value: 'project', get label() { return t('Project: shared in the folder\'s .mcp.json') } }, { value: 'local', get label() { return t('Local: this folder, only you') } }]
+const REMOVE_SCOPES = [{ value: '', get label() { return t('Any scope') } }, ...MCP_SCOPES.map((value) => ({ value, label: cap(value) }))]
 const MCP_WORDS: Record<string, [string, Tone]> = { connected: ['Connected', 'ok'], failed: ['Failed', 'bad'], 'needs-auth': ['Needs sign-in', 'warn'], pending: ['Starting', 'info'], disabled: ['Off', ''] }
 
 export interface McpRow { name: string; status: string; label: string; tone: Tone; scope?: string; detail?: string }
@@ -159,7 +160,7 @@ export function CliOutput({ r }: { r: CliResult | null }) {
   return (
     <div className="stack gap-2" role="group" aria-label={r.title}>
       <span className="hint">{r.title}</span>
-      {url && <div className="row gap wrap"><Button size="sm" variant="primary" onClick={() => { window.open(url, '_blank', 'noopener,noreferrer') }}>Open sign-in page</Button><span className="hint mono truncate">{hostOf(url)}</span></div>}
+      {url && <div className="row gap wrap"><Button size="sm" variant="primary" onClick={() => { window.open(url, '_blank', 'noopener,noreferrer') }}>{t('Open sign-in page')}</Button><span className="hint mono truncate">{hostOf(url)}</span></div>}
       {r.jobId ? <JobFollow id={r.jobId} initial={r.text} /> : r.text && <pre className="code-out">{r.text}</pre>}
     </div>
   )
@@ -179,8 +180,8 @@ export function JobFollow({ id, initial }: { id: string; initial?: string }) {
   return (
     <div className="stack gap-2">
       {st.out && <pre className="code-out">{st.out}</pre>}
-      {!st.done && <div className="row gap"><input aria-label="Code" className="grow mono" value={code} placeholder="Paste a code if it asks for one" spellCheck={false} onChange={(e) => setCode(e.target.value)} /><Button size="sm" disabled={!code.trim()} onClick={() => void codeApi.cli.jobInput(id, code.trim()).then(() => setCode('')).catch((e) => setErr(errText(e)))}>Send</Button></div>}
-      {st.done && <span className="hint">{st.code === 0 ? 'Done.' : `Ended${st.code !== undefined ? ` (exit ${st.code})` : ''}.`}</span>}
+      {!st.done && <div className="row gap"><input aria-label={t('Code')} className="grow mono" value={code} placeholder={t('Paste a code if it asks for one')} spellCheck={false} onChange={(e) => setCode(e.target.value)} /><Button size="sm" disabled={!code.trim()} onClick={() => void codeApi.cli.jobInput(id, code.trim()).then(() => setCode('')).catch((e) => setErr(errText(e)))}>{t('Send')}</Button></div>}
+      {st.done && <span className="hint">{st.code === 0 ? t('Done.') : `Ended${st.code !== undefined ? ` (exit ${st.code})` : ''}.`}</span>}
       {err && <span className="error-text" role="alert">{err}</span>}
     </div>
   )
@@ -198,7 +199,7 @@ function useRun() {
   }, [])
   return { busy, err, out, run, dismiss: () => setErr(null) }
 }
-const Refresh = ({ busy, onClick }: { busy: boolean; onClick(): void }) => <div className="row"><span className="spacer" /><Button size="sm" variant="ghost" disabled={busy} onClick={onClick}>Refresh</Button></div>
+const Refresh = ({ busy, onClick }: { busy: boolean; onClick(): void }) => <div className="row"><span className="spacer" /><Button size="sm" variant="ghost" disabled={busy} onClick={onClick}>{t('Refresh')}</Button></div>
 /** Ask before a destructive action, so its button only shows busy once the CLI runs. */
 const confirmThen = (o: { title: string; body: string; confirmLabel: string }, go: () => void) => void askConfirm({ ...o, danger: true }).then((yes) => { if (yes) go() })
 
@@ -243,11 +244,11 @@ function McpServer({ row, busy, acts }: { row: McpRow; busy: string | null; acts
       </div>
       {row.detail && <span className="hint">{row.detail}</span>}
       <div className="row gap wrap">
-        <Button size="sm" variant={row.status === 'needs-auth' ? 'primary' : undefined} disabled={!!busy} loading={busy === `login:${row.name}`} onClick={() => acts.login(row.name)}>Sign in</Button>
-        <Button size="sm" variant="ghost" disabled={!!busy} loading={busy === `logout:${row.name}`} onClick={() => acts.logout(row.name)}>Sign out</Button>
+        <Button size="sm" variant={row.status === 'needs-auth' ? 'primary' : undefined} disabled={!!busy} loading={busy === `login:${row.name}`} onClick={() => acts.login(row.name)}>{t('Sign in')}</Button>
+        <Button size="sm" variant="ghost" disabled={!!busy} loading={busy === `logout:${row.name}`} onClick={() => acts.logout(row.name)}>{t('Sign out')}</Button>
         <span className="spacer" />
         <Select label={`Scope to remove ${row.name} from`} value={scope} options={REMOVE_SCOPES} onChange={setScope} />
-        <Button size="sm" variant="danger" disabled={!!busy} loading={busy === `remove:${row.name}`} onClick={() => acts.remove(row.name, scope)}>Remove</Button>
+        <Button size="sm" variant="danger" disabled={!!busy} loading={busy === `remove:${row.name}`} onClick={() => acts.remove(row.name, scope)}>{t('Remove')}</Button>
       </div>
     </li>
   )
@@ -260,15 +261,15 @@ function McpAdd({ busy, onAdd }: { busy: boolean; onAdd: McpActs['add'] }) {
   const c = checkMcpConfig(json), nameErr = name ? mcpNameError(name) : null
   const edit = (v: string) => { setJson(v); const n = checkMcpConfig(v); if (n.ok && n.name && !name.trim()) setName(n.name) } // a pasted mcpServers block names itself
   return (
-    <form className="stack gap-3" aria-label="Add an MCP server" onSubmit={(e) => { e.preventDefault(); if (c.ok && !mcpNameError(name)) void onAdd({ name: name.trim(), scope, config: c.config }).then((ok) => { if (ok) { setName(''); setJson('') } }) }}>
+    <form className="stack gap-3" aria-label={t('Add an MCP server')} onSubmit={(e) => { e.preventDefault(); if (c.ok && !mcpNameError(name)) void onAdd({ name: name.trim(), scope, config: c.config }).then((ok) => { if (ok) { setName(''); setJson('') } }) }}>
       <div className="code-grid">
-        <Field label="Name" error={nameErr}>{(id) => <input id={id} className="mono" value={name} placeholder="github" spellCheck={false} onChange={(e) => setName(e.target.value)} />}</Field>
-        <Field label="Scope">{(id) => <Select id={id} label="Scope" value={scope} options={SCOPE_OPTIONS} onChange={(v) => setScope(v as McpScope)} />}</Field>
+        <Field label={t('Name')} error={nameErr}>{(id) => <input id={id} className="mono" value={name} placeholder={t('github')} spellCheck={false} onChange={(e) => setName(e.target.value)} />}</Field>
+        <Field label={t('Scope')}>{(id) => <Select id={id} label={t('Scope')} value={scope} options={SCOPE_OPTIONS} onChange={(v) => setScope(v as McpScope)} />}</Field>
       </div>
-      <Field label="Config (JSON)" error={json.trim() && !c.ok ? c.error : null}>
-        {(id) => <textarea id={id} className="mono" rows={5} value={json} spellCheck={false} placeholder={'{"command": "npx", "args": ["-y", "some-server"]}\nor {"type": "http", "url": "https://…"}'} onChange={(e) => edit(e.target.value)} />}
+      <Field label={t('Config (JSON)')} error={json.trim() && !c.ok ? c.error : null}>
+        {(id) => <textarea id={id} className="mono" rows={5} value={json} spellCheck={false} placeholder={t('{"command": "npx", "args": ["-y", "some-server"]}\nor {"type": "http", "url": "https://…"}')} onChange={(e) => edit(e.target.value)} />}
       </Field>
-      <div className="row gap"><Button type="submit" size="sm" variant="primary" disabled={!c.ok || !!mcpNameError(name) || busy} loading={busy}>Add server</Button></div>
+      <div className="row gap"><Button type="submit" size="sm" variant="primary" disabled={!c.ok || !!mcpNameError(name) || busy} loading={busy}>{t('Add server')}</Button></div>
     </form>
   )
 }
@@ -277,10 +278,10 @@ export function McpView({ rows, listing, error, folders, folder, onFolder, busy,
   const Pick = folders.length > 8 ? Combobox : Select
   return (
     <div className="stack gap-3">
-      {folders.length > 1 && <Field label="Folder">{(id) => <Pick id={id} label="Folder" value={folder} options={folders} onChange={onFolder} />}</Field>}
+      {folders.length > 1 && <Field label={t('Folder')}>{(id) => <Pick id={id} label={t('Folder')} value={folder} options={folders} onChange={onFolder} />}</Field>}
       {error && <Banner kind="error">{error}</Banner>}
-      {rows.length ? <ul className="list compact" aria-label="MCP servers">{rows.map((r) => <McpServer key={`${r.name}:${r.scope ?? ''}`} row={r} busy={busy} acts={acts} />)}</ul> : <p className="hint">No MCP servers.</p>}
-      {listing && <details className="code-drawer"><summary>What claude mcp list says</summary><pre>{listing}</pre></details>}
+      {rows.length ? <ul className="list compact" aria-label={t('MCP servers')}>{rows.map((r) => <McpServer key={`${r.name}:${r.scope ?? ''}`} row={r} busy={busy} acts={acts} />)}</ul> : <p className="hint">{t('No MCP servers.')}</p>}
+      {listing && <details className="code-drawer"><summary>{t('What claude mcp list says')}</summary><pre>{listing}</pre></details>}
       <McpAdd busy={busy === 'add'} onAdd={acts.add} />
     </div>
   )
@@ -293,12 +294,12 @@ export function PluginsView({ plugins, markets, busy, acts }: { plugins: PluginR
   return (
     <div className="stack gap-3">
       {plugins.length ? (
-        <ul className="list compact" aria-label="Plugins">
+        <ul className="list compact" aria-label={t('Plugins')}>
           {plugins.map((p) => (
             <li key={`${p.id}:${p.scope ?? ''}`} className="item-col" aria-label={`Plugin ${p.id}`}>
               <div className="row gap wrap">
-                <span className="grow truncate"><span className="mono">{p.name}</span>{p.marketplace && <span className="hint"> from {p.marketplace}</span>}</span>
-                {p.enabled !== null && <Badge label={p.enabled ? 'Enabled' : 'Disabled'} tone={p.enabled ? 'ok' : ''} />}
+                <span className="grow truncate"><span className="mono">{p.name}</span>{p.marketplace && <span className="hint"> {t(' from {marketplace}', { marketplace: p.marketplace })}</span>}</span>
+                {p.enabled !== null && <Badge label={p.enabled ? t('Enabled') : t('Disabled')} tone={p.enabled ? 'ok' : ''} />}
                 {p.version && <span className="hint mono">{p.version}</span>}
                 {p.scope && <span className="hint">{p.scope}</span>}
               </div>
@@ -312,29 +313,29 @@ export function PluginsView({ plugins, markets, busy, acts }: { plugins: PluginR
             </li>
           ))}
         </ul>
-      ) : <p className="hint">No plugins installed.</p>}
-      <AddField label="Install a plugin" placeholder="plugin@marketplace" button="Install" busy={busy === 'install'} check={(v) => argError(v, 'a plugin, like name@marketplace')} onAdd={acts.install} />
-      <h4 className="code-group">Marketplaces</h4>
+      ) : <p className="hint">{t('No plugins installed.')}</p>}
+      <AddField label={t('Install a plugin')} placeholder={t('plugin@marketplace')} button="Install" busy={busy === 'install'} check={(v) => argError(v, 'a plugin, like name@marketplace')} onAdd={acts.install} />
+      <h4 className="code-group">{t('Marketplaces')}</h4>
       {markets.length ? (
-        <ul className="list compact" aria-label="Marketplaces">
+        <ul className="list compact" aria-label={t('Marketplaces')}>
           {markets.map((m) => (
             <li key={m.name} aria-label={`Marketplace ${m.name}`}>
               <span className="grow truncate"><span className="mono">{m.name}</span>{m.source && <span className="hint"> {m.source}</span>}</span>
-              <Button size="sm" variant="danger" disabled={!!busy} loading={busy === `market:${m.name}`} onClick={() => acts.removeMarket(m.name)}>Remove</Button>
+              <Button size="sm" variant="danger" disabled={!!busy} loading={busy === `market:${m.name}`} onClick={() => acts.removeMarket(m.name)}>{t('Remove')}</Button>
             </li>
           ))}
         </ul>
-      ) : <p className="hint">No marketplaces.</p>}
-      <AddField label="Add a marketplace" placeholder="owner/repo, a git URL or a folder" button="Add" busy={busy === 'addMarket'} check={(v) => argError(v, 'a GitHub owner/repo, a git URL or a folder')} onAdd={acts.addMarket} />
+      ) : <p className="hint">{t('No marketplaces.')}</p>}
+      <AddField label={t('Add a marketplace')} placeholder={t('owner/repo, a git URL or a folder')} button="Add" busy={busy === 'addMarket'} check={(v) => argError(v, 'a GitHub owner/repo, a git URL or a folder')} onAdd={acts.addMarket} />
     </div>
   )
 }
 
 export function AgentsView({ agents, busy, now, onAct }: { agents: AgentRow[]; busy: string | null; now: number; onAct(action: AgentAction, a: AgentRow): void }) {
   const btn = (a: AgentAction, row: AgentRow, label: string, variant?: 'ghost' | 'danger') => <Button size="sm" variant={variant} disabled={!!busy} loading={busy === `${a}:${row.id}`} onClick={() => onAct(a, row)}>{label}</Button>
-  if (!agents.length) return <p className="hint">No background sessions.</p>
+  if (!agents.length) return <p className="hint">{t('No background sessions.')}</p>
   return (
-    <ul className="list compact" aria-label="Background sessions">
+    <ul className="list compact" aria-label={t('Background sessions')}>
       {agents.map((a) => {
         const [label, tone] = a.status ? toneOf(AGENT_WORDS, a.status) : (['', ''] as [string, Tone])
         const since = a.startedAt ? ago(a.startedAt, now) : ''
@@ -344,7 +345,7 @@ export function AgentsView({ agents, busy, now, onAct }: { agents: AgentRow[]; b
               <span className="grow truncate">{a.name ?? <span className="mono">{a.id}</span>}</span>
               {label && <Badge label={label} tone={tone} />}
               {a.kind && <span className="hint">{a.kind}</span>}
-              {since && <span className="hint">{since === 'now' ? 'started now' : `started ${since} ago`}</span>}
+              {since && <span className="hint">{since === 'now' ? t('started now') : `started ${since} ago`}</span>}
             </div>
             {a.cwd && <span className="hint mono truncate">{a.cwd}</span>}
             <div className="row gap wrap">
@@ -364,8 +365,8 @@ export function AgentsView({ agents, busy, now, onAct }: { agents: AgentRow[]; b
 export function HealthView({ result, busy, onRun }: { result: { ok: boolean; output: string } | null; busy: boolean; onRun(): void }) {
   return (
     <div className="stack gap-3">
-      <div className="row gap"><Button size="sm" loading={busy} disabled={busy} onClick={onRun}>Run doctor</Button>{result && <Badge label={result.ok ? 'No problems found' : 'Doctor found problems'} tone={result.ok ? 'ok' : 'warn'} />}</div>
-      {result?.output && <pre className="code-out" aria-label="Doctor output">{result.output}</pre>}
+      <div className="row gap"><Button size="sm" loading={busy} disabled={busy} onClick={onRun}>{t('Run doctor')}</Button>{result && <Badge label={result.ok ? t('No problems found') : t('Doctor found problems')} tone={result.ok ? 'ok' : 'warn'} />}</div>
+      {result?.output && <pre className="code-out" aria-label={t('Doctor output')}>{result.output}</pre>}
     </div>
   )
 }
@@ -374,13 +375,13 @@ export function AuthView({ info, busy, onLogout, onToken }: { info: AuthInfo; bu
   const facts = authFacts(info)
   return (
     <div className="stack gap-3">
-      <div className="row gap"><Badge label={info.loggedIn === null ? 'Unknown' : info.loggedIn ? 'Signed in' : 'Not signed in'} tone={info.loggedIn ? 'ok' : info.loggedIn === false ? 'warn' : ''} /></div>
-      {facts.length > 0 && <div className="stack gap-1" role="list" aria-label="Sign-in details">{facts.map(([k, v]) => <div key={k} className="row gap" role="listitem"><span className="hint">{k}</span><span className="grow truncate">{v}</span></div>)}</div>}
+      <div className="row gap"><Badge label={info.loggedIn === null ? t('Unknown') : info.loggedIn ? t('Signed in') : t('Not signed in')} tone={info.loggedIn ? 'ok' : info.loggedIn === false ? 'warn' : ''} /></div>
+      {facts.length > 0 && <div className="stack gap-1" role="list" aria-label={t('Sign-in details')}>{facts.map(([k, v]) => <div key={k} className="row gap" role="listitem"><span className="hint">{k}</span><span className="grow truncate">{v}</span></div>)}</div>}
       <div className="row gap wrap">
-        {info.loggedIn !== false && <Button size="sm" variant="danger" disabled={!!busy} loading={busy === 'logout'} onClick={onLogout}>Sign out</Button>}
-        <Button size="sm" disabled={!!busy} loading={busy === 'token'} onClick={onToken}>Set up a long-lived token</Button>
+        {info.loggedIn !== false && <Button size="sm" variant="danger" disabled={!!busy} loading={busy === 'logout'} onClick={onLogout}>{t('Sign out')}</Button>}
+        <Button size="sm" disabled={!!busy} loading={busy === 'token'} onClick={onToken}>{t('Set up a long-lived token')}</Button>
       </div>
-      <p className="hint">The token runs Claude Code on a computer that cannot open a browser to sign in. This starts claude setup-token and shows the page it asks you to open.</p>
+      <p className="hint">{t('The token runs Claude Code on a computer that cannot open a browser to sign in. This starts claude setup-token and shows the page it asks you to open.')}</p>
     </div>
   )
 }
@@ -397,13 +398,13 @@ function McpSection() {
   useEffect(() => { void load() }, [load])
   const done = (title: string) => (r: { output: string }): CliResult => { void load(); return { title, text: r.output } }
   const acts: McpActs = {
-    remove: (name, scope) => confirmThen({ title: `Remove the ${name} MCP server?`, body: 'Claude Code forgets its config. Add it again to bring it back.', confirmLabel: 'Remove' },
+    remove: (name, scope) => confirmThen({ title: `Remove the ${name} MCP server?`, body: 'Claude Code forgets its config. Add it again to bring it back.', confirmLabel: t('Remove') },
       () => void run(`remove:${name}`, async () => done(`Removed ${name}`)(await codeApi.cli.removeMcp(name, scope || undefined, repoId)))),
     login: (name) => void run(`login:${name}`, async () => { const r = await codeApi.cli.mcpLogin(name); return { title: `Sign in to ${name}`, text: r.out, url: r.url, ...(r.jobId ? { jobId: r.jobId } : {}) } }),
     logout: (name) => void run(`logout:${name}`, async () => done(`Signed out of ${name}`)(await codeApi.cli.mcpLogout(name))),
     add: (b) => run('add', async () => done(`Added ${b.name}`)(await codeApi.cli.addMcp({ ...b, ...(repoId ? { repoId } : {}) }))),
   }
-  const folders = [{ value: '', label: 'Home folder' }, ...(config?.repos ?? []).map((r) => ({ value: r.id, label: r.label || r.path }))]
+  const folders = [{ value: '', label: t('Home folder') }, ...(config?.repos ?? []).map((r) => ({ value: r.id, label: r.label || r.path }))]
   return (
     <>
       <Refresh busy={!!busy} onClick={() => void load()} />
@@ -423,12 +424,12 @@ function PluginsSection() {
   const acts: PluginActs = {
     act: (a, p) => {
       const go = () => void run(`${a}:${p.id}`, async () => done(`${cap(a)} ${p.id}`)(await codeApi.cli.plugin(a, p.id, pluginScope(p.scope))))
-      if (a === 'uninstall') confirmThen({ title: `Uninstall ${p.name}?`, body: 'Install it again from its marketplace to bring it back.', confirmLabel: 'Uninstall' }, go)
+      if (a === 'uninstall') confirmThen({ title: `Uninstall ${p.name}?`, body: 'Install it again from its marketplace to bring it back.', confirmLabel: t('Uninstall') }, go)
       else go()
     },
     install: (id) => run('install', async () => done(`Install ${id}`)(await codeApi.cli.plugin('install', id))),
     addMarket: (source) => run('addMarket', async () => done(`Added marketplace ${source}`)(await codeApi.cli.addMarketplace(source))),
-    removeMarket: (name) => confirmThen({ title: `Remove the ${name} marketplace?`, body: 'Plugins from it can no longer be installed or updated until you add it again.', confirmLabel: 'Remove' },
+    removeMarket: (name) => confirmThen({ title: `Remove the ${name} marketplace?`, body: 'Plugins from it can no longer be installed or updated until you add it again.', confirmLabel: t('Remove') },
       () => void run(`market:${name}`, async () => done(`Removed marketplace ${name}`)(await codeApi.cli.removeMarketplace(name)))),
   }
   return (
@@ -453,7 +454,7 @@ function AgentsSection() {
       if (a !== 'logs') void load()
       return { title: a === 'logs' ? `Logs of ${who}` : `${a === 'rm' ? 'Removed' : a === 'stop' ? 'Stopped' : 'Respawned'} ${who}`, text: r.output }
     })
-    if (a === 'rm') confirmThen({ title: `Remove ${who}?`, body: 'Claude Code drops it from its list and deletes its worktree when that is safe. The conversation is kept.', confirmLabel: 'Remove' }, go)
+    if (a === 'rm') confirmThen({ title: `Remove ${who}?`, body: 'Claude Code drops it from its list and deletes its worktree when that is safe. The conversation is kept.', confirmLabel: t('Remove') }, go)
     else go()
   }
   return (
@@ -482,9 +483,9 @@ function AuthSection() {
   const { busy, err, out, run, dismiss } = useRun()
   const load = useCallback(() => run('load', async () => setInfo(readAuth(await codeApi.cli.auth()))), [run])
   useEffect(() => { void load() }, [load])
-  const onLogout = () => confirmThen({ title: 'Sign Claude Code out?', body: 'Coding sessions that use your Claude login stop working until you sign in again.', confirmLabel: 'Sign out' },
-    () => void run('logout', async () => { const r = await codeApi.cli.logout(); void load(); return { title: 'Signed out', text: r.output } }))
-  const onToken = () => void run('token', async () => { const r = await codeApi.cli.setupToken(); return { title: 'Set up a long-lived token', text: r.out, url: r.url, ...(r.jobId ? { jobId: r.jobId } : {}) } })
+  const onLogout = () => confirmThen({ title: t('Sign Claude Code out?'), body: 'Coding sessions that use your Claude login stop working until you sign in again.', confirmLabel: t('Sign out') },
+    () => void run('logout', async () => { const r = await codeApi.cli.logout(); void load(); return { title: t('Signed out'), text: r.output } }))
+  const onToken = () => void run('token', async () => { const r = await codeApi.cli.setupToken(); return { title: t('Set up a long-lived token'), text: r.out, url: r.url, ...(r.jobId ? { jobId: r.jobId } : {}) } })
   return (
     <>
       <Refresh busy={!!busy} onClick={() => void load()} />
@@ -498,14 +499,14 @@ function AuthSection() {
 /** Claude Code's own setup, managed from Tabs with the claude CLI on the computer that runs Tabs. Each part loads when opened. */
 export function ClaudeSetupCard() {
   return (
-    <section className="stack gap-3" aria-label="Claude Code setup">
-      <h3 className="code-group">Claude Code setup</h3>
-      <p className="hint">Claude Code's own MCP servers, plugins, background sessions, health check and sign-in, as the claude CLI on the computer that runs Tabs sees them.</p>
-      <Part heading="MCP servers" desc="Servers Claude Code loads, with the status it reports. Sign in opens the server's login in your browser.">{() => <McpSection />}</Part>
-      <Part heading="Plugins" desc="Plugins and the marketplaces they come from. Changes apply to new sessions.">{() => <PluginsSection />}</Part>
-      <Part heading="Background sessions" desc="Sessions Claude Code runs on its own, started outside Tabs (claude agents).">{() => <AgentsSection />}</Part>
-      <Part heading="Health" desc="Runs claude doctor: install, version, settings and connections.">{() => <HealthSection />}</Part>
-      <Part heading="Sign-in" desc="The Claude account the CLI uses. Sessions that use your Claude login run on it.">{() => <AuthSection />}</Part>
+    <section className="stack gap-3" aria-label={t('Claude Code setup')}>
+      <h3 className="code-group">{t('Claude Code setup')}</h3>
+      <p className="hint">{t('Claude Code\'s own MCP servers, plugins, background sessions, health check and sign-in, as the claude CLI on the computer that runs Tabs sees them.')}</p>
+      <Part heading={t('MCP servers')} desc={t('Servers Claude Code loads, with the status it reports. Sign in opens the server\'s login in your browser.')}>{() => <McpSection />}</Part>
+      <Part heading={t('Plugins')} desc={t('Plugins and the marketplaces they come from. Changes apply to new sessions.')}>{() => <PluginsSection />}</Part>
+      <Part heading={t('Background sessions')} desc={t('Sessions Claude Code runs on its own, started outside Tabs (claude agents).')}>{() => <AgentsSection />}</Part>
+      <Part heading={t('Health')} desc={t('Runs claude doctor: install, version, settings and connections.')}>{() => <HealthSection />}</Part>
+      <Part heading={t('Sign-in')} desc={t('The Claude account the CLI uses. Sessions that use your Claude login run on it.')}>{() => <AuthSection />}</Part>
     </section>
   )
 }

@@ -15,6 +15,7 @@ import { listMeta } from './attach.js'
 import { deflateSync, crc32 } from 'node:zlib'
 import crypto from 'node:crypto'
 import { mem } from './memory.js'
+import { claudeCli } from './clistate.js'
 import { liveRec, startSession, stop } from './runner.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 import { WAIT } from './tools.js'
@@ -38,8 +39,9 @@ function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
     const fake = installFake(gate ? [[init(), { wait: gate.promise }, done()]] : [[init(), say('hi'), done()], [init(), say('hi'), done()]])
-    const orig = mem.level, pollMs = WAIT.pollMs
+    const orig = mem.level, pollMs = WAIT.pollMs, cliState = claudeCli.state
     mem.level = () => 50
+    claudeCli.state = async () => true // a start checks that the engine is signed in (ownerstart.ts)
     WAIT.pollMs = 10
     const agentId = ctx.agents.ensureMain().id
     const other = ctx.agents.create({ name: 'Other', emoji: 'o' }).id
@@ -61,7 +63,7 @@ function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
     ;(x as { gate?: unknown }).gate = gate
     try { await fn(x) } finally {
       for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
-      fake.restore(); mem.level = orig; WAIT.pollMs = pollMs; cleanup(); fs.rmSync(repo, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 })
+      fake.restore(); mem.level = orig; claudeCli.state = cliState; WAIT.pollMs = pollMs; cleanup(); fs.rmSync(repo, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 })
     }
   })
 }

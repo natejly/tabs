@@ -5,7 +5,7 @@ export interface MenuParams {
   editFlags?: { canUndo?: boolean; canRedo?: boolean; canCut?: boolean; canCopy?: boolean; canPaste?: boolean; canSelectAll?: boolean }
 }
 export interface MenuItem { id: string; label?: string; enabled?: boolean; checked?: boolean; separator?: true; submenu?: MenuItem[] }
-/** Ids the installer maps to actions: open-link, copy-link, open-image, copy-image, copy-image-url, copy, search, spell:<n>, undo, redo, cut, paste, paste-plain, select-all, back, forward, reload, print, inspect, save-link, save-image, save-media, copy-media-url, open-media, loop, controls, pip, go-url, save-page, add-dict, open-link-window, copy-email, copy-highlight, lens, translate, translate-sel, view-source, spell-toggle, lang:<code>, dir:<ltr|rtl|auto>, emoji. */
+/** Ids the installer maps to actions: open-link, copy-link, open-image, copy-image, copy-image-url, copy, search, spell:<n>, undo, redo, cut, paste, paste-plain, select-all, back, forward, reload, print, inspect, save-link, save-image, save-media, copy-media-url, open-media, loop, controls, pip, go-url, save-page, add-dict, open-link-window, open-link-private, open-link-as:<profile>, copy-email, copy-highlight, lens, translate, translate-sel, view-source, spell-toggle, lang:<code>, dir:<ltr|rtl|auto>, emoji. */
 export const SEP: MenuItem = { id: 'sep', separator: true }
 
 /** A selection that is one web address (Chrome's "Go to <url>"): http(s) only, no spaces. */
@@ -25,11 +25,11 @@ const mailOf = (u: string): string | undefined => (/^mailto:/i.test(u) ? decodeU
 const isWeb = (u: string | undefined): u is string => !!u && /^https?:\/\//i.test(u)
 
 /** Chrome's order, only the groups that apply: link, image, selection, editable, page; Inspect always last. A Bot's tab has no "open in new tab" or search (the owner's tabs only). */
-export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolean; canGoForward: boolean; spell?: { enabled: boolean; active: string[]; available: string[] }; emoji?: boolean }): MenuItem[] {
+export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolean; canGoForward: boolean; /** Chrome's "Open link in incognito window" and "Open link as <profile>": `incognito` offers the Private window, `profiles` the other profiles (never offered from a Private tab). */ incognito?: boolean; profiles?: { id: string; name: string }[]; spell?: { enabled: boolean; active: string[]; available: string[] }; emoji?: boolean }): MenuItem[] {
   const f = p.editFlags ?? {}
   const sel = (p.selectionText ?? '').trim()
   const groups: MenuItem[][] = []
-  if (p.linkURL) groups.push([...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link', label: 'Open link in new tab' }] : []), ...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link-window', label: 'Open link in new window' }, { id: 'save-link', label: 'Save link as…' }] : []), { id: 'copy-link', label: 'Copy link address' }, ...(mailOf(p.linkURL) ? [{ id: 'copy-email', label: 'Copy email address' }] : [])])
+  if (p.linkURL) groups.push([...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link', label: 'Open link in new tab' }] : []), ...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link-window', label: 'Open link in new window' }, ...(o.incognito ? [{ id: 'open-link-private', label: 'Open link in incognito window' }] : []), ...(o.incognito ? (o.profiles ?? []).map((q) => ({ id: `open-link-as:${q.id}`, label: `Open link as ${q.name}` })) : []), { id: 'save-link', label: 'Save link as…' }] : []), { id: 'copy-link', label: 'Copy link address' }, ...(mailOf(p.linkURL) ? [{ id: 'copy-email', label: 'Copy email address' }] : [])])
   if (p.mediaType === 'image' && p.srcURL) groups.push([...(!o.bot && isWeb(p.srcURL) ? [{ id: 'open-image', label: 'Open image in new tab' }] : []), ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'save-image', label: 'Save image as…' }] : []), { id: 'copy-image', label: 'Copy image' }, { id: 'copy-image-url', label: 'Copy image address' }, ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'lens', label: 'Search image with Google Lens' }] : [])])
   if ((p.mediaType === 'video' || p.mediaType === 'audio') && isWeb(p.srcURL)) {
     const v = p.mediaType === 'video', m = p.mediaFlags ?? {}, n = v ? 'video' : 'audio'

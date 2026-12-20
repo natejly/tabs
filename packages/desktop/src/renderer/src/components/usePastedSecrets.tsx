@@ -3,6 +3,7 @@ import { api, errText } from '../api'
 import { detectSecrets, offerPastedKey, typedKeys, uniqueName } from '../lib/secretPaste'
 import { askConfirm } from '../ui'
 import { PastedSecretChips, type PendingSecret } from './PastedSecretChips'
+import { t } from '../../../shared/i18n'
 
 /** Pasted API keys held out of a composer's text as chips until secured (saved to the vault, reference inserted), pasted as is, or removed. Shared by the Bot and coding composers. */
 export function usePastedSecrets({ enabled, addToText, onError }: { enabled: boolean; addToText: (t: string) => void; onError: (m: string) => void }): {
@@ -31,7 +32,7 @@ export function usePastedSecrets({ enabled, addToText, onError }: { enabled: boo
   }
   const raw = async (id: number) => {
     const s = secrets.find((x) => x.id === id)
-    if (!s || !await askConfirm({ title: 'Paste the key as text?', body: 'The key goes to the model and stays in the chat history. Securing it keeps the value out of both.', confirmLabel: 'Paste as is', danger: true })) return
+    if (!s || !await askConfirm({ title: t('Paste the key as text?'), body: 'The key goes to the model and stays in the chat history. Securing it keeps the value out of both.', confirmLabel: t('Paste as is'), danger: true })) return
     asIs.current.add(s.value); addToText(s.value); drop(id)
   }
   const paste = (e: ClipboardEvent, inline: boolean) => {
@@ -46,7 +47,7 @@ export function usePastedSecrets({ enabled, addToText, onError }: { enabled: boo
   const okText = useRef('')
   const vet = (text: string, resume: () => void) => {
     if (!enabled || okText.current === text || !typedKeys(text).some((k) => !asIs.current.has(k))) return false
-    void askConfirm({ title: 'Send what looks like an API key?', body: 'The message contains a key. It goes to the model and stays in the chat history. Cancel to remove it, or paste it again to secure it in the vault.', confirmLabel: 'Send anyway', danger: true }).then((ok) => { if (ok) { okText.current = text; resume() } })
+    void askConfirm({ title: t('Send what looks like an API key?'), body: 'The message contains a key. It goes to the model and stays in the chat history. Cancel to remove it, or paste it again to secure it in the vault.', confirmLabel: t('Send anyway'), danger: true }).then((ok) => { if (ok) { okText.current = text; resume() } })
     return true
   }
   return {

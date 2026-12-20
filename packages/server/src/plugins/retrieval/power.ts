@@ -25,21 +25,28 @@ export class PowerWatch {
   private p: PowerState
   private cbs: ((p: PowerState) => void)[] = []
   private t?: NodeJS.Timeout
-  constructor(private read = readPower, private ms = 60_000) { this.p = read() }
+  /** `ms` may be a function so Settings > General > "Check power state every" applies on the next read without a restart. */
+  constructor(private read = readPower, private ms: number | (() => number) = 60_000) { this.p = read() }
+  private on = false
   /** Only the plugin's start() polls: its stopper is the only thing that stops it, so a lazily built watch must not outlive the db. */
   start(): void {
-    if (this.t) return
-    this.t = setInterval(() => {
-      const n = this.read()
-      const changed = n.ac !== this.p.ac || n.pct !== this.p.pct || n.locked !== this.p.locked || n.lowPower !== this.p.lowPower
-      this.p = n
-      if (changed) for (const cb of this.cbs) cb(n)
-    }, this.ms)
-    this.t.unref()
+    if (this.on) return
+    this.on = true
+    const next = (): void => {
+      this.t = setTimeout(() => {
+        const n = this.read()
+        const changed = n.ac !== this.p.ac || n.pct !== this.p.pct || n.locked !== this.p.locked || n.lowPower !== this.p.lowPower
+        this.p = n
+        if (changed) for (const cb of this.cbs) cb(n)
+        if (this.on) next()
+      }, typeof this.ms === 'function' ? this.ms() : this.ms)
+      this.t.unref()
+    }
+    next()
   }
   current() { return this.p }
   onChange(cb: (p: PowerState) => void): void { this.cbs.push(cb) }
-  stop(): void { clearInterval(this.t); this.t = undefined }
+  stop(): void { this.on = false; clearTimeout(this.t); this.t = undefined }
   policy(queued: number, saver = false, opts?: PauseOpts): Policy { return policy(this.p, queued, saver, opts) }
 }
 export interface PauseOpts { performance?: boolean; pauseLocked?: boolean; pauseLowPower?: boolean }

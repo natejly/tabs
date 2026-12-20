@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS, CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
@@ -8,6 +9,7 @@ import { emit } from '../../lib/bus'
 import { ReposSettings } from '../claude-code/ReposSettings'
 import { usePoll } from '../coding/hooks'
 import { codexApi } from './api'
+import { t } from '../../../../shared/i18n'
 
 const CODEX_URL = 'https://developers.openai.com/codex/cli'
 const badge = (s: CodexStatus): { text: string; cls: string } => (s.state === 'ready' ? { text: 'Ready', cls: 'ok' } : s.state === 'not_installed' ? { text: 'Not installed', cls: '' } : s.state === 'signed_out' ? { text: 'Not signed in', cls: '' } : { text: 'Problem', cls: 'bad' })
@@ -27,13 +29,13 @@ function SignIn({ onDone }: { onDone(): void }) {
   const cancel = async () => { try { setLogin(await codexApi.cancelLogin()) } catch (e) { setErr(errText(e)) } }
   return (
     <div className="stack gap-2">
-      {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>Sign in with ChatGPT</Button><span className="hint">Or run <code>codex login</code> in Terminal, then Check again.</span></div>}
+      {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>{t('Sign in with ChatGPT')}</Button><span className="hint">{rich('Or run <c>codex login</c> in Terminal, then Check again.', { c: (x) => <code>{x}</code> })}</span></div>}
       {waiting && !login.url && <Skeleton lines={1} />}
       {waiting && login.url && (
-        <div className="stack gap-2" role="group" aria-label="Codex sign-in">
-          <span>1. Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in.</span>
-          <span>2. Enter this code: <strong data-codex-code>{login.code}</strong></span>
-          <div className="row gap"><span className="hint grow">Waiting for you to finish. Codex keeps the login itself; Tabs never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
+        <div className="stack gap-2" role="group" aria-label={t('Codex sign-in')}>
+          <span>{rich('1. Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url ?? ''}>{c}</ExtLink> }, { host: new URL(login.url).host })}</span>
+          <span>{rich('2. Enter this code: <c>{code}</c>', { c: (x) => <strong data-codex-code>{x}</strong> }, { code: login.code })}</span>
+          <div className="row gap"><span className="hint grow">{t('Waiting for you to finish. Codex keeps the login itself; Tabs never sees it.')}</span><Button size="sm" onClick={() => void cancel()}>{t('Cancel')}</Button></div>
         </div>
       )}
       {login.phase === 'failed' && <p className="error-text" role="alert">{login.error}</p>}
@@ -46,10 +48,10 @@ function Sessions() {
   const { data } = usePoll(codexApi.sessions, 5000)
   const rows: CodeSession[] = data ?? []
   return (
-    <section className="card stack gap-2" aria-label="Codex sessions">
-      <strong>Coding</strong>
+    <section className="card stack gap-2" aria-label={t('Codex sessions')}>
+      <strong>{t('Coding')}</strong>
       {!data && <Skeleton lines={2} />}
-      {data && !rows.length && <p className="hint">No Codex sessions yet. Pick Codex as a Bot's coding engine, then ask the Bot to start one.</p>}
+      {data && !rows.length && <p className="hint">{t('No Codex sessions yet. Pick Codex as a Bot\'s coding engine, then ask the Bot to start one.')}</p>}
       {rows.slice(0, 20).map((s) => (
         <div key={s.id} className="row gap" data-session={s.id}>
           <span className="grow truncate">{s.title}</span>
@@ -78,24 +80,24 @@ export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean };
   const ready = st?.state === 'ready'
   return (
     <div className="stack gap-4">
-      <section className="card stack gap-2" aria-label="Codex status">
-        <div className="row gap"><strong className="grow">Codex CLI</strong>{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
-        <p className="hint">Runs coding sessions with your own Codex sign-in. Every shell command and file change still waits for your approval here.</p>
+      <section className="card stack gap-2" aria-label={t('Codex status')}>
+        <div className="row gap"><strong className="grow">{t('Codex CLI')}</strong>{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
+        <p className="hint">{t('Runs coding sessions with your own Codex sign-in. Every shell command and file change still waits for your approval here.')}</p>
         {!st && <Skeleton lines={1} />}
-        {st?.state === 'not_installed' && <p className="hint"><ExtLink href={CODEX_URL}>Install Codex</ExtLink> (<code>brew install codex</code>), then Check again.</p>}
+        {st?.state === 'not_installed' && <p className="hint">{rich('<a>Install Codex</a> (<c>brew install codex</c>), then Check again.', { a: (c) => <ExtLink href={CODEX_URL}>{c}</ExtLink>, c: (x) => <code>{x}</code> })}</p>}
         {st && st.state !== 'ready' && st.state !== 'not_installed' && st.hint && st.state !== 'signed_out' && <p className="hint" role="alert">{st.hint}</p>}
         {st?.state === 'signed_out' && <SignIn onDone={() => void load(true)} />}
-        {st?.version && <p className="hint">Codex {st.version}{st.path ? ` · ${st.path}` : ''}</p>}
-        {ready && <p className="hint">{st!.auth === 'apiKey' ? 'Signed in with an API key.' : `Signed in with ChatGPT${st!.plan ? ` (${st!.plan})` : ''}. ChatGPT sign-ins only run chats you are in; an API key also runs background work.`}</p>}
-        <div className="row gap"><Button size="sm" disabled={busy} loading={busy} onClick={() => void load(true)}>Check again</Button></div>
+        {st?.version && <p className="hint">{t('Codex {version}{v1}', { version: st.version, v1: st.path ? ` · ${st.path}` : '' })}</p>}
+        {ready && <p className="hint">{st!.auth === 'apiKey' ? t('Signed in with an API key.') : `Signed in with ChatGPT${st!.plan ? ` (${st!.plan})` : ''}. ChatGPT sign-ins only run chats you are in; an API key also runs background work.`}</p>}
+        <div className="row gap"><Button size="sm" disabled={busy} loading={busy} onClick={() => void load(true)}>{t('Check again')}</Button></div>
         {note && <div className="error-text" role="alert">{note}</div>}
       </section>
       {ready && (
-        <section className="card stack gap-2" aria-label="Codex defaults">
-          <strong>Defaults</strong>
-          <div className="row gap"><span className="hint grow">The default coding engine is {defaultEngine ? CODE_ENGINE_LABELS[defaultEngine as keyof typeof CODE_ENGINE_LABELS] ?? defaultEngine : '…'}. A Bot can pick its own in its settings.</span><Button variant="ghost" size="sm" onClick={() => emit('navigate', 'settings:models')}>Change in {SETTINGS_PATHS.codingAgents}</Button></div>
-          <p className="hint">Model: {st!.models.length ? `${st!.models.find((m) => m.isDefault)?.label ?? st!.models[0]!.label} unless the session or Bot names another Codex model. Codex offers ${st!.models.map((m) => m.label).slice(0, 6).join(', ')}.` : "Codex's own default."}</p>
-          <p className="hint">Approvals: Codex asks before every command (except its short list of read-only ones) and every file change, and runs in a workspace-only sandbox without network. Skip permissions apply as for Claude Code.</p>
+        <section className="card stack gap-2" aria-label={t('Codex defaults')}>
+          <strong>{t('Defaults')}</strong>
+          <div className="row gap"><span className="hint grow">{t('The default coding engine is {v0}. A Bot can pick its own in its settings.', { v0: defaultEngine ? CODE_ENGINE_LABELS[defaultEngine as keyof typeof CODE_ENGINE_LABELS] ?? defaultEngine : '…' })}</span><Button variant="ghost" size="sm" onClick={() => emit('navigate', 'settings:models')}>{t('Change in {codingAgents}', { codingAgents: SETTINGS_PATHS.codingAgents })}</Button></div>
+          <p className="hint">{t('Model: {v0}', { v0: st!.models.length ? `${st!.models.find((m) => m.isDefault)?.label ?? st!.models[0]!.label} unless the session or Bot names another Codex model. Codex offers ${st!.models.map((m) => m.label).slice(0, 6).join(', ')}.` : "Codex's own default." })}</p>
+          <p className="hint">{t('Approvals: Codex asks before every command (except its short list of read-only ones) and every file change, and runs in a workspace-only sandbox without network. Skip permissions apply as for Claude Code.')}</p>
         </section>
       )}
       <Sessions />
