@@ -8,7 +8,8 @@ import type { McpTool } from './servers.js'
 /** MCP Apps (spec 2026-01-26, extension io.modelcontextprotocol/ui): what a server's tool may attach and how Tabs shows it. */
 export const UI_EXT = 'io.modelcontextprotocol/ui'
 export const UI_MIME = 'text/html;profile=mcp-app'
-export const MAX_HTML = 5 * 1024 * 1024
+/** A stored view: each is kept (30 per server, 20 per Claude Code session) and read back whole, so one is capped at 2 MB. */
+export const MAX_HTML = 2 * 1024 * 1024
 const MAX_RESULT_JSON = 256 * 1024
 const MAX_CONTEXT = 4000
 
@@ -103,15 +104,18 @@ export function withCsp(html: string, csp: string): string {
 /** `allow` attribute of the frame for the permissions the view declared. */
 export const allowOf = (p?: AppPermissions): string => [p?.camera && 'camera', p?.microphone && 'microphone', p?.geolocation && 'geolocation', p?.clipboardWrite && 'clipboard-write'].filter(Boolean).join('; ')
 
+const tooBig = (): Error => new Error(`The app view is larger than ${MAX_HTML / 1024 / 1024} MB, so it is not shown`)
 interface Content { uri?: string; mimeType?: string; text?: string; blob?: string; _meta?: unknown }
-/** A `ui://` document from resource contents or an embedded resource: the exact MIME type, at most 5 MB. */
+/** A `ui://` document from resource contents or an embedded resource: the exact MIME type, at most 2 MB (a larger one throws; the callers log it and the Bot still gets the text result). */
 export function viewOf(c: Content | undefined): AppView | undefined {
   if (!c || c.mimeType !== UI_MIME || (c.uri && !c.uri.startsWith('ui://'))) return undefined
   let html: string
   if (typeof c.text === 'string') html = c.text
-  else if (typeof c.blob === 'string' && c.blob.length <= MAX_HTML * 1.4) html = Buffer.from(c.blob, 'base64').toString('utf8')
-  else return undefined
-  if (Buffer.byteLength(html) > MAX_HTML) return undefined
+  else if (typeof c.blob === 'string') {
+    if (c.blob.length > Math.ceil(MAX_HTML / 3) * 4 + 4) throw tooBig()
+    html = Buffer.from(c.blob, 'base64').toString('utf8')
+  } else return undefined
+  if (Buffer.byteLength(html) > MAX_HTML) throw tooBig()
   const csp = cspOf(c._meta), permissions = permissionsOf(c._meta)
   return { html, ...(csp ? { csp } : {}), ...(permissions ? { permissions } : {}) }
 }

@@ -30,7 +30,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseAssets, writeAssets, parseExport, pdfPageSize } from './exportdoc'
-import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
+import { CANVAS_CSP, registerSnippet, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
@@ -64,7 +64,7 @@ const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
 /** A pop-out window shows one doc/canvas/file: it may read its server connection, theme, tsx canvas shell, open links, and dock. */
-export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:startFileDrag', 'desktop:openInEditor'])
+export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:canvasSnippet', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:startFileDrag', 'desktop:openInEditor'])
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
@@ -288,6 +288,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (x.ext === 'md') writeAssets(path.dirname(r.filePath), parseAssets(assets)) // images beside the .md at their relative paths; one already there stays
     return true
   })
+  handle('desktop:canvasSnippet', (html: unknown) => registerSnippet(html)) // an html preview block's page address (canvas.ts)
   handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
   handle('desktop:hostSignals', () => hostSignals())

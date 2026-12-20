@@ -71,6 +71,8 @@
 .wtb-file-chip { flex: none; display: inline-flex; align-items: center; gap: var(--s-1); height: 22px; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text-2); font-size: var(--t-13); font-weight: 600; }
 .wtb-file-name { min-width: 0; font-size: 14px; color: var(--text); }
 .wtb-source { flex: none; }
+.wtb-net { flex: none; display: inline-flex; align-items: center; font-size: 12px; }
+@container (max-width: 760px) { .wtb-net .ui-row-label { display: none; } }
 @container (max-width: 560px) { .wtb-source .ui-btn-label { display: none; } }
 
 /* Site-information button (SiteInfo.tsx): the leading icon, with "Not secure" beside it for plain http. */

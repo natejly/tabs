@@ -92,7 +92,11 @@ test('pure: the policy is a meta before any author markup; the MIME type must ma
   assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, text: HTML })?.html, HTML)
   assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, blob: Buffer.from(HTML).toString('base64') })?.html, HTML)
   assert.equal(viewOf({ uri: 'https://x/y', mimeType: UI_MIME, text: HTML }), undefined)
-  assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, text: 'x'.repeat(5 * 1024 * 1024 + 1) }), undefined)
+  const big = 2 * 1024 * 1024
+  assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, text: 'x'.repeat(big) })?.html.length, big) // at the cap is fine
+  for (const c of [{ text: 'x'.repeat(big + 1) }, { text: 'é'.repeat(big / 2 + 1) }, { blob: Buffer.from('x'.repeat(big + 1)).toString('base64') }, { blob: 'A'.repeat(big * 2) }]) {
+    assert.throws(() => viewOf({ uri: URI, mimeType: UI_MIME, ...c }), /larger than 2 MB, so it is not shown/) // was 5 MB, and a silent skip
+  }
 })
 
 test('the client declares io.modelcontextprotocol/ui with the app MIME type', async () => {

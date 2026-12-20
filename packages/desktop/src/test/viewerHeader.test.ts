@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { extractOutline, OUTLINE_MIN } from '../renderer/src/lib/outline'
-import { fileViewerKind, headerPlan, showVersionChip, type ViewerKind } from '../renderer/src/lib/viewerHeader'
+import { fileViewerKind, headerPlan, showVersionChip, type ViewerKind, fileStamp } from '../renderer/src/lib/viewerHeader'
 
 test('View/Edit toggle only for editable kinds; canvas has none', () => {
   const on: ViewerKind[] = ['md', 'code', 'html']
@@ -38,4 +38,12 @@ test('outline: headings with levels, skips fenced code, strips inline marks', ()
   const md = '# Offsite plan\n\ntext\n\n## Venue *shortlist*\n```\n# not a heading\n```\n### [Agenda](http://x) ###\n#nospace\n    # indented code\n## `Open` questions'
   assert.deepEqual(extractOutline(md).map((h) => [h.level, h.text, h.line]), [[1, 'Offsite plan', 1], [2, 'Venue shortlist', 5], [3, 'Agenda', 9], [2, 'Open questions', 12]])
   assert.equal(OUTLINE_MIN, 4)
+})
+
+test('a rewrite changes the viewer stamp even though the blob address stays', () => {
+  const a = { version: 3, updatedAt: 1_766_000_000_000 }
+  assert.notEqual(fileStamp(a), fileStamp({ ...a, version: 4 }))
+  assert.notEqual(fileStamp(a), fileStamp({ ...a, updatedAt: 1_766_000_000_001 }))
+  assert.equal(fileStamp(a), fileStamp({ ...a }))
+  assert.equal(fileStamp(undefined), '0:')
 })
