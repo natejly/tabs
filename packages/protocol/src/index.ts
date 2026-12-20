@@ -1712,6 +1712,8 @@ export interface ThreadInfo {
   approval: boolean
   /** Plain-text excerpt (at most 140 chars) of the latest owner or Bot message; never tool output. '' before any. */
   lastMessage: string
+  /** Free-text tags the owner set (threadTags.ts). */
+  tags?: string[]
 }
 export interface SseChannelMap {
   entry: Entry
@@ -3010,6 +3012,8 @@ export interface CodeSession {
   mergedBackAt?: number
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
   scratch?: true
+  /** Free-text tags the owner set (threadTags.ts); the `hiddenThreadTags` setting hides sessions carrying one, with their helpers and side chats. */
+  tags?: string[]
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   /** Where a pinned session sits among the pinned ones (0 first), set by dragging; absent = newest pin first. */
@@ -3215,6 +3219,7 @@ export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './codeRowLayout.js'
 export * from './codeSnooze.js'
+export * from './threadTags.js'
 export * from './noticeClass.js'
 export * from './engineProfiles.js'
 
