@@ -179,16 +179,22 @@ const CLASS: Record<string, Class> = {
   'POST /api/insight/report': 'owner',
   'PUT /api/local-endpoint': 'owner',
   'PUT /api/meetings/prefs': 'owner',
-  'POST /api/missions': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'PATCH /api/missions/:id': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/done': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/fork': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/pause': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/replan': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/resume': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/review': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/start': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
-  'POST /api/missions/:id/stop': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions': 'owner',
+  'POST /api/workflows/reload': 'owner',
+  'POST /api/workflows/runs': 'owner',
+  'POST /api/workflows/runs/:id/answer': 'owner',
+  'POST /api/workflows/runs/:id/cancel': 'owner',
+  'POST /api/workflows/runs/:id/resume': 'owner',
+  'POST /api/workflows/runs/:id/signal': 'owner',
+  'PATCH /api/missions/:id': 'owner',
+  'POST /api/missions/:id/done': 'owner',
+  'POST /api/missions/:id/fork': 'owner',
+  'POST /api/missions/:id/pause': 'owner',
+  'POST /api/missions/:id/replan': 'owner',
+  'POST /api/missions/:id/resume': 'owner',
+  'POST /api/missions/:id/review': 'owner',
+  'POST /api/missions/:id/start': 'owner',
+  'POST /api/missions/:id/stop': 'owner',
   'DELETE /api/pkgs/:id': 'owner',
   'POST /api/pkgs/:id/check': 'owner',
   'PUT /api/pkgs/catalog': 'owner',
@@ -208,6 +214,8 @@ const CLASS: Record<string, Class> = {
   'PUT /api/recovery/settings': 'owner',
   'POST /api/resume': 'owner',
   'POST /api/routines/:id/webhook/regenerate': 'owner',
+  'PUT /api/routines/:id/webhook/config': 'owner',
+  'POST /api/routines/webhook/replay': 'owner',
   'POST /api/setup/box/image': 'owner',
   'POST /api/setup/box/install': 'owner',
   'POST /api/setup/box/start': 'owner',

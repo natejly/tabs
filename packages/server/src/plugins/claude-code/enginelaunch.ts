@@ -1,9 +1,10 @@
 import path from 'node:path'
-import { DEFAULT_PROFILE_ID, isLaunchEngine, LAUNCH_ARGS_MAX, LAUNCH_ENV_KEY, LAUNCH_ENV_MAX, LAUNCH_SECRET_REF, PROFILE_ID, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@boathouse/protocol'
+import { DEFAULT_PROFILE_ID, isLaunchEngine, LAUNCH_ARGS_MAX, LAUNCH_ENV_KEY, LAUNCH_ENV_MAX, LAUNCH_SECRET_REF, PROFILE_ID, SECRET_REF, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
+import { derefSecret, onProviderRemoved } from '../secrets/providers.js'
 import { byName, fieldKey, fieldsOf } from '../vault/store.js'
 import { engineChanged } from './clistate.js'
 import { getProfile } from './profiles.js'
@@ -36,7 +37,7 @@ export function cleanEnv(raw: unknown, prev: StoredVar[] = [], dataRoot: string)
     seen.add(key)
     const value = typeof r.value === 'string' ? r.value : undefined
     if (value !== undefined && (value.length > 4096 || value.includes('\0'))) throw new HttpError(400, `The value of ${key} is too long`)
-    const ref = value !== undefined && LAUNCH_SECRET_REF.test(value)
+    const ref = value !== undefined && (LAUNCH_SECRET_REF.test(value) || SECRET_REF.test(value))
     const sensitive = r.sensitive === true && !ref
     if (!sensitive) return { key, value: value ?? '' }
     if (value === undefined || value === '') { // a save that leaves the value out keeps the stored one
@@ -94,6 +95,11 @@ function resolveValue(ctx: Ctx, v: StoredVar): string {
   if (v.sealed) out = open(ctx.cfg.dataRoot, v.sealed)
   else {
     const val = v.value ?? ''
+    if (SECRET_REF.test(val)) { // a secret provider (1Password): read just before launch by warmLaunch, never stored
+      const hit = refs.get(val)
+      if (!hit || hit.exp < Date.now()) throw new RefsNeeded()
+      return hit.v
+    }
     if (!LAUNCH_SECRET_REF.test(val)) return val
     const [name, field] = val.slice(8, -2).split('.')
     const sec = byName(ctx, name!)
@@ -105,21 +111,45 @@ function resolveValue(ctx: Ctx, v: StoredVar): string {
   return out
 }
 
+/** Values of secret-provider references, read a moment before a launch and kept only for that launch. */
+const refs = new Map<string, { v: string; exp: number }>()
+const REF_KEEP_MS = 30_000
+/** Thrown by launchOf when a reference has not been read yet: warmLaunch, then call again. */
+export class RefsNeeded extends Error { constructor() { super('Reading secrets from the password manager'); this.name = 'RefsNeeded' } }
+
 export interface Launch { env: Record<string, string>; args: string[]; bin?: string }
 const NONE: Launch = { env: {}, args: [] }
 
+function rowsOf(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>): Stored[] {
+  const engine = rec.engine ?? 'claude-code'
+  if (!isLaunchEngine(engine)) return []
+  const ids = [idOf(engine, DEFAULT_PROFILE_ID), ...(rec.profile && rec.profile.id !== DEFAULT_PROFILE_ID ? [idOf(engine, rec.profile.id)] : [])]
+  return ids.map((i) => coll(ctx).get(i)).filter((r): r is Stored => !!r)
+}
+
 /** The launch of a session's engine and account: the engine's list, then the account's over it. A secret that cannot be read fails the start with a plain sentence. */
-export function launchOf(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>): Launch {
+export function launchOf(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>, readRefs = true): Launch {
   const engine = rec.engine ?? 'claude-code'
   if (!isLaunchEngine(engine)) return NONE
-  const ids = [idOf(engine, DEFAULT_PROFILE_ID), ...(rec.profile && rec.profile.id !== DEFAULT_PROFILE_ID ? [idOf(engine, rec.profile.id)] : [])]
-  const rows = ids.map((i) => coll(ctx).get(i)).filter((r): r is Stored => !!r)
+  const rows = rowsOf(ctx, rec)
   if (!rows.length) return NONE
   const env: Record<string, string> = {}
-  for (const r of rows) for (const v of r.env) env[v.key] = resolveValue(ctx, v)
+  for (const r of rows) for (const v of r.env) { if (!readRefs && v.value && SECRET_REF.test(v.value)) continue; env[v.key] = resolveValue(ctx, v) } // a status poll must not open the password manager
   const bin = [...rows].reverse().find((r) => r.binary)?.binary
   return { env, args: rows.at(-1)!.args.length ? rows.at(-1)!.args : rows[0]!.args, ...(bin ? { bin } : {}) } // the account's own arguments replace the engine's
 }
+
+/** Read every secret-provider reference this launch needs (the password manager may take seconds), so the synchronous launchOf can use them. */
+export async function warmLaunch(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>): Promise<void> {
+  for (const r of rowsOf(ctx, rec)) for (const v of r.env) {
+    if (!v.value || !SECRET_REF.test(v.value)) continue
+    const out = await derefSecret(ctx, v.value)
+    rememberSecret(out)
+    refs.set(v.value, { v: out, exp: Date.now() + REF_KEEP_MS })
+  }
+}
+/** warmLaunch, then launchOf. */
+export async function launchOfAsync(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>): Promise<Launch> { await warmLaunch(ctx, rec); return launchOf(ctx, rec) }
 
 /** Claude's SDK takes flags as `extraArgs` (name without dashes -> value or null). `--name value`, `--name=value` and `--name`. Anything else (a lone word, a `-x` short flag) is dropped. */
 export function claudeExtraArgs(args: string[]): Record<string, string | null> {
@@ -133,3 +163,11 @@ export function claudeExtraArgs(args: string[]): Record<string, string | null> {
   }
   return out
 }
+
+/** Removing a secret provider blanks the variables that read from it. */
+onProviderRemoved((ctx, provider) => {
+  for (const r of coll(ctx).list()) {
+    if (r.env.some((v) => v.value && SECRET_REF.exec(v.value)?.[1] === provider)) coll(ctx).put({ ...r, env: r.env.map((v) => (v.value && SECRET_REF.exec(v.value)?.[1] === provider ? { key: v.key, value: '' } : v)) })
+  }
+  engineChanged()
+})

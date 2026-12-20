@@ -4,12 +4,15 @@ import { useApp } from '../../context'
 import type { TabViewProps } from '../../lib/tabKinds'
 import { registerTabKind } from '../../lib/tabKinds'
 import { openItem } from '../../lib/stage'
+import { useSources } from './DeviceSources'
 import { Button, EmptyState, Select, Switch, type SelectOption } from '../../ui'
 import './devicepanel.css'
 
 interface Sim { udid: string; name: string; os: string; booted: boolean }
 interface Ax { label: string; type: string; x: number; y: number; w: number; h: number }
 const base = '/api/devicepanel/sims'
+/** `?source=` picks another Mac, a cloud service or a pool (empty: this Mac). */
+const qs = (source?: string) => (source && source !== 'local' ? `?source=${encodeURIComponent(source)}` : '')
 
 // ---- the floating copy: one small store shared by the panel's Float button and the overlay ----
 let floating = { on: false, udid: '' }
@@ -25,7 +28,7 @@ const SERVICES: SelectOption[] = ['photos', 'camera', 'location', 'location-alwa
   .map((v) => ({ value: v, label: v === 'all' ? 'All permissions' : v.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) }))
 const ACTIONS: SelectOption[] = [{ value: 'grant', label: 'Grant' }, { value: 'revoke', label: 'Revoke' }, { value: 'reset', label: 'Ask again' }]
 
-function Tools({ id, run }: { id: string; run: (body: object) => void }) {
+function Tools({ id, source, run }: { id: string; source: string; run: (body: object) => void }) {
   const [apps, setApps] = useState<{ installed: string[]; running: string[] }>({ installed: [], running: [] })
   const [app, setApp] = useState(''), [svc, setSvc] = useState('photos'), [act, setAct] = useState('grant'), [size, setSize] = useState('large'), [place, setPlace] = useState(PLACES[0]!.value)
   const [dark, setDark] = useState(false), [contrast, setContrast] = useState(false), [vo, setVo] = useState(false)
@@ -58,10 +61,12 @@ export function DeviceView({ floatMode, onClose }: { floatMode?: boolean; onClos
   const [sims, setSims] = useState<Sim[] | null>(null)
   const [id, setId] = useState(floatMode ? fl.udid : '')
   const [src, setSrc] = useState('')
+  const [source, setSource] = useState('local')
+  const sources = useSources()
   const [tools, setTools] = useState(false), [tilt, setTilt] = useState(false), [overlay, setOverlay] = useState(false)
   const [ax, setAx] = useState<Ax[]>([])
   const drag = useRef<{ x: number; y: number } | null>(null)
-  const load = useCallback(() => req<{ sims: Sim[] }>('GET', base).then((r) => { setSims(r.sims); setId((cur) => cur && r.sims.some((s) => s.udid === cur) ? cur : r.sims.find((s) => s.booted)?.udid ?? '') }).catch((e) => { setSims([]); toast(errText(e)) }), [toast])
+  const load = useCallback(() => req<{ sims: Sim[] }>('GET', `${base}${qs(source)}`).then((r) => { setSims(r.sims); setId((cur) => cur && r.sims.some((s) => s.udid === cur) ? cur : r.sims.find((s) => s.booted)?.udid ?? '') }).catch((e) => { setSims([]); toast(errText(e)) }), [toast, source])
   useEffect(() => { void load() }, [load])
   const sim = sims?.find((s) => s.udid === id)
   useEffect(() => {
@@ -70,32 +75,34 @@ export function DeviceView({ floatMode, onClose }: { floatMode?: boolean; onClos
     const tick = async () => {
       while (!dead) {
         const t0 = Date.now()
-        try { const b = await (await rawOk(await rawFetch(`${base}/${sim.udid}/screenshot`))).blob(); if (dead) return; const next = URL.createObjectURL(b); setSrc(next); if (url) URL.revokeObjectURL(url); url = next } catch { /* next round */ }
+        try { const b = await (await rawOk(await rawFetch(`${base}/${sim.udid}/screenshot${qs(source)}`))).blob(); if (dead) return; const next = URL.createObjectURL(b); setSrc(next); if (url) URL.revokeObjectURL(url); url = next } catch { /* next round */ }
         await new Promise((r) => setTimeout(r, Math.max(120, 400 - (Date.now() - t0)))) // ponytail: back-to-back stills; simctl has no frame stream to stdout, so a real video feed would need a helper process
       }
     }
     void tick()
     return () => { dead = true; if (url) URL.revokeObjectURL(url) }
-  }, [sim?.udid, sim?.booted])
+  }, [sim?.udid, sim?.booted, source])
   useEffect(() => {
     if (!overlay || !sim?.booted) { setAx([]); return }
     let dead = false
-    const go = () => req<{ items: Ax[] }>('GET', `${base}/${sim.udid}/accessibility`).then((r) => { if (!dead) setAx(r.items) }).catch((e) => { if (!dead) { setOverlay(false); toast(errText(e)) } })
+    const go = () => req<{ items: Ax[] }>('GET', `${base}/${sim.udid}/accessibility${qs(source)}`).then((r) => { if (!dead) setAx(r.items) }).catch((e) => { if (!dead) { setOverlay(false); toast(errText(e)) } })
     void go(); const t = setInterval(go, 2000)
     return () => { dead = true; clearInterval(t) }
-  }, [overlay, sim?.udid, sim?.booted, toast])
+  }, [overlay, sim?.udid, sim?.booted, toast, source])
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); await load() } catch (e) { toast(errText(e)) } }
-  const input = (body: object) => req('POST', `${base}/${id}/input`, body).catch((e) => toast(errText(e)))
-  const tool = (body: object) => { void req('POST', `${base}/${id}/tool`, body).catch((e) => toast(errText(e))) }
+  const input = (body: object) => req('POST', `${base}/${id}/input${qs(source)}`, body).catch((e) => toast(errText(e)))
+  const tool = (body: object) => { void req('POST', `${base}/${id}/tool${qs(source)}`, body).catch((e) => toast(errText(e))) }
   const at = (e: React.MouseEvent<HTMLImageElement>) => { const r = e.currentTarget.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) } }
   if (!sims) return null
-  if (!sims.length) return <div className="stage-panel"><EmptyState title="No iOS Simulators found" desc="Turn on Use devices in Settings > Devices, install Xcode and create a simulator, then reopen this panel." /></div>
+  const srcSel = sources.length > 1 && <Select value={source} onChange={(v) => { setSource(v); setId('') }} options={sources.map((s) => ({ value: s.id, label: s.name }))} label="Device source" />
+  if (!sims.length) return <div className="stage-panel">{srcSel}<EmptyState title="No iOS Simulators found" desc="Turn on Use devices in Settings > Devices, install Xcode and create a simulator, then reopen this panel." /></div>
   const opts: SelectOption[] = sims.map((s) => ({ value: s.udid, label: `${s.name} (${s.os})${s.booted ? '' : ' - closed'}` }))
   return (
     <div className={`dv${floatMode ? ' floating' : ''}`} data-testid="device-panel">
       <div className="dv-bar">
+        {srcSel}
         <Select value={id} onChange={setId} options={opts} placeholder="Pick a simulator" label="Simulator" />
-        {sim && !sim.booted && <Button size="sm" onClick={() => void act(() => req('POST', `${base}/${id}/boot`))}>Open</Button>}
+        {sim && !sim.booted && <Button size="sm" onClick={() => void act(() => req('POST', `${base}/${id}/boot${qs(source)}`))}>Open</Button>}
         {sim?.booted && <>
           <Button size="sm" variant="ghost" icon="home" aria-label="Home" tip="Home" onClick={() => void input({ t: 'home' })} />
           <Button size="sm" variant="ghost" icon="lock" aria-label="Lock" tip="Lock screen" onClick={() => void input({ t: 'lock' })} />
@@ -107,11 +114,11 @@ export function DeviceView({ floatMode, onClose }: { floatMode?: boolean; onClos
           {floatMode
             ? <Button size="sm" variant="ghost" icon="expand" aria-label="Dock in the Stage" tip="Dock in the Stage" onClick={() => { openItem({ kind: 'device', ref: 'sim', botId: selected?.id ?? '', title: 'Simulator' }, { beside: true }); onClose?.() }} />
             : <Button size="sm" variant="ghost" icon="popout" aria-label="Float over chat" tip="Float device over chat" onClick={() => setFloat(true, id)} />}
-          <Button size="sm" variant="ghost" icon="ban" aria-label="Power off" tip="Power off" onClick={() => void act(() => req('POST', `${base}/${id}/shutdown`))} />
+          <Button size="sm" variant="ghost" icon="ban" aria-label="Power off" tip="Power off" onClick={() => void act(() => req('POST', `${base}/${id}/shutdown${qs(source)}`))} />
         </>}
         {floatMode && <Button size="sm" variant="ghost" icon="x" aria-label="Hide" tip="Hide (keeps running)" onClick={onClose} />}
       </div>
-      {tools && sim?.booted && <Tools id={id} run={tool} />}
+      {tools && sim?.booted && <Tools id={id} source={source} run={tool} />}
       <div className="dv-screen">{src && <div className={`dv-frame${tilt ? ' tilt' : ''}`}><img className="dv-img" src={src} alt="Simulator screen" draggable={false}
         onMouseDown={(e) => { drag.current = at(e) }}
         onMouseUp={(e) => { const a = drag.current, b = at(e); drag.current = null; if (!a) return; void (Math.hypot(a.x - b.x, a.y - b.y) > 0.03 ? input({ t: 'swipe', x: a.x, y: a.y, x2: b.x, y2: b.y }) : input({ t: 'tap', ...b })) }} />

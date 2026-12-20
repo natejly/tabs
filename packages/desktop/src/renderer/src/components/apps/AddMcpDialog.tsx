@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
 import { mcpUrlError, runOAuth } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
+import { SecretSourceInput } from '../../plugins/secrets/SecretSourceInput'
 import { Banner, Field, Modal, Segmented, Button, Checkbox } from '../../ui'
 
 interface Review { tools: { name: string; description: string }[]; hash: string; ticket?: string }
@@ -119,7 +120,7 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
       {kind === 'url' ? (
         <>
           <Field label="URL" error={urlErr}>{(id) => <input id={id} className="input" placeholder="https://example.com/mcp" value={url} disabled={locked} onChange={(e) => setUrl(e.target.value)} />}</Field>
-          <Field label="Bearer token (optional)">{(id) => <input id={id} className="input" type="password" autoComplete="off" value={token} disabled={locked || needsSignIn} onChange={(e) => setToken(e.target.value)} />}</Field>
+          <Field label="Bearer token (optional)">{(id) => <SecretSourceInput id={id} label="Bearer token" value={token} onChange={setToken} disabled={locked || needsSignIn} input={(p) => <input id={id} className="input" type="password" autoComplete="off" value={p.value} disabled={locked || needsSignIn} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>
           {needsSignIn && !review && (
             <section aria-label="Sign in">
               <Banner kind="info">{canLocal ? 'This server asks you to sign in. Sign in opens its page in your browser; Tabs keeps the tokens encrypted and never shows them to a Bot.' : 'This server asks you to sign in. Do that from Tabs on the Mac this runs on.'}</Banner>
