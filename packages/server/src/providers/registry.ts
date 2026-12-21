@@ -16,3 +16,7 @@ export const overrideOf = (model: string): ModelOverride | undefined => override
 /** Remember what a provider's model list said (context window, vision, price) for capsOf. */
 export function noteModels(models: ModelInfo[]): void { for (const m of models) listed.set(m.id, m) }
 export const listedModel = (model: string): ModelInfo | undefined => listed.get(model)
+/** The models one provider last listed (empty when nothing was fetched yet), in the order they were noted. Ids are the full `provider:id`. */
+export const listedFor = (provider: string): ModelInfo[] => [...listed.values()].filter((m) => m.id.startsWith(`${provider}:`))
+/** Test hook: forget every noted model list. */
+export const clearListedForTest = (): void => listed.clear()

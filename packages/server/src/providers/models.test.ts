@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateUsd } from '../usage.js'
 import { FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, providerOf, splitModel, tierModel } from './models.js'
+import { clearListedForTest, noteModels } from './registry.js'
 
 const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTools: 0 }
 
@@ -36,7 +37,8 @@ test('OpenAI prices match the published table', () => {
   assert.equal(priceOf('openai:gpt-4.1'), undefined)
 })
 
-test('migrateOpenAi: removed ids -> gpt-6.1-terra, old cheap slots -> gpt-6.1-terra, idempotent', () => {
+test('migrateOpenAi (with OpenAI list cached): removed ids -> gpt-6.1-terra, old cheap slots -> gpt-6.1-terra, idempotent', () => {
+  noteModels([{ id: 'openai:gpt-6.1-terra', label: 'Terra' }, { id: 'openai:gpt-5', label: 'GPT-5' }])
   assert.equal(migrateOpenAi('openai:gpt-4.1'), 'openai:gpt-6.1-terra')
   assert.equal(migrateOpenAi('openai:gpt-4o'), 'openai:gpt-6.1-terra')
   assert.equal(migrateOpenAi('openai:gpt-5.3-codex'), 'openai:gpt-6.1-terra') // unlisted gpt-5: that catalog is complete
@@ -48,6 +50,7 @@ test('migrateOpenAi: removed ids -> gpt-6.1-terra, old cheap slots -> gpt-6.1-te
   assert.equal(migrateOpenAi('fireworks:x', true), 'fireworks:x')
   assert.equal(migrateOpenAi('anthropic:claude-haiku-5-5', true), 'anthropic:claude-haiku-5-5')
   for (const m of ['openai:gpt-4.1', 'openai:gpt-5-nano']) assert.equal(migrateOpenAi(migrateOpenAi(m, true), true), migrateOpenAi(m, true))
+  clearListedForTest()
 })
 
 

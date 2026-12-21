@@ -6,7 +6,8 @@ import path from 'node:path'
 import { ConfigError, NeedsUnattendedModel, stallMs, type BetaMessage, type ClaudeClient, type ReviewRequest, type StreamHandlers, type ToolParam, type TurnRequest } from '../../claude.js'
 import { log } from '../../log.js'
 import { ATTENDED } from '../../providers/cliclient.js'
-import { ProviderError } from '../../providers/wire.js'
+import { ProviderError, reviewJson } from '../../providers/wire.js'
+export { firstJson, reviewJson } from '../../providers/wire.js' // moved to the wire; kept here for the importers that read them from the client
 import type { Tokens } from '../../usage.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { blocksOf, isMark } from '../claude-plan/client.js'
@@ -136,32 +137,6 @@ export function failure(cli: ChatCli, why: string, code: number | null = null): 
   if (LIMIT.test(text)) return new PlanStop(cli.limit, 'plan_limit')
   if (AUTH.test(text)) return new ConfigError(cli.signedOut)
   return new ProviderError(cli.name, undefined, `${cli.name} stopped without an answer${code === null || code === 0 ? '' : ` (status ${code})`}.`, { code: 'cli_stopped' })
-}
-
-/** Every top-level JSON object in free text, in order (a reply may wrap one in prose or a code fence). */
-function* jsonObjects(text: string): Generator<unknown> {
-  for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) {
-    let depth = 0, inStr = false, esc = false
-    for (let j = i; j < text.length; j++) {
-      const c = text[j]!
-      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue }
-      if (c === '"') inStr = true
-      else if (c === '{') depth++
-      else if (c === '}' && --depth === 0) {
-        try { const v: unknown = JSON.parse(text.slice(i, j + 1)); if (v && typeof v === 'object' && !Array.isArray(v)) yield v } catch { /* not this one: try the next `{` */ }
-        break
-      }
-    }
-  }
-}
-export const firstJson = (text: string): unknown => jsonObjects(text).next().value
-/** A review answer: the reply when it is exactly one JSON object (a code fence aside), else the last object in it (a quoted example earlier in the text, or text an attacker put in the prompt, must not win). */
-export function reviewJson(text: string): unknown {
-  const bare = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-  try { const v: unknown = JSON.parse(bare); if (v && typeof v === 'object' && !Array.isArray(v)) return v } catch { /* prose around it */ }
-  let last: unknown
-  for (const v of jsonObjects(text)) last = v
-  return last
 }
 
 const MAX_LINE = 8 * 1024 * 1024
@@ -462,6 +437,7 @@ export function createChatClient(cli: ChatCli): ClaudeClient & { stopAll(): numb
     },
     review,
     runsUnattended: (_model: string, source: string) => ATTENDED.has(source),
+    slowReview: () => true, // one CLI process per review: seconds to minutes, so Auto mode asks instead of waiting
     limitedUntil: () => 0,
     interrupt: () => false,
     stopAll() {

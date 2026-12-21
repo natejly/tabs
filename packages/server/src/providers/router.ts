@@ -56,6 +56,12 @@ export function createRouter(key: (p: AnyProviderId, model?: string) => string |
       const c = cli?.()
       return !!c && c.runsUnattended?.(model, source) !== false
     },
+    /** The CLI-backed clients spawn a process per review; the HTTP wires answer in one request. A missing client cannot throw here. */
+    slowReview(model) {
+      const p = splitModel(model).provider
+      if (isCliChat(p)) return chat(p)?.slowReview?.(model) ?? false
+      return p === 'claude-cli' ? cli?.()?.slowReview?.(model) ?? false : false
+    },
     limitedUntil(model, source) {
       return splitModel(model).provider === 'claude-cli' ? cli?.()?.limitedUntil?.(model, source) ?? 0 : 0
     },
