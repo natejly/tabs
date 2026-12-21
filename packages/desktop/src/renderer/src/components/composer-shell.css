@@ -36,6 +36,8 @@
 .ctx-ring { transition: --pct var(--dur-reveal) var(--ease-out); }
 .ctx-ring { display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(from 0deg, var(--c) var(--pct), var(--border-strong) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), var(--black) calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), var(--black) calc(100% - 3px)); }
 /* Rich composer (Settings > Chat): the editor sits where the textarea did. */
+/* Wraps a text field only when a plugin draws next to it (lib/fieldExtensions.ts); the textarea rules above are descendant selectors, so they still apply. */
+.field-wrap { position: relative; display: block; width: 100%; min-width: 0; flex: none; }
 .cshell .rich-field { display: block; width: 100%; min-width: 0; box-sizing: border-box; min-height: 36px; }
 .cshell .rich-field .cm-editor { background: transparent; }
 .cshell .rich-field .ml-lang-pick { min-width: 120px; height: 24px; font-size: var(--t-12); }
