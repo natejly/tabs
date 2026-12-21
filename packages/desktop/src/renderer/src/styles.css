@@ -1571,6 +1571,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 @media (max-width: 1100px) { .settings-scrim { padding: var(--s-4); } .set-nav-wrap { width: 200px; } }
 @media (max-width: 760px) {
   .settings-scrim { padding: 0; }
+  html[data-mac]:not([data-fs]) .settings-scrim { padding-top: calc(var(--traffic-cy) * 2); } /* the full-bleed sheet starts below the traffic lights, not under them */
   .settings-modal { width: 100%; height: 100%; border-radius: 0; border: 0; }
   .settings { flex-direction: column; }
   .set-nav-wrap { width: auto; border-right: 0; border-bottom: var(--hairline) solid var(--border); }
