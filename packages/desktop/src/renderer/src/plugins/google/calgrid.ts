@@ -1,3 +1,4 @@
+import { dayText } from '../../lib/timeFormat'
 // Pure calendar-grid logic (no DOM): zone-aware placement, overlap columns, conflicts, snapping. Tested in src/test/calgrid.test.ts.
 
 export interface GEvent { id: string; title: string; start: string; end: string; allDay: boolean; color?: string; calendarId?: string; calendar?: string; location?: string; url?: string }
@@ -9,10 +10,10 @@ export const DAY_MIN = 1440
 export const STEP = 15
 const MIN_MS = 60_000
 
-const fmts = new Map<string, Intl.DateTimeFormat>()
-const fmt = (tz: string): Intl.DateTimeFormat => {
+const fmts = new Map<string, Intl.DateTimeFormat>() // nm-time-ok: a parser cache
+const fmt = (tz: string): Intl.DateTimeFormat => { // nm-time-ok: a parser
   let f = fmts.get(tz)
-  if (!f) fmts.set(tz, (f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })))
+  if (!f) fmts.set(tz, (f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }))) // nm-time-ok: a parser (fixed en-US fields), not shown
   return f
 }
 const parts = (ms: number, tz: string) => Object.fromEntries(fmt(tz).formatToParts(new Date(ms)).map((p) => [p.type, +p.value])) as Record<string, number>
@@ -149,7 +150,7 @@ export const clockLabel = (min: number): string => {
 
 /** "Tue Oct 28 · 3–4 PM" from two local `YYYY-MM-DDTHH:mm` strings (or dates when all-day). Different days: both ends in full. */
 export function eventLine(start: string, end: string, allDay: boolean): string {
-  const day = (s: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${s.slice(0, 10)}T12:00:00Z`)).replace(',', '')
+  const day = (s: string) => dayText(new Date(`${s.slice(0, 10)}T12:00:00Z`), { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '')
   if (allDay) return `${day(start)} \u00b7 All day`
   const clock = (s: string) => clockLabel(Number(s.slice(11, 13)) * 60 + Number(s.slice(14, 16)))
   const [a, b] = [clock(start), clock(end)]

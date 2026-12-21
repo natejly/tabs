@@ -10,6 +10,7 @@ import { ErrorBanner, Sec, type Save } from './common'
 import { OtlpExport } from './DiagnosticsOtlp'
 import { ResourceMonitor, Spark } from './DiagnosticsResources'
 import { t, localeTag } from '../../../shared/i18n'
+import { clock } from '../lib/timeFormat'
 
 const WINDOWS = [{ value: String(5 * 60_000), get label() { return t('Last 5 minutes') } }, { value: String(15 * 60_000), get label() { return t('Last 15 minutes') } }, { value: String(60 * 60_000), get label() { return t('Last hour') } }]
 const mb = (n: number): string => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n} MB`)
@@ -88,7 +89,7 @@ export function DiagnosticsPage({ save }: { save: Save }) {
         {d && d.failures.latest.length > 0 && (
           <>
             <p className="hint">{t('Latest')}</p>
-            <ul className="list">{d.failures.latest.map((f) => <li key={f.ts + f.msg} className="list-item"><span className="hint">{new Date(f.ts).toLocaleTimeString(localeTag())} {f.surface}</span> {f.msg} <Button size="sm" variant="ghost" onClick={() => copy(`${f.ts} ${f.surface} ${f.msg}`)}>{t('Copy')}</Button></li>)}</ul>
+            <ul className="list">{d.failures.latest.map((f) => <li key={f.ts + f.msg} className="list-item"><span className="hint">{clock(f.ts, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} {f.surface}</span> {f.msg} <Button size="sm" variant="ghost" onClick={() => copy(`${f.ts} ${f.surface} ${f.msg}`)}>{t('Copy')}</Button></li>)}</ul>
           </>
         )}
       </Sec>
