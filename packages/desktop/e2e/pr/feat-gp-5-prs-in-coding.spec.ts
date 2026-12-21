@@ -19,7 +19,8 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 }
 
 test('PR and Issues pages open from the Coding pane; the PR view opens without Dev mode', async ({ page, env }) => {
-  test.skip(test.info().project.name.startsWith('small') && !process.env.GP5_SHOTS,'in a small window the chat covers the Stage the New tab opens in; the large runs cover this flow')
+  const small = test.info().project.name.startsWith('small')
+  const stageUp = async () => { if (small) await page.keyboard.press('ControlOrMeta+o') } // a 900px window: the chat and the Stage take turns, so Full gives the Stage the window
   test.setTimeout(180_000)
   const wsmode = () => env.app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('chord.wsmode')?.enabled)
 
@@ -28,7 +29,9 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await expect.poll(wsmode).toBe(false) // a Bot chat is not a coding place
 
+  await stageUp()
   const sessions = await openSessions(page)
+  await stageUp()
   await expect(sessions.getByTestId('sessions-open-pulls')).toBeVisible()
   // GP5_SHOTS=<dir> saves after screenshots (normal window, then 900x600) for the PR body
   const shots = process.env.GP5_SHOTS
@@ -51,6 +54,7 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   const started = await call(env, 'POST', '/api/claude-code/sessions', { repoId: 'gp5-repo', engine: 'claude-code', workspace: 'new', mode: 'skip', confirm: true, prompt: 'Add a greeting' })
   await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${started.id}`)).cwd, { timeout: 40_000 }).toBeTruthy()
   await openSessionTab(page, started.id)
+  await stageUp()
   const tab = page.getByTestId('code-session').last()
   await expect(tab).toBeVisible({ timeout: 30_000 })
   await expect(tab.getByTestId('ct-view-pr')).toBeVisible() // header button, Dev mode off
