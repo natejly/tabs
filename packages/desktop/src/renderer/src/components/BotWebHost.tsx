@@ -152,7 +152,7 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
       {driving && <div className="bw-edge" data-testid="act-edge" aria-hidden="true" />}
       {rect && <div className="bw-ring" data-testid="act-ring" aria-hidden="true" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} />}
       {cur && <div className="bw-cursor" data-testid="act-cursor" aria-hidden="true" style={{ left: cur.x, top: cur.y }}>
-        <svg width="16" height="20" viewBox="0 0 16 20"><path d="M1 1 L1 15 L5 11.5 L8 18.5 L10.6 17.4 L7.6 10.6 L13 10.4 Z" fill="var(--bot)" stroke="#fff" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+        <svg width="16" height="20" viewBox="0 0 16 20"><path d="M1 1 L1 15 L5 11.5 L8 18.5 L10.6 17.4 L7.6 10.6 L13 10.4 Z" fill="var(--bot)" stroke="var(--white)" strokeWidth="1.2" strokeLinejoin="round" /></svg>
         {bot && <span className="bw-cursor-face"><Avatar agent={bot} size={12} /></span>}
       </div>}
       {caption && <div className="bw-cap" data-testid="act-caption" aria-hidden="true" style={cap}><span className="bw-cap-dot" />{caption}</div>}

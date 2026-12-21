@@ -38,7 +38,7 @@ import { AboutPage } from './SettingsAbout'
 import { LabsPage } from './SettingsLabs'
 import { CliUpdates } from './SettingsCliUpdates'
 import { RecentErrors } from './RecentErrors'
-import { FOOTER_LINKS, setFooterHidden, useFooterHidden } from '../lib/railFooter'
+import { UpdateReady } from './UpdateReady'
 import { HealthPage } from './Health'
 import { DiagnosticsPage } from './Diagnostics'
 import { SetupChecklist } from '../components/SetupChecklist'
@@ -144,6 +144,7 @@ export function Settings() {
           </select>
           {managed.managed && <Banner kind="info" data-testid="managed-notice">{managed.organization ? `${t('Some settings are managed by your organization and cannot be changed here.')} (${managed.organization})` : t('Some settings are managed by your organization and cannot be changed here.')}</Banner>}
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, devMode)}</Banner>}
+          <UpdateReady />
           {cur === 'general' && (
             <>
             <GetStarted />
@@ -176,7 +177,11 @@ export function Settings() {
           {cur === 'about' && <AboutPage />}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
-            : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><CliUpdates /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
+            : <><Sec title={t('Usage')}>
+              <SettingRow label={t('Usage')} desc={t('Tokens and cost by Bot, model and day.')}>
+                <Button type="button" onClick={() => setUsage(true)} size="sm">{t('Open usage')}</Button>
+              </SettingRow>
+            </Sec><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><CliUpdates /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
           {cur === 'backends' && <BackendsSection setting="health.server" />}
           {cur === 'tools' && blocks}
           {cur === 'voice' && blocks}
@@ -268,9 +273,6 @@ function Appearance({ save }: { save: Save }) {
       </SettingRow>
       <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in System Settings always wins.')}>
         <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Panel animations')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
-      </SettingRow>
-      <SettingRow setting="appearance.sidebar-links" label={t('Sidebar links')} desc={t('Shortcuts at the foot of the sidebar. Settings always stays. Kept per computer.')}>
-        <SidebarLinkSwitches />
       </SettingRow>
       <SettingRow setting="appearance.panel-side" label={t('Panel side')} desc={t('Where the ⌘I tabs sit: on the left of the chat, or on the right.')}>
         <Segmented label={t('Panel side')} value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: t('Left') }, { value: 'right', label: t('Right') }]} onChange={(v) => void save({ stageSide: v })} />
@@ -495,12 +497,3 @@ function DashboardStyle({ save }: { save: Save }) {
   )
 }
 
-/** Per-computer switches for the sidebar's footer links (Pull requests, Issues, Usage). Settings itself always stays. */
-function SidebarLinkSwitches() {
-  const hidden = useFooterHidden()
-  return (
-    <span className="sidebar-links">
-      {FOOTER_LINKS.map((l) => <Switch key={l.id} checked={!hidden.includes(l.id)} label={l.label} showLabel onChange={(v) => setFooterHidden(l.id, !v)} />)}
-    </span>
-  )
-}

@@ -1,5 +1,5 @@
 /* Talk mode's call card. Tokens only; the g-panel class turns it into glass when Liquid Glass is on. */
-.talk-card { position: fixed; left: 50%; bottom: var(--s-8); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); width: min(560px, calc(100vw - var(--s-8))); background: var(--overlay-bg); border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); box-shadow: var(--overlay-shadow); color: var(--text); }
+.talk-card { position: fixed; left: 50%; bottom: var(--s-8); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); width: min(560px, calc(100vw - var(--s-8))); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); border-radius: var(--radius-lg); box-shadow: var(--overlay-shadow); color: var(--text); }
 .talk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); }
 .talk-title { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--t-13); }
 .talk-title b { font-weight: 600; }
@@ -16,7 +16,7 @@
 @media (prefers-reduced-motion: reduce) { .talk-dots i { animation: none; opacity: .7; } }
 
 /* The read aloud player. Tokens only; g-panel is glass when Liquid Glass is on. */
-.aloud { position: fixed; left: 50%; bottom: calc(var(--s-8) + 72px); transform: translateX(-50%); z-index: 59; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) var(--s-3); width: min(640px, calc(100vw - var(--s-8))); background: var(--overlay-bg); border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); box-shadow: var(--overlay-shadow); color: var(--text); }
+.aloud { position: fixed; left: 50%; bottom: calc(var(--s-8) + 72px); transform: translateX(-50%); z-index: 59; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) var(--s-3); width: min(640px, calc(100vw - var(--s-8))); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); border-radius: var(--radius-lg); box-shadow: var(--overlay-shadow); color: var(--text); }
 .aloud-row { display: flex; align-items: center; gap: var(--s-2); }
 .aloud-seek { flex: 1; min-width: 80px; accent-color: var(--accent); }
 .aloud-sel { width: 84px; }

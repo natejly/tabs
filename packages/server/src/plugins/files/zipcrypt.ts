@@ -76,6 +76,26 @@ export function zipRead(b: Buffer, e: ZipEntry, password: string | undefined, li
     else data = zipCryptoDecrypt(data, pw, [e.crc >>> 24, e.time >>> 8])
   }
   const out = method === 0 ? data : method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: Math.min(limit, Math.max(e.size, 1)) }) : (() => { throw new Error('Unsupported zip compression') })()
+  if (out.length > limit) throw new Error('That entry is larger than it may be here') // a stored entry carries no inflate cap of its own
   if (!e.aes && (e.flags & 1) && zlib.crc32(out) !== e.crc) throw new PasswordError(true)
   return out
 }
+
+/**
+ * Named reads from a zip package (an EPUB, an OpenDocument file, any archive) with no JSZip: the central directory gives names and sizes, and every read
+ * is capped twice, by what the entry's header says and by `cap` while inflating, so a header that lies cannot make the server inflate a bomb. A zip lists at most `max` entries.
+ */
+export function zipReader(b: Buffer, max = 20_000) {
+  const m = new Map(zipDirectory(b, max).filter((e) => !e.dir).map((e) => [e.name, e] as const))
+  return {
+    has: (name: string): boolean => m.has(name),
+    /** The entry's bytes, undefined when it is not there; throws when it is larger than `cap` or inflates past it. */
+    read: (name: string, cap: number, password?: string): Buffer | undefined => {
+      const e = m.get(name)
+      if (!e) return undefined
+      if (e.size > cap) throw new Error('That entry is larger than it may be here')
+      return zipRead(b, e, password, cap)
+    },
+  }
+}
+export type ZipFiles = ReturnType<typeof zipReader>

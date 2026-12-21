@@ -29,7 +29,8 @@ import { fakeQuery } from './fakeprovider.js'
 import { runAutomatic, setupPlan } from './projectactions.js'
 import { fastOpt } from './fastcheckout.js'
 import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
-import { NO_EXEC, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { readEnv, repoExecPairs, repoExecPairsSync, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { readProjectFile } from './projectfile.js'
 import { createTaskFolder, removeTaskRepos, type MadeTask } from './taskfolder.js'
 import { beginSetup, cancelled, nestedRefusal, prepareWorktree, queueSetupActions, type Setup } from './wtsetup.js'
 import { ensureFolder } from './wtsafe.js'
@@ -47,7 +48,6 @@ import { balanced } from './balance.js'
 import { mem } from './memory.js'
 import { claudeExtraArgs, launchOf, RefsNeeded, warmLaunch, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
-import { sessionGhToken } from './ghacct.js'
 import { remoteServers } from './remotebrowser.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
@@ -594,7 +594,7 @@ export function evidenceOf(s: Rec): string {
   if (s.remote) return remoteGit()
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!execFileSync('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!execFileSync('git', ['status', '--porcelain'], { cwd: s.cwd, env: readEnv(repoExecPairsSync(s.cwd)), timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, commitsSince(s.cwd, s.startedAt ?? s.createdAt))
 }
 
@@ -604,7 +604,7 @@ export async function evidenceOfAsync(s: Rec): Promise<string> {
   if (s.remote) return remoteGit()
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!(await promisify(execFile)('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!(await promisify(execFile)('git', ['status', '--porcelain'], { cwd: s.cwd, env: readEnv(await repoExecPairs(s.cwd)), timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, await commitsSinceAsync(s.cwd, s.startedAt ?? s.createdAt))
 }
 
@@ -1300,8 +1300,9 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
     return failNow(ctx, s, errMsg(e))
   }
+  // A worker never holds a GitHub token: its Bash can print it, and the model's history would keep it. The repo's chosen gh login (ghacct.ts) acts only inside the server's own gated calls (code_pr, the Pulls page).
+  for (const k of Object.keys(sdkEnv)) if (/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$/i.test(k)) delete sdkEnv[k]
   if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) { void warmCodeMcpRefs(ctx).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a shared MCP server's secret-provider reference: read it, then start again
-  if (!remote) { const gt = sessionGhToken(ctx, s.repoId); if (gt) sdkEnv.GH_TOKEN = gt } // the repo's chosen GitHub login (ghacct.ts), when the owner set one
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)
