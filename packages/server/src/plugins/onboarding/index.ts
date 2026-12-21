@@ -6,7 +6,9 @@ import { errMsg, HttpError } from '../../util.js'
 import { accounts } from '../google/client.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import type { PluginManifest } from '../types.js'
-import { hasModelRoute } from './models.js'
+import { onProvidersChanged } from '../../providers/keys.js'
+import { rawCtx } from '../../rawctx.js'
+import { hasModelRoute, refreshRoutes, routeModel } from './models.js'
 import { isStep, parse, settle, type Existing, type Progress } from './state.js'
 
 type Row = Progress & { id: string }
@@ -56,6 +58,17 @@ const onboarding: PluginManifest = {
   hidden: true,
   defaultEnabled: false,
   collections: ['onboarding'],
+  // Keep the connected-route cache fresh (start, key or sign-in change, every 20 s) and feed the settings model fallback from it.
+  start: (ctx) => {
+    let dead = false
+    const refresh = () => { if (!dead) void refreshRoutes(ctx) }
+    refresh()
+    const timer = setInterval(refresh, 20_000); timer.unref()
+    const off = onProvidersChanged((c) => { if (rawCtx(c) === rawCtx(ctx)) refresh() })
+    ctx.settings.routeFallback = () => routeModel(ctx)
+    return () => { dead = true; clearInterval(timer); off(); ctx.settings.routeFallback = undefined }
+  },
+  halt: () => 0, // no runs of its own
   routes: (app, ctx) => {
     load(ctx) // boot: decide before any chat exists
     app.get('/api/onboarding', (c) => c.json(status(ctx)))

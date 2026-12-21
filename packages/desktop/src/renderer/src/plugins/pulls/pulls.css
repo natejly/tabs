@@ -27,5 +27,5 @@
 .pr-bd b { font-size: var(--t-13); }
 .pr-edit { display: flex; flex-direction: column; gap: var(--s-2); }
 .pr-edit textarea, .pr-edit input { width: 100%; }
-.pr-pop { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); min-width: 220px; max-width: 360px; }
+.pr-hover { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); min-width: 220px; max-width: 360px; }
 .pr-link { color: inherit; text-decoration: underline; text-decoration-style: dotted; cursor: pointer; }
