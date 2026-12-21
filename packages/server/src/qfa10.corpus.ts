@@ -15,6 +15,7 @@ export const GIT_CLASS_HITS: Record<string, string[]> = {
   'send-email': ['git send-email --to-cmd=x a.patch', 'git send-email --cc-cmd x a.patch', 'git send-email --sendmail-cmd=x a.patch', 'git send-email --header-cmd x a.patch', 'git send-email --smtp-server=/bin/x a.patch', 'git send-email --smtp-server /bin/x a.patch'],
   'remote helper url': ['git clone ext::sh x d', 'git fetch ext::sh x', 'git ls-remote fd::3', 'git remote add o ext::x', 'git push --repo=ext::x', 'git archive --remote=ext::x HEAD', 'git clone foo::x d'],
   'servers and foreign tools': ['git daemon --export-all', 'git instaweb', 'git instaweb --httpd=x', 'git http-backend', 'git receive-pack d', 'git shell -c x', 'git web--browse -b x u', 'git remote-ext o x', 'git svn fetch', 'git p4 sync', 'git cvsimport -d x', 'git for-each-repo --config=x status', 'git scalar clone u', 'git maintenance start', 'git maintenance register', 'git maintenance unregister'],
+  'merge-index program': ['git merge-index sh -a', 'git merge-index -o ./x -a', 'git merge-index -- ./x f', 'git -C d merge-index ./x -a', 'git merge-index -q -o sh f'],
   'help.autocorrect': ['git -c help.autocorrect=immediate pusj -f', 'git -c help.autocorrect=1 psh --force origin main', 'git config help.autocorrect immediate'],
 }
 export const GIT_CLASS_PLAIN = [
