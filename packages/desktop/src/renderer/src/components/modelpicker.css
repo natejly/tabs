@@ -16,7 +16,7 @@
 .mp-sub { font-size: var(--t-13); color: var(--text-3); }
 .mp-search { width: 100%; margin-bottom: var(--s-2); border-radius: var(--radius-sm); }
 .mp-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--s-2); }
-.mp-opt { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 4px var(--s-2); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--t-13); color: var(--text); }
+.mp-opt { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 4px var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); color: var(--text); }
 .mp-opt.act { background: var(--surface-hover); }
 .mp-radio { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-full); border: 1.5px solid var(--border-strong); color: var(--accent-fg); }
 .mp-radio.on { background: var(--text); border-color: var(--text); color: var(--bg); }
@@ -35,18 +35,18 @@
 /* "Default" is plain muted text, the same weight as the check mark beside it (T3 marks defaults this way). */
 .mp-def { flex: none; font-size: var(--t-12); color: var(--text-3); }
 .mp-sec-head { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-2) var(--s-1); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
-.mp-sec-head.fold { width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.mp-sec-head.fold { width: 100%; border: 0; background: transparent; text-align: left; }
 .mp-sec-head.fold:hover { color: var(--text-2); }
 .mp-sec-head.fold svg { transition: transform var(--dur-snap) var(--spring-snappy); }
 .mp-sec-head.fold[aria-expanded='true'] svg { transform: rotate(90deg); }
-.mp-star { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; }
-.mp-opt:hover .mp-star, .mp-opt.act .mp-star, .mp-star.on, .mp-star:focus-visible { opacity: 1; }
+.mp-star { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); opacity: 0; }
+.mp-opt:hover .mp-star, .mp-opt:focus-within .mp-star, .mp-opt.act .mp-star, .mp-star.on, .mp-star:focus-visible { opacity: 1; }
 .mp-star:hover { color: var(--text); background: var(--surface-hover); }
 .mp-star.on { color: var(--text); }
 /* Effort column docked beside the list (T3): the model's levels, "Default" on the Bot's, description on hover. */
 .mp-effort-col { display: flex; flex-direction: column; gap: 2px; width: 132px; flex: none; padding: var(--s-2); border-left: var(--hairline) solid var(--border); background: var(--bg); }
 .mp-col-head { padding: var(--s-1) var(--s-2) var(--s-2); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
-.mp-eff-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); text-align: left; cursor: pointer; }
+.mp-eff-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); text-align: left; }
 .mp-eff-row:hover { background: var(--surface-hover); }
 .mp-foot .mp-reset { color: var(--text-2); }
 @media (max-width: 640px) { [data-ui-layer].mp-card { grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; height: min(460px, 70vh); } .mp-effort-col { grid-column: 1 / -1; grid-row: 2; flex-direction: row; width: auto; border-left: 0; border-top: var(--hairline) solid var(--border); align-items: center; } .mp-col-head { padding: 0 var(--s-2); } .mp-eff-row { flex: 1; } .mp-foot { grid-row: 3; } }

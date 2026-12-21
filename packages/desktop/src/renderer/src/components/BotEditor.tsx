@@ -449,7 +449,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                     </div>
                     <div className="av-actions ed-photo">
                       <Button type="button" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>{t('Randomize')}</Button>
-                      <label className="btn" style={{ cursor: 'pointer' }}>{t('Upload photo')}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
+                      <label className="btn">{t('Upload photo')}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
                       {shownAv.photo && <Button type="button" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>{t('Remove photo')}</Button>}
                     </div>
                   </>

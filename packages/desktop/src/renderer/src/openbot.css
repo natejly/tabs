@@ -17,7 +17,6 @@ body { font-size: var(--t-13); line-height: var(--lh-13); } /* the 13 pt body (N
 }
 html.vibrant .main { background: var(--bg); }
 .rail-tile.active { background: var(--accent-soft); box-shadow: none; }
-.rail-tile:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 
 /* Cards are the lightest surface. Light mode strokes them; dark mode separates by tint alone. */
 .card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: var(--hairline) solid var(--border); border-radius: var(--radius-md); }
@@ -112,7 +111,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .modal-backdrop { animation: fade 160ms var(--ease-out); }
 .transcript-col > .enter > * { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
 .approval.pending { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
-.btn:active:not(:disabled) { translate: 0 1px; scale: none; }
 
 /* Reduced motion keeps the fades and drops the movement. */
 @media (prefers-reduced-motion: reduce) {

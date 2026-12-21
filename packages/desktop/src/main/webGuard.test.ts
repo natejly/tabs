@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { APP_CHORDS } from '../shared/appChords'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
 import { chromeGlobals, isGoogleSignInHost } from '../shared/chromeGlobals'
-import { NO_SCROLLBAR_CSS, cookiesForSite, googleSignedIn, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, levelPercent, percentLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
+import { cookiesForSite, googleSignedIn, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, levelPercent, percentLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -167,10 +167,14 @@ test('bot partitions: `persist:bot-<id>` is a web partition and keeps its own se
   assert.equal(guardWebAttach({}, { src: 'file:///etc/hosts', partition: 'persist:bot-abc' }), false)
 })
 
-test('page scrollbar CSS hides bars but never disables scrolling', () => {
-  assert.match(NO_SCROLLBAR_CSS, /::-webkit-scrollbar[^}]*display: none/)
-  assert.match(NO_SCROLLBAR_CSS, /scrollbar-width: none/)
-  assert.doesNotMatch(NO_SCROLLBAR_CSS, /overflow/)
+test('NM-012: web pages keep their own scrollbars, no scrollbar-hiding CSS is injected into a guest page', async () => {
+  const guard = await import('./webGuard')
+  assert.equal('NO_SCROLLBAR_CSS' in guard, false)
+  const { readFileSync } = await import('node:fs')
+  for (const f of ['./web.ts', './webGuard.ts']) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /::-webkit-scrollbar|NO_SCROLLBAR_CSS|scrollbar-width/, f)
+  }
 })
 
 test('chromeUA: Electron and the app token are stripped, a plain Chrome UA stays', () => {

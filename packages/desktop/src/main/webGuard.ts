@@ -4,8 +4,6 @@ import { isAppChord, type KeyInput } from '../shared/appChords'
 import { isWebNav, isWebUrl, WEB_PARTITION } from '../shared/webUrl'
 import { isOwnerPartition } from '../shared/webProfiles'
 
-/** User-origin CSS inserted into every web page (owner and Bot tabs) on dom-ready: scrolling still works, only the bars go. */
-export const NO_SCROLLBAR_CSS = 'html::-webkit-scrollbar, *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important } html { scrollbar-width: none !important }'
 
 /**
  * will-attach-webview for a Browser tab: the renderer is trusted to ask, not to configure. Returns false (caller prevents the attach) unless the
