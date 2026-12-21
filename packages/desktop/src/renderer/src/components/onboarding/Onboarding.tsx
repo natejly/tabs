@@ -77,7 +77,7 @@ export function Onboarding() {
       </header>
       <main className="setup-main" ref={body}>
         {step === 'welcome' && <Welcome onNext={() => next()} />}
-        {step === 'model' && <Connect onNext={() => next()} onLater={() => next(true)} />}
+        {step === 'model' && <Connect onNext={() => next()} onLater={() => next(true)} onOpenSettings={() => { setShown(false); navigate('settings:models') }} />}
         {step === 'browser' && <BringBrowser onNext={() => next()} />}
         {step === 'apps' && <ConnectApps onNext={() => next()} onLater={() => next(true)} onOpenApp={(id) => { setShown(false); navigate(`connect:${id}`) }} />}
         {step === 'bot' && <MeetBot bot={main} onDone={finish} />}

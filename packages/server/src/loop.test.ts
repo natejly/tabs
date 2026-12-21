@@ -807,6 +807,21 @@ test('A: a SQLite failure in the post-reply bookkeeping logs and the finished re
   } finally { cleanup() }
 })
 
+test('the context bar records the model that answered: the fallback model when it took over', async () => {
+  const claude = withUsage(new FakeClaude([[text('Done.')]]))
+  const stream = claude.stream.bind(claude)
+  claude.stream = async (req, h) => { req.answeredBy = 'anthropic:claude-sonnet-5-5'; return stream(req, h) }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    const row = ctx.db.prepare("SELECT value FROM settings WHERE key LIKE 'lastReq:%'").get() as { value: string } | undefined
+    assert.ok(row, 'a last request was stored')
+    assert.equal(JSON.parse(row!.value).model, 'anthropic:claude-sonnet-5-5')
+  } finally { cleanup() }
+})
+
 test('B: when a turn ends, no streamed block is left open; a leak is closed and logged as an invariant', async () => {
   // finish() never ran for the streamed block (stubbed): the terminal sweep closes it and logs the alarm.
   const claude = new FakeClaude([[text('NO_REPLY')]])

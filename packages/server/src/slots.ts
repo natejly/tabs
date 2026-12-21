@@ -28,6 +28,8 @@ export interface ExecOpts {
   input?: string
 }
 export interface ExecResult { output: string; exitCode: number | null }
+/** Server code only. `as`: 'screen' is the screen-and-browser user, 'bot' the Bot's own unprivileged one (the default). There is no root. */
+export interface ExecArgvOpts { as?: 'screen' | 'bot'; input?: string; timeoutSec?: number; signal?: AbortSignal; detach?: boolean }
 export type DisplayAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: 1 | 2 | 3 }
   | { type: 'move' | 'drag'; x: number; y: number; toX?: number; toY?: number }
@@ -44,7 +46,7 @@ export interface SandboxDisplay {
   status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
   screenshot(agentId: string, o?: { maxWidth?: number }): Promise<{ jpegBase64: string; width: number; height: number }>
-  input(agentId: string, a: DisplayAction): Promise<void>
+  input(agentId: string, a: DisplayAction, o?: { signal?: AbortSignal }): Promise<void>
   view(agentId: string): Promise<DisplayView>
 }
 export interface SandboxProc { write(s: string): void; end(): void; kill(): void; exited: Promise<number | null> }
@@ -53,6 +55,8 @@ export interface Sandbox {
   /** Short human label for the UI. */
   label(agentId: string): string
   exec(agentId: string, command: string, o?: ExecOpts): Promise<ExecResult>
+  /** Run one program with an argument vector: no shell, so model text never becomes a command string. Callers check it exists. `detach` returns at once. */
+  execArgv?(agentId: string, argv: string[], o?: ExecArgvOpts): Promise<ExecResult>
   readFile(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
   writeFile(agentId: string, path: string, content: string, o?: { signal?: AbortSignal }): Promise<void>
   list(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
@@ -118,6 +122,8 @@ export interface MemoryStore {
   /** `o.agent`: the Bot as this turn sees it (a settings preview passes an unsaved copy); default is the stored Bot with that id. */
   wake(agentId: string, has: (tool: string) => boolean, o?: { agent?: Agent }): Promise<string | string[] | undefined>
   list(o?: { agentId?: string; scope?: MemoryScope }): Promise<MemoryLine[]>
+  /** The summaries over one scope's lines (`hi` exclusive). Absent on a provider with no summaries. */
+  tree?(o: { agentId?: string; scope?: MemoryScope }): Promise<{ lo: number; hi: number; text: string }[]>
   remove(id: string): Promise<boolean>
   /** Replace one line's text. Absent on a provider that cannot edit. Summaries covering it should be dropped. */
   edit?(id: string, text: string): Promise<boolean>

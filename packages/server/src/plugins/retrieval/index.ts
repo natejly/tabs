@@ -8,12 +8,10 @@ import { files } from '../files/tools.js'
 import type { PluginManifest, PluginStatus } from '../types.js'
 import { chunkKindOf } from './chunk.js'
 import type { Embedder } from './embedder.js'
-import { FireworksEmbedder, NO_KEY } from './fireworks.js'
 import { localEmbedCold, runtimeFor, warmLocalEmbed } from '../local/index.js'
 import { DIMS, truncateNormalize } from './embedder.js'
 import { embedDownload, embedServer, MODEL, llamaInfo, llamaRerank, setModelsDir, warmLlamaInfo } from './llama.js'
 import path from 'node:path'
-import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
 import { PowerWatch, readPower, type PauseOpts } from './power.js'
 import { IndexQueue } from './queue.js'
@@ -28,10 +26,10 @@ const states = new CtxWeakMap<State>()
 
 /** The engine the owner chose (Settings, app-wide); anything unknown reads as keyword-only. */
 const choice = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'openai' || c === 'keyword' ? c : 'local' }
-/** OpenAI or Fireworks chosen but its key is missing: the local engine stands in, so indexing keeps going instead of pausing. Adding the key later flips back (one re-index: the vectors differ). */
+/** API keys are gone, so the OpenAI and Fireworks engines are not offered; a choice saved earlier reads as the local engine. */
 const resolve = (_ctx: Ctx, id: Engine): Engine => (id === 'openai' || id === 'fireworks' ? 'local' : id)
 /** The engine in use: the choice, or its local stand-in. */
-const chosen = (ctx: Ctx): Engine => (offline() ? 'keyword' : resolve(ctx, choice(ctx))) // a sealed server embeds nothing: no OpenAI call, no model download
+const chosen = (ctx: Ctx): Engine => (offline() ? 'keyword' : resolve(ctx, choice(ctx))) // a sealed server embeds nothing: no model download
 
 function statusOf(ctx: Ctx, id: Engine): PluginStatus {
   if (id === 'local') {
@@ -172,8 +170,6 @@ const retrieval: PluginManifest = {
   schema: RAG_SCHEMA,
   provides: [
     provision('local', 'EmbeddingGemma 2 (local)', 'Hybrid keyword + meaning search; the model runs on this computer'),
-    provision('fireworks', 'Qwen3 Embedding (Fireworks)', 'Hybrid search; sends file text to Fireworks for embedding'),
-    provision('openai', 'OpenAI text-embedding-3-small', 'Hybrid search; sends file text to OpenAI for embedding'),
     provision('keyword', 'Keyword only', 'Full-text search, no model'),
   ],
   notes: (ctx, agent, m) => notes(ctx, agent, m),
