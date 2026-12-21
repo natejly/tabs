@@ -160,7 +160,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func regenerateAvatar(_ id: String) async throws -> Agent { try await call("POST", "/api/botid/avatar/\(id)") }
     /// POST /api/botid/avatar/:id?mode=archetype[&archetype=id]: dresses the Bot from an archetype preset (omit `archetype` for the detected one).
     public func applyArchetype(_ id: String, _ archetype: String? = nil) async throws -> Agent {
-        try await call("POST", "/api/botid/avatar/\(id)?mode=archetype" + (archetype.map { "&archetype=\($0)" } ?? ""))
+        try await call("POST", "/api/botid/avatar/\(id)", query: ["mode": "archetype", "archetype": archetype])
     }
     /// DELETE /api/agents/:id (400 for the main Bot).
     public func deleteAgent(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(id)") }

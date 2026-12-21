@@ -1,5 +1,4 @@
 import { UI_LANGUAGES, type UiLanguage } from '@boathouse/protocol'
-import { ES } from './i18n-es'
 
 /**
  * Interface language. English is the source: the source text IS the message key (`t('Chat width')`), so a missing translation shows English and code reads as it renders.
@@ -16,6 +15,15 @@ export type Vars = Record<string, string | number | undefined | false | null>
 export const LOCALES: readonly { id: LocaleId; name: string; pseudo?: boolean }[] = [
   { id: 'en', name: 'English' },
   { id: 'es', name: 'Español' },
+  { id: 'de', name: 'Deutsch' },
+  { id: 'fr', name: 'Français' },
+  { id: 'ja', name: '日本語' },
+  { id: 'ko', name: '한국어' },
+  { id: 'pl', name: 'Polski' },
+  { id: 'pt-BR', name: 'Português (Brasil)' },
+  { id: 'ru', name: 'Русский' },
+  { id: 'sv', name: 'Svenska' },
+  { id: 'zh-Hans', name: '简体中文' },
   { id: 'en-XA', name: 'Pseudo (accented, longer)', pseudo: true },
 ]
 if (!UI_LANGUAGES.every((l) => l === 'system' || LOCALES.some((x) => x.id === l))) throw new Error('i18n: UI_LANGUAGES and LOCALES disagree')
@@ -24,12 +32,36 @@ if (!UI_LANGUAGES.every((l) => l === 'system' || LOCALES.some((x) => x.id === l)
 const catalogs = new Map<string, Catalog>()
 export const registerCatalog = (id: string, c: Catalog): void => { catalogs.set(id, c) }
 export const getCatalog = (id: string): Catalog | undefined => catalogs.get(id)
-registerCatalog('es', ES)
 
-/** `system` becomes the first of the computer's languages that has a catalog (en-GB -> en, pt-BR -> pt-BR or pt), else English. The pseudo-locale is never picked from the system. */
+/** Each catalog is its own chunk, fetched only when that language is chosen, so the default bundle carries none of them. */
+const loaders: Record<string, () => Promise<Catalog>> = {
+  es: () => import('./i18n-es').then((m) => m.ES),
+  de: () => import('./i18n-de').then((m) => m.DE),
+  fr: () => import('./i18n-fr').then((m) => m.FR),
+  ja: () => import('./i18n-ja').then((m) => m.JA),
+  ko: () => import('./i18n-ko').then((m) => m.KO),
+  pl: () => import('./i18n-pl').then((m) => m.PL),
+  'pt-BR': () => import('./i18n-pt-BR').then((m) => m.PT_BR),
+  ru: () => import('./i18n-ru').then((m) => m.RU),
+  sv: () => import('./i18n-sv').then((m) => m.SV),
+  'zh-Hans': () => import('./i18n-zh-Hans').then((m) => m.ZH_HANS),
+}
+/** Fetch and register a language's catalog (a no-op for English, the pseudo-locale or one already loaded). Call it before setLocale(id). */
+export async function loadLocale(id: string): Promise<void> {
+  if (catalogs.has(id) || !loaders[id]) return
+  registerCatalog(id, await loaders[id]!())
+}
+
+/** `system` becomes the first of the computer's languages that has a catalog (en-GB -> en, pt-PT -> pt-BR, zh-CN -> zh-Hans), else English. The pseudo-locale is never picked from the system. */
 export function resolveLocale(pref: string | undefined, system: readonly string[] = []): LocaleId {
   const ids = LOCALES.filter((l) => !l.pseudo).map((l) => l.id)
-  const pick = (tag: string): LocaleId | undefined => ids.find((i) => i.toLowerCase() === tag.toLowerCase()) ?? ids.find((i) => i.toLowerCase() === tag.split('-')[0]!.toLowerCase())
+  const pick = (tag: string): LocaleId | undefined => {
+    const lc = tag.toLowerCase(), base = lc.split('-')[0]!
+    // Chinese: only the simplified script maps to zh-Hans (not zh-TW, zh-HK or zh-Hant*). Portuguese of any region reads as pt-BR.
+    if (base === 'zh') return /^zh(-hans.*|-cn|-sg)?$/.test(lc) ? 'zh-Hans' : undefined
+    if (base === 'pt') return 'pt-BR'
+    return ids.find((i) => i.toLowerCase() === lc) ?? ids.find((i) => i.toLowerCase() === base)
+  }
   if (pref && pref !== 'system') return LOCALES.some((l) => l.id === pref) ? (pref as LocaleId) : 'en'
   for (const tag of system) { const hit = pick(tag); if (hit) return hit }
   return 'en'

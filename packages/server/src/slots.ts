@@ -127,6 +127,8 @@ export interface MemoryStore {
   /** `o.agent`: the Bot as this turn sees it (a settings preview passes an unsaved copy); default is the stored Bot with that id. */
   wake(agentId: string, has: (tool: string) => boolean, o?: { agent?: Agent }): Promise<string | string[] | undefined>
   list(o?: { agentId?: string; scope?: MemoryScope }): Promise<MemoryLine[]>
+  /** The summaries over one scope's lines (`hi` exclusive). Absent on a provider with no summaries. */
+  tree?(o: { agentId?: string; scope?: MemoryScope }): Promise<{ lo: number; hi: number; text: string }[]>
   remove(id: string): Promise<boolean>
   /** Replace one line's text. Absent on a provider that cannot edit. Summaries covering it should be dropped. */
   edit?(id: string, text: string): Promise<boolean>
@@ -316,7 +318,9 @@ export class Slots {
     const all = this.providers(slot)
     if (id !== 'auto') {
       const f = all.find((x) => x.p.id === id)
-      return f ? { id, pluginId: f.pluginId, p: f.p } : { reason: 'not installed' }
+      if (f) return { id, pluginId: f.pluginId, p: f.p }
+      const off = this.ctx.plugins.list().find((m) => this.ctx.plugins.isOff(m.id) && m.provides?.some((q) => q.slot === slot && q.id === id)) // a provider on a plugin the owner turned off is not "not installed"
+      return { reason: off ? `its plugin ${off.name} is turned off in ${off.app || off.connection ? SETTINGS_PATHS.apps : SETTINGS_PATHS.builtIn}` : 'not installed' }
     }
     const av = all.filter((x) => this.available(slot, x.p, w))
     let top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av

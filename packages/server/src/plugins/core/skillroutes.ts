@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
+import { rawCtx } from '../../rawctx.js'
 
 const home = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
 const installBody = z.object({ path: z.string().min(1).max(4096).transform(home), replace: z.boolean().optional() })
@@ -47,7 +48,7 @@ export function skillRoutes(app: Hono, ctx: Ctx): void {
     const src = ctx.skills.get(name)?.source
     if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in ${SETTINGS_PATHS.builtIn} instead.`)
     ctx.skills.remove(name)
-    for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
+    for (const a of ctx.agents.list()) if (a.skills?.includes(name)) rawCtx(ctx).agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
     return c.json({ ok: true })
   })
 

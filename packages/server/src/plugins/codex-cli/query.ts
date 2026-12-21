@@ -26,6 +26,7 @@ import { TurnConfig } from './switch.js'
 import { spawnResult, spawnUse, SubAgents } from './subagents.js'
 import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
+import { KNOWN_NOTICES } from './notices.js'
 import { capsOf } from '../../providers/caps.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
@@ -245,7 +246,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   function ledger(): void {
     const spent = meter.take()
     if (!any(spent)) return
-    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id, tier: curTier }) } catch { /* the ledger never fails a turn */ }
+    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: `openai:${curModel || 'codex'}`, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id, tier: curTier }) } catch { /* the ledger never fails a turn */ }
   }
   /** `turn/start` with whatever model or effort switch is waiting; it stays on the thread for the turns after. */
   const turnParams = (input: unknown): Record<string, unknown> => {
@@ -267,6 +268,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}), ...(c.serviceTier ? { serviceTier: c.serviceTier } : {}) })
   }
 
+  const unseen = new Set<string>()
   function onNote({ method, params: d }: Notification): void {
     if (method === 'rawResponseItem/completed' && typeof d.turnId === 'string') { // before the thread filter: a sub-agent's turn is judged by its own calls too
       const r = raw.get(d.turnId) ?? { seen: false, escalated: false }
@@ -325,6 +327,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         else result({ subtype: 'success' })
         break
       }
+      default: // a notice outside Codex's own list (notices.ts): dropped, but named once per run so protocol drift is visible; known-but-unused ones stay silent
+        if (!KNOWN_NOTICES.has(method) && !unseen.has(method)) { unseen.add(method); if (unseen.size === 1) options.stderr?.(`Codex: ignored an unknown notice: ${method}\n`) }
     }
   }
 
@@ -413,7 +417,23 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     else if (rec.codexDrop && !rec.forkOnResume) { // a rewind: cut the later turns out of the thread itself, not just the files
       const n = rec.codexDrop
       delete rec.codexDrop
-      await rpc!.request('thread/rollback', { threadId: tid, numTurns: n }).then(() => { rec.codexTurns = Math.max(0, (rec.codexTurns ?? n) - n) }, (e) => options.stderr?.(`Codex: the conversation was not rolled back: ${errMsg(e)}\n`))
+      // Codex 0.172 removed `thread/rollback`; `thread/revert` takes the id of the first turn to drop. Read the turns, revert, and fall back to the old method only when Codex does not know the new one.
+      const gone = (e: unknown): boolean => e instanceof RpcError && e.code === -32601
+      const revert = async (): Promise<void> => {
+        try {
+          const turns = (await rpc!.request<{ thread?: { turns?: { id?: string }[] } }>('thread/read', { threadId: tid, includeTurns: true })).thread?.turns ?? []
+          const before = turns[turns.length - n]?.id
+          if (!before) throw new Error('Codex has fewer turns than expected')
+          await rpc!.request('thread/revert', { threadId: tid, beforeTurnId: before })
+        } catch (e) {
+          if (!gone(e)) throw e
+          await rpc!.request('thread/rollback', { threadId: tid, numTurns: n })
+        }
+      }
+      await revert().then(() => { rec.codexTurns = Math.max(0, (rec.codexTurns ?? n) - n) }, (e) => {
+        options.stderr?.(`Codex: the conversation was not rolled back: ${errMsg(e)}\n`)
+        assistant({ type: 'text', text: 'The files were rewound, but the Codex conversation was not: Codex could not drop the later turns, so it still remembers them.' })
+      })
     }
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {

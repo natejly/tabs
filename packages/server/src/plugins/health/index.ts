@@ -8,7 +8,7 @@ import { countEvent, recentErrors, watchRepeats } from '../../errors.js'
 import { healthSummary } from './summary.js'
 import { pluginHealth } from '../pluginhealth.js'
 import path from 'node:path'
-import { denyNonOwner } from '../../auth.js'
+import { denyNonApp, denyNonOwner } from '../../auth.js'
 import { redact } from '../../redact.js'
 import { backgroundPaused, touchLease } from './background.js'
 import { childTree, forceStop, historySince, hostPressure, sample, signalChild, sys } from './host.js'
@@ -95,7 +95,7 @@ const health: PluginManifest = {
       return c.json({ ok: true })
     })
     // Host pressure: this computer measured now, the others from their daemon's last poll (the sidebar notice and the Details row).
-    app.get('/api/health/pressure', async (c) => c.json(await hostPressure(ctx)))
+    app.get('/api/health/pressure', async (c) => denyNonApp(c) ?? c.json(await hostPressure(ctx)))
     app.post('/api/health/pressure/force-stop', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       const b = z.object({ sessionId: z.string().min(1).max(100) }).parse(await c.req.json())
@@ -103,6 +103,7 @@ const health: PluginManifest = {
     })
     // A client that is showing a scope (a coding session) renews its lease; Battery saver fetches only for leased scopes.
     app.post('/api/health/lease', async (c) => {
+      const no = denyNonApp(c); if (no) return no
       const b = z.object({ scopes: z.array(z.string().min(1).max(100)).max(20) }).parse(await c.req.json())
       for (const sc of b.scopes) touchLease(sc)
       return c.json({ ok: true })
