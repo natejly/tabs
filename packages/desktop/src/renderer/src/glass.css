@@ -58,9 +58,7 @@ html.vibrant .main { background: var(--bg); }
 html.vibrant .rail { background: transparent; }
 html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--text); } /* full-strength text over a wallpaper: the dimmer greys fall under 4.5:1 on a bright or dark desktop */
 .rail-tile { border-radius: var(--radius-lg); transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy); }
-.rail-tile:hover { background: var(--glass-fill-hover); }
 .rail-tile.active { background: var(--glass-bg-strong); box-shadow: none; }
-.rail-tile:active { scale: 0.94; }
 
 /* ---------- controls ---------- */
 .chip, .badge { border-radius: var(--radius-full); } /* full only for chips, toggles, avatars, dots */
@@ -71,7 +69,6 @@ html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--tex
   transition: background-color var(--dur-hover) var(--ease-out), background-image var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy), scale var(--dur-btn-release) var(--spring-snappy);
 }
 .btn:hover:not(:disabled) { background-color: var(--glass-bg); background-image: linear-gradient(var(--glass-fill-hover), var(--glass-fill-hover)); }
-.btn:active:not(:disabled) { scale: 0.97; }
 .btn.primary {
   background-color: var(--accent); background-image: none; color: var(--accent-fg); /* the one primary: near-white ink with dark text (dark theme), flat */
   border-color: var(--accent); box-shadow: none;
@@ -88,7 +85,6 @@ html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--tex
 
 .chip { border-color: var(--glass-border); background: var(--glass-bg); box-shadow: none; transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy); }
 .chip:hover { background: var(--glass-bg); background-image: linear-gradient(var(--glass-fill-hover), var(--glass-fill-hover)); }
-.chip:active:not(:disabled) { scale: 0.96; }
 .chip.active { background: var(--accent-soft); box-shadow: none; }
 .starters .chip { border-color: var(--glass-border); }
 
@@ -129,5 +125,4 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
   :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .btn:active:not(:disabled), .chip:active:not(:disabled), .rail-tile:active { scale: none; }
 }

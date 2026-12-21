@@ -15,7 +15,7 @@
 .chat .chat-float .btn.ghost, .chat .chat-float .ui-btn.ghost { color: var(--text-2); }
 .chat .chat-float .btn.ghost:hover, .chat .chat-float .ui-btn.ghost:hover { color: var(--text); }
 .chat .chat-float .btn.on, .chat .chat-float .ui-btn.on { background: var(--surface-hover); }
-.chat .chat-float .tile-close:hover, .chat .chat-float .btn:hover, .chat .chat-float .ui-btn:hover { background: var(--surface-hover); }
+.chat .chat-float .btn:hover, .chat .chat-float .ui-btn:hover { background: var(--surface-hover); }
 /* the transcript starts under the identity: 36px + the column's own padding */
 .chat:has(.chat-bar, .chat-head) .transcript.transcript { padding-top: 48px; scroll-padding-top: 48px; }
 @media (prefers-reduced-motion: reduce) { .chat .chat-float { transition: none; } }

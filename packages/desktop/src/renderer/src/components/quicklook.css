@@ -19,7 +19,7 @@
 .ql-paper:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 .ql-code { margin: 0; font: var(--t-12)/1.55 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ql-cut { margin: var(--s-4) 0 0; font-size: var(--t-13); color: var(--paper-muted); }
-.ql-nav { position: absolute; top: 50%; translate: 0 -50%; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: var(--hairline) solid var(--border-strong); background: var(--overlay-bg); color: var(--text); cursor: pointer; }
+.ql-nav { position: absolute; top: 50%; translate: 0 -50%; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: var(--hairline) solid var(--border-strong); background: var(--overlay-bg); color: var(--text); }
 .ql-nav.prev { left: var(--s-3); }
 .ql-nav.next { right: var(--s-3); }
 .ql-nav:disabled { cursor: default; color: var(--label-3); }

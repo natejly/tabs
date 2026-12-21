@@ -62,28 +62,22 @@
 .transcript-col > .enter > * { animation: msg-rise var(--dur-spring) var(--spring-snappy) backwards; }
 .approval.pending { animation: card-rise var(--dur-spring) var(--spring-snappy); }
 
-/* No hover lift. Press sinks on `translate` and squeezes on `scale` (glass.css) so a transform elsewhere still composes. */
+/* No hover lift, no press movement. */
 .btn, .chip, .card.interactive {
   transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
 }
-.btn:active:not(:disabled), .chip:active:not(:disabled), .card.interactive:active {
-  transform: none; /* styles.css sinks with transform; press lives on translate */
-  translate: 0 var(--press-sink);
-  transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-btn-press);
-  transition-timing-function: var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out);
+/* Press (NM-013): a button darkens while the mouse is down, instantly, and never moves. Rows, cards and tiles have no press change. */
+:is(.btn, .ui-btn, .chip, .g-round, .lib-chip, .mp-trigger):active:not(:disabled) {
+  background-image: linear-gradient(var(--fill-press), var(--fill-press));
+  transition: none;
 }
 
 /* Send: the button sinks, the arrow nudges, then launches on the spring. */
 .btn.send svg, .ui-btn.send svg { transition: translate var(--dur-btn-release) var(--spring-snappy); }
-.btn.send:active:not(:disabled) svg, .ui-btn.send:active:not(:disabled) svg { translate: 0 -2px; transition-duration: var(--dur-btn-press); transition-timing-function: var(--ease-out); }
 .btn.send svg.launch, .ui-btn.send svg.launch { animation: send-launch var(--dur-btn-launch) var(--spring-snappy); }
 
 
 .chev { transition: transform var(--dur-snap) var(--spring-snappy); }
-
-@media (prefers-reduced-motion: reduce) {
-  .btn:active:not(:disabled), .chip:active, .card.interactive:active, .btn.send:active svg, .ui-btn.send:active svg { translate: none; }
-}
 
 /* ---------- Playful motion ----------
  * The Bot's character carries the play (see lib/moments.ts); the chrome stays fast.
@@ -114,9 +108,6 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 .lib-img { opacity: 0; transition: opacity var(--dur-reveal) var(--ease-out); }
 .lib-img.on { opacity: 1; }
 .lib-card, .lib-chip, .lib-row, .mp-trigger { transition: scale var(--dur-btn-release) var(--spring-snappy), color var(--dur-hover) var(--ease-out); }
-.lib-card:has(.lib-card-main:active) { scale: 0.985; transition-duration: var(--dur-btn-press), var(--dur-hover); }
-.lib-chip:active { scale: 0.96; transition-duration: var(--dur-btn-press), var(--dur-hover); }
-.lib-row:active, .mp-trigger:active:not(:disabled) { scale: 0.98; transition-duration: var(--dur-btn-press), var(--dur-hover); }
 
 /* 6. A Bot's first greeting in an empty thread: a rare, first-time moment, so it gets the delight budget. The character leads (spring), the words follow, the suggestions wave in with shrinking steps. */
 @keyframes pop-spring { from { opacity: 0; scale: 0.88; } }
@@ -133,7 +124,6 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
   @starting-style { html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { scale: none; } }
   /* styles.css stops every animation under reduce; these fades come back (gentler, not zero) */
   .approval.settled .approval-line, .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation: fade var(--dur-reveal) var(--ease-out) backwards !important; }
-  .lib-card:has(.lib-card-main:active), .lib-chip:active, .lib-row:active, .mp-trigger:active { scale: none; }
 }
 
 /* Viewer shell: pointer-opened surfaces ease in; keyboard-opened ones never animate (html[data-input]). */
