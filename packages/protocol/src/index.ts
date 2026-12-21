@@ -345,6 +345,8 @@ export interface Settings {
   showBotToolCalls: boolean
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
+  /** Theme of a coding session tab, separate from the app's: a theme id (built-in or `custom-...`), or '' to follow the app. */
+  codeTheme: string
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running. */
   toolCallFilter: 'all' | 'failures' | 'zen'
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
@@ -773,6 +775,7 @@ export const DEFAULT_SETTINGS: Settings = {
   messageBubbles: 'on',
   showBotToolCalls: false,
   showCodeToolCalls: true,
+  codeTheme: '',
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',

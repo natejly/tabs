@@ -8,6 +8,7 @@ import { api, errText } from '../../../api'
 import { RunCtx } from '../../../components/Markdown'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
+import { scopedTheme } from '../../../lib/appearance'
 import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
 import { isTypingTarget } from '../../../lib/keynav'
@@ -438,7 +439,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
     <RunCtx.Provider value={runIn}>
-    <div className="ct-frame">
+    <div className="ct-frame" {...scopedTheme(appSettings.codeTheme, appSettings)}>
       {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
     <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
