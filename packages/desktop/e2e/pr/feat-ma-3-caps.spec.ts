@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { test, expect, shownChat } from '../fixtures'
+import type { Page } from '@playwright/test'
+import { test, expect, shownChat, setMainSize } from '../fixtures'
 import { enableDevMode, openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
 import { devOn } from '../devMode'
@@ -27,6 +28,17 @@ test.beforeAll(async () => {
 test.afterAll(() => stub.close())
 
 test('picker chips, effort control and Model details stay inside their boxes', async ({ page, env, theme, size }) => {
+  await run(page, env, theme, size.width)
+})
+
+// window.ts minWidth 760, minHeight 480: the smallest window the app allows
+test('the same at the smallest window (760x480)', async ({ page, env, theme }) => {
+  await setMainSize(env.app, page, 760, 480)
+  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([760, 480])
+  await run(page, env, theme, 760)
+})
+
+async function run(page: Page, env: { url: string; token: string }, theme: string, width: number): Promise<void> {
   test.setTimeout(180_000) // the local model list is cached for 30s on the server
   // the stub is a local OpenAI-compatible endpoint (its models list is where the modalities come from)
   const put = await fetch(env.url + '/api/local-endpoint', { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: base }) })
@@ -47,7 +59,7 @@ test('picker chips, effort control and Model details stay inside their boxes', a
   await expect(card.getByText('mystery-model')).toBeVisible()
   await page.waitForTimeout(600)
   await expect(card.locator('.mp-chip').first()).toBeVisible()
-  await card.screenshot({ path: shotPath('ma-3', `picker-${theme}-${size.width}.png`) })
+  await card.screenshot({ path: shotPath('ma-3', `picker-${theme}-${width}.png`) })
   const over = await card.evaluate((el) => {
     const c = el.getBoundingClientRect()
     return [...el.querySelectorAll('.mp-chip')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > c.right + 1 || r.left < c.left - 1 }).map((e) => e.textContent)
@@ -56,10 +68,10 @@ test('picker chips, effort control and Model details stay inside their boxes', a
   await expect(card.getByText('Images: unknown').first()).toBeVisible()
   // Increase Contrast, then Reduce Transparency (the live state main reports is html.glass-solid)
   await page.emulateMedia({ contrast: 'more' })
-  await card.screenshot({ path: shotPath('ma-3', `picker-contrast-${theme}-${size.width}.png`) })
+  await card.screenshot({ path: shotPath('ma-3', `picker-contrast-${theme}-${width}.png`) })
   await page.emulateMedia({ contrast: 'no-preference' })
   await page.evaluate(() => document.documentElement.classList.add('glass-solid'))
-  await card.screenshot({ path: shotPath('ma-3', `picker-solid-${theme}-${size.width}.png`) })
+  await card.screenshot({ path: shotPath('ma-3', `picker-solid-${theme}-${width}.png`) })
   await page.evaluate(() => document.documentElement.classList.remove('glass-solid'))
   await page.keyboard.press('Escape')
 
@@ -73,7 +85,22 @@ test('picker chips, effort control and Model details stay inside their boxes', a
   await page.getByLabel('Model to describe').selectOption({ label: await page.getByLabel('Model to describe').locator('option', { hasText: 'a-very-long-model-name' }).first().innerText() })
   const details = page.locator('[data-setting="models.model-details"]')
   await details.scrollIntoViewIfNeeded()
-  await page.screenshot({ path: shotPath('ma-3', `details-${theme}-${size.width}.png`) })
-  const wide = await details.evaluate((el) => [...el.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map((e) => e.className || e.tagName).slice(0, 5))
-  expect(wide, 'nothing in Model details spills past its card').toEqual([])
-})
+  await page.screenshot({ path: shotPath('ma-3', `details-${theme}-${width}.png`) })
+  const spill = () => details.evaluate((el) => [...el.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map((e) => e.className || e.tagName).slice(0, 5))
+  expect(await spill(), 'nothing in Model details spills past its card').toEqual([])
+  // the "Now:" lines with their source, for the long id (images known) and for the model with no modalities ("unknown")
+  for (const [name, tag] of [['a-very-long-model-name', 'long'], ['mystery-model', 'unknown']] as const) {
+    const sel = page.getByLabel('Model to describe')
+    await sel.selectOption({ label: await sel.locator('option', { hasText: name }).first().innerText() })
+    const now = details.locator('p.hint', { hasText: 'Now:' })
+    await expect(now).toBeVisible()
+    await expect(details.locator('p.hint', { hasText: 'images in tool results' })).toBeVisible()
+    if (tag === 'unknown') await expect(now).toContainText('unknown')
+    await now.scrollIntoViewIfNeeded()
+    // both hint lines and the first select are in this shot; the clip check proves no line is cut off
+    await page.screenshot({ path: shotPath('ma-3', `details-now-${tag}-${theme}-${width}.png`) })
+    const cut = await details.locator('p.hint').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > (e.closest('[data-setting]')?.getBoundingClientRect().right ?? 1e9) + 1).map((e) => e.textContent))
+    expect(cut, 'no hint line is clipped').toEqual([])
+    expect(await spill()).toEqual([])
+  }
+}
