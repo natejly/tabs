@@ -1,4 +1,4 @@
-import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
+import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeScriptsView, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
 import type { CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
@@ -46,6 +46,8 @@ export const codeApi = {
   addSessionRepo: (id: string, path: string) => req<{ repos: CodeSessionRepo[] }>('POST', `${B}/sessions/${encodeURIComponent(id)}/repos`, { path }),
   layout: (repo: string) => req<CodeLayoutView>('GET', `${B}/repos/${encodeURIComponent(repo)}/layout`),
   approveLayout: (repo: string, cmds: { create?: string; remove?: string }) => req<CodeLayoutView>('POST', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`, cmds),
+  scripts: (repo: string) => req<CodeScriptsView>('GET', `${B}/repos/${encodeURIComponent(repo)}/scripts`),
+  approveScripts: (repo: string) => req<CodeScriptsView>('POST', `${B}/repos/${encodeURIComponent(repo)}/scripts/approve`),
   revokeLayout: (repo: string) => req<CodeLayoutView>('DELETE', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`),
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
