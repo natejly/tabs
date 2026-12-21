@@ -29,6 +29,16 @@ async function fresh(page: Page, bot: string) {
 }
 
 const SHOTS = process.env.GP6A_SHOTS // a folder: the PR's after pictures are written there
+/** At 900px the chat drawer sits over the Stage (⌘I): the picture is taken in Full (⌘O) so the whole New tab page shows, then Split (⌘I) is put back. A no-op at larger sizes. */
+async function shot(page: Page, path: string) {
+  const narrow = (await page.locator('.chat-stage[data-narrow]').count()) > 0
+  if (narrow) await page.keyboard.press('ControlOrMeta+o')
+  await expect(page.getByTestId('newtab')).toBeVisible()
+  await expect(page.locator('.cs-chat.over')).toHaveCount(0)
+  await page.waitForTimeout(800) // the slide ends
+  await page.screenshot({ path })
+  if (narrow) { await page.keyboard.press('ControlOrMeta+i'); await page.waitForTimeout(400) }
+}
 test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧C reach coding', async ({ page, env }, info) => {
   test.setTimeout(150_000)
   await quiet(env)
@@ -38,7 +48,7 @@ test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧
   await fresh(page, env.throwaway)
   await page.waitForTimeout(1500) // the in-use read answers; the rows must stay away
   await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `quiet-newtab-${info.project.name}.png`) })
+  if (SHOTS) await shot(page, join(SHOTS, `quiet-newtab-${info.project.name}.png`))
   await box(page).fill('/c')
   await expect(page.getByTestId('newtab').getByRole('option').first()).not.toContainText('Start coding session')
   await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
@@ -61,7 +71,7 @@ test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧
   await expect(page.getByTestId('sessions-panel')).toBeVisible()
 })
 
-test('a project brings the rows back; so does a Bot made from the Coding template', async ({ page, env }) => {
+test('a project brings the rows back; so does a Bot made from the Coding template', async ({ page, env }, info) => {
   test.setTimeout(150_000)
   await quiet(env)
   const sessions = (await call(env, 'GET', '/api/claude-code/sessions')) as unknown[]
@@ -71,6 +81,7 @@ test('a project brings the rows back; so does a Bot made from the Coding templat
     const coder = await call(env, 'POST', '/api/agents', { name: 'Coder', instructions: 'x', plugins: ['memory', 'web', 'files', 'code', 'claude-code'] })
     await fresh(page, env.throwaway)
     await expect(page.getByTestId('ntp-start-coding')).toBeVisible({ timeout: 15_000 })
+    if (SHOTS) await shot(page, join(SHOTS, `inuse-newtab-bot-${info.project.name}.png`))
     await call(env, 'PATCH', `/api/agents/${coder.id}`, { plugins: ['memory'] })
     await call(env, 'PATCH', `/api/agents/${coder.id}`, { archived: true }).catch(() => undefined)
   }
@@ -80,6 +91,7 @@ test('a project brings the rows back; so does a Bot made from the Coding templat
   await call(env, 'POST', '/api/claude-code/repos', { path: d })
   await fresh(page, env.throwaway)
   await expect(page.getByTestId('ntp-start-coding')).toBeVisible({ timeout: 15_000 })
+  if (SHOTS) await shot(page, join(SHOTS, `inuse-newtab-project-${info.project.name}.png`))
   await box(page).fill('/c')
   await expect(page.getByTestId('newtab').getByRole('option').first()).toContainText('Start coding session')
 })
