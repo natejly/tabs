@@ -24,8 +24,10 @@ export function localChecks(dataRoot: string, node = process.versions.node): Che
     { name: 'Data folder', ok: existsSync(dataRoot), detail: existsSync(dataRoot) ? dataRoot : `${dataRoot} does not exist yet (Tabs creates it on first start)` },
   ]
   if (existsSync(file)) c.push({ name: 'Database', ok: true, detail: `${bytes(statSync(file).size)} at ${file}` })
-  const tok = join(dataRoot, 'server.json')
-  if (existsSync(tok)) { const mode = statSync(tok).mode & 0o077; c.push({ name: 'Owner token file', ok: process.platform === 'win32' || mode === 0, detail: mode === 0 ? 'readable only by you' : `readable by others (mode ${(statSync(tok).mode & 0o777).toString(8)}); run: chmod 600 "${tok}"` }) }
+  for (const [name, fileName] of [['Owner token file', 'server.json'], ['Command token file', 'cli.json']] as const) {
+    const tok = join(dataRoot, fileName)
+    if (existsSync(tok)) { const mode = statSync(tok).mode & 0o077; c.push({ name, ok: process.platform === 'win32' || mode === 0, detail: mode === 0 ? 'readable only by you' : `readable by others (mode ${(statSync(tok).mode & 0o777).toString(8)}); run: chmod 600 "${tok}"` }) }
+  }
   const d = runningDaemon(dataRoot)
   c.push({ name: 'Daemon', ok: true, warn: !d, detail: d ? `running, pid ${d.pid}` : 'not running (only needed for this computer to run Bot tools)' })
   for (const [bin, what] of [['claude', 'Claude Code'], ['codex', 'Codex'], ['git', 'Git']] as const) c.push({ name: what, ok: true, warn: !onPath(bin), detail: onPath(bin) ? `\`${bin}\` is on PATH` : `\`${bin}\` is not on PATH${bin === 'git' ? '; coding sessions need it' : '; only needed if you use it'}` })
