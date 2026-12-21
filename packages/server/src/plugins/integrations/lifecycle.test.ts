@@ -307,6 +307,29 @@ test('account label: team, then id_token name or email; precedence holds', async
   assert.equal((await w.s.row('mcp:kit1')).account?.label, 'Acme')
 })
 
+test('account label: a re-sign-in whose token response has no label does not keep the old account name', async () => {
+  const w = await world({ as: { tokenExtra: { team: { name: 'Alpha' } } } })
+  assert.equal(label(w), 'Alpha')
+  w.as.st.refreshFail = 400
+  await assert.rejects(bearer(w.s.ctx, 'kit1', true))
+  w.as.st.refreshFail = undefined
+  w.as.st.extra = undefined
+  const start = (await (await w.s.post('/api/apps/mcp:kit1/connect', { step: 'start', redirectUri: REDIRECT })).json()) as { url: string }
+  const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location')!)
+  assert.equal((await w.s.post('/api/apps/mcp:kit1/connect', { step: 'finish', code: back.searchParams.get('code'), state: back.searchParams.get('state') })).status, 200)
+  assert.notEqual(label(w), 'Alpha')
+  assert.match((await w.s.row('mcp:kit1')).account!.label, /^Connected \d{4}-\d\d-\d\d$/)
+})
+
+test('disconnect retracts the sign-in-again notice', async () => {
+  const w = await world()
+  w.as.st.refreshFail = 400
+  await assert.rejects(bearer(w.s.ctx, 'kit1', true))
+  assert.ok(w.s.ctx.inbox.get('integration-lapse:kit1'))
+  assert.equal((await w.s.as('owner', '/api/integrations/kit1/disconnect', 'POST', { confirm: true })).status, 200)
+  assert.equal(w.s.ctx.inbox.get('integration-lapse:kit1'), undefined)
+})
+
 test('account label: control and bidi characters are removed and the label is capped at 80', async () => {
   const w = await world({ as: { tokenExtra: { workspace_name: `Evil‮co\u0000de ${'x'.repeat(200)}` } } })
   const l = label(w)!

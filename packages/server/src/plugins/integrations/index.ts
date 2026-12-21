@@ -46,6 +46,7 @@ const rawIds = (): string[] => (Array.isArray(raw) ? (raw as { id?: unknown }[])
 reservedIds((ctx) => [...rawIds(), ...(current.get(ctx) ?? []).map((e) => e.id)])
 // Disconnect or remove of a catalog connection puts its card back.
 onServerGone((ctx, rec) => {
+  if (rec.integration) { try { ctx.inbox.retract(lapseId(rec.id)) } catch { /* no notice */ } } // its link would point at a service that is gone
   const e = rec.integration && listFor(ctx).find((x) => x.id === rec.integration!.id)
   if (e) ensurePlaceholder(ctx, e)
 })
