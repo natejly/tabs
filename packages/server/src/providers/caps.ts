@@ -110,7 +110,7 @@ export function capsOf(model: string): ModelCaps {
 function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from']; visionKnown: boolean } {
   const { provider, id } = splitModel(model)
   const full = `${provider}:${id}`
-  const b = base(provider, id), o = overrideOf(full) ?? overrideOf(model), l = listedModel(full)
+  const b = base(provider, id), o = overrideOf(full) ?? overrideOf(model), l = listedModel(full) ?? listedModel(model)
   const table = tableWindow(full, provider, id)
   const price = priceOf(full)
   const fam = b.vision === undefined ? matchesFamily(VISION_IDS, id) : b.vision
