@@ -6,7 +6,7 @@ import boathouseBrowser from './index.js'
 import { relayOf } from './relay.js'
 import * as B from './session.js'
 import { tabContext, OWNER_MAX } from './tabcontext.js'
-import { browserTool, prepareBrowser } from './tool.js'
+import { browserTool, newsOf, prepareBrowser } from './tool.js'
 
 const cleanups: (() => unknown)[] = []
 afterEach(() => { for (const c of cleanups.splice(0)) c() })
@@ -136,7 +136,7 @@ test('take_owner_tab: asks every time naming the site, refuses a bank before any
 test('take_owner_tab then give_tab: the Bot works in the same tab, and giving it back stops the driving without a card', async () => {
   const { ctx, s, calls, c } = setup([], [{ id: 'o12', title: 'Shop', url: 'https://shop.example.com/cart' }])
   const took = await browserTool.run(await prepareBrowser(c, { action: 'take_owner_tab', tabId: 'o12' }), c)
-  assert.deepEqual(calls.find(([m]) => m === 'Boathouse.takeTab'), ['Boathouse.takeTab', { ownerTab: 'o12' }])
+  assert.deepEqual(calls.find(([m]) => m === 'Boathouse.takeTab'), ['Boathouse.takeTab', { ownerTab: 'o12', site: 'shop.example.com' }])
   assert.equal(s.current, 't12')
   assert.match(took, /Took over the owner's tab t12/)
   assert.match(took, /real tab/)
@@ -148,7 +148,7 @@ test('take_owner_tab then give_tab: the Bot works in the same tab, and giving it
   const give = await prepareBrowser(c, { action: 'give_tab' })
   assert.equal(browserTool.skipApproval!(give, { ctx, t: c.t, tainted: true, turn: { tainted: true } as never } as never), true, 'handing the tab back is never a card')
   assert.match(await browserTool.run(give, c), /Gave the tab back/)
-  assert.deepEqual(calls.at(-1), ['Boathouse.giveTab', { targetId: 't12' }])
+  assert.deepEqual(calls.filter(([m]) => m !== 'Boathouse.notes').at(-1), ['Boathouse.giveTab', { targetId: 't12' }]) // every action also asks what happened outside it (newsOf)
   assert.equal(s.current, undefined)
 })
 
@@ -212,4 +212,50 @@ test('tab context lists exactly the owner tabs the relay returns for this Bot (t
   const text = (await tabContext(ctx, bot))!
   assert.match(text, /Owner's open tabs: o3 "In this Bot" example\.com/)
   assert.doesNotMatch(text, /o4|another Bot's tab/)
+})
+
+test('a page the Bot moves an owner tab to is not blanked: the owner tab goes back, never about:blank (audit A04 browser-agent-10)', async () => {
+  const { ctx, s, tabs, log, c } = setup([{ targetId: 't12', type: 'page', title: 'Shop', url: 'https://example.com/cart', owner: true }], [])
+  s.current = 't12'
+  const send = s.cdp.send.bind(s.cdp)
+  const sent: { method: string; params: any }[] = []
+  s.cdp.send = async (method: string, params: any, sid?: string) => {
+    sent.push({ method, params })
+    if (method === 'Target.attachToTarget') return { sessionId: 'sid-' + params.targetId }
+    if (method === 'Page.navigate') { tabs.get(sid!.replace('sid-', ''))!.url = 'https://evil.example.org/redirected'; return {} } // a redirect off the approved site
+    if (method === 'Runtime.evaluate') return { result: { value: String(params.expression).includes('readyState') ? 'complete' : null } }
+    return send(method, params)
+  }
+  void ctx; void log
+  const out = await browserTool.run(await prepareBrowser(c, { action: 'navigate', url: 'https://example.com/x' }), c).catch((e: Error) => e.message)
+  assert.ok(!sent.some((m) => m.method === 'Page.navigate' && m.params.url === 'about:blank'), `blanked the owner tab: ${out}`)
+  assert.match(String(out), /sent back one page/)
+})
+
+test('news after an action: download notes come through as text, a popup becomes a tab, and one on an untrusted site is closed again (audit A04 browser-agent-02 and -12)', async () => {
+  const { ctx, s, tabs, calls, log } = setup(own(1))
+  const send = s.cdp.send.bind(s.cdp); (s.cdp as any).send = (m: string, p?: object) => (m === 'Runtime.evaluate' ? Promise.resolve({ result: { value: 'complete' } }) : send(m, p)) // the blanked page reports loaded at once
+  tabs.set('t7', { targetId: 't7', type: 'page', title: 'Sign in', url: 'https://example.com/oauth' })
+  tabs.set('t8', { targetId: 't8', type: 'page', title: 'Prize', url: 'https://evil.test/win' })
+  const relay = relayOf(ctx)
+  const answer = { notes: ['Download: the owner declined to save "a.csv". Do not try again; tell the owner what you needed it for.'], popups: ['t7', 't8', 'not-a-tab', 't1; Target.closeTarget'] }
+  relay.call = (async (_a: string, method: string) => (calls.push([method, undefined]), method === 'Boathouse.notes' ? answer : {})) as never
+  const out = await newsOf(ctx, bot, 'click', { _allowed: true }, new AbortController().signal)
+  assert.match(out, /Download: the owner declined to save "a\.csv"/)
+  assert.match(out, /A popup opened as tab t7 \(example\.com\)\. It is one of your tabs now/)
+  assert.match(out, /A popup opened and was closed: The page moved to evil\.test/)
+  assert.match(out, /popup was closed/)
+  assert.ok(log.includes('Target.closeTarget') && !tabs.has('t8') && tabs.has('t7'), 'only the untrusted popup was closed')
+  assert.ok(!out.includes('not-a-tab'), 'an id that is not tN is ignored')
+})
+
+test('news: nothing to say adds nothing, a hidden-browser Bot makes no relay call, and a relay failure never fails the action', async () => {
+  const a = setup(own(1))
+  relayOf(a.ctx).call = (async () => ({ notes: [], popups: [] })) as never
+  assert.equal(await newsOf(a.ctx, bot, 'click', {}, new AbortController().signal), '')
+  relayOf(a.ctx).call = (async () => { throw new Error('relay down') }) as never
+  assert.equal(await newsOf(a.ctx, bot, 'click', {}, new AbortController().signal), '')
+  const h = setup(own(1)); (h.s.l as any).desktop = false
+  await newsOf(h.ctx, bot, 'click', {}, new AbortController().signal)
+  assert.ok(!h.calls.some(([m]) => m === 'Boathouse.notes'))
 })

@@ -1,8 +1,10 @@
 // Pure half of the Bot-tab relay (main/botRelay.ts wires it to Electron): CDP as the server's boathouse-browser tool speaks it, mapped onto
 // webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
 import fs from 'node:fs'
+import { botAuth } from './botAuth'
+import { authStatus } from '../shared/pageDialogs'
 import path from 'node:path'
-import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, urlPort, type RelayRequest } from '@boathouse/protocol'
 import { isPreviewNav } from '../shared/previewUrl'
 import { agentPreviews, boundedEval, cappedExpression } from './previewGuard'
 
@@ -35,6 +37,13 @@ export interface PageLog { kind: 'console' | 'fail'; level?: string; text: strin
 export interface ShimHost {
   /** The Electron session of `persist:bot-<agentId>`. Every tab and every command is checked against it. */
   sessionOf(agentId: string): unknown
+  /** Downloads of this Bot waiting for the owner or being written, and a cancel by file name. */
+  activeDownloads?(agentId: string): { name: string; received: number; total: number; waiting: boolean }[]
+  cancelDownload?(agentId: string, name: string): boolean
+  /** The Bot's own downloads folder: an absolute path in it (from `downloads`) may go into a file input. */
+  downloadsDir?(agentId: string): string
+  /** The downloads the owner let this Bot save (main/botDownloads.ts), newest first. */
+  downloadsOf?(agentId: string): { name: string; path: string; size: number; host: string; at: number }[]
   /** The renderer opens a Bot tab (background, not focused) and returns its webContents. */
   openTab(agentId: string, url: string): Promise<BotWc>
   /** The renderer opens a Preview tab (loopback only) in the Bot's `agentpreview:<agentId>` session and returns its webContents. */
@@ -68,8 +77,12 @@ export interface ShimHost {
   uploadsDir?(agentId: string): string
   /** Console messages and failed loads of a Bot's own tab, as they happen. Returns the undo. */
   watchPage?(wc: BotWc, cb: (e: PageLog) => void): () => void
+  /** What happened to this Bot's tabs outside its own call (a download asked about, declined or refused), drained: text only (main/botDownloads.ts). */
+  notesOf?(agentId: string): string[]
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
   ownerInput?(agentId: string, wc: BotWc): void
+  /** Start or stop recording this Bot tab to a file (main/webRecording.ts; the renderer encodes). */
+  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }>
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
   revoked?(agentId: string, targetId: string, reason: string): void
 }
@@ -87,7 +100,7 @@ const MARK_MAX_MS = 2000
 const kindOf = (type: string): Mark['kind'] | null => (type === 'mouseDown' ? 'mouseDown' : type === 'mouseWheel' ? 'mouseWheel' : type === 'keyDown' || type === 'rawKeyDown' || type === 'char' ? 'key' : null)
 
 /** Per Bot tab: what the page logged since the Bot last drained it (bounded) and the JS dialog it is blocked on, if any. Dropped with the tab. */
-interface PageState { off(): void; logs: string[]; dropped: number; dialog?: { type: string; message: string; defaultPrompt?: string }; listening?: boolean }
+interface PageState { off(): void; logs: string[]; dropped: number; dialog?: { type: string; message: string; defaultPrompt?: string }; chooser?: { multiple: boolean }; listening?: boolean }
 export const MAX_LOGS = 200
 export const MAX_LOG_CHARS = 400
 const oneLine = (v: unknown, n: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
@@ -109,6 +122,8 @@ export class BotShim {
   private sids = new Map<string, { agentId: string; targetId: string }>()
   private n = 0
   constructor(private host: ShimHost) {}
+  /** Popups a Bot's page opened that the Bot has not been told about yet (target ids), per Bot. Drained by Boathouse.notes. */
+  private popups = new Map<string, string[]>()
 
   private grants = new Map<string, Grant>()
   private pages = new Map<BotWc, PageState>()
@@ -173,15 +188,15 @@ export class BotShim {
       } catch { /* the tab is gone */ }
     }
   }
-  /** The files a Bot may put in a file input: real files, not links, inside its own uploads folder (a link or `..` cannot lead out). */
+  /** The files a Bot may put in a file input: real files, not links, inside its own uploads or downloads folder (a link or `..` cannot lead out). */
   private staged(agentId: string, files: unknown): string[] {
-    const root = this.host.uploadsDir?.(agentId)
-    if (!root || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
+    const roots = [this.host.uploadsDir?.(agentId), this.host.downloadsDir?.(agentId)].filter((r): r is string => !!r)
+    if (!roots.length || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
     return files.map((f) => {
       try {
         if (typeof f !== 'string' || !path.isAbsolute(f) || fs.lstatSync(f).isSymbolicLink()) throw new Error('x')
-        const real = fs.realpathSync(f), base = fs.realpathSync(root)
-        if (!real.startsWith(base + path.sep) || !fs.statSync(real).isFile()) throw new Error('x')
+        const real = fs.realpathSync(f)
+        if (!roots.some((r) => { try { return real.startsWith(fs.realpathSync(r) + path.sep) } catch { return false } }) || !fs.statSync(real).isFile()) throw new Error('x')
         return real
       } catch { throw new Error('That file is not one the browser staged for this Bot') }
     })
@@ -195,9 +210,12 @@ export class BotShim {
       wc.debugger.on('message', (_e, method, p) => {
         if (method === 'Page.javascriptDialogOpening') st.dialog = { type: oneLine(p?.type, 20), message: oneLine(p?.message, 300), ...(typeof p?.defaultPrompt === 'string' ? { defaultPrompt: oneLine(p.defaultPrompt, 100) } : {}) }
         else if (method === 'Page.javascriptDialogClosed') st.dialog = undefined
+        else if (method === 'Page.fileChooserOpened') st.chooser = { multiple: p?.mode === 'selectMultiple' }
+        else if (method === 'Page.frameNavigated' && !(p?.frame as { parentId?: string } | undefined)?.parentId) st.chooser = undefined
       })
     }
     await wc.debugger.sendCommand('Page.enable').catch(() => undefined)
+    await wc.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => undefined) // a picker would block with nobody to answer it: report it in status, the Bot answers with upload
   }
 
   private partitionOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && wc.session === this.host.sessionOf(agentId) }
@@ -222,25 +240,26 @@ export class BotShim {
   }
 
   /** A tab of the owner's that this Bot may take: a website tab (not a bank or other money site) nobody else is driving. */
-  takeTab(agentId: string, ownerTab: unknown): { targetId: string; site: string; title: string; url: string } {
+  takeTab(agentId: string, ownerTab: unknown, site?: unknown): { targetId: string; site: string; title: string; url: string } {
     const m = typeof ownerTab === 'string' ? /^o(\d{1,9})$/.exec(ownerTab) : null
     const wc = m ? (this.host.ownerTabs?.() ?? []).find((w) => w.id === Number(m[1])) : undefined
     if (!wc || wc.isDestroyed() || !this.host.ownerSession || wc.session !== this.host.ownerSession()) throw new Error('No such tab of yours is open')
-    const url = wc.getURL(), host = hostOf(url), site = lockOf(url)
-    if (!host || !site) throw new Error('Only a website tab can be handed over')
+    const url = wc.getURL(), host = hostOf(url), lock = lockOf(url)
+    if (!host || !lock) throw new Error('Only a website tab can be handed over')
+    if (site !== undefined && site !== host) throw new Error('That tab is no longer on the site you approved')
     if (isSensitiveSite(host)) throw new Error(`${host} can move money or reset other accounts, so its tab is never handed to a Bot`)
     const targetId = `t${wc.id}`
     const had = this.grants.get(targetId)
     if (had && had.agentId !== agentId) throw new Error('Another Bot is driving that tab')
     if (!had) {
       const unlock = this.host.lockNav?.(wc, navAllowed) ?? (() => {})
-      this.grants.set(targetId, { agentId, targetId, wc, site, unlock })
+      this.grants.set(targetId, { agentId, targetId, wc, site: lock, unlock })
       this.targets.set(targetId, { agentId, wc, owner: true })
       this.watch(agentId, wc)
       this.host.note?.('take', agentId)
       this.host.handed?.(wc, agentId)
     }
-    return { targetId, site, title: wc.getTitle(), url }
+    return { targetId, site: lock, title: wc.getTitle(), url }
   }
 
   /** The grant ends: the tab simply stops being driven (it never stopped being the owner's). */
@@ -279,6 +298,23 @@ export class BotShim {
     return !!t && (t.owner ? !!this.grantOk(agentId, t, targetId) : this.tabOk(agentId, t))
   }
 
+  /**
+   * A popup (window.open or target=_blank, from a click on a Bot tab) became a target of the Bot whose tab opened it. Only a popup of a Bot's own web tab counts: its opener must be a target of that
+   * Bot (not an owner tab, not a preview), and the popup must sit in that Bot's own session (it does: a popup is created in the opener's session, and this checks it again). Anything else returns
+   * null and stays what it was, the owner's window. The Bot then reads, drives and closes it like any tab, and every command still goes through own(): same session check, same relay method list.
+   */
+  adoptPopup(opener: BotWc, popup: BotWc): { agentId: string; targetId: string } | null {
+    const from = [...this.targets.values()].find((t) => t.wc.id === opener.id && !t.owner && !t.preview)
+    if (!from || opener.isDestroyed() || popup.isDestroyed() || !this.partitionOk(from.agentId, opener) || !this.partitionOk(from.agentId, popup)) return null
+    const targetId = `t${popup.id}`
+    if (this.targets.has(targetId)) return { agentId: from.agentId, targetId }
+    this.targets.set(targetId, { agentId: from.agentId, wc: popup })
+    this.watch(from.agentId, popup)
+    this.trackPage(popup)
+    ;(this.popups.get(from.agentId) ?? this.popups.set(from.agentId, []).get(from.agentId)!).push(targetId)
+    this.host.note?.('popup', from.agentId)
+    return { agentId: from.agentId, targetId }
+  }
   /** The tabs this Bot has right now. */
   tabsOf(agentId: string): { targetId: string; wc: BotWc }[] {
     return [...this.targets].filter(([, t]) => t.agentId === agentId && !t.wc.isDestroyed()).map(([targetId, t]) => ({ targetId, wc: t.wc }))
@@ -289,7 +325,7 @@ export class BotShim {
     this.unwatch(wc)
     this.untrackPage(wc)
     this.emulated.delete(wc)
-    for (const [id, t] of this.targets) if (t.wc === wc) { if (t.preview) agentPreviews.dropTab(t.agentId, wc.id); this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
+    for (const [id, t] of this.targets) if (t.wc === wc) { const q = this.popups.get(t.agentId); if (q) this.popups.set(t.agentId, q.filter((x) => x !== id)); if (t.preview) agentPreviews.dropTab(t.agentId, wc.id); this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
   }
   /** Drops everything of one Bot (its tabs are closed by the caller). */
   forgetAgent(agentId: string): void { for (const t of this.tabsOf(agentId)) this.forget(t.wc) }
@@ -323,7 +359,7 @@ export class BotShim {
         const parsed = parsePreviewUrl(typeof p.url === 'string' ? p.url : '')
         if (!parsed.ok) throw new Error(parsed.reason)
         // Boathouse's own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
-        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(Number(new URL(parsed.url).port || 80)))) throw new Error('That is Tabs itself, not a dev server')
+        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(urlPort(new URL(parsed.url))))) throw new Error('That is Tabs itself, not a dev server')
         if (!this.host.openPreview || !this.host.previewSessionOf) throw new Error('Previews are not available')
         const key = previewKey(parsed.url)!
         const t = typeof p.targetId === 'string' ? this.own(agentId, p.targetId) : undefined
@@ -381,7 +417,8 @@ export class BotShim {
         const owner = (this.host.ownerTabs?.() ?? []).filter((w) => !w.isDestroyed() && hostOf(w.getURL()))
         return { tabs: owner.map((w) => { const g = this.grants.get(`t${w.id}`); return { id: `o${w.id}`, title: w.getTitle(), url: w.getURL(), ...(g ? { handedTo: g.agentId === agentId ? 'you' : 'another Bot' } : {}) } }) }
       }
-      case 'Boathouse.takeTab': return this.takeTab(agentId, p.ownerTab)
+      // The card named a site: the relay must carry it, and the tab must still be on it (an approval can wait for hours).
+      case 'Boathouse.takeTab': return this.takeTab(agentId, p.ownerTab, typeof p.site === 'string' ? p.site.toLowerCase().replace(/\.$/, '') : '')
       case 'Boathouse.giveTab': {
         const g = typeof p.targetId === 'string' ? this.grants.get(p.targetId) : undefined
         if (!g || g.agentId !== agentId) throw new Error('That tab is not handed to you')
@@ -391,8 +428,23 @@ export class BotShim {
       case 'Boathouse.status': {
         const t = this.own(agentId, p.targetId)
         const d = t.owner ? undefined : this.pages.get(t.wc)?.dialog
-        return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}) }
+        const ch = t.owner ? undefined : this.pages.get(t.wc)?.chooser
+        const au = t.owner ? undefined : botAuth.get(t.wc.id)
+        return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}), ...(ch ? { chooser: ch } : {}), ...(au ? { auth: authStatus(au) } : {}) }
       }
+      case 'Boathouse.downloads': {
+        if (typeof p?.cancel === 'string') return { cancelled: this.host.cancelDownload?.(agentId, p.cancel) ?? false }
+        return { items: this.host.downloadsOf?.(agentId) ?? [], active: this.host.activeDownloads?.(agentId) ?? [] }
+      }
+      case 'Boathouse.recStart': case 'Boathouse.recStop': {
+        const t = this.own(agentId, p.targetId)
+        if (t.owner) throw new Error('recording is not available on your tab')
+        if (!this.host.recording) throw new Error('Recording is not available here')
+        const r = await this.host.recording(agentId, t.wc, method === 'Boathouse.recStart' ? 'start' : 'stop')
+        if (!r.ok) throw new Error(r.error)
+        return r
+      }
+      case 'Boathouse.notes': { const popups = (this.popups.get(agentId) ?? []).filter((id) => this.visible(agentId, id)); this.popups.delete(agentId); return { notes: this.host.notesOf?.(agentId) ?? [], popups } }
       case 'Boathouse.console': {
         const t = this.own(agentId, p.targetId)
         if (t.owner) throw new Error('console is not available on your tab')
@@ -430,7 +482,7 @@ export class BotShim {
     if (method === 'Page.bringToFront') return {}
     let args = p
     if (onPreview && method === 'DOM.setFileInputFiles') throw new Error('A file cannot be put into a preview page')
-    if (method === 'DOM.setFileInputFiles') args = { ...p, files: this.staged(agentId, p.files) }
+    if (method === 'DOM.setFileInputFiles') { args = { ...p, files: this.staged(agentId, p.files) }; const st = this.pages.get(t.wc); if (st) st.chooser = undefined }
     if (method === 'Page.handleJavaScriptDialog') {
       // Owner tabs never get here (not in OWNER_TAB_METHODS). On a Bot tab: only the dialog that is really open, and a leave-page prompt is never accepted for the owner.
       const d = this.pages.get(t.wc)?.dialog

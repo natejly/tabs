@@ -1,15 +1,23 @@
-import { engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { treeMentions } from './filesTree'
+import { askSide } from './SideChat'
+import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { emit, on } from '../../../lib/bus'
+import { emit, on, requestCodeComposer } from '../../../lib/bus'
+import { sessionVariant } from '../../../lib/sendVariants'
+import { primeStartBox } from '../../../components/NewTabCoding'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, updateAgentOptimistic, type ComposerMode } from '../../../lib/composerMode'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
+import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from '../../../components/DictateButton'
+import { dictateShortcut, getDictation } from '../../../lib/dictation'
 import { ComposerShell } from '../../../components/ComposerShell'
+import { ComposerField, type FieldHandle } from '../../../components/composer/ComposerField'
+import { usePastedSecrets } from '../../../components/usePastedSecrets'
 import { ContextDial } from './ContextDial'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
@@ -17,23 +25,31 @@ import { showSuggestion, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
+import { addReview, clearSent, pastedReview, undoReview, useReviews, withReviews } from './reviewComments'
+import { ReviewChips } from './ReviewChips'
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
-import { keptSessions, mentionRows, sessionToken } from './mentions'
+import { chatLinkId, keptModels, keptPrs, keptSessions, mentionRows, prAt, prRows, sessionToken } from './mentions'
 import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
+import { SkillChips } from '../../../components/SkillChips'
+import { codeApi } from '../api'
+import { usageLimitsText } from '../../../lib/usageLimitsText'
+import { useComposerStash } from '../../../components/ComposerStash'
+import { compactChipShows, compactLabel } from './compactChip'
+import { ComposerContext, useEngineFast, useSessionContext, useWidth } from './ComposerContext'
+import { compactComposer, contextStripShows, workspaceLabel } from './composerLayout'
+import { t } from '../../../../../shared/i18n'
 
-/** Permission chip: the session's own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
-function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
+/** The permission step of a session: its own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). The chip and the narrow More menu share it. */
+function usePermission(s: CodeSession) {
   const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
-  const btn = useRef<HTMLButtonElement>(null)
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
-  if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
   const me = agents.find((a) => a.id === s.agentId)
   const own = picked ?? s.startMode // an owner-started session carries the mode picked on the New tab: the chip is about this session, not the home Bot
   const mode: ComposerMode = own ?? modeOf(me, settings.autonomy)
@@ -48,11 +64,19 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
     } catch (e) { setErr(errText(e)) }
   }
   const items = codeModeEntries(mode, (m) => void pick(m), !!own) // a session that follows its Bot has no Skip of its own: that switch is the Bot's
+  return { mode, label, err, items }
+}
+
+/** Permission chip. An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
+function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
+  const btn = useRef<HTMLButtonElement>(null)
+  const { mode, label, err, items } = usePermission(s)
+  if (!enforcesAsk(s)) return <Tip label={t('This agent decides what to ask. Tabs cannot make it ask first.')}><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label={t('Agent decides what to ask')}>{t('Agent decides')}</Button></Tip>
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm cshell-txt cshell-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{mode === 'skip' && <span className="ct-perm-short">Skip</span>}</Button>
+      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm cshell-txt cshell-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{mode === 'skip' && <span className="ct-perm-short">{t('Skip')}</span>}</Button>
       {err && <span className="error-text ct-err truncate">{err}</span>}
-      {open && <Menu anchor={btn} side="top" align="start" label="Permission" items={items} onClose={() => setOpen(false)} />}
+      {open && <Menu anchor={btn} side="top" align="start" label={t('Permission')} items={items} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -62,6 +86,10 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
  * the bubble stays muted until it does). ⌘Enter sends now: it cuts the step in flight and everything queued goes in order. ⌘Enter on an empty box does that for what is already queued (nothing, while idle). Esc interrupts a running turn
  * (the @ and / lists take Esc first).
  */
+/** A Files-tree row dragged onto the composer carries its worktree path under this type (Files.tsx). */
+const TREE_FILE = 'application/x-tabs-file'
+const TREE_FILES = 'application/x-tabs-files' // several rows at once: a JSON array of worktree paths
+const SESSION_DRAG = 'text/x-session', SESSION_TITLE = 'text/x-session-title' // set by the Sessions list row
 export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopping, onView, busy, queued, onSendQueued }: {
   s: CodeSession
   /** Up arrow in an empty box: take the newest waiting message back for editing (absent: nothing waits). */ editLast?(): void
@@ -78,10 +106,24 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   useEffect(() => on('code-insert', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setText((t) => (t ? `${t}\n\n${r.text}` : r.text)); area.current?.focus() }), [s.id]) // a pick on a file page of this session: its file, selector and element (WebTab)
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
+  // Compact before send (T3): a long Claude session whose prompt cache has lapsed offers /compact first; the chip is a switch for the next send.
+  const idleSince = useRef(Date.now())
+  const [now, setNow] = useState(Date.now())
+  const [compactFirst, setCompactFirst] = useState(false)
+  useEffect(() => { if (running) idleSince.current = Date.now() }, [running])
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
+  const compactChip = compactChipShows({ claude: isClaude(s), running: !!running, tokens: s.context?.tokens ?? 0, idleMs: now - idleSince.current, sleeping: !!s.sleepingAt })
   const mac = /Mac/.test(navigator.platform)
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
   const [refs, setRefs] = useState<string[]>([])
+  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
+  const [projs, setProjs] = useState<CodeMentionProject[]>([]) // the @ list's Projects group: a pick inserts the folder path
+  const [machs, setMachs] = useState<CodeMentionMachine[]>([]) // the @ list's Computers group
+  const [pickedMachs, setPickedMachs] = useState<{ id: string; token: string }[]>([])
+  const [pickedModels, setPickedModels] = useState<string[]>([])
+  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
+  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
   const [pick, setPick] = useState(0)
   const [hush, setHush] = useState(false)
@@ -95,34 +137,85 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
-  const area = useRef<HTMLTextAreaElement>(null)
+  const pasteInline = useRef(false) // ⌘/Ctrl+Shift+V pastes without the key check
+  const pasted = usePastedSecrets({ enabled: useApp().settings.secretPasteGuard !== false, addToText: (t) => setText((x) => (x && !/\s$/.test(x) ? `${x} ${t}` : x + t)), onError: (m) => att.setNotice(m) })
+  const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
+  const area = useRef<FieldHandle>(null)
+  const dictOn = useDictationOn(), dictId = `code:${s.id}`
+  useDictateInsert(dictId, area, (v, c) => { setText(v); setCaret(c); requestAnimationFrame(() => area.current?.setSelectionRange(c, c)) })
   const pickFile = useRef<HTMLInputElement>(null)
-  const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
-  const all = codeCommands(s.engine, 'session', found, { scratch: !!s.scratch })
+  const { settings } = useApp()
+  // T3's composer footer: below 620 px the secondary controls fold into a "More composer controls" menu, and the branch strip keeps only the branch.
+  const shell = useRef<HTMLElement>(null)
+  const narrow = compactComposer(useWidth(shell))
+  const stripOn = contextStripShows(s, settings.keepComposerContext === true)
+  const sctx = useSessionContext(s, stripOn)
+  const fastOk = useEngineFast(s.engine ?? 'claude-code')
+  const perm = usePermission(s)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreBtn = useRef<HTMLButtonElement>(null)
+  const found = useEngineCommands(s.scratch ? undefined : s.repoId, s.engine, s.id)
+  const hiddenSkills = settings.disabledSkills ?? []
+  const listed = found.filter((f) => f.source !== 'skill' || (settings.slashSkills !== false && !hiddenSkills.includes(f.name))) // Settings > Chat: skills in the slash menu, hidden skills
+  const all = codeCommands(s.engine, 'session', listed, { scratch: !!s.scratch })
+  const skillNames = found.filter((f) => f.source === 'skill' && f.invoke !== 'agent' && !hiddenSkills.includes(f.name)).map((f) => f.name)
   const at = hush ? undefined : mentionAt(text, caret)
-  const slashQ = hush || at ? undefined : slashQuery(text)
+  const hash = hush || at ? undefined : prAt(text, caret)
+  const dollar = hush || at || hash ? undefined : skillAt(text, caret) // the skill picker
+  const expand = hush || at || hash || dollar ? undefined : skillExpandAt(text, caret) // `:name` pastes a skill's instructions
+  const expandHits = expand ? found.filter((f) => f.source === 'skill' && f.invoke !== 'agent' && !hiddenSkills.includes(f.name) && f.name.toLowerCase().startsWith(expand.query.toLowerCase())).slice(0, 20) : []
+  const dollarHits = dollar ? rankSkills(found, dollar.query, hiddenSkills) : []
+  const chipSkills = skillTokens(text, skillNames).map((n) => ({ name: n, description: found.find((f) => f.name === n)?.desc ?? '' }))
+  const slashQ = hush || at || hash || dollar || expand ? undefined : slashQuery(text)
   const cmds = slashQ !== undefined ? filterCommands(all, slashQ) : []
   useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
-    if (!at) { setFiles(null); setSess([]); return }
+    if (!at) { setFiles(null); setSess([]); setMods([]); setProjs([]); setMachs([]); return }
     let dead = false
-    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]) } }), 120)
+    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setMods(r.models ?? []); setProjs(r.projects ?? []); setMachs(r.machines ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]); setMods([]) } }), 120)
     return () => { dead = true; clearTimeout(t) }
   }, [at?.query, !!at, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `at` is derived from the two it names
-  const rows: Row[] = at && files ? mentionRows(files, sess) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
-  const open = !!(at && files) || (slashQ !== undefined && !!cmds.length)
+  useEffect(() => { // the # list: open pull requests, re-asked as the word changes
+    if (!hash) { setPrs(null); return }
+    let dead = false
+    const t = setTimeout(() => void tabApi.prs(s.id, hash.query).then((r) => { if (!dead) { setPrs(r.prs); setPick(0) } }).catch(() => { if (!dead) setPrs([]) }), 150)
+    return () => { dead = true; clearTimeout(t) }
+  }, [hash?.query, !!hash, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `hash` is derived from the two it names
+  const rows: Row[] = hash && prs ? prRows(prs) : at && files ? mentionRows(files, sess, mods, projs, machs) : dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}${c.label ? ` · ${c.label}` : ''}`, desc: `${c.desc}${c.invoke === 'user' ? ' (you only)' : ''}${c.scope === 'repo' ? ' · project' : ''}` })) : expand ? expandHits.map((c) => ({ key: `expand:${c.name}`, label: `:${c.name}`, desc: `Paste its instructions: ${c.desc}` })) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const open = !!(dollar && dollarHits.length) || !!(expand && expandHits.length) || !!(hash && prs?.length) || !!(at && files) || (slashQ !== undefined && !!cmds.length)
   const choose = (i: number) => {
     const r = rows[i]
     if (!r) return
-    if (at) {
-      const word = r.key.startsWith('session:') ? r.label : `@${r.key}` // a session mention reads as its title; a file as its path
+    if (dollar && r.key.startsWith('skill:')) {
+      const word = `$${r.key.slice(6)}`
+      setText(`${text.slice(0, dollar.start)}${word} ${text.slice(caret)}`)
+      const c = dollar.start + word.length + 1
+      requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
+    } else if (expand && r.key.startsWith('expand:')) {
+      const name = r.key.slice(7), from = expand.start, to = caret
+      void codeApi.skillBody(name, s.scratch ? undefined : s.repoId, s.engine).then((b) => {
+        setText((t) => `${t.slice(0, from)}${b.body}${t.slice(to)}`)
+        requestAnimationFrame(() => area.current?.focus())
+      }).catch((e) => att.setNotice(errText(e)))
+    } else if (hash && r.key.startsWith('pr:')) {
+      const word = r.label
+      setText(`${text.slice(0, hash.start)}${word} ${text.slice(caret)}`); setPrs(null)
+      setPickedPrs((a) => (a.includes(Number(r.key.slice(3))) ? a : [...a, Number(r.key.slice(3))]))
+      const c = hash.start + word.length + 1
+      requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
+    } else if (at) {
+      const word = r.key.startsWith('session:') || r.key.startsWith('model:') || r.key.startsWith('machine:') ? r.label : r.key.startsWith('project:') ? r.key.slice(8) : `@${r.key}` // a session mention reads as its title; a file as its path
       const next = `${text.slice(0, at.start)}${word} ${text.slice(caret)}`
       setText(next); setFiles(null)
       if (r.key.startsWith('session:')) setPicked((a) => (a.some((x) => x.id === r.key.slice(8)) ? a : [...a, { id: r.key.slice(8), token: sessionToken(r.desc ?? '') }]))
+      else if (r.key.startsWith('machine:')) setPickedMachs((a) => (a.some((x) => x.id === r.key.slice(8)) ? a : [...a, { id: r.key.slice(8), token: r.label.slice(1) }]))
+      else if (r.key.startsWith('project:')) { /* the folder path is the whole mention: plain text, nothing attached */ }
+      else if (r.key.startsWith('model:')) setPickedModels((a) => (a.includes(r.key.slice(6)) ? a : [...a, r.key.slice(6)]))
       else setRefs((a) => (a.includes(r.key) ? a : [...a, r.key]))
       const c = at.start + word.length + 1
       requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
     } else {
       const c = cmds[i]!
+      if (c.action === 'skill') { setText(`$${c.name} `); setCaret(c.name.length + 2); requestAnimationFrame(() => area.current?.focus()); return }
       if (!c.arg) { setText(''); void run(c, '', `/${c.name}`); return } // nothing to add after it: choosing it runs it
       setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus())
     }
@@ -140,14 +233,17 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     try { return await onGoal(text) } finally { goalBusy.current = false }
   }
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<boolean> => {
+    if (c.action === 'skill') { setText(`$${c.name}${arg ? ` ${arg}` : ' '}`); area.current?.focus(); return false } // Codex names skills with a dollar sign
     if (c.action === 'model') { setContinueOpen(true); return true }
     if (c.action === 'mode') { setModeOpen(true); return true }
     if (c.action === 'clear') return fresh(arg)
+    if (c.action === 'side') { if (!arg) { att.setNotice('Ask something, like "/side why does this fail?"'); return false } try { await askSide(s, arg); att.setNotice(null); return true } catch (e) { att.setNotice(errText(e)); return false } } // a side chat: its own session, opened beside this one
     if (c.action === 'stop') { if (!running) { att.setNotice('Nothing is running.'); return false } att.setNotice(null); onStop?.(); return true } // the turn, not the session
     if (c.action === 'end') { if (!s.live) { att.setNotice('The session is already closed.'); return false } att.setNotice(null); onEnd?.(); return true }
     if (c.action === 'project') { if (!s.scratch) return false; setScratchDlg({ kind: 'project', ...(arg ? { name: arg } : {}) }); return true }
     if (c.action === 'discard') { if (!s.scratch) return false; setScratchDlg({ kind: 'discard' }); return true }
     if (c.action === 'diff' || c.action === 'files') { onView?.(c.action); return true }
+    if (c.action === 'usageLimits') { try { setGit({ text: usageLimitsText(await api.usageLimits(), settings.usageShows === 'remaining') }); return true } catch (e) { setGit({ text: errText(e), error: true }); return false } } // the pooled plan limits as the line above the box: no model turn
     if (c.action === 'gitCommit' || c.action === 'gitPr') { // Boathouse does the git (Codex's sandbox cannot): the result is the status line above the box
       if (gitBusy) return false
       setGitBusy(true); setGit({ text: c.action === 'gitCommit' ? 'Committing…' : 'Pushing and opening the pull request…' })
@@ -160,11 +256,15 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return sendGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) }
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
-  const go = async (steer0: boolean) => {
+  /** ⌘⌥↵ (or ⌘↵ while idle): after the message is accepted, open the start box on this session's project, engine and model for the next one. */
+  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine ?? 'claude-code', botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
+  const go = async (steer0: boolean, next = false) => {
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
-    if ((!t && !att.ids.length) || att.busy) return
+    if ((!t && !att.ids.length && !reviews.length) || att.busy) return
+    if (pasted.pending) { att.setNotice('Secure or remove the pasted keys first'); return }
+    if (bashCommand(t, s) === null && pasted.vet(t, () => void go(steer0))) return
     const bash = bashCommand(t, s)
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
@@ -176,52 +276,100 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
+    if (compactChip && compactFirst) { if (!(await onSend('/compact', false))) return; setCompactFirst(false) } // Compact and send: the summary first, the message queues behind it
+    const msg = withReviews(skillForEngine(t, s.engine, skillNames), reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
-    const others = keptSessions(t, picked)
+    const others = [...new Set([...keptSessions(t, picked), ...reviews.flatMap((r) => (r.from ? [r.from] : []))])]
+    const machines = keptSessions(t, pickedMachs), models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
-    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) }
-    if (att.ids.length) { if (await onSend(t, steer, extras)) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }; return }
+    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}), ...(machines.length ? { machines } : {}) }
+    if (att.ids.length) { if (await onSend(msg, steer, extras)) { if (next) openNext(); clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
-    setText(''); setRefs([]); setPicked([]); att.setNotice(null)
-    if (!(await onSend(t, steer, extras))) { setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
+    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
+    if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } else if (next) openNext() // the words stay in the transcript as a failed send with Retry
+  }
+  const stash = useComposerStash({
+    mac,
+    snapshot: () => { const docs = att.items.flatMap((x) => (x.ref ? [x.ref] : [])); return text.trim() || docs.length ? { text, docs, meta: { refs, picked, pickedModels, pickedPrs } } : null },
+    apply: (d, expired) => {
+      const m = (d.meta ?? {}) as { refs?: string[]; picked?: typeof picked; pickedModels?: string[]; pickedPrs?: number[] }
+      setText((t) => (t.trim() && d.text ? `${t}\n\n${d.text}` : t || d.text))
+      setRefs((c) => [...new Set([...c, ...(m.refs ?? [])])]); setPicked((c) => [...c, ...(m.picked ?? [])]); setPickedModels((c) => [...c, ...(m.pickedModels ?? [])]); setPickedPrs((c) => [...c, ...(m.pickedPrs ?? [])])
+      att.restore((d.docs ?? []) as CodeAttachmentRef[])
+      if (expired) att.setNotice(`${expired} stashed file${expired === 1 ? '' : 's'} expired after 24 hours: attach again.`)
+      area.current?.focus()
+    },
+    clear: () => { setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) },
+  })
+  /** A thread reference (dragged from the Sessions list, or resolved from a pasted chat link): `@title` in the box, the session's record rides the send. */
+  const mentionSession = (id: string, title: string) => {
+    if (id === s.id) return
+    const token = sessionToken(title)
+    setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${token} `)
+    setPicked((a) => (a.some((x) => x.id === id) ? a : [...a, { id, token }]))
+    area.current?.focus()
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
+  const takeRef = useRef(take); takeRef.current = take
+  useEffect(() => on('code-add-files', (d) => { const r = d as { sessionId: string; files: File[] }; if (r.sessionId === s.id) takeRef.current(r.files) }), [s.id])
   const ctx = { session: s }
-  const showStop = running && (unresponsive || (!text.trim() && !att.ids.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
+  const showStop = running && (unresponsive || (!text.trim() && !att.ids.length && !reviews.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
+  const moreItems: MenuEntry[] = [
+    ...(enforcesAsk(s) ? [{ label: `Permission \u00b7 ${perm.label}`, sub: perm.items } satisfies MenuEntry] : []),
+    ...(fastOk && s.live ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: false }).catch((e) => setGit({ text: errText(e), error: true })) }, { label: t('Fast'), checked: !!s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: true }).catch((e) => setGit({ text: errText(e), error: true })) }] } satisfies MenuEntry] : []),
+    ...(compactChip ? [{ label: compactLabel(s.context?.tokens ?? 0), checked: compactFirst, desc: t('Compact the conversation before the next send'), onSelect: () => setCompactFirst((v) => !v) } satisfies MenuEntry] : []),
+    ...(stripOn && sctx.d ? ['sep' as const, { label: `Host \u00b7 ${s.machineLabel ?? sctx.d.machine}`, disabled: true, onSelect: () => undefined } satisfies MenuEntry, { label: `Workspace \u00b7 ${workspaceLabel(s, sctx.d.worktree)}`, disabled: true, onSelect: () => undefined } satisfies MenuEntry] : []),
+  ]
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
+    <>
     <ComposerShell
-      className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
+      ref={shell} className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE) || e.dataTransfer.types.includes(SESSION_DRAG)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const sid = e.dataTransfer.getData(SESSION_DRAG); if (sid) { e.preventDefault(); mentionSession(sid, e.dataTransfer.getData(SESSION_TITLE) || 'session'); return } const tree = treeMentions(e.dataTransfer.getData(TREE_FILES), e.dataTransfer.getData(TREE_FILE)); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
       top={<>
-      {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
+      {open && <Picker rows={rows} active={pick} onPick={choose} label={dollar || expand ? t('Skills') : hash ? t('Pull requests') : at ? t('Files, sessions and models') : t('Commands')} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
+      {dictOn && <DictateStatus target={dictId} />}
+      {pasted.chips}
+      <SkillChips variant="code" chips={chipSkills} load={async (n) => (await codeApi.skillBody(n, s.scratch ? undefined : s.repoId, s.engine)).body} />
       <AttachStrip items={att.items} onRemove={att.remove} />
+      <ReviewChips s={s} items={reviews} busy={att.busy} onSend={() => void go(false)} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       </>}
       left={<>
-        <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button ref={plusBtn} size="sm" variant="ghost" icon="plus" className="cshell-icon" aria-label="Attach files" aria-haspopup={extra.length ? 'menu' : undefined} aria-expanded={extra.length ? plusOpen : undefined} disabled={!s.live} onClick={() => (extra.length ? setPlusOpen((o) => !o) : pickFile.current?.click())} /></Tip>
-        {plusOpen && <Menu anchor={plusBtn} side="top" align="start" label="Add" items={[{ label: 'Attach files…', icon: 'attach', onSelect: () => pickFile.current?.click() }, ...extra.map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) }))]} onClose={() => setPlusOpen(false)} />}
-        <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
+        <Tip label={s.live ? t('Attach a picture, PDF or text file') : t('This session has closed. Send a message to wake it, then attach.')}><Button ref={plusBtn} size="sm" variant="ghost" icon="plus" className="cshell-icon" aria-label={t('Attach files')} aria-haspopup={extra.length ? 'menu' : undefined} aria-expanded={extra.length ? plusOpen : undefined} disabled={!s.live} onClick={() => (extra.length ? setPlusOpen((o) => !o) : pickFile.current?.click())} /></Tip>
+        {plusOpen && <Menu anchor={plusBtn} side="top" align="start" label={t('Add')} items={[{ label: t('Attach files…'), icon: 'attach', onSelect: () => pickFile.current?.click() }, ...extra.map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) }))]} onClose={() => setPlusOpen(false)} />}
+        {stash.button}
+        {narrow
+          ? <><Tip label={t('More composer controls')}><Button ref={moreBtn} size="sm" variant="ghost" className="cshell-icon" aria-label={t('More composer controls')} aria-haspopup="menu" aria-expanded={moreOpen} data-testid="ct-more" onClick={() => setMoreOpen((o) => !o)}>{"\u2026"}</Button></Tip>
+            {moreOpen && <Menu anchor={moreBtn} side="top" align="start" label={t('More composer controls')} items={moreItems} onClose={() => setMoreOpen(false)} />}</>
+          : <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />}
+        {!narrow && compactChip && <Tip label={t('The prompt cache has lapsed, so this send re-reads the whole conversation. Compact first to shrink it.')}><Button size="sm" variant={compactFirst ? 'secondary' : 'ghost'} className="ct-chip" aria-pressed={compactFirst} data-testid="ct-compact" onClick={() => setCompactFirst((v) => !v)}>{compactLabel(s.context?.tokens ?? 0)}</Button></Tip>}
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
-        {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
+        {s.scratch && <span className="ct-chip" title={t('A fresh folder with no remote. Turn it into a project to keep it or push it.')}>{t('Scratch folder')}</span>}
       </>}
       right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
-        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
+        {dictOn && <DictateButton target={dictId} className="cshell-icon" />}
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? t('Force stop') : stopping ? t('Stopping') : t('Stop')} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? t('Queue') : t('Send after the current step (⌘Enter to send now)')) : t('Send')} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : compactChip && compactFirst ? 'Compact, then send' : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
-      <textarea
-        ref={area} aria-label="Message to the session" rows={1} data-editing={editing !== null ? '' : undefined} value={text} maxLength={50_000}
-        placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
-        onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
+      <ComposerField
+        ref={area} rich={useApp().settings.richComposer === true} ariaLabel="Message to the session" editing={editing !== null} value={text} maxLength={50_000}
+        placeholder={limit ? t('Queue a message for when the limit lifts') : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
+        onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
+        onCaret={setCaret}
+        onPaste={(e) => { const chat = chatLinkId(e.clipboardData.getData('text/plain')); if (chat) { e.preventDefault(); void tabApi.files(s.id, '', chat).then((r) => { const o = r.sessions?.[0]; if (o) mentionSession(o.id, o.title); else att.setNotice('No session of this repo for that chat link.') }).catch((er) => att.setNotice(errText(er))); return } const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
+          const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === dictId) : null
+          if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', dictId); return }
+          if (stash.onKeyDown(e)) return
+          pasteInline.current = (e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)
           if (open && rows.length) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
           }
+          if (e.key.toLowerCase() === 'z' && !e.shiftKey && (mac ? e.metaKey : e.ctrlKey) && !text && undoReview(s.id)) { e.preventDefault(); return } // Undo in the empty box brings back the chip you just removed
           if (open && e.key === 'Escape') { e.preventDefault(); setHush(true); return }
           if (e.key === 'ArrowUp' && !text && !att.ids.length && editLast && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) { e.preventDefault(); editLast(); return } // like Claude Code: pull the newest waiting message back
           if (e.key === 'Escape' && editing !== null && !e.nativeEvent.isComposing) { e.preventDefault(); const orig = editing; setEditing(null); setText(''); void onSend(orig, false); return } // cancel the edit: the original goes back in line
@@ -230,7 +378,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
             e.preventDefault()
             const now = e.metaKey || e.ctrlKey
             if (now && !text.trim() && !att.ids.length) { if (running && (queued ?? 0) > 0) onSendQueued?.(); return } // Claude Code's chat:sendNow with nothing typed: flush what is queued; nothing to do while idle
-            void go(now)
+            void go(now, !!sessionVariant(e, mac, !!running))
           } }}
       />
       {scratchDlg?.kind === 'project' && <TurnIntoProjectDialog s={s} name={scratchDlg.name} onClose={() => setScratchDlg(null)} onDone={(line) => { setGit({ text: line }); emit('code:update', { sessionId: s.id }) }} />}
@@ -238,5 +386,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       {continueOpen && <ContinueDialog s={s} onClose={() => setContinueOpen(false)} onDone={(_e, id) => { setContinueOpen(false); if (id) openSession(id, s.agentId, s.title) }} />}
       <input ref={pickFile} type="file" multiple hidden data-testid="ct-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
     </ComposerShell>
+    {stripOn && <ComposerContext s={s} ctx={sctx} narrow={narrow} onMove={() => setContinueOpen(true)} />}
+    </>
   )
 }

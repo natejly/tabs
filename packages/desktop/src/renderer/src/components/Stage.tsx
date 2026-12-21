@@ -1,18 +1,24 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { ScopedBot, useApp } from '../context'
+import { settleOpenSession } from '../plugins/claude-code/sessions/settleAdvance'
 import { Avatar, Button, modalOpen } from '../ui'
 import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on, requestCodeComposer } from '../lib/bus'
+import { openDownloadsPage } from '../lib/downloadsPage'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
+import { openBrowserWindow } from '../lib/webTab'
 import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { gridSizes, rects, splitEdgeFor, stackedRects, streamPanes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
-import { isKeyLetter, MODAL, tabArrow } from '../lib/keynav'
+import { inWebTab, isKeyLetter, keyInput, MODAL, tabArrow } from '../lib/keynav'
+import { webMeaning } from '../../../shared/appChords'
+import { layoutChord, narrowView } from '../lib/layoutKeys'
 import { isPage, layoutFor, pickActive, rememberActive, rememberLayout, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
@@ -21,6 +27,10 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
+import { BookmarksHost } from './BookmarksHost'
+import { HistoryDialog } from './HistoryDialog'
+import { TaskManagerDialog } from './TaskManagerDialog'
+import { step as historyStep, visit as historyVisit } from '../lib/stageHistory'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
 import { GridDividers, SplitDrop } from './StageGrid'
@@ -31,8 +41,11 @@ import { Icon } from './icons'
 import { useChatLinks } from './useChatLinks'
 import { pinItemId, pinOfItem, usePinnedSites } from '../lib/pinnedSites'
 import { BrowserStateDriver } from './BrowserStateDriver'
+import { FloatingPreview } from './FloatingPreview'
+import { floatTab, unfloat, useFloat } from '../lib/floatPreview'
 import { useStageScope } from './useStageScope'
 import { useCloseItem } from './useCloseItem'
+import { t } from '../../../shared/i18n'
 import './tabKinds'
 import './stage.css'
 
@@ -61,7 +74,8 @@ function useSize<T extends HTMLElement>() {
 
 /** The chat with the Stage beside it. The chat is always home; the Stage shows one item (two when opened beside) and is hidden when nothing is open. State: lib/stage.ts. */
 export function ChatStage() {
-  const { agents, crews, selected, selectedCrew, select, settings } = useApp()
+  const { agents, crews, crewsReady, selected, selectedCrew, select, settings, toast } = useApp()
+  const settingsRef = useRef(settings); settingsRef.current = settings
   const left = settings.stageSide === 'left' // the Stage sits between the Bot rail and the chat
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
@@ -70,6 +84,8 @@ export function ChatStage() {
   useEffect(() => { const f = () => setWinW(innerWidth); addEventListener('resize', f); return () => removeEventListener('resize', f) }, [])
   const narrow = winW < NARROW
   const N = useRef(narrow); N.current = narrow
+  const [narrowChat, setNarrowChat] = useState(false) // a narrow window's Split (⌘I): the chat over the Stage as a drawer
+  const NC = useRef(narrowChat); NC.current = narrowChat
   // Full: the Stage fills the window and the chat opens as a window from the Bot name in the rail. (In a narrow window the Stage already has the window and the name goes back to Chat only.)
   const strip = st.shown && st.full && !narrow
   const [drawer, setDrawer] = useState(false)
@@ -83,7 +99,8 @@ export function ChatStage() {
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
   const vis = useViewActive(), V = useRef(vis); V.current = vis // the Stage stays mounted (hidden) in Settings: its window shortcuts and bus handlers sleep
-  useEffect(() => on('new-tab', () => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id) }), [])
+  useEffect(() => on('new-tab', (d) => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id, (d as { profile?: string } | undefined)?.profile) }), [])
+  useEffect(() => on('new-window', (d) => { if (V.current && ownerRef.current && !openBrowserWindow(ownerRef.current.id, (d as { private?: boolean } | undefined)?.private === true)) toast(t('A new window needs the desktop app')) }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const half = st.half // the share of the Stage the left (stacked: top) of two items takes; persisted with the split
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
@@ -130,7 +147,21 @@ export function ChatStage() {
   const S = useRef(st); S.current = st
   const mine = (id: string) => { const i = itemOf(st, id); return !!i && visibleFor(i, bots) }
   // The Stage is this Bot's (or crew's): your own pages and its items. Other Bots' items stay open but are not in front.
-  const ids = shownIds(st).filter(mine)
+  // The floating preview (lib/floatPreview.ts): one of this Bot's pages drawn over the chat instead of in the Stage. It is no pane, so it leaves the shown ids.
+  const fl = useFloat()
+  const floating = fl.id && mine(fl.id) ? fl.id : null
+  const floatItem_ = itemOf(st, floating)
+  useEffect(() => { if (fl.id && !itemOf(st, fl.id)) unfloat() }, [st.items, fl.id]) // eslint-disable-line react-hooks/exhaustive-deps -- the tab was closed
+  useEffect(() => { if (fl.id && st.shown && st.current === fl.id) unfloat() }, [st.shown, st.current, fl.id]) // chosen in the strip or shown by a shortcut: it goes back to the Stage
+  const autoFloat = settings.autoFloatPreview === true
+  const AF = useRef(autoFloat); AF.current = autoFloat
+  const wasOn = useRef(st.shown)
+  useEffect(() => { // hiding the Stage floats its front page (Auto-show floating preview)
+    const was = wasOn.current; wasOn.current = st.shown
+    const cur = itemOf(S.current, S.current.current)
+    if (was && !st.shown && AF.current && cur && cur.id !== fl.id && visibleFor(cur, bots) && isPage(cur) && !cur.preview) floatTab(cur.id)
+  }, [st.shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  const ids = shownIds(st).filter(mine).filter((x) => x !== floating)
   const panes = shownPanes(st) // with the empty pane as null: an item's slot is its pane, not its place among the items
   const real = st.split && panes.length >= 2 ? st.split : null // the group on show (it keeps its shape whatever the width)
   // A narrow body: a pair stacks (the shares are heights); three or four panes become equal rows with no dividers (a grid would be unusably tight).
@@ -180,7 +211,8 @@ export function ChatStage() {
     if (sp && !S.current.split && sp.ids.every((x) => x === null || vis(x))) stageDispatch({ t: 'group', group: sp, focus: want ?? sp.ids.find((x) => x !== null) ?? undefined, quiet: true })
     const l = layoutFor(owner) // a Bot never seen keeps the layout on screen
     if (l) {
-      stageDispatch({ t: 'ratio', ratio: l.ratio }); stageDispatch({ t: 'half', half: l.half }); stageDispatch({ t: 'rows', y: l.rows })
+      if (!settingsRef.current.sharedPanelWidth) stageDispatch({ t: 'ratio', ratio: l.ratio }) // Settings > Appearance: one panel width for every Bot
+      stageDispatch({ t: 'half', half: l.half }); stageDispatch({ t: 'rows', y: l.rows })
       const now = layoutOf(S.current), was = !l.shown ? 'hidden' : l.full ? 'full' : 'split'
       if (now !== was && (was === 'hidden' || want)) setLayout(was) // nothing of this Bot's left to show: stay hidden rather than open a blank tab
     }
@@ -192,12 +224,26 @@ export function ChatStage() {
     const known = new Set([...agents.map((a) => a.id), ...crews.crews.map((c) => c.id)])
     const main = agents.find((a) => a.isMain)?.id
     if (main) for (const i of st.items) if (i.kind === 'web' && !i.botId) stageDispatch({ t: 'move', id: i.id, botId: main }) // saved before pages were per Bot
-    if (known.size) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) || (i.kind === 'web' && !i.botId) })
-  }, [agents, crews.crews, st.items])
+    if (known.size && crewsReady) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) || (i.kind === 'web' && !i.botId) })
+  }, [agents, crews.crews, crewsReady, st.items])
 
   // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧], ⌘← ⌘→ (not in a field with text) and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
+  const RS = useRef(false); RS.current = settings.recentSwitcher === true // Ctrl+Tab belongs to the recent-tab switcher (RecentSwitcher.tsx)
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
+  // Back and Forward through the tabs that were in front (lib/stageHistory.ts). A Browser tab in front steps its own pages (WebTab), so these only act on the other kinds.
+  useEffect(() => { if (st.shown && st.current) historyVisit(st.current) }, [st.current, st.shown])
+  useEffect(() => {
+    const go = (dir: 1 | -1) => {
+      const s = S.current
+      if (!s.shown || (s.current && itemOf(s, s.current)?.kind === 'web')) return
+      const to = historyStep(dir, (id) => { const i = itemOf(s, id); return !!i && X.current.bots.has(i.botId) })
+      if (to) stageDispatch({ t: 'focus', id: to })
+    }
+    const off = window.desktop.web?.onNav((d) => { if (d === 'back' || d === 'forward') go(d === 'back' ? -1 : 1) })
+    const off2 = on('stage-history', (d) => go((d as { dir?: number } | undefined)?.dir === 1 ? 1 : -1))
+    return () => { off?.(); off2() }
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!V.current) return
@@ -205,10 +251,22 @@ export function ChatStage() {
       const modal = !!document.querySelector(MODAL) // a dialog, menu or the palette is open: the layout and tab chords stand down for it (KeyNav does too); ⌘W and Esc close the layer elsewhere
       const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey) && !modal
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
-      // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three. They never toggle: pressed again in that layout, nothing changes. ⌘U and ⌘I stay out of the editors (underline, italic).
-      const letter = (['u', 'i', 'o'] as const).find((l) => isKeyLetter(e, l)) // the typed letter, not the key's place: on Dvorak or Colemak the place of ⌘I is ⌘C
-      const pick = mod && !e.shiftKey && (e.altKey ? ({ Digit1: 'hidden', Digit2: 'split', Digit3: 'full' } as const)[e.code as 'Digit1'] : letter && ({ u: 'hidden', i: 'split', o: 'full' } as const)[letter])
-      if (pick && !(!e.altKey && letter !== 'o' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick); return }
+      // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three (lib/layoutKeys.ts). They never toggle: pressed again in that layout, nothing changes. At any width: a window too narrow for Split shows the Stage with the chat over it instead.
+      const pick = layoutChord(e, MAC, modal)
+      if (pick) {
+        eat()
+        if (e.repeat) return
+        if (!N.current) { setLayout(pick); return }
+        const v = narrowView(pick)
+        setLayout(v.layout); setNarrowChat(v.chatOver)
+        if (v.chatOver) setTimeout(() => [...document.querySelectorAll<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')].find((t) => t.offsetParent)?.focus(), 80)
+        return
+      }
+      if (e.key === 'Escape' && N.current && NC.current && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) { // the narrow chat drawer closes first; a field with text keeps Esc
+        const a = document.activeElement as HTMLElement | null
+        if (!(a?.matches?.('textarea, input') && (a as HTMLTextAreaElement).value !== '')) { e.preventDefault(); setNarrowChat(false) }
+        return
+      }
       if (mod && e.altKey && s.shown) { // ⌘⌥\ split right (an empty pane to pick into), ⌘⌥⇧\ split below; ⌘⌥[ ⌘⌥] focus the previous / next pane
         if (e.code === 'Backslash') {
           eat()
@@ -218,10 +276,30 @@ export function ChatStage() {
         }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.shiftKey) { eat(); stageDispatch({ t: 'cyclePane', dir: e.code === 'BracketLeft' ? -1 : 1 }); focusPaneEl(focusedPane(stageGetNow())); return }
       }
+      if (!modal && e.ctrlKey && !e.metaKey && e.shiftKey && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) { eat(); if (!e.repeat) emit('strip-act', { a: e.key === 'PageUp' ? 'move-left' : 'move-right' }); return } // Ctrl+Shift+PageUp/PageDown: move the tab (Chrome)
+      const wm = !modal && !e.defaultPrevented ? webMeaning(keyInput(e), MAC, inWebTab(e.target)) : null // Chrome's meaning while a web tab has focus (shared/appChords.ts); ⌘←/→ there are Back and Forward, WebTab's
+      if (wm?.t === 'bookbar') { eat(); if (!e.repeat) emit('bookmarks', { act: 'bar' }); return } // ⌘⇧B in a web tab: the bookmarks bar (elsewhere it cycles the layout, below)
+      if (wm && wm.t !== 'history') {
+        eat()
+        const ids = T.current.map((t) => t.id)
+        if (wm.t === 'search') { if (!e.repeat) emit('tab-search'); return }
+        const to = !s.shown ? undefined : wm.t === 'step' ? stepTab(ids, F.current, wm.dir) : wm.n === 'last' ? ids[ids.length - 1] : ids[wm.n - 1]
+        if (to) stageDispatch({ t: 'focus', id: to })
+        return
+      }
+      const noBm = (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor], .xterm')
+      if (!modal && !e.defaultPrevented && !noBm && mod) { // Chrome's bookmark keys: ⌘D this page, ⌘⇧D every page, ⌘⌥B the manager
+        if (!e.altKey && isKeyLetter(e, 'd') && !(e.shiftKey && /^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? ''))) { eat(); if (!e.repeat) emit('bookmarks', { act: e.shiftKey ? 'all' : 'star-front' }); return }
+        if (e.altKey && !e.shiftKey && e.code === 'KeyB' && !/^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? '')) { // a coding session tab keeps ⌘⌥B for Switch branch; the Bookmarks menu opens the manager there
+          eat(); if (!e.repeat) emit('bookmarks', { act: 'manager' }); return }
+      }
+      if (mod && !e.shiftKey && !e.altKey && isKeyLetter(e, 'y')) { eat(); if (!e.repeat) emit('open-history'); return } // ⌘Y: the History page
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
+        if (isKeyLetter(e, 'j') && !(['code', 'codeview'] as string[]).includes(s.items.find((i) => i.id === s.current)?.kind ?? '')) { eat(); const o = X.current.owner; if (o && !e.repeat) openDownloadsPage(o.id); return } // ⌘⇧J: the Downloads page (Chrome); a coding tab in front keeps it for its terminal view
         if (isKeyLetter(e, 't')) { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
+        if (isKeyLetter(e, 's')) { eat(); if (!e.repeat) void settleOpenSession(); return } // ⌘⇧S: settle the open session and show the next
         if (isKeyLetter(e, 'i')) { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
         if (isKeyLetter(e, 'c') && X.current.codeOn && X.current.owner?.kind === 'bot' && !X.current.crew) { eat(); if (!e.repeat) requestCodeComposer(X.current.owner.id); return }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
@@ -241,6 +319,7 @@ export function ChatStage() {
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.ids.includes(s.current)) return
+        if ((e.target as HTMLElement | null)?.closest?.('.ct[data-esc-turn]') || document.querySelector(`[data-tab="${CSS.escape(s.current)}"] .ct[data-esc-turn]`)) return // a running coding tab: Esc interrupts its turn first (its own handler); a second Esc, once idle, leaves the split
         if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return // an open popover (or an overlay that closes itself) owns Escape even when focus has left it
         e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
@@ -252,25 +331,27 @@ export function ChatStage() {
         if (to) { eat(); stageDispatch({ t: 'focus', id: to }) } // no strip or no tab: the key stays with the page (caret, scroll)
         return
       }
-      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !modal) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
+      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !modal && !RS.current) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
         eat()
         const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.shiftKey ? -1 : 1) : undefined
         if (to) stageDispatch({ t: 'focus', id: to })
       }
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', () => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to || pinOfItem(to)) setLayout('hidden'); else close(to) }) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
+    const offClose = on('close-focus', (d) => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to || pinOfItem(to)) setLayout('hidden'); else { const last = T.current.length <= 1 && (d as { web?: boolean } | undefined)?.web === true; close(to); if (last) window.close() } }) // from a web tab the last tab takes the window with it (Chrome; main hides the window to the tray) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
     // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
     const offFocus = on('focus-composer', (d) => {
       if (!V.current) return
       const at = (d as { at?: number } | undefined)?.at ?? Date.now()
       if (D.current.strip) { setDrawer(true); return } // browse mode: the chat slides over the page
+      if (N.current && NC.current && S.current.shown) { setTimeout(() => [...document.querySelectorAll<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')].find((t) => t.offsetParent)?.focus(), 0); return } // the narrow chat drawer is already up
       if (!N.current || !S.current.shown || shownAt.current > at) return
       stageDispatch({ t: 'hide' })
       setTimeout(() => [...document.querySelectorAll<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')].find((t) => t.offsetParent)?.focus(), 80) // the chat has just come back (and may be a different Bot's)
     })
-    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus() }
+    const offDl = on('open-downloads', () => { const o = X.current.owner; if (o) openDownloadsPage(o.id) })
+    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus(); offDl() }
   }, [close])
 
   // A page's icon dragged onto a Bot in the rail: that page's hand-off sheet opens with the Bot preselected (never a silent hand-off).
@@ -307,7 +388,7 @@ export function ChatStage() {
   const { held } = useBotWeb()
   const hold = heldIds(st.items, held)
   const streams = useMemo(() => streamPanes(ids, front), [ids.join('|'), front]) // eslint-disable-line react-hooks/exhaustive-deps
-  const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id)) // item order is stable: React never moves a mounted page's node (that would reload it)
+  const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id) || i.id === floating) // item order is stable: React never moves a mounted page's node (that would reload it)
 
   const divide = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -336,46 +417,52 @@ export function ChatStage() {
     : null
   // ponytail: the last 8 visited Bots' chats stay mounted (hidden, scoped to their own Bot); lib/keepAlive.ts holds the LRU. A crew's thread is not kept.
   const botChats = <KeepAlive active={selectedCrew ? null : selected?.id ?? null} render={(id) => { const a = agents.find((x) => x.id === id && x.kind === 'bot'); return a ? <ScopedBot agent={a}><Chat bare /></ScopedBot> : null }} />
-  const chatHidden = narrow && on_
+  useEffect(() => { if (!narrow || !on_) setNarrowChat(false) }, [narrow, on_])
+  const chatOver = narrow && on_ && narrowChat
+  const chatHidden = narrow && on_ && !narrowChat
   // The Bot name in Full: the chat comes over the Stage as a window, or, in a narrow window, back as the view (Chat only).
   const onChat = () => { if (N.current) setLayout('hidden'); else flip() }
   return (
     <div className="chat-stage" ref={root} data-side={left ? 'left' : 'right'} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined} data-full={strip || undefined}>
       <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} onChat={onChat} />
       <div className="cs-body">
-        <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label="Chat" style={strip && expanded ? { width: side.w } : undefined}>
+        <section className={`cs-chat${chatOver ? ' over' : ''}${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label={t('Chat')} style={strip && expanded ? { width: side.w } : undefined}>
           <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined} data-moved={strip && !expanded && box.moved ? '' : undefined}>
-            {chat}{botChats}
+            <ViewActive.Provider value={vis && !chatHidden && !(strip && !drawer)}>{chat}{botChats}</ViewActive.Provider>{/* narrow-with-Stage or the Full strip hides the chat by layout: its composer must not take prefill, focus or drops either */}
             {strip && <div className="cr-h cr-l" data-testid="chat-resize-l" {...(expanded ? side.grab : box.grab({ l: true }))} />}
             {strip && ( // the window's header: drag it anywhere (not docked), Close folds it into the edge tab, Expand gives the chat the whole window (Chat only)
               <div className="cs-win-h" data-testid="chat-drag" {...(expanded ? {} : box.drag)}>
-                <Button type="button" variant="ghost" size="sm" icon={expanded ? 'collapse' : 'panel'} className="icon" data-testid="chat-expand" aria-label={expanded ? 'Collapse to window' : 'Dock as sidebar'} tip={expanded ? 'Collapse to window' : 'Dock as sidebar'} onClick={() => setExpand(!expanded)} />
-                <Button type="button" variant="ghost" size="sm" icon="expand" className="icon" data-testid="chat-full" aria-label="Expand chat" tip="Expand chat" onClick={() => { setDrawer(false); setLayout('hidden') }} />
-                <Button type="button" variant="ghost" size="sm" icon="x" className="icon" data-testid="chat-close" aria-label="Close chat" tip="Close chat" onClick={() => { if (expanded) setExpand(false); setDrawer(false) }} />
+                <Button type="button" variant="ghost" size="sm" icon={expanded ? 'collapse' : 'panel'} className="icon" data-testid="chat-expand" aria-label={expanded ? t('Collapse to window') : t('Dock as sidebar')} tip={expanded ? 'Collapse to window' : 'Dock as sidebar'} onClick={() => setExpand(!expanded)} />
+                <Button type="button" variant="ghost" size="sm" icon="expand" className="icon" data-testid="chat-full" aria-label={t('Expand chat')} tip="Expand chat" onClick={() => { setDrawer(false); setLayout('hidden') }} />
+                <Button type="button" variant="ghost" size="sm" icon="x" className="icon" data-testid="chat-close" aria-label={t('Close chat')} tip="Close chat" onClick={() => { if (expanded) setExpand(false); setDrawer(false) }} />
               </div>
             )}
           </div>
         </section>
-        {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
-        <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
+        {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label={t('Resize Stage')} aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
+        <aside className={`stage${on_ ? '' : ' off'}`} aria-label={t('Stage')} {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
           <div className="stage-body" ref={body} data-panes={panes.length || ids.length} data-stacked={stacked && panes.length >= 2 ? '' : undefined} data-flat={flat || undefined}>
-            {mounted.map((i) => { const at = ids.includes(i.id) ? panes.indexOf(i.id) : -1; return <Item key={i.id} item={i} slot={at} count={panes.length} rect={at >= 0 ? paneRects[at] : undefined} focused={front === i.id && st.pane === null} stream={streams.has(i.id)} /> })}
+            {mounted.map((i) => { const at = ids.includes(i.id) ? panes.indexOf(i.id) : -1; return <Item key={i.id} item={i} slot={at} count={panes.length} rect={at >= 0 ? paneRects[at] : undefined} focused={front === i.id && st.pane === null} stream={streams.has(i.id)} floating={i.id === floating} /> })}
             {panes.map((p, at) => p === null && paneRects[at] && <EmptyPane key="empty" slot={at} rect={paneRects[at]!} focused={st.pane === at} active={vis} bots={bots} shown={new Set(ids)} />)}
             {grid && real && ids.length === real.ids.filter((x) => x !== null).length && !flat && <GridDividers grid={grid} sizes={gridSizes(grid, half, st.rows)} bodyW={bodyW} bodyH={bodyH} />}
             {ids.length === 0 && panes.length === 0 && (
-              <div className="stage-empty"><p className="hint">Nothing open yet.</p><Button variant="ghost" icon="plus" onClick={() => emit('new-tab')}>New tab ({MAC ? '⌘' : 'Ctrl+'}T)</Button></div>
+              <div className="stage-empty"><p className="hint">{t('Nothing open yet.')}</p><Button variant="ghost" icon="plus" onClick={() => emit('new-tab')}>{t('New tab ({v0}T)', { v0: MAC ? '⌘' : 'Ctrl+' })}</Button></div>
             )}
           </div>
-          {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
+          {on_ && <NeedsToast chatShown={chatOver || !(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         {on_ && (narrow || strip) && ownerBot && ( // Full: the way back to the chat from the window edge, also where macOS full screen hides the pill. Avatar only (the name is in the label and tooltip). A click toggles the window (it stays up until closed); the window folds back into this tab. A narrow window has no window to float: a press goes back to Chat only.
           <button type="button" className="chat-edge" data-testid="chat-edge-tab" data-open={strip && drawer ? '' : undefined} aria-pressed={strip ? drawer : undefined} aria-label={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} title={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} onClick={() => { if (narrow) setLayout('hidden'); else setDrawer((d) => !d) }}>
             <Avatar agent={ownerBot} size={26} />
           </button>
         )}
+        {floatItem_ && <FloatingPreview item={floatItem_} />}
         {drag && on_ && front && <SplitDrop target={body} group={real} panes={panes} paneRects={paneRects} current={front} dragId={drag.id} />}
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
+      <HistoryDialog {...(ownerBot ? { botId: ownerBot.id } : {})} />
+      <TaskManagerDialog />
+      <BookmarksHost {...(ownerBot ? { botId: ownerBot.id } : {})} />
     </div>
   )
 }
@@ -396,7 +483,7 @@ const paneBox = (rect: PaneRect) => ({ style: { left: `${rect.left * 100}%`, top
 function EmptyPane({ slot, rect, focused, active, bots, shown }: { slot: number; rect: PaneRect; focused: boolean; active: boolean; bots: ReadonlySet<string>; shown: ReadonlySet<string> }) {
   const b = paneBox(rect)
   return (
-    <div className={`stage-item split pane-empty${focused ? ' focused' : ''}`} data-slot={slot} data-l={b['data-l']} data-t={b['data-t']} data-kind="picker" role="group" aria-label="Empty pane" style={b.style}
+    <div className={`stage-item split pane-empty${focused ? ' focused' : ''}`} data-slot={slot} data-l={b['data-l']} data-t={b['data-t']} data-kind="picker" role="group" aria-label={t('Empty pane')} style={b.style}
       onPointerDownCapture={() => { if (!focused) stageDispatch({ t: 'focusPane', index: slot }) }}>
       <PanePicker index={slot} focused={focused} active={active} bots={bots} shown={shown} />
     </div>
@@ -404,12 +491,14 @@ function EmptyPane({ slot, rect, focused, active, bots, shown }: { slot: number;
 }
 
 /** One item in the Stage: shown in its slot, or parked invisible at full size (a page that stays mounted). */
-const Item = memo(function Item({ item, slot, count, rect, focused, stream }: { item: StageItem; slot: number; count: number; rect?: PaneRect; focused: boolean; /** This pane may hold a live event stream (lib/splitGrid streamPanes). */ stream: boolean }) {
+const Item = memo(function Item({ item, slot, count: panes, rect, focused, stream, floating }: { item: StageItem; slot: number; count: number; rect?: PaneRect; focused: boolean; /** This pane may hold a live event stream (lib/splitGrid streamPanes). */ stream: boolean; /** Drawn in the floating preview (lib/floatPreview.ts), not in a pane. */ floating?: boolean }) {
   const { agents } = useApp()
   const close = useCloseItem()
   const bot = agents.find((a) => a.id === item.botId)
   const View = tabKindOf(item.kind)?.component
-  const hidden = slot < 0
+  const host = useFloat().host
+  const hidden = slot < 0 && !floating
+  const count = floating ? 1 : panes // the floating preview is a pane of one
   const parentLive = useViewActive()
   const props: TabViewProps = useMemo(() => ({
     tab: item, focused, close: () => close(item.id),
@@ -426,18 +515,19 @@ const Item = memo(function Item({ item, slot, count, rect, focused, stream }: { 
   const grid = count > 1 && !hidden && !!rect
   const b = grid ? paneBox(rect!) : null
   const press = useCallback(() => { if (count > 1 && !focused) stageDispatch({ t: 'focus', id: item.id }) }, [count, focused, item.id])
-  return (
+  const el = (
     <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-l={b?.['data-l']} data-t={b?.['data-t']} data-bot={item.botId} data-kind={item.kind}
       role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} tabIndex={-1} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...b?.style }}
       onPointerDownCapture={press} onFocusCapture={press}>
       {count > 1 && !hidden && <div className="stage-item-head" data-focused={focused || undefined}>
         <span className="sih-ico" aria-hidden="true"><TabGlyph item={item} bot={item.kind === 'browser' || item.kind === 'botweb' ? bot : undefined} size={14} /></span>
         <span className="sih-title truncate">{tabTitle(item)}</span>
-        <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label="Close pane" tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />
+        <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label={t('Close pane')} tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />
       </div>}
-      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><ViewActive.Provider value={parentLive && !hidden}><StreamSlot.Provider value={stream}><View {...props} /></StreamSlot.Provider></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
+      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>{t('This could not be shown.')}</p></div>}><ViewActive.Provider value={parentLive && !hidden}><StreamSlot.Provider value={stream}><View {...props} /></StreamSlot.Provider></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>{t('This kind of item is not available.')}</p></div>}
     </div>
   )
+  return floating ? (host ? createPortal(el, host) : null) : el
 })
 
 /** "<Bot> needs you: <one line> · Open", at the Stage's bottom-left, while a Bot waits on an approval you cannot see (its chat is behind the page). */
@@ -477,9 +567,9 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
   return (
     <div className="stage-toast bot-scope" style={botStyleOf(bot)} role="status" data-testid="needs-toast">
       <span className="stage-toast-face"><Avatar agent={bot} size={20} /><span className="stage-toast-dot" aria-hidden="true" /></span>
-      <span className="stage-toast-text truncate">{bot.name} needs you: {line}</span>
-      <Button size="sm" className="stage-toast-open" onClick={open}>Open</Button>
-      <Button variant="ghost" size="sm" icon="x" aria-label="Dismiss" onClick={() => setGone((g) => new Set([...g, hit.approvalId]))} />
+      <span className="stage-toast-text truncate">{t('{name} needs you: {line}', { name: bot.name, line })}</span>
+      <Button size="sm" className="stage-toast-open" onClick={open}>{t('Open')}</Button>
+      <Button variant="ghost" size="sm" icon="x" aria-label={t('Dismiss')} onClick={() => setGone((g) => new Set([...g, hit.approvalId]))} />
     </div>
   )
 }

@@ -14,6 +14,7 @@ struct PendingFile: Identifiable, Equatable {
 }
 
 struct ScreenRoute: Identifiable, Equatable { var id: String }
+struct TalkRoute: Identifiable, Equatable { var id: String }
 
 @MainActor
 @Observable
@@ -38,6 +39,13 @@ final class AppState {
     var autonomy = "high"
     /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
     var pendingList: [PendingApproval] = []
+    /// Today's spend and the daily budget, for the widgets (refreshed with the Bots).
+    var todaySpend: Double?
+    /// Agent-made Home Screen widgets, mirrored from the server (empty while that plugin is off).
+    var homeWidgets: [HomeWidget] = []
+    var dailyBudget: Double?
+    /// Claude and Codex plan limits for the usage widget (`GET /api/usage/limits`).
+    var planUsage: [PlanUsage] = []
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
     var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
     /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
@@ -86,7 +94,7 @@ final class AppState {
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
-    var locked = false
+    var locked = false { didSet { if oldValue && !locked { openPendingTalk() } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
@@ -106,6 +114,15 @@ final class AppState {
     var screen: ScreenRoute?
     /// The coding-terminal panel (Claude Code sessions on the Mac) for this Bot.
     var terminals: ScreenRoute?
+    /// Hands-free talk with this Bot. A Siri Shortcut, the Action button, Control Center or `boathouse://talk` sets it.
+    var talk: TalkRoute?
+    /// The call shrunk to its top pill; the full call screen is the default.
+    var talkMinimized = false
+    /// A `boathouse://talk` link (from Safari or any app) asks first: it must never open the microphone by itself. Siri, the Action button and Control Center are the owner's own gestures and start at once.
+    var askTalk = false
+    @ObservationIgnored var talkAskAgent: String?
+    @ObservationIgnored private var pendingTalk = false
+    @ObservationIgnored private var pendingTalkAgent: String?
     /// Open the screen already holding control (the handoff card's Take control).
     var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
@@ -185,6 +202,12 @@ final class AppState {
             locked = lockEnabled
             api = BoathouseAPI(baseURL: c.url, token: c.token)
         }
+        NotificationCenter.default.addObserver(forName: .boathouseTalk, object: nil, queue: .main) { [weak self] note in
+            let id = note.userInfo?["agentId"] as? String
+            MainActor.assumeIsolated { TalkIntent.pending = false }
+            Task { @MainActor in self?.beginTalk(agentId: id) }
+        }
+        if TalkIntent.pending { TalkIntent.pending = false; pendingTalk = true }  // cold launch from the Action button
         watchOutbox()
     }
 
@@ -293,7 +316,7 @@ final class AppState {
             async let loaded: Void = refresh()
             _ = await (checked, loaded)
             recomputeBanner()
-            if !unauthorized { await refreshTokenIfDue(); await replayOutbox(); await syncMeshIfDue() }
+            if !unauthorized { await refreshTokenIfDue(); await replayOutbox(); await syncMeshIfDue(); openPendingTalk() }
         }
         startHealthLoop()
     }
@@ -738,6 +761,9 @@ final class AppState {
         case .screen(let id):
             open(agentId: id)
             screen = ScreenRoute(id: id)
+        case .talk(let id): talkAskAgent = id; askTalk = true
+        case .newBot: showNewBot = true
+        case .widgetPress(let id, let el, let idx): Task { await pressHomeWidget(id: id, element: el, index: idx) }
         case .mainChat:
             if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
         case .pair(let u, let code):
@@ -759,6 +785,32 @@ final class AppState {
         path = [.chat(agentId)]
     }
 
+    /// Siri, the Action button and `boathouse://talk` land here. Waits for the Face ID unlock and for the Bot list; never opens the mic while locked.
+    func beginTalk(agentId: String? = nil) {
+        if let agentId { pendingTalkAgent = agentId }
+        guard !locked else { pendingTalk = true; return }
+        guard let id = pendingTalkAgent ?? agentId ?? agents.callTarget?.id else { pendingTalk = true; return }
+        pendingTalk = false; pendingTalkAgent = nil
+        open(agentId: id)
+        talkMinimized = false
+        talk = TalkRoute(id: id)
+    }
+
+    func openPendingTalk() {
+        guard pendingTalk else { return }
+        beginTalk()
+    }
+
+    /// A stale request must not fire on a later open.
+    func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil; askTalk = false; talkAskAgent = nil }
+
+    /// The owner tapped Start on the "Start a call?" question.
+    func confirmTalk() {
+        let id = talkAskAgent
+        askTalk = false; talkAskAgent = nil
+        beginTalk(agentId: id)
+    }
+
     // MARK: data
 
     func refresh() async {
@@ -775,7 +827,7 @@ final class AppState {
             autonomy = settings["autonomy"]?.stringValue ?? "high"
             Appearance.apply(server: settings) // theme/accent picked on the Mac or here
             persistAgents(); persistCrews()
-            Task { await refreshApprovals() }
+            Task { await refreshApprovals(); await refreshSpend(); await syncHomeWidgets(); publishActivity() }
             if let p = try? await api.agentPreviews() { previews = p }
             healthOK = true; hostReachable = true; unauthorized = false
         } catch APIError.unauthorized { unauthorized = true }

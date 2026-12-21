@@ -2,6 +2,7 @@ import type { Agent, RecoveryItem } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
+import { kvSet } from '../../db.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
 import { codeBus } from '../claude-code/store.js'
@@ -11,6 +12,7 @@ import { reconcile } from './reconcile.js'
 import { dismissEntry, resumeEntry } from './resume.js'
 import { sync } from './sync.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import * as service from './service.js'
 
 export type AutoResume = 'ask' | 'auto'
 const TICK_MS = 5000
@@ -66,14 +68,20 @@ function holdResume(ctx: Ctx, agent: Agent, info: { source: string }): boolean {
   const id = `turn:${agent.id}`
   const now = Date.now()
   const cur = j.get(id)
-  const resumes = cur && cur.status !== 'finished' && cur.status !== 'dismissed' ? Number(cur.data.resumes ?? 0) : 0
+  if (cur?.status === 'dismissed') return true // the owner dismissed it: stay held, say nothing
+  const resumes = cur && cur.status !== 'finished' ? Number(cur.data.resumes ?? 0) : 0
   const auto = mayAuto(ctx) && resumes < MAX_AUTO_RESUMES
   j.upsert({
     id, kind: 'turn', title: `${agent.name} was mid-turn`, agentId: agent.id, chatId: agent.currentSessionId, startedAt: cur?.startedAt ?? now,
-    status: cur?.status === 'dismissed' ? 'dismissed' : auto ? 'resumed' : 'interrupted', interruptedAt: cur?.interruptedAt ?? now, data: { agentId: agent.id, sessionId: agent.currentSessionId, source: info.source, resumes: resumes + (auto ? 1 : 0) },
+    status: auto ? 'resumed' : 'interrupted', interruptedAt: cur?.interruptedAt ?? now, data: { agentId: agent.id, sessionId: agent.currentSessionId, source: info.source, resumes: resumes + (auto ? 1 : 0) },
   }, now)
   flush(ctx)
   return !auto
+}
+
+/** A dismissed turn must not come back at the next boot: drop the crash marker that would revive it. */
+function clearMarker(ctx: Ctx, e?: { kind: string; agentId?: string }): void {
+  if (e?.kind === 'turn' && e.agentId) kvSet(ctx.db, `inflight:${e.agentId}`, '')
 }
 
 const recovery: PluginManifest = {
@@ -139,6 +147,20 @@ const recovery: PluginManifest = {
       settings(ctx).put({ id: 'main', autoResume: b.autoResume })
       return c.json({ autoResume: b.autoResume })
     })
+    // P28: the server as a login-start background service (macOS, off by default, needs a node-run server).
+    app.get('/api/recovery/service', (c) => c.json(service.status(ctx.cfg.dataRoot)))
+    app.put('/api/recovery/service', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const b = (await c.req.json().catch(() => ({}))) as { installed?: unknown }
+      if (typeof b.installed !== 'boolean') throw new HttpError(400, 'installed must be true or false')
+      ctx.audit.log('server_service', undefined, { installed: b.installed })
+      return c.json(b.installed ? service.install(ctx.cfg.dataRoot, ctx.cfg.port) : service.uninstall(ctx.cfg.dataRoot))
+    })
+    app.post('/api/recovery/service/restart', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      ctx.audit.log('server_service', undefined, { restart: true })
+      return c.json(service.restart(ctx.cfg.dataRoot))
+    })
     app.post('/api/recovery/resume-all', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       const results: { id: string; ok: boolean; error?: string }[] = []
@@ -154,7 +176,7 @@ const recovery: PluginManifest = {
       const e = await resumeEntry(ctx, st().j, c.req.param('id'), { confirm: b.confirm === true, resumedBy: 'owner' }).finally(() => flush(ctx))
       return c.json({ ok: true, item: toItem(ctx, e) })
     })
-    app.post('/api/recovery/:id/dismiss', (c) => (dismissEntry(st().j, c.req.param('id')), flush(ctx), c.json({ ok: true })))
+    app.post('/api/recovery/:id/dismiss', (c) => (dismissEntry(st().j, c.req.param('id')), clearMarker(ctx, st().j.get(c.req.param('id'))), flush(ctx), c.json({ ok: true })))
   },
 }
 export default recovery

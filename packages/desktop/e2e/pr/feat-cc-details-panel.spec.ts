@@ -65,7 +65,7 @@ test('details panel: toggles, shows its sections, opens the diff from Changes, p
   await expect(page.getByTestId('dp-servers').locator('li')).toHaveCount(4)
   await expect(page.getByTestId('dp-servers')).toContainText('localhost:4000')
   await expect(page.getByTestId('dp-servers')).toContainText('Agent · Tabs Helper')
-  await expect(page.getByTestId('dp-lineage')).toContainText('Previous agents')
+  await expect(page.getByTestId('dp-lineage')).toContainText('Related sessions')
   await expect(page.getByTestId('dp-lineage')).toContainText('5')
   await expect(panel.getByText('Show 1 more')).toBeVisible()
   await page.waitForTimeout(500)

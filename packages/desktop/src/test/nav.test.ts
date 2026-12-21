@@ -8,7 +8,7 @@ import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, b
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'models') // Usage folded into Models
   assert.equal(settingsPage('settings:usage'), 'models')
-  assert.equal(settingsPage('settings:voice'), 'shortcuts') // voice was archived: its page is Shortcuts
+  assert.equal(settingsPage('settings:voice'), 'voice') // the Voice page is back (T3 parity)
   assert.equal(settingsPage('settings:providers'), null) // retired id, no longer aliased
   assert.equal(settingsPage('activity'), 'safety')
   assert.equal(settingsPage('settings:health'), 'advanced/server')
@@ -27,21 +27,21 @@ test('deep links map to settings pages', () => {
 })
 
 test('the retired ids still aliased resolve to their new home; the rest were removed when nothing produced them', () => {
-  assert.deepEqual(ALIASES, { activity: 'safety', health: 'advanced/server', voice: 'shortcuts', privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server' })
+  assert.deepEqual(ALIASES, { activity: 'safety', health: 'advanced/server', keybindings: 'shortcuts', privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server' })
   for (const [old, now] of Object.entries(ALIASES)) {
     assert.equal(settingsPage(`settings:${old}`), now, old)
     assert.equal(resolvePage(old), now, old)
     assert.ok((SETTINGS_PAGES as readonly string[]).includes(now), `${old} -> ${now} is a real page`)
   }
-  for (const gone of ['providers', 'routines', 'apps', 'plugins', 'system', 'rawhealth', 'limits', 'appearance']) assert.equal(resolvePage(gone), null, gone)
+  for (const gone of ['providers', 'routines', 'apps', 'plugins', 'system', 'rawhealth', 'limits']) assert.equal(resolvePage(gone), null, gone)
   // no alias shadows a live page id
   for (const p of SETTINGS_PAGES) assert.equal(p in ALIASES, false, p)
   // pages that survived keep their own id
-  for (const p of ['general', 'models', 'shortcuts', 'safety', 'advanced']) assert.equal(resolvePage(p), p)
+  for (const p of ['general', 'appearance', 'models', 'shortcuts', 'safety', 'advanced', 'labs', 'about']) assert.equal(resolvePage(p), p)
 })
 
-test('five everyday pages and Advanced, then the three Dev-only pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced'])
+test('the everyday pages, Advanced, Labs and About, then the three Dev-only pages', () => {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
 })
@@ -98,7 +98,8 @@ test('iOS Parity.swift page lists mirror nav.ts', () => {
   const swift = fs.readFileSync(file, 'utf8')
   const arr = (name: string) => [...new RegExp(`static let ${name} = \\[([^\\]]*)\\]`).exec(swift)![1]!.matchAll(/"([\w/]+)"/g)].map((m) => m[1]!)
   const fix = 'update ios/BoathouseKit/Sources/BoathouseKit/Parity.swift to match packages/desktop/src/renderer/src/lib/nav.ts'
-  assert.deepEqual(arr('desktopPages'), visibleSettingsPages(false), `SettingsPage.desktopPages drifted from visibleSettingsPages(false): ${fix}`)
+  const desktopOnly = ['appearance', 'chat', 'tools', 'voice', 'snapshots', 'archive', 'labs', 'about'] // the phone's General page holds its theme, tool-call and Dev mode switches; these pages have no phone screen
+  assert.deepEqual(arr('desktopPages'), visibleSettingsPages(false).filter((p) => !desktopOnly.includes(p)), `SettingsPage.desktopPages drifted from visibleSettingsPages(false): ${fix}`)
   assert.deepEqual(arr('devPages'), [...ADVANCED_PAGES], `SettingsPage.devPages drifted from ADVANCED_PAGES: ${fix}`)
   const phone = /case ([\w, ]+)\n/.exec(swift.slice(swift.indexOf('enum SettingsPage')))![1]!.split(',').map((x) => x.trim())
   const asDesktop: Record<string, string> = { autonomy: 'safety' } // the phone's Permissions page is the desktop's Safety
@@ -120,7 +121,7 @@ test('every settings: target a plugin, server string or screen emits opens the p
     'settings:health': { dev: 'advanced/server', plain: 'general' }, // findings render on Server & logs; plain mode has no such page and falls back to General
     'settings:models': { dev: 'models', plain: 'models' },
     'settings:usage': { dev: 'models', plain: 'models' },
-    'settings:voice': { dev: 'shortcuts', plain: 'shortcuts' }, // retired id, aliased
+    'settings:voice': { dev: 'voice', plain: 'voice' },
     'settings:shortcuts': { dev: 'shortcuts', plain: 'shortcuts' },
     'settings:advanced/engines': { dev: 'advanced/engines', plain: 'general' },
     'settings:general': { dev: 'general', plain: 'general' },

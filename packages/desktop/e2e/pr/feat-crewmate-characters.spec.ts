@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 
@@ -38,7 +38,7 @@ test('rail Bots are solid Crewmates in both themes', async ({ page, env, theme: 
 
 test('chat header shows the Bot as a Crewmate', async ({ page, env, theme: project }) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const id = page.locator('[data-testid="chat-identity"] .crewmate, .chat-head .crewmate').first()
   await expect(id).toBeVisible()
   for (const theme of THEMES) {
@@ -97,7 +97,7 @@ test('perf: idle with the full rail visible, and the 30x48px + 1x160px scene', a
   }
   const results = []
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   await page.mouse.move(1500, 900)
   await page.waitForTimeout(3000)
   results.push(await run('rail-idle'))

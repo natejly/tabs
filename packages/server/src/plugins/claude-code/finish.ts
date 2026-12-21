@@ -1,11 +1,14 @@
 import fs from 'node:fs'
+import { backgroundPaused } from '../health/background.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { viewPr } from './forge/index.js'
+import { prInRepo, viewPr } from './forge/index.js'
 import { gather } from './facts.js'
 import { BRANCH_NAME, git, removeWorktree } from './git.js'
+import { runAutomatic, stopActions } from './projectactions.js'
 import { ownWorktree } from './ship.js'
 import { prune } from './checkpoint.js'
+import { removeTaskRepos } from './taskfolder.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
@@ -28,10 +31,13 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   const repo = repoOf(ctx, s.repoId)
   if (!repo || !s.branch || !BRANCH_NAME.test(s.branch) || s.cwd === repo.path || !ownWorktree(s, repo.path)) return keep('it is not a task worktree Tabs made')
   if (sharedWorktree(ctx, s)) return keep('another session is using it')
+  if (s.taskRepos?.length) { const k = await removeTaskRepos(s); if (k.length) return keep(`${k.length} repository worktree${k.length === 1 ? '' : 's'} could not be removed (changes or unpushed work)`) } // the other repositories of a task folder go first: they sit inside this folder
   const f = await gather({ cwd: s.cwd, branch: s.branch, ship: s.ship, prev: s.result, now: clock.now(), fallbackBase: repo.base, noPr: true })
   if (f.dirty === undefined || f.commitsAhead === undefined) return keep('git could not be read to check it')
   if (f.dirty) return keep('uncommitted changes')
   if (f.commitsAhead > 0 && !f.pushed) return keep(`${f.commitsAhead} commit${f.commitsAhead === 1 ? '' : 's'} not pushed`)
+  stopActions(s.id) // a dev server an action started dies with the worktree it runs in
+  await runAutomatic(ctx, s, 'settle').catch(() => {}) // project file settle actions run in the worktree just before git removes it
   try { await removeWorktree(repo.path, s.cwd, s.id) } catch (e) { return keep(`git would not remove it (${String((e as { stderr?: unknown }).stderr ?? e).split('\n')[0]!.slice(0, 120)})`) }
   r.worktreeGone = true
   delete r.worktreeKept
@@ -55,6 +61,7 @@ export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
   }
   delete fresh.result.lastPollError
   if (fresh.branch && got.pr.head && got.pr.head !== fresh.branch) return save(ctx, fresh)
+  if (!(await prInRepo(got.pr.url, fs.existsSync(s.cwd) ? s.cwd : repoOf(ctx, s.repoId)?.path))) return save(ctx, fresh) // a PR in another repository is not this task's
   const was = fresh.result.pr?.state
   fresh.result.pr = { url: got.pr.url, number: got.pr.number, state: got.pr.state, draft: got.pr.draft, checks: got.pr.checks, verifiedAt: clock.now() }
   fresh.result.reviewOn = 'pr'
@@ -66,6 +73,7 @@ export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
 
 /** From the 15 s tick: about every 2 minutes per session, never overlapping. Only parked sessions whose PR is open (or expected). */
 export async function pollPrs(ctx: Ctx): Promise<void> {
+  if (backgroundPaused(ctx)) return
   const st = state(ctx)
   if (st.busy) return
   st.busy = true

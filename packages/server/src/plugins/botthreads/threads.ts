@@ -1,4 +1,4 @@
-import type { Agent, Entry, ThreadInfo } from '@boathouse/protocol'
+import { hasHiddenTag, normalizeTags, parseHiddenTags, type Agent, type Entry, type ThreadInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { clearCheckpoint, clearLedger } from '../../checkpoint.js'
@@ -22,6 +22,8 @@ export interface Thread {
   lastMessage?: string
   /** The Bot's Main chat (see mainThread). */
   main?: boolean
+  /** Free-text tags the owner set from the thread menu (protocol threadTags.ts). */
+  tags?: string[]
   // Rows from before one-chat-per-Bot may still carry lastReplyAt, seenAt, archived, pinned, order and compare: never read.
 }
 
@@ -68,9 +70,11 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   mainThread(ctx, agent)
   const load = ctx.loop.chatLoad(agent.id)
   const asking = new Set(waiting.get(ctx)?.values())
-  return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
+  const hidden = ctx.settings.pluginSetting('claude-code', 'hideTaggedThreads') === true ? parseHiddenTags(ctx.settings.pluginSetting('claude-code', 'hiddenThreadTags')) : []
+  // The Main chat is the Bot's one live chat: tagging it never hides it. Old threads carrying a hidden tag leave the list for every client.
+  return store(ctx).list(agent.id).filter((t) => t.main || !hasHiddenTag(t.tags, hidden)).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt,
-    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', ...(t.main ? { main: true } : {}),
+    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', ...(t.main ? { main: true } : {}), ...(t.tags?.length ? { tags: t.tags } : {}),
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
 }
@@ -120,6 +124,19 @@ export function onEntry(ctx: Ctx, e: Entry): void {
   if (b.kind === 'user_message' || b.kind === 'assistant_text') { const x = excerpt(b.text); if (x) next.lastMessage = x }
   store(ctx).put(next)
   push(ctx, e.agentId)
+}
+
+/** Set a thread's tags (the thread menu). */
+export function setTags(ctx: Ctx, agentId: string, sid: string, input: unknown): ThreadInfo {
+  const a = ctx.agents.get(agentId)
+  if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+  const t = store(ctx).get(sid)
+  if (!t || t.agentId !== agentId) throw new HttpError(404, 'No such thread')
+  const tags = normalizeTags(input)
+  const { tags: _old, ...rest } = t
+  store(ctx).put(tags.length ? { ...rest, tags } : rest)
+  push(ctx, agentId)
+  return view(ctx, a).find((x) => x.id === sid) ?? { id: sid, agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, approval: false, lastMessage: t.lastMessage ?? '', state: 'idle', tags }
 }
 
 const bot = (ctx: Ctx, id: string): Agent => {

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 // Bot-written links must not make the server look up or fetch an unknown site. The server fetches only for trusted sites, connected apps, visited sites and cached icons.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
@@ -22,11 +22,11 @@ test('an unknown-domain link in a Bot reply triggers no favicon fetch; a trusted
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   const send = async (text: string, needle: string) => {
     await box.fill(text)
     await box.press('Enter')
-    const reply = page.locator('.assistant', { hasText: needle }).last()
+    const reply = page.locator(`${SHOWN_CHAT} .assistant`, { hasText: needle }).last()
     await expect(reply).toBeVisible({ timeout: 20_000 })
     return reply
   }

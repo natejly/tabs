@@ -8,7 +8,7 @@ import { createChrome } from '../../daemon/src/chrome'
 import { createExecutor } from '../../daemon/src/executor'
 import { createTransport } from '../../daemon/src/transport'
 import { expect, test } from './fixtures'
-import { openSettingsPage } from './settingsNav'
+import { enableDevMode } from './settingsNav'
 import { openStagePanel } from './stage'
 
 // A fixture Chrome profile (never the owner's real one) read by the REAL daemon code with a fake Keychain, paired to the throwaway server.
@@ -64,10 +64,9 @@ const shot = async (page: Page, info: TestInfo, name: string) => {
   if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${name}-${info.project.name}.png`) }) }
 }
 async function openComputer(page: Page, botId: string) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'General')
-  const dev = page.getByRole('switch', { name: 'Dev mode' })
-  if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
+  await enableDevMode(page) // the Dev mode switch is on Labs now
+  await page.getByRole('button', { name: 'Close settings' }).click() // Settings is a modal: close it before clicking the rail
+  await expect(page.locator('.settings-scrim')).toHaveCount(0)
   await page.locator(`.rail-bot[data-id="${botId}"]`).click()
   await openStagePanel(page, 'Details')
   await openStagePanel(page, 'Computer')

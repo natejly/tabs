@@ -1,10 +1,14 @@
-import { CODE_ENGINE_LABELS, PROFILE_ENGINES, PROFILE_NAME_MAX, type EngineProfile, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, LAUNCH_ENGINES, PROFILE_BADGE_MAX, PROFILE_COLORS, PROFILE_ENGINES, PROFILE_NAME_MAX, isProfileEngine, profileInitials, type EngineProfile, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { useApp } from '../../context'
 import { ExtLink } from '../../components/ExtLink'
-import { askConfirm, Button, Skeleton } from '../../ui'
+import { askConfirm, Button, Select, Skeleton } from '../../ui'
+import { AccountBadge } from './AccountBadge'
+import { LaunchEditor } from './LaunchEditor'
 import { profilesApi } from './api'
+import { t } from '../../../../shared/i18n'
 
 const NOTE: Record<ProfileEngine, string> = {
   'claude-code': 'Each extra account signs in on its own. Sign in opens Claude\'s own login.',
@@ -34,17 +38,17 @@ function SignIn({ engine, p, onDone }: { engine: ProfileEngine; p: EngineProfile
   const send = async () => { const c = code.trim(); if (!c) return; try { setLogin(await profilesApi.sendCode(engine, p.id, c)); setCode('') } catch (e) { setErr(errText(e)) } }
   return (
     <div className="stack gap-2">
-      {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>Sign in</Button></div>}
+      {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>{t('Sign in')}</Button></div>}
       {waiting && (
         <div className="stack gap-2" role="group" aria-label={`Sign in ${p.name}`}>
-          {login.url ? <span>Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in.{login.code ? <> Enter the code <strong className="mono">{login.code}</strong>.</> : null}</span> : <Skeleton lines={1} />}
+          {login.url ? <span>{rich('Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url ?? ''}>{c}</ExtLink> }, { host: new URL(login.url).host })}{login.code ? <> {rich('Enter the code <c>{code}</c>.', { c: (x) => <strong className="mono">{x}</strong> }, { code: login.code })}</> : null}</span> : <Skeleton lines={1} />}
           {login.needsCode && (
             <form className="row gap" onSubmit={(e) => { e.preventDefault(); void send() }}>
-              <input type="text" autoComplete="off" aria-label="Sign-in code" placeholder="Paste the code if the page shows one" value={code} onChange={(e) => setCode(e.target.value)} />
-              <Button type="submit" size="sm" disabled={!code.trim()}>Continue</Button>
+              <input type="text" autoComplete="off" aria-label={t('Sign-in code')} placeholder={t('Paste the code if the page shows one')} value={code} onChange={(e) => setCode(e.target.value)} />
+              <Button type="submit" size="sm" disabled={!code.trim()}>{t('Continue')}</Button>
             </form>
           )}
-          <div className="row gap"><span className="hint grow">Waiting for you to finish. The CLI keeps the login itself; Tabs never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
+          <div className="row gap"><span className="hint grow">{t('Waiting for you to finish. The CLI keeps the login itself; Tabs never sees it.')}</span><Button size="sm" onClick={() => void cancel()}>{t('Cancel')}</Button></div>
         </div>
       )}
       {login.phase === 'failed' && <p className="error-text" role="alert">{login.error}</p>}
@@ -60,6 +64,9 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
   const [editing, setEditing] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [showHint, setShowHint] = useState(false)
+  const [more, setMore] = useState(false)
+  const [badgeText, setBadgeText] = useState(p.badge ?? '')
+  const style = async (o: { color?: string; badge?: string }) => { try { await profilesApi.style(p.id, o); setErr(null); reload() } catch (e) { setErr(errText(e)) } }
   const alive = useRef(true)
   useEffect(() => () => void (alive.current = false), [])
   const check = useCallback(async () => {
@@ -70,29 +77,37 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
   const b = badge(st, busy)
   const rename = async () => { if (editing === null) return; try { await profilesApi.rename(p.id, editing); setEditing(null); setErr(null); reload() } catch (e) { setErr(errText(e)) } }
   const remove = async () => {
-    if (!(await askConfirm({ title: `Remove the ${p.name} account?`, body: `This deletes its folder and its sign-in on the computer that runs Tabs. Sessions that ran under it can't be resumed.`, confirmLabel: 'Remove', danger: true }))) return
+    if (!(await askConfirm({ title: `Remove the ${p.name} account?`, body: `This deletes its folder and its sign-in on the computer that runs Tabs. Sessions that ran under it can't be resumed.`, confirmLabel: t('Remove'), danger: true }))) return
     try { await profilesApi.remove(p.id); reload() } catch (e) { setErr(errText(e)) }
   }
   const needsHint = !!st && st.state !== 'signed_in' && st.state !== 'signed_out' && !!st.hint
   return (
     <li className="stack gap-2" aria-label={`${CODE_ENGINE_LABELS[engine]} account ${p.name}`}>
       <div className="row gap">
-        {editing === null ? <strong className="grow">{p.name}</strong> : (
+        {editing === null ? <><AccountBadge p={p} /><strong className="grow">{p.name}</strong></> : (
           <form className="row gap grow" onSubmit={(e) => { e.preventDefault(); void rename() }}>
-            <input type="text" aria-label="Account name" maxLength={PROFILE_NAME_MAX} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
-            <Button type="submit" size="sm">Save</Button><Button size="sm" onClick={() => { setEditing(null); setErr(null) }}>Cancel</Button>
+            <input type="text" aria-label={t('Account name')} maxLength={PROFILE_NAME_MAX} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
+            <Button type="submit" size="sm">{t('Save')}</Button><Button size="sm" onClick={() => { setEditing(null); setErr(null) }}>{t('Cancel')}</Button>
           </form>
         )}
-        {p.default && <span className="hint">{devMode ? "CLI's own sign-in" : 'Your main sign-in'}</span>}
+        {p.default && <span className="hint">{devMode ? t('CLI\'s own sign-in') : t('Your main sign-in')}</span>}
         <span className={`badge ${b.cls}`.trim()} title={devMode ? st?.hint : undefined}>{b.text}</span>
-        <Button size="sm" disabled={busy} onClick={() => void check()}>Check</Button>
-        {needsHint && !(devMode || showHint) && <Button size="sm" onClick={() => setShowHint(true)}>Set up</Button>}
-        {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>Rename</Button><Button size="sm" onClick={() => void remove()}>Remove</Button></>}
+        <Button size="sm" disabled={busy} onClick={() => void check()}>{t('Check')}</Button>
+        {needsHint && !(devMode || showHint) && <Button size="sm" onClick={() => setShowHint(true)}>{t('Set up')}</Button>}
+        <Button size="sm" aria-expanded={more} onClick={() => setMore(!more)}>{more ? t('Hide environment') : t('Environment')}</Button>
+        {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>{t('Rename')}</Button><Button size="sm" onClick={() => void remove()}>{t('Remove')}</Button></>}
       </div>
       {needsHint && (devMode || showHint
         ? <p className="hint" role="alert">{st!.hint}</p>
-        : <p className="hint">{st!.state === 'not_installed' ? 'This engine is not set up on this computer yet.' : 'Something is wrong with this account.'}</p>)}
+        : <p className="hint">{st!.state === 'not_installed' ? t('This engine is not set up on this computer yet.') : t('Something is wrong with this account.')}</p>)}
       {!p.default && st?.state !== 'signed_in' && st?.state !== 'not_installed' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
+      {more && !p.default && (
+        <div className="row gap" role="group" aria-label={`Look of ${p.name}`}>
+          <Select label={t('Colour')} value={p.color ?? ''} options={[{ value: '', label: t('No colour') }, ...PROFILE_COLORS.map((c) => ({ value: c, label: c[0]!.toUpperCase() + c.slice(1) }))]} onChange={(c) => void style({ color: c })} />
+          <input type="text" aria-label={t('Badge')} placeholder={profileInitials(p.name)} maxLength={PROFILE_BADGE_MAX} value={badgeText} onChange={(e) => setBadgeText(e.target.value)} onBlur={() => { if (badgeText !== (p.badge ?? '')) void style({ badge: badgeText }) }} style={{ width: 64 }} />
+        </div>
+      )}
+      {more && isProfileEngine(engine) && <LaunchEditor engine={engine} profile={p.id} />}
       {err && <p className="error-text" role="alert">{err}</p>}
     </li>
   )
@@ -115,8 +130,8 @@ function Group({ engine, list, reload }: { engine: ProfileEngine; list: EnginePr
       <p className="hint">{(devMode ? NOTE_DEV : NOTE)[engine]}</p>
       <ul className="stack gap-3" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{list.map((p) => <Row key={p.id} engine={engine} p={p} reload={reload} />)}</ul>
       <form className="row gap" onSubmit={(e) => { e.preventDefault(); void add() }}>
-        <input type="text" aria-label={`New ${CODE_ENGINE_LABELS[engine]} account name`} placeholder="Name, e.g. Work" maxLength={PROFILE_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
-        <Button type="submit" size="sm" disabled={!name.trim()}>Add account</Button>
+        <input type="text" aria-label={`New ${CODE_ENGINE_LABELS[engine]} account name`} placeholder={t('Name, e.g. Work')} maxLength={PROFILE_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button type="submit" size="sm" disabled={!name.trim()}>{t('Add account')}</Button>
       </form>
       {err && <p className="error-text" role="alert">{err}</p>}
     </section>
@@ -133,11 +148,17 @@ export function ProfilesCard() {
   useEffect(reload, [reload])
   if (hidden) return null
   return (
-    <div className="card stack gap-3" role="group" aria-label="Engine accounts" data-setting="models.engine-accounts">
-      <strong>{devMode ? 'Engine accounts' : 'Coding accounts'}</strong>
-      <p className="hint">Keep a work and a personal login for the same coding engine. Pick the account when you start a session, or tell a Bot ("use my work Claude"). Tabs never reads a login: each CLI keeps its own in its own folder. OpenCode and other agents have no accounts.</p>
+    <div className="card stack gap-3" role="group" aria-label={t('Engine accounts')} data-setting="models.engine-accounts">
+      <strong>{devMode ? t('Engine accounts') : t('Coding accounts')}</strong>
+      <p className="hint">{t('Keep a work and a personal login for the same coding engine. Pick the account when you start a session, or tell a Bot ("use my work Claude"). Tabs never reads a login: each CLI keeps its own in its own folder. OpenCode and other agents have no accounts.')}</p>
       {!all && !note && <Skeleton lines={2} />}
       {all && PROFILE_ENGINES.map((e) => <Group key={e} engine={e} list={all[e]} reload={reload} />)}
+      {all && LAUNCH_ENGINES.filter((e) => !isProfileEngine(e)).map((e) => (
+        <section key={e} className="stack gap-3" style={{ borderTop: '1px solid var(--border, rgba(128,128,128,.28))', paddingTop: 14 }} role="group" aria-label={`${CODE_ENGINE_LABELS[e]} environment`} data-setting={`models.launch.${e}`}>
+          <h4>{CODE_ENGINE_LABELS[e]}</h4>
+          <LaunchEditor engine={e} profile="default" />
+        </section>
+      ))}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>
   )

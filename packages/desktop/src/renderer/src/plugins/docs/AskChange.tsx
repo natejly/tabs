@@ -4,6 +4,7 @@ import { useAppOptional } from '../../context'
 import { askPrompt } from '../../lib/fileReview'
 import { useAskTarget } from '../../components/viewer/SelectionBar'
 import { Button, Tip } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /**
  * "Ask <Bot> to change this" for a selected line range: a chip in the Bot's colour that opens a one-line prompt and sends it to that Bot's chat,
@@ -38,26 +39,25 @@ export function AskChange({ range, file, agentId, disabledWhy }: {
   const label = r.from === r.to ? `line ${r.from}` : `lines ${r.from}-${r.to}`
   const close = () => { setHeld(null); setState('idle') }
   return (
-    <div className="fr-ask" role="group" aria-label="Ask for a change" onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('input')) e.preventDefault() }}>
+    <div className="fr-ask" role="group" aria-label={t('Ask for a change')} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('input')) e.preventDefault() }}>
       {state === 'sent' ? (
         <>
-          <span className="hint">Sent to {target.bot.name}. Its edit will show up here as a diff.</span>
-          <Button type="button" onClick={() => app?.navigate(`chat:${target.bot.id}`)} variant="ghost" size="sm">Open chat</Button>
-          <Button type="button" onClick={close} variant="ghost" size="sm">Done</Button>
+          <span className="hint">{t('Sent to {name}. Its edit will show up here as a diff.', { name: target.bot.name })}</span>
+          <Button type="button" onClick={() => app?.navigate(`chat:${target.bot.id}`)} variant="ghost" size="sm">{t('Open chat')}</Button>
+          <Button type="button" onClick={close} variant="ghost" size="sm">{t('Done')}</Button>
         </>
       ) : held ? (
         <>
           <input ref={input} className="input sm grow" aria-label={`What should ${target.bot.name} change in ${label}?`} placeholder={`What should change in ${label}?`} value={draft} disabled={state === 'sending'}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }} />
-          <button type="button" className="sel-ask" style={{ background: target.color }} disabled={!draft.trim() || state === 'sending'} onClick={() => void send()}>{state === 'sending' ? 'Sending…' : `Send to ${target.bot.name}`}</button>
-          <Button type="button" onClick={close} variant="ghost" size="sm">Cancel</Button>
+          <button type="button" className="sel-ask" style={{ background: target.color }} disabled={!draft.trim() || state === 'sending'} onClick={() => void send()}>{state === 'sending' ? t('Sending…') : `Send to ${target.bot.name}`}</button>
+          <Button type="button" onClick={close} variant="ghost" size="sm">{t('Cancel')}</Button>
           {typeof state === 'object' && <span className="error-text" role="alert">{state.err}</span>}
         </>
       ) : (
         <Tip label={disabledWhy}><button type="button" className="sel-ask" style={{ background: target.color }} disabled={!!disabledWhy} onClick={() => setHeld(range)}>
-          Ask {target.bot.name} to change this ({label})
-        </button></Tip>
+          {t('Ask {name} to change this ({label})', { name: target.bot.name, label })}</button></Tip>
       )}
     </div>
   )

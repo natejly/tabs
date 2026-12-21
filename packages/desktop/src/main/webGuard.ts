@@ -2,6 +2,7 @@
 import { botOfPartition, hostMatches, type ChromeCookie } from '@boathouse/protocol'
 import { isAppChord, type KeyInput } from '../shared/appChords'
 import { isWebNav, isWebUrl, WEB_PARTITION } from '../shared/webUrl'
+import { isOwnerPartition } from '../shared/webProfiles'
 
 /** User-origin CSS inserted into every web page (owner and Bot tabs) on dom-ready: scrolling still works, only the bars go. */
 export const NO_SCROLLBAR_CSS = 'html::-webkit-scrollbar, *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important } html { scrollbar-width: none !important }'
@@ -14,13 +15,13 @@ export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: s
   if (!isWebNav(params.src || 'about:blank')) return false
   delete prefs['preload']
   delete prefs['preloadURL']
-  Object.assign(prefs, { javascript: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
+  Object.assign(prefs, { javascript: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false, plugins: true }) // plugins: Chromium's built-in PDF viewer renders a PDF page in the tab (Electron loads it only with this; no other plugin ships, so nothing else becomes available). Unverified live.
   params.allowpopups = 'true' // the guest asks main (main/popups.ts), which gates every window.open: a user gesture, the right session, a Bot's page only ever opens Bot-session popups
-  if (!botOfPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session (validated shape); anything else is the owner's tab session
+  if (!botOfPartition(params.partition) && !isOwnerPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session and an owner's tab its profile's (both validated shapes); anything else is the Default session
   return true
 }
-/** The owner's tab session or a Bot's own (`persist:bot-<id>`). Never any other partition (the Preview guard owns those). */
-export const isWebPartition = (p?: string): boolean => p === WEB_PARTITION || botOfPartition(p) !== null
+/** An owner's tab session (Default, Private or a named profile) or a Bot's own (`persist:bot-<id>`). Never any other partition (the Preview guard owns those). */
+export const isWebPartition = (p?: string): boolean => isOwnerPartition(p) || botOfPartition(p) !== null
 
 /** window.open / target=_blank: a web address becomes a new Browser tab (the renderer opens it); anything else is dropped. Never an Electron popup. */
 export const webPopup = (url: string): { open: true; url: string } | { open: false } => (isWebUrl(url) ? { open: true, url } : { open: false })
@@ -31,8 +32,8 @@ export const webPopup = (url: string): { open: true; url: string } | { open: fal
  */
 export type PopupDecision = { kind: 'popup'; width: number; height: number } | { kind: 'tab'; url: string; background: boolean } | { kind: 'deny' }
 export function popupDecision(url: string, disposition: string, features: string): PopupDecision {
-  // Shift-click (a window with no features): the app has no second browser window, so it is a foreground tab. Same address checks as every tab.
-  if (disposition === 'new-window' && features.trim() === '' && isWebUrl(url)) return { kind: 'tab', url, background: false }
+  // Shift-click (a window with no features): Chrome opens a new window, so it is a popup window at a normal size. Same address checks as every tab.
+  if (disposition === 'new-window' && features.trim() === '' && isWebUrl(url)) return { kind: 'popup', width: 1000, height: 700 }
   if (disposition === 'new-window') {
     if (url !== '' && !isWebNav(url)) return { kind: 'deny' }
     const num = (k: string, d: number) => { const m = new RegExp(`(?:^|[,\\s])${k}\\s*=\\s*(\\d+)`, 'i').exec(features); return m ? Math.min(1600, Math.max(200, +m[1])) : d }
@@ -52,14 +53,7 @@ export function popupTitle(url: string, title: string): string {
  *  (⌘C/V/X/A/Z, arrows, Tab, Enter) are not app shortcuts, so they stay with the page. `ownerTab`: an owner's Browser tab, which also takes ⌘R. */
 export const forwardsKey = (i: KeyInput & { type: string }, mac: boolean, ownerTab = false): boolean => i.type === 'keyDown' && isAppChord(i, mac, ownerTab)
 
-/** Page zoom keys (the caller has already checked ⌘/Ctrl is down and Alt is not): `=`/`+` in, `-`/`_` out, `0` reset. Returns the new zoom level, or null when the key is not a zoom key.
- *  Steps of 0.5 (Electron's factor is 1.2^level), clamped to Chrome's 25%..500% (-7.5..8.5 is 25.5%..471%); ⌘0 returns to 0. */
-export const ZOOM_MIN = -7.5, ZOOM_MAX = 8.5
-export function zoomedLevel(key: string, level: number): number | null {
-  if (key === '0') return 0
-  const d = key === '=' || key === '+' ? 0.5 : key === '-' || key === '_' ? -0.5 : 0
-  return d ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((level + d) * 2) / 2)) : null
-}
+export { ZOOM_PERCENTS, levelPercent, percentLevel, stepPercent, zoomedLevel } from '../shared/webZoom'
 
 /** Electron's default user agent minus the ` Electron/x` token and the app's own ` <name>/x` token: what a plain Chrome sends (sites such as WhatsApp Web and Google sign-in refuse Electron). */
 export function chromeUA(ua: string, appName: string): string {

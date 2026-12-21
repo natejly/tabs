@@ -6,6 +6,12 @@ import { api } from '../api'
 export const MAIN_LABEL = 'Main chat'
 export const threadTitle = (t: ThreadInfo): string => (t.main ? MAIN_LABEL : t.title || 'Old thread')
 export const mainOf = (threads: ThreadInfo[] | undefined): ThreadInfo | undefined => threads?.find((t) => t.main)
+/** The Messages-style preview of a Bot's list row: one line of the last message in its Main chat and when it came, or null (the row then shows the role). */
+export const mainPreview = (threads: ThreadInfo[] | undefined): { text: string; at: number } | null => {
+  const m = mainOf(threads)
+  const text = m?.lastMessage?.replace(/\s+/g, ' ').trim()
+  return m && text ? { text, at: m.lastActivityAt } : null
+}
 /** The old threads, newest first. */
 export const oldThreads = (threads: ThreadInfo[] | undefined): ThreadInfo[] => (threads ?? []).filter((t) => !t.main).sort((a, b) => b.lastActivityAt - a.lastActivityAt)
 
