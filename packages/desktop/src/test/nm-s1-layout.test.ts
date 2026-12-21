@@ -11,6 +11,16 @@ test('the host pressure notice stretches inside the centring rail instead of ove
   assert.match(rule, /min-width:\s*0/)
 })
 
+test('on the 76 px icon rail the notice shrinks to a pill so none of its text leaves the sidebar', () => {
+  const hp = css('components/hostpressure.css')
+  assert.match(hp, /\.hp\s*\{\s*container-type:\s*inline-size/)
+  const pill = hp.match(/@container \(max-width: (\d+)px\)\s*\{([^@]*?)\n\}/)
+  assert.ok(pill, 'a container rule for the narrow rail')
+  assert.ok(Number(pill![1]) >= 76 && Number(pill![1]) < 200, 'it applies to the 76 px rail and not to the 264 px one')
+  assert.match(pill![2], /\.hp-card > :not\(\.hp-head\)\s*\{\s*display:\s*none/)
+  assert.match(pill![2], /\.hp-title\s*\{\s*display:\s*none/)
+})
+
 test('the full-bleed settings sheet starts below the traffic lights', () => {
   const styles = css('styles.css')
   assert.match(styles, /html\[data-mac\]:not\(\[data-fs\]\) \.settings-scrim\s*\{\s*padding-top:\s*calc\(var\(--traffic-cy\) \* 2\)/)
