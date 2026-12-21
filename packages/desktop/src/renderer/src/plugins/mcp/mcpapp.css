@@ -1,3 +1,5 @@
 .mcpapp-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); }
 .mcpapp-from { color: var(--text-3); font-size: var(--t-meta, 12px); }
 .mcpapp-frame { width: 100%; border: 0; border-radius: var(--radius-md, 8px); background: transparent; color-scheme: normal; }
+.mcpapp-link { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.mcpapp-url { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
