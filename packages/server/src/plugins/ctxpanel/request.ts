@@ -39,7 +39,7 @@ const TOKEN_SHAPES = [/sk-ant-[A-Za-z0-9_-]{16,}/g, /\b(?:sk|pk|rk)-[A-Za-z0-9]{
 /** Provider API keys (saved or from .env) and the owner token. */
 function secretValues(ctx: Ctx): string[] {
   const v: (string | undefined)[] = []
-  try { v.push(JSON.parse(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'server.json'), 'utf8')).token) } catch { /* no token file */ }
+  for (const f of ['server.json', 'cli.json']) try { v.push(JSON.parse(fs.readFileSync(path.join(ctx.cfg.dataRoot, f), 'utf8')).token) } catch { /* no token file */ }
   return v.filter((x): x is string => typeof x === 'string' && x.length >= 12)
 }
 

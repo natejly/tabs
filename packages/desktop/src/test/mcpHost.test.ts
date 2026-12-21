@@ -51,6 +51,7 @@ test('open-link takes http and https only', async () => {
   const m = mk(); m.init()
   m.rpc(2, 'ui/open-link', { url: 'https://example.com/a' }); await m.tick()
   for (const [i, u] of ['javascript:alert(1)', 'file:///etc/passwd', 'boathouse://x', 'nope'].entries()) { m.rpc(10 + i, 'ui/open-link', { url: u }); assert.equal(m.out.at(-1).error.code, -32602) }
+  for (const [i, u] of ['https://user:pw@example.com/', 'https://example.com/' + 'a'.repeat(2100), 'HTTP\u0000://x', 7, undefined, ' javascript:alert(1)'].entries()) { m.rpc(30 + i, 'ui/open-link', { url: u }); assert.equal(m.out.at(-1).error.code, -32602, String(u).slice(0, 30)) }
   assert.deepEqual(m.log, ['open https://example.com/a'])
 })
 
