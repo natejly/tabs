@@ -346,7 +346,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
   const zen = settings.toolCallFilter === 'zen' && !devMode && !finding // Zen (off while the find bar is open, so a match in a hidden reply can be shown): no tool calls, and only the last reply of each turn
-  const showTools = settings.showBotToolCalls !== false && !zen
+  const showTools = settings.showBotToolCalls === true && !zen // off by default: a missing value hides them too
   const ordered = useMemo(() => (zen ? zenEntries(chatOrder(shownEntries)) : chatOrder(shownEntries)), [shownEntries, zen])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
   const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode

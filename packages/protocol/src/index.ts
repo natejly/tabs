@@ -341,7 +341,7 @@ export interface Settings {
   browserArtifactsAfterDays: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
-  /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
+  /** Tool-call rows in Bot and Crew chats. Off (the default) hides them; messages, media, errors and approvals always show. */
   showBotToolCalls: boolean
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
@@ -771,7 +771,7 @@ export const DEFAULT_SETTINGS: Settings = {
   browserAppearance: 'system',
   browserArtifactsAfterDays: 30,
   messageBubbles: 'on',
-  showBotToolCalls: true,
+  showBotToolCalls: false,
   showCodeToolCalls: true,
   toolCallFilter: 'all',
   sendShortcut: 'enter',
