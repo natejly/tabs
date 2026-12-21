@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { convertColors, cssFiles, definedTokens, keepsOutlineNone, sweepCss, tokenForPx, unmappedColors } from './nm-s1-sweep.mjs'
+import { convertColors, cssFiles, definedTokens, keepsOutlineNone, sweepCss, sweepFontShorthand, tokenForPx, unmappedColors } from './nm-s1-sweep.mjs'
 
 const root = path.resolve(import.meta.dirname, '..', 'packages', 'desktop', 'src', 'renderer', 'src')
 const sweep = (css, defined) => sweepCss(css, 'x.css', new Set(defined ?? ['--control-border-hc']))
@@ -78,6 +78,31 @@ test('NM-062: 1px borders and rings take the hairline', () => {
   assert.equal(sweep('.a { border: 1px solid var(--border); border-bottom: 1px dashed red; border-left: 2px solid red; }'), '.a { border: var(--hairline) solid var(--border); border-bottom: var(--hairline) dashed red; border-left: 2px solid red; }')
   assert.equal(sweep('.a { border-width: 1px; box-shadow: 0 0 0 1px var(--border), inset 0 0 0 1px var(--x), 0 0 0 3px red; }'), '.a { border-width: var(--hairline); box-shadow: 0 0 0 var(--hairline) var(--border), inset 0 0 0 var(--hairline) var(--x), 0 0 0 3px red; }')
   assert.equal(sweep('.a { padding: calc(var(--s-1) + 1px); }'), '.a { padding: calc(var(--s-1) + 1px); }')
+})
+
+test('!important is set aside, rewritten and put back (review NM-S1-1 item 6)', () => {
+  assert.equal(sweep('.a { opacity: 0.5; color: red !important; }'), '.a { color: color-mix(in srgb, red 50%, transparent) !important; }')
+  assert.equal(sweep('.a { opacity: .7 !important; }'), '.a { color: var(--label-2) !important; }')
+  assert.equal(sweep('.b:disabled { opacity: .45 !important; color: var(--text); }'), '.b:disabled { color: var(--label-3); }')
+  assert.equal(sweep('.a { font-size: 14px !important; }'), '.a { font-size: var(--t-13) !important; }')
+  assert.equal(sweep('.a { font-weight: 600 !important; }'), '.a { font-weight: 400 !important; }')
+  assert.equal(sweep('.a-title { font-weight: 700 !important; }'), '.a-title { font-weight: 600 !important; }')
+  assert.equal(sweep('.a { border: 1px solid #fff !important; }'), '.a { border: var(--hairline) solid var(--white) !important; }')
+  assert.equal(sweep('.a { letter-spacing: .1em !important; color: red; }'), '.a { color: red; }')
+  const once = sweep('.a { opacity: 0.5; color: red !important; font-size: 14px !important; }')
+  assert.equal(sweep(once), once)
+  assert.ok(!/important\s+\d|important [^;]/.test(once), 'no !important inside a value')
+})
+
+test('the font shorthand gets the weight and size rules (review NM-S1-1 item 6)', () => {
+  assert.equal(sweep('.a { font: 600 var(--fs-1)/14px var(--font); }'), '.a { font: 400 var(--t-13)/14px var(--font); }')
+  assert.equal(sweep('.row-name { font: 600 11px/16px var(--font); }'), '.row-name { font: 600 var(--t-11)/16px var(--font); }')
+  assert.equal(sweep('.a { font: bold 14px var(--font) !important; }'), '.a { font: 400 var(--t-13) var(--font) !important; }')
+  assert.equal(sweep('.a-title { font: italic 700 16px/1.2 var(--font); }'), '.a-title { font: italic 600 var(--t-17)/1.2 var(--font); }')
+  assert.equal(sweep('.a { font: 12px/1.4 var(--mono); }'), '.a { font: var(--t-12)/1.4 var(--mono); }')
+  assert.equal(sweep('.a { font: inherit; }'), '.a { font: inherit; }')
+  assert.equal(sweep('.a { font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); }'), '.a { font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); }', 'a calc() size is the user variable and stays')
+  assert.equal(sweepFontShorthand('400 var(--t-13)/16px var(--font)', '.a'), '400 var(--t-13)/16px var(--font)')
 })
 
 test('the sweep is idempotent and keeps comments, at-rules and selectors', () => {

@@ -87,7 +87,11 @@ function declsOf(body, masked) {
     const lead = masked.slice(start, end).match(/^\s*/)[0].length // leading whitespace and comments stay out of the declaration
     const s = start + lead
     const k = masked.slice(s, end).indexOf(':')
-    if (k > 0) out.push({ start: s, end, raw: body.slice(s, s + k).trim(), prop: body.slice(s, s + k).trim().toLowerCase(), value: body.slice(s + k + 1, end).trim() })
+    if (k > 0) {
+      const full = body.slice(s + k + 1, end).trim()
+      const imp = /\s*!\s*important\s*$/i.test(full) ? ' !important' : '' // the priority is set aside while a value is rewritten, then put back
+      out.push({ start: s, end, raw: body.slice(s, s + k).trim(), prop: body.slice(s, s + k).trim().toLowerCase(), value: imp ? full.replace(/\s*!\s*important\s*$/i, '') : full, imp })
+    }
   }
   for (let i = 0; i < masked.length; i++) {
     const c = masked[i]
@@ -106,13 +110,36 @@ const DISABLED_SEL = /:disabled|\[aria-disabled|\[disabled|\[data-ready=['"]fals
 const DIM_SEL = /\[data-managed|\.locked|\.held|\.queued|\.stale|\[data-ignored|\[data-dim|greyed|\.sending|\.calm|\.muted|\.reverted|\.hidden-bot|\.stopped|\.src-inherited|\.approx|\[data-dragging|\.ct-rewound/
 const opacityLevel = (o) => (o >= 0.85 ? 0 : o >= 0.6 ? 2 : 3)
 
+/** NM-002 weight rule for one weight value: 700+ to 600, 600 only on titles, .btn 500 to 400. */
+function weightFor(w, sel) {
+  let nv = w
+  if (/^(7|8|9)00$|^bold(er)?$/.test(nv)) nv = '600'
+  if (nv === '600' && !TITLE_RE.test(sel)) nv = '400'
+  if (nv === '500' && BTN.test(sel) && !/\.(seg|tab)/.test(sel)) nv = '400'
+  return nv
+}
+const sizeFor = (nv) => {
+  nv = nv.replace(/var\(--fs-(\d+)(?:\s*,\s*[^()]*)?\)/g, (m, n) => (FS[n] ? `var(--t-${FS[n]})` : m))
+  if (/^[\d.]+(px|em|rem)$/.test(nv)) nv = nv.endsWith('em') && !nv.endsWith('rem') ? 'var(--t-12)' : tokenForPx(nv.endsWith('rem') ? parseFloat(nv) * 16 : parseFloat(nv))
+  return nv
+}
+/** The `font` shorthand: `[style] [weight] size[/line-height] family`. The weight and the size get the same rules as their own properties; the line height is left alone
+ *  (no rule of this sweep rewrites `line-height` either), and a value that is not a plain shorthand (`inherit`, a system keyword, a `calc()` size) is returned as it is. */
+export function sweepFontShorthand(v, sel) {
+  const m = v.match(/^((?:(?:italic|oblique|normal|small-caps)\s+)*)((?:(?:[1-9]00|bold(?:er)?|lighter)\s+)?)(var\(--fs-\d+(?:\s*,\s*[^()]*)?\)|[\d.]+(?:px|rem|em))(\/[^\s]+)?(\s+[\s\S]*)$/i)
+  if (!m) return v
+  const [, pre, w, size, lh = '', rest] = m
+  const weight = w.trim() ? weightFor(w.trim(), sel) : ''
+  return `${pre}${weight ? weight + ' ' : ''}${sizeFor(size)}${lh}${rest}`
+}
+
 /** The new body text of one leaf rule. */
 function sweepBody(sel, body, masked, ctx) {
   const ds = declsOf(body, masked)
   const act = new Map() // decl -> null (delete) or the full replacement text
   const has = (p) => ds.find((d) => d.prop === p)
   const del = (d) => act.set(d, null)
-  const put = (d, v) => act.set(d, `${d.raw}: ${v}`)
+  const put = (d, v) => act.set(d, `${d.raw}: ${v}${d.imp}`)
   const add = []
   const focusSel = /:focus/.test(sel)
   const nvs = new Map()
@@ -126,10 +153,9 @@ function sweepBody(sel, body, masked, ctx) {
       nv = nv.replace(/^var\(--prompt-fs,\s*15px\)$/, 'var(--prompt-fs, var(--t-15))') // the user's composer size (Settings > Appearance) keeps its own variable over the 15 step
       if (/^[\d.]+(px|em|rem)$/.test(nv)) nv = nv.endsWith('em') && !nv.endsWith('rem') ? 'var(--t-12)' : tokenForPx(nv.endsWith('rem') ? parseFloat(nv) * 16 : parseFloat(nv))
     } else if (prop === 'font-weight') {
-      if (/^(7|8|9)00$|^bold(er)?$/.test(nv)) nv = '600'
-      if (nv === '600' && !TITLE_RE.test(sel)) nv = '400'
-      if (nv === '500' && BTN.test(sel) && !/\.(seg|tab)/.test(sel)) nv = '400'
-    } else if (prop === 'letter-spacing' && !/^(0|0px|normal|inherit)$/.test(nv)) { del(d); continue }
+      nv = weightFor(nv, sel)
+    } else if (prop === 'font') nv = sweepFontShorthand(nv, sel)
+    else if (prop === 'letter-spacing' && !/^(0|0px|normal|inherit)$/.test(nv)) { del(d); continue }
     else if (prop === 'text-transform' && nv === 'uppercase') { del(d); continue }
     else if (prop === 'outline') {
       if (/^(none|0)\b/.test(nv)) { if (!keepsOutlineNone(sel)) { del(d); continue } }
@@ -150,15 +176,16 @@ function sweepBody(sel, body, masked, ctx) {
     const color = has('color')
     const cv = color ? nvs.get(color) ?? color.value : ''
     const setColor = (v) => put(color, v)
-    if (/input\[type=['"](checkbox|radio)/.test(sel) && /:disabled/.test(sel)) add.push('accent-color: var(--ctl-accent-off)')
-    else if (/:hover:not\(:disabled\)/.test(sel) && /setup-primary/.test(sel)) add.push('background: var(--accent-hover)')
+    const addp = (s) => add.push(s + d.imp) // a dim that was !important is replaced by !important declarations
+    if (/input\[type=['"](checkbox|radio)/.test(sel) && /:disabled/.test(sel)) addp('accent-color: var(--ctl-accent-off)')
+    else if (/:hover:not\(:disabled\)/.test(sel) && /setup-primary/.test(sel)) addp('background: var(--accent-hover)')
     else if (DISABLED_SEL.test(sel)) {
-      if (color) setColor('var(--label-3)'); else add.push('color: var(--label-3)')
-      if (BUTTONISH.test(sel) && !has('background') && !has('background-color')) add.push('background-color: var(--fill-disabled)')
+      if (color) setColor('var(--label-3)'); else addp('color: var(--label-3)')
+      if (BUTTONISH.test(sel) && !has('background') && !has('background-color')) addp('background-color: var(--fill-disabled)')
     } else if (opacityLevel(o) !== 0 && !(o >= 0.6 && /^var\(--text-3\)$/.test(cv))) {
       // readable secondary text is the secondary label; only a deep dim (< 0.5) reaches the tertiary label, which is placeholder and disabled level
       const label = o >= 0.5 ? 'var(--label-2)' : 'var(--label-3)'
-      if (!color) add.push(`color: ${label}`)
+      if (!color) addp(`color: ${label}`)
       else if (NEUTRAL_TEXT.test(cv)) setColor(label)
       else setColor(`color-mix(in srgb, ${cv} ${pct(o)}, transparent)`)
       const tr = has('transition')
