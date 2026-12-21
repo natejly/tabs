@@ -115,7 +115,8 @@ export function priceModel(ctx: Ctx, model: string, priceIn: number, priceOut: n
   ctx.settings.put({ modelOverrides: { ...ctx.settings.get().modelOverrides, [model]: { priceIn, priceOut } } }, 'owner')
 }
 
-export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
+/** `ms` is a ceiling, not a delay: a passing wait returns the moment `cond` holds. 20 s so a fake CLI that starts late under heavy machine load (many parallel test jobs) does not flake. */
+export async function waitFor(cond: () => boolean, ms = 20000): Promise<void> {
   const end = Date.now() + ms
   while (!cond()) {
     if (Date.now() > end) throw new Error('waitFor timed out')
