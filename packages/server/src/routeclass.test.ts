@@ -42,6 +42,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/home-widgets/:id/edits': 'device', // a phone's ticks and counter taps, applied only to elements still unchanged
   'POST /api/home-widgets/:id/press': 'device', // a Home Screen button: the stored text goes to its own Bot, or its own routine runs
   'DELETE /api/home-widgets/:id': 'owner',
+  'POST /api/integrations/:id/disconnect': 'owner', // revokes and deletes a connection's tokens; handler refuses a device and a missing confirm
+  'POST /api/integrations/:id/retry': 'owner',
+  'GET /api/integrations/:id/manifest': 'owner',
   'POST /api/watches': 'owner', // what wakes a Bot, and what it may read
   'PATCH /api/watches/:id': 'owner',
   'DELETE /api/watches/:id': 'owner',
@@ -110,6 +113,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/apps/google/outbox/:id/send-now': 'owner',
   'POST /api/apps/mcp/local': 'owner',
   'PUT /api/apps/mcp/servers/:id': 'owner',
+  'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'POST /api/apps/mcp/servers/:id/restart': 'owner',
   // handler calls denyNonOwner(c) first (INT-2 trust switch)
   'PUT /api/apps/mcp/servers/:id/trust': 'owner',

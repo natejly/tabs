@@ -22,7 +22,7 @@ import { UI_EXT, UI_MIME, uiOf, postApp, appContext, forgetAppContext, appWidget
 import net from 'node:net'
 import { deps } from '../packages/net.js'
 import { isBlockedIp } from '../web/tools.js'
-import { authFetch, checkStepUp, finishSignIn, needsOwner, parked, parkSignIn, revokeAll, startSignIn, wantsSignIn, type McpOAuth } from './oauth.js'
+import { authFetch, checkStepUp, finishSignIn, needsOwner, parked, parkSignIn, revokeAll, startSignIn, wantsSignIn, type McpOAuth, type RevokeResult, type Strategy } from './oauth.js'
 import { classify, cleanAnnotations, loosens, type Annotations, type ToolClass } from './classify.js'
 import { assertStartable, commandLine, crashed, forgetSup, stdioStatus, idleStdio, removeScratch, started, stdioTransport, touch, type ProcTransport, type StdioConfig } from './stdio.js'
 
@@ -287,13 +287,32 @@ const pkgGuard = async (rec: Guarded): Promise<void> => { if (strictOf(rec) && n
 export const peekRec = (ctx: Ctx, rec: McpServer, skipped?: string[]): Promise<McpTool[]> => (rec.stdio ? peekStdio(ctx, rec.id, rec.stdio, skipped) : pkgGuard(rec).then(() => authOf(ctx, rec)).then((a) => peek(rec.url, a, skipped, strictOf(rec))))
 
 // ---- live sessions, state, rate limit (per Ctx) ----
-interface Live { sessions: Map<string, Promise<Client>>; calls: Map<string, number[]> }
+interface Live { sessions: Map<string, Promise<Client>>; calls: Map<string, number[]>; reach: Map<string, Reach> }
 const live = new CtxWeakMap<Live>()
 const L = (ctx: Ctx): Live => {
   let l = live.get(ctx)
-  if (!l) live.set(ctx, (l = { sessions: new Map(), calls: new Map() }))
+  if (!l) live.set(ctx, (l = { sessions: new Map(), calls: new Map(), reach: new Map() }))
   return l
 }
+
+/** Whether the server answered on the last connect (in memory only: after a restart it is unknown, which counts as reachable). */
+export type ReachClass = 'network' | 'timeout' | '5xx'
+export interface Reach { ok: boolean; at: number; cls?: ReachClass }
+/**
+ * Why a failed connect means "cannot reach" rather than "sign in again" or "something is wrong with the answer". A refused connection, an unknown host, a timeout and a 5xx
+ * are unreachable; a 401/403, a JSON-RPC error answer, a tools pin mismatch or anything unknown is NOT (an unknown error never hides a sign-in problem).
+ */
+export function reachClass(e: unknown): ReachClass | undefined {
+  if (e instanceof StreamableHTTPError) return typeof e.code === 'number' && e.code >= 500 ? '5xx' : undefined
+  if (e instanceof McpError) return undefined
+  const err = e as { code?: unknown; cause?: { code?: unknown }; name?: string }
+  const code = String(err?.code ?? err?.cause?.code ?? '')
+  if (/^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|EHOSTUNREACH|ENETUNREACH)$/.test(code)) return 'network'
+  if (code === 'ETIMEDOUT' || err?.name === 'AbortError' || err?.name === 'TimeoutError' || /timed out/i.test(errMsg(e))) return 'timeout'
+  if (/fetch failed|ECONNREFUSED|ENOTFOUND|socket hang up|network/i.test(errMsg(e)) && !/sign in|invalid_grant|unauthorized/i.test(errMsg(e))) return 'network'
+  return undefined
+}
+export const reachOf = (ctx: Ctx, id: string): Reach | undefined => L(ctx).reach.get(id)
 
 const tokenOf = async (ctx: Ctx, r: McpServer): Promise<string | undefined> => (r.token ? derefSecret(ctx, open(ctx.cfg.dataRoot, r.token)) : undefined) // a secret-provider reference is read now
 const authOf = async (ctx: Ctx, r: McpServer): Promise<Auth | undefined> => {
@@ -363,6 +382,7 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
       return client
     })()
     l.sessions.set(id, s)
+    s.then(() => { l.reach.set(id, { ok: true, at: Date.now() }) }, (e) => { const cls = reachClass(e); l.reach.set(id, cls ? { ok: false, at: Date.now(), cls } : { ok: true, at: Date.now() }) })
     s.catch(() => { if (l.sessions.get(id) === s) l.sessions.delete(id) }) // a failed connect is retried by the next call; the error surfaces there, not in the plugin state
   }
   return s
@@ -530,9 +550,16 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       if (!cur.hash) return { state: 'needs_connection', hint: 'Connect this server with its URL.' }
       if (cur.oauth?.needs) return { state: 'needs_connection', hint: `${cur.name} ${needsOwner(cur)}.`.replace(/^(.)/, (c) => c.toUpperCase()) }
       if (cur.stdio) { const st = stdioStatus(ctx, id); if (st.state === 'stopped') return { state: 'error', error: `Stopped${st.reason ? `: ${st.reason}` : ''}` } }
+      const rc = cur.integration ? reachOf(ctx, id) : undefined
+      if (rc && !rc.ok) return { state: 'error', error: `Cannot reach ${cur.name} (${rc.cls})` } // sign-in states above win; no token is touched for an unreachable server
       if (cur.pending) return { state: 'needs_review' }
       return { state: 'ready' }
     },
+    ...(rec.integration ? {
+      reach: () => reachOf(ctx, id) ?? { ok: true },
+      // Catalog connections only: who is signed in (token response, else a read-only tool, else the date). Never in `guide`, `context` or a tool result.
+      ...(rec.oauth ? { account: () => { const o = servers(ctx).get(id)?.oauth; return o ? (o.account ?? { label: `Connected ${new Date(o.signedInAt).toISOString().slice(0, 10)}` }) : undefined } } : {}),
+    } : {}),
     connectVia: () => (servers(ctx).get(id)?.oauth?.needs ? { kind: 'oauth' as const } : undefined),
     connectFirst: () => {
       const cur = servers(ctx).get(id)
@@ -558,15 +585,18 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
 async function reSignIn(ctx: Ctx, rec: McpServer, input: Record<string, unknown>): Promise<{ step: string; url?: string }> {
   if (input.step === 'start') {
     checkStepUp(rec)
-    return { step: 'start', url: await startSignIn(ctx, { serverUrl: rec.url, redirectUri: input.redirectUri, rec, scope: rec.oauth!.want ?? rec.oauth!.scope }) }
+    const pol = rec.integration ? policyFns.map((f) => f(ctx, rec.integration!.id)).find(Boolean) : undefined // the catalog entry's client choice, if any
+    return { step: 'start', url: await startSignIn(ctx, { serverUrl: rec.url, redirectUri: input.redirectUri, rec, scope: rec.oauth!.want ?? rec.oauth!.scope, ...(pol?.strategy ? { strategy: pol.strategy } : {}) }) }
   }
   const r = await finishSignIn(ctx, input)
   if (r.rec !== rec.id) throw new Error('Sign-in expired or unknown: start again')
   const cur = servers(ctx).get(rec.id) ?? rec
-  servers(ctx).put({ ...cur, oauth: r.oauth })
+  const next = { ...cur, oauth: r.oauth }
+  servers(ctx).put(next)
   await closeSession(ctx, rec.id)
   ctx.audit.log('mcp_oauth_grant', undefined, { id: rec.id, issuer: r.oauth.issuer, scope: r.oauth.scope, resource: r.oauth.resource, again: true })
   void session(ctx, rec.id).catch(() => {})
+  fireSignedIn(ctx, next, true)
   return { step: 'done' }
 }
 
@@ -618,6 +648,16 @@ export async function acceptChanges(ctx: Ctx, id: string, reviewed?: unknown): P
 const goneFns: ((ctx: Ctx, rec: McpServer) => void)[] = []
 const reservedFns: ((ctx: Ctx) => Iterable<string>)[] = []
 export const onServerGone = (fn: (ctx: Ctx, rec: McpServer) => void): void => { goneFns.push(fn) }
+/** A sign-in finished (first connect or sign in again): the plugin may read the account or clear a notice. Fire and forget; a listener's error is logged. */
+const signedInFns: ((ctx: Ctx, rec: McpServer, again: boolean) => void | Promise<void>)[] = []
+export const onSignedIn = (fn: (ctx: Ctx, rec: McpServer, again: boolean) => void | Promise<void>): void => { signedInFns.push(fn) }
+function fireSignedIn(ctx: Ctx, rec: McpServer, again: boolean): void {
+  for (const f of signedInFns) { try { void Promise.resolve(f(ctx, rec, again)).catch((e) => log.warn('mcp', `[mcp] sign-in listener failed: ${errMsg(e).slice(0, 100)}`)) } catch (e) { log.warn('mcp', `[mcp] sign-in listener failed: ${errMsg(e).slice(0, 100)}`) } }
+}
+/** The client choice and scopes of a catalog entry, by entry id (the entry owns them; a re-sign-in asks the same plugin again). */
+export interface ClientPolicy { strategy?: Strategy; scopes?: string[] }
+const policyFns: ((ctx: Ctx, integrationId: string) => ClientPolicy | undefined)[] = []
+export const clientPolicy = (fn: (ctx: Ctx, integrationId: string) => ClientPolicy | undefined): void => { policyFns.push(fn) }
 export const reservedIds = (fn: (ctx: Ctx) => Iterable<string>): void => { reservedFns.push(fn) }
 export const reserved = (ctx: Ctx): Set<string> => new Set(reservedFns.flatMap((f) => [...f(ctx)]))
 
@@ -637,6 +677,10 @@ export interface ConnectOpts {
   input: Record<string, unknown>
   /** A catalog connection: strict transport, public-host check, record tagged, id = the entry id. The URL comes from the entry, never from the request. */
   integration?: { id: string; variant?: string }
+  /** From the catalog entry (never the request): how the sign-in client is chosen, the scopes to ask for, and the fixed redirect ports the desktop must listen on. */
+  strategy?: Strategy
+  scopes?: string[]
+  ports?: number[]
 }
 /**
  * The one remote-add flow (start, finish, review, approve), shared by the generic Add dialog and the integrations catalog.
@@ -648,7 +692,16 @@ export async function connectRemote(ctx: Ctx, o: ConnectOpts): Promise<Record<st
   const tok = integration ? undefined : textOf(input.token)
   if (integration && netGuard.publicOnly) { try { await assertPublicHost(url) } catch (e) { throw new HttpError(400, `Could not connect: ${errMsg(e)}`) } }
   // OAuth: the owner's Sign in click runs start (browser page) then finish (code back); the tokens wait under a ticket until the tools are approved
-  if (input.step === 'start') return { step: 'start', url: await startSignIn(ctx, { serverUrl: url, redirectUri: input.redirectUri, clientId: integration ? undefined : textOf(input.clientId), clientSecret: integration ? undefined : textOf(input.clientSecret) }) }
+  if (input.step === 'start') {
+    const st = o.strategy
+    // A catalog entry's client comes from the entry; the request is read only for the typed id and secret of a bring-your-own app.
+    const byo = st?.kind === 'byo'
+    const clientId = integration ? (byo ? textOf(input.clientId) : undefined) : textOf(input.clientId)
+    const clientSecret = integration ? (byo ? textOf(input.clientSecret) : undefined) : textOf(input.clientSecret)
+    if (byo && (!clientId || !clientSecret)) throw new HttpError(400, `${n} needs the client ID and client secret of your own app: create the app first, then enter them (needs_client)`) // before any request
+    const scope = o.scopes?.length ? o.scopes.join(' ') : undefined
+    return { step: 'start', url: await startSignIn(ctx, { serverUrl: url, redirectUri: input.redirectUri, clientId, clientSecret, ...(st ? { strategy: st } : {}), ...(scope ? { scope } : {}) }), ...(o.ports?.length ? { ports: o.ports } : {}) }
+  }
   let ticket = typeof input.ticket === 'string' ? input.ticket : undefined
   if (input.step === 'finish') ticket = parkSignIn(ctx, await finishSignIn(ctx, input))
   const signed = ticket ? parked(ctx, ticket, url, input.step === 'approve') : undefined
@@ -668,7 +721,7 @@ export async function connectRemote(ctx: Ctx, o: ConnectOpts): Promise<Record<st
   servers(ctx).put(rec)
   ctx.plugins.register(manifestFor(ctx, rec))
   ctx.audit.log('mcp_added', undefined, { id, url: shown(url), tools: tools.map((t) => t.name), hash })
-  if (signed) ctx.audit.log('mcp_oauth_grant', undefined, { id, issuer: signed.oauth.issuer, scope: signed.oauth.scope, resource: signed.oauth.resource })
+  if (signed) { ctx.audit.log('mcp_oauth_grant', undefined, { id, issuer: signed.oauth.issuer, scope: signed.oauth.scope, resource: signed.oauth.resource }); fireSignedIn(ctx, rec, false) }
   return { step: 'done', id }
 }
 
@@ -680,19 +733,21 @@ export async function closeAll(ctx: Ctx): Promise<void> {
 }
 
 /** Forget a server: connection, record, plugin and the Bots' enablement. Core then purges what came from it. */
-export async function forget(ctx: Ctx, id: string): Promise<void> {
+export async function forget(ctx: Ctx, id: string, opts: { keepBots?: boolean } = {}): Promise<{ revoke?: RevokeResult }> {
   await closeSession(ctx, id)
   L(ctx).calls.delete(id)
+  L(ctx).reach.delete(id)
   const gone = servers(ctx).get(id)
-  if (gone?.oauth) await revokeAll(ctx, gone) // the tokens die at the server too; the sealed copy goes with the record
+  const revoke = gone?.oauth ? await revokeAll(ctx, gone) : undefined // the tokens die at the server too; the sealed copy goes with the record
   servers(ctx).del(id)
   if (gone?.stdio) { forgetSup(ctx, id); removeScratch(ctx, id) }
   const pol = ctx.settings.get().toolPolicy // the slug may be reused: a new server must not inherit this one's Allow/Block
   const keep = Object.fromEntries(Object.entries(pol).filter(([k]) => !k.startsWith(`mcp_${sane(id)}_`)))
   if (Object.keys(keep).length !== Object.keys(pol).length) rawCtx(ctx).settings.put({ toolPolicy: keep }, 'owner') // kernel write; forget is also reached by the ungated package install route
   ctx.plugins.unregister(pluginId(id))
-  for (const a of ctx.agents.list()) if (a.plugins?.includes(pluginId(id))) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== pluginId(id)) })
+  if (!opts.keepBots) for (const a of ctx.agents.list()) if (a.plugins?.includes(pluginId(id))) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== pluginId(id)) }) // Disconnect keeps the Bots' toggles: reconnecting restores them
   if (gone) for (const f of goneFns) f(ctx, gone)
+  return revoke ? { revoke } : {}
 }
 
 /** A URL without its query or fragment: keys in them must not reach approval cards, the renderer or the audit log. */
