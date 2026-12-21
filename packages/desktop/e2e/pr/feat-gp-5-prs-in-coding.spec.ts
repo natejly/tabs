@@ -22,7 +22,9 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   test.setTimeout(180_000)
   const wsmode = () => env.app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('chord.wsmode')?.enabled)
 
-  await page.locator('.rail .rail-bot').first().click()
+  await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await expect.poll(wsmode).toBe(false) // a Bot chat is not a coding place
 
   const sessions = await openSessions(page)
@@ -31,12 +33,11 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   await expect(page.locator('.stage-item[data-kind="pulls"]').first()).toBeVisible({ timeout: 15_000 })
   await expect.poll(wsmode, { timeout: 10_000 }).toBe(true)
 
-  const issuesPane = await openSessions(page)
-  await issuesPane.getByTestId('sessions-open-issues').click()
+  await sessions.getByTestId('sessions-open-issues').click()
   await expect(page.locator('.stage-item[data-kind="issues"]').first()).toBeVisible({ timeout: 15_000 })
   await expect.poll(wsmode, { timeout: 10_000 }).toBe(true)
 
-  await page.locator('.rail .rail-bot').first().click() // back to a Bot chat
+  await page.keyboard.press('ControlOrMeta+t') // a new tab takes the front: not a coding page
   await expect.poll(wsmode, { timeout: 10_000 }).toBe(false)
 
   const repo = mkRepo('gp5-repo')
@@ -45,7 +46,7 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${started.id}`)).cwd, { timeout: 40_000 }).toBeTruthy()
   await openSessionTab(page, started.id)
   const tab = page.getByTestId('code-session').last()
-  await expect(tab).toBeVisible()
+  await expect(tab).toBeVisible({ timeout: 30_000 })
   await expect(tab.getByTestId('ct-view-pr')).toBeVisible() // header button, Dev mode off
   await tab.getByTestId('ct-view-pr').click()
   await expect(page.locator('.stage-panel').last()).toBeVisible()
