@@ -103,7 +103,7 @@ test('e. reduced motion: nothing runs in the row, text is plain, the pose stays'
   await shot(page, 'reduced')
 })
 
-test('f. avatar pref off (no Settings row any more, the per-device key stays): no mini Bot, the text stays; back on restores it', async ({ page }) => {
+test('f. a stored avatar pref of 0 is ignored (no Settings row, avatars always on): the mini Bot and the text both show', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
   await expect(page.locator('.set-row', { hasText: 'Animated avatar' })).toHaveCount(0) // removed from Settings: avatars are animated by default
@@ -113,13 +113,8 @@ test('f. avatar pref off (no Settings row any more, the per-device key stays): n
   await ask(page, 'chat activity hold', name)
   await ourTurn(page)
   await expect(page.locator(`${SHOWN_CHAT} .typing-row .activity-line`)).toContainText('Reading your calendar')
-  await expect(page.locator('.ava-mini')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row .ava-mini`)).toBeVisible({ timeout: 20_000 }) // the stored '0' is ignored
   await expect(row(page)).toHaveCount(0, { timeout: 30_000 })
-  await page.evaluate(() => localStorage.removeItem('boathouse.avatarPresence'))
-  await page.reload(); await page.locator('.rail').waitFor()
-  await ask(page, 'chat activity hold', bot())
-  await expect(page.locator(`${SHOWN_CHAT} .typing-row .ava-mini`)).toBeVisible({ timeout: 20_000 })
-  await ourTurn(page)
 })
 
 test('g. the child-work status link keeps the shimmer gradient and no button fill (it once lost the gradient to a background shorthand)', async ({ page }) => {
@@ -146,12 +141,12 @@ test('h. CPU: idle vs working with the mini Bot off, on, and under reduced motio
   const results: { scenario: string; round: number; total: number; Tab: number; GPU: number; Browser: number }[] = []
   const run = async (scenario: string, round: number) => {
     await page.emulateMedia({ reducedMotion: scenario === 'working-reduced' ? 'reduce' : null })
-    if (scenario === 'working-off') await prefOff(page); else await page.evaluate(() => localStorage.removeItem('boathouse.avatarPresence'))
+    await page.evaluate(() => localStorage.removeItem('boathouse.avatarPresence'))
     await page.reload(); await page.locator('.rail').waitFor()
     if (scenario === 'idle') await openBot(page, bot()); else await ask(page, 'chat activity long')
     if (scenario !== 'idle') {
       await ourTurn(page)
-      expect(await page.locator(`${SHOWN_CHAT} .typing-row .ava-mini`).count(), scenario).toBe(scenario === 'working-off' ? 0 : 1)
+      expect(await page.locator(`${SHOWN_CHAT} .typing-row .ava-mini`).count(), scenario).toBe(1)
       if (scenario === 'working-nomini') { // pref stays on, so the sidebar Bot is mounted: only the mini is removed
         await page.addStyleTag({ content: '.ava-mini{display:none}' })
         await expect(page.locator('.rail .ava-rail .ava').first()).toBeVisible()
@@ -166,7 +161,7 @@ test('h. CPU: idle vs working with the mini Bot off, on, and under reduced motio
     results.push({ scenario, round, total: avg('total'), Tab: avg('Tab'), GPU: avg('GPU'), Browser: avg('Browser') })
     if (scenario !== 'idle') await expect(row(page)).toHaveCount(0, { timeout: 30_000 })
   }
-  const all = ['idle', 'working-off', 'working-nomini', 'working-on', 'working-reduced']
+  const all = ['idle', 'working-nomini', 'working-on', 'working-reduced']
   for (let round = 0; round < 3; round++) for (const n of [...all.slice(round), ...all.slice(0, round)]) await run(n, round + 1) // rotated order
   await page.emulateMedia({ reducedMotion: null })
   writeFileSync(CPU_OUT!, JSON.stringify(results, null, 2))
