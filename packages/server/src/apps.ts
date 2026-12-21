@@ -24,7 +24,7 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
   const classOf = (pm: PluginManifest, name: string): AppTool['class'] => pm.tools.find((t) => t.name === name)?.readOnly ? 'read' : pm.risk?.noAllow?.includes(name) ? 'delete' : pm.outbound.includes(name) ? 'send' : 'write'
   return {
     id: m.id, name: m.name, icon: m.icon, ...(m.homepage ? { homepage: m.homepage } : {}), description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
-    ...(m.source ? { source: m.source } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
+    ...(m.source ? { source: m.source } : {}), ...(m.integration ? { integration: m.integration } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
     ...(m.app ? { app: true } : {}), ...(st.state === 'needs_connection' && !ctx.plugins.isOff(m.id) ? { connect: ctx.plugins.connectVia(m) } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
