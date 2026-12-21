@@ -61,6 +61,10 @@ struct RootView: View {
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
             .sheet(isPresented: $s.showQueue) { PendingQueueSheet() }
+            .alert("Pair this phone?", isPresented: Binding(get: { state.pendingLink != nil && !state.locked && !state.showPairing }, set: { if !$0 { state.cancelPendingLink() } })) {
+                Button("Pair") { state.confirmPendingLink() }
+                Button("Cancel", role: .cancel) { state.cancelPendingLink() }
+            } message: { Text(Self.pairMessage(state.pendingLink)) }
             FloatingWindow(shown: state.talk != nil && !state.locked, full: !state.talkMinimized) {
                 if let t = state.talk {
                     TalkView(agentId: t.id).id(t.id)
@@ -87,6 +91,13 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: state.toast)
         .animation(.easeInOut(duration: 0.2), value: state.talk)
+    }
+
+    /// Names every server a link would pair with, so the owner sees where this phone's name and messages would go.
+    static func pairMessage(_ link: DeepLink?) -> String {
+        let targets = link?.pairingTargets ?? []
+        let rows = targets.prefix(5).map { t in t.name.map { n in "\(n) (\(t.host))" } ?? t.host }.joined(separator: "\n")
+        return "A link asks to pair this phone with:\n\(rows)\(targets.count > 5 ? "\nand \(targets.count - 5) more" : "")\nOnly continue if you started this from your own computer."
     }
 
     private func terminalSource(_ id: String) -> TerminalSource? {
