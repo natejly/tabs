@@ -10,6 +10,7 @@ test('QF-J 08: a stalled transcription call times out and is treated as unreacha
     fetch: ((_u: unknown, init?: RequestInit) => new Promise((_res, rej) => init?.signal?.addEventListener('abort', () => rej(new Error('aborted'))))) as typeof fetch,
   })
   const started = Date.now()
-  await assert.rejects(t.transcribe({ bytes: Buffer.from('a'), mime: 'audio/wav' }))
+  const keepAlive = setTimeout(() => {}, 10_000) // AbortSignal.timeout does not hold the loop open; the real server has other handles
+  try { await assert.rejects(t.transcribe({ bytes: Buffer.from('a'), mime: 'audio/wav' })) } finally { clearTimeout(keepAlive) }
   assert.ok(Date.now() - started < 5000)
 })
