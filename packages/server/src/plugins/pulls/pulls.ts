@@ -6,6 +6,8 @@ import { config } from '../claude-code/store.js'
 import { checksOf } from '../claude-code/gh.js'
 import { glabList } from './glab.js'
 import { azureLists, forgejoLists } from './hosts.js'
+import { HttpError } from '../../util.js'
+import { headOf } from './review.js'
 import { DETAIL_FIELDS, getConfig, MERGE_MSG_Q, PR_URL, PREVIEW_FIELDS, Q, run, SEARCH_Q } from './ghrun.js'
 
 export { PR_URL }
@@ -97,7 +99,8 @@ export interface ActIn { url: string; action: Action; method?: Method; deleteBra
 const repoOf = (url: string): string => url.split('/').slice(3, 5).join('/')
 /** The gh calls of one owner-pressed action. Merge always names its method (the repo's own override, else the default setting). */
 export function actionCalls(a: ActIn, defMethod: Method, body?: string, head?: string): string[][] {
-  const msg = body !== undefined && head ? ['--body', body, '--match-head-commit', head] : [] // the cleaned message, only for the head it was built from
+  // A merge is pinned to the head the owner read (`a.sha`): GitHub refuses it when new commits landed since. With the cleaned message it is the head that message was built from, which `act` has already checked against `a.sha`.
+  const msg = body !== undefined && head ? ['--body', body, '--match-head-commit', head] : a.sha ? ['--match-head-commit', a.sha] : []
   const m = `--${a.method ?? defMethod}`
   switch (a.action) {
     case 'merge': return [['pr', 'merge', a.url, m, ...msg, ...(a.deleteBranch ? ['--delete-branch'] : [])]]
@@ -114,10 +117,14 @@ export function actionCalls(a: ActIn, defMethod: Method, body?: string, head?: s
     case 'approve-workflows': return []
   }
 }
+/** The reviewed head and the current one are the same commit (the reviewed one may be a short sha). */
+export const sameHead = (reviewed: string | undefined, now: string): boolean => !!reviewed && !!now && (now === reviewed || (reviewed.length >= 7 && now.startsWith(reviewed)))
 export async function act(ctx: Ctx, a: ActIn): Promise<string> {
+  if ((a.action === 'merge' || a.action === 'auto-merge') && !a.sha) throw new HttpError(400, 'A merge needs the commit that was reviewed')
   const c = getConfig(ctx)
   const def = (await projectMergeMethod(ctx, repoOf(a.url))) ?? c.repoMethods[repoOf(a.url)] ?? c.mergeMethod // a project's own override wins
-  if (a.action === 'approve-workflows') { // a fork's first workflow runs wait for an owner approval
+  if (a.action === 'approve-workflows') { // a fork's first workflow runs wait for an owner approval, for the head the owner looked at
+    if (!sameHead(a.sha, await headOf(ctx, a.url))) throw new HttpError(409, 'New commits were pushed. Load them before approving the workflows.')
     const runs = JSON.parse(await run(ctx, ['api', `repos/${repoOf(a.url)}/actions/runs?head_sha=${a.sha}&status=action_required`])) as J
     const ids = arr(runs.workflow_runs).map((r) => n(r.id)).filter(Boolean)
     for (const id of ids) await run(ctx, ['api', '-X', 'POST', `repos/${repoOf(a.url)}/actions/runs/${id}/approve`], true, 60_000)
@@ -133,6 +140,7 @@ export async function act(ctx: Ctx, a: ActIn): Promise<string> {
     const pr = (m.data?.repository?.pullRequest ?? {}) as J
     const raw = s(pr.viewerMergeBodyText, 60_000)
     const clean = removeAgentCredits(raw)
+    if (!sameHead(a.sha, s(pr.headRefOid, 64))) throw new HttpError(409, 'New commits were pushed. Load them before merging.')
     if (pr.isMergeQueueEnabled !== true && clean !== raw && /^[0-9a-f]{7,64}$/.test(s(pr.headRefOid, 64))) { body = clean; head = s(pr.headRefOid, 64) } // a merge queue writes its own message; otherwise GitHub's own text stands unless something was removed
   }
   for (const call of actionCalls(a, def, body, head)) out += await run(ctx, call, true, 60_000)

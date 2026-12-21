@@ -85,3 +85,9 @@ test('a plain shell handed as a shell takes commands and keys; reads page by cur
     assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', 'ls'), /not in front/)
   } finally { procEnv.table = () => []; cleanup() }
 })
+
+test('readTerminal refuses a long or nested-repeat until pattern', async () => {
+  const sh = {} as never
+  await assert.rejects(readTerminal('botA', [sh], 'sh1', { until: '(a+)+$' }), /short pattern/)
+  await assert.rejects(readTerminal('botA', [sh], 'sh1', { until: 'a'.repeat(201) }), /short pattern/)
+})

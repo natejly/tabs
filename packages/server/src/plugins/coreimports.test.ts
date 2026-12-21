@@ -33,8 +33,7 @@ const IMPORTS: Record<string, string[]> = {
   'providers/keys.ts': ['../plugins/local/index.js'],
   'providers/openai.ts': ['../plugins/chatgpt/pay.js', '../plugins/chatgpt/pay.js'],
   'providers/router.ts': ['../plugins/chatgpt/pay.js'],
-  // needs: scheduler.ts and hooks.ts are routines feature code (the Scheduler, webhook routes): move them into plugins/routines (owned by another worker this round).
-  'hooks.ts': ['./plugins/routines/triggers.js'],
+  // needs: scheduler.ts is routines feature code (the Scheduler): move it into plugins/routines (owned by another worker this round). The webhook route moved there (plugins/routines/hookroute.ts, mounted by `publicRoutes`).
   'scheduler.ts': ['./plugins/routines/triggers.js'],
   // needs: searchAll's file hits (label/body match, semantic file lookup) as a plugin `search` hook; not byte-identical today because RRF tie order depends on list position and the old code ignored enablement.
   'search.ts': ['./plugins/files/tools.js'],
@@ -48,8 +47,7 @@ const IMPORTS: Record<string, string[]> = {
 
 /** file -> built-in plugin id -> number of comparisons. Many are provider ids or card kinds that happen to equal a plugin id; they still pin plugin knowledge in core. */
 const IDS: Record<string, Record<string, number>> = {
-  'approvals.ts': { 'canvas': 1, 'files': 1, 'mac': 1 },
-  'claude.ts': { 'activity': 1 },
+  'approvals.ts': { 'canvas': 1, 'files': 1 },
   'context.ts': { 'files': 1, 'memory': 2 },
   'feel.ts': { 'computer': 1 },
   'http.ts': { 'activity': 1 },
@@ -73,7 +71,7 @@ const skipFile = (f: string) => /\.(test|helper)\.ts$/.test(f) || f === 'ragtest
 function scanFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name)
-    if (e.isDirectory()) return (dir === plugins && ids.includes(e.name)) || skipDir.has(e.name) ? [] : scanFiles(p)
+    if (e.isDirectory()) return dir === plugins /* every folder under plugins/ is a plugin or a plugin library (cli-chat): exempt */ || skipDir.has(e.name) ? [] : scanFiles(p)
     return e.name.endsWith('.ts') && !skipFile(path.relative(src, p)) ? [p] : []
   })
 }

@@ -1,11 +1,12 @@
 import type { Agent, Entry, EntryBody, PlanItem } from '@boathouse/protocol'
+import { FIXTURE_BOT } from '../lib/artColors'
 
 /** Static fixtures for the `#chat-states` gallery. Typed against the real protocol, so a changed entry shape fails typecheck here. */
 export const BOT_ID = 'fx-bot'
 // Never read: the gallery's fixed clock keeps relative times and durations identical across screenshots.
 export const NOW = Date.UTC(2026, 10, 17, 12, 0, 0)
 
-export const BOT = { id: BOT_ID, name: 'Pebble', emoji: '🪨', color: '#7c6cf0', instructions: '', model: 'anthropic:claude-sonnet-4-5', kind: 'bot', isMain: true, status: 'working', currentSessionId: 's1' } as unknown as Agent
+export const BOT = { id: BOT_ID, name: 'Pebble', emoji: '🪨', color: FIXTURE_BOT, instructions: '', model: 'anthropic:claude-sonnet-4-5', kind: 'bot', isMain: true, status: 'working', currentSessionId: 's1' } as unknown as Agent
 
 let seq = 0
 export const entry = (body: EntryBody, id = `fx-${++seq}`): Entry => ({ seq, updatedSeq: seq, entryId: id, agentId: BOT_ID, sessionId: 's1', body, createdAt: NOW - 60_000 })

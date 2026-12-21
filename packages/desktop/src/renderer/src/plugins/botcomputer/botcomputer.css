@@ -4,7 +4,7 @@
 .bc-disk { gap: var(--s-3); }
 .bc-bar { flex: 0 0 120px; height: 6px; border-radius: 4px; background: var(--border); overflow: hidden; }
 .bc-bar-fill { height: 100%; background: var(--text-2); }
-.bc-bar-fill.warn { background: var(--danger, #d23); }
+.bc-bar-fill.warn { background: var(--danger, var(--bad)); }
 .bc-log { display: flex; gap: var(--s-3); font-size: var(--t-13); padding: 2px 0; }
 .bc-when { flex: 0 0 72px; }
 .bset-row > div.bc-btns { flex-direction: row; flex: none; align-items: center; }

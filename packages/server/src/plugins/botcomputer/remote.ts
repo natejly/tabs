@@ -9,7 +9,7 @@ import { redactSecrets } from '../../redact.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { peerForMachine, relayJson, type PeerRow } from '../claude-code/peers.js'
 import { diskUsage, ensureHome, homeOf, resolveIn, wipeHome } from './home.js'
-import { logFile, procsOf, remote, run, sandboxAvailable, stopAll, stopProc, tailOf, type ProcRec, type RunOpts, type RunResult } from './procs.js'
+import { isCloneArgv, logFile, procsOf, remote, run, sandboxAvailable, stopAll, stopProc, tailOf, type ProcRec, type RunOpts, type RunResult } from './procs.js'
 import { settingsOf } from './state.js'
 
 // A Bot's computer can live on another linked computer (a Tabs server this one is paired with). This server still owns the Bot: its autonomy, policy,
@@ -20,6 +20,9 @@ const ACCEPT = 'botcomputer.acceptRemote'
 /** The host's owner has to turn this on: a linked computer may not run commands here just because it is linked. */
 export const acceptsRemote = (ctx: Ctx): boolean => kvGet(ctx.db, ACCEPT) === '1'
 export const setAcceptsRemote = (ctx: Ctx, on: boolean): void => kvSet(ctx.db, ACCEPT, on ? '1' : '0')
+const UNSANDBOXED = 'botcomputer.acceptUnsandboxed'
+/** A host without a working sandbox (bubblewrap) runs a linked computer's commands as the user that runs Tabs, with no wall around its files. That needs its own, second yes. */
+export const acceptsUnsandboxed = (ctx: Ctx): boolean => kvGet(ctx.db, UNSANDBOXED) === '1'
 const KEY = /^[A-Za-z0-9_-]{8,100}$/
 /** The id a remote Bot's folder has on the host. */
 export const hostAgentId = (key: string): string => `remote-${key}`
@@ -29,7 +32,7 @@ export const hostAgentId = (key: string): string => `remote-${key}`
 const peerOf = (ctx: Ctx, agentId: string): PeerRow | undefined => { const id = settingsOf(ctx, agentId).hostId; return id ? peerForMachine(ctx, id) : undefined }
 const call = async <T>(ctx: Ctx, p: PeerRow, method: string, path_: string, body?: unknown, ms?: number): Promise<T> => {
   const r = await relayJson(ctx, p, method, path_, body, ms)
-  if (!r.ok) throw new Error(r.status === 502 ? r.message : r.status === 403 ? `${p.name} does not host Bot computers for linked computers. Turn that on there first.` : r.message)
+  if (!r.ok) throw new Error(r.status === 502 || (r.status === 403 && /sandbox/i.test(r.message)) ? r.message : r.status === 403 ? `${p.name} does not host Bot computers for linked computers. Turn that on there first.` : r.message)
   return r.body as T
 }
 
@@ -47,7 +50,7 @@ remote.run = async (ctx, hostId, o: RunOpts, signal): Promise<RunResult> => {
   signal?.addEventListener('abort', onAbort, { once: true })
   let r: { rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }
   try {
-    r = await call<{ rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }>(ctx, p, 'POST', '/api/botcomputer/host/exec', { id, key: o.agentId, command: o.command, cwd: rel || '.', bg: !!o.bg, timeoutMs: o.timeoutMs, noSandbox: !!o.noSandbox, ownerEnv: !!o.ownerEnv }, (o.timeoutMs ?? 120_000) + 20_000)
+    r = await call<{ rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }>(ctx, p, 'POST', '/api/botcomputer/host/exec', { id, key: o.agentId, command: o.command, cwd: rel || '.', bg: !!o.bg, timeoutMs: o.timeoutMs, noSandbox: !!o.noSandbox, ...(o.noSandbox ? { argv: o.argv } : {}), ownerEnv: !!o.ownerEnv }, (o.timeoutMs ?? 120_000) + 20_000)
   } catch (e) {
     const cur = procsOf(ctx).get(id)
     if (cur) procsOf(ctx).put({ ...cur, status: cur.status === 'stopped' ? 'stopped' : 'exited', endedAt: Date.now() })
@@ -110,12 +113,13 @@ export function hostRoutes(app: Hono, ctx: Ctx): void {
   }
   app.post('/api/botcomputer/host/exec', async (c) => {
     const no = gate(c); if (no) return no
-    const b = z.object({ key: z.string(), command: z.string().min(1).max(8000), cwd: z.string().max(500).default('.'), bg: z.boolean().default(false), timeoutMs: z.number().int().min(1000).max(540_000).optional(), noSandbox: z.boolean().default(false), ownerEnv: z.boolean().default(false), id: z.string().regex(KEY).optional() }).parse(await c.req.json())
+    const b = z.object({ key: z.string(), command: z.string().min(1).max(8000), cwd: z.string().max(500).default('.'), bg: z.boolean().default(false), timeoutMs: z.number().int().min(1000).max(540_000).optional(), noSandbox: z.boolean().default(false), argv: z.array(z.string().max(2000)).max(20).optional(), ownerEnv: z.boolean().default(false), id: z.string().regex(KEY).optional() }).parse(await c.req.json())
     const h = home(b.key)
     if (b.id && procsOf(ctx).get(b.id)) throw new HttpError(409, 'Process id in use')
-    // Only the origin's own clone step runs outside the sandbox, and only as exactly that command.
-    if (b.noSandbox && !/^git -c core\.hooksPath=\/dev\/null -c protocol\.ext\.allow=never clone --quiet /.test(b.command)) throw new HttpError(400, 'Only a clone may run unsandboxed')
-    const r = await run(ctx, { agentId: h.id, command: b.command, cwd: resolveIn(h.home, b.cwd), bg: b.bg, timeoutMs: b.timeoutMs, noSandbox: b.noSandbox, id: b.id }) // never ownerEnv: a linked computer's request must not get the host owner's HOME and git/gh sign-in
+    // Only the origin's own clone step runs outside the sandbox, as exactly that argv (a URL source, no shell): nothing else rides along with it.
+    if (b.noSandbox && !isCloneArgv(b.argv, false)) throw new HttpError(400, 'Only a clone may run unsandboxed')
+    if (!b.noSandbox && !sandboxAvailable() && !acceptsUnsandboxed(ctx)) return c.json({ error: 'not_sandboxed', message: 'This computer has no sandbox (bubblewrap) for Bot computers, so it will not run a linked computer\'s commands. Its owner can allow that with the unsandboxed switch.' }, 403)
+    const r = await run(ctx, { agentId: h.id, command: b.noSandbox ? b.argv!.join(' ') : b.command, argv: b.noSandbox ? b.argv : undefined, cwd: resolveIn(h.home, b.cwd), bg: b.bg, timeoutMs: b.timeoutMs, noSandbox: b.noSandbox, id: b.id }) // never ownerEnv: a linked computer's request must not get the host owner's HOME and git/gh sign-in
     ctx.audit.log('botcomputer_host_exec', h.id, { command: b.command.slice(0, 200), bg: b.bg })
     return c.json({ rec: r.rec, output: r.output.slice(-200_000), exitCode: r.exitCode, timedOut: r.timedOut })
   })
@@ -141,12 +145,13 @@ export function hostRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
   // The owner of THIS computer decides whether linked computers may put Bot computers on it. Not reachable by a link's own token (outside its scope prefix).
-  app.get('/api/botcomputer/host-accept', (c) => c.json({ on: acceptsRemote(ctx) }))
+  app.get('/api/botcomputer/host-accept', (c) => c.json({ on: acceptsRemote(ctx), unsandboxed: acceptsUnsandboxed(ctx), sandbox: sandboxAvailable() }))
   app.put('/api/botcomputer/host-accept', async (c) => {
     const no = denyNonOwner(c, 'Only the home device can change this'); if (no) return no
-    const b = z.object({ on: z.boolean() }).parse(await c.req.json())
-    setAcceptsRemote(ctx, b.on)
-    ctx.audit.log('botcomputer_host_accept', undefined, { on: b.on })
-    return c.json({ on: b.on })
+    const b = z.object({ on: z.boolean().optional(), unsandboxed: z.boolean().optional() }).parse(await c.req.json())
+    if (b.on !== undefined) setAcceptsRemote(ctx, b.on)
+    if (b.unsandboxed !== undefined) kvSet(ctx.db, UNSANDBOXED, b.unsandboxed ? '1' : '0') // allows a linked computer to run commands here as you when there is no sandbox
+    ctx.audit.log('botcomputer_host_accept', undefined, { on: b.on, unsandboxed: b.unsandboxed })
+    return c.json({ on: acceptsRemote(ctx), unsandboxed: acceptsUnsandboxed(ctx) })
   })
 }

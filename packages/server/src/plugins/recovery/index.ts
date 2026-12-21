@@ -148,7 +148,7 @@ const recovery: PluginManifest = {
       return c.json({ autoResume: b.autoResume })
     })
     // P28: the server as a login-start background service (macOS, off by default, needs a node-run server).
-    app.get('/api/recovery/service', (c) => c.json(service.status(ctx.cfg.dataRoot)))
+    app.get('/api/recovery/service', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(service.status(ctx.cfg.dataRoot)) }) // names the plist path under the owner's home
     app.put('/api/recovery/service', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       const b = (await c.req.json().catch(() => ({}))) as { installed?: unknown }

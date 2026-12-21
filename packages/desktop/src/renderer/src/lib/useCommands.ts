@@ -57,6 +57,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('start-task', 'Start a task', 'start-task', { always: true })
     if (selected) add('edit', `Edit ${selected.name}`, 'edit')
     if (pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally)) add('copy-ideas', 'Copy improvement ideas as prompt', 'copy-ideas')
+    add('waiting', 'Waiting for you', 'waiting', { keywords: 'approvals pending asks needs you' }) // the list's other door: Window > Waiting for You (the rail foot has no bell)
     add('go-files', 'Go to Files', 'library', { keywords: 'library' })
     if (plugins.enabled.includes('voice') && window.desktop.talk) add('talk', 'Hands-free voice', 'talk', { keywords: 'talk call speak voice conversation microphone wake hey tabby push to talk' })
     const front = stageGet(), fi = front.items.find((i) => i.id === front.current)
@@ -102,6 +103,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     const anyBot = selected ?? agents.find((a) => !a.archived)
     if (cmd === 'new-bot') setEditor({})
     else if (cmd === 'new-crew') emit('new-crew')
+    else if (cmd === 'waiting') setTimeout(() => emit('open-waiting'), 0) // after the palette has closed
     else if (cmd === 'talk') { if (anyBot) { select(anyBot.id); navigate('chat'); emit('talk:toggle', anyBot.id) } }
     else if (cmd === 'open-file') void window.desktop.openFile?.()
     else if (cmd === 'new-routine' || cmd === 'more:routines') navigate('settings:bots')

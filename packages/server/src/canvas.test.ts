@@ -147,7 +147,7 @@ test('prompt carries the canvas guide for every Bot (part of Core), even with a 
 test('migration adds canvas to Bots with docs once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'ownerprofile', 'selfimprove', 'python'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'ownerprofile', 'selfimprove', 'python'])
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs']) // flag set: not re-added
