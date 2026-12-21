@@ -459,6 +459,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Spoken replies model', was: ['voice model', 'spoken replies'], where: 'Removed: Automatic is always right' },
   { label: 'New tab and close tab shortcuts', was: ['new tab', 'close tab', 'command t', 'command w', 'thread shortcut'], where: 'Removed: there are no tabs' },
   { label: 'Instant commands list, where speech goes', was: ['commands list', 'where speech goes'], where: 'Now the help line under Instant commands' },
+  { label: 'Sidebar links', was: ['sidebar links', 'footer', 'pull requests', 'issues', 'usage'], where: 'Removed: the sidebar foot is only New Bot, Library and Settings. Usage is at the top of Models; pull requests and issues are in coding tabs' },
   { label: 'Waiting on you', was: ['inbox', 'requests'], where: 'Removed: waiting Bots ask in their chat' },
   { label: 'Check-in options', was: ['check-in options', 'checkin schema'], where: 'Removed: each Bot has its own check-in settings' },
   { label: 'Memory conflicts', was: ['conflicts', 'contradiction', 'superseded'], where: 'Removed' },

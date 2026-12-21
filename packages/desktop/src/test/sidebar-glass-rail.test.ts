@@ -115,7 +115,7 @@ test('round 3: the load notice is a rail-sized status tile; its text is the acce
   assert.doesNotMatch(fn, /hp-title|truncate/, 'the pill text is not rendered in the rail itself')
   assert.match(hpCss, /\.rail \.hp-rail \.rail-tile\.hp-tile \{ width: 44px;/)
   assert.match(hpCss, /\.hp-tile\.warn \{ background: var\(--warn-soft\); color: var\(--warn\)/)
-  assert.doesNotMatch(hpCss.slice(hpCss.indexOf('.hp-rail'), hpCss.indexOf('.hp-pop')), /opacity/)
+  assert.doesNotMatch(hpCss.slice(hpCss.indexOf('.hp-rail'), hpCss.indexOf('.hp-panel')), /opacity/)
   assert.match(css, /html\.glass \.rail \.rail-tile\.hp-tile\.warn/)
 })
 
