@@ -760,6 +760,8 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .add-routine { margin: 0; }
 .add-routine-btn { margin-bottom: var(--s-3); }
 .notify-setup .steps { list-style: none; margin: 0; padding: 0; gap: var(--s-4); }
+.byo-steps { margin: 0; padding-left: var(--s-5); display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--fs-1); color: var(--text-2); }
+.byo-guide { display: flex; flex-direction: column; gap: var(--s-3); }
 
 /* proactive + digest */
 .proactive { margin-bottom: var(--s-2); }
