@@ -16,13 +16,15 @@ export interface CodeEngine {
   /** For an engine that runs a command the owner configured: which one will run, for the Bot-start card (`name` and the command line). undefined = use the engine's label. */
   describe?(ctx: Ctx, model?: string): { name: string; runs: string } | undefined
   /** Turns only run when the owner started them (an agent's own sign-in may be a subscription). Checked again for every later message to the session. */
-  attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
+  attendedOnly?: boolean | ((ctx: Ctx, rec?: Pick<Rec, 'profile' | 'engine'>) => boolean | Promise<boolean>)
   /** false = the worker's sandbox cannot commit or push (Codex: .git read-only, no network), so a finish is done by Tabs itself (shipself.ts). Absent = true. */
   shipsItself?: boolean
   /** The agent can make its own git worktree and Boathouse follows it (Claude Code's EnterWorktree). Absent = it cannot: a new session gets a worktree from Boathouse (runner.defaultWorkspace). */
   makesOwnWorktree?: boolean
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides. */
   enforcesAsk: boolean
+  /** The CLI has a faster service speed the session can switch to (`fast` on a model switch, modelswitch.ts). Absent = no Speed control. */
+  fast?: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
   status?(ctx: Ctx): Promise<EngineStatus>
   /** Cheap and sync (stat only): which binary would run and when it changed. When it differs from the last look the start box's cached engine list is refreshed (an engine installed, removed or updated). */
@@ -74,6 +76,6 @@ export function pickEngine(ctx: Ctx, agentId: string, o?: { remote?: boolean }):
 }
 
 /** Readiness as the New tab and the Continue menu need it: installed, turned on and signed in, with the engine's own models and, when not ready, a plain sentence for the owner. */
-export interface EngineStatus { ready: boolean; hint?: string; models: { id: string; label: string; isDefault?: boolean }[] }
+export interface EngineStatus { ready: boolean; hint?: string; models: { id: string; label: string; isDefault?: boolean; group?: string }[] }
 export const registeredEngines = (): CodeEngine[] => [...engines.values()]
 export const registeredEngine = (id: CodeEngineId): CodeEngine | undefined => engines.get(id)

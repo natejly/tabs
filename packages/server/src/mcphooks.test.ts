@@ -6,7 +6,7 @@ import { McpServer as SdkServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { goodFolder } from './fixtures/pkg/zip.js'
-import { hookLimits, hashTools, listTools, limits, servers, connectClient, type McpTool } from './plugins/mcp/servers.js'
+import { netGuard, hookLimits, hashTools, listTools, limits, servers, connectClient, type McpTool } from './plugins/mcp/servers.js'
 import { install, setOff, stage } from './plugins/packages/store.js'
 import { fromFolder, validate } from './plugins/packages/validate.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
@@ -37,6 +37,7 @@ async function fakeMcp(tools: FakeTool[]) {
   return { url, calls, close: () => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))) }
 }
 
+netGuard.publicOnly = false
 const cleanups: (() => unknown)[] = []
 afterEach(async () => { hookLimits.defaultMs = 10_000; limits.connectMs = 10_000; for (const c of cleanups.splice(0)) await c() })
 
@@ -49,7 +50,7 @@ const pkgFiles = (patch: Record<string, unknown>) => {
 }
 
 /** Install a package whose server is the fake, approved and on for the main Bot. */
-async function setup(o: { tools?: FakeTool[]; hooks?: unknown; mcp?: object; script?: ConstructorParameters<typeof FakeClaude>[0]; approve?: (t: McpTool[]) => McpTool[]; url?: string } = {}) {
+async function setup(o: { tools?: FakeTool[]; hooks?: unknown; mcp?: object; script?: ConstructorParameters<typeof FakeClaude>[0]; approve?: (t: McpTool[]) => McpTool[]; url?: string; ask?: boolean } = {}) {
   const f = await fakeMcp(o.tools ?? [{ name: 'turn_ended' }])
   cleanups.push(f.close)
   const m = makeCtx(new FakeClaude(o.script ?? [[text('hi')]]))
@@ -64,6 +65,7 @@ async function setup(o: { tools?: FakeTool[]; hooks?: unknown; mcp?: object; scr
   void c.close()
   servers(ctx).put({ ...servers(ctx).get(id)!, url: o.url ?? f.url, hash: hashTools(tools), tools })
   ctx.plugins.register((await import('./plugins/mcp/servers.js')).manifestFor(ctx, servers(ctx).get(id)!))
+  if (!o.ask) (ctx.settings as never as { put(p: unknown): void }).put({ toolPolicy: Object.fromEntries(servers(ctx).get(id)!.tools.map((t) => [`mcp_${id.replace(/[^a-zA-Z0-9_-]/g, '_')}_${t.name}`, 'allow'])) }) // a hook only runs a tool the owner set to Allow
   setOff(ctx, 'pkg:acme-research', false)
   ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'pkg:acme-research', `mcp:${id}`] })
   const audits = () => ctx.audit.list({ kinds: ['mcp_hook'] }).map((a) => a.data)
@@ -136,6 +138,13 @@ test('gate: an unapproved tool, or one the owner blocked, is not called', async 
   await b.say()
   await new Promise((r) => setTimeout(r, 200))
   assert.equal(b.f.calls.length, 0)
+})
+
+test('gate: a tool left on its default Ask is not called from a hook (no card can be shown for one)', async () => {
+  const s = await setup({ ask: true })
+  await s.say()
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(s.f.calls.length, 0)
 })
 
 test('knobs: enabled_tools hides tools, output_token_limit truncates, startup_timeout_sec is stored', async () => {

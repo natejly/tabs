@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { launchOfAsync } from '../claude-code/enginelaunch.js'
+import { StringDecoder } from 'node:string_decoder'
 import { randomUUID } from 'node:crypto'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
@@ -29,8 +31,8 @@ function localRun(child: ChildProcess): Run {
       const drained = Promise.all([child.stdout, child.stderr].map((s) => new Promise<void>((d) => { if (!s || s.destroyed) return d(); s.once('close', () => d()); s.once('end', () => d()) })))
       child.once('exit', (c) => void Promise.race([drained, new Promise((d) => setTimeout(d, 300).unref())]).then(() => r(c))).once('error', () => r(null))
     }),
-    onData: (f) => void child.stdout!.on('data', (b: Buffer) => f(b.toString())),
-    onStderr: (f) => void child.stderr!.on('data', (b: Buffer) => f(b.toString())),
+    onData: (f) => { const d = new StringDecoder('utf8'); child.stdout!.on('data', (b: Buffer) => f(d.write(b))) }, // a character split across two chunks stays whole
+    onStderr: (f) => { const d = new StringDecoder('utf8'); child.stderr!.on('data', (b: Buffer) => f(d.write(b))) },
     kill: () => { if (child.pid) killGroup(child.pid) },
   }
 }
@@ -83,6 +85,7 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
   let awayHome: string | undefined
   let closed = false
   let interrupting = false
+  let stopRequested = false // a Stop that landed before the process existed
   let tripped: string | undefined
   let turnAt = Date.now()
   let curModel = rec.model ?? 'grok'
@@ -103,8 +106,10 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
   async function turn(words: string): Promise<void> {
     turnAt = Date.now()
     interrupting = false
+    stopRequested = false
     tripped = undefined
-    const bin = away ? 'grok' : deps.resolve() // on another computer the daemon looks the name up there
+    const ln = away ? { env: {}, args: [] as string[], bin: undefined } : await launchOfAsync(ctx, rec)
+    const bin = away ? 'grok' : ln.bin ?? deps.resolve() // on another computer the daemon looks the name up there
     if (!bin) { init(false); return result({ error: NOT_INSTALLED }) }
     const access = accessOf(rec, options)
     const force = access === 'force'
@@ -126,14 +131,17 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
     if (pick.model) curModel = pick.model
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Grok does not offer ${pick.wanted}; using its own default\n`)
     if (closed) return
+    if (stopRequested) { stopRequested = false; init(false); return result({ empty: true }) }
     const argv = buildArgs({ prompt: words, ...(pick.model ? { model: pick.model } : {}), ...(chatId ? { resumeId: chatId } : {}), access, cwd })
+    if (ln.args.length) argv.splice(argv.length - 2, 0, ...ln.args) // before `-- <prompt>`
     let run: Run
     if (away) {
       try { run = await startRemoteEngine(ctx, rec, { command: bin, args: argv, cwd, env: remoteEnv(grokEnv, { home: awayHome! }), closeStdin: true, ...(options.stderr ? { onStderr: options.stderr } : {}) }) } catch (e) { return result({ error: `Grok could not be started on ${machineLabel(ctx, away)}: ${errMsg(e)}` }) }
       if (closed) return void run.kill()
+      if (stopRequested) { stopRequested = false; run.kill(); init(false); return result({ empty: true }) }
     } else {
       let child: ChildProcess
-      try { child = deps.spawn(bin, argv, { cwd, env: grokEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return result({ error: `Grok could not be started: ${errMsg(e)}` }) }
+      try { child = deps.spawn(bin, argv, { cwd, env: { ...grokEnv(env), ...ln.env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return result({ error: `Grok could not be started: ${errMsg(e)}` }) }
       child.on('error', (e) => options.stderr?.(`Grok: ${e.message}\n`)) // a spawn failure is an `error` event, not a throw: unhandled, it takes the whole server down
       if (!child.pid) return result({ error: `Grok could not be started. Check that ${bin} runs and that the folder ${cwd} exists.` })
       rec.pid = child.pid
@@ -208,7 +216,7 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
     proc = undefined
     if (closed) return
     if (tripped) { init(force); return result({ error: tripped }) }
-    if (interrupting) { interrupting = false; return result({ empty: true }) } // the owner's own interrupt: the runner reads it as one
+    if (interrupting) { interrupting = false; if (sawResult && !held) return; return result({ empty: true }) } // the owner's own interrupt: the runner reads it as one
     if (held) return finish(held)
     if (sawResult) return
     init(force)
@@ -229,7 +237,8 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
   }
 
   async function interrupt(): Promise<void> {
-    if (!proc || interrupting) return
+    if (!proc) { stopRequested = true; return }
+    if (interrupting) return
     interrupting = true
     kill()
   }

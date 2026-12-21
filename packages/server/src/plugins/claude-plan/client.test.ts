@@ -316,7 +316,7 @@ test('9. session reuse: the second user turn writes only the tail', async () => 
     assert.doesNotMatch(stdin()[1]!, /prior_conversation/)
     assert.match(stdin()[1]!, /again/)
     assert.doesNotMatch(stdin()[1]!, /\bhi\b/, 'only the tail is written')
-    assert.match(stdin()[1]!, /system-context/, 'volatile context rides in the user message')
+    assert.doesNotMatch(stdin()[1]!, /system-context/, 'unchanged volatile context is not sent again')
     const argv: string[] = r.of('start')[0]!.argv
     const sys = fs.readFileSync(argv[argv.indexOf('--system-prompt-file') + 1]!, 'utf8')
     assert.doesNotMatch(sys, /Tuesday/)
@@ -622,9 +622,10 @@ test('turn: adopting a pooled process counts against the live-session cap', asyn
   r.state.prewarm = true
   const tools = [{ name: 'echo2', description: 'e', input_schema: { type: 'object', properties: {} } }] as never
   try {
-    for (let n = 0; n < 4; n++) assert.equal((await r.client.stream(req({ tools, sessionId: `s${n}` }), handlers().h)).stop_reason, 'tool_use') // each keeps an unanswered call, so none can be evicted
+    for (let n = 0; n < 4; n++) assert.equal((await r.client.stream(req({ tools, sessionId: `s${n}` }), handlers().h)).stop_reason, 'tool_use') // each keeps an unanswered call
     await r.client.prewarm!(req({ tools }))
-    await assert.rejects(r.client.stream(req({ tools, sessionId: 'extra' }), handlers().h), (e) => e instanceof ConfigError && /Too many/.test((e as Error).message))
+    await r.client.stream(req({ tools, sessionId: 'extra' }), handlers().h) // the least recently used one waiting on a result is evicted (its caller reseeds), not refused
+    assert.equal(r.of('start').length, 5) // the pooled process was adopted, taking the slot of the evicted one
   } finally { r.cleanup() }
 })
 

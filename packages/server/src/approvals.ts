@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { ntfyNotifier } from './plugins/notify/push.js'
-import { APPROVAL_CHAT_LABEL, approvalTitle, ATTENDED_APPROVAL_TTL_MS, mcpToolLabel, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL, approvalTitle, CLI_VIA, ATTENDED_APPROVAL_TTL_MS, mcpToolLabel, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import type { Block } from './claude.js'
@@ -13,6 +13,7 @@ import { redactSecrets, redactValue } from './redact.js'
 import { auditView, isMacHostTool } from './toolpipeline.js'
 import { humanizeKey, sanitizeText } from './present.js'
 import { errMsg, HttpError, uid } from './util.js'
+import { currentVia } from './actor.js'
 import type { Target, ToolDef } from './tools/types.js'
 
 export interface ReviewResult {
@@ -598,6 +599,8 @@ export class Approvals {
   /** With edits: async, because the edited input is re-checked (the tool's own validation and `prepare`) before anything settles. */
   resolve(approvalId: string, resolution: ApprovalResolution, proof: string | undefined, edits: Record<string, unknown> | undefined, expect?: string, by?: 'owner' | 'device'): boolean | Promise<boolean>
   resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: Record<string, unknown>, expect?: string, by?: 'owner' | 'device'): boolean | Promise<boolean> {
+    // Every route that settles a card ends here: the `tabs` command's token (a Bot's shell can run it) may refuse a card, never approve one.
+    if (currentVia() === CLI_VIA && resolution !== 'deny') throw new HttpError(403, 'The tabs command cannot approve this. Approve it in the app.')
     const w = this.waiters.get(approvalId)
     if (!w) return false
     // The clock is the real guard: setTimeout stalls while a Mac sleeps.
@@ -712,6 +715,7 @@ export class Approvals {
 
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
   makeRule(approvalId: string, expect?: string): { rule: string } {
+    if (currentVia() === CLI_VIA) throw new HttpError(403, 'The tabs command cannot make an allow rule. Do it in the app.')
     const rec = this.coll.get(approvalId)
     if (!rec) throw new HttpError(404, 'No such approval')
     if (expect !== undefined && rec.actionHash && expect !== rec.actionHash) throw new HttpError(409, CARD_STALE)
@@ -774,7 +778,7 @@ export class Approvals {
       if (!rec) { close(row.approval_id); continue }
       if (row.state === 'consumed') {
         const tool = ctx.tx.get(rec.toolEntryId)
-        if (!(tool?.body.kind === 'tool_call' && ['done', 'error', 'denied'].includes(tool.body.status))) {
+        if (tool?.body.kind === 'tool_call' && !['done', 'error', 'denied', 'cancelled'].includes(tool.body.status)) { // only a call that was really mid-run: a missing or already-cancelled card is not rewritten
           ctx.tx.update(rec.toolEntryId, { status: 'error', output: OUTCOME_UNKNOWN, endedAt: now }) // msgs.repair answers the dangling tool_use from this
           ctx.audit.log('approval_outcome_unknown', row.bot_id, { approvalId: row.approval_id, toolName: row.tool_name })
         }
@@ -801,7 +805,8 @@ export class Approvals {
       ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason: 'server restarted' })
       ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
     }
-    for (const rec of this.coll.list()) if ((rec.status === 'pending' || rec.status === 'approved') && !keep.has(rec.id)) {
+    const open = (ctx.db.prepare("SELECT data FROM approvals WHERE json_extract(data,'$.status') IN ('pending','approved')").all() as { data: string }[]).map((r) => JSON.parse(r.data) as ApprovalRec) // not a full scan of every settled approval
+    for (const rec of open) if (!keep.has(rec.id)) {
       const e = ctx.tx.get(rec.entryId)
       // An approved record whose card was folded into a later request (coalesce) no longer owns that card: the pending state on it belongs to the newer approval, and its own tool call already ran.
       if (rec.status === 'pending' || (e?.body.kind === 'approval' && e.body.status === 'pending' && e.body.approvalId === rec.id)) deny(rec)
@@ -849,6 +854,7 @@ export class Approvals {
       if (r === 'approved' || (r === 'denied' && by === 'user') || this.hasReplay(row.session)) ctx.loop.resumeHeld(row.bot_id, 'owner')
     }
     this.waiters.set(id, { agentId: row.agent_id, homeId: row.agent_id, session: row.session, botId: row.bot_id, surface, forced: !!row.forced, chat: `${row.agent_id}:${row.session}`, toolName: row.tool_name, title: approvalTitle({ title: b?.presentation?.title || b?.title || SURFACE_TITLES[surface], toolName: row.tool_name, surface }, a.name), summary: b?.summary ?? '', intent: b?.intent, entryId: rec.entryId, createdAt: row.created_at, hash: row.digest, expiresAt: row.expires_at, hashOf: () => row.digest, input: {}, audited: (i) => i, settle, revived: true })
+    if (e?.body.kind === 'approval' && (e.body.chatScope || e.body.grant || e.body.remember)) ctx.tx.update(rec.entryId, { chatScope: undefined, grant: undefined, remember: undefined }) // the revived waiter has no scope/grant: its Always buttons would answer 400
     ctx.agents.setStatus(row.bot_id, 'waiting')
   }
 

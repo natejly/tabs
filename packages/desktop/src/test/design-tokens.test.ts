@@ -45,9 +45,19 @@ test('literal durations are <=120ms except progress and ambient animations', () 
     for (const [, n, u] of d.matchAll(/(?<![\w-])(\d*\.?\d+)(ms|s)\b/g)) assert.ok(Number(n) * (u === 's' ? 1000 : 1) <= 120, d)
 })
 
-test('radius tokens are 8px and 16px (#737)', () => {
-  assert.match(css, /--radius-sm:\s*8px/)
+// NM-008 (native Mac look): controls are 6.5 pt (6), cards 10, dialogs and bubbles 16, the panel concentric with the 21 pt window corner. REFERENCE-HIG 5.3.
+test('radius tokens: controls 6, cards 10, large 16, window 21', () => {
+  assert.match(css, /--r-control:\s*6px/)
+  assert.match(css, /--radius-sm:\s*var\(--r-control\)/)
+  assert.match(css, /--r-card:\s*10px/)
+  assert.match(css, /--radius-md:\s*var\(--r-card\)/)
   assert.match(css, /--radius-lg:\s*16px/)
+  assert.match(css, /--window-r:\s*21px/)
+})
+
+test('control size tokens: 16 / 20 / 24 / 28 / 36 (NM-009)', () => {
+  for (const [k, v] of [['mini', 16], ['small', 20], ['medium', 24], ['large', 28], ['xl', 36]]) assert.match(css, new RegExp(`--ctl-h-${k}:\\s*${v}px`))
+  for (const [k, v] of [['small', 24], ['medium', 32], ['large', 40]]) assert.match(css, new RegExp(`--row-h-${k}:\\s*${v}px`))
 })
 
 test('markdown follows the theme; a pdf page stays white; exports are light', () => {
@@ -81,6 +91,12 @@ test('Settings spacing is on the 2/4/8/12/16/24/32/48 scale', () => {
   }
 })
 
+test('Settings metrics are tokens: nav 240, content 896, section 16, row 14, controls 160/224/208, pulse 650 ms', () => {
+  const css = strip('styles.css')
+  for (const [t, v] of [['set-nav-w', '240px'], ['set-content-w', '896px'], ['set-sec-title', '16px'], ['set-row-title', '14px'], ['set-select-w', '160px'], ['set-select-w-wide', '224px'], ['set-slider-w', '208px'], ['set-pulse', '650ms']]) assert.match(css, new RegExp(`--${t}: ${v}`), t)
+  assert.match(css, /\.set-hit \{ animation: set-pulse var\(--set-pulse\) ease-in-out 2;/)
+})
+
 test('Settings type uses whole-px --t-* sizes, never fractional --fs-* or off-scale px', () => {
   for (const r of settingsRules.filter((r) => /\{ font-size\s*:/.test(r) && !legacySettingsOffScale.has(r))) {
     assert.doesNotMatch(r, /--fs-/, r)
@@ -97,9 +113,9 @@ test('Settings text is never dimmed by opacity', () => {
 const allCss = (await import('node:fs')).readdirSync(new URL('../renderer/src/', import.meta.url), { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name.endsWith('.css')).map((f) => ({ name: f.name, css: strip(`${f.parentPath.split('renderer/src/')[1] ?? ''}/${f.name}`.replace(/^\//, '')) }))
 
-test('radius scale: xl and panel are 16, bubbles 16', () => {
+test('radius scale: xl is 16, the panel is concentric with the window corner (21 - 8 inset), bubbles 16', () => {
   assert.match(css, /--radius-xl:\s*16px/)
-  assert.match(css, /--radius-panel:\s*16px/)
+  assert.match(css, /--radius-panel:\s*calc\(var\(--window-r\) - var\(--s-2\)\)/)
   assert.match(css, /--radius-bubble:\s*16px/)
 })
 
@@ -111,11 +127,11 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the Quick panel, the top rail and the plan dock (the dock floats over the transcript)', () => {
+test('backdrop blur only on the named surfaces (Quick panel, top rail, plan dock, chat edge, glass surface and edge, Settings scrim, browser find bar, floating preview)', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card|top-rail|sp-dock/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|g-edge|settings-scrim|web-find|fp/, `${name}: ${d}`)
     }
 })
 
@@ -145,7 +161,7 @@ test('status pulse: the keyframes outside chat and browser share dot-pulse', () 
 
 test('buttons: primary is weight 500; splitters have a focus ring; small controls keep a 24px hit area', () => {
   assert.match(css, /\.btn\.primary \{[^}]*font-weight: 500/)
-  assert.match(css, /\.splitter:focus-visible \{ outline: 2px solid var\(--info\)/)
+  assert.match(css, /\.splitter:focus-visible \{ outline: 3px solid var\(--focus-ring-color\)/)
   assert.match(css, /\.reaction-bar button \{ min-width: 24px; min-height: 24px/)
   assert.match(css, /\.attachment button::after \{[^}]*inset: -6px/)
 })
@@ -193,11 +209,11 @@ test('chat status pulses all use dot-pulse; the status text shimmer is the only 
 
 // PR fix/cards-needs-you: the one approval card (measured by e2e/pr/fix-cards-needs-you.spec.ts).
 const approvalCss = strip('components/entries/approval-fidelity.css')
-test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Approve, hints only on focus', () => {
+test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, accent Approve, hints only on focus', () => {
   assert.match(approvalCss, /\.approval\.approval:not\(\.resolved\) \{[^}]*max-width: var\(--col-w, 720px\)[^}]*border-radius: var\(--radius-md\)/) // the radius token (12px), since the corner-following bar
   assert.match(approvalCss, /linear-gradient\(var\(--needs, var\(--warn\)\), var\(--needs, var\(--warn\)\)\) left \/ 3px 100% no-repeat/) // the 3px bar is a gradient that follows the card's corner (#1249)
   assert.match(approvalCss, /\.approval-actions \.btn[^{]*\{ min-height: 32px; height: 32px;/)
-  assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--text\); border-color: var\(--text\); color: var\(--bg\)/)
+  assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--accent\); border-color: var\(--accent\); color: var\(--accent-fg\)/) // NM-004: the default button is the system accent, no longer ink
   assert.doesNotMatch(approvalCss, /background: var\(--bot\)/)
   assert.match(approvalCss, /\.approval-actions \.kbd \{ display: none;/)
   assert.match(approvalCss, /\.approval:focus-within \.approval-actions \.kbd \{ display: inline-flex/)
@@ -216,4 +232,37 @@ test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons
   assert.match(planCss, /\.sp-ico\.run::before \{[^}]*animation: plan-spin/)
   assert.match(planCss, /prefers-reduced-motion: reduce\) \{[^}]*\.sp-ico\.run::before \{ animation: none/)
   assert.doesNotMatch(planCss, /border-(top|bottom):/)
+})
+
+// Liquid Glass (ui/glass.css, liquid-*.css): gated on html.glass, a fixed blur budget, and the token set (docs/ui/REFERENCE.md, Materials).
+const strip2 = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css'].map((name) => ({ name, css: strip2(name) }))
+const rules = (c: string): { sel: string; body: string }[] => [...c.matchAll(/(?:^|(?<=[}{;]))\s*([^{}@;]+?)\s*\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
+
+test('glass is gated: every rule in the glass files starts with html.glass, no -pop/-menu classes', () => {
+  for (const f of glassFiles) {
+    for (const r of rules(f.css)) for (const s of r.sel.split(',').map((x) => x.trim())) assert.match(s, /^(:where\()?html\.glass/, `${f.name}: ${s}`)
+    assert.doesNotMatch(f.css, /\.[a-z-]+-(pop|menu)\b/, f.name)
+  }
+})
+
+test('glass blur budget: only .g-surface, .g-edge and the Settings scrim blur, and the sidebar spends none', () => {
+  for (const f of glassFiles) for (const r of rules(f.css)) {
+    if (!/backdrop-filter\s*:\s*blur/.test(r.body)) continue
+    for (const s of r.sel.split(',')) assert.match(s.trim(), /\.(g-(surface|edge)|settings-scrim)\b/, `${f.name}: ${s}`)
+  }
+  assert.doesNotMatch(glassFiles[1]!.css, /backdrop-filter\s*:\s*blur/)
+})
+
+test('glass tokens: each theme block defines materials, rim, sheen and shadow; the radii scale exists', () => {
+  const g = glassFiles[0]!.css
+  const need = ['--material-sidebar', '--material-chrome', '--material-control', '--material-overlay', '--glass-rim-top', '--glass-rim-bottom', '--glass-sheen', '--glass-shadow']
+  for (const sel of ['html.glass', "html.glass[data-theme='light']", "html.glass[data-theme-id='midnight']"]) {
+    const body = rules(g).filter((r) => r.sel === sel).map((r) => r.body).join('')
+    for (const t of need) assert.match(body, new RegExp(`${t}:`), `${sel} ${t}`)
+  }
+  assert.match(g, /--glass-k:\s*calc\(var\(--glass-p, 80\)/)
+  // re-derived from the window corner (NM-008): 6 = control, 10 = card, 14 = window * 2/3, 21 = window
+  for (const [k, v] of [[1, 'var\\(--r-control\\)'], [2, '8px'], [3, 'var\\(--r-card\\)'], [4, 'calc\\(var\\(--window-r\\) \\* 2 / 3\\)'], [5, 'var\\(--window-r\\)']]) assert.match(g, new RegExp(`--gr-${k}:\\s*${v}`))
+  assert.match(g, /--gr-bubble:\s*18px/)
 })

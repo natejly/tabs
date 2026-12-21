@@ -12,6 +12,7 @@ import { Combobox, ContextMenu, Modal, Tip, type MenuItem, Button } from '../ui'
 import { displayName, markdownNotes } from '../lib/uploads'
 import { Icon } from './icons'
 import { usePopOut } from './PopOutButton'
+import { t, localeTag } from '../../../shared/i18n'
 
 export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; /** Canvas only: shows Pin / Unpin. */ pinned?: boolean; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
 export type FileAction = 'pin' | 'open' | 'side' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'exportPdf' | 'copy' | 'reveal' | 'history' | 'delete'
@@ -35,9 +36,9 @@ export async function saveFile(f: Pick<FileRef, 'type' | 'id' | 'name'>): Promis
 export function TrashDialog({ f, onClose, done }: { f: Pick<FileRef, 'type' | 'id' | 'name'>; onClose(): void; done(p: Promise<unknown>): void }) {
   return (
     <Modal size="sm" title={`Move ${displayName(f.name)} to Trash?`} onClose={onClose} footer={<>
-      <Button type="button" onClick={onClose}>Cancel</Button>
-      <Button type="button" onClick={() => { onClose(); done(f.type === 'file' ? api.deleteFile(f.id) : f.type === 'canvas' ? api.deleteCanvas(f.id) : api.deleteDocument(f.id)) }} variant="danger">Move to Trash</Button>
-    </>}><p>Moves to Trash for 30 days.</p></Modal>
+      <Button type="button" onClick={onClose}>{t('Cancel')}</Button>
+      <Button type="button" onClick={() => { onClose(); done(f.type === 'file' ? api.deleteFile(f.id) : f.type === 'canvas' ? api.deleteCanvas(f.id) : api.deleteDocument(f.id)) }} variant="danger">{t('Move to Trash')}</Button>
+    </>}><p>{t('Moves to Trash for 30 days.')}</p></Modal>
   )
 }
 
@@ -76,20 +77,20 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
   const place = async () => { const l = await api.fileLocation(f.id); return l.file ?? l.dir }
   const items = (): MenuItem[] => {
     const all: [FileAction, MenuItem | false][] = [
-      ['open', { label: 'Open in new tab', icon: 'panel', onSelect: () => openTab({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId) }],
-      ['side', { label: 'Open side by side', icon: 'panel', onSelect: () => openTab({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId, { beside: true }) }],
-      ['popout', { label: 'Pop out', icon: 'panel', onSelect: pop.run }],
+      ['open', { label: t('Open in new tab'), icon: 'panel', onSelect: () => openTab({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId) }],
+      ['side', { label: t('Open side by side'), icon: 'panel', onSelect: () => openTab({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId, { beside: true }) }],
+      ['popout', { label: t('Pop out'), icon: 'panel', onSelect: pop.run }],
       ['pin', f.type === 'canvas' && { label: f.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => run(api.pinCanvas(f.id, !f.pinned)) }],
-      ['rename', f.type !== 'doc' && { label: 'Rename', icon: 'edit', onSelect: () => setDlg('rename') }],
-      ['duplicate', isFile && { label: 'Duplicate', icon: 'copy', onSelect: () => run(api.duplicateFile(f.id)) }],
-      ['move', isFile && { label: 'Move to…', icon: 'folder', onSelect: () => setDlg('move') }],
-      ['download', f.type !== 'doc' && { label: 'Download', icon: 'arrowIn', onSelect: () => void download().catch(fail) }],
-      ['export', (f.type === 'doc' || (isFile && markdownNotes(f.kind, f.name))) && canExport() && { label: 'Export', icon: 'arrowIn', sub: ([['md', 'Markdown'], ['pdf', 'PDF'], ['html', 'HTML']] as const).map(([fmt, label]) => ({ label: `Export as ${label}`, onSelect: () => void exportAs(fmt).catch(fail) })) }],
-      ['exportPdf', f.type === 'canvas' && { label: 'Export as PDF', icon: 'arrowIn', onSelect: () => void exportCanvasPdf().catch(fail) }],
-      ['copy', isFile && { label: 'Copy path', icon: 'copy', onSelect: () => void place().then((p) => navigator.clipboard.writeText(p)).then(() => setMsg('Path copied')).catch(fail) }],
-      ['reveal', isFile && canReveal() && { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void place().then((p) => window.desktop.revealPath(p)).catch(fail) }],
-      ['history', f.type !== 'doc' && { label: 'Version history', icon: 'activity', onSelect: () => setDlg('history') }],
-      ['delete', { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => (isFile || f.type === 'canvas' ? trash() : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
+      ['rename', f.type !== 'doc' && { label: t('Rename'), icon: 'edit', onSelect: () => setDlg('rename') }],
+      ['duplicate', isFile && { label: t('Duplicate'), icon: 'copy', onSelect: () => run(api.duplicateFile(f.id)) }],
+      ['move', isFile && { label: t('Move to…'), icon: 'folder', onSelect: () => setDlg('move') }],
+      ['download', f.type !== 'doc' && { label: t('Download'), icon: 'arrowIn', onSelect: () => void download().catch(fail) }],
+      ['export', (f.type === 'doc' || (isFile && markdownNotes(f.kind, f.name))) && canExport() && { label: t('Export'), icon: 'arrowIn', sub: ([['md', 'Markdown'], ['pdf', 'PDF'], ['html', 'HTML']] as const).map(([fmt, label]) => ({ label: `Export as ${label}`, onSelect: () => void exportAs(fmt).catch(fail) })) }],
+      ['exportPdf', f.type === 'canvas' && { label: t('Export as PDF'), icon: 'arrowIn', onSelect: () => void exportCanvasPdf().catch(fail) }],
+      ['copy', isFile && { label: t('Copy path'), icon: 'copy', onSelect: () => void place().then((p) => navigator.clipboard.writeText(p)).then(() => setMsg('Path copied')).catch(fail) }],
+      ['reveal', isFile && canReveal() && { label: t('Reveal in Finder'), icon: 'folder', onSelect: () => void place().then((p) => window.desktop.revealPath(p)).catch(fail) }],
+      ['history', f.type !== 'doc' && { label: t('Version history'), icon: 'activity', onSelect: () => setDlg('history') }],
+      ['delete', { label: t('Move to Trash'), icon: 'trash', danger: true, onSelect: () => (isFile || f.type === 'canvas' ? trash() : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
     ]
     const shown = all.filter(([a, m]) => m && !hide.includes(a) && !(a === 'side' && hide.includes('open'))).map(([, m]) => m as MenuItem)
     const top = extra?.() ?? []
@@ -107,8 +108,8 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
       setAt(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: e.clientX, y: e.clientY })
     }}>
       {children}
-      {button && trigger === 'share' && <Tip label="Share and export"><Button type="button" aria-label={`Share ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">Share</span></Button></Tip>}
-      {button && trigger !== 'share' && <Tip label="More"><Button type="button" aria-label={trigger === 'viewer' ? 'More' : `More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: trigger === 'viewer' ? Math.max(8, r.right - 200) : r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>}
+      {button && trigger === 'share' && <Tip label={t('Share and export')}><Button type="button" aria-label={`Share ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">{t('Share')}</span></Button></Tip>}
+      {button && trigger !== 'share' && <Tip label={t('More')}><Button type="button" aria-label={trigger === 'viewer' ? t('More') : `More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: trigger === 'viewer' ? Math.max(8, r.right - 200) : r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>}
       {at && <ContextMenu x={at.x} y={at.y} items={items()} onClose={() => setAt(null)} />}
       {msg && <span className="hint" role="status">{msg}</span>}
       {pop.view}
@@ -129,9 +130,9 @@ function RenameDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; onD
     void (f.type === 'file' ? api.renameFile(f.id, name) : api.renameCanvas(f.id, name)).then(() => { retitleOpenItem(f.id, name); onDone(name) }).catch((e) => setErr(errText(e)))
   }
   return (
-    <Modal size="sm" title="Rename" onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" onClick={go} variant="primary">Rename</Button></>}>
+    <Modal size="sm" title={t('Rename')} onClose={onClose} footer={<><Button type="button" onClick={onClose}>{t('Cancel')}</Button><Button type="button" onClick={go} variant="primary">{t('Rename')}</Button></>}>
       <form onSubmit={(e) => { e.preventDefault(); go() }}>
-        <input className="input" autoFocus aria-label="New name" value={v} onChange={(e) => setV(e.target.value)} />
+        <input className="input" autoFocus aria-label={t('New name')} value={v} onChange={(e) => setV(e.target.value)} />
         {err && <div className="error-text" role="alert">{err}</div>}
       </form>
     </Modal>
@@ -153,9 +154,9 @@ function MoveDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; onDon
   }, [dest?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = () => dest && void api.transferFile(f.id, dest.id, dest.crew ? 'crew' : undefined, folder === 'Top level' ? '' : folder).then(onDone).catch((e) => setErr(errText(e)))
   return (
-    <Modal size="sm" title={`Move ${displayName(f.name)} to…`} onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" disabled={!dest} onClick={go} variant="primary">Move</Button></>}>
-      <label className="stack gap">Bot or crew<Combobox id="mv-who" label="Bot or crew" value={who} options={owners.map((o) => o.label)} onChange={setWho} /></label>
-      <label className="stack gap">Folder<Combobox id="mv-folder" label="Folder" value={folder} options={['Top level', ...folders]} onChange={setFolder} /></label>
+    <Modal size="sm" title={`Move ${displayName(f.name)} to…`} onClose={onClose} footer={<><Button type="button" onClick={onClose}>{t('Cancel')}</Button><Button type="button" disabled={!dest} onClick={go} variant="primary">{t('Move')}</Button></>}>
+      <label className="stack gap">{t('Bot or crew')}<Combobox id="mv-who" label={t('Bot or crew')} value={who} options={owners.map((o) => o.label)} onChange={setWho} /></label>
+      <label className="stack gap">{t('Folder')}<Combobox id="mv-folder" label={t('Folder')} value={folder} options={['Top level', ...folders]} onChange={setFolder} /></label>
       {err && <div className="error-text" role="alert">{err}</div>}
     </Modal>
   )
@@ -168,13 +169,13 @@ function HistoryDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; on
   useEffect(() => { void (f.type === 'file' ? api.fileVersions(f.id) : api.canvasVersions(f.id)).then((v) => setVs(v as Ver[])).catch((e) => setErr(errText(e))) }, [f.id, f.type])
   const restore = (v: number) => void (f.type === 'file' ? api.restoreFile(f.id, v) : api.restoreCanvas(f.id, v)).then(onDone).catch((e) => setErr(errText(e)))
   return (
-    <Modal size="sm" title="Version history" onClose={onClose} footer={<Button type="button" onClick={onClose}>Close</Button>}>
+    <Modal size="sm" title={t('Version history')} onClose={onClose} footer={<Button type="button" onClick={onClose}>{t('Close')}</Button>}>
       {err && <div className="error-text" role="alert">{err}</div>}
-      {vs === null && !err ? <p className="hint">Loading…</p> : (
+      {vs === null && !err ? <p className="hint">{t('Loading…')}</p> : (
         <ul className="list compact">{(vs ?? []).map((v) => (
           <li key={v.version} className="row gap">
-            <span className="tnum">v{v.version}</span><span className="hint grow">{new Date(v.createdAt).toLocaleString()}{v.author ? ` · ${v.author}` : ''}</span>
-            {v.version === f.version ? <span className="badge">Current</span> : <Button type="button" onClick={() => restore(v.version)} variant="ghost" size="sm">Restore</Button>}
+            <span className="tnum">v{v.version}</span><span className="hint grow">{new Date(v.createdAt).toLocaleString(localeTag())}{v.author ? ` · ${v.author}` : ''}</span>
+            {v.version === f.version ? <span className="badge">{t('Current')}</span> : <Button type="button" onClick={() => restore(v.version)} variant="ghost" size="sm">{t('Restore')}</Button>}
           </li>
         ))}</ul>
       )}

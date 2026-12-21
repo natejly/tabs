@@ -5,7 +5,7 @@ import { isSecretPath, rankFiles } from './attach.js'
 import { NO_EXEC, type GitRun } from './git.js'
 import { isServerMachine, remoteExec, shq } from './machines.js'
 import type { Rec } from './store.js'
-import { FileRefused, MAX_ENTRIES, MAX_PREVIEW, secretReason, type FileEntry, type Preview } from './worktreefiles.js'
+import { FileRefused, MAX_ENTRIES, MAX_PREVIEW, MAX_RANGE, secretReason, utf8End, type FileEntry, type Preview } from './worktreefiles.js'
 
 /** The session's folder is on a paired computer, not the server's disk (a daemon on the server's own machine counts as the server). */
 export const onOtherComputer = (ctx: Ctx, s: { remote?: boolean; machineId?: string }): boolean => !!s.remote && !!s.machineId && !isServerMachine(ctx, s.machineId)
@@ -60,6 +60,24 @@ export async function remoteReadFile(ctx: Ctx, s: Rec, rel: string): Promise<Pre
   const n = Number(size.trim()) || buf.length
   if (buf.subarray(0, 8000).includes(0)) return { path: at, size: n, binary: true, truncated: false, text: '' }
   return { path: at, size: n, binary: false, truncated: n > MAX_PREVIEW, text: buf.toString('utf8') }
+}
+
+/** One slice of a large remote file ("Load anyway": the owner asked for the transfer), same shape and confinement as `remoteReadFile`, read-only. */
+export async function remoteReadRange(ctx: Ctx, s: Rec, rel: string, offset: number): Promise<{ path: string; size: number; offset: number; next: number | null; binary: boolean; text: string }> {
+  const at = relOk(rel)
+  const bad = secretReason(at)
+  if (!at || bad) throw new FileRefused(403, bad ?? 'Bad path')
+  const off = Math.max(0, Math.floor(offset) || 0)
+  const r = await remoteExec(ctx, s.machineId!, `f=${shq(at)}; [ -f "$f" ] || exit 4; root=$(pwd -P); r=$(realpath -- "$f" 2>/dev/null || readlink -f -- "$f") || exit 5; case "$r" in "$root"/*) ;; *) exit 5;; esac; echo "\${r#"$root"/}"; echo @@; wc -c < "$f"; echo @@; tail -c +${off + 1} "$f" | head -c ${MAX_RANGE} | base64`, s.cwd)
+  if (r.exitCode === 5) throw new FileRefused(403, OUTSIDE)
+  if (r.exitCode) throw new FileRefused(r.exitCode === 4 ? 404 : 409, r.exitCode === 4 ? 'Not a file' : 'The file could not be read')
+  const [real = '', size = '0', b64 = ''] = r.stdout.split('@@\n')
+  if (secretReason(real.trim())) throw new FileRefused(403, 'Hidden: a secret file')
+  const buf = Buffer.from(b64.replace(/\s+/g, ''), 'base64')
+  const total = Number(size.trim()) || buf.length
+  if (buf.subarray(0, 8000).includes(0)) return { path: at, size: total, offset: off, next: null, binary: true, text: '' }
+  const end = off + buf.length < total ? utf8End(buf, buf.length) : buf.length
+  return { path: at, size: total, offset: off, next: off + end < total ? off + end : null, binary: false, text: buf.subarray(0, end).toString('utf8') }
 }
 
 /** The start page's @ list for a repo on another computer: tracked and new files, never ignored, no secrets. */

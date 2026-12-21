@@ -6,6 +6,7 @@ import { bladeFor, COLORS, patternInk } from '../lib/bean'
 import { Avatar } from '../ui'
 import { BladePattern } from './BladePattern'
 import { BotCrewmate } from './crewmate/BotCrewmate'
+import { t } from '../../../shared/i18n'
 
 /** Alias of Avatar for call sites that want to say "Bot". */
 export const BotAvatar = Avatar
@@ -30,7 +31,7 @@ export function BotChip({ agent, at, from, onClick }: { agent: Who; at?: boolean
   const body = (
     <>
       <BotCrewmate agent={agent} mood="idle" size={16} />
-      <span className="truncate">{from && <span className="bchip-pre">from </span>}{at && '@'}{agent.name}</span>
+      <span className="truncate">{from && <span className="bchip-pre">{t('from ')}</span>}{at && '@'}{agent.name}</span>
     </>
   )
   return onClick ? <button type="button" className="bchip" onClick={onClick}>{body}</button> : <span className="bchip">{body}</span>
@@ -61,7 +62,7 @@ export function BotPicker({ agents, query = '', onPick, onClose, index, onIndexC
     else if (e.key === 'Escape' && onClose) { e.preventDefault(); onClose() }
   }
   return (
-    <ul className="bot-picker" role="listbox" tabIndex={0} aria-label="Bots" aria-activedescendant={list[idx] ? `${id}-${idx}` : undefined} onKeyDown={key} ref={(el) => { if (autoFocus) el?.focus() }}>
+    <ul className="bot-picker" role="listbox" tabIndex={0} aria-label={t('Bots')} aria-activedescendant={list[idx] ? `${id}-${idx}` : undefined} onKeyDown={key} ref={(el) => { if (autoFocus) el?.focus() }}>
       {list.map((a, i) => (
         <li key={a.id} id={`${id}-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
           onMouseMove={() => go(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(a)}>
@@ -69,7 +70,7 @@ export function BotPicker({ agents, query = '', onPick, onClose, index, onIndexC
           <BotLabel agent={a} />
         </li>
       ))}
-      {list.length === 0 && <li className="bot-picker-none" role="presentation">No matches</li>}
+      {list.length === 0 && <li className="bot-picker-none" role="presentation">{t('No matches')}</li>}
     </ul>
   )
 }

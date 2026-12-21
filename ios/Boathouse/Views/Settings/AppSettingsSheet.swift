@@ -23,6 +23,7 @@ struct ThisPhoneSettingsView: View {
     @AppStorage("owner-name") private var ownerName = ""
     @State private var confirmStop = false
     @State private var confirmUnpair = false
+    @AppStorage(AppState.liveActivityKey) private var liveActivity = false
 
     var body: some View {
         Form {
@@ -36,6 +37,17 @@ struct ThisPhoneSettingsView: View {
                 NavigationLink { ServersView() } label: { LabeledContent("Backend", value: state.serverName.isEmpty ? "-" : state.serverName) }
                 NavigationLink { DevicesView() } label: { Text("Devices") }
                 if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text(state.isOwner ? "Connected · full control" : "Connected · limited access").foregroundStyle(Theme.ok) }
+            }
+
+            VoiceSettingsSection()
+
+            Section {
+                Toggle("Live Activity", isOn: $liveActivity).onChange(of: liveActivity) { _, _ in state.publishActivity() }
+            } header: { Text("Lock screen") } footer: { Text("Unverified. One card per running Bot on the lock screen; it stays 15 minutes after the run ends. Updates while Tabs is open, or in the background if the server has Live Activity push set up. Widgets and the share sheet need a signed build with an App Group. This phone only.") }
+
+            Section {
+                NavigationLink { HomeWidgetsView() } label: { Text("Home Screen widgets") }
+                NavigationLink { DiagnosticsView() } label: { Text("Diagnostics") }
             }
 
             Section {
@@ -64,6 +76,40 @@ struct ThisPhoneSettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { Text("The token is removed from this phone and the server is asked to revoke it. Unsent messages are kept, and go out if you pair this server again.") }
+    }
+}
+
+/// This phone's voice: which voice reads replies, how fast, and how long a pause ends your turn. The Mac sets the engine.
+struct VoiceSettingsSection: View {
+    @Environment(AppState.self) private var state
+    @State private var info: VoiceInfo?
+    @State private var picked = VoiceStore.picked
+    @State private var wpm = Double(VoiceStore.wpm)
+    @State private var pause = VoiceStore.pause
+
+    var body: some View {
+        Section {
+            Picker("Voice", selection: $picked) {
+                Text("System").tag("device:")
+                ForEach(VoiceStore.deviceVoices, id: \.identifier) { v in Text(v.name).tag("device:\(v.identifier)") }
+                ForEach(info?.openaiVoices ?? [], id: \.self) { v in Text(v).tag("openai:\(v)") }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack { Text("Speed"); Spacer(); Text("\(Int(wpm)) words/min").font(.caption).foregroundStyle(Theme.text3).monospacedDigit() }
+                Slider(value: $wpm, in: 120...220, step: 5) { Text("Voice speed") }
+            }
+            Picker("Pause before I finish", selection: $pause) {
+                ForEach(TalkMachine.pauses, id: \.self) { Text("\($0.formatted())s").tag($0) }
+            }
+            Toggle("Push to talk", isOn: Binding(get: { VoiceStore.pushToTalk }, set: { VoiceStore.pushToTalk = $0 }))
+            LabeledContent("Dictation on your Mac", value: VoicePick.engine(info))
+        } header: { Text("Voice") } footer: {
+            Text("Call from the Action button: Settings > Action Button > Shortcut or Controls > Call Tabs. You can add it to Control Center too. Spoken replies in an OpenAI voice need an OpenAI key on your Mac; without one the phone's own voice reads them.")
+        }
+        .onChange(of: picked) { _, v in VoiceStore.picked = v }
+        .onChange(of: wpm) { _, v in VoiceStore.wpm = Int(v) }
+        .onChange(of: pause) { _, v in VoiceStore.pause = v }
+        .task { info = try? await state.api?.voiceInfo() }
     }
 }
 

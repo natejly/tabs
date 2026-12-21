@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test, openBotChat } from '../fixtures'
+import { expect, test, openBotChat, SHOWN_CHAT } from '../fixtures'
 
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => r.json() as Promise<any>)
@@ -14,7 +14,7 @@ test('⌘↵ approves the waiting card from an empty composer', async ({ page, e
     await openBotChat(page, 'Bot 07')
     const ta = page.getByRole('textbox', { name: 'Message' })
     await ta.fill('qux write'); await ta.press('Enter')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     await ta.fill('half a thought')
     await page.keyboard.press('ControlOrMeta+Enter') // a draft in the box keeps ⌘↵ for sending

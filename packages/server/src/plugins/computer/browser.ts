@@ -31,8 +31,8 @@ export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): 
   const sandboxOf = (id: string): Sandbox => (typeof of === 'function' ? of(id) : of)
   const listeners = new Map<string, Set<() => unknown>>()
   const up = async (id: string): Promise<boolean> => (await sandboxOf(id).exec(id, UP, { timeoutSec: 10, as: 'screen' })).exitCode === 0
-  return {
-    async ensure(id) {
+  const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
+  async function start(id: string): Promise<'ready' | 'unavailable'> {
       const sandbox = sandboxOf(id)
       if (!sandbox.display || !sandbox.pipe || !sandbox.isolated) return 'unavailable'
       if ((await sandbox.display.ensure(id)) !== 'ready') return 'unavailable'
@@ -43,6 +43,12 @@ export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): 
       if (r.exitCode !== 0) throw new Error(`The browser did not start: ${r.output.trim().slice(-300)}`)
       await Promise.all([...(listeners.get(id) ?? [])].map(async (cb) => { try { await cb() } catch (e) { log.error('browser', '[browser] onStart listener failed:', { extra: e }) } }))
       return 'ready'
+  }
+  return {
+    ensure(id) { // one launch at a time per Bot: two callers must not both run box-browser (the second would kill the first's Chromium)
+      let p = ensuring.get(id)
+      if (!p) ensuring.set(id, (p = start(id).finally(() => ensuring.delete(id))))
+      return p
     },
     async cdp(id) {
       const sandbox = sandboxOf(id)

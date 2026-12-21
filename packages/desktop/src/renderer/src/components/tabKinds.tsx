@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ScopedBot, useApp } from '../context'
 import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tabKinds'
-import { replaceItem, type StageItem } from '../lib/stage'
+import { replaceItem, stageGet, type StageItem } from '../lib/stage'
 import { forgetFileSource } from '../lib/htmlPage'
 import { forgetWeb, handedSiteOf, isHanded, markHanded, newWebTab } from '../lib/webTab'
 import { takeBack as takeBackLogin } from '../lib/handOff'
@@ -20,10 +20,12 @@ import { FileReview } from '../plugins/docs/FileReview'
 import { StagePanel } from './StagePanels'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
 import { FullView } from './FullView'
+import { t, t as tl } from '../../../shared/i18n'
 
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
 const WebTab = lazy(() => import('./WebTab').then((m) => ({ default: m.WebTab })))
 const BotWebTab = lazy(() => import('./BotWebTab').then((m) => ({ default: m.BotWebTab })))
+const DownloadsPage = lazy(() => import('./DownloadsPage').then((m) => ({ default: m.DownloadsPage })))
 const DownloadTab = lazy(() => import('./DownloadTab').then((m) => ({ default: m.DownloadTab })))
 const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
 
@@ -73,6 +75,9 @@ function BrowserKind({ tab, setTitle }: TabViewProps) {
 function Download(p: TabViewProps) {
   return <Suspense fallback={null}><DownloadTab {...p} /></Suspense>
 }
+function DownloadsKind(p: TabViewProps) {
+  return <Suspense fallback={null}><DownloadsPage {...p} /></Suspense>
+}
 function Web(p: TabViewProps) {
   return <Suspense fallback={null}><WebTab {...p} /></Suspense>
 }
@@ -97,14 +102,15 @@ registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'newtab', icon: 'globe', title: () => 'New tab', component: NewTabTab })
 registerTabKind({ kind: 'preview', icon: (t) => (t.item?.kind === 'file' ? 'file' : 'globe'), title: (t) => t.title || (t.item?.kind === 'file' ? 'Preview' : previewLabel(t.ref)), component: Preview })
 registerTabKind({ kind: 'dlview', icon: (t) => fileIconOf(t.title || ''), title: (t) => t.title || 'Download', component: Download })
-registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => { forgetWeb(t.ref); forgetFileSource(t.ref) } })
+registerTabKind({ kind: 'downloads', icon: 'download', title: () => 'Downloads', component: DownloadsKind })
+registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => { if (!stageGet().closed.some((c) => c.id === t.id)) { forgetWeb(t.ref); forgetFileSource(t.ref) } } }) // a page in Recently closed keeps its address, so reopening (even after a restart) loads it
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
 async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {
   const bot = env.agents.find((a) => a.id === t.botId), st = feedStateOf(t.botId), e = botWebEntry(t.ref)
   const driven = (bot?.status === 'working' || bot?.status === 'thinking') && !st?.held && !!st?.tabId && e?.wc !== undefined && st.tabId === `t${e.wc}` && !st.heldTabs?.includes(st.tabId)
   if (!driven) return true
   const name = bot?.name ?? 'the Bot'
-  if (!(await askConfirm({ title: `Stop ${name}?`, body: `${name} is working in this tab. Closing it stops the run.`, confirmLabel: 'Stop and close', danger: true }))) return false
+  if (!(await askConfirm({ title: `Stop ${name}?`, body: `${name} is working in this tab. Closing it stops the run.`, confirmLabel: tl('Stop and close'), danger: true }))) return false
   await api.interrupt(t.botId).catch(() => {})
   return true
 }

@@ -1,11 +1,11 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 // The Inbox row and the resolved line name the Bot's own computer, never the raw gate title "Run a command on Boathouse's computer".
 async function say(page: Page, text: string, bot?: string) {
   if (bot) { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
@@ -23,12 +23,12 @@ test('a write approval reads "Write a file on <Bot>\'s computer" in the Inbox an
   try {
     await call('PUT', '/api/settings', { ...s, autonomyOverride: true, assistant: { ...s.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(s.approvalModes).map((k) => [k, 'needs-approval'])) })
     await say(page, 'u3 write', BOT)
-    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 30_000 })
     await page.locator('.rail-bell, .rail-inbox').first().click()
     await expect(page.locator('.inbox-row', { hasText: `Write a file on ${BOT}'s computer` })).toBeVisible()
     await expect(page.locator('.inbox-row', { hasText: 'Run a command on' })).toHaveCount(0)
     await say(page, 'let me answer in my own words', BOT)
-    await expect(page.locator('.approval-line')).toHaveText(`Skipped. You replied in chat: Write a file on ${BOT}'s computer`, { timeout: 30_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval-line`)).toHaveText(`Skipped. You replied in chat: Write a file on ${BOT}'s computer`, { timeout: 30_000 })
   } finally {
     writeFileSync(env.fakeScript, before)
     await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), approvalModes: s.approvalModes, assistant: s.assistant, autonomyOverride: s.autonomyOverride })

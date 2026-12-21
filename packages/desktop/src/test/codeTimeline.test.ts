@@ -181,7 +181,7 @@ test('Skip permissions notes fold into their calls, live or settled: 60 steps ar
   assert.match(all[2]!.audit![0]!, /^Skip permissions \u00b7 /)
   assert.equal(all[2]!.tone, 'search', 'the Grep stays a search whatever the note said')
   const settled = buildTimeline([...evs, text('Done.'), done()])
-  assert.deepEqual(kinds(settled), ['fold', 'row', 'row'])
+  assert.deepEqual(kinds(settled), ['fold', 'row', 'changes', 'row'], 'the 20 Writes are summed in a Changes card above the turn end')
 })
 
 test('Skip permissions note far from any call is dropped, not drawn; "approved <Tool>" only folds into that tool', () => {
@@ -378,4 +378,19 @@ test('foregroundWait: a queued message waits only on foreground agents still run
   assert.equal(foregroundWait([...three, res('a')], on), 2)
   assert.equal(foregroundWait([...three, done()], on), 0) // the turn ended: they died with it
   assert.equal(agentCount(1), '1 agent'); assert.equal(agentCount(3), '3 agents')
+})
+
+test('dividers: compaction, /clear and handoff notes become divider rows; a stopped turn keeps its prompt for Retry', async () => {
+  const { buildRows } = await import('../renderer/src/plugins/claude-code/tab/model')
+  n = 0
+  const rows = buildRows([
+    ev({ kind: 'note', text: 'Owner: fix it', from: 'owner', first: true }),
+    ev({ kind: 'note', text: 'Conversation compacted (auto): 300000 → 40000 tokens' }),
+    ev({ kind: 'note', text: 'Context cleared. The next message starts a fresh conversation in this same session.' }),
+    ev({ kind: 'result', costUsd: 0, turns: 1, durationMs: 1, subtype: 'success', stopped: true }),
+  ], {})
+  const d = rows.filter((r) => r.kind === 'divider') as { text: string; detail?: string }[]
+  assert.deepEqual(d.map((x) => x.text), ['Context compacted', 'New session'])
+  assert.equal(d[0]!.detail, '300k → 40k tokens')
+  assert.equal((rows.find((r) => r.kind === 'turn') as { retry?: string }).retry, 'fix it')
 })

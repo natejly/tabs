@@ -32,3 +32,32 @@ test('PowerWatch polls only after start() and stops cleanly', async () => {
   assert.equal(n, after)
   new PowerWatch(read, 5).stop() // never started
 })
+
+test('PowerWatch reads its interval again on every tick', async () => {
+  let n = 0, ms = 1000
+  const w = new PowerWatch(() => (n++, { ac: true }), () => ms)
+  w.start()
+  ms = 5 // the next tick is scheduled with the old 1000 ms; stop and restart picks up the new one
+  w.stop(); w.start()
+  await new Promise((r) => setTimeout(r, 60))
+  w.stop()
+  assert.ok(n > 2)
+})
+
+test('battery saver pauses indexing on battery only', () => {
+  assert.equal(policy({ ac: false, pct: 90 }, 0, true), 'paused')
+  assert.equal(policy({ ac: false, pct: 90 }, 0, false), 'trickle')
+  assert.equal(policy({ ac: true }, 0, true), 'full')
+})
+
+test('Low Power Mode and screen lock parse, and pause only when their switches are on', async () => {
+  const { parseLocked, parseLowPower } = await import('./power.js')
+  assert.equal(parseLowPower(' lowpowermode         1\n sleep 1'), true)
+  assert.equal(parseLowPower(' lowpowermode         0\n'), false)
+  assert.equal(parseLocked('"IOConsoleUsers" = ({"CGSSessionScreenIsLocked"=Yes,"kCGSSessionUserNameKey"="a"})'), true)
+  assert.equal(parseLocked('"IOConsoleUsers" = ({"kCGSSessionUserNameKey"="a"})'), false)
+  assert.equal(policy({ ac: true, locked: true }, 0, false, { pauseLocked: true }), 'paused')
+  assert.equal(policy({ ac: true, locked: true }, 0, false, { pauseLocked: false }), 'full')
+  assert.equal(policy({ ac: false, pct: 50, lowPower: true }, 0, false, { pauseLowPower: true }), 'paused')
+  assert.equal(policy({ ac: false, pct: 5 }, 0, true, { performance: true }), 'full')
+})

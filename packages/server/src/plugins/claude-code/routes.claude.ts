@@ -6,6 +6,7 @@ import { CODE_CC_MODES, type CodeControl } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
+import { ownerOrPhone } from './ownerphone.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { capsFor, folderCaps, probeError } from './caps.js'
@@ -20,6 +21,7 @@ import { addEvent, repoOf, sessions, type Rec } from './store.js'
 import { childEnv } from './term.js'
 import { readImage } from './toolimages.js'
 import { readMedia } from './sendmedia.js'
+import { workflowScript } from './workflowscript.js'
 
 /**
  * Claude Code's own session surfaces (codeClaude.ts): mid-session controls, discovery, MCP elicitation answers, the setup view (memory, hooks, rules, agents),
@@ -99,8 +101,15 @@ export function claudeRoutes(app: Hono, ctx: Ctx): void {
     try { const st = fs.statSync(f); const fd = fs.openSync(f, 'r'); try { const n = Math.min(st.size, 200_000); const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); text = b.toString() } finally { fs.closeSync(fd) } } catch { /* no log */ }
     return c.json({ text, on: !!s.cc?.debug })
   })
-  app.get('/api/claude-code/sessions/:id/tool-images/:name', (c) => {
+  // A workflow's script (the Workflow call's own, or the file Claude Code kept): the transcript block's "Script".
+  app.get('/api/claude-code/sessions/:id/workflow-script', (c) => {
     const no = denyNonOwner(c); if (no) return no
+    const r = workflowScript(ctx, get(c.req.param('id')), c.req.query('task') ?? '')
+    if (!r) throw new HttpError(404, 'No script for this workflow')
+    return c.json(r)
+  })
+  app.get('/api/claude-code/sessions/:id/tool-images/:name', (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
     const img = readImage(ctx, get(c.req.param('id')).id, c.req.param('name'))
     if (!img) throw new HttpError(404, 'No such picture')
     return new Response(new Uint8Array(img.bytes), { headers: { 'content-type': img.mime, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' } })
@@ -108,7 +117,7 @@ export function claudeRoutes(app: Hono, ctx: Ctx): void {
   // What the agent sent the owner (sendmedia.ts). The type is fixed by the stored extension; only images, video, audio and PDF may be shown inline, everything else is always a download.
   // SVG gets a sandboxing CSP so it can never run script if opened on its own; nothing is ever served as HTML.
   app.get('/api/claude-code/sessions/:id/media/:name', (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(ctx, c); if (no) return no
     const m = readMedia(ctx, get(c.req.param('id')).id, c.req.param('name'))
     if (!m) throw new HttpError(404, 'No such file')
     const inline = c.req.query('download') !== '1' && ['image', 'video', 'audio', 'pdf'].includes(m.kind)

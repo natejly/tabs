@@ -171,7 +171,7 @@ test('the engine is `grok` in the plugin `grok-cli`: its own word, label and fla
   assert.equal(switchPhrase('continue this on grok')?.engine, 'grok')
   assert.ok(CODE_ENGINES.includes('grok') && CODE_ENGINE_LABELS.grok === 'Grok')
   assert.equal(knownEngine('grok'), 'grok')
-  assert.equal(knownEngine('cursor'), undefined)
+  assert.equal(knownEngine('cursor'), 'cursor') // the Cursor SDK engine (P101) is its own engine next to cursor-cli
   assert.equal(engineShipsItself('grok'), false)
   assert.equal(grokPlugin.id, 'grok-cli')
   const e = registeredEngine('grok')!

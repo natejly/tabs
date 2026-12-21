@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { call } from '../chatfix'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // iMessage-style reply: the quote is a mini bubble above the owner's reply, once; the answers do not repeat it.
 const SHOTS = process.env.IMESSAGE_REPLY_SHOTS
@@ -16,16 +16,16 @@ test('reply quote shows once, above the owner reply, and jumps to the original',
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail').getByRole('button', { name: 'Quote Bot', exact: true }).click()
   await call(env, 'POST', '/api/sendPrompt', { agentId: bot.id, text: 'use browser to check my canvas', messageId: q })
-  await expect(page.locator('.assistant').filter({ hasText: 'Opening it now.' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: 'Opening it now.' })).toBeVisible({ timeout: 30_000 })
   await call(env, 'POST', '/api/sendPrompt', { agentId: bot.id, text: 'fill this application out', messageId: crypto.randomUUID(), replyTo: q })
-  await expect(page.locator('.assistant').filter({ hasText: 'Filled in the form.' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: 'Filled in the form.' })).toBeVisible({ timeout: 30_000 })
 
-  const lines = page.locator('.transcript .quote-line')
+  const lines = page.locator(`${SHOWN_CHAT} .transcript .quote-line`)
   await expect(lines).toHaveCount(1)
-  await expect(page.locator('.msg-user .quote-line')).toHaveText('use browser to check my canvas')
-  await expect(page.locator('.assistant .quote-line')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .msg-user .quote-line`)).toHaveText('use browser to check my canvas')
+  await expect(page.locator(`${SHOWN_CHAT} .assistant .quote-line`)).toHaveCount(0)
   // the mini bubble sits above the reply bubble, outside it
-  const [mini, bub] = [await lines.boundingBox(), await page.locator('.msg-user .bubble.user').filter({ hasText: 'fill this application out' }).boundingBox()]
+  const [mini, bub] = [await lines.boundingBox(), await page.locator(`${SHOWN_CHAT} .msg-user .bubble.user`).filter({ hasText: 'fill this application out' }).boundingBox()]
   expect(mini!.y + mini!.height).toBeLessThanOrEqual(bub!.y)
 
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/reply-${info.project.name}.png` }) }
@@ -33,8 +33,8 @@ test('reply quote shows once, above the owner reply, and jumps to the original',
   await expect(page.locator(`#entry-${q}`)).toHaveClass(/entry-flash/)
 
   // composer preview is the same small bubble with a cancel
-  await page.locator('.assistant').filter({ hasText: 'Filled in the form.' }).hover()
-  await page.locator('.assistant').filter({ hasText: 'Filled in the form.' }).getByRole('button', { name: 'Reply' }).click()
+  await page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: 'Filled in the form.' }).hover()
+  await page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: 'Filled in the form.' }).getByRole('button', { name: 'Reply' }).click()
   await expect(page.locator('.reply-chip .reply-mini')).toHaveText('Filled in the form.')
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/composer-${info.project.name}.png` })
   await page.getByRole('button', { name: 'Cancel reply' }).click()

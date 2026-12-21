@@ -4,11 +4,13 @@ import { createHash, randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { app, session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
+import { botActiveOf, botDownloadsOf, botNotes, cancelBotDownload } from './botDownloads'
+import { onPopupWindow } from './popups'
 import { BOT_SAFE_ID, botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { agentPartition } from '../shared/previewUrl'
-import { agentPreviews, appOrigins, isAppPort, PREVIEW_BLOCKED } from './previewGuard'
+import { agentPreviews, appOrigins, isAppPort, previewBlockedText } from './previewGuard'
 import { BotShim, relayRetryMs, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
 import type { IpcHandle } from './ipc'
 import { join } from 'node:path'
@@ -16,6 +18,7 @@ import { dataRoot } from './paths'
 import { serverToken, serverUrl } from './server'
 import { lifecycle } from './state'
 import { ownerLoginCount, ownerLoginSites, webShare } from './web'
+import { botRecording, recPoint, registerRecording } from './webRecording'
 
 const OPEN_MS = 15_000
 /** This computer's id on the relay: stable across launches, different per computer and per app data folder (dev and installed runs are two). Not secret. */
@@ -47,6 +50,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   let pending = 0 // placeholders for previews still opening (negative ids in agentPreviews)
   const wanting = new Map<string, { agentId: string; preview?: boolean; res(wc: BotWc): void; rej(e: Error): void }>()
   const keyOf = new Map<number, string>() // guest webContents id -> tab key
+  const popupWcs = new Set<number>() // popup windows a Bot's page opened that the shim adopted as tabs (closed with window.close(), not through the renderer)
   const wcOf = new Map<string, BotWc>()
   const ses = (agentId: string) => session.fromPartition(botPartition(agentId))
   const previewSes = (agentId: string) => { botPartition(agentId); return session.fromPartition(agentPartition(agentId)) } // botPartition only validates the id
@@ -58,7 +62,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   const watchFails = (s: Electron.Session) => {
     if (failWatched.has(s)) return
     failWatched.add(s)
-    s.webRequest.onErrorOccurred((d) => { if (d.error !== 'net::ERR_ABORTED') failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} failed: ${d.error === 'net::ERR_BLOCKED_BY_CLIENT' ? PREVIEW_BLOCKED : d.error}` }) })
+    s.webRequest.onErrorOccurred((d) => { if (d.error !== 'net::ERR_ABORTED') failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} failed: ${d.error === 'net::ERR_BLOCKED_BY_CLIENT' ? previewBlockedText(d.url) : d.error}` }) })
     s.webRequest.onCompleted((d) => { if (d.statusCode >= 400) failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} returned ${d.statusCode}` }) })
   }
   let sendEv: ((m: RelayReply) => void) | null = null // the open relay socket's writer, for events main raises itself
@@ -108,13 +112,19 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     },
     revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,
+    downloadsOf: botDownloadsOf,
+    activeDownloads: botActiveOf,
+    cancelDownload: cancelBotDownload,
+    downloadsDir: (agentId) => join(app.getPath('userData'), 'bot-downloads', agentId),
+    notesOf: (agentId) => botNotes.drain(agentId),
     previewSessionOf: previewSes,
     isAppUrl: (url) => isAppPort(url, appOrigins(serverUrl())), // the relay is on the server's port, so that one covers it; in dev the renderer's dev server too
     openTab: (agentId, url) => open(agentId, url, false),
     openPreview: (agentId, url) => open(agentId, url, true),
-    closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
+    closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (!key && popupWcs.has(wc.id)) { try { (wc as unknown as Electron.WebContents).close() } catch { /* gone */ } return } if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
     reveal(_agentId, wc) { const key = keyOf.get(wc.id), w = win(); if (!key) return; if (!w.isVisible()) w.show(); w.webContents.send('botweb:reveal', { key }) },
-    act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, caption: a.caption, rect: a.rect }) } catch { /* the window is closing */ } },
+    act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, caption: a.caption, rect: a.rect }); recPoint(win(), wc.id, a.rect.x + a.rect.w / 2, a.rect.y + a.rect.h / 2) } catch { /* the window is closing */ } },
+    recording: (_agentId, wc, op) => botRecording(win(), wc as unknown as Electron.WebContents, op),
     async checkUrl(url) { if (await botRequestBlocked(url, lookupAll)) throw new Error('Blocked: that address is private, local or a cloud-metadata endpoint') },
     cookies: {
       all: async (agentId) => (await ses(agentId).cookies.get({})).map(toCdpCookie),
@@ -125,6 +135,15 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
         else for (const u of [d.remove.url, d.remove.alt]) if (u) await ses(agentId).cookies.remove(u, d.remove.name).catch(() => {})
       },
     },
+  })
+  // A popup a Bot's click opened (window.open, target=_blank) is a tab of that Bot too: it shows in tabs_list and the Bot reads, drives and closes it. The shim adopts only a popup of one of its own Bot web tabs.
+  onPopupWindow((i) => {
+    if (i.owner || !i.tab) return
+    const wc = i.contents as unknown as BotWc
+    const t = shim.adoptPopup(i.tab as unknown as BotWc, wc)
+    if (!t) return
+    popupWcs.add(wc.id)
+    i.contents.once('destroyed', () => { popupWcs.delete(wc.id); shim.forget(wc) })
   })
   /** Opens a Bot web tab (its own session), or a Preview tab (loopback, `agentpreview:<id>` session). The renderer mounts it and reports the guest back. */
   async function open(agentId: string, url: string, preview: boolean): Promise<BotWc> {
@@ -162,6 +181,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   deps.handle('desktop:botwebOwnerTab', (guestId: unknown, botId: unknown) => { if (Number.isInteger(guestId) && typeof botId === 'string') ownerOf.set(guestId as number, botId) })
 
   // The renderer reports a tab it mounted (by key) and one the owner closed.
+  registerRecording(deps)
   deps.handle('desktop:botwebReady', (key: unknown, guestId: unknown) => {
     const want = typeof key === 'string' ? wanting.get(key) : undefined
     if (!want) return

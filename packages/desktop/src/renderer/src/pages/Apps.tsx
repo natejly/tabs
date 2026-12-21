@@ -19,6 +19,7 @@ import { takeOpenApp } from '../lib/tour'
 import { Button, EmptyState, SkeletonList } from '../ui'
 import { ErrorBanner } from './common'
 import { PluginAdmin } from './SettingsPlugins'
+import { t } from '../../../shared/i18n'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
 
@@ -76,7 +77,7 @@ export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boole
   const plugins = pluginCards(rows ?? [], g.plugins, q)
   const appCard = (r: AppRow) => {
     // Core stands in for its folded plugins: it is not ready while any of them needs setup, so their Connect prompts stay visible.
-    const p = r.includes?.some((i) => i.state !== 'ready') && r.state === 'ready' ? { label: 'Needs setup', tone: 'warn' } : pillOf(r)
+    const p = r.includes?.some((i) => i.state !== 'ready') && r.state === 'ready' ? { label: t('Needs setup'), tone: 'warn' } : pillOf(r)
     const desc = r.includes?.length ? `Includes ${[...new Set(r.includes.map((i) => i.section))].join(', ')}` : r.description
     return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={desc} pill={p.label} tone={p.tone} badge={defaultBadge(r)} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
       footer={r.connect && r.state === 'needs_connection' ? <ConnectButton row={r} onChanged={load} onOpenApp={() => setOpen({ type: 'app', id: r.id })} /> : undefined} />
@@ -95,28 +96,28 @@ export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boole
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
-          {view === 'connections' && (recItems.length > 0 || !!recs?.hidden) && <Group title="Recommended" help="Worth setting up, one click each." setting="apps.recommended">
+          {view === 'connections' && (recItems.length > 0 || !!recs?.hidden) && <Group title={t('Recommended')} help="Worth setting up, one click each." setting="apps.recommended">
             {recItems.map((r) => {
               const desktopOnly = r.how.kind === 'local' && !window.desktop // a local program is added from the desktop app
               return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={r.available ? r.benefit : (r.reason ?? r.benefit)} pill={r.available ? '' : 'Unavailable'} tone="warn" onClick={() => r.available && !desktopOnly && start(r)}
                 footer={<span className="row gap wrap">
                   <Button type="button" variant="primary" size="sm" disabled={!r.available || desktopOnly} onClick={() => start(r)}>{recAction(r)}</Button>
-                  <Button type="button" size="sm" aria-label={`Hide ${r.name}`} onClick={() => { setRecs({ ...recs!, items: recs!.items.filter((x) => x.id !== r.id), hidden: recs!.hidden + 1 }); api.dismissRecommended(r.id).then(setRecs).catch(() => load()) }}>Hide</Button>
-                  {desktopOnly && <span className="hint">Open the desktop app to add this.</span>}
+                  <Button type="button" size="sm" aria-label={`Hide ${r.name}`} onClick={() => { setRecs({ ...recs!, items: recs!.items.filter((x) => x.id !== r.id), hidden: recs!.hidden + 1 }); api.dismissRecommended(r.id).then(setRecs).catch(() => load()) }}>{t('Hide')}</Button>
+                  {desktopOnly && <span className="hint">{t('Open the desktop app to add this.')}</span>}
                 </span>} />
             })}
-            {!!recs?.hidden && <button type="button" className="app-card app-add" onClick={() => api.restoreRecommended().then(setRecs).catch(() => load())}><span className="stack"><span>Show {recs.hidden} hidden</span></span></button>}
+            {!!recs?.hidden && <button type="button" className="app-card app-add" onClick={() => api.restoreRecommended().then(setRecs).catch(() => load())}><span className="stack"><span>{t('Show {hidden} hidden', { hidden: recs.hidden })}</span></span></button>}
           </Group>}
-          {view === 'connections' && <Group title="Apps" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}
-          {view === 'engines' && <Group title="Built-in features" help="Built-in abilities you can turn on or off." setting="apps.plugins">{plugins.map(appCard)}</Group>}
-          {view === 'connections' && <Group title="Skills" help="Step-by-step know-how a Bot follows for a kind of task." setting="apps.skills">
+          {view === 'connections' && <Group title={t('Apps')} help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label={t('Add a custom app')} help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}
+          {view === 'engines' && <Group title={t('Built-in features')} help="Built-in abilities you can turn on or off." setting="apps.plugins">{plugins.map(appCard)}</Group>}
+          {view === 'connections' && <Group title={t('Skills')} help="Step-by-step know-how a Bot follows for a kind of task." setting="apps.skills">
             {mine.map((s) => (
               <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={devMode ? s.name : skillTitle(s.name)} desc={devMode ? s.description : skillBlurb(s.description)}
                 pill={s.status === 'ok' ? '' : 'Review changes'} tone="warn" onClick={() => setOpen({ type: 'skill', name: s.name })} />
             ))}
-            <AddCard label="Add skill" onClick={() => setDialog('skill')} />
+            <AddCard label={t('Add skill')} onClick={() => setDialog('skill')} />
           </Group>}
-          {q && view === 'connections' && !g.apps.length && !mine.length && <EmptyState title="No matches" />}
+          {q && view === 'connections' && !g.apps.length && !mine.length && <EmptyState title={t('No matches')} />}
         </div>
       )}
       {dialog === 'mcp' && <AddMcpDialog preset={preset ?? undefined} onClose={() => { setDialog(null); setPreset(null) }} onAdded={(id) => { setDialog(null); setPreset(null); load(); setOpen({ type: 'app', id }) }} />}

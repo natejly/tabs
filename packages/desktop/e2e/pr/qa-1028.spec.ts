@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { openLibraryFile } from '../library'
 import { openSettingsPage } from '../settingsNav'
 
@@ -45,7 +45,7 @@ test.describe('approval card', () => {
       await askEverything(env)
       await openBot(page, 'Bot 05')
       await send(page, 'qa1028 safe write')
-      const card = page.locator('.approval.pending')
+      const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
       await expect(card).toBeVisible({ timeout: 20_000 })
       await card.getByRole('button', { name: 'Details', exact: true }).click() // a pending card is compact: the intent and the raw action sit inside Details
       const intent = card.locator('.approval-intent'), raw = card.locator('pre.approval-detail, .pres') // tools with a presentation show it (not the bare pre) under the intent
@@ -80,12 +80,12 @@ test.describe('approval card', () => {
       await page.reload(); await page.locator('.rail').waitFor() // a Bot made over the API reaches the box only after a refresh
       await openBot(page, 'Chip Bot')
       await send(page, 'qa1028 chip write')
-      const card = page.locator('.approval.pending')
+      const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
       await expect(card).toBeVisible({ timeout: 20_000 })
       await card.getByRole('button', { name: 'Allow for this chat' }).click()
       const chip = page.locator('.chat-rules .chip')
       await expect(chip).toHaveCount(1)
-      const done = page.locator('.assistant .md', { hasText: /^Done\.$/ }) // exact: hasText is case-insensitive and the failed-step reply says "not done."
+      const done = page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: /^Done\.$/ }) // exact: hasText is case-insensitive and the failed-step reply says "not done."
       await expect(done).toHaveCount(1, { timeout: 20_000 })
       await send(page, 'qa1028 chip write')
       await expect(done).toHaveCount(2, { timeout: 20_000 }) // the repeat ran without asking
@@ -118,18 +118,18 @@ test('Option+Up/Down steps through messages from an empty composer only', async 
   await openBot(page, 'Bot 02')
   for (const t of ['nav one', 'nav two']) { // long echoes so the transcript overflows (the keys need a scroller)
     await send(page, `${t}\n${'filler line\n\n'.repeat(30)}`)
-    await expect(page.locator('.assistant .md', { hasText: t }).last()).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: t }).last()).toBeVisible({ timeout: 20_000 })
   }
   await focusComposer(page)
   await page.keyboard.press('Alt+ArrowUp')
-  await expect(page.locator('.msg-flash')).toHaveCount(1)
+  await expect(page.locator(`${SHOWN_CHAT} .msg-flash`)).toHaveCount(1)
   await page.waitForTimeout(1300) // let the flash end
-  await expect(page.locator('.msg-flash')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .msg-flash`)).toHaveCount(0)
   await composer(page).click()
   await page.keyboard.type('x')
   await page.keyboard.press('Alt+ArrowUp')
   await page.waitForTimeout(150)
-  await expect(page.locator('.msg-flash')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .msg-flash`)).toHaveCount(0)
   await composer(page).fill('')
   void env
 })
@@ -142,7 +142,7 @@ test.describe('bubble colors', () => {
     await openBot(page, 'Bubble Bot')
     await send(page, 'tint check')
     // The owner bubble is a neutral raised bubble now (no Bot tint): readable text on a visible fill.
-    const bubble = page.locator('.bubble.user').last()
+    const bubble = page.locator(`${SHOWN_CHAT} .bubble.user`).last()
     await expect(bubble).toBeVisible({ timeout: 20_000 })
     const { bg, fg } = await bubble.evaluate((el) => { const c = getComputedStyle(el); return { bg: c.backgroundColor, fg: c.color } })
     expect(bg).not.toBe('rgba(0, 0, 0, 0)')
@@ -151,7 +151,7 @@ test.describe('bubble colors', () => {
       return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
     }
     expect(ratio(fg, bg), 'owner bubble text contrast on its own fill').toBeGreaterThan(7)
-    const reply = page.locator('.assistant .md', { hasText: 'tint check' }).last()
+    const reply = page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'tint check' }).last()
     await expect(reply).toBeVisible({ timeout: 20_000 })
     // Replies sit on white paper in both themes (md white paper), so in dark the text is not --text: it must read against the paper it is on.
     const [fgL, bgL] = await reply.evaluate((el) => {

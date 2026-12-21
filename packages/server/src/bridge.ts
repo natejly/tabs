@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { setMachineLoad } from './machineload.js'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
@@ -64,6 +65,9 @@ interface Pending {
   deliveredAt?: number
   bytes: number
 }
+/** A computer's label goes into the model's prompt and the owner's lists: no control characters or angle brackets, bounded. */
+export const cleanLabel = (s: string, fallback = 'computer'): string => (s.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback)
+
 /** A request someone is waiting on. */
 interface Req { machineId: string; type: string; frame: RequestFrame; started: boolean; /** A process that outlives its link (replay): stdin waits for the computer instead of expiring. */ keep?: true; missing?: ReturnType<typeof setTimeout> }
 const isTerminal = (f: ResponseFrame) => f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain' || f.event === 'attached'))
@@ -95,7 +99,7 @@ export class Bridge {
         `INSERT INTO credentials(machine_id,hash,label,created_at) VALUES(?,?,?,?)
          ON CONFLICT(machine_id) DO UPDATE SET hash=excluded.hash, label=excluded.label, created_at=excluded.created_at`,
       )
-      .run(machineId, sha(credential), label, Date.now())
+      .run(machineId, sha(credential), cleanLabel(label, machineId.slice(0, 8)), Date.now())
     kvSet(this.db, `bridge_cred_born:${machineId}`, String(Date.now()))
     if (home) kvSet(this.db, `bridge_home:${machineId}`, '1')
     else {
@@ -103,7 +107,7 @@ export class Bridge {
       const m = this.machines.get(machineId) // the row keeps `home` until the next hello otherwise
       if (m?.home) this.machines.put({ ...m, home: undefined })
     }
-    this.opts.audit?.('credential_mint', undefined, { machineId, label }) // never the credential itself
+    this.opts.audit?.('credential_mint', undefined, { machineId, label: cleanLabel(label, machineId.slice(0, 8)) }) // never the credential itself
     return credential
   }
   verify(credential: string, machineId: string): boolean {
@@ -167,7 +171,10 @@ export class Bridge {
   // ---- machines ----
   hello(machineId: string, h: UcHelloRequest, home = kvGet(this.db, `bridge_home:${machineId}`) === '1'): Machine {
     const prev = this.machines.get(machineId)
-    const hostLabel = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
+    const raw = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
+    let hostLabel = cleanLabel(raw, machineId.slice(0, 8))
+    // Two computers may not share a label (the model picks by name): the later one gets its id appended.
+    if (this.listMachines().some((x) => x.machineId !== machineId && (x.label.toLowerCase() === hostLabel.toLowerCase() || x.hostLabel?.toLowerCase() === hostLabel.toLowerCase()))) hostLabel = `${hostLabel} (${machineId.slice(0, 4)})`
     const m: Machine = {
       machineId, label: this.nameOf(machineId) ?? hostLabel, hostLabel, localRoot: h.localRoot, supervised: !!h.supervised,
       lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
@@ -353,8 +360,13 @@ export class Bridge {
   }
   /** The connected computer with a Tabs app open that was seen last. */
   lastApp(): Machine | undefined {
-    return this.listMachines().filter((m) => m.online && m.capabilities?.app === true).sort((a, b) => b.lastSeen - a.lastSeen)[0]
+    const apps = this.listMachines().filter((m) => m.online && m.capabilities?.app === true)
+    const kept = apps.find((m) => m.machineId === this.appPick) // lastSeen moves on every poll: keep the pick while it stays connected, so two app computers do not flip
+    const pick = kept ?? apps.sort((a, b) => b.lastSeen - a.lastSeen || a.machineId.localeCompare(b.machineId))[0]
+    this.appPick = pick?.machineId
+    return pick
   }
+  private appPick?: string
   /**
    * The owner's local computer for a turn: the computer their client runs on, else the one with a Tabs app open that was seen last.
    * Unattended runs (a routine, a heartbeat, a worker) have none: nobody is using Tabs for them.
@@ -440,7 +452,7 @@ export class Bridge {
       if (hw?.stream === from.stream) skip = Math.max(0, hw.next - from.seq)
       this.submitted.set(machineId, { stream: from.stream, next: Math.max(from.seq + frames.length, hw?.stream === from.stream ? hw.next : 0) })
     }
-    for (const f of frames.slice(skip)) this.waiting.get(f.requestId)?.(f)
+    for (const f of frames.slice(skip)) if (this.reqs.get(f.requestId)?.machineId === machineId) this.waiting.get(f.requestId)?.(f) // a frame answers only a request sent to this machine
   }
   private submitted = new Map<string, { stream: string; next: number }>()
 
@@ -558,12 +570,18 @@ export class Bridge {
 /** Routes under /uc, authenticated with the machine credential (not the owner token). */
 export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record<string, unknown>) => void): Hono<{ Variables: { machineId: string } }> {
   const app = new Hono<{ Variables: { machineId: string } }>()
+  const lastAudit = new Map<string, number>() // a revoked computer retries forever: one auth_failure line per machine per minute
 
   app.use('*', async (c, next) => {
     const machineId = c.req.header('x-machine-id')
     const cred = c.req.header('authorization')?.replace(/^Bearer /, '')
     if (!machineId || !cred || !bridge.verify(cred, machineId)) {
-      audit?.('auth_failure', { scope: 'machine', machineId: machineId?.slice(0, 200), path: new URL(c.req.url).pathname }) // H6: never the credential
+      const key = machineId?.slice(0, 200) ?? '', now = Date.now()
+      if (now - (lastAudit.get(key) ?? 0) > 60_000) {
+        if (lastAudit.size > 1000) lastAudit.clear()
+        lastAudit.set(key, now)
+        audit?.('auth_failure', { scope: 'machine', machineId: machineId?.slice(0, 200), path: new URL(c.req.url).pathname }) // H6: never the credential
+      }
       return c.json({ error: 'unauthorized' }, 401)
     }
     c.set('machineId', machineId)
@@ -592,8 +610,9 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
   })
 
   app.post('/poll', async (c) => {
-    const body = await c.req.json<{ ackIds?: string[]; limit?: number }>().catch(() => ({}) as { ackIds?: string[]; limit?: number })
+    const body = await c.req.json<{ ackIds?: string[]; limit?: number; load?: unknown }>().catch(() => ({}) as { ackIds?: string[]; limit?: number; load?: unknown })
     bridge.slideCredential(c.get('machineId'))
+    setMachineLoad(c.get('machineId'), body.load)
     return c.json({ requests: bridge.poll(c.get('machineId'), body.ackIds ?? [], body.limit ?? 10) })
   })
 

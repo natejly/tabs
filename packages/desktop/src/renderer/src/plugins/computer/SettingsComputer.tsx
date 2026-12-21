@@ -7,6 +7,7 @@ import { Banner, EmptyState, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 import { useViewActive } from '../../components/KeepAlive'
+import { t } from '../../../../shared/i18n'
 
 const MISSING = "The container CLI isn't installed, so Apple containers stay off."
 
@@ -19,11 +20,11 @@ export function ComputerRuntime({ value, appleAvailable, note, onChange }: {
 }) {
   return (
     <>
-      <SettingRow setting="computer.runtime" label="Bot computers run in" desc="Where a Bot's screen and files live.">
+      <SettingRow setting="computer.runtime" label={t('Bot computers run in')} desc={t('Where a Bot\'s screen and files live.')}>
         {(id) => (
           <select id={id} value={value} onChange={(e) => onChange(e.target.value as 'docker' | 'apple-container')}>
-            <option value="docker">Docker</option>
-            <option value="apple-container" disabled={!appleAvailable}>Apple containers</option>
+            <option value="docker">{t('Docker')}</option>
+            <option value="apple-container" disabled={!appleAvailable}>{t('Apple containers')}</option>
           </select>
         )}
       </SettingRow>
@@ -44,7 +45,7 @@ export function ComputerSettings() {
   const appleAvailable = apple?.state === 'available' || apple?.state === 'enabled'
   const value = slot?.global === 'apple-container' ? 'apple-container' : 'docker'
   return (
-    <Sec title="Computer">
+    <Sec title={t('Computer')}>
       {err && <p className="error-text" role="alert">{err}</p>}
       {slot && (
         <ComputerRuntime
@@ -113,7 +114,7 @@ function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: 
     <>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {note && <p className="hint" role="status">{note}</p>}
-      {onlyOrphans ? null : !rows ? null : rows.filter((b) => !agentId || b.agentId === agentId).length === 0 ? <EmptyState title="No computer yet" /> : (
+      {onlyOrphans ? null : !rows ? null : rows.filter((b) => !agentId || b.agentId === agentId).length === 0 ? <EmptyState title={t('No computer yet')} /> : (
         <ul className="plain" data-setting="computer.boxes">
           {rows.filter((b) => !agentId || b.agentId === agentId).map((b) => {
             const on = b.state === 'running', mine = armed?.id === b.agentId ? armed.kind : null, off = busy !== null || b.state === 'unavailable'
@@ -124,27 +125,27 @@ function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: 
                   {on && <Preview agentId={b.agentId} />}
                   <div className="grow stack">
                     <span className="item-title">{b.name}</span>
-                    <span className="hint">CPU {fmtPct(b.stats?.cpuPct)} · RAM {fmtMem(b.stats?.memBytes, b.stats?.memLimitBytes)} · Disk {fmtBytes(b.stats?.diskBytes)}</span>
+                    <span className="hint">{t('CPU {v0} · RAM {v1} · Disk {v2}', { v0: fmtPct(b.stats?.cpuPct), v1: fmtMem(b.stats?.memBytes, b.stats?.memLimitBytes), v2: fmtBytes(b.stats?.diskBytes) })}</span>
                   </div>
                   <span className={`badge ${BOX_BADGE[b.state].badge}`}>{BOX_BADGE[b.state].text}</span>
                 </div>
-                <SettingRow label="Memory limit" desc="Applies after Update.">
+                <SettingRow label={t('Memory limit')} desc={t('Applies after Update.')}>
                   {(id) => (
                     <select id={id} value={b.memoryGb} disabled={busy !== null} onChange={(e) => void run(b.agentId, () => api.boxPrefs(b.agentId, { memoryGb: Number(e.target.value) as 1 | 2 | 4 | 8 }).then(() => {}))}>
-                      {MEMORY_CHOICES.map((g) => <option key={g} value={g}>{g} GB</option>)}
+                      {MEMORY_CHOICES.map((g) => <option key={g} value={g}>{t('{g} GB', { g })}</option>)}
                     </select>
                   )}
                 </SettingRow>
-                <SettingRow label="Dock" desc="The taskbar on the Bot's screen.">
+                <SettingRow label={t('Dock')} desc={t('The taskbar on the Bot\'s screen.')}>
                   <Switch label={`Dock for ${b.name}`} checked={b.dock} disabled={busy !== null} onChange={(v) => void run(b.agentId, () => api.boxPrefs(b.agentId, { dock: v }).then(() => {}))} />
                 </SettingRow>
                 <div className="row gap">
-                  <Button disabled={off || b.state === 'absent'} onClick={() => void run(b.agentId, async () => { await api.boxAct(b.agentId, 'snapshot'); setNote(`Snapshot saved for ${b.name} (the computer was stopped to take it).`) })} size="sm">Snapshot</Button>
-                  <Button disabled={off || !on} onClick={() => void run(b.agentId, async () => { const r = await api.boxAct(b.agentId, 'cleanup'); setNote(`Freed ${fmtBytes(r.freedBytes)}.`) })} size="sm">Clean up</Button>
-                  {mine === 'update' ? <><Button disabled={off} onClick={() => arm(b.agentId, 'update', async () => { await api.boxAct(b.agentId, 'update') })} variant="danger" size="sm">Confirm update</Button><Button onClick={() => setArmed(null)} size="sm">Cancel</Button></>
-                    : <Button disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'update', async () => {})} size="sm">Update</Button>}
-                  {mine === 'reset' ? <><Button disabled={off} onClick={() => arm(b.agentId, 'reset', async () => { await api.boxAct(b.agentId, 'restore', { wipe: reset.wipe }) })} variant="danger" size="sm">Confirm reset</Button><Button onClick={() => setArmed(null)} size="sm">Keep</Button></>
-                    : <Button disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'reset', async () => {})} variant="danger" size="sm">Reset</Button>}
+                  <Button disabled={off || b.state === 'absent'} onClick={() => void run(b.agentId, async () => { await api.boxAct(b.agentId, 'snapshot'); setNote(`Snapshot saved for ${b.name} (the computer was stopped to take it).`) })} size="sm">{t('Snapshot')}</Button>
+                  <Button disabled={off || !on} onClick={() => void run(b.agentId, async () => { const r = await api.boxAct(b.agentId, 'cleanup'); setNote(`Freed ${fmtBytes(r.freedBytes)}.`) })} size="sm">{t('Clean up')}</Button>
+                  {mine === 'update' ? <><Button disabled={off} onClick={() => arm(b.agentId, 'update', async () => { await api.boxAct(b.agentId, 'update') })} variant="danger" size="sm">{t('Confirm update')}</Button><Button onClick={() => setArmed(null)} size="sm">{t('Cancel')}</Button></>
+                    : <Button disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'update', async () => {})} size="sm">{t('Update')}</Button>}
+                  {mine === 'reset' ? <><Button disabled={off} onClick={() => arm(b.agentId, 'reset', async () => { await api.boxAct(b.agentId, 'restore', { wipe: reset.wipe }) })} variant="danger" size="sm">{t('Confirm reset')}</Button><Button onClick={() => setArmed(null)} size="sm">{t('Keep')}</Button></>
+                    : <Button disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'reset', async () => {})} variant="danger" size="sm">{t('Reset')}</Button>}
                 </div>
                 {mine === 'update' && <p className="hint" role="status">{UPDATE_COPY}</p>}
                 {mine === 'reset' && <p className="error-text" role="status">{reset.text}</p>}
@@ -153,10 +154,10 @@ function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: 
           })}
         </ul>
       )}
-      {!agentId && <SettingRow setting="computer.unused-storage" label="Unused storage" desc="Removes files left behind by deleted Bots. Other Docker data is never touched.">
+      {!agentId && <SettingRow setting="computer.unused-storage" label={t('Unused storage')} desc={t('Removes files left behind by deleted Bots. Other Docker data is never touched.')}>
         {orphan
-          ? <><Button onClick={() => arm('', 'orphans', async () => { const r = await api.cleanupOrphans(); setNote(r.removed.length ? `Removed ${r.removed.length} unused volume${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to clean up.') })} variant="danger" size="sm">Confirm clean up</Button><Button onClick={() => setArmed(null)} size="sm">Cancel</Button></>
-          : <Button disabled={busy !== null} onClick={() => arm('', 'orphans', async () => {})} size="sm">Clean up unused storage</Button>}
+          ? <><Button onClick={() => arm('', 'orphans', async () => { const r = await api.cleanupOrphans(); setNote(r.removed.length ? `Removed ${r.removed.length} unused volume${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to clean up.') })} variant="danger" size="sm">{t('Confirm clean up')}</Button><Button onClick={() => setArmed(null)} size="sm">{t('Cancel')}</Button></>
+          : <Button disabled={busy !== null} onClick={() => arm('', 'orphans', async () => {})} size="sm">{t('Clean up unused storage')}</Button>}
       </SettingRow>}
     </>
   )

@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test, deleteBotsItCreates } from '../fixtures'
+import { expect, test, deleteBotsItCreates, SHOWN_CHAT } from '../fixtures'
 import { openSessions } from '../stage'
 
 // The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest, an accent border while a file is dragged over, the same bottom-row order and the same metrics.
@@ -93,7 +93,7 @@ test('both composers: no border at rest, accent border on file drag, same row or
   const shot = async (name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}-${info.project.name}.png` }) }
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  const bot = page.locator('form.composer')
+  const bot = page.locator(`${SHOWN_CHAT} form.composer`)
   await expect(bot).toBeVisible()
   const long = 'a long message that wraps over several lines of the composer so its height grows. '.repeat(6)
   await bot.getByLabel('Message', { exact: true }).fill(long)

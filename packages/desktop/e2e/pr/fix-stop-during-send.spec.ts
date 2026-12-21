@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -13,14 +13,14 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 async function ask(page: Page, text: string, name: string) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
 
 test('Stop pressed right after sending still ends the reply', async ({ page }) => {
   await ask(page, 'stop reply hold', 'Bot 03')
-  const row = page.locator('.typing-row')
+  const row = page.locator(`${SHOWN_CHAT} .typing-row`)
   await expect(row).toBeVisible({ timeout: 20_000 }) // Stop below is pressed right after the send (it may still be in flight); the server must not drop it
 
   const req = page.waitForRequest((r) => /\/api\/interrupt$/.test(r.url()) && r.method() === 'POST', { timeout: 5000 })

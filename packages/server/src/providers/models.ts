@@ -1,4 +1,4 @@
-import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
 import { customProvider, listedModel, overrideOf } from './registry.js'
 
 /** True for a built-in provider id. */
@@ -113,8 +113,13 @@ const AUX: Record<string, Price> = {
 /** Cap accounting only (A10): an unpriced paid model must still count against a daily cap, so assume a frontier-class price. */
 export const FALLBACK_PRICE: Price = { in: 5, out: 25, cr: 0.5, cw: 5 }
 /** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks: only the ids in FIREWORKS; others are unpriced. */
+let usagePrices: Record<string, UsagePriceOverride> = {}
+/** Usage page price overrides (USD per 1M tokens), set from settings; they win over the table and over Model details. */
+export const setUsagePrices = (o: Record<string, UsagePriceOverride> | undefined): void => { usagePrices = o ?? {} }
 export function priceOf(model: string): Price | undefined {
   const base = tablePrice(model)
+  const u = usagePrices[model]
+  if (u) return { in: u.in, out: u.out, cr: u.cacheRead !== undefined && u.in > 0 ? u.cacheRead / u.in : base?.cr ?? 1, cw: u.cacheWrite !== undefined && u.in > 0 ? u.cacheWrite / u.in : base?.cw ?? 1 }
   const o = overrideOf(model)
   const p = splitModel(model).provider
   const l = isBuiltin(p) ? undefined : listedModel(model) // custom endpoints, may publish prices in their model list
@@ -124,7 +129,7 @@ export function priceOf(model: string): Price | undefined {
 }
 const tablePrice = (model: string): Price | undefined => {
   const { provider, id } = splitModel(model)
-  if (provider === 'anthropic') return ANTHROPIC.find(([re]) => re.test(id))?.[1]
+  if (provider === 'anthropic' || provider === 'claude-cli') return ANTHROPIC.find(([re]) => re.test(id))?.[1]
   if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out, m.cr) : AUX[id] }
   if (provider === 'fireworks') return FIREWORKS[fwShort(id)]
   return undefined

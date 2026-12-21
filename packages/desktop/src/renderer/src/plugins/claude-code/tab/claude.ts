@@ -2,6 +2,7 @@ import { CODE_BYPASS_HINT, CODE_BYPASS_LABEL, CODE_BYPASS_MODE, CODE_CC_MODE_HIN
 import { useEffect, useState } from 'react'
 import type { MenuEntry } from '../../../ui'
 import { tabApi } from './api'
+import { localeTag } from '../../../../../shared/i18n'
 
 /** Pure pieces of Claude Code's own surfaces in the tab (controls, chips, bash mode, caps): the components render these, the tests check them. */
 
@@ -69,7 +70,7 @@ export function bashCommand(text: string, s: Pick<CodeSession, 'engine'>): strin
 }
 export const bashLine = (r: { code: number }): string => `Ran it (exit ${r.code}); the command and its output go with your next message`
 
-const n = (x: number): string => x.toLocaleString('en-US')
+const n = (x: number): string => x.toLocaleString(localeTag())
 export function contextChip(c: CodeSession['context']): { text: string; tip: string; warn: boolean } | null {
   if (!c) return null
   const pct = Math.round(c.pct)
@@ -86,14 +87,15 @@ export function compact(x: number): string {
 export const ctxLine = (c: NonNullable<CodeSession['context']>): string => `${Math.round(c.pct)}% \u00b7 ${compact(c.tokens)} / ${compact(c.max)}`
 
 const LIMIT_KIND: Record<string, string> = { five_hour: '5-hour limit', seven_day: 'Weekly limit', seven_day_opus: 'Weekly Opus limit', seven_day_sonnet: 'Weekly Sonnet limit', overage: 'Extra usage limit' }
-export function rateChip(r: CodeSession['rateLimit'], fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })): { text: string; tip: string } | null {
+export function rateChip(r: CodeSession['rateLimit'], fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleString(localeTag(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })): { text: string; tip: string } | null {
   if (!r || r.status === 'allowed') return null
   const kind = r.kind ? (LIMIT_KIND[r.kind] ?? r.kind.replace(/_/g, ' ')) : 'Usage limit'
   return { text: r.status === 'rejected' ? 'Limit reached' : 'Near limit', tip: `${kind}${r.resetsAt ? `, resets ${fmt(r.resetsAt)}` : ''}` }
 }
 
 /** The Terminal view: Dev mode, or a session that runs in the live terminal. */
-export const terminalAllowed = (devMode: boolean, s: Pick<CodeSession, 'pty'>): boolean => devMode || !!s.pty
+/** The terminal works outside Dev mode (owner decision Q3); the shells stay owner-only on the server. */
+export const terminalAllowed = (_devMode: boolean, _s: Pick<CodeSession, 'pty'>): boolean => true
 export const viewAllowed = (v: { devOnly?: boolean; id: string }, devMode: boolean, s: Pick<CodeSession, 'pty'>): boolean => !v.devOnly || (v.id === 'terminal' ? terminalAllowed(devMode, s) : devMode)
 
 /** The model menu's list: Claude Code's own report when it has one, else the engines list; always a Default entry for Claude Code. */
@@ -101,6 +103,31 @@ export function modelChoices(engine: string, caps: CodeCaps | null | undefined, 
   const list = caps?.models?.length ? caps.models.map((m) => ({ id: m.id, label: m.label || m.id, ...(m.efforts?.length ? { efforts: m.efforts } : {}) })) : fallback
   return engine === 'claude-code' && !list.some((m) => m.id === 'default') ? [{ id: 'default', label: 'Default' }, ...list] : list
 }
+/** A custom model line: `id` or `id | Display name`. */
+export function parseCustom(line: string): { id: string; label: string } {
+  const [id = '', ...rest] = line.split('|')
+  const name = rest.join('|').trim()
+  return { id: id.trim(), label: name || id.trim() }
+}
+/** The picker's list after the owner's choices: custom ids added (with their display names), hidden ones dropped (never the session's own model or Default), favorites first in the order the owner gave them. */
+export function arrangeModels<T extends { id: string; label: string }>(list: T[], p: { favorites?: string[]; hidden?: string[]; custom?: string[] }, current?: string): (T | { id: string; label: string })[] {
+  const seen = new Set(list.map((m) => m.id))
+  const extra = (p.custom ?? []).map(parseCustom).filter((c) => c.id && !seen.has(c.id) && seen.add(c.id))
+  const all: { id: string; label: string }[] = [...list, ...extra]
+  const shown = all.filter((m) => !p.hidden?.includes(m.id) || m.id === current || m.id === 'default')
+  const rank = (m: { id: string }) => { const i = p.favorites?.indexOf(m.id) ?? -1; return i < 0 ? Infinity : i }
+  return shown.map((m, i) => ({ m, i })).sort((a, b) => (rank(a.m) === rank(b.m) ? a.i - b.i : rank(a.m) < rank(b.m) ? -1 : 1)).map((x) => x.m)
+}
+/** `ids` with `id` moved one place `dir` (a no-op at either end). */
+export function moveId(ids: string[], id: string, dir: -1 | 1): string[] {
+  const i = ids.indexOf(id), j = i + dir
+  if (i < 0 || j < 0 || j >= ids.length) return ids
+  const out = [...ids]; [out[i], out[j]] = [out[j]!, out[i]!]
+  return out
+}
+/** The model id with Claude's 1M-token context variant switched on or off (`opus` <-> `opus[1m]`). */
+export const withContext = (id: string, million: boolean): string => { const base = id.replace(/\[1m\]$/i, ''); return million ? `${base}[1m]` : base }
+export const hasMillion = (id: string | undefined): boolean => /\[1m\]$/i.test(id ?? '')
 /** The efforts the current model lists, or every effort when it lists none. */
 export function effortChoices<T extends { value: string }>(all: T[], model: string | undefined, models: { id: string; efforts?: string[] }[]): T[] {
   const own = models.find((m) => m.id === (model || 'default'))?.efforts

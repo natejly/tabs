@@ -6,6 +6,7 @@ import { Icon } from '../icons'
 import { StarterShortcuts } from '../ShortcutList'
 import { Crewmate } from '../crewmate'
 import { botPatch, faceOf, faceOfAgent, FACES, nameAfterPick, nameOk, NAME_MAX } from './faces'
+import { t } from '../../../../shared/i18n'
 
 /**
  * Step 5: name and face for the first Bot, then its chat, where it greets the owner. Typing a first message is optional; nothing is sent until Send.
@@ -35,10 +36,10 @@ export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Pr
         <Crewmate shape={cur.shape} color={cur.color} mood="idle" size={64} seed={cur.seed} label={`${shown}, your first Bot`} />
         <div className="setup-who-text">
           <div className="setup-name">
-            <label htmlFor="setup-name">Your first Bot</label>
-            <input id="setup-name" type="text" aria-label="Bot name" aria-invalid={!nameOk(name)} maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+            <label htmlFor="setup-name">{t('Your first Bot')}</label>
+            <input id="setup-name" type="text" aria-label={t('Bot name')} aria-invalid={!nameOk(name)} maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <div className="setup-faces" role="group" aria-label="Pick a face">
+          <div className="setup-faces" role="group" aria-label={t('Pick a face')}>
             {FACES.map((f) => (
               <button key={f.k} type="button" aria-label={f.name} aria-pressed={f.k === face} onClick={() => { setName((n) => nameAfterPick(n, cur, f)); setFace(f.k) }}>
                 <Crewmate shape={f.shape} color={f.color} mood="idle" size={28} seed={f.seed} still />
@@ -49,16 +50,16 @@ export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Pr
       </div>
       <div className="setup-composer">
         <input type="text" aria-label={`Message ${shown}`} placeholder={`Message ${shown}`} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send() }} />
-        <button type="button" className="setup-send" aria-label="Send" disabled={!draft.trim() || !nameOk(name) || busy} onClick={send}><Icon name="send" size={14} /></button>
+        <button type="button" className="setup-send" aria-label={t('Send')} disabled={!draft.trim() || !nameOk(name) || busy} onClick={send}><Icon name="send" size={14} /></button>
       </div>
-      <section className="setup-keys" aria-label="Shortcuts">
-        <div className="setup-keys-head"><h2>Shortcuts</h2><button type="button" className="setup-quiet" onClick={() => emit('cheatsheet')}>See all shortcuts</button></div>
+      <section className="setup-keys" aria-label={t('Shortcuts')}>
+        <div className="setup-keys-head"><h2>{t('Shortcuts')}</h2><button type="button" className="setup-quiet" onClick={() => emit('cheatsheet')}>{t('See all shortcuts')}</button></div>
         <StarterShortcuts />
       </section>
       {err && <p className="setup-bad" role="alert">{err}</p>}
       <div className="setup-nav">
-        <span className={nameOk(name) ? 'setup-note' : 'setup-bad'} role="status">{nameOk(name) ? 'You can change the name and face any time.' : 'Give your Bot a name to continue.'}</span>
-        <button type="button" className="setup-quiet" disabled={busy || !nameOk(name)} onClick={() => void go()}>Skip, start with an empty chat</button>
+        <span className={nameOk(name) ? 'setup-note' : 'setup-bad'} role="status">{nameOk(name) ? t('You can change the name and face any time.') : t('Give your Bot a name to continue.')}</span>
+        <button type="button" className="setup-quiet" disabled={busy || !nameOk(name)} onClick={() => void go()}>{t('Skip, start with an empty chat')}</button>
       </div>
     </div>
   )

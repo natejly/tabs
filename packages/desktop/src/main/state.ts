@@ -6,18 +6,32 @@ export const lifecycle = { isQuitting: false }
 
 export const state = {
   halted: false,
+  /** Stop all / Resume was set locally but the server never confirmed it. */
+  stopFailed: false,
+  /** Settings > General > Keep this Mac awake. On until the server says otherwise. */
+  keepAwake: true,
+  /** Settings > General > Hold ⌘Q to quit. */
+  warnBeforeQuit: true,
+  /** Settings > General > Quit shortcut: hold or press twice (default), or press twice only. */
+  quitMode: 'hold' as 'hold' | 'double',
+  /** Settings > Browser > Always show full URLs. Off until the server says otherwise. */
+  showFullUrls: false,
   /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
   notify: true,
   agents: new Map<string, { name: string; status: AgentStatus; mate?: { shape: MateShape; color: MateColor } }>(),
   approvals: new Set<string>(), // pending approvalIds
   /** agentId → the turn in progress (tool name and step only). */
   runs: new Map<string, RunTrack>(),
+  /** Ids of coding sessions and workers mid-turn (the `task` stream), for the keep-awake hold. */
+  busyTasks: new Set<string>(),
   /** SSE connected. */
   live: false,
   /** Bot whose chat the renderer is showing, or null (other view / hidden). */
   visibleChat: null as string | null,
   /** Coding sessions whose tab is on screen (the renderer reports it). */
   viewingCode: [] as string[],
+  /** Unread coding sessions (the renderer reports it): the dock badge shows it when no approval is pending. */
+  unreadCode: 0,
 }
 
 const listeners = new Set<() => void>()

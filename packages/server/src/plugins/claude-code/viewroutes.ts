@@ -1,7 +1,9 @@
+import fs from 'node:fs'
 import os from 'node:os'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
+import type { Principal } from '@boathouse/protocol'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { denyNonOwner, makeAuthenticate, trackSession } from '../../auth.js'
@@ -9,15 +11,25 @@ import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
+import { ownerOrPhone, ownerOrReviewPhone } from './ownerphone.js'
 import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
-import { onOtherComputer, remoteListDir, remoteReadFile } from './remotefiles.js'
+import { onOtherComputer, remoteListDir, remoteReadFile, remoteReadRange } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
-import { claudeUnder } from './procs.js'
+import { readProjectFile } from './projectfile.js'
+import { liveActions, runProjectAction, stopAction } from './projectactions.js'
+import { ensureFolder } from './wtsafe.js'
+import { claudeUnder, foregroundCommand, procEnv, type Proc } from './procs.js'
+import { join, leave, mayType, resized, shareRole, type Viewer } from './sharedterm.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
-import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
-import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
+import { shellGet, shellKill, shellRespawn, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
+import { allFiles } from './attach.js'
+import { MAX_INDEX } from './searchindex.js'
+import { rankMatches } from './filesearch.js'
+import { hostFolderRoutes } from './hostfolders.js'
+import { cancelGrep, moreGrep, startGrep } from './grepjob.js'
+import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, readRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
 /** A script run names the script AND the body the owner confirmed: if package.json changed since, the run is refused. */
@@ -28,13 +40,14 @@ const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(655
 
 /** Not a session id (those are uuids): the New tab's terminal, a shell in the owner's home folder that belongs to no session. Only the shells routes know it; files, scripts and the rest still 404. */
 const HOME_SHELLS = 'home'
-const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid) ? { claude: true as const } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
+const pubShell = (s: OwnerShell, t?: Proc[], readOnly?: boolean) => ({ ...(readOnly ? { readOnly: true as const } : {}), ...(s.restored && !s.pty ? { restored: true as const } : {}), id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid, t) ? { claude: true as const } : {}), ...(shellLive(s) && foregroundCommand(s.pty?.pid, t) ? { running: foregroundCommand(s.pty?.pid, t) } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
 
 /**
- * The Terminal and Files views of the coding tab. EVERY route here is owner-only (denyNonOwner: a paired phone gets 403), including the websocket.
+ * The Terminal and Files views of the coding tab. every route here is owner-only (denyNonOwner: a paired phone gets 403) except the read-only GET files and GET file, which a paired iPhone may read (P05b).
  * They read and spawn in the session's worktree only; no tool, Bot or hook can reach them.
  */
 export function viewRoutes(app: Hono, ctx: Ctx): void {
+  hostFolderRoutes(app, ctx) // folders outside the workspace the owner approved: read only
   const exists = (id: string) => id === HOME_SHELLS || !!sessions(ctx).get(id)
   /** The session and its worktree, which must still exist and not be a place Boathouse refuses to work in. */
   const wt = (id: string, remoteOk = false) => {
@@ -69,16 +82,84 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const diff = await changedPmFiles(confine(s.cwd), baseRef)
     return c.json({ ...found, pmPath, ...(pmError ? { pmError } : {}), baseKnown: diff.known, changed: diff.changed })
   })
-  app.get(`${base}/files`, async (c) => {
+  /** Project actions from .tabs/project.json (read from the owner's checkout): the list for the session, and a run that names the exact command the owner saw. */
+  app.get(`${base}/actions`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const repo = repoOf(ctx, s.repoId)
+    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts, live: liveActions(s.id) })
+  })
+  app.post(`${base}/actions/:aid/run`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ command: z.string().max(2000) }).safeParse(await c.req.json().catch(() => ({})))
+    if (!p.success) throw new HttpError(400, 'Bad request')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
+    const s = wt(c.req.param('id'))
+    if (s.remote) throw new HttpError(409, 'Project actions run on the server, not on another computer')
+    const repo = repoOf(ctx, s.repoId)
+    const hit = repo ? readProjectFile(repo.path).find((x) => x.id === c.req.param('aid')) : undefined
+    if (!hit) throw new HttpError(404, 'No such action in the project file')
+    if (p.data.command !== hit.command) throw new HttpError(409, 'The action changed since you looked at it. Review it again.')
+    ctx.audit.log('code_project_action', s.agentId, { session: s.id, action: hit.id, by: 'owner' })
+    return c.json(await runProjectAction(ctx, s, hit, 'manual'))
+  })
+  app.delete(`${base}/actions/:aid/run`, (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    return c.json({ stopped: stopAction(s.id, c.req.param('aid')) })
+  })
+  app.get(`${base}/files`, async (c) => {
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     try { return c.json(onOtherComputer(ctx, s) ? await remoteListDir(ctx, s, c.req.query('path') ?? '') : await listDir(confine(s.cwd), c.req.query('path') ?? '', c.req.query('ignored') === '1')) } catch (e) { return refuse(() => { throw e }) }
   })
-  app.get(`${base}/file`, async (c) => {
+  // Go to file (fuzzy path match) and content search, over the same file list as the @file picker.
+  app.get(`${base}/find`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const matches = await allFiles(s.cwd).then((a) => rankMatches(a.files.slice(0, MAX_INDEX), (c.req.query('q') ?? '').slice(0, 200), 200), () => [])
+    return c.json({ files: matches.map((m) => m.path), ranges: matches.map((m) => m.ranges) })
+  })
+  // Content search answers within 250 ms with what it has and keeps filling: the reply carries `job` until `done`; GET grep/:job?since=N returns the hits after N, DELETE ends it.
+  app.get(`${base}/grep`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const f = (k: string) => c.req.query(k) === '1'
+    return c.json(await startGrep(s.id, s.cwd, (c.req.query('q') ?? '').slice(0, 500), { matchCase: f('case'), word: f('word'), regex: f('regex') }))
+  })
+  app.get(`${base}/grep/:job`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const r = await moreGrep(c.req.param('id'), c.req.param('job'), Math.max(0, Number(c.req.query('since')) || 0))
+    return r ? c.json(r) : c.json({ error: 'That search has ended' }, 404)
+  })
+  app.delete(`${base}/grep/:job`, (c) => { const no = denyNonOwner(c); if (no) return no; cancelGrep(c.req.param('id'), c.req.param('job')); return c.json({ ok: true }) })
+  app.get(`${base}/file`, async (c) => {
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadFile(ctx, s, c.req.query('path') ?? '')) } catch (e) { return refuse(() => { throw e }) } }
     return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? '')))
+  })
+  // Large text in slices (Preview.truncated files) and image/audio/video bytes. Same containment and the same phone read access as GET file; not for sessions on another computer.
+  app.get(`${base}/file/range`, async (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadRange(ctx, s, c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))) } catch (e) { return refuse(() => { throw e }) } } // "Load anyway"
+    return c.json(refuse(() => readRange(confine(s.cwd), c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))))
+  })
+  app.get(`${base}/file/raw`, async (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Media opens only on the computer the session runs on')
+    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? ''))
+    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': r.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+  })
+  // The tree's Download: any file the tree may read (same containment), always as an attachment and never rendered.
+  app.get(`${base}/file/download`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Downloads work only on the computer the session runs on')
+    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? '', true))
+    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -91,13 +172,19 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     return c.json(r)
   })
 
-  app.get(`${base}/shells`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(shellList(ctx, c.req.param('id'), exists).map(pubShell)) })
+  /** The owner, or (only with "Share terminals with a paired phone" on) a paired phone that watches. */
+  const sharedRole = (c: { get(k: string): unknown }) => shareRole(ctx, c.get('principal') as Principal | undefined)
+  app.get(`${base}/shells`, (c) => { const role = sharedRole(c); if (!role) return c.json({ error: 'Only the home device can do that' }, 403); const t = procEnv.table(); return c.json(shellList(ctx, c.req.param('id'), exists).map((s) => pubShell(s, t, role === 'watch'))) })
   app.post(`${base}/shells`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Start.safeParse(await c.req.json().catch(() => ({})))
     if (!p.success) throw new HttpError(400, 'Bad request')
     const home = c.req.param('id') === HOME_SHELLS
     if (home && p.data.script !== undefined) throw new HttpError(400, 'A home terminal runs no scripts')
+    if (!home) { // a removed worktree is recreated before a terminal opens in it; a folder that cannot come back is reported as it is
+      const gone = sessions(ctx).get(c.req.param('id'))
+      if (gone && !onOtherComputer(ctx, gone) && !fs.existsSync(gone.cwd)) { const why = await ensureFolder(ctx, gone, () => {}); if (why) throw new HttpError(409, `Terminal folder does not exist. ${why}`) }
+    }
     const s = home ? { id: HOME_SHELLS, cwd: os.homedir() } as ReturnType<typeof wt> : wt(c.req.param('id'), true)
     if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
     let script: { pm: string; name: string; pmPath: string } | undefined
@@ -117,6 +204,18 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     if (!sh) throw new HttpError(404, 'No such terminal')
     return sh
   }
+  // A terminal restored after a server restart comes back only when the owner opens or focuses it (never at boot): a fresh login shell in the session's folder, the history kept above it.
+  app.post(`${base}/shells/:sid/respawn`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ cols: z.number().int().min(10).max(500).optional(), rows: z.number().int().min(2).max(300).optional() }).safeParse(await c.req.json().catch(() => ({})))
+    if (!p.success) throw new HttpError(400, 'Bad request')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
+    const sh = one(c)
+    const home = c.req.param('id') === HOME_SHELLS
+    const s = home ? { id: HOME_SHELLS, cwd: os.homedir() } as ReturnType<typeof wt> : wt(c.req.param('id'), true)
+    const remote = onOtherComputer(ctx, s) ? { machineId: s.machineId!, label: machineLabel(ctx, s.machineId), bridge: ctx.bridge } : undefined
+    return c.json(pubShell(refuse(() => shellRespawn(ctx, sh, { cwd: s.cwd, remote, cols: p.data.cols, rows: p.data.rows, exists }))))
+  })
   app.delete(`${base}/shells/:sid`, (c) => { const no = denyNonOwner(c); if (no) return no; shellKill(ctx, one(c)); return c.json({ ok: true }) })
   // The owner hands a terminal to a Bot (or takes it back): the Bot then reads its output and types into it (termhand.ts).
   app.post(`${base}/shells/:sid/bots`, async (c) => {
@@ -130,7 +229,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
   })
   app.delete(`${base}/shells/:sid/bots/:botId`, (c) => { const no = denyNonOwner(c); if (no) return no; const sh = one(c); takeBackTerminal(sh, c.req.param('botId')); return c.json(pubShell(sh)) })
   app.get(`${base}/shells/:sid/term`, (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    if (!sharedRole(c)) return c.json({ error: 'Only the home device can do that' }, 403)
     const q = Number(c.req.query('after'))
     return c.json(shellRead(one(c), Number.isFinite(q) && q > 0 ? Math.floor(q) : 0))
   })
@@ -151,7 +250,8 @@ export function shellUpgrades(ctx: Ctx) {
         ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: (req.url ?? '').split('?')[0] })
         return refuse(401, 'Unauthorized')
       }
-      if (principal.kind !== 'owner') return refuse(403, 'Forbidden') // the owner's shell: a phone cannot even watch
+      const role = shareRole(ctx, principal)
+      if (!role) return refuse(403, 'Forbidden') // the owner's shell: a phone cannot even watch unless the owner shared terminals
       const origin = req.headers.origin
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       if (ctx.plugins.isOff('claude-code')) return refuse(404, 'Not Found') // Claude Code is off
@@ -164,13 +264,16 @@ export function shellUpgrades(ctx: Ctx) {
         let timer: ReturnType<typeof setTimeout> | undefined
         const flush = () => { timer = undefined; if (pending) send({ t: 'out', d: pending }); pending = '' }
         const snap = shellSnapshot(sh)
-        send({ t: 'hello', pty: true, ...(sh.machine ? { machine: sh.machine.label, cwd: sh.cwd } : {}) })
+        send({ t: 'hello', pty: true, ...(role === 'watch' ? { readOnly: true } : {}), ...(sh.machine ? { machine: sh.machine.label, cwd: sh.cwd } : {}) })
         if (snap.text) send({ t: 'out', d: snap.text, replay: true }) // history: the client must not answer the old queries in it (cursor reports would land in the live shell)
+        const viewer: Viewer = { role, send }
         const sub = (chunk: string) => { if (chunk) { pending += chunk; timer ??= setTimeout(flush, 16) } }
         sh.subs.add(sub)
+        join(sh, viewer)
         let alive = shellLive(sh)
         const poll = setInterval(() => {
           if (ctx.plugins.isOff('claude-code') || ctx.settings.get().halted) return void ws.close(4403, 'stopped') // turned off or Stop all while open
+          if (shellGet(ctx, decodeURIComponent(m[1]!), sh.id) !== sh) { flush(); send({ t: 'closed' }); return void ws.close(1000, 'closed') } // closed in another window
           if (alive && !shellLive(sh)) { alive = false; flush(); send({ t: 'exit', code: sh.exitCode ?? null }) }
         }, 300)
         if (!alive) send({ t: 'exit', code: sh.exitCode ?? null })
@@ -180,11 +283,12 @@ export function shellUpgrades(ctx: Ctx) {
           try { j = JSON.parse(String(raw)) } catch { return }
           const p = Msg.safeParse(j)
           if (!p.success) return
-          if (p.data.t === 'in') sh.pty?.write(p.data.d)
-          else sh.pty?.resize(p.data.cols, p.data.rows)
+          if (role !== 'operate') return // a watcher neither types nor resizes
+          if (p.data.t === 'in') { if (mayType(sh, viewer, p.data.d)) sh.pty?.write(p.data.d) }
+          else resized(sh, viewer, p.data)
         }))
         const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
-        const close = () => { untrack(); sh.subs.delete(sub); clearInterval(poll); if (timer) clearTimeout(timer) }
+        const close = () => { untrack(); leave(sh, viewer); sh.subs.delete(sub); clearInterval(poll); if (timer) clearTimeout(timer) }
         ws.on('close', bindActor(close))
         ws.on('error', bindActor(close))
       }))

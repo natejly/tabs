@@ -6,6 +6,7 @@ import { useApp } from '../../context'
 import { KIND_ICON, reveal } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { ActionButton, Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { t } from '../../../../shared/i18n'
 
 interface HFile { id: string; name: string; size: number; kind: string; version: number }
 type Status = 'done' | 'partial' | 'needs' | 'unverified'
@@ -24,9 +25,9 @@ const Handoff: FC<WidgetProps> = ({ data, state, act }) => {
   const needs = list(data?.needs)
   const guard = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
   return (
-    <Card label="Handoff">
+    <Card label={t('Handoff')}>
       {!(status === 'done' && files.length) && <Row><Chip tone={status === 'done' ? 'ok' : status === 'needs' ? 'bad' : undefined}>{CHIP[status]}</Chip></Row>}
-      {needs.length > 0 && <Row><span className="wg-meta-line"><strong>Needs you:</strong> {join(needs)}</span></Row>}
+      {needs.length > 0 && <Row><span className="wg-meta-line"><strong>{t('Needs you:')}</strong> {join(needs)}</span></Row>}
       {files.map((f) => (
         <div key={f.id} className="wg-file">
           <Row>
@@ -36,12 +37,12 @@ const Handoff: FC<WidgetProps> = ({ data, state, act }) => {
             <Meta>{fmtSize(f.size)}</Meta>
           </Row>
           <Actions>
-            <ActionButton label="Open" onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })} />
-            <ActionButton label="Reveal" onClick={() => guard(reveal(f.id))} />
+            <ActionButton label={t('Open')} onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })} />
+            <ActionButton label={t('Reveal')} onClick={() => guard(reveal(f.id))} />
           </Actions>
         </div>
       ))}
-      {state === 'active' && data?.resume && <Actions><ActionButton primary label="Approve and resume" onClick={() => void act('resume')} /></Actions>}
+      {state === 'active' && data?.resume && <Actions><ActionButton primary label={t('Approve and resume')} onClick={() => void act('resume')} /></Actions>}
       {err && <Row><span className="error-text" role="alert">{err}</span></Row>}
     </Card>
   )

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 import { enableDevMode } from '../settingsNav'
 
 function script(file: string, extra: Record<string, { match: string; tool: string; input: Record<string, unknown> }>) {
@@ -13,7 +13,7 @@ function script(file: string, extra: Record<string, { match: string; tool: strin
 }
 
 const send = async (page: Page, text: string) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(text)
   await box.press('Enter')
 }
@@ -22,7 +22,7 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 }
 
 test('settings: no Coding session view row (Terminal is always the default)', async ({ page }) => {

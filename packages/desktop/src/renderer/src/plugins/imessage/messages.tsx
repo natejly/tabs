@@ -1,20 +1,21 @@
 import { useState, type FC } from 'react'
 import { formatRelative } from '../../lib/format'
 import { ActionButton, Avatar, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { t, localeTag, t as tl } from '../../../../shared/i18n'
 
 const MAX_TEXT = 600
 const COLLAPSED = 5
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : [])
 const str = (v: unknown): string => (typeof v === 'string' ? v : v == null || typeof v === 'object' ? '' : String(v))
 const when = (v: unknown): Date | null => { const d = new Date(Number(v)); return typeof v === 'number' && !Number.isNaN(d.getTime()) ? d : null }
-const dayOf = (d: Date) => d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+const dayOf = (d: Date) => d.toLocaleDateString(localeTag(), { weekday: 'long', month: 'short', day: 'numeric' })
 
 export const Threads: FC<WidgetProps> = ({ data: d }) => {
   const threads = arr(d?.threads).slice(0, 50)
   const now = Date.now()
   return (
     <Card>
-      {threads.length === 0 && <Meta>No conversations</Meta>}
+      {threads.length === 0 && <Meta>{t('No conversations')}</Meta>}
       {threads.map((t, i) => {
         const title = str(t?.title) || str(t?.handles?.[0]) || 'Unknown'
         const at = when(t?.lastAt)
@@ -27,11 +28,11 @@ export const Threads: FC<WidgetProps> = ({ data: d }) => {
               <span className="wg-snippet one" dir="auto">{str(t?.last)}</span>
             </span>
             {at && <Meta>{formatRelative(at.getTime(), now)}</Meta>}
-            {unread && <span className="unread-dot" role="img" aria-label="Unread" />}
+            {unread && <span className="unread-dot" role="img" aria-label={tl('Unread')} />}
           </Row>
         )
       })}
-      {d?.stale === true && <Meta>may be a few seconds behind</Meta>}
+      {d?.stale === true && <Meta>{t('may be a few seconds behind')}</Meta>}
     </Card>
   )
 }
@@ -44,11 +45,11 @@ function Bubble({ m, group }: { m: any; group: boolean }) {
   const files = Number(m?.attachments) > 0
   return (
     <div className={`wg-bubble-row ${me ? 'me' : 'them'}`}>
-      {group && !me && <span className="wg-sender truncate" dir="auto">{str(m?.sender) || 'Unknown'}</span>}
+      {group && !me && <span className="wg-sender truncate" dir="auto">{str(m?.sender) || t('Unknown')}</span>}
       <div className={`wg-bubble ${me ? 'me' : 'them'}`}>
         {text && <span className="wg-bubble-text" dir="auto">{cut ? `${text.slice(0, MAX_TEXT)}…` : text}</span>}
-        {files && <span className="wg-attach">[attachment]</span>}
-        {cut && <button type="button" className="wg-link-btn" onClick={() => setFull(true)}>Show more</button>}
+        {files && <span className="wg-attach">{t('[attachment]')}</span>}
+        {cut && <button type="button" className="wg-link-btn" onClick={() => setFull(true)}>{t('Show more')}</button>}
       </div>
     </div>
   )
@@ -69,10 +70,10 @@ export const Thread: FC<WidgetProps> = ({ data: d }) => {
         <Avatar name={title} />
         <span className="grow wg-stack">
           <strong className="wg-title truncate" dir="auto">{title}</strong>
-          <Meta>{[handle, last && `last text ${last.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`].filter(Boolean).join(' · ')}</Meta>
+          <Meta>{[handle, last && `last text ${last.toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' })}`].filter(Boolean).join(' · ')}</Meta>
         </span>
       </Row>
-      {all.length === 0 && <Meta>No messages</Meta>}
+      {all.length === 0 && <Meta>{tl('No messages')}</Meta>}
       {!open && all.length > COLLAPSED && <ActionButton label={`Open thread (${all.length} messages)`} onClick={() => setOpen(true)} />}
       <div className="wg-bubbles">
         {shown.map((m, i) => {
@@ -88,7 +89,7 @@ export const Thread: FC<WidgetProps> = ({ data: d }) => {
           )
         })}
       </div>
-      {d?.stale === true && <Meta>may be a few seconds behind</Meta>}
+      {d?.stale === true && <Meta>{tl('may be a few seconds behind')}</Meta>}
     </Card>
   )
 }

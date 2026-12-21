@@ -11,8 +11,8 @@ test('a tool group starts collapsed (running or not) and only the owner opens it
 
 test('the strip renders the + (New tab, with its shortcut) right after the tabs', () => {
   const rail = src('TopRail.tsx')
-  assert.match(rail, /<BrowserStrip bots=\{bots\} end=\{openBtn\} \/>/)
-  assert.match(rail, /aria-label="New tab" tip="New tab" shortcut=\{`\$\{MOD\}T`\}[^\n]*emit\('new-tab'\)/)
+  assert.match(rail, /<BrowserStrip bots=\{bots\} end=\{<>\{openBtn\}<Button[^\n]*aria-label=\{t\('Search tabs'\)\}/)
+  assert.match(rail, /aria-label=\{t\('New tab'\)\} tip="New tab" shortcut=\{`\$\{MOD\}T`\}[^\n]*emit\('new-tab'\)/)
   const strip = src('BrowserStrip.tsx')
   assert.match(strip, /\{end\}/)
 })

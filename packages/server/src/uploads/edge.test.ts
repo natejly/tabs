@@ -37,7 +37,8 @@ test('detect: cross-format fakes are refused', () => {
   assert.match(msg(() => detectKind('n.json', Buffer.from('{"a":\0}'))), /isn't a real json/)
   assert.match(msg(() => detectKind('n.csv', Buffer.from('a,b\0\n'))), /isn't a real csv/)
   assert.match(msg(() => detectKind('z.docx', zip({ 'readme.txt': 'hi' }))), /isn't a real docx/)
-  for (const n of ['x.html', 'x.svg', 'x.exe', 'x.js', 'noext', 'x.pdf.exe', '.pdf.zip']) assert.match(msg(() => detectKind(n, Buffer.from('<svg/>'))), /isn't supported/, n)
+  // html, source code and archives are supported now (highlighted, rendered or browsed in the viewer); svg and programs are not
+  for (const n of ['x.svg', 'x.exe', 'noext', 'x.pdf.exe']) assert.match(msg(() => detectKind(n, Buffer.from('<svg/>'))), /isn't supported/, n)
 })
 
 test('detect: image media type follows the bytes, not the extension', () => {

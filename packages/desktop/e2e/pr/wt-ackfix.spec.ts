@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 const STOCK = /^(on it|working on it|checking now|working on it in the main chat)[.!…]*$/i
 
 const send = async (page: Page, text: string) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(text)
   await box.press('Enter')
 }
@@ -16,9 +16,9 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     const s = await page.evaluate(() => ({
-      working: document.querySelectorAll('.typing-row').length > 0,
+      working: document.querySelectorAll('.cs-chat .chat:not([hidden] *) .typing-row').length > 0,
       status: (document.querySelector('.activity-line')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
-      texts: [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
+      texts: [...document.querySelectorAll('.cs-chat .chat:not([hidden] *) .assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
     }))
     samples.push(s)
     if (done(s)) return samples
@@ -36,7 +36,7 @@ test('normal chat shows the status line until the reply and no stock status line
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBotChat(page, 'Ackfix Bot')
-    await expect(page.locator('.typing-row')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0)
 
     const marker = 'ackfix-marker'
     await send(page, marker)
@@ -46,7 +46,7 @@ test('normal chat shows the status line until the reply and no stock status line
     expect(samples.slice(0, seen).some((s) => s.working), 'the status line shows before the reply').toBe(true)
     expect(samples.every((s) => !STOCK.test(s.status))).toBe(true)
     expect(samples.every((s) => !s.texts.some((t) => STOCK.test(t)))).toBe(true)
-    await expect(page.locator('.typing-row')).toHaveCount(0)
-    await expect(page.locator('.transcript')).toContainText(marker)
+    await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText(marker)
   } finally { await fetch(`${env.url}/api/agents/${id}`, { method: 'DELETE', headers: h }) }
 })

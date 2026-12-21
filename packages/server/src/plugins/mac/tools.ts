@@ -1,3 +1,4 @@
+import { msgOf } from '@boathouse/protocol'
 import { presentShell } from '../computer/present.js'
 import { emitNotice } from '../../notices.js'
 import { SETTINGS_PATHS } from '@boathouse/protocol'
@@ -43,7 +44,7 @@ const hostCard = (tool: string, verb: string): NonNullable<ToolDef['present']> =
 }
 
 /** The one optional input every host_* tool takes. */
-const MACHINE_PROP = { machine: S("Which computer to run this on: its name from \"Your computers\". Leave it out and Tabs picks by the owner's Run work on setting. To run the same thing on several computers, make one call per computer. Session tools (host_session_*) and host_undo_write must name the same computer as the call that began them.") }
+const MACHINE_PROP = { machine: S("Computer to run on: its name from \"Your computers\" (omit: Run work on setting). One call per computer. Session tools and host_undo_write name the same computer as their start.") }
 
 /** A path only the owner's own (local) computer is likely to have: macOS home folders, when the default computer is not a Mac. */
 const LOCAL_PATH = /^\/Users\//
@@ -56,7 +57,10 @@ const prepare: NonNullable<ToolDef['prepare']> = async (raw, c) => {
   const { device: _d, deviceId: _id, machine: ref, ...input } = raw // a model-supplied deviceId must never steer a call
   const { ctx } = c
   const secret = !!JSON.stringify(input).match(new RegExp(PLACEHOLDER.source))
-  const explicit = typeof ref === 'string' && ref.trim() ? ctx.bridge.named(ref).machineId : undefined // unknown, unpaired or offline: a plain error that lists what is there
+  // A workflow or mission step's environment pins every host call of its chat to that computer, whatever the model names.
+  const pin = ctx.plugins.list().map((m) => { try { return m.pinMachine?.(ctx, c.t.mSessionId) } catch { return undefined } }).find(Boolean)
+  const want = pin ?? (typeof ref === 'string' ? ref : undefined)
+  const explicit = want && want.trim() ? ctx.bridge.named(want).machineId : undefined // unknown, unpaired or offline: a plain error that lists what is there
   const interactive = c.turn.source === 'user'
   let needsLocal = ctx.approvals.ownerSaidLocal(c.t.mSessionId) ? 'you asked for it' : undefined
   if (!needsLocal && [input.path, input.cwd].some((p) => typeof p === 'string' && LOCAL_PATH.test(p))) {
@@ -69,7 +73,7 @@ const prepare: NonNullable<ToolDef['prepare']> = async (raw, c) => {
   if (secret && !ctx.bridge.canReceiveSecrets(machine)) throw new Error(`Secrets are not allowed on ${machine.label}. Turn on "Can use saved secrets" for it in ${SETTINGS_PATHS.devices}.`)
   if (fallbackFrom) {
     const wanted = box.wanted ?? fallbackFrom.label
-    if (!c.turn.quiet) emitNotice(ctx, c.t.tAgentId, c.t.tSessionId, `${wanted} is offline. Running on ${machine.label} instead.`)
+    if (!c.turn.quiet) emitNotice(ctx, c.t.tAgentId, c.t.tSessionId, msgOf('{wanted} is offline. Running on {machine} instead.', { wanted, machine: machine.label }))
     ctx.audit.log('agent_box_fallback', c.t.agent.id, { wanted: fallbackFrom.machineId, wantedLabel: fallbackFrom.label, ranOn: machine.machineId })
   }
   ctx.audit.log('host_machine_chosen', c.t.agent.id, { machineId: machine.machineId, machine: machine.label, why: box.why })
@@ -350,7 +354,9 @@ export function sessionTarget(name: unknown): string {
 }
 export const startCmd = (name: unknown, command: string, cwd?: string, log?: string): string => {
   const n = sessionTarget(name)
-  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(command)}`
+  // With a log, the program runs in `sh -c` and its status goes to <log>.exit, so a session that ends by itself is told apart from a killed one.
+  const run = log ? `rm -f ${q(`${log}.exit`)}; sh -c ${q(command)}; echo $? > ${q(`${log}.exit`)}` : command
+  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(run)}`
   if (!log) return base
   const t = q(`=${n}`), p = q(`=${n}:`)
   // pipe-pane writes the log; the pane pid is how we watch the process. Not a screen scrape.

@@ -1,9 +1,10 @@
+import './lib/popScope'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { prepaint } from './lib/appearance'
 import { trackInputMode } from './lib/inputMode'
-import { parsePopHash } from './lib/popout'
+import { isAppPop, parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import { initDragShield } from './lib/dragShield'
 import './styles.css'
@@ -11,6 +12,10 @@ import './motion.css'
 import './glass.css'
 import './ui/primitives.css'
 import './structure.css'
+import './ui/glass.css'
+import './liquid-sidebar.css'
+import './liquid-chat.css'
+import './liquid-overlay.css'
 import './widgets/widgets.css'
 import './plugins/genui/genui.css'
 import './plugins/genui/register'
@@ -33,6 +38,16 @@ prepaint()
 trackInputMode()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 if (window.desktop?.environment.vibrancy) document.documentElement.classList.add('vibrant') // transparent page over native vibrancy (glass.css)
+// Liquid Glass: main reports live Reduce Transparency (vibrancy off -> glass-solid) and the system accent; the page reports the media queries back.
+{
+  const root = document.documentElement
+  window.desktop?.onA11y?.((s) => { root.classList.toggle('vibrant', s.vibrancy); root.classList.toggle('glass-solid', !s.vibrancy && window.desktop.environment.platform === 'darwin'); root.classList.toggle('hi-contrast', s.highContrast) })
+  window.desktop?.onGlassAccent?.((a) => { root.style.setProperty('--glass-sys-accent', a.fill); root.style.setProperty('--glass-sys-on-accent', a.fg) })
+  // NM-004: the macOS accent becomes --accent-sys on <html>; the system-accent branch of themeVars reads it.
+  // Only the accent is live. getColor lags a themeSource flip (a light Tabs theme got white labels in a dark process), so labels, fills and separators stay the stylesheet's HIG table, which matches the measured getColor values (spike in the PR).
+  window.desktop?.onSystemLook?.((l) => { root.style.setProperty('--accent-sys', l.accent.accent); root.style.setProperty('--accent-sys-fg', l.accent.fg); root.classList.toggle('accent-graphite', l.accent.graphite) })
+  if (window.desktop?.a11yChanged) for (const q of ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)']) window.matchMedia(q).addEventListener('change', () => window.desktop.a11yChanged?.())
+}
 
 /** `#rowers` / `#calendar` swap in dev galleries (reached only by the dev screenshot hook); `#mock-imessage-*` shows the iMessage UI from fixtures. */
 function Root() {
@@ -55,8 +70,8 @@ const quick = location.hash === '#/quick'
 /** `#/overlay` is the meetings assist window. The main process opens it only while meetings is enabled. */
 const overlay = location.hash === '#/overlay'
 
-/** `#/pop/<type>/<id>` is a pop-out window: one item, no App. */
+/** `#/pop/<type>/<id>` is a pop-out window: one viewer item, no App. A chat, session or tab window (`chat`, `code`, `web`) runs the whole App for that one thing (lib/popScope.ts). */
 const pop = parsePopHash(location.hash)
 
 initDragShield()
-createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : pop ? <PopOut item={pop} /> : <Root />}</Suspense></ErrorBoundary>)
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : pop && !isAppPop(pop) ? <PopOut item={pop} /> : <Root />}</Suspense></ErrorBoundary>)

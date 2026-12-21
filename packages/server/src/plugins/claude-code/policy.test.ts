@@ -42,7 +42,7 @@ const TABLE: [PolicyInput, 'allow' | 'ask' | 'deny'][] = [
   [bash('git checkout -b feat-y'), 'allow'],
   [bash('git push origin HEAD'), 'ask'],
   [bash('git push -u origin feat-x'), 'ask'],
-  [bash('git pull'), 'allow'],
+  [bash('git pull'), 'ask'], // gray: a pulled branch can carry agent settings
   [bash('pnpm test 2>&1 | tail -20'), 'allow'],
   [bash('echo hi > out.txt'), 'allow'],
   [bash('echo hi > /etc/motd'), 'ask'],

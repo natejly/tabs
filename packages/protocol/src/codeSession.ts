@@ -9,7 +9,7 @@ export type CodeBotsRes = { bots: string[] }
 export interface CodeRenameReq { title: string }
 export type CodeRenameRes = { title: string }
 /** One row of GET /api/claude-code/sessions/:id/lineage (owner only). `Delegated by` names the parent of a helper; `Helper` is each child of a session that delegated (engine, phase and live say how it is going). */
-export interface CodeLineageItem { id?: string; agentId?: string; title: string; relation: string; state?: string; engine?: CodeEngineId; phase?: string; live?: boolean }
+export interface CodeLineageItem { id?: string; /** A helper's creation time: the parent's transcript draws its "Created thread" row there. */ createdAt?: number; agentId?: string; title: string; relation: string; state?: string; engine?: CodeEngineId; phase?: string; live?: boolean; /** This fork or side chat's reply was already merged back into the session it came from. */ mergedBack?: boolean }
 export type CodeLineageRes = { items: CodeLineageItem[] }
 
 /** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
@@ -25,7 +25,7 @@ export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?:
 export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: boolean }
 /** One pending question of a session (a Claude AskUserQuestion, a Codex question, or a post-restart resume card), as the tab draws it. */
 export interface CodeQuestionCard { entryId: string; title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[]; /** The Bot answered for the owner; the owner may override or keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
-/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string }>); `dismiss` closes it without answering. */
+/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string; files?: string[] }>), where `files` are attachment ids uploaded to the session (up to 100 across the set); `dismiss` closes it without answering. */
 export interface CodeQuestionAnswerReq { entryId: string; answers?: string; dismiss?: boolean }
 /** Plan and todo limits shared by the server's event cap and the tab. */
 export const CODE_PLAN_MAX = 20_000
@@ -54,8 +54,23 @@ export const OUTSIDE_CLIENT_LABELS: Record<OutsideClient, string> = { claude: 'C
 export const OUTSIDE_START_MODES = ['off', 'ask', 'auto'] as const
 export type OutsideStart = (typeof OUTSIDE_START_MODES)[number]
 export const OUTSIDE_START_LABELS: Record<OutsideStart, string> = { off: 'Not allowed', ask: 'Ask me each time', auto: 'Start without asking' }
-export interface OutsideScopes { /** Repo ids it may use, or every repo. */ repos: 'all' | string[]; start: OutsideStart; message: boolean; finish: boolean; stop: boolean }
+/** Per-area switches beyond start/message/finish/stop (all off when missing): organize (pin, tags, group, settle), configure (model, effort), transfer (move to the computer it runs on), routines (scheduled tasks). */
+export interface OutsideScopes { /** Repo ids it may use, or every repo. */ repos: 'all' | string[]; start: OutsideStart; message: boolean; finish: boolean; stop: boolean; organize?: boolean; configure?: boolean; transfer?: boolean; routines?: boolean }
 export const OUTSIDE_DEFAULT_SCOPES: OutsideScopes = { repos: 'all', start: 'ask', message: true, finish: false, stop: true }
+/** Access levels the setup wizard offers: read-only (watch only), ask (the default: each start asks), auto (starts without asking, may finish). The detailed switches stay editable. */
+export const OUTSIDE_LEVELS = ['readonly', 'ask', 'auto'] as const
+export type OutsideLevel = (typeof OUTSIDE_LEVELS)[number]
+export const OUTSIDE_LEVEL_LABELS: Record<OutsideLevel, string> = { readonly: 'Read only: watch sessions, nothing else', ask: 'Ask me: it may start sessions, and I approve each start', auto: 'Auto: it may start, message, finish and stop without asking' }
+export const outsideLevelScopes = (level: OutsideLevel, repos: OutsideScopes['repos'] = 'all'): OutsideScopes =>
+  level === 'readonly' ? { repos, start: 'off', message: false, finish: false, stop: false } : level === 'auto' ? { repos, start: 'auto', message: true, finish: true, stop: true } : { ...OUTSIDE_DEFAULT_SCOPES, repos }
+/** The level a set of scopes sits at, or 'custom' when it matches none. */
+export const outsideLevelOf = (s: OutsideScopes): OutsideLevel | 'custom' => {
+  if (s.organize || s.configure || s.transfer || s.routines) return 'custom'
+  const same = (l: OutsideLevel) => { const t = outsideLevelScopes(l, s.repos); return t.start === s.start && t.message === s.message && t.finish === s.finish && t.stop === s.stop }
+  return OUTSIDE_LEVELS.find(same) ?? 'custom'
+}
+/** A one-time code the owner mints (Settings): the outside agent exchanges it at POST /mcp/pair for its own token, so no token is ever copied by hand. */
+export interface OutsidePairCode { code: string; expiresAt: number; url: string }
 export interface OutsideActivity { at: number; tool: string; ok: boolean; note: string; sessionId?: string }
 /** One connected agent as Settings shows it. The token itself is shown once, at creation; the server keeps only its hash. */
 export interface OutsideAgent { id: string; name: string; client: OutsideClient; /** The token's last 4 characters, to tell tokens apart. */ hint: string; createdAt: number; lastUsedAt?: number; scopes: OutsideScopes; activity: OutsideActivity[] }
@@ -73,10 +88,10 @@ export function outsideSnippet(client: OutsideClient, url: string, token: string
 // ---- switch engine and fork (docs/coding-orchestration.md rows 7 and 15) ----
 
 /** A link between two sessions: the one a session was continued on, came from, or forked from. Stored on the record, so it survives a restart. */
-export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number }
+export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number; /** Continued on another computer's Tabs server: where it lives now (the session is read-only here). */ machine?: { label: string; peerId: string } }
 
 /** One engine as the "Continue on..." menu lists it: only engines that are installed, turned on and signed in. `models` is the engine's own list (empty = it picks its own). */
-export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }
+export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The engine's CLI has a faster service speed (Claude Code's fast mode, Codex's fast tier): the composer shows a Speed control only then. */ fast?: boolean; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }
 export interface CodeEnginesRes { engines: CodeEngineOption[] }
 
 /** POST /api/claude-code/sessions/:id/continue: end this session and start a new one in the same worktree on another engine, seeded with a handoff digest. `prompt` is what to tell it first (default: carry on). */
@@ -124,21 +139,32 @@ export interface CodeMediaRef { id: string; name: string; kind: CodeMediaKind; m
 /** Caps per file, per message and per session. The server enforces them; the composer shows them. */
 export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024 * 1024, perMessage: 6, messageBytes: 20 * 1024 * 1024, perSession: 60, sessionBytes: 256 * 1024 * 1024, globalBytes: 2 * 1024 * 1024 * 1024, unsentMs: 24 * 3600_000, imageBytes: 3 * 1024 * 1024 + 768 * 1024, imagePx: 7900, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
 /** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */
-export interface CodeSendExtras { attachments?: string[]; files?: string[]; /** `@session` mentions: ids of other sessions of the same repo; their record rides the message as context (owner only). */ sessions?: string[] }
+export interface CodeSendExtras { attachments?: string[]; files?: string[]; /** `@session` mentions: ids of other sessions of the same repo; their record rides the message as context (owner only). */ sessions?: string[]; /** `@model` mentions: model ids the agent should use for work it delegates this turn (its own model is unchanged). */ models?: string[]; /** `#123` mentions: pull request numbers of this repo, named to the agent as context. */ prs?: number[]; /** `@computer` mentions: machine ids, named to the agent as context. */ machines?: string[] }
 /** One row of the `@` list's second group: another coding session of the same repo. */
-export interface CodeMentionSession { id: string; title: string; engine: CodeEngineId }
-export interface CodeMentionsRes { files: string[]; sessions?: CodeMentionSession[] }
+export interface CodeMentionSession { id: string; title: string; engine: CodeEngineId; /** Owned by a linked server: only a snapshot of its record travels, with the owner's name here. */ snapshot?: string }
+/** A folder row of the `@` list's Projects group: a pick inserts its path. */
+export interface CodeMentionProject { id: string; label: string; path: string }
+/** A computer row of the `@` list's Machines group. */
+export interface CodeMentionMachine { id: string; label: string }
+/** A model row of the `@` list. */
+export interface CodeMentionModel { id: string; label: string; engine: CodeEngineId }
+/** A pull request row of the `#` list. */
+export interface CodeMentionPr { number: number; title: string }
+export interface CodeMentionsRes { files: string[]; sessions?: CodeMentionSession[]; models?: CodeMentionModel[]; projects?: CodeMentionProject[]; machines?: CodeMentionMachine[] }
+export interface CodePrsRes { prs: CodeMentionPr[] }
 
 /** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
 export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac, a paired phone, or the agent itself (it rewrote the goal). A Bot cannot. */ by?: 'owner' | 'phone' | 'agent'; /** `pending`: sent, the engine has not confirmed it yet. `active`: it is working toward it. `met` / `cleared`: the goal is over (only on `CodeSession.lastGoal`). Codex reports its own words. */ status?: 'pending' | 'active' | 'met' | 'cleared' | (string & {}); /** Engine-reported progress, native goals only. */ iterations?: number; reason?: string; /** When it was met or cleared. */ endedAt?: number }
 export interface CodeGoalReq { text: string | null }
 
-/** What each engine takes in a message and how it handles /goal. */
-export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
+/** What each engine takes in a message and how it handles /goal. ACP images depend on the agent, so they are tried and the agent's own refusal is shown. */
+export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent'; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
   'claude-code': { images: true, pdf: true, goal: 'native', compact: true },
   codex: { images: true, pdf: false, goal: 'native', compact: false },
   'cursor-cli': { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   grok: { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
+  acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
+  cursor: { images: true, pdf: false, goal: 'pinned', compact: false }, // the SDK takes `images` on a send; a PDF has no slot
 }
 /** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git; Cursor's and Grok's CLIs have no approval hook, so Boathouse does its git too. */
 export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex' && engine !== 'cursor-cli' && engine !== 'grok'
@@ -166,3 +192,16 @@ export function parseGoal(text: string): { text: string | null } | undefined {
   if (!m) return undefined
   return { text: /^(clear|off|none)$/i.test(m[1]!) ? null : m[1]! }
 }
+
+// ---- side chats, merge back and moving a session to another project (docs: threads-projects-30, 33, 41) ----
+
+/** POST /api/claude-code/sessions/:id/side { prompt }: the owner asks a question in a side chat. It starts from the session's record, folder, engine, model and permission step, and is hidden from the list. */
+export interface CodeSideReq { prompt: string }
+/** POST /api/claude-code/sessions/:id/merge-back: the fork's or side chat's last reply goes into the session it came from as a message from the owner. */
+export type CodeMergeBackRes = { ok: true; queued: boolean; into: string }
+/** POST /api/claude-code/sessions/:id/project: an idle session continues in another project's folder (`repoId`), or in a fresh scratch folder without a project (`scratch`). The conversation and links stay. */
+export interface CodeProjectMoveReq { repoId?: string; scratch?: true }
+/** The refusal a send gets while the session's folder is gone: the tab offers Check again, Change project folder and Continue without project. */
+export const FOLDER_GONE = 'The working folder is gone. Check again, change the project folder, or continue without a project.'
+/** A fork or side chat can merge back once a turn has finished and the session is not running. */
+export const canMergeBack = (s: Pick<CodeSession, 'forkedFrom' | 'sideOf' | 'turns' | 'state'>): boolean => !!(s.forkedFrom ?? s.sideOf) && s.turns > 0 && s.state !== 'running' && s.state !== 'queued'

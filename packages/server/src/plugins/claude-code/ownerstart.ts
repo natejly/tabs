@@ -1,7 +1,7 @@
 import { CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { denyNonOwner } from '../../auth.js'
+import { denyCli, denyNonOwner, isCli } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { adopt, resolve, STAGE } from './attach.js'
@@ -10,6 +10,8 @@ import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { registeredEngine, type EngineStatus } from './engines.js'
 import { SCRATCH_REPO } from '@boathouse/protocol'
+import { REF_OK } from './git.js'
+import { beginSetup, SETUP_ID } from './wtsetup.js'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
@@ -20,6 +22,9 @@ import { confirmLink } from './automove.js'
 import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
+import { preparePr } from './prcheckout.js'
+import { linkPr } from './prwatch.js'
+import { git } from './git.js'
 import { folderCaps, peekProbe } from './caps.js'
 import { validateCc } from './ccopts.js'
 import { isClaudeModel } from './intent.js'
@@ -68,7 +73,7 @@ const REMOTE_MODELS: Partial<Record<CodeEngineId, EngineStatus['models']>> = { c
 export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, discover = false, machineId?: string): Promise<EngineView> {
   {
     const e = registeredEngine(id)
-    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: remote && id !== 'claude-code' ? 'current' as const : defaultWorkspace(ctx, id) } // a session on another computer works in the folder itself
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), ...(id === 'claude-code' || e?.fast ? { fast: true } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: remote && id !== 'claude-code' ? 'current' as const : defaultWorkspace(ctx, id) } // a session on another computer works in the folder itself
     try {
       if (remote && id === 'claude-code') return { ...base, ready: true, models: CLAUDE_MODELS }
       if (remote) {
@@ -98,7 +103,10 @@ const Start = z.object({
   repoId: z.string().min(1).max(64).optional(), path: z.string().min(1).max(1000).optional(), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(EFFORTS).optional(),
   /** Claude Code's own options for this session (codeClaude.ts CodeCcOptions; ccopts.ts checks them). */ cc: z.unknown().optional(),
-  workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
+  /** Check this pull request out (address, #42, or gh pr checkout 42): its branch, in a new worktree or the current folder (prcheckout.ts). */ pr: z.string().trim().min(1).max(300).optional(),
+  workspace: z.enum(['new', 'current']).optional(), worktreePath: z.string().min(1).max(1000).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
+  /** Multi-repository worktree: the folders of the project's repositories that get a worktree each (taskfolder.ts checks them against the project's own list). */ repos: z.array(z.string().min(1).max(1000)).max(128).optional(),
+  base: z.string().regex(REF_OK).optional(), setupId: z.string().regex(SETUP_ID).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
 })
 
@@ -113,31 +121,38 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const p = Start.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const b = p.data
+    const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0])
+    if (cli && (b.mode === 'skip' || b.mode === 'act')) return c.json({ error: 'The tabs command cannot start a session in Act or Skip. Pick the mode in the app.' }, 403)
     // The chosen computer runs its own Tabs server: that server creates and owns the session (it keeps running when this computer closes), with its own Claude login.
     // A computer with a daemon here and a Tabs server of its own is linked on the spot (its daemon offers a code): the session is then created and owned there.
     const peer = peerForMachine(ctx, b.machineId) ?? (b.machineId && !isServerMachine(ctx, b.machineId) && !b.machineId.startsWith('peer:') ? (confirmLink(ctx, b.machineId), await linkMachine(ctx, b.machineId, 'owner').catch(() => undefined)) : undefined)
     if (peer) { const r = await startOnPeer(ctx, peer, b as Record<string, unknown>, (c.get('principal' as never) as { via?: string } | undefined)?.via ?? 'owner'); return c.json(r.body as object, r.status as 200) }
     // A folder the owner picked or typed is approved by that choice (git or not; the secret-folder rule still applies inside addRepo). An id names one already approved.
-    const repo = b.scratch ? undefined : b.path && !b.repoId ? (await addRepo(ctx, b.path, undefined, resolveMachine(ctx, b.machineId).server ? undefined : resolveMachine(ctx, b.machineId).id)).repo : b.repoId ? repoOf(ctx, b.repoId) : undefined
+    const repo = b.scratch ? undefined : b.path && !b.repoId ? (await addRepo(ctx, b.path, undefined, resolveMachine(ctx, b.machineId).server ? undefined : resolveMachine(ctx, b.machineId).id, cli)).repo : b.repoId ? repoOf(ctx, b.repoId) : undefined
     if (!repo && !b.scratch) throw new HttpError(400, b.repoId ? 'That folder is not an approved repo. Add it first.' : 'Pick a folder to work in.')
     const mach = resolveMachine(ctx, b.machineId ?? (repo ? repoMachine(repo) : undefined))
     const eng = await engineView(ctx, b.engine, !mach.server, false, mach.id) // only the chosen engine is probed (on another computer: through its daemon)
     if (!eng.ready) { engineChanged(); throw new HttpError(409, `${eng.label} is not ready any more, so nothing was started. ${eng.hint ?? 'Set it up in Settings → Models.'}`.trim()) } // the New tab's list showed it ready: refresh that list too
     // The start box listed Claude Code's own models, but that list is cached 10 minutes and a remote computer only has the short list: any alias or claude-* id is still one Claude Code takes.
     if (b.model && !eng.models.some((m) => m.id === b.model) && !(b.engine === 'claude-code' && isClaudeModel(b.model))) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
-    const model = b.model && b.model !== 'default' ? b.model : undefined
+    const model = b.model && b.model !== 'default' ? b.model : b.engine === 'acp' ? eng.models[0]?.id : undefined // an Other agent's "model" is the agent itself
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
-    const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked
+    const startMode = startModeFor(b.mode ?? (cli ? 'ask' : undefined), repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked (the tabs command: Ask)
     const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
     if (!b.prompt && staged.length) throw new HttpError(400, 'Add a message to send the files with')
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
     const cc = b.engine === 'claude-code' ? validateCc(b.cc, 'owner', ctx.cfg.dataRoot) : undefined
     if (cc?.continueLatest && b.workspace !== 'current' && !b.scratch && repo?.vcs !== 'none') throw new HttpError(400, 'Continuing the latest conversation runs in the folder it was in: pick the current folder')
-    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
+    if (b.pr && (b.scratch || !repo || repo.vcs === 'none' || !mach.server)) throw new HttpError(400, 'A pull request is checked out in a git folder on this computer.')
+    if (b.pr && b.worktreePath) throw new HttpError(400, 'Pick a new worktree or the current folder for a pull request, not an existing worktree.')
+    const pr = b.pr && repo ? await preparePr(repo.path, b.pr) : undefined
+    if (pr && repo && b.workspace === 'current') await git(repo.path, ['switch', '-c', pr.branch, pr.startRef]).catch((e) => { throw new HttpError(409, `Could not switch this folder to the pull request: ${String(e instanceof Error ? e.message : e).split('\n')[0]!.slice(0, 200)}`) })
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(pr ? { worktree: b.workspace === 'current' ? 'none' : 'new', ...(b.workspace === 'current' ? {} : { branch: pr.branch, startRef: pr.startRef }), title: `PR #${pr.number}: ${pr.title}`.slice(0, 200) } : b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}), ...(b.base ? { base: b.base } : {}), ...(b.repos?.length && b.workspace === 'new' && !pr && !b.worktreePath ? { repos: b.repos } : {}), setup: beginSetup(ctx, b.setupId) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
+    if (pr) try { linkPr(ctx, rec.id, pr.url) } catch { /* the session still starts; the link is a convenience */ }
     if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session
     { const via = (c.get('principal' as never) as { via?: string } | undefined)?.via; if (via) ctx.audit.log('code_session_started_by_device', rec.id, { deviceId: via }) } // another server driving this one: named in the audit trail, never the prompt
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
@@ -148,6 +163,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const p = z.object({ mode: z.enum(CODE_MODES) }).safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, 'mode must be ask, review, act or skip')
+    if (p.data.mode === 'skip' || p.data.mode === 'act') { const cn = denyCli(c, 'The tabs command cannot move a session to Act or Skip. Do it in the app.'); if (cn) return cn }
     const s = sessions(ctx).get(c.req.param('id'))
     if (!s) throw new HttpError(404, 'No such session')
     if (!s.startMode) throw new HttpError(409, "This session follows its Bot's mode.")

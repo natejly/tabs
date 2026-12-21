@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { Button } from './Button'
 import { useDismiss, useFocusTrap, useInertOutside, useScrollLock } from './hooks'
 import { cx } from './util'
+import { t } from '../../../shared/i18n'
 
 export type DialogProps = {
   /** Visible title (17/24 600); labels the dialog. Without it pass `label`. */
@@ -30,6 +31,8 @@ export type DialogProps = {
   className?: string
   /** Extra class on the dim layer (a palette sits near the top). */
   scrimClassName?: string
+  /** Escape typed in a field belongs to the field (Settings). */
+  escapeKeepsFields?: boolean
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>
   children: ReactNode
 }
@@ -40,22 +43,22 @@ export type DialogProps = {
  * @example
  * {open && <Dialog title="Delete this chat?" size="sm" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="danger" onClick={del}>Delete</Button></>}>This cannot be undone.</Dialog>}
  */
-export function Dialog({ title, label, size = 'md', onClose, dismissable = true, footer, role = 'dialog', bare, className, scrimClassName, onKeyDown, children }: DialogProps) {
+export function Dialog({ title, label, size = 'md', onClose, dismissable = true, footer, role = 'dialog', bare, className, scrimClassName, escapeKeepsFields, onKeyDown, children }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  useDismiss({ active: true, onDismiss: onClose, inside: [panel], escape: dismissable, outside: false })
+  useDismiss({ active: true, onDismiss: onClose, inside: [panel], escape: dismissable && (escapeKeepsFields ? 'not-in-fields' : true), outside: false })
   useInertOutside(scrim, true) // declared before the trap: effect cleanups run in order, so on close the page is un-inerted before the trap returns focus to the opener
   useFocusTrap(panel, { active: true })
   useScrollLock(true)
   return createPortal(
     <div ref={scrim} className={cx('ui-scrim', scrimClassName)} onPointerDown={(e) => { if (dismissable && e.target === e.currentTarget) onClose() }}>
-      <div ref={panel} className={bare ? cx('ui-dialog-bare', className) : cx('ui-dialog', size, className)} role={role} aria-modal="true" tabIndex={-1} aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} onKeyDown={onKeyDown}>
+      <div ref={panel} className={bare ? cx('ui-dialog-bare', className) : cx('ui-dialog', 'g-surface', 'xl', size, className)} role={role} aria-modal="true" tabIndex={-1} aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} onKeyDown={onKeyDown}>
         {bare ? children : <>
         {title && (
           <div className="ui-dialog-head">
             <h2 id={titleId}>{title}</h2>
-            {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label="Close" data-skip-initial onClick={onClose} />}
+            {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label={t('Close')} data-skip-initial onClick={onClose} />}
           </div>
         )}
         <div className="ui-dialog-body">{children}</div>

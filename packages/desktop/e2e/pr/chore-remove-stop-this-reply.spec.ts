@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -13,14 +13,14 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 async function ask(page: Page, text: string, name: string) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
 
 test('a running reply has no "Stop this reply" button; the stop shortcut still ends it', async ({ page }) => {
   await ask(page, 'stop reply hold', 'Bot 03')
-  const row = page.locator('.typing-row')
+  const row = page.locator(`${SHOWN_CHAT} .typing-row`)
   await expect(row).toContainText(/Reading your calendar/, { timeout: 20_000 }) // a run exists by then: an interrupt sent while only "Thinking" (send still in flight) is dropped
   await expect(page.getByRole('button', { name: 'Stop this reply' })).toHaveCount(0)
   await expect(page.locator('.turn-stop, .row-stop')).toHaveCount(0)

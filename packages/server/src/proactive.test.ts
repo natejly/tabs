@@ -219,6 +219,18 @@ test('P3: heartbeat is read-only, isolated, low effort; NO_REPLY shows nothing, 
   })
 })
 
+test('P3: a heartbeat turn starts tainted, like a routine: its prompt embeds transcript text the owner never vetted', async () => {
+  await withCtx([[text('NO_REPLY')]], async ({ ctx, main }) => {
+    setPro(ctx, main.id, { heartbeat: { enabled: true, everyMinutes: 60 } })
+    const seen: { source?: string; untrusted?: boolean }[] = []
+    const run = ctx.loop.runConversation.bind(ctx.loop)
+    ctx.loop.runConversation = ((o: Parameters<typeof run>[0]) => { seen.push({ source: o.source, untrusted: o.untrusted }); return run(o) }) as typeof ctx.loop.runConversation
+    assert.equal(await ctx.loop.heartbeat(main.id), true)
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(seen, [{ source: 'heartbeat', untrusted: true }])
+  })
+})
+
 test('P3: a heartbeat is skipped (not queued) while the Bot is busy, and the scheduler tick honors interval + active hours', async () => {
   const claude = new FakeClaude([[text('NO_REPLY')], [text('x')]])
   hangFirst(claude)
@@ -443,17 +455,18 @@ test('H2: identical calls inside ONE round are not a loop', async () => {
   })
 })
 
-test('H2: a tool called 40 times gets a note, and 60 calls halt the run; the streak resets on different input', async () => {
-  const script: Script = Array.from({ length: 61 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
+test('H2: a tool called capNote times gets a note, and capHalt calls halt the run (both scale up with maxRounds, A03); the streak resets on different input', async () => {
+  const script: Script = Array.from({ length: 101 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
   await withCtx(script, async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { maxRounds: 100 } }, 'owner') // the default 60 rounds would end the run first
+    ctx.settings.put({ loop: { maxRounds: 100 } }, 'owner') // A03: the caps scale to maxRounds (note at 80, halt at 100), so one tool used every round never trips them before the round limit
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 60)
-    assert.equal(toolCalls(ctx, main.id).length, 59)
-    assert.match(toolCalls(ctx, main.id)[39]!.output ?? '', /./)
-    assert.match(JSON.stringify(ctx.msgs.load(main.currentSessionId)), /called this tool 40 times/)
-    assert.deepEqual(errors(ctx, main.id).at(-1), 'Stopped: the Bot repeated the same action')
+    assert.equal(claude.calls.length, 100)
+    assert.equal(toolCalls(ctx, main.id).length, 99)
+    assert.match(toolCalls(ctx, main.id)[79]!.output ?? '', /./)
+    assert.match(JSON.stringify(ctx.msgs.load(main.currentSessionId)), /called this tool many times/)
+    // the per-tool halt (capHalt, scaled to maxRounds) lands on the round limit's own no-tools round, so the run ends with the round-limit notice
+    assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'notice' && /Stopped after 100 tool rounds/.test(e.body.text)))
   })
 })
 
