@@ -44,6 +44,11 @@ async function runTurn(text) {
     note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: cum.in + cum.out, inputTokens: cum.in, cachedInputTokens: cum.cached, cacheWriteInputTokens: 0, outputTokens: cum.out, reasoningOutputTokens: 0 }, last: { totalTokens: 50000 }, modelContextWindow: 200000 } })
     note('account/rateLimits/updated', { rateLimits: { limitId: 'codex', limitName: null, primary: { usedPercent: Number(process.env.FAKE_CODEX_USED ?? 42), windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null, credits: null, planType: 'plus', rateLimitReachedType: null } })
   }
+  if (text.includes('TABS_DYNAMIC_PROBE')) {
+    usage()
+    await ask('item/tool/call', { ...base, callId: 'probe', tool: 'tabs_echo', arguments: { text: 'ok' } })
+    return
+  }
   const raw = (item) => rawOn && note('rawResponseItem/completed', { ...base, item })
   raw({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
   if (/\bTODO\b/.test(text)) { note('turn/plan/updated', { ...base, explanation: null, plan: [{ step: 'read the code', status: 'completed' }, { step: 'write the fix', status: 'inProgress' }, { step: 'run the tests', status: 'pending' }] }) }
@@ -196,7 +201,7 @@ async function handle(m) {
       mcp = p.config?.mcp_servers?.boathouse
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
       log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, permissions: p.permissions, model: p.model, cwd, rawEvents: rawOn, config: p.config, developerInstructions: p.developerInstructions, disabled, tmpdir: process.env.TMPDIR } })
-      reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' }, activePermissionProfile: process.env.FAKE_CODEX_PROFILE === 'none' ? null : { id: process.env.FAKE_CODEX_PROFILE ?? p.permissions ?? ':workspace', extends: null } })
+      reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, modelProvider: p.modelProvider, sandbox: { type: p.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite', networkAccess: false }, activePermissionProfile: process.env.FAKE_CODEX_PROFILE === 'none' ? null : { id: process.env.FAKE_CODEX_PROFILE ?? p.permissions ?? ':workspace', extends: null } })
       note('thread/started', { thread: { id: thread } })
       if (m.method === 'thread/resume') { Object.assign(cum, { in: 1000, cached: 100, out: 500 }); note('thread/tokenUsage/updated', { threadId: thread, turnId: '', tokenUsage: { total: { totalTokens: 1500, inputTokens: 1000, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 500, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } }) } // Codex replays the thread's cumulative total on resume
       return

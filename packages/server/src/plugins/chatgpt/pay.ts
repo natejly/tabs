@@ -21,6 +21,9 @@ export class PlanImageRejected extends PlanStop {
 }
 
 export interface PlanSource {
+  /** A CLI-managed plan handles attended chat itself. Its credentials never enter the HTTP client. */
+  nativeChat?(): Promise<import('../../claude.js').ClaudeClient['stream'] | undefined>
+  attendedOnly?(): boolean
   serves(modelId: string): Promise<boolean>
   /** `failed` means the plan token is unusable. Do not call again. No token and not failed means never signed in. */
   token(force: boolean): Promise<{ token?: string; failed?: boolean }>

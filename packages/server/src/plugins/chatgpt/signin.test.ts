@@ -35,6 +35,7 @@ async function fakeOpenAI() {
 test('headless: the URL is handed back, a wrong or junk paste is refused, and the pasted address finishes the sign-in on this server\'s own listener', async () => {
   const fake = await fakeOpenAI()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.isOff = (id) => id === 'codex-cli' // Exercise browser fallback even on a signed-in development machine.
   browser.open = async () => { throw new Error('no browser here') }
   try {
     const start = await chatgpt.connect!(ctx, { step: 'start' })
@@ -65,6 +66,7 @@ test('headless: the URL is handed back, a wrong or junk paste is refused, and th
 test('headless: cancel ends the waiting sign-in; a plain signIn with no browser still rejects as before', async () => {
   const fake = await fakeOpenAI()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.isOff = (id) => id === 'codex-cli' // Exercise browser fallback even on a signed-in development machine.
   browser.open = async () => { throw new Error('The browser could not be opened.') }
   try {
     await assert.rejects(signIn(ctx)) // the library words this one generically; what matters is that it fails
