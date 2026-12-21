@@ -1,4 +1,5 @@
 /** Word-style thumbnails are a whole page with the text a few pixels tall. These helpers find where the ink is so the card can show the top-left of the content at reading size. (Spreadsheets arrive from the server already drawn as a grid.) */
+import { WHITE } from './artColors'
 export const CROP_EXT = /\.(docx?|odt|rtf)$/i
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
@@ -42,7 +43,7 @@ export function cropThumb(url: string, aspect: number): Promise<string | null> {
           const r = cropRect({ x0: box.x0 / scale, y0: box.y0 / scale, x1: box.x1 / scale, y1: box.y1 / scale }, img.naturalWidth, img.naturalHeight, aspect)
           const out = document.createElement('canvas'); out.width = 480; out.height = Math.round(480 / aspect)
           const oc = out.getContext('2d')!
-          oc.fillStyle = '#fff'; oc.fillRect(0, 0, out.width, out.height)
+          oc.fillStyle = WHITE; oc.fillRect(0, 0, out.width, out.height)
           oc.imageSmoothingQuality = 'high'
           oc.drawImage(img, r.sx, r.sy, r.sw, r.sh, 0, 0, out.width, Math.round(r.sh * (out.width / r.sw)))
           out.toBlob((b) => resolve(b ? URL.createObjectURL(b) : null), 'image/png')

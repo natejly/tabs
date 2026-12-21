@@ -1,16 +1,16 @@
 .dv { display: flex; flex-direction: column; height: 100%; gap: var(--s-3); padding: var(--s-3); min-height: 0; }
 .dv-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .dv-screen { flex: 1; min-height: 0; display: flex; justify-content: center; }
-.dv-img { max-height: 100%; max-width: 100%; object-fit: contain; border-radius: var(--r-3, 8px); border: 1px solid var(--border); cursor: pointer; user-select: none; -webkit-user-drag: none; }
+.dv-img { max-height: 100%; max-width: 100%; object-fit: contain; border-radius: var(--r-3, 8px); border: var(--hairline) solid var(--border); cursor: pointer; user-select: none; -webkit-user-drag: none; }
 .dv-host { height: 100%; min-height: 0; }
-.dv-tools { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); max-height: 40%; overflow: auto; }
+.dv-tools { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) 0; border-top: var(--hairline) solid var(--border); border-bottom: var(--hairline) solid var(--border); max-height: 40%; overflow: auto; }
 .dv-row { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
-.dv-lbl { min-width: 76px; color: var(--muted); font-size: var(--fs-sm, 12px); }
+.dv-lbl { min-width: 76px; color: var(--muted); font-size: var(--t-12); }
 .dv-in { flex: 1; min-width: 80px; }
 .dv-bar .on { background: var(--hover); }
 .dv-frame { position: relative; display: inline-flex; max-height: 100%; max-width: 100%; transition: transform .25s ease; }
 .dv-frame.tilt { transform: perspective(900px) rotateY(-18deg) rotateX(6deg); }
 .dv-frame .dv-img { max-height: 100%; }
-.dv-ax { position: absolute; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; box-sizing: border-box; }
-.dv-float { position: fixed; right: var(--s-4); bottom: var(--s-4); width: 340px; height: 640px; max-height: 80vh; z-index: 60; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-3, 8px); background: var(--surface, var(--bg)); box-shadow: var(--shadow-lg, 0 12px 40px rgba(0, 0, 0, .3)); overflow: hidden; }
+.dv-ax { position: absolute; border: var(--hairline) solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; box-sizing: border-box; }
+.dv-float { position: fixed; right: var(--s-4); bottom: var(--s-4); width: 340px; height: 640px; max-height: 80vh; z-index: 60; display: flex; flex-direction: column; border: var(--hairline) solid var(--border); border-radius: var(--r-3, 8px); background: var(--surface, var(--bg)); box-shadow: var(--shadow-lg, 0 12px 40px color-mix(in srgb, var(--black) 30%, transparent)); overflow: hidden; }
 .dv-grip { height: 14px; cursor: grab; flex: none; background: var(--hover); }
