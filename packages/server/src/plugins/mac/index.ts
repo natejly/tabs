@@ -10,7 +10,7 @@ const mac: PluginManifest = {
   name: 'Computers (terminal and files)',
   icon: 'laptop',
   version: '1.0.0',
-  description: "Run commands and read or write files on the owner's paired computers (Cloud, Local, or any by name), with approval",
+  description: "Run commands and read or write files on the owner's paired computers (Cloud, Local or by name)",
   tools: hostTools,
   hot: ['host_shell'], // 57 calls in 19 days, each behind a tool_search hop
   outbound: [],

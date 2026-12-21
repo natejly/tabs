@@ -35,7 +35,7 @@ const cursor: PluginManifest = {
   name: 'Cursor SDK',
   icon: 'code',
   version: '1.0.0',
-  description: 'Run coding sessions on Cursor through its SDK (Grok Build): pictures, mid-turn steering, rewind, read-only helpers. Unverified against a live Cursor sign-in',
+  description: 'Run coding sessions on Cursor through its SDK (Grok Build). Unverified against a live sign-in',
   tools: [],
   hot: [],
   outbound: [],

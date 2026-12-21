@@ -18,7 +18,11 @@ import { runWidgetAction, WIDGET_DONE } from './plugins/core/widgets.js'
 export const NAVIGATE = /^(connect:[a-z0-9-]+(:[A-Za-z0-9._@+%-]{1,200})?|settings:(models|general|connections|bots))$/
 
 /** Text from untrusted sources (email subjects, page titles) lands here: one line, no control or bidi characters, capped. */
-export const clean = (s: string, max: number): string => {
+export const clean = (s: string, max: number, keepLines = false): string => {
+  if (keepLines) { // a command on an approval card keeps its line breaks, so a multi-line script reads as lines
+    const t = s.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\n' ? c : ' ')).split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+    return t.length > max ? `${t.slice(0, max - 1)}…` : t
+  }
   const t = s.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim()
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
@@ -75,7 +79,7 @@ export class Inbox {
     const bot = this.home(p.agentId)
     if (!bot) throw new Error('no Bot to post to')
     const data: NoticeData = {
-      id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), 300), actionable: p.actionable,
+      id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), p.pluginId === 'botcomputer' && p.kind === 'approval' ? 5000 : 300, p.pluginId === 'botcomputer' && p.kind === 'approval'), actionable: p.actionable,
       createdAt: p.createdAt ?? Date.now(),
       ...(p.fix ? { fix: p.fix } : {}),
       ...(p.row ? { row: p.row } : {}),
