@@ -30,6 +30,7 @@ struct PairingView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         .onChange(of: url) { _, v in if let l = PairingInput.link(in: v) { url = l.url.absoluteString; code = l.code } }
                         .padding(12).card()
+                    if let note = PairingInput.warning(url) { Text(note).font(.footnote).foregroundStyle(Theme.warn) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Pairing code").font(.footnote).foregroundStyle(Theme.text3)
@@ -51,6 +52,11 @@ struct PairingView: View {
             Button("Cancel") { dismiss() }.padding()
         }
         .onAppear { if url.isEmpty { url = state.creds?.url.absoluteString ?? "" }; takePending() }
+        // A link opened while this sheet is up (first run): the alert on RootView sits under the sheet, so ask here.
+        .alert("Pair this phone?", isPresented: Binding(get: { state.pendingLink != nil && !state.locked }, set: { if !$0 { state.cancelPendingLink() } })) {
+            Button("Pair") { state.confirmPendingLink() }
+            Button("Cancel", role: .cancel) { state.cancelPendingLink() }
+        } message: { Text(RootView.pairMessage(state.pendingLink)) }
         .onChange(of: state.pendingPair?.1) { _, _ in takePending() }
         .onChange(of: state.pendingJoin?.first?.code) { _, _ in takePending() }
         .fullScreenCover(isPresented: $scanning) {
@@ -107,6 +113,10 @@ struct PairingView: View {
         error = nil
         guard let u = PairingInput.normalizeURL(url) else { error = PairingInput.problem(url) ?? "That address does not look right."; return }
         busy = true; defer { busy = false }
-        do { try await state.pair(url: u, code: code); dismiss() } catch { self.error = Visibility.errorText(error.localizedDescription) }
+        do { try await state.pair(url: u, code: code); dismiss() } catch {
+            // The system refuses plain http to a raw tailnet IP before the server is reached: say why, not "something went wrong".
+            let ats = error.localizedDescription.contains("App Transport Security") || (error as? URLError)?.code.rawValue == -1022
+            self.error = (ats ? PairingInput.warning(url) : nil) ?? Visibility.errorText(error.localizedDescription)
+        }
     }
 }

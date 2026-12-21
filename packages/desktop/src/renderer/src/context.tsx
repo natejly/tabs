@@ -1,4 +1,4 @@
-import { setTimeFormat } from './lib/timeFormat'
+import { setTimeFormat, subscribeSystemTime, systemTimeVersion } from './lib/timeFormat'
 import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
@@ -18,7 +18,7 @@ import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
 import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
-import { getLocale, resolveLocale, setLocale, subscribeLocale } from '../../shared/i18n'
+import { getLocale, loadLocale, resolveLocale, setLocale, subscribeLocale } from '../../shared/i18n'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -214,10 +214,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [instance, setInstance] = useState<InstanceInfo | null>(null)
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
-  // Interface language (shared/i18n): set during render so the first paint is already translated; the subtree below remounts when it changes, and main follows for its menus.
-  setLocale(resolveLocale(settings.language, navigator.languages))
+  // Interface language (shared/i18n): the catalog loads on demand, then the subtree below remounts in it, and main follows for its menus.
+  const wantLocale = resolveLocale(settings.language, navigator.languages)
+  useEffect(() => { let live = true; void loadLocale(wantLocale).then(() => { if (live) setLocale(wantLocale) }, () => {}); return () => { live = false } }, [wantLocale])
   const locale = useSyncExternalStore(subscribeLocale, getLocale)
   useEffect(() => { document.documentElement.lang = locale === 'en-XA' ? 'en' : locale; window.desktop.setLocale?.(locale)?.catch(() => {}) }, [locale])
+  const timeTick = useSyncExternalStore(subscribeSystemTime, systemTimeVersion) // a system 12/24-hour or region change re-renders every consumer below
   setTimeFormat(settings.timestampFormat) // every clock the app writes reads this (lib/timeFormat.ts)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
@@ -644,7 +646,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     editor, setEditor,
     refreshAgents, refreshRoutines, removeAgent, patchAgent,
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
+  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings, timeTick])
   besideRef.current = openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = openBeside }, [openBeside])

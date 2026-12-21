@@ -70,17 +70,17 @@ export function fromChat(c: { id?: string; model?: string; text: string; reasoni
   } as unknown as BetaMessage
 }
 
-export function createFireworks(o: { key(): string | undefined; fetch?: typeof fetch; base?: string | ((model?: string) => string); name?: string }): ClaudeClient {
+export function createFireworks(o: { key(model?: string): string | undefined; fetch?: typeof fetch; base?: string | ((model?: string) => string); name?: string }): ClaudeClient {
   const f = o.fetch ?? fetch
   const name = o.name ?? 'Fireworks'
   const base = (model?: string) => (typeof o.base === 'function' ? o.base(model) : o.base ?? BASE).replace(/\/$/, '')
-  const key = () => o.key() ?? (() => { throw new Error(name === 'Fireworks' ? NO_FIREWORKS_KEY : `No ${name} server is running`) })()
+  const key = (model?: string) => o.key(model) ?? (() => { throw new Error(name === 'Fireworks' ? NO_FIREWORKS_KEY : `No ${name} server is running`) })()
   return {
     async stream(req, h) {
       const caps = capsOf(req.model)
       const body = { ...toChatRequest(req, splitModel(req.model).id, caps.vision), stream: true, stream_options: { include_usage: true }, ...(req.effort && caps.reasoning ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
       const t0 = Date.now()
-      const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(), body, req.signal, GUARDED)
+      const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(req.model), body, req.signal, GUARDED)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
       let started = false, thinkStarted = false, done = false
       for await (const e of sse(res, undefined, { provider: name.toLowerCase(), model: req.model, source: req.source, t0 })) {
@@ -117,7 +117,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
       return fromChat(acc)
     },
     async review(req: ReviewRequest) {
-      const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(), {
+      const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(req.model), {
         model: splitModel(req.model).id,
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
         response_format: { type: 'json_schema', json_schema: { name: 'review', schema: req.schema } },
