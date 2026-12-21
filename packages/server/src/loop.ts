@@ -1674,7 +1674,7 @@ export class Loop {
       }
       // Bookkeeping never sinks a finished reply: a failed SQLite write logs and the reply still closes below.
       if (injP) { await injP; injP = undefined; try { saveManifest(ctx, t.tSessionId, manifest) } catch (e) { log.error('loop', `[loop] manifest not saved: ${errMsg(e)}`) } }
-      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent, t.mSessionId), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
+      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
         const model = answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId) // the fallback model when it answered: its price, its billing

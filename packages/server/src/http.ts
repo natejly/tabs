@@ -12,8 +12,7 @@ import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
-import { bodyLimit } from 'hono/body-limit'
-import { appOwner, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { buildInfo } from './buildInfo.js'
 import { pluginHealth } from './plugins/pluginhealth.js'
@@ -28,6 +27,7 @@ import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE, entrySender, SSE_HEADERS } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 import { redact } from './redact.js'
+import { isStreamedUploadPath } from './uploads/multipart.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
@@ -148,8 +148,30 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
 
   app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
-  const jsonLimit = bodyLimit({ maxSize: MAX_API_BODY, onError: (c) => c.json({ error: 'Request body too large' }, 413) })
-  app.use('/api/*', (c, next) => ((c.req.header('content-type') ?? '').toLowerCase().includes('json') ? jsonLimit(c, next) : next())) // JSON only: uploads stream to disk with no cap on purpose
+  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
+  // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
+  app.use('/api/*', async (c, next) => {
+    // Only the routes that stream with readUpload are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped.
+    if (isStreamedUploadPath(new URL(c.req.url).pathname) && /^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
+    const len = c.req.header('content-length')
+    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
+    const raw = c.req.raw.body
+    if (!raw) return next()
+    const reader = raw.getReader()
+    let size = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(ctl) {
+        const { done, value } = await reader.read()
+        if (done) return ctl.close()
+        size += value.length
+        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
+        ctl.enqueue(value)
+      },
+      cancel: (why) => reader.cancel(why),
+    })
+    c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
+    return next()
+  })
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   // `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token.
@@ -170,7 +192,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
   const cliRefused = (c: Context) => { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
   app.use('/api/*', async (c, next) => {
-    const p = authenticate(bearer(c))
+    const p = relayedAsPhone(authenticate(bearer(c)), c)
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: p.scope }); return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403) }
     // an unnormalized path (dot segments, encoded slashes) is refused for the command token: the list judges exactly what the router will route
@@ -199,7 +221,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('/events', async (c, next) => {
     const presented = eventsToken(c)
     pc(c).set('eventsToken', presented)
-    const p = authenticate(presented)
+    const p = relayedAsPhone(authenticate(presented), c)
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, '/events')) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
     if (isCli(p)) return cliRefused(c) // the stream carries every Bot's chat; the command never reads it
@@ -505,7 +527,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   for (const path of new Set(sub.routes.map((r) => r.path))) {
     app.use(path, async (c, next) => {
-      const p = authenticate(bearer(c))
+      const p = relayedAsPhone(authenticate(bearer(c)), c)
       if (!p) return deny(c)
       if (isCli(p) && !path.startsWith('/api/')) return cliRefused(c) // plugin routes outside /api are not on the command's list: fail closed
       pc(c).set('principal', p)
