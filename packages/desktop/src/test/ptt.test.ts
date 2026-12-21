@@ -66,3 +66,17 @@ test('wake phrase is Hey Tabby, with Hey Boathouse as a legacy alias', () => {
   assert.deepEqual(parseWakeLine('STATS cpu=1.25 rss=42000000'), { kind: 'stats', cpu: 1.25, rss: 42000000 })
   assert.equal(parseWakeLine('nope'), null)
 })
+
+test('the wake guard drops a phrase heard while locked, asleep or halted, and stops and restarts the helper (sec-8-02)', async () => {
+  const { createWakeGuard } = await import('../main/wake')
+  const calls: string[] = []
+  const g = createWakeGuard({ start: () => calls.push('start'), stop: () => calls.push('stop') })
+  assert.equal(g.heard(), false) // not wanted
+  g.want(true); assert.equal(g.heard(), true)
+  g.block(true); assert.equal(g.heard(), false)
+  g.want(true); g.block(true) // repeats start nothing
+  g.block(false); assert.equal(g.heard(), true)
+  g.want(false); assert.equal(g.heard(), false)
+  g.block(true); g.block(false) // unlocking never turns on a listener the owner turned off
+  assert.deepEqual(calls, ['start', 'stop', 'start', 'stop'])
+})

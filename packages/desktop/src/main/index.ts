@@ -18,7 +18,7 @@ import type { Overlay } from './overlay'
 import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
 import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { osHtmlFile, osLinkTarget } from './links'
-import { joinNodes } from './pairing'
+import { askPairRequest, joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
@@ -314,6 +314,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
+        taps.pairrequest.add((r) => void askPairRequest(r))
         taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()

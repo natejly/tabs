@@ -219,6 +219,18 @@ test('P3: heartbeat is read-only, isolated, low effort; NO_REPLY shows nothing, 
   })
 })
 
+test('P3: a heartbeat turn starts tainted, like a routine: its prompt embeds transcript text the owner never vetted', async () => {
+  await withCtx([[text('NO_REPLY')]], async ({ ctx, main }) => {
+    setPro(ctx, main.id, { heartbeat: { enabled: true, everyMinutes: 60 } })
+    const seen: { source?: string; untrusted?: boolean }[] = []
+    const run = ctx.loop.runConversation.bind(ctx.loop)
+    ctx.loop.runConversation = ((o: Parameters<typeof run>[0]) => { seen.push({ source: o.source, untrusted: o.untrusted }); return run(o) }) as typeof ctx.loop.runConversation
+    assert.equal(await ctx.loop.heartbeat(main.id), true)
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(seen, [{ source: 'heartbeat', untrusted: true }])
+  })
+})
+
 test('P3: a heartbeat is skipped (not queued) while the Bot is busy, and the scheduler tick honors interval + active hours', async () => {
   const claude = new FakeClaude([[text('NO_REPLY')], [text('x')]])
   hangFirst(claude)
