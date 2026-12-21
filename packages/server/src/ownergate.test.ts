@@ -235,7 +235,7 @@ test('device settings writes: plugin fields are owner-only unless the schema say
     // Every plugin schema on build: the unmarked ones are refused for a device by plugins[id][key], and by the flat alias where there is one.
     const claude = { plugins: { 'claude-code': { cliPath: '/tmp/evil' } } }
     for (const body of [
-      claude, { plugins: { 'claude-code': { maxSessions: 3 } } }, { plugins: { computer: { agentDesktop: true } } }, { plugins: { meetings: { questionCheck: 'openai' } } },
+      claude, { plugins: { 'claude-code': { model: 'x' } } }, { plugins: { computer: { agentDesktop: true } } }, { plugins: { meetings: { questionCheck: 'openai' } } },
       { plugins: { 'boathouse-browser': { window: 'hidden' } } }, { plugins: { retrieval: { rerank: true } } }, { plugins: { canvas: { dashboardStylePrompt: 'x' } } }, { plugins: { docs: { docDiffs: false } } },
       { rerank: true }, { dashboardStyle: 'terminal' }, { dashboardStylePrompt: 'x' }, { docDiffs: false }, // flat aliases mirror into plugins[id]
       { ...s0, plugins: { ...s0.plugins, 'claude-code': { cliPath: '/tmp/evil' } } }, // whole object back with one plugin value changed
@@ -245,6 +245,7 @@ test('device settings writes: plugin fields are owner-only unless the schema say
     // The owner still can.
     assert.equal(await own(claude), 200)
     assert.equal(ctx.settings.get().plugins?.['claude-code']?.cliPath, '/tmp/evil')
+    assert.equal(await own({ plugins: { 'claude-code': { model: 'x' } } }), 200)
     assert.equal(await own({ plugins: { computer: { agentDesktop: true } } }), 200)
     assert.equal(await own({ dashboardStyle: 'terminal' }), 200)
     // What a device could always do: theme/accent, budget.ntfy, and the whole page back unchanged. A retired key (voiceAckMs, archived voice) from an old phone is accepted and ignored.
