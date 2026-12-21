@@ -53,11 +53,20 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   await call(env, 'POST', '/api/claude-code/repos', { path: repo })
   const started = await call(env, 'POST', '/api/claude-code/sessions', { repoId: 'gp5-repo', engine: 'claude-code', workspace: 'new', mode: 'skip', confirm: true, prompt: 'Add a greeting' })
   await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${started.id}`)).cwd, { timeout: 40_000 }).toBeTruthy()
+  // The widest header: the fake gh has no PR for this repo, so the session JSON gets a linked PR, 12 pages and a long title (a probe of the header layout, not a real PR).
+  await page.route(new RegExp(`/api/claude-code/sessions/${started.id}(\\?|$)`), async (route) => {
+    const r = await route.fetch(); const j = await r.json()
+    j.linkedPrs = [{ url: 'https://github.com/x/y/pull/1234', number: 1234, state: 'open', checks: 'failed' }]
+    j.pages = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, title: `Preview ${i}`, url: `http://127.0.0.1:1/${i}` }))
+    j.title = 'Make the greeting friendlier and add a long unit test for the Pull request view'
+    await route.fulfill({ response: r, json: j })
+  })
   await openSessionTab(page, started.id)
   await stageUp()
   const tab = page.getByTestId('code-session').last()
   await expect(tab).toBeVisible({ timeout: 30_000 })
   await expect(tab.getByTestId('ct-view-pr')).toBeVisible() // header button, Dev mode off
+  await expect(tab.getByTestId('ct-pr')).toBeVisible() // the PR chip is in the row being measured
   await shot(`after-session-header-${size}`)
   // the header must not stagger or overlap: the view buttons sit on one line, nothing overlaps another, the title is not cut
   const geo = await tab.locator('.ct-head > .ct-row:first-child').evaluate((row) => {
@@ -69,7 +78,7 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
     return {
       oneLine: new Set(btns.map((r) => Math.round(r.top))).size === 1,
       overlap: btns.some((a) => others.some((b) => hit(a, b))) || others.some((a, i) => others.some((b, j) => i < j && hit(a, b))),
-      titleCut: title ? title.scrollWidth > title.clientWidth : false,
+      titleCut: title ? title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow !== 'ellipsis' : false, // a long title may be cut, but only with an ellipsis
       inside: btns.every((r) => r.right <= box(row).right + 1),
     }
   })
