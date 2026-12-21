@@ -18,7 +18,7 @@ Desktop folder layout (each file optional):
 - `index.ts`: `PluginModule` (`plugins/registry.ts`): `decisionWidgets`, `toolIcons`, `desktop` (a `DesktopPlugin` for `lib/pluginHost.ts`: screens, settings sections, More entry, main-process `ipc`/`shortcuts`/`windows`). Pure data, no React.
 - `widgets.ts(x)`: `renderers` by widget type, optional `reviews` (`widgets/registry.ts`).
 - `settings.tsx`: exports `settingsPages` keyed by Settings page id (`pages/Settings.tsx`).
-- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx` (`<PluginPanels slot=...>`). Slots in use: `shell`, `rail-avatar`, `chat-status`, `overlay` (fixed-position global UI; `plugins/library` mounts the Library upload tray there). A desktop-only plugin with no server row (avatar, library) mounts by default.
+- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx` (`<PluginPanels slot=...>`). Slots in use: `shell`, `rail-avatar`, `chat-status`, `overlay` (fixed-position global UI; `plugins/library` mounts the Library upload tray there). A desktop-only plugin with no server row (avatar, library) mounts by default. The `rail-nav` slot is retired: the rail foot is exactly New Bot, Library and Settings, nothing is drawn there, and registering it logs a Dev mode console warning naming the plugin. Use `shell` for a global host, or a Settings page.
 - `app.tsx`: the plugin's app view (`components/apps/views.ts`).
 - `rows.tsx`: `entryRows` for transcript entries (`plugins/rows.ts`).
 

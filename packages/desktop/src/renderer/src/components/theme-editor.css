@@ -1,21 +1,21 @@
 /* The theme editor side panel and the custom theme list (Settings > Appearance). Tokens only; the panel surface is the shared g-surface. */
-.theme-editor { position: fixed; top: var(--s-4); right: var(--s-4); bottom: var(--s-4); width: 380px; z-index: 1200; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+.theme-editor { position: fixed; top: var(--s-4); right: var(--s-4); bottom: var(--s-4); width: 380px; z-index: 1200; display: flex; flex-direction: column; background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
 .te-head, .te-foot { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-4); }
-.te-head { justify-content: space-between; border-bottom: 1px solid var(--border); }
-.te-head h2 { margin: 0; font-size: var(--fs-4, 17px); font-weight: 600; }
-.te-foot { justify-content: flex-end; border-top: 1px solid var(--border); }
+.te-head { justify-content: space-between; border-bottom: var(--hairline) solid var(--border); }
+.te-head h2 { margin: 0; font-size: var(--t-17); font-weight: 600; }
+.te-foot { justify-content: flex-end; border-top: var(--hairline) solid var(--border); }
 .te-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); }
 .te-group { display: flex; flex-direction: column; gap: var(--s-1); }
-.te-group h3 { margin: var(--s-2) 0 0; font-size: var(--fs-1); font-weight: 500; color: var(--text-2); }
-.te-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); font-size: var(--fs-2, 13px); }
-.te-row.hot { outline: 2px solid var(--info); outline-offset: -1px; }
+.te-group h3 { margin: var(--s-2) 0 0; font-size: var(--t-13); font-weight: 500; color: var(--text-2); }
+.te-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); }
+.te-row.hot { outline: 3px solid var(--accent); outline-offset: -1px; }
 .te-color { display: inline-flex; align-items: center; gap: var(--s-2); }
-.te-color input[type='color'] { width: 32px; height: 32px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: none; cursor: pointer; }
+.te-color input[type='color'] { width: 32px; height: 32px; padding: 0; border: var(--hairline) solid var(--control-border); border-radius: var(--radius-sm); background: none; cursor: pointer; }
 .te-color .input { width: 104px; font-family: var(--mono); }
 .te-quick { display: flex; flex-direction: column; gap: var(--s-3); }
 .te-inspect { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
-.te-css { font-family: var(--mono); font-size: var(--fs-1); }
-.te-drop.over { outline: 2px dashed var(--info); outline-offset: 4px; border-radius: var(--radius-sm); }
+.te-css { font-family: var(--mono); font-size: var(--t-13); }
+.te-drop.over { outline: 3px dashed var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
 .te-list { display: flex; flex-direction: column; gap: var(--s-1); width: 100%; }
 .te-item { display: flex; align-items: center; gap: var(--s-2); }
 .te-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -26,7 +26,7 @@ body.theme-inspecting, body.theme-inspecting * { cursor: crosshair !important; }
 body.theme-inspecting .theme-editor, body.theme-inspecting .theme-editor * { cursor: default !important; }
 .te-search { display: flex; align-items: center; gap: var(--s-2); }
 .te-search .input { flex: 1; min-width: 0; }
-.te-sub { margin: var(--s-3) 0 0; font-size: var(--fs-1); font-weight: 500; color: var(--text-2); }
+.te-sub { margin: var(--s-3) 0 0; font-size: var(--t-13); font-weight: 500; color: var(--text-2); }
 .te-hit .te-name { white-space: normal; }
 .te-err { color: var(--bad); }
 /* A published theme's background image shows through the translucent surfaces (Liquid Glass); a theme's own CSS can use var(--theme-background-image) too. */

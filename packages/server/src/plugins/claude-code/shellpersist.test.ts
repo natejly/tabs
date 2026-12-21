@@ -21,6 +21,22 @@ test('terminal scrollback survives a server restart as history', () => {
   assert.deepEqual(fs.readdirSync(path.join(dataRoot, 'shells')), [])
 })
 
+test('sec-9-11: what a terminal printed is redacted before it reaches the disk, and the file stays private', () => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'shp-'))
+  const ctx = { cfg: { dataRoot } } as unknown as Ctx
+  const token = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'
+  const sh: OwnerShell = { id: 'sh2abc', sessionId: 's1', kind: 'shell', title: 'Shell 2', startedAt: 1, text: `$ env\r\nGITHUB_TOKEN=${token}\r\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\r\n$ ls\r\n`, base: 0, subs: new Set() }
+  saveShell(ctx, sh)
+  killAllShells()
+  const file = path.join(dataRoot, 'shells', 'sh2abc.json')
+  const onDisk = fs.readFileSync(file, 'utf8')
+  assert.ok(!onDisk.includes(token) && !onDisk.includes('wJalrXUtnFEMI'), 'no secret in the scrollback file')
+  assert.ok(onDisk.includes('$ ls'), 'the rest of the history is kept')
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700)
+  assert.ok(sh.text.includes(token), 'the live terminal is untouched')
+})
+
 test('a restored terminal starts a fresh shell only when asked, keeps its history, never re-runs a script', async () => {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'shr-'))
   const ctx = { cfg: { dataRoot }, settings: { get: () => ({}) } } as unknown as Ctx

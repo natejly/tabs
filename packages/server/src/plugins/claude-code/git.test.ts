@@ -25,7 +25,7 @@ const REFUSED: string[][] = [
   ['diff', '--output=/tmp/x'], ['diff', '--output=/tmp/x', '--', 'a'], ['diff', '-x', '--', 'a'], ['diff', 'abc', '--', '-a'], ['diff', '--no-index', '--', '/dev/null', '-a'],
   ['merge', '--no-ff', '--no-edit', 'x'], ['merge', '--abort'], ['push'], ['diff', '--name-only', '--diff-filter=U'], ['reset', '--hard', 'ORIG_HEAD'], ['merge-base', '-x', 'HEAD'], ['rev-parse', '-x'], ['log', '-1'], ['show', 'HEAD'], ['status'],
 ]
-test('#7: a branch switch reads no .gitattributes, so a checkout filter in .git/config cannot run; a plain status keeps them', opts, async () => {
+test('#7: every call reads no .gitattributes, so a filter named in .git/config cannot run (a status runs clean filters too)', opts, async () => {
   const orig = env.execFile
   const seen: Record<string, string | undefined>[] = []
   env.execFile = (async (_f: string, _a: string[], o: { env?: Record<string, string | undefined> }) => (seen.push({ ...o.env }), { stdout: '' })) as never
@@ -34,7 +34,7 @@ test('#7: a branch switch reads no .gitattributes, so a checkout filter in .git/
     await git('/tmp', ['status', '--porcelain'])
   } finally { env.execFile = orig }
   assert.ok(seen[0]!.GIT_ATTR_SOURCE)
-  assert.equal(seen[1]!.GIT_ATTR_SOURCE, undefined)
+  assert.ok(seen[1]!.GIT_ATTR_SOURCE)
 })
 
 test('git refuses everything outside the allowed shapes before spawning', opts, async () => {
@@ -63,9 +63,9 @@ test('a per-file diff failure marks that file instead of failing the endpoint', 
   const orig = env.execFile
   env.execFile = async (_f, a) => {
     if (a[0] === 'merge-base') return { stdout: 'abc\n' }
-    if (a[1] === '--name-status') return { stdout: 'M\0a.txt\0M\0b.txt\0' }
+    if (a.includes('--name-status')) return { stdout: 'M\0a.txt\0M\0b.txt\0' }
     if (a[0] === 'ls-files') return { stdout: '' }
-    if (a[3] === 'a.txt') throw new Error('stdout maxBuffer length exceeded')
+    if (a.at(-1) === 'a.txt') throw new Error('stdout maxBuffer length exceeded')
     return { stdout: 'diff --git\n+ok\n' }
   }
   try {

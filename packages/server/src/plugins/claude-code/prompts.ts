@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { engineLabel, type Autonomy, type CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, mergeHit, ownerTexts, repoDeleteHit, skipFloor, skipSource } from '../../gateapi.js'
-import { FORGE_VALUE_FLAGS } from '../../destructive.js'
+import { FORGE_VALUE_FLAGS, PLAIN_WRAPPERS, peel, SHELL_NAMES, WRAPPERS } from '../../destructive.js'
 import { cap, HttpError, uid } from '../../util.js'
 import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
@@ -39,7 +39,8 @@ const audit = (ctx: Ctx, rec: Rec, toolName: string, decision: 'allow' | 'deny',
 // ---- session allow list ----
 const MULTI = new Set(['git', 'pnpm', 'npm', 'yarn', 'npx', 'docker', 'cargo', 'go', 'gh', 'glab', 'tea', 'az', 'make', 'swift', 'xcodebuild', 'kubectl', 'terraform'])
 const FORGE_CLI = new Set(['glab', 'tea', 'az'])
-const OPAQUE = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'sudo', 'doas', 'env', 'eval', 'xargs', 'exec', 'command', 'nohup', 'time', 'timeout', 'watch'])
+/** Programs an Always-allow is never remembered for: shells, eval and every wrapper that is not transparent (sudo, doas, exec, xargs, busybox, xcrun). Transparent wrappers (env, nice, timeout...) are peeled and the program inside is what is remembered. */
+const OPAQUE = new Set([...SHELL_NAMES, 'eval', 'ssh', ...Object.keys(WRAPPERS).filter((k) => !PLAIN_WRAPPERS.has(k))])
 /**
  * What "Always allow for this session" remembers: the tool name, or for Bash `Bash:<program>` / `Bash:<program> <subcommand>` per segment.
  * ponytail: segment-level prefixes only, not a shell parser. Substitutions, redirects, wrappers (sh -c, sudo, env, xargs) and a lone & are
@@ -52,9 +53,9 @@ export function allowKeys(toolName: string, input: Record<string, unknown>): str
   if (!cmd.trim() || /\$\(|`|>|<\(|(^|[^&])&([^&]|$)/.test(cmd)) return []
   const keys: string[] = []
   for (const seg of segments(cmd)) {
-    const w = words(seg)
-    while (/^[A-Za-z_]\w*=/.test(w[0] ?? '')) w.shift()
-    if (!w[0] || OPAQUE.has(w[0])) return []
+    const p = peel(words(seg), PLAIN_WRAPPERS) // a path spelling or capital letters change nothing: /usr/bin/Nice is nice
+    const w = p.rest
+    if (p.unsure || p.noExec || !w[0] || OPAQUE.has(w[0].replace(/^.*\//, '').toLowerCase())) return []
     // the forge CLIs remember the action (`glab mr create`, `tea pulls create`, `az repos pr create`), so an always on one command never covers `glab variable set`, `az rest` or `tea login`
     const rest = w.slice(1).filter((x, k, all) => !x.startsWith('-') && !FORGE_VALUE_FLAGS.has(all[k - 1] ?? '')) // `tea pulls --repo create merge 3` is pulls merge, not pulls create
     const subs = MULTI.has(w[0]) ? rest.slice(0, FORGE_CLI.has(w[0]) ? (w[0] === 'az' ? 3 : 2) : 1) : []
