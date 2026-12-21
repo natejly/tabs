@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { test } from 'node:test'
 import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { setModelConfig } from './providers/registry.js'
 import { Usage, estimateUsd } from './usage.js'
 
 const t = (input: number, output = 0) => ({ input, output, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
@@ -59,6 +60,20 @@ test('A10: an unpriced model counts at a fallback price while a hard-stop cap is
   assert.equal(u.check('x', { source: 'routine', model: 'openai:some-new-model-2027' })?.scope, 'total')
   u.record({ agentId: 'y', source: 'routine', model: 'local:llama', tokens: t(50_000_000) }) // local stays free
   assert.equal(u.spentToday().perBot.y, 0)
+})
+
+test('MA-3 11: a local model with an owner price costs money and stays billed as local; unpriced stays free; history is untouched', () => {
+  const u = make()
+  u.record({ agentId: 'a', source: 'user', model: 'local:qwen3-8b', tokens: t(1_000_000, 0) })
+  assert.equal(u.spentToday().perBot.a, 0) // no price: free
+  setModelConfig(undefined, { 'local:qwen3-8b': { priceIn: 2, priceOut: 4 } })
+  try {
+    const cost = u.record({ agentId: 'a', source: 'user', model: 'local:qwen3-8b', tokens: t(1_000_000, 0) })
+    assert.equal(cost, 2)
+    const rows = (u as any).db.prepare('SELECT billing, usd FROM usage_calls ORDER BY at, rowid').all()
+    assert.deepEqual(rows.map((r: any) => r.billing), ['local', 'local'])
+    assert.deepEqual(rows.map((r: any) => r.usd), [0, 2]) // the earlier row keeps its $0
+  } finally { setModelConfig(undefined, undefined) }
 })
 
 test('#609: a row recorded at $0 before its model had a price stays unpriced; a new row is priced', () => {

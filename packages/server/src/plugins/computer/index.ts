@@ -66,11 +66,10 @@ const marked = (t: ToolDef): ToolDef => guarded({ ...t, run: (i, c) => (usedBox.
 const base = [...boxTools, deliverTool].map(marked)
 const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
 
-/** Whether this turn's model gets the `computer` tool. Claude always. Cursor and grok never (nothing shows their CLIs pass images to the model, so an owner vision override cannot flip them). Anyone else by the model's vision flag; no model known means no screen. */
+/** Whether this turn's model gets the `computer` tool: it reads images and screenshots in tool results reach it. Both are capability data (Claude's rows are true; Cursor and grok are `imageResults: false` until a live round trip passes, so an owner vision flag alone cannot flip them). No model known means no screen. */
 function offersScreen(provider: string, model?: string): boolean {
-  if (provider === 'anthropic' || provider === 'claude-cli') return true
-  if (provider === 'cursor' || provider === 'grok') return false
-  return !!model && capsOf(model).vision
+  const c = capsOf(model || `${provider}:`) // no model named: the provider's own row (Claude's is true; nothing is claimed for a provider whose models differ)
+  return c.vision && c.imageResults
 }
 
 const computer: PluginManifest = {

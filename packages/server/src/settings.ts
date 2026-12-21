@@ -56,6 +56,7 @@ const customProvider = z.object({
 }).strict().refine((p) => p.keyRef === `custom:${p.id}`, { message: 'keyRef must be custom:<id>', path: ['keyRef'] }) // never another provider's sealed key
 const modelOverride = z.object({
   contextWindow: z.number().int().min(1000).max(100_000_000), vision: z.boolean(), reasoning: z.boolean(),
+  tools: z.boolean(), documents: z.boolean(), parallelTools: z.boolean(), imageResults: z.boolean(), structuredOutput: z.boolean(),
   priceIn: z.number().min(0).max(100_000), priceOut: z.number().min(0).max(100_000),
 }).partial().strict()
 const usdPerM = z.number().min(0).max(100_000)
