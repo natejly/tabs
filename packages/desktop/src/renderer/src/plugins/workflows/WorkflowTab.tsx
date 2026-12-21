@@ -4,6 +4,7 @@ import { req } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 import { registerTabKind, type TabViewProps } from '../../lib/tabKinds'
 import { useEvents } from '../../useEvents'
+import { useStreamActive } from '../../components/KeepAlive'
 import { Spinner } from '../../ui'
 import { answerBody, parseRunRef, serverQuery } from './lib'
 import { RunPane } from './RunPane'
@@ -22,7 +23,7 @@ function WorkflowTab({ tab, setTitle }: TabViewProps) {
     if (!server) req<WorkflowsView>('GET', '/api/workflows').then((v) => setModes(v.modes ?? {})).catch(() => {})
   }, [id, q, server, setTitle])
   useEffect(load, [load])
-  useEvents({ onOpen: load, onMessage: (m) => { if (m.channel === 'workflows' && (m.data as { id?: string }).id === id && !server) load() } }, [id, server, load])
+  useEvents({ enabled: useStreamActive(), onOpen: load, onMessage: (m) => { if (m.channel === 'workflows' && (m.data as { id?: string }).id === id && !server) load() } }, [id, server, load])
   useEffect(() => { if (!server) return; const t = setInterval(load, 15_000); return () => clearInterval(t) }, [server, load]) // a linked computer sends no live events
   const act = (p: Promise<unknown>) => { setBusy(true); p.then(() => setErr(null)).catch(setErr).finally(() => { setBusy(false); load() }) }
   const base = `/api/workflows/runs/${encodeURIComponent(id)}`

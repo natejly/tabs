@@ -10,6 +10,10 @@ export const channelFrom = (setting: unknown, env: string | undefined): UpdateCh
 /** A prerelease build ("1.4.0-beta.2") on the Stable track: stable only catches up when it ships a newer version. */
 export const onWrongTrack = (version: string, channel: UpdateChannel): boolean => channel === 'stable' && /-/.test(version)
 
+/** A copy that stays open for days must still hear about releases: a quiet check every 6 h, and one on wake from sleep when the last one is that old. */
+export const UPDATE_CHECK_MS = 6 * 3_600_000
+export const checkDue = (lastAt: number | undefined, now: number, every = UPDATE_CHECK_MS): boolean => lastAt === undefined || now - lastAt >= every
+
 export interface Dialog { message: string; detail?: string; buttons: string[]; /** Index of the button that is the default (Enter). */ def: number; /** What each button does, in order. */ actions: ('none' | 'download' | 'install' | 'later' | 'open-releases' | 'retry')[] }
 export const RELEASES = 'https://github.com/natejly/tabs/releases'
 
