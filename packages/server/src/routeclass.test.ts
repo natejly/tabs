@@ -111,6 +111,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/apps/mcp/local': 'owner',
   'PUT /api/apps/mcp/servers/:id': 'owner',
   'POST /api/apps/mcp/servers/:id/restart': 'owner',
+  // handler calls denyNonOwner(c) first (INT-2 trust switch)
+  'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'DELETE /api/apps/notify': 'owner',
   'PUT /api/apps/notify': 'owner',
   'PUT /api/bind': 'owner',

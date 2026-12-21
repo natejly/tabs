@@ -33,7 +33,7 @@ test('export page: state embedded, kit in export mode, print stylesheet applied'
   const page = exportPage({ js: 'module.exports={}', kit: '/*KIT</script>*/', state: { 'section:s': false, x: '</script>' }, title: 'A <b>', paper: 'A4' })
   assert.match(page, /<script id="cv-export" type="application\/json">\{"state":\{"section:s":false/)
   assert.ok(!/<\/script>\*\//.test(page), 'kit source cannot close its script tag')
-  assert.ok(page.includes('\\u003c/script>'), 'state is escaped')
+  assert.ok(page.includes('\\u003c/script\\u003e'), 'state is escaped')
   assert.match(page, /<style id="bh-print">[\s\S]*@page\{size:A4;margin:16mm\}/)
   assert.ok(page.indexOf('id="bh-print"') > page.indexOf('KIT'), 'print css comes after the kit')
   const css = printCss('Letter')

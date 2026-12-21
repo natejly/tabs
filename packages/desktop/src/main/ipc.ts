@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { app, dialog, nativeImage, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, nativeImage, Notification, ipcMain, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut, setSavedTheme } from './local-settings'
 import { installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
 import { copyToDownloads, readTextFileCapped } from './fileOps'
 import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
@@ -30,15 +30,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseAssets, writeAssets, parseExport, pdfPageSize } from './exportdoc'
-import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
+import { CANVAS_CSP, registerSnippet, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
-import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
+import { isWidgetUrl, THEMES } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
 import { showPermissionHelper } from './permHelper'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
-import { openExternalSafe } from './window'
+import { openExternalSafe, setAppTheme } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
 import { omniboxClipboardText, omniboxSuggest } from './omnibox'
@@ -64,7 +64,7 @@ const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
 /** A pop-out window shows one doc/canvas/file: it may read its server connection, theme, tsx canvas shell, open links, and dock. */
-export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:startFileDrag', 'desktop:openInEditor'])
+export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:canvasSnippet', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:downloadFile', 'desktop:startFileDrag', 'desktop:openInEditor'])
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
@@ -135,7 +135,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:setGlass', (on) => deps.quick.setGlass(on === true))
   handle('desktop:setTheme', (t) => {
     if (t !== 'system' && !THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
-    nativeTheme.themeSource = t === 'system' ? 'system' : themeById(t as string).base // native chrome follows the theme's light/dark base, or the OS
+    setSavedTheme(setAppTheme(t)) // native chrome follows the theme's light/dark base, or the OS; the next launch paints its window background from it
   })
   // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
   const keyFile = () => dataFile('touchid.key')
@@ -290,6 +290,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (x.ext === 'md') writeAssets(path.dirname(r.filePath), parseAssets(assets)) // images beside the .md at their relative paths; one already there stays
     return true
   })
+  handle('desktop:canvasSnippet', (html: unknown) => registerSnippet(html)) // an html preview block's page address (canvas.ts)
   handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
   handle('desktop:hostSignals', () => hostSignals())
