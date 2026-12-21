@@ -27,16 +27,24 @@ export const probes = {
   passwordGuard: (ctx: ToolCtx['ctx'], id: string): Promise<'password' | 'clear' | 'unknown'> => passwordGuard(ctx, id),
 }
 
-/** Does this key press put text in the focused field (a printable key, or a paste)? Tab, Escape, arrows and the like do not. */
+/** Keys that never put text in a field: leaving it, moving in it, deleting, submitting, and bare modifiers. Anything not listed counts as text (fail closed: xdotool has hundreds of printable keysyms such as exclam, minus, eacute, KP_Add). */
+const NON_TEXT_KEYS = new Set([
+  'tab', 'iso_left_tab', 'escape', 'esc', 'return', 'enter', 'kp_enter', 'backspace', 'delete', 'kp_delete', 'insert', 'kp_insert',
+  'home', 'end', 'page_up', 'page_down', 'prior', 'next', 'up', 'down', 'left', 'right', 'kp_up', 'kp_down', 'kp_left', 'kp_right', 'kp_home', 'kp_end', 'kp_prior', 'kp_next',
+  'menu', 'caps_lock', 'num_lock', 'scroll_lock', 'pause', 'print', 'sys_req', 'shift', 'shift_l', 'shift_r', 'control_l', 'control_r', 'alt_l', 'alt_r', 'super_l', 'super_r', 'meta_l', 'meta_r',
+])
+const SHORTCUT_MODS = ['ctrl', 'control', 'alt', 'super', 'meta']
+
+/** Does this key press put text in the focused field? Only a known non-text key (Tab, Escape, arrows, F-keys, Return, ctrl/alt shortcuts other than paste) does not; every other keysym counts as text, and so does a paste. */
 export function keyTypesText(keys: string): boolean {
-  const toks = keys.trim().split(/[\s+]+/).filter(Boolean).map((k) => k.toLowerCase())
-  const mod = (k: string) => ['ctrl', 'control', 'alt', 'super', 'meta'].includes(k)
-  const paste = toks.includes('insert') && toks.includes('shift')
-  if (paste) return true
-  const ctrl = toks.includes('ctrl') || toks.includes('control')
-  if (ctrl && toks.includes('v')) return true
-  if (toks.some((k) => ['alt', 'super', 'meta'].includes(k)) || ctrl) return false
-  return toks.some((k) => !mod(k) && (k.length === 1 || k === 'space' || /^kp_\d$/.test(k)))
+  return keys.trim().split(/\s+/).filter(Boolean).some((chord) => {
+    const toks = chord.split('+').filter(Boolean).map((k) => k.toLowerCase())
+    if (!toks.length) return true // a bare "+"
+    if (toks.includes('xf86paste')) return true
+    if (toks.includes('insert') && toks.includes('shift')) return true
+    if (toks.some((k) => SHORTCUT_MODS.includes(k))) return (toks.includes('ctrl') || toks.includes('control')) && toks.includes('v')
+    return toks.some((k) => !(k === 'shift' || NON_TEXT_KEYS.has(k) || /^f\d{1,2}$/.test(k)))
+  })
 }
 
 /** Skip is on for this chat (the Bot's own switch, or a plugin's per-chat grant): nobody approves its actions. Same test as the loop's. */

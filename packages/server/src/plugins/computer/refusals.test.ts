@@ -102,6 +102,22 @@ test('passwordGuard: no browser is clear; a live browser that cannot answer is u
   } finally { s.cleanup() }
 })
 
+test('passwordGuard: Chromium is up but the pipe rejects: unknown (fails closed), not clear; and typing is refused', async () => {
+  const f = fake()
+  const sb = Object.assign(f.sb, { isolated: async () => true, pipe: async () => { throw new Error('pipe down') } }) as unknown as Sandbox
+  const s = setup(sb)
+  try {
+    assert.equal(await passwordGuard(s.ctx, s.agent.id), 'unknown')
+    assert.match(await tool.run({ action: 'type', text: 'hunter2' }, s.c) as string, REFUSAL)
+    assert.equal(f.inputs.length, 0)
+  } finally { s.cleanup() }
+})
+
+test('keyTypesText: named printable keysyms count as text', () => {
+  for (const k of ['exclam', 'minus', 'period', 'at', 'underscore', 'comma', 'slash', 'eacute', 'KP_Add', 'KP_Decimal', 'XF86Paste', 'shift+minus', 'plus', '+', 'Tab a']) assert.ok(keyTypesText(k), k)
+  for (const k of ['F5', 'shift+F10', 'Page_Down', 'Delete', 'ctrl+Tab', 'KP_Enter']) assert.ok(!keyTypesText(k), k)
+})
+
 test('login under Skip: refused with request_handoff and no click; payment and send are not refused here', async () => {
   const f = fake()
   const s = setup(f.sb)

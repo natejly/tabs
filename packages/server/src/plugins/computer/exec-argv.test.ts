@@ -133,7 +133,7 @@ test('display input: Stop while the box wakes starts no xdotool', async () => {
 })
 
 test('DRIVES_SCREEN: clipboard, window, a11y programs match; ordinary commands do not', () => {
-  for (const s of ['xclip -o', 'xsel -b', 'wmctrl -l', 'xprop -root', 'xwininfo -tree', 'gtk-launch app', 'python3 -c "import pyatspi"', 'from gi.repository import Atspi', 'box-a11y dump', 'box-ax tree', 'xdotool key a'])
+  for (const s of ['xclip -o', 'xsel -b', 'wmctrl -l', 'xprop -root', 'xwininfo -tree', 'gtk-launch app', 'python3 -c "import pyatspi"', 'from gi.repository import Atspi', 'box-a11y dump', 'box-ax tree', 'xdotool key a', 'ydotool type x', 'xdg-open u', 'dbus-send --session'])
     assert.ok(DRIVES_SCREEN.test(s), s)
   for (const s of ['ls', 'cat notes.txt', 'echo hello', 'git status', 'node build.js']) assert.ok(!DRIVES_SCREEN.test(s), s)
 })
