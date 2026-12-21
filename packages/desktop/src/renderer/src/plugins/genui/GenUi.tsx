@@ -62,7 +62,7 @@ function toItems(e: Expr | undefined, ctx: Ctx): Item[] {
   return out.length > MAX_ITEMS ? out.slice(0, MAX_ITEMS) : out
 }
 
-export const Skel = ({ tall }: { tall?: boolean }) => <div className={`gu-skel${tall ? ' tall' : ''}`} aria-hidden="true" />
+export const Skel = ({ tall }: { tall?: boolean }) => <div className="loading-hint" style={tall ? { minHeight: 96 } : undefined} aria-hidden="true" />
 const Heavy = () => <div className="gu-heavy" role="note">{t('Too heavy to draw')}</div>
 
 function Kids({ items, ctx, depth }: { items: Item[]; ctx: Ctx; depth: number }) {

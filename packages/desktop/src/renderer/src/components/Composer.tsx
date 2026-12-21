@@ -29,7 +29,7 @@ import { prepareImage } from '../lib/image'
 import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Progress, Tip, type MenuItem } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ComposerModel } from './ComposerModel'
 import { ComposerMode } from './ComposerMode'
@@ -630,7 +630,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
                 <span className="doc-text">
                   <span className="truncate">{displayName(d.name)}</span>
                   {d.error ? <span className="error-text" role="alert">{d.error}</span> : <span className="hint tnum">{d.ref ? fmtSize(d.size) : `Uploading ${Math.round(d.progress * 100)}%`}</span>}
-                  {!d.ref && !d.error && <progress className="doc-progress" max={1} value={d.progress} aria-label={`Uploading ${displayName(d.name)}`} />}
+                  {!d.ref && !d.error && <Progress className="doc-progress" label={`Uploading ${displayName(d.name)}`} value={d.progress} />}
                 </span>
                 {d.error && <button type="button" className="retry" aria-label={`Retry ${displayName(d.name)}`} onClick={() => { setDocs((cur) => retrying(cur, d.key)); startUpload(d) }}>{t('Retry')}</button>}
                 <Tip label={t('Remove')} side="top"><button type="button" aria-label={`Remove ${displayName(d.name)}`} onClick={() => removeDoc(d)}><Icon name="x" size={10} /></button></Tip>

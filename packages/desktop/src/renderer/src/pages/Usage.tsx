@@ -10,6 +10,7 @@ import { METRIC_OPTIONS, daysFor, RANGE_HEAD, RANGE_OPTIONS, rangeFromKey, type 
 import { botColorOf } from '../lib/botColor'
 import { ProviderLogo } from '../components/ProviderLogo'
 import { Icon } from '../components/icons'
+import { Progress } from '../ui'
 import { modelName, useProviders } from '../components/ModelSelect'
 import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS } from '../lib/format'
 import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch, Button, Select } from '../ui'
@@ -64,9 +65,7 @@ function Bar({ spent, cap }: { spent: number; cap: number }) {
   const b = budgetBar(spent, cap)
   return (
     <div className="usage-bar">
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label={b.label}>
-        <div className={`progress-bar ${b.level}`} style={{ '--p': b.pct / 100 } as CSSProperties} />
-      </div>
+      <Progress label={b.label} value={b.pct} max={100} tone={b.level} />
       <span className={`usage-bar-label tnum ${b.level === 'ok' ? 'muted' : ''}`}>{b.label}</span>
     </div>
   )

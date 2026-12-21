@@ -94,6 +94,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.glass-opacity', 'Glass opacity', 'appearance', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
   e('appearance.contrast', 'Contrast', 'appearance', { key: 'contrast', kw: ['accessibility', 'increase contrast', 'text', 'borders', 'legibility', 'low vision', 'dim'] }),
   e('appearance.panel-animation', 'Panel animations', 'appearance', { key: 'panelAnimation', kw: ['animation', 'motion', 'speed', 'duration', 'sidebar', 'slide', 'reduce motion'] }),
+  e('appearance.character-motion', 'Character motion', 'appearance', { key: 'ambientMotion', kw: ['animation', 'motion', 'idle', 'blink', 'bot', 'character', 'avatar', 'reduce motion'] }),
   e('appearance.sidebar-links', 'Sidebar links', 'appearance', { scope: 'mac', kw: ['pull requests', 'issues', 'usage', 'footer', 'hide', 'sidebar'] }),
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
   e('general.search-template', 'Custom search address', 'general', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),

@@ -1,7 +1,7 @@
 import type { TranscriptionInfo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText, installWhisper, setWhisperModel, transcriptionLocal } from '../api'
-import { Field, Button } from '../ui'
+import { Field, Button, Progress } from '../ui'
 import { t } from '../../../shared/i18n'
 
 /** The Transcription engine select and, for local whisper, install / Model size / download progress. Used on the Meetings page. */
@@ -42,7 +42,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, 
                 {local.models.map((m) => <option key={m.id} value={m.id}>{t('{label} ({mb} MB){v2}', { label: m.label, mb: m.mb, v2: m.ready ? ' - downloaded' : '' })}</option>)}
               </select>
               {!local.ready && !local.download && <Button onClick={() => void act(() => setWhisperModel(local.model))} size="sm">{t('Download')}</Button>}
-              {local.download && <div className="row gap"><progress className="grow" max={local.download.total ?? undefined} value={local.download.total ? local.download.received : undefined} /><span className="hint">{t('{v0}{v1} MB', { v0: Math.round(local.download.received / 1e6), v1: local.download.total ? ` / ${Math.round(local.download.total / 1e6)}` : '' })}</span></div>}
+              {local.download && <div className="row gap"><Progress className="grow" label={t('Downloading')} value={local.download.total ? local.download.received : undefined} max={local.download.total ?? 1} /><span className="hint">{t('{v0}{v1} MB', { v0: Math.round(local.download.received / 1e6), v1: local.download.total ? ` / ${Math.round(local.download.total / 1e6)}` : '' })}</span></div>}
             </>
           )}
         </Field>

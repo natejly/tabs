@@ -322,7 +322,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const on = () => applyLook(settings)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
-  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.contrast, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap, settings.customThemes, settings.themeLight, settings.themeDark])
+  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.contrast, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap, settings.ambientMotion, settings.customThemes, settings.themeLight, settings.themeDark])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()

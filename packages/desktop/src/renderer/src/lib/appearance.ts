@@ -1,7 +1,7 @@
 import { INK_APP, WHITE } from './artColors'
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
 
-type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
+type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation' | 'ambientMotion'>
 
 const SYS = 'system-ui, sans-serif' // the stylesheet's default --font: SF through system-ui (HIG 1.4; `-apple-system` as a family is not recognised in Chromium 156)
 // 'system' is SF. 'inter' is a legacy stored value from when Inter was bundled: it validates and now means the system font too (NM-001).
@@ -124,12 +124,13 @@ export function glassVars(s: Partial<Pick<Settings, 'liquidGlass' | 'glassOpacit
 }
 
 const CACHE = 'boathouse.look'
-type Flags = { wrap: boolean; rough: boolean }
+type Flags = { wrap: boolean; rough: boolean; ambient?: boolean }
 /** html[data-code-wrap]: code views start wrapped (lib/codeWrap.ts). html[data-no-smoothing]: system text rendering instead of antialiased. */
 function setFlags(f: Flags): void {
   const root = document.documentElement
   root.toggleAttribute('data-code-wrap', f.wrap)
   root.toggleAttribute('data-no-smoothing', f.rough)
+  root.toggleAttribute('data-ambient', f.ambient === true) // decorative character loops, off by default (NM-014)
 }
 let applied: string[] = []
 function paint(attrs: { theme: string; id: string }, vars: Record<string, string>, glass?: { on: boolean; vars: Record<string, string> }): void {
@@ -184,7 +185,7 @@ export function applyLook(look: LookIn): void {
   lastLook = look
   const customs = preview ? [...(look.customThemes ?? []).filter((c) => c.id !== preview!.id), preview] : look.customThemes
   setCustomThemes(customs)
-  const flags = { wrap: look.codeWordWrap === true, rough: look.fontSmoothing === false }
+  const flags = { wrap: look.codeWordWrap === true, rough: look.fontSmoothing === false, ambient: look.ambientMotion === true }
   setFlags(flags)
   const attrs = preview ? { theme: preview.base as string, id: preview.id } : themeAttrs(look.theme ?? 'dark', undefined, look)
   const vars = appearanceVars(look, themeById(attrs.id))

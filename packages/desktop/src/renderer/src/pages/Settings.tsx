@@ -269,6 +269,9 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in System Settings always wins.')}>
         <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Panel animations')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
       </SettingRow>
+      <SettingRow setting="appearance.character-motion" label={t('Character motion')} desc={t('Let Bot characters blink, row and drift while nothing is running. Off keeps the app still when idle; a working Bot still moves.')}>
+        <Switch checked={settings.ambientMotion === true} label={t('Character motion')} onChange={(v) => void save({ ambientMotion: v })} />
+      </SettingRow>
       <SettingRow setting="appearance.sidebar-links" label={t('Sidebar links')} desc={t('Shortcuts at the foot of the sidebar. Settings always stays. Kept per computer.')}>
         <SidebarLinkSwitches />
       </SettingRow>

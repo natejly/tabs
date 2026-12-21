@@ -26,25 +26,14 @@
  "G-08": {},
  "G-09": {},
  "G-10": {},
- "G-11": {
-  "components/rail-bots.css": 1,
-  "components/rail-sites.css": 1,
-  "motion.css": 2
- },
+ "G-11": {},
  "G-12": {
-  "components/browserstrip.css": 3,
-  "components/chat-fidelity.css": 1,
-  "components/downloads.css": 2,
+  "components/browserstrip.css": 2,
   "components/stage.css": 1,
-  "components/steerplan.css": 1,
-  "components/workitem.css": 1,
-  "structure.css": 1,
   "plugins/boathouse-browser/browsertab.css": 1,
   "plugins/claude-code/tab/view.css": 1,
-  "plugins/genui/genui.css": 1,
   "plugins/voice/talk.css": 1,
-  "styles.css": 59,
-  "ui/primitives.css": 1
+  "styles.css": 34
  },
  "G-13": {},
  "G-15": {},
@@ -234,11 +223,7 @@
   "styles.css": 6,
   "ui/primitives.css": 6
  },
- "G-21": {
-  "html-user-select-none": 1,
-  "img-no-drag": 1,
-  "selectable-opt-in": 1
- },
+ "G-21": {},
  "G-22": {},
  "G-23": {},
  "G-24": {},

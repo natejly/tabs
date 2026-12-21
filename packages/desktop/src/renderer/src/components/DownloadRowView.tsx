@@ -3,7 +3,7 @@ import type { DownloadRow } from '@boathouse/protocol'
 import { useApp } from '../context'
 import { detailOf, fileIconOf } from '../lib/downloads'
 import { openItem } from '../lib/stage'
-import { Button, MenuTrigger, type MenuEntry } from '../ui'
+import { Button, MenuTrigger, Progress, type MenuEntry } from '../ui'
 import { Icon } from './icons'
 import { t } from '../../../shared/i18n'
 
@@ -38,7 +38,7 @@ export function DownloadRowView({ r, now, botId, onShown }: { r: DownloadRow; no
       <span className="dl-main">
         <span className="dl-name truncate" title={r.name}>{r.name}</span>
         <span className="dl-sub hint truncate">{r.paused ? `Paused · ${detailOf(r, now)}` : detailOf(r, now)}</span>
-        {r.state === 'progress' && <span className="dl-bar" role="progressbar" aria-label={`Downloading ${r.name}`} aria-valuemin={0} aria-valuemax={100} {...(r.total ? { 'aria-valuenow': Math.round((r.received / r.total) * 100) } : {})}><span style={r.total ? { '--p': Math.min(1, r.received / r.total) } as CSSProperties : undefined} className={r.total ? '' : 'spin'} /></span>}
+        {r.state === 'progress' && <Progress className="dl-bar" label={`Downloading ${r.name}`} value={r.total ? r.received : undefined} max={r.total || 1} />}
       </span>
       <span className="dl-act">
         {r.state === 'progress' && <Button size="sm" variant="ghost" icon={r.paused ? 'play' : 'pause'} aria-label={`${r.paused ? 'Resume' : 'Pause'} ${r.name}`} tip={r.paused ? 'Resume' : 'Pause'} onClick={() => act(() => (r.paused ? d.resume(r.id) : d.pause(r.id)), r.paused ? 'Could not resume' : 'Could not pause')} />}

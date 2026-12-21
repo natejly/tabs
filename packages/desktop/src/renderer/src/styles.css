@@ -20,8 +20,8 @@
  *            .seg (> button[aria-pressed|aria-checked]) .kbd
  *   Nav      Tabs (ui/primitives.css) for a strip that swaps one panel
  *   Data     .badge [.ok|.warn|.bad|.info|.accent] .card [.interactive] .list(> li / .list-item) .table (sticky thead; td.num)
- *            .progress > .progress-bar [.ok|.warn|.bad] (set width inline)
- *   Feedback .banner [.error|.warn|.info] > .banner-text + .banner-actions ; .skeleton .skeleton-line ; .spinner
+ *            Progress (ui/Progress.tsx; tone ok|warn|bad)
+ *   Feedback .banner [.error|.warn|.info] > .banner-text + .banner-actions ; .spinner (ui/primitives.css) ; Skeleton = a delayed spinner
  *            .empty-state > .empty-icon .empty-title .empty-desc ; .splash
  *   Identity  *            .dot (+.idle .thinking .working .waiting .ok .warn .bad) ; .unread-dot
  *   Overlay  .modal-backdrop > .modal [.sm|.lg|.xl] > .modal-head .modal-body .modal-foot
@@ -229,7 +229,12 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 /* The arrow everywhere; the hand is for links (ui/primitives.css) and the I-beam for editable text (NM-010). Disabled controls keep the arrow, never not-allowed. */
-html { cursor: default; }
+html { cursor: default; -webkit-user-select: none; user-select: none; }
+/* Chrome is not selectable and its pictures do not drag; content is (NM-011). Labels, titles, banners and empty states are NSTextField-like: no selection, no I-beam. */
+img, a, svg { -webkit-user-drag: none; }
+[draggable='true'], .selectable img { -webkit-user-drag: element; }
+/* Content that a person copies: messages, tool output, documents, diffs, terminals, code, fields. `.selectable` marks anything else (an id, an API path, a file name). */
+:is(.transcript, .md, .bubble, .prose, .tool-out, .thinking-body, .subagent-result, input, textarea, [contenteditable]:not([contenteditable='false']), pre, code, .selectable, .selectable *, .ip-pm, .fr-ta, .fr-line, .cm-content, .xterm, .term, .cd-line, .doc-body) { -webkit-user-select: text; user-select: text; cursor: auto; }
 :is(textarea, [contenteditable]:not([contenteditable='false'], [contenteditable='plaintext-only'][disabled])) { cursor: text; }
 body {
   background: var(--bg); color: var(--text);
@@ -386,7 +391,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .btn.icon.pane-close:hover:not(:disabled), .ui-btn.icon.pane-close:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .btn.block { width: 100%; }
 .btn[aria-busy='true'] { position: relative; color: transparent; pointer-events: none; }
-.btn[aria-busy='true']::after { content: ''; position: absolute; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--text-3); border-top-color: var(--text); animation: spin 0.7s linear infinite; }
+.btn[aria-busy='true']::after { content: ''; position: absolute; }
 .btn.primary[aria-busy='true']::after { border-color: color-mix(in srgb, var(--accent-fg) 35%, transparent); border-top-color: var(--accent-fg); }
 
 /* ---------- form controls ---------- */
@@ -469,7 +474,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .provider-routes > .card { padding: var(--s-3) var(--s-4); background: none; border: 0; border-radius: 0; gap: var(--s-2); }
 .provider-routes > .card + .card { box-shadow: inset 0 1px 0 var(--border); } /* a hairline, not a border: structure.css blanks card borders in dark */
 .provider-routes > .card > .row.gap:not(:first-child) { justify-content: flex-end; }
-.provider-routes :is(.skeleton, .skeleton-line) { display: none; } /* a loading bar inside a row reads as a second card; the row's title already says what is loading */
 /* a section nested in a group (Safety > Your data holds Secrets and Backups): a sub-heading inside the group, not a second titled card */
 .settings-page > .sec > .sec .sec-title { font-size: var(--t-15); line-height: var(--lh-3); }
 .settings-page > .sec > .stack:not(.provider-routes) > .card { padding: var(--s-3) 0; background: none; border: 0; border-radius: 0; } /* a list of cards in a group (System prompt parts): flat rows split by a hairline */
@@ -489,9 +493,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .table tbody tr:hover td { background: var(--surface); }
 .table td.num, .table th.num { text-align: right; }
 
-.progress { height: 6px; border-radius: var(--radius-full); background: var(--surface-hover); overflow: hidden; }
-.progress-bar { height: 100%; border-radius: inherit; background: var(--accent); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform var(--dur-2) var(--ease); } /* scaleX, not width: no layout per tick */
-.progress-bar.ok { background: var(--ok); } .progress-bar.warn { background: var(--warn); } .progress-bar.bad { background: var(--bad); }
 
 /* ---------- feedback ---------- */
 .banner { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-4); min-height: 40px; border: 0; border-radius: var(--radius-md); background: var(--surface-2); color: var(--text); font-size: var(--t-13); line-height: var(--lh-1); }
@@ -505,14 +506,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .banner.info::before { background: var(--info); }
 .error-text { color: var(--bad); font-size: var(--t-13); }
 
-.skeleton, .skeleton-line { background: var(--surface-2); border-radius: var(--radius-sm); }
-.skeleton { min-height: 16px; }
-.ui-dialog :is(.skeleton, .skeleton-line) { background: color-mix(in srgb, var(--text) 10%, transparent); } /* a dialog's own surface is surface-2: the plain bar vanished on it in light */
-.skeleton-line { height: 12px; margin: var(--s-2) 0; }
-.skeleton-line:last-child { width: 60%; }
-@media (prefers-reduced-motion: reduce) { .skeleton, .skeleton-line { animation: none; background: var(--surface-2); } }
+.loading-hint { display: flex; align-items: center; justify-content: center; padding: var(--s-3); }
 
-.spinner { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin 0.7s linear infinite; flex: none; }
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--s-2); padding: var(--s-10) var(--s-6); color: var(--text-3); }
 .empty-icon { width: 44px; height: 44px; display: grid; place-content: center; font-size: var(--t-22); border-radius: var(--radius-lg); background: var(--surface-2); margin-bottom: var(--s-2); }
 .empty-title { font-size: var(--t-15); font-weight: 600; color: var(--text); }
@@ -722,9 +717,6 @@ button.sysline:hover { color: var(--text-2); }
 .error-mark[open] > summary { background: var(--bad-soft); }
 .error-mark-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin-top: var(--s-1); padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: var(--hairline) solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--t-13); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .error-mark-body > details { flex: 1 1 100%; }
-.plan-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border-strong, var(--border)); border-top-color: var(--text); animation: plan-spin 0.8s linear infinite; }
-@keyframes plan-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .plan-spin { animation: none; border-top-color: var(--text); border-right-color: var(--text); } }
 /* One card, borderless rows (the Claude desktop task list): 15/22 text, 14px icon, 10px gap, 28px row pitch. */
 .plan-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px; border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: var(--t-13); line-height: var(--lh-2); }
 .plan-item { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
@@ -819,7 +811,6 @@ html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 .plan-card > .collapse > .collapse-in { display: flex; flex-direction: column; gap: 6px; }
 .glyph { display: inline-grid; place-content: center; }
 .glyph.ok { color: var(--ok); } .glyph.bad { color: var(--bad); } .glyph.muted { color: var(--text-3); }
-.spinner.sm { width: 12px; height: 12px; border-width: 1.5px; }
 
 /* working indicator */
 .presence { width: 64px; transition: opacity var(--dur-1) var(--ease); }
@@ -829,12 +820,13 @@ html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 .workers-fold { margin: var(--s-2) 0; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--t-13); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
-.shimmer { color: var(--text-2); background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2s steps(30) infinite; } /* 15 fps: background-position repaints the text on the main thread each step, so 60 fps was the streaming CPU/GPU cost */ /* the one shimmer: neutral text colours only, the in-chat status text; skeletons stay static */
+.shimmer { color: var(--text-2); background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+html[data-ambient] .shimmer { animation: shimmer-text 2s steps(30) infinite; } /* 15 fps: background-position repaints the text on the main thread each step, so 60 fps was the streaming CPU/GPU cost */ /* the one shimmer: neutral text colours only, the in-chat status text; skeletons stay static */
 @keyframes shimmer-text { to { background-position: 0 0; } }
 /* A new status text flips in (transform/opacity only). The role=status wrap stays mounted for live announcements; later rule, so it lists the shimmer too. */
 .status-wrap { perspective: 240px; min-width: 0; max-width: 100%; }
 .status-flip { transform-origin: 50% 100%; animation: status-flip var(--dur-1) var(--ease-out); }
-.status-flip.shimmer { animation: status-flip var(--dur-1) var(--ease-out), shimmer-text 2s steps(30) infinite; }
+html[data-ambient] .status-flip.shimmer { animation: status-flip var(--dur-1) var(--ease-out), shimmer-text 2s steps(30) infinite; }
 @keyframes status-flip { from { transform: perspective(200px) rotateX(-60deg); opacity: 0; } }
 /* Offline is not work in progress: static, readable text, no sweep. */
 .activity-line.status-offline { color: var(--text-2); animation: none; }
@@ -1220,7 +1212,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 
 /* usage */
 .usage-bar { display: flex; align-items: center; gap: var(--s-3); flex: 1; min-width: 0; }
-.usage-bar .progress { flex: 1; }
+.usage-bar .ui-progress { flex: 1; }
 .usage-bar-label { font-size: var(--t-13); min-width: 120px; text-align: right; white-space: nowrap; }
 .usage-rows { display: flex; flex-direction: column; gap: var(--s-3); border-top: var(--hairline) solid var(--border); padding-top: var(--s-3); }
 .usage-row { display: flex; align-items: center; gap: var(--s-3); }
@@ -1261,11 +1253,11 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .pb[data-status="waiting"]::before { border: 2px solid var(--warn); box-sizing: border-box; animation: pb-ping 1.8s ease-out infinite; }
 /* icon motion (Pebble only; PebbleShape in the rower has no .pbm) */
 .pb .pbm { transform-box: view-box; transform-origin: 50px 94px; }
-.pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
-.pb[data-status="idle"] .look { animation: pb-idle-glance var(--gp, 9s) var(--gd, 0s) infinite; }
+html[data-ambient] .pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
+html[data-ambient] .pb[data-status="idle"] .look { animation: pb-idle-glance var(--gp, 9s) var(--gd, 0s) infinite; }
 .pb .sq { transform-box: fill-box; transform-origin: center; transform: scaleY(.55); }
 /* idle: breathing squash-and-stretch with a small bob, its period tied to the per-icon blink period so a list never moves in unison */
-.pb[data-status="idle"] { transform-origin: 50% 94%; animation: pb-ease calc(var(--bp, 4.6s) * .85) var(--bd, 0s) ease-in-out infinite; } /* on the HTML box, not the SVG group: scale on an SVG group repaints it every frame (+1.1% of a core with the sidebar open) */
+html[data-ambient] .pb[data-status="idle"] { transform-origin: 50% 94%; animation: pb-ease calc(var(--bp, 4.6s) * .85) var(--bd, 0s) ease-in-out infinite; } /* on the HTML box, not the SVG group: scale on an SVG group repaints it every frame (+1.1% of a core with the sidebar open) */
 .pb[data-status="working"] .pbm { animation: pb-row 1.2s ease-in-out infinite; }
 .pb[data-status="waiting"] .pbm { animation: pb-hop 1.8s ease-in-out infinite; }
 .pb[data-status="thinking"] .look { animation: pb-glance 3.6s ease-in-out infinite; }
@@ -1285,7 +1277,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .bhm-body { transform-box: view-box; transform-origin: 50px 90px; }
 .bhm-eyes { transform-box: fill-box; transform-origin: center; }
 .bhm[data-status="thinking"] .bhm-body { animation: pb-bob 2.4s ease-in-out infinite; }
-.bhm[data-anim="blink"] .bhm-eyes { animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
+html[data-ambient] .bhm[data-anim="blink"] .bhm-eyes { animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
 .bhm[data-status="thinking"] .bhm-eyes { animation: pb-glance 3.4s ease-in-out infinite; }
 .bhm[data-status="working"] .bhm-body { animation: pb-row 1.2s ease-in-out infinite; }
 .bhm[data-status="waiting"]::before { content: ""; position: absolute; inset: 8%; border: 1.5px solid currentColor; border-radius: 32%; opacity: 0; animation: bhm-ripple 2.4s ease-out infinite; }
@@ -1310,10 +1302,12 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 @keyframes bhm-wake-dip { 0% { opacity: 0; transform: scaleX(.2); } 40% { opacity: .45; transform: scaleX(.8); } 100% { opacity: 0; transform: scaleX(1.1); } }
 .mow { position: relative; display: inline-block; color: var(--accent-text); }
 .mow-bob { position: absolute; left: 50%; top: 0; display: inline-block; transform: translateX(-50%); }
-.mow-bob > .bhm { animation: mow-bob 4.6s ease-in-out infinite; }
+html[data-ambient] .mow-bob > .bhm { animation: mow-bob 4.6s ease-in-out infinite; }
 .mow-water { position: absolute; left: 0; bottom: 0; color: var(--text-3); overflow: hidden; }
-.mow-wave { opacity: .55; animation: mow-drift 7s linear infinite; }
-.mow-ripple { opacity: 0; transform-box: fill-box; transform-origin: center; animation: mow-ripple 5.2s ease-out infinite; }
+.mow-wave { opacity: .55; }
+html[data-ambient] .mow-wave { animation: mow-drift 7s linear infinite; }
+.mow-ripple { opacity: 0; transform-box: fill-box; transform-origin: center; }
+html[data-ambient] .mow-ripple { animation: mow-ripple 5.2s ease-out infinite; }
 @keyframes mow-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(1.2deg); } }
 @keyframes mow-drift { from { transform: translateX(0); } to { transform: translateX(40px); } }
 @keyframes mow-ripple { 0% { opacity: .5; transform: scale(.35, .5); } 100% { opacity: 0; transform: scale(1.15, 1.2); } }
@@ -1345,16 +1339,17 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .rower .boat { transform-origin: 60px 72px; } .rower .body { transform-origin: 60px 70px; }
 .rower .oarL { transform-origin: 30px 64px; } .rower .oarR { transform-origin: 90px 64px; }
 .rower .blade, .rower .eyes, .rower .bub, .rower .bang, .rower .rip, .rower .drop, .rower .zz { transform-box: fill-box; transform-origin: center; }
-.rower .eyes { animation: blink 4.8s infinite; }
+html[data-ambient] .rower .eyes { animation: blink 4.8s infinite; }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
 
 /* idle */
-.rower.st-idle .boat { animation: rock 4.4s ease-in-out infinite; }
-.rower.st-idle .body { animation: breathe 4.4s ease-in-out infinite; }
+html[data-ambient] .rower.st-idle .boat { animation: rock 4.4s ease-in-out infinite; }
+html[data-ambient] .rower.st-idle .body { animation: breathe 4.4s ease-in-out infinite; }
 .rower.st-idle .oarL { transform: rotate(-2deg); } .rower.st-idle .oarR { transform: rotate(2deg); }
 .rower.st-idle .blade { transform: scaleY(.35); }
-.rower.st-idle .waves { animation: flow 5s linear infinite; }
-.rower.st-idle .zz { animation: floatz 3.6s ease-out infinite; opacity: 0; }
+html[data-ambient] .rower.st-idle .waves { animation: flow 5s linear infinite; }
+.rower.st-idle .zz { opacity: 0; }
+html[data-ambient] .rower.st-idle .zz { animation: floatz 3.6s ease-out infinite; }
 @keyframes rock { 0%, 100% { transform: rotate(-1.6deg); } 50% { transform: rotate(1.6deg); } }
 @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 45% { transform: scale(.98, 1.035); } }
 @keyframes floatz { 0% { opacity: 0; transform: translate(0, 4px) scale(.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -10px) scale(1.15); } }
@@ -1682,7 +1677,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .attachment.doc .doc-open { position: static; display: inline-flex; width: auto; height: auto; padding: 0; border: 0; background: none; color: inherit; }
 .attachment.doc.failed { border-color: var(--bad); }
 .attachment.doc .retry { position: static; width: auto; height: auto; border-radius: var(--radius-md); padding: 0 var(--s-2); font-size: var(--t-13); }
-.doc-progress { width: 100%; height: 3px; accent-color: var(--accent); }
+.doc-progress { width: 100%; }
 .attach-error { padding: var(--s-1) var(--s-2) var(--s-2); }
 .viewer-note { padding: var(--s-3); }
 .file-body { overflow: hidden; }

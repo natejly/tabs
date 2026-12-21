@@ -3,7 +3,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
-import { Field, Segmented, Switch, Button } from '../ui'
+import { Field, Segmented, Switch, Button, Progress } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
@@ -89,9 +89,7 @@ export function ContextPreview({ agentId, value, tagged }: { agentId: string; va
       {rows.map((r) => (
         <div key={r.label} className="stack">
           <div className="row gap"><span className="grow">{r.label}</span><span className="tnum muted">{r.tokens.toLocaleString(localeTag())}</span></div>
-          <div className="progress" role="progressbar" aria-label={r.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={total ? Math.round((r.tokens / total) * 100) : 0}>
-            <div className="progress-bar" style={{ '--p': total ? r.tokens / total : 0 } as CSSProperties} />
-          </div>
+          <Progress label={r.label} value={total ? r.tokens / total : 0} />
         </div>
       ))}
       <span className="hint">{t('Estimated tokens before the conversation itself.')}</span>

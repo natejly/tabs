@@ -174,6 +174,7 @@ const patchSchema = z
     recentSwitcher: z.boolean(),
     openLinksIn: z.enum(['tab', 'system']),
     showBotNames: z.boolean(),
+    ambientMotion: z.boolean(),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),
@@ -462,6 +463,7 @@ export class SettingsStore {
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
       showBotNames: s.showBotNames === true,
+      ambientMotion: s.ambientMotion === true,
       docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,
       planOnly: s.planOnly === true,
@@ -561,6 +563,7 @@ export class SettingsStore {
       showBotToolCalls: p.showBotToolCalls ?? cur.showBotToolCalls,
       showCodeToolCalls: p.showCodeToolCalls ?? cur.showCodeToolCalls,
       showBotNames: p.showBotNames ?? cur.showBotNames,
+      ambientMotion: p.ambientMotion ?? cur.ambientMotion,
       docDiffs: p.docDiffs ?? cur.docDiffs,
       planFallback: p.planFallback ?? cur.planFallback,
       planOnly: p.planOnly ?? cur.planOnly,

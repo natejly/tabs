@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
 import { codeApi, type CloneSnapshot } from '../plugins/claude-code/api'
-import { Button, Dialog, Field, Select } from '../ui'
+import { Button, Dialog, Field, Select, Progress } from '../ui'
 import type { CodeConfig } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
 
@@ -50,7 +50,7 @@ export function AddProjectDialog({ mode, repoId, onDone, onClose }: { mode: AddP
         : <Field label={c.label}>{(id) => <input id={id} autoFocus value={text} maxLength={500} disabled={busy} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim() && !busy) void go() }} />}</Field>}
       {mode === 'clone' && gh.length > 0 && !job && <Select label={t('From GitHub')} value="" options={[{ value: '', label: t('Pick one of your repositories') }, ...gh.map((r) => ({ value: r.name, label: `${r.name}${r.private ? ' (private)' : ''}` }))]} onChange={(v) => setText(v)} />}
       {mode === 'create' && <Select label={t('GitHub repository')} value={remote} options={[{ value: '', label: t('None, local only') }, { value: 'private', label: t('Create private repository') }, { value: 'public', label: t('Create public repository') }]} onChange={(v) => setRemote(v as typeof remote)} />}
-      {job?.phase === 'running' && <div role="status"><progress max={100} value={job.percent ?? undefined} style={{ width: '100%' }} /><p className="ncs-note">{t('{v0}{v1}{v2}. You can close this: Cancel stops the clone.', { v0: job.stalled ? 'Waiting for git. ' : '', v1: job.detail?.startsWith('Retrying') ? job.detail : STAGE[job.stage], v2: job.percent != null ? ` ${job.percent}%` : '' })}</p></div>}
+      {job?.phase === 'running' && <div role="status"><Progress label={t('Cloning')} value={job.percent ?? undefined} max={100} /><p className="ncs-note">{t('{v0}{v1}{v2}. You can close this: Cancel stops the clone.', { v0: job.stalled ? 'Waiting for git. ' : '', v1: job.detail?.startsWith('Retrying') ? job.detail : STAGE[job.stage], v2: job.percent != null ? ` ${job.percent}%` : '' })}</p></div>}
       {job?.phase === 'cancelled' && <p className="ncs-note" role="status">{t('Clone cancelled.')}</p>}
       {job?.phase === 'failed' && <p className="error-text" role="alert">{job.error}</p>}
       {err && <p className="error-text" role="alert">{err}</p>}
