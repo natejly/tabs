@@ -106,10 +106,11 @@ export function devicePrincipal(ctx: Ctx, token: string): Principal | undefined 
 export const RELAYED_PHONE_HEADER = 'x-tabs-relayed-phone'
 /**
  * A linked server's link token is the owner's, so a phone's relayed request would arrive as the owner (standing "Always" grants, no phone guards, `sessions` attach). Where the relay says the caller was a phone, the principal is this link's own
- * device principal instead (a phone, scoped like the link), never the owner. Honoured only on an owner-grant token: from anyone else the header means nothing; any value of it counts (fail closed).
+ * device principal instead (a phone, scoped like the link), never the owner. Honoured only on an owner-grant token that carries a link's `via`: from anyone else the header means nothing; any value of it counts (fail closed).
+ * The `tabs` command token (`via` CLI_VIA) is never mapped: the header must not turn it into a device and skip its command allowlist.
  */
 export function relayedAsPhone(p: Principal | null, c: { req: { header(n: string): string | undefined } }): Principal | null {
-  if (!p || p.kind !== 'owner' || !p.via || c.req.header(RELAYED_PHONE_HEADER) === undefined) return p
+  if (!p || p.kind !== 'owner' || !p.via || p.via === CLI_VIA || c.req.header(RELAYED_PHONE_HEADER) === undefined) return p
   return { kind: 'device', deviceId: p.via, platform: 'ios', ...(p.scope ? { scope: p.scope } : {}) }
 }
 
