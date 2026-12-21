@@ -65,7 +65,7 @@ test('first boot: a Bot holding exactly the general set counts as untouched; a c
   ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     const general = ctx.agents.create({ name: 'G', instructions: 'x' })
-    ctx.agents.update(general.id, { plugins: ctx.plugins.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && !m.optIn).map((m) => m.id) }) // exactly the general starting set
+    ctx.agents.update(general.id, { plugins: ctx.plugins.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && !SIX.includes(m.id)).map((m) => m.id) }) // exactly the general starting set
     const custom = ctx.agents.create({ name: 'U', instructions: 'x' })
     ctx.agents.update(custom.id, { plugins: ctx.agents.get(custom.id)!.plugins!.filter((i) => i !== 'web') })
     ctx.plugins.register(app('mcp:old'))
