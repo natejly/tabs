@@ -4,7 +4,7 @@ import { emit } from '../lib/bus'
 import { useChatPrefs } from '../lib/chatPrefs'
 import { bannerView, dismissBanner, type BannerItem } from '../lib/composerBanners'
 import { usePendingSends } from '../lib/pendingSends'
-import { Banner } from '../ui'
+import { Banner, Button } from '../ui'
 import { useProviders } from './ModelSelect'
 import { t } from '../../../shared/i18n'
 
@@ -33,8 +33,8 @@ export function ComposerBannerStack({ agentId }: { agentId: string }) {
       {shown.map((b) => (
         <Banner key={b.id} kind={b.kind} {...(b.action ? { onRetry: b.action.run, retryLabel: b.action.label } : {})} onDismiss={() => { dismissBanner(agentId, b.id); bump((n) => n + 1) }}>{b.text}</Banner>
       ))}
-      {more > 0 && <button type="button" className="btn sm ghost" onClick={() => setOpen(true)}>{t('{more} more', { more })}</button>}
-      {open && shown.length > 1 && <button type="button" className="btn sm ghost" onClick={() => setOpen(false)}>{t('Show less')}</button>}
+      {more > 0 && <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>{t('{more} more', { more })}</Button>}
+      {open && shown.length > 1 && <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>{t('Show less')}</Button>}
     </div>
   )
 }

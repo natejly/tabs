@@ -1,4 +1,5 @@
-import { forwardRef, Fragment, lazy, Suspense, useCallback, useRef, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react'
+import { forwardRef, Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { fitPlaceholder } from './fitPlaceholder'
 import { fieldInput, fieldKeyDown, useAttachControllers, useFieldExtensions } from '../../lib/fieldExtensions'
 
 /** What the hosts use of the box, shared by the plain textarea and the rich editor. */
@@ -22,6 +23,8 @@ export interface FieldProps {
   ariaControls?: string
   ariaActivedescendant?: string
   placeholder?: string
+  /** The leading part of the placeholder ("Message <name>") that fitting never shortens. */
+  placeholderKeep?: string
   disabled?: boolean
   maxLength?: number
   editing?: boolean
@@ -49,11 +52,31 @@ export const ComposerField = forwardRef<FieldHandle, FieldProps>(function Compos
     else if (ref) ref.current = node as unknown as FieldHandle | null
   }, [ref])
   useAttachControllers(fx.textarea, el)
+  // A textarea placeholder cannot take text-overflow, so a hint wider than the box would clip mid-word: cut it to what fits and end with an ellipsis.
+  const [fit, setFit] = useState<string | undefined>()
+  useEffect(() => {
+    const n = el.current
+    const full = p.placeholder
+    if (!n || !full) { setFit(undefined); return }
+    const run = () => {
+      const cs = getComputedStyle(n)
+      const room = n.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      const ctx = document.createElement('canvas').getContext('2d')
+      if (!ctx || room <= 0) return setFit(undefined)
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+      setFit(fitPlaceholder(full, room, (s) => ctx.measureText(s).width, p.placeholderKeep))
+    }
+    run()
+    const ro = new ResizeObserver(run)
+    ro.observe(n)
+    return () => ro.disconnect()
+  }, [p.placeholder, p.placeholderKeep, rich])
 
   const plain = (
     <textarea
-      ref={fx.wrap ? setEl : (ref as Ref<HTMLTextAreaElement>)} data-dictate aria-label={p.ariaLabel} aria-controls={p.ariaControls} aria-activedescendant={p.ariaActivedescendant} rows={1} value={p.value} disabled={p.disabled}
-      maxLength={p.maxLength} data-editing={p.editing ? '' : undefined} placeholder={p.placeholder}
+      ref={setEl} data-dictate aria-label={p.ariaLabel} aria-controls={p.ariaControls} aria-activedescendant={p.ariaActivedescendant} rows={1} value={p.value} disabled={p.disabled}
+      aria-description={p.placeholder}
+      maxLength={p.maxLength} data-editing={p.editing ? '' : undefined} placeholder={fit ?? p.placeholder}
       onChange={(e) => { fieldInput(fx.textarea, e); p.onText(e.target.value, e.target.selectionStart) }}
       onSelect={(e) => p.onCaret(e.currentTarget.selectionStart)}
       onFocus={p.onFocus} onPaste={p.onPaste}

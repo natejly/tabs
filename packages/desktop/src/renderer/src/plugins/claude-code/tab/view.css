@@ -107,8 +107,8 @@
 .fv-sib:hover { opacity: 1; text-decoration: none; }
 .fv-grip { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 1; }
 .fv-grip:hover, .fv-grip:focus-visible { background: var(--focus-ring-color); opacity: 0.5; outline: 0; }
-.fv-crumb { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
-.fv-crumb:hover { text-decoration: underline; color: var(--text); }
+.fv-crumb.ui-btn { height: auto; font-weight: inherit; line-height: inherit; border-radius: 0; white-space: normal; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.fv-crumb.ui-btn:hover:not(:disabled) { text-decoration: underline; color: var(--text); }
 @container (max-width: 560px) { .fv-grip { display: none; } }
 .tp { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .tp-find { position: absolute; top: var(--s-2); right: var(--s-3); z-index: 2; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2); background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-1, 0 2px 8px color-mix(in srgb, var(--black) 25%, transparent)); }

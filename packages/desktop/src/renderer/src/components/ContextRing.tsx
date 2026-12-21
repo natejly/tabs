@@ -1,4 +1,5 @@
 import { forwardRef, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
+import { Button } from '../ui'
 import { ctxLevel } from '../lib/contextRing'
 
 /** The composer's context dial: a ring that fills with how full the context window is, in the Bot chat and the coding session composer alike. `children` is a popover that sits above it (the Bot's breakdown); `title` is the plain hover text. */
@@ -7,9 +8,9 @@ export const ContextRing = forwardRef<HTMLDivElement, Omit<HTMLAttributes<HTMLDi
     const level = ctxLevel(pct)
     return (
       <div className="ctx" ref={ref} {...rest}>
-        <button type="button" className={`ctx-btn ${level}`} title={title} aria-label={`Context ${pct}% full${level === 'bad' ? ', nearly full' : level === 'warn' ? ', running low' : ''}`} aria-expanded={expanded} aria-haspopup={popup} onClick={onPress}>
+        <Button variant="ghost" size="sm" className={`ctx-btn ${level}`} title={title} aria-label={`Context ${pct}% full${level === 'bad' ? ', nearly full' : level === 'warn' ? ', running low' : ''}`} aria-expanded={expanded} aria-haspopup={popup} onClick={onPress}>
           <span className="ctx-ring" aria-hidden="true" style={{ '--pct': `${pct}%` } as CSSProperties} />
-        </button>
+        </Button>
         {children}
       </div>
     )

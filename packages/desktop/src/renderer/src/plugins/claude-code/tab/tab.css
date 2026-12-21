@@ -241,7 +241,7 @@
 .rc-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
 .rc-chip { max-width: 320px; }
 .rc-ref { font-family: var(--mono); }
-.ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-sha.ui-btn { height: auto; font-weight: inherit; line-height: inherit; font-size: inherit; border-radius: 0; display: inline; white-space: normal; text-align: left; appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 .ct-picker { width: 340px; display: flex; flex-direction: column; gap: var(--s-2); }
 .ct-picker-wide { width: 520px; max-width: calc(100vw - 32px); flex-direction: row; align-items: stretch; }
 .ct-picker-rail { display: flex; flex-direction: column; gap: 2px; width: 150px; flex: none; padding-right: var(--s-2); border-right: var(--hairline) solid var(--border); }
@@ -261,7 +261,7 @@
 .ct-picker-id, .ct-picker-now { color: var(--text-3); font-size: var(--t-12); }
 .ct-picker-none { padding: var(--s-2); color: var(--text-3); font-size: var(--t-13); }
 .ct-fallback { font-size: var(--t-12); color: var(--text-3); margin-left: var(--s-2); }
-.ct-fallback-use { border: 0; background: none; padding: 0; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; }
+.ct-fallback-use.ui-btn { height: auto; font-weight: inherit; line-height: inherit; font-size: inherit; border-radius: 0; border: 0; background: none; padding: 0; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; }
 .skill-body { white-space: pre-wrap; max-height: 60vh; overflow: auto; margin: 0; }
 .rc-open { min-width: 0; text-align: left; }
 .rc-inline { width: 100%; min-height: 0; }

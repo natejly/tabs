@@ -7,9 +7,10 @@
 .pr-row { display: flex; align-items: center; gap: var(--s-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); }
 .pr-row:hover { background: var(--surface-hover); }
 .pr-row[data-picked] { background: var(--bad-soft); border-color: var(--bad); }
-.pr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) var(--s-3); background: none; border: 0; text-align: left; cursor: pointer; color: inherit; }
-.pr-title { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.pr-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-main.ui-btn { height: auto; justify-content: flex-start; align-items: stretch; white-space: normal; font-weight: inherit; font-size: inherit; line-height: inherit; border-radius: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) var(--s-3); background: none; border: 0; text-align: left; cursor: pointer; color: inherit; }
+.pr-main.ui-btn .ui-btn-label { display: flex; flex-direction: column; align-items: stretch; gap: 2px; flex: 1; min-width: 0; text-align: left; }
+.pr-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); min-width: 0; }
+.pr-title > span:first-child { flex: 0 1 auto; min-width: min(12ch, 100%); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-acts { display: flex; gap: var(--s-1); padding-right: var(--s-2); }
 .pr-meta { color: var(--text-3); font-size: var(--t-12); overflow-wrap: anywhere; }
 .pr-badge { font-size: var(--t-11); line-height: 16px; padding: 0 var(--s-2); border-radius: 999px; background: var(--accent-soft); color: var(--text-2); white-space: nowrap; }
@@ -28,4 +29,5 @@
 .pr-edit { display: flex; flex-direction: column; gap: var(--s-2); }
 .pr-edit textarea, .pr-edit input { width: 100%; }
 .pr-hover { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); min-width: 220px; max-width: 360px; }
+.pr-link.ui-btn { color: inherit; height: auto; padding: 0; border: 0; display: inline; font: inherit; line-height: inherit; }
 .pr-link { color: inherit; text-decoration: underline; text-decoration-style: dotted; cursor: pointer; }

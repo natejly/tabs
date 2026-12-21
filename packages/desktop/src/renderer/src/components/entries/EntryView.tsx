@@ -453,7 +453,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
         )
       }
       return b.open
-        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text }, entry.agentId))}>{b.text}</button>
+        ? <Button variant="ghost" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text }, entry.agentId))}>{b.text}</Button>
         : <div className="sysline">{b.text}</div>
     case 'notice': {
       if (isFinishedLine(b.text)) return null
