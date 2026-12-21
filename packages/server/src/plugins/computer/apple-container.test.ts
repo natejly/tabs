@@ -31,11 +31,11 @@ test('container CLI: ready only when `container` is on PATH', () => {
 })
 
 test('apple prepare: same image and volumes, drops flags the CLI does not have, uppercases memory', () => {
-  const args = ['run', '-d', '--name', 'boathouse-box-a1', '-v', 'boathouse-box-a1:/home/box', '-v', 'boathouse-box-a1-chrome:/home/chrome', '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, 'boathouse-box-display:2', 'sleep', 'infinity']
+  const args = ['run', '-d', '--name', 'boathouse-box-a1', '-v', 'boathouse-box-a1:/home/box', '-v', 'boathouse-box-a1-chrome:/home/chrome', '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, 'boathouse-box-display:3', 'sleep', 'infinity']
   const spec = appleBackend.prepare(args)
   assert.ok(spec.args)
   const joined = spec.args.join(' ')
-  assert.equal(spec.args.at(-3), 'boathouse-box-display:2')
+  assert.equal(spec.args.at(-3), 'boathouse-box-display:3')
   assert.deepEqual(spec.args.slice(-2), ['sleep', 'infinity'])
   assert.ok(joined.includes('-v boathouse-box-a1:/home/box'))
   assert.ok(joined.includes('-v boathouse-box-a1-chrome:/home/chrome'))
@@ -46,7 +46,7 @@ test('apple prepare: same image and volumes, drops flags the CLI does not have, 
 })
 
 test('apple inspect and list: JSON maps back to the docker fields the box manager reads', () => {
-  const body = JSON.stringify([{ configuration: { id: 'boathouse-box-a1', image: { reference: 'boathouse-box-display:2' }, mounts: [{ destination: '/home/box' }, { destination: '/home/chrome' }], labels: { 'boathouse.clone': '1' } }, status: 'running' }])
+  const body = JSON.stringify([{ configuration: { id: 'boathouse-box-a1', image: { reference: 'boathouse-box-display:3' }, mounts: [{ destination: '/home/box' }, { destination: '/home/chrome' }], labels: { 'boathouse.clone': '1' } }, status: 'running' }])
   const running = appleBackend.normalize(['inspect', '-f', '{{.State.Running}}', 'boathouse-box-a1'], { ...ok, stdout: body })
   assert.equal(running.stdout.trim(), 'true')
   const stopped = appleBackend.normalize(
@@ -55,7 +55,7 @@ test('apple inspect and list: JSON maps back to the docker fields the box manage
   )
   assert.equal(stopped.stdout.trim(), 'false')
   const image = appleBackend.normalize(['inspect', '-f', '{{.Config.Image}}', 'boathouse-box-a1'], { ...ok, stdout: body })
-  assert.equal(image.stdout.trim(), 'boathouse-box-display:2')
+  assert.equal(image.stdout.trim(), 'boathouse-box-display:3')
   const mounts = appleBackend.normalize(['inspect', '-f', '{{range .Mounts}}{{.Destination}} {{end}}', 'boathouse-box-a1'], { ...ok, stdout: body })
   assert.deepEqual(mounts.stdout.split(' ').filter(Boolean), ['/home/box', '/home/chrome'])
   const missing = appleBackend.normalize(['inspect', '-f', '{{.State.Running}}', 'nope'], { ...ok, code: 1, stderr: 'Error: container not found: nope' })
@@ -76,7 +76,7 @@ test('apple management commands: delete, volume delete, ps via exec, no rename, 
   assert.deepEqual(appleBackend.prepare(['rm', '-f', 'a', 'b']).args, ['delete', '-f', 'a', 'b'])
   assert.deepEqual(appleBackend.prepare(['volume', 'rm', '-f', 'v1', 'v2']).args, ['volume', 'delete', 'v1', 'v2'])
   assert.deepEqual(appleBackend.prepare(['top', 'boathouse-box-a', '-eo', 'args']).args, ['exec', 'boathouse-box-a', 'ps', '-eo', 'args'])
-  assert.deepEqual(appleBackend.prepare(['image', 'inspect', '-f', '{{.Id}}', 'boathouse-box-display:2']).args, ['image', 'inspect', 'boathouse-box-display:2'])
+  assert.deepEqual(appleBackend.prepare(['image', 'inspect', '-f', '{{.Id}}', 'boathouse-box-display:3']).args, ['image', 'inspect', 'boathouse-box-display:3'])
   assert.deepEqual(appleBackend.prepare(['exec', '-i', '-u', 'chrome', 'boathouse-box-a', 'socat', '-', 'TCP:127.0.0.1:5900']).args, ['exec', '-i', '-u', 'chrome', 'boathouse-box-a', 'socat', '-', 'TCP:127.0.0.1:5900'])
   const top = appleBackend.normalize(['top', 'n', '-eo', 'args'], { ...ok, stdout: 'ARGS\nsleep infinity\nps -eo args\n' })
   assert.equal(top.stdout.trim(), 'ARGS\nsleep infinity')
