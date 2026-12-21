@@ -19,6 +19,7 @@ import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, computerWanted, runSetup, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
 import { capsOf } from '../../providers/caps.js'
 import { computerTool } from './tool.js'
+import { windowTool } from './windows.js'
 import { handoffTool } from './handoff.js'
 import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
 import { deliveredIn, deliverTool } from './deliver.js'
@@ -79,13 +80,13 @@ const computer: PluginManifest = {
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, ...jobTools.map(guarded), guarded(computerTool), handoffTool, desktopTool],
+  tools: [...base, ...jobTools.map(guarded), guarded(computerTool), guarded(windowTool), handoffTool, desktopTool],
   // `computer` is an ordinary function tool (its own schema, screenshots as image tool results), so any model that can see images can drive it: Claude always, other models when their vision flag is on (see offersScreen). A model that cannot see keeps the shell tools, handoff and desktop, with the shell text that does not mention the screen.
   forProvider: (provider, _ctx, _agent, _readOnly, model) => (offersScreen(provider, model) ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
-  untrusted: ['computer', 'agent_desktop'],
+  untrusted: ['computer', 'computer_window', 'agent_desktop'],
   // Off by default: no container runtime, image build or box tools until the owner turns it on (per Bot, Settings › Connections). Saved Bot lists are never rewritten, so Bots that already have it keep it.
   defaultEnabled: false,
   coreSection: 'Computers', // listed under Core in Settings; keeps its own per-Bot switch
