@@ -8,8 +8,8 @@ import { boxName, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { deliverTool } from './deliver.js'
 
-// Needs Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:2 pnpm test
-const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:2'
+// Needs Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:3 pnpm test
+const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:3'
 const MARK = 'ISOLATION_MARKER_VALUE'
 
 test('real box: the Bot\'s shell (user box) cannot read the browser profile, reach its DevTools, or become the browser user; the browser still works; deliver refuses the profile', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
