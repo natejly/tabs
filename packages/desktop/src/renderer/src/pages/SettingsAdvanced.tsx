@@ -10,7 +10,7 @@ import { ExtLink } from '../components/ExtLink'
 import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
-import { Banner, Dialog, Field, Segmented, Skeleton, Switch, Button } from '../ui'
+import { Banner, Dialog, Field, Segmented, Select, Skeleton, Switch, Button } from '../ui'
 import type { BackendView } from '@boathouse/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
 import { PairWithHome } from '../plugins/devices/SettingsDevices'
@@ -24,6 +24,7 @@ import { getWorkspace } from '../lib/workspace'
 import { backgroundGroups } from '../lib/backgroundModel'
 import { Sec, type Save } from './common'
 import { t } from '../../../shared/i18n'
+import { applyPreset, HOSTED_PRESETS, parseModelIds, presetFor } from '../lib/hostedPresets'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
@@ -157,8 +158,11 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   const [active, setActive] = useState('')
   const [url, setUrl] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [key, setKey] = useState('')
+  const [last4, setLast4] = useState('')
+  const [ids, setIds] = useState('')
   const load = useCallback(() => {
-    api.localRuntimes().then((r) => { setRows(r.runtimes); setActive(r.active); setUrl(r.endpoint); setErr(null); return reload() }).catch((e) => setErr(errText(e)))
+    api.localRuntimes().then((r) => { setRows(r.runtimes); setActive(r.active); setUrl(r.endpoint); setLast4(r.last4 ?? ''); setIds((r.models ?? []).join(', ')); setKey(''); setErr(null); return reload() }).catch((e) => setErr(errText(e)))
   }, [reload])
   useEffect(() => { load() }, [load])
   const pick = (id: string) => {
@@ -166,7 +170,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
     api.setCapability('local-runtime', id).then(() => load()).catch((e) => setErr(errText(e)))
   }
   const saveUrl = () => {
-    api.saveLocalEndpoint(url.trim()).then(() => load()).catch((e) => setErr(errText(e)))
+    api.saveLocalEndpoint(url.trim(), key.trim() || undefined, parseModelIds(ids)).then(() => load()).catch((e) => setErr(errText(e)))
   }
   const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
   return (
@@ -179,10 +183,16 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
           </select>
           <span className="hint">{t('Local models run on whichever of these servers is running on this Mac.')}</span>
           {active === 'openai-compat' && (
-            <div className="row gap">
-              <input aria-label={t('Server address')} className="grow" placeholder={t('http://127.0.0.1:8000/v1')} value={url} onChange={(e) => setUrl(e.target.value)} />
-              <Button onClick={saveUrl} size="sm">{t('Save')}</Button>
-            </div>
+            <>
+              <Select label={t('Preset')} value={presetFor(url)} options={HOSTED_PRESETS.map((p) => ({ value: p.id, label: t(p.label) }))} onChange={(v) => setUrl(applyPreset(v, url))} />
+              <div className="row gap">
+                <input aria-label={t('Server address')} className="grow" placeholder={t('http://127.0.0.1:8000/v1')} value={url} onChange={(e) => setUrl(e.target.value)} />
+                <Button onClick={saveUrl} size="sm">{t('Save')}</Button>
+              </div>
+              <input aria-label={t('API key')} type="password" autoComplete="off" placeholder={last4 ? `${t('Key saved, ends in')} ${last4}` : t('API key (optional)')} value={key} onChange={(e) => setKey(e.target.value)} />
+              <input aria-label={t('Model ids')} placeholder={t('Model ids, separated by commas')} value={ids} onChange={(e) => setIds(e.target.value)} />
+              <span className="hint">{t('A blank key keeps the saved key. Ids you type are added to the ones the server lists.')}</span>
+            </>
           )}
           {err && <div className="error-text" role="alert">{err}</div>}
         </>

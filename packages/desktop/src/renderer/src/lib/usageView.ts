@@ -1,3 +1,5 @@
+import { resolveTimezone } from '@boathouse/protocol'
+import { dayText } from './timeFormat'
 import type { UsageFeature, UsageRange, UsageRangeResponse } from '@boathouse/protocol'
 
 export const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
@@ -9,6 +11,15 @@ export const METRIC_OPTIONS: { value: UsageMetric; label: string }[] = [{ value:
 export const rangeFromKey = (code: string): UsageRange | undefined => ({ Digit1: 'today', Digit2: '7d', Digit3: '30d', Digit4: '90d', Digit5: 'month' } as Record<string, UsageRange>)[code]
 /** Days of ledger the legacy Details table needs for a period. */
 export const RANGE_DAYS: Record<UsageRange, number> = { today: 1, '7d': 7, '30d': 30, month: 31, '90d': 90 }
+/** Days of ledger the Details table asks for: a fixed count, except This month = the days since the 1st in the owner's timezone, so it matches the headline. */
+export function daysFor(range: UsageRange, now: number, tz?: string): number {
+  if (range !== 'month') return RANGE_DAYS[range]
+  try {
+    const d = dayText(now, { timeZone: resolveTimezone(tz), day: 'numeric', numberingSystem: 'latn' })
+    const n = Number(/\d+/.exec(d)?.[0]) // ja, ko and zh-Hans add a unit suffix ("5日"), so take the digits
+    return n >= 1 && n <= 31 ? n : RANGE_DAYS.month
+  } catch { return RANGE_DAYS.month }
+}
 export const RANGE_HEAD: Record<UsageRange, { head: string; prev: string }> = {
   today: { head: 'Spent today so far', prev: 'yesterday' },
   '7d': { head: 'Spent in the last 7 days', prev: 'the previous 7 days' },
@@ -21,7 +32,7 @@ export const FEATURE_NAMES: Record<UsageFeature, string> = {
   memory: 'Memory and summaries', titles: 'Chat titles', checks: 'Approval checks', other: 'Other background',
 }
 export const ROUTE_NAMES: Record<string, string> = {
-  claude_plan: 'Claude plan', chatgpt_plan: 'ChatGPT plan', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local models',
+  claude_plan: 'Claude plan', chatgpt_plan: 'ChatGPT plan', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', grok: 'Grok', local: 'Local models',
   opencode_key: 'OpenCode', // historical ledger rows
   anthropic_key: 'Anthropic key', openai_key: 'OpenAI key', fireworks_key: 'Fireworks key',
 }
