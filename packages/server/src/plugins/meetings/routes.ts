@@ -13,7 +13,7 @@ import { deleteFile } from '../files/tools.js'
 import { askMeetings } from './ask.js'
 import { assist, clearAssist } from './assist.js'
 import { stampSegs } from '../../overlayLatency.js'
-import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
+import { clearSpeakers, diarizeChunk, diarizeOn, purgeSpeakers } from './diarize.js'
 import { expandNotes } from './expand.js'
 import { clearLive, liveBrief } from './live.js'
 import { notesView, saveBrief } from './notesView.js'
@@ -160,13 +160,15 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   app.delete('/api/meetings/:id', (c) => {
     const m = get(ctx, c.req.param('id'))
     if (m.state === 'recording') throw new HttpError(409, 'Stop the meeting before deleting it')
-    // Audio is never stored; this purges everything else: transcript, notes, the enhanced notes file and its versions.
+    // Audio is never stored; this purges everything else: transcript, notes, the enhanced notes file and its versions, and the voiceprints no other meeting uses.
+    const spk = segsOf(ctx, m.id).flatMap((s) => (s.speaker ? [s.speaker] : []))
     for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id)
     if (m.fileId) deleteFile(ctx, m.fileId)
     meetings(ctx).del(m.id)
     unindexMeeting(ctx, m.id)
     hits.delete(m.id)
     clearSpeakers(m.id)
+    purgeSpeakers(ctx, spk)
     clearHints(m.id)
     clearAssist(m.id)
     clearLive(m.id)
