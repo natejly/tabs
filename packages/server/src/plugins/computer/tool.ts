@@ -7,7 +7,7 @@ import { SCREEN } from './docker-display.js'
 import { boxBrowserFor as browserFor } from './browser.js'
 import { elementCenter, pageMapText, rememberElements } from './pagemap.js'
 import { checkDone, elementLines, observe, sig, stepFeedback, type Observation } from './feedback.js'
-import { clickTarget, focusKind, gestureOf, passwordFocused, type Sensitive } from './password.js'
+import { clickTarget, focusKind, gestureOf, passwordFocused, passwordGuard, type Sensitive } from './password.js'
 import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
 
 /** Acting actions per turn before the tool stops. */
@@ -15,12 +15,43 @@ export const MAX_ACTIONS_PER_TURN = 60
 export const MAX_WAIT_S = 10
 const OWNER_HAS_IT = 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
 const PASSWORD_FIELD = 'A password field is focused and the owner has the screen. Do not type; wait until they hand it back.'
+const PASSWORD_REFUSED = 'A password field is focused. Ask the owner to type it: use request_handoff.'
+const LOGIN_REFUSED = 'This click would log in or enter a password, and nobody is approving your actions. Ask the owner to do it: use request_handoff.'
 
 /** Swappable in tests. Defaults ask the browser: undefined off a web page, 'send' when a live browser can't answer. */
 export const probes = {
   password: (ctx: ToolCtx['ctx'], id: string) => passwordFocused(ctx, id),
   targetKind: (ctx: ToolCtx['ctx'], id: string, input: Record<string, unknown>): Promise<Sensitive | undefined> => clickTarget(ctx, id, input),
   focusKind: (ctx: ToolCtx['ctx'], id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> => focusKind(ctx, id, gesture),
+  /** Before the Bot types: 'unknown' (a live browser could not answer) is treated as a password field. */
+  passwordGuard: (ctx: ToolCtx['ctx'], id: string): Promise<'password' | 'clear' | 'unknown'> => passwordGuard(ctx, id),
+}
+
+/** Keys that never put text in a field: leaving it, moving in it, deleting, submitting, and bare modifiers. Anything not listed counts as text (fail closed: xdotool has hundreds of printable keysyms such as exclam, minus, eacute, KP_Add). */
+const NON_TEXT_KEYS = new Set([
+  'tab', 'iso_left_tab', 'escape', 'esc', 'return', 'enter', 'kp_enter', 'backspace', 'delete', 'kp_delete', 'insert', 'kp_insert',
+  'home', 'end', 'page_up', 'page_down', 'prior', 'next', 'up', 'down', 'left', 'right', 'kp_up', 'kp_down', 'kp_left', 'kp_right', 'kp_home', 'kp_end', 'kp_prior', 'kp_next',
+  'menu', 'caps_lock', 'num_lock', 'scroll_lock', 'pause', 'print', 'sys_req', 'shift', 'shift_l', 'shift_r', 'control_l', 'control_r', 'alt_l', 'alt_r', 'super_l', 'super_r', 'meta_l', 'meta_r',
+])
+const SHORTCUT_MODS = ['ctrl', 'control', 'alt', 'super', 'meta']
+
+/** Does this key press put text in the focused field? Only a known non-text key (Tab, Escape, arrows, F-keys, Return, ctrl/alt shortcuts other than paste) does not; every other keysym counts as text, and so does a paste. */
+export function keyTypesText(keys: string): boolean {
+  return keys.trim().split(/\s+/).filter(Boolean).some((chord) => {
+    const toks = chord.split('+').filter(Boolean).map((k) => k.toLowerCase())
+    if (!toks.length) return true // a bare "+"
+    if (toks.includes('xf86paste')) return true
+    if (toks.includes('insert') && toks.includes('shift')) return true
+    if (toks.some((k) => SHORTCUT_MODS.includes(k))) return (toks.includes('ctrl') || toks.includes('control')) && toks.includes('v')
+    return toks.some((k) => !(k === 'shift' || NON_TEXT_KEYS.has(k) || /^f\d{1,2}$/.test(k)))
+  })
+}
+
+/** Skip is on for this chat (the Bot's own switch, or a plugin's per-chat grant): nobody approves its actions. Same test as the loop's. */
+function autoApproved(c: ToolCtx): boolean {
+  const { ctx, t } = c
+  if ((ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions) return true
+  return ctx.plugins.list().some((m) => { try { return !!m.sessionSkip?.(ctx, t) } catch { return false } })
 }
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
@@ -194,6 +225,8 @@ export const computerTool: ToolDef = {
     if (!ACTIONS.includes(action)) throw new Error(`Unknown action "${String(i.action)}"`)
     const { ctx } = c
     const id = c.t.agent.id
+    // Skip waives the card, and a login click is not one of the kernel's floors: the owner types their own passwords.
+    if (i._sensitive === 'login' && autoApproved(c)) return LOGIN_REFUSED
     const sb = sandboxFor(ctx, c.t.agent)
     const d = sb.display
     if (!d) throw new Error('This computer has no screen.')
@@ -249,8 +282,13 @@ export const computerTool: ToolDef = {
     if (action === 'click_element' || action === 'type_element') {
       const [x, y] = raw!
       if (action === 'type_element' && control.active(id)) return held(c, 'type')
-      await d.input(id, { type: 'click', x, y })
-      if (action === 'type_element') await d.input(id, { type: 'type', text: str(i.text, 'text') })
+      const text = action === 'type_element' ? str(i.text, 'text') : ''
+      await d.input(id, { type: 'click', x, y }, { signal: c.signal })
+      // The click is what focuses the field, so judge after it.
+      if (action === 'type_element') {
+        if ((await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
+        await d.input(id, { type: 'type', text }, { signal: c.signal })
+      }
       await timing.sleep(timing.settleMs)
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT
@@ -260,11 +298,12 @@ export const computerTool: ToolDef = {
     }
     const da = toDisplayAction(i)!
     if (da.type === 'type' && control.active(id)) return held(c, action)
+    if ((da.type === 'type' || (da.type === 'key' && keyTypesText(da.keys))) && (await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
     if (action === 'mouse_move') {
-      await d.input(id, da)
+      await d.input(id, da, { signal: c.signal })
       return `Moved the pointer to [${raw![0]}, ${raw![1]}].`
     }
-    await d.input(id, da)
+    await d.input(id, da, { signal: c.signal })
     await timing.sleep(timing.settleMs)
     const s = await shot(c, d)
     if (!s.kept) return OWNER_HAS_IT

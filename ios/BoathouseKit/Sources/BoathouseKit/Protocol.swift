@@ -215,6 +215,12 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var rule: String?
     /// Auto mode's one-line reason for asking, set on pending cards.
     public var autoReason: String?
+    /// The raw command or change (what `detail` is built from).
+    public var command: String?
+    /// The server cut `command` or `detail`; structured so worker text cannot fake or hide it.
+    public var detailCut: Bool?
+    /// Answered on a plugin's own card: the chat draws no card for it.
+    public var folded: Bool?
 }
 
 public struct ChatRule: Codable, Sendable, Identifiable, Equatable {
