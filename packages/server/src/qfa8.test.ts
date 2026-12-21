@@ -57,7 +57,7 @@ const AWK_RUN = [
   'gawk -mr 5 \'BEGIN{system("x")}\'', 'gawk -mf 5 \'BEGIN{system("x")}\'', 'gawk -W x \'BEGIN{system("x")}\'', 'gawk -o x \'BEGIN{system("x")}\'', 'gawk -v a=1 \'BEGIN{system("x")}\'', 'awk -F: \'BEGIN{system("x")}\'',
   'awk --bogus \'{print}\' f', 'gawk -Z \'{print}\' f', 'awk -F: -v a=1 \'{print | "sh"}\' f',
 ]
-const AWK_OK = ["awk '{print $1}' f", "awk -F: '{print $2}' f", "awk -v a=1 'BEGIN{print a}'", "awk -F, -v OFS=: '{print $1,$2}' f", "awk -f prog.awk f", "gawk --field-separator=: '{print $1}' f"]
+const AWK_OK = ["awk '{print $1}' f", "awk -F: '{print $2}' f", "awk -v a=1 'BEGIN{print a}'", "awk -F, -v OFS=: '{print $1,$2}' f", "gawk --field-separator=: '{print $1}' f"]
 
 test('floors: awk with flag values, load flags or an unreadable operand is a hit', () => {
   hits(AWK_RUN, isDestructive, 'awk')

@@ -302,3 +302,17 @@ test('task resume on a model that refuses background turns: no prompt, no "Resum
     assert.equal(r.status, 'resumed')
   } finally { cleanup() }
 })
+
+t('sec-9-14: the service status (it names the plist path under the owner\'s home) is for the home device only', async ({ ctx }) => {
+  const app = (kind: string) => {
+    const a = new Hono()
+    a.use('*', async (c, next) => { c.set('principal' as never, { kind } as never); await next() })
+    recovery.routes!(a, ctx)
+    return a
+  }
+  for (const kind of ['device', 'scoped', 'public', 'anonymous']) assert.equal((await app(kind).request('/api/recovery/service')).status, 403, kind)
+  assert.equal((await new Hono().use('*', async (_c, next) => next()).request('/api/recovery/service')).status, 404) // sanity: no routes, no answer
+  const bare = new Hono(); recovery.routes!(bare, ctx)
+  assert.equal((await bare.request('/api/recovery/service')).status, 403, 'no principal at all')
+  assert.equal((await app('owner').request('/api/recovery/service')).status, 200)
+})

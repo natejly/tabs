@@ -27,6 +27,10 @@ export const clean = (s: string, max: number, keepLines = false): string => {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
 
+/** A card summary is cut at SUMMARY_DEFAULT; an approval card of a built-in plugin may ask for more (`inbox.approvalSummaryMax`), never past SUMMARY_CEILING. */
+export const SUMMARY_DEFAULT = 300
+export const SUMMARY_CEILING = 5000
+
 /** These already have their own card in the chat (approval, ask_owner, suggestion, handoff): a second one would duplicate it. */
 const HAS_CARD = /^(approval|approvals|widget|suggestion|handoff|result):/
 
@@ -71,6 +75,13 @@ export class Inbox {
     return g
   }
 
+  /** Only an approval card of a built-in plugin that declares `inbox.approvalSummaryMax` may exceed the default; the value is clamped to [default, ceiling]. */
+  private summaryMax(p: InboxPublish): number {
+    if (p.kind !== 'approval' || !this.ctx.plugins.isBuiltin(p.pluginId)) return SUMMARY_DEFAULT
+    const want = this.ctx.plugins.get(p.pluginId)?.inbox?.approvalSummaryMax
+    return typeof want === 'number' && Number.isFinite(want) ? Math.min(SUMMARY_CEILING, Math.max(SUMMARY_DEFAULT, Math.floor(want))) : SUMMARY_DEFAULT
+  }
+
   /**
    * Upsert by id. A re-publish updates the card in place (read state is the chat's own unread). A different `revision`, or a publish after the
    * card was closed (retracted or acted on), posts a fresh message. A source that already has a card of its own (`carded`, or a HAS_CARD id) posts nothing.
@@ -78,8 +89,9 @@ export class Inbox {
   publish(p: InboxPublish): InboxItem {
     const bot = this.home(p.agentId)
     if (!bot) throw new Error('no Bot to post to')
+    const summaryMax = this.summaryMax(p)
     const data: NoticeData = {
-      id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), p.pluginId === 'botcomputer' && p.kind === 'approval' ? 5000 : 300, p.pluginId === 'botcomputer' && p.kind === 'approval'), actionable: p.actionable,
+      id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), summaryMax, summaryMax > SUMMARY_DEFAULT), actionable: p.actionable,
       createdAt: p.createdAt ?? Date.now(),
       ...(p.fix ? { fix: p.fix } : {}),
       ...(p.row ? { row: p.row } : {}),

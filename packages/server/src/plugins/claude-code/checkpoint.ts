@@ -5,7 +5,7 @@ import { CODE_LOCAL_MACHINE } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'
-import { diffRange, git, gitIndexed } from './git.js'
+import { diffRange, git, gitIndexed, isSecretDiffPath } from './git.js'
 import { ownWorktree } from './ship.js'
 import { addEvent, codeBus, repoOf, sessions, type Rec } from './store.js'
 
@@ -116,6 +116,7 @@ async function worktreeTree(cwd: string, bigOut?: string[]): Promise<string> {
     await GI(cwd, idx, ['add', '-u'], {}, left())
     const keep = (await G(cwd, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: left() })).split('\0').filter((p) => {
       if (!p) return false
+      if (isSecretDiffPath(p)) { bigOut?.push(p); return false } // an unignored .env must not be copied into the snapshot's object store; listed as protected, so an undo never deletes it
       try { const st = fs.lstatSync(path.join(cwd, p)); if (st.isFile() && st.size > BIG) { bigOut?.push(p); return false } return true } catch { return false }
     })
     for (let i = 0; i < keep.length; i += 200) await GI(cwd, idx, ['add', '--', ...keep.slice(i, i + 200).map(prefixed)], {}, left())
