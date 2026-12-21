@@ -408,10 +408,10 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.keep-awake" label={t('Keep this Mac awake while work runs')} desc={t('Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.')}>
         <Switch checked={settings.keepAwake !== false} label={t('Keep this Mac awake while work runs')} onChange={(v) => void save({ keepAwake: v })} />
       </SettingRow>
-      <SettingRow setting="general.hold-to-quit" label={t('Hold ⌘Q to quit')} desc={t('A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.')}>
-        <Switch checked={settings.warnBeforeQuit !== false} label={t('Hold ⌘Q to quit')} onChange={(v) => void save({ warnBeforeQuit: v })} />
+      <SettingRow setting="general.hold-to-quit" label={t('Warn before quitting')} desc={t('Off, ⌘Q quits at once. On, a single ⌘Q only shows a hint: hold it or press it twice to quit. The Quit menu item and the tray always quit at once.')}>
+        <Switch checked={settings.warnBeforeQuit === true} label={t('Warn before quitting')} onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
-      {settings.warnBeforeQuit !== false && (
+      {settings.warnBeforeQuit === true && (
         <SettingRow setting="general.quit-mode" label={t('Quit shortcut')} desc={t('Hold ⌘Q or press it twice (default), or press it twice only. Turn the switch above off to quit on one press.')}>
           <Segmented<string> label={t('Quit shortcut')} value={settings.quitMode ?? 'hold'} options={[{ value: 'hold', label: t('Hold or press twice') }, { value: 'double', label: t('Press twice') }]} onChange={(v) => void save({ quitMode: v as SettingsT['quitMode'] })} />
         </SettingRow>
