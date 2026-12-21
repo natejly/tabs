@@ -5,7 +5,7 @@ import type { Ctx } from './ctx.js'
 import { outboundOf, serverToolName, untrustedOf, type ContextGroup } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
 import { intentNames, loadedTools, loadToolsDef, searchDef } from './toolsearch.js'
-import { providerCaps } from './providers/caps.js'
+import { capsOf, providerCaps } from './providers/caps.js'
 import { errMsg } from './util.js'
 import { TERMINAL_TOOLS } from './tools/terminal.js'
 import type { ToolDef, TurnState } from './tools/types.js'
@@ -158,10 +158,12 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const untrusted = new Set<string>()
   const untrustedFrom = new Map<string, ((output: string) => string | undefined)[]>()
   const readOnly = o.readOnly ?? !!agent.planMode
+  const caps = o.model ? capsOf(o.model) : undefined // no model known: every capability counts as met
+  const noTools = caps?.tools === false // the owner marked this model as unable to call tools: chat only
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
     if (o.child && m.childExcluded && !o.only) continue
-    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent, readOnly, o.model)
+    const v = o.provider ? m.forProvider?.(o.provider, ctx, agent, readOnly, o.model) : undefined
     const granted = !!o.only && !!o.child && (v?.tools ?? m.tools).some((d) => o.only!.includes(d.name)) // a worker naming one of a plugin's tools also gets its reads (heartbeat allowlists stay exact)
     const take = (name: string, ro = false) => {
       if (ctx.plugins.policy(m.id, name) === 'block') return false
@@ -169,8 +171,8 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       if (o.child && TERMINAL.has(name)) return false
       return true
     }
-    const shown = (def: ToolDef) => def.when?.(ctx, agent, o.session) !== false
-    for (const def of v?.tools ?? m.tools) {
+    const shown = (def: ToolDef) => def.when?.(ctx, agent, o.session) !== false && !(caps && def.requires?.some((f) => !caps[f]))
+    for (const def of noTools ? [] : v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name, !!def.readOnly)) continue
       if (readOnly && !def.readOnly) continue
       const hot = m.hot.includes(def.name)
@@ -178,7 +180,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       if (!shown(def)) continue
       entries.push({ plugin: m.id, name: def.name, hot, def: described(ctx, agent, def, o.session) })
     }
-    for (const param of v?.serverTools ?? m.serverTools ?? []) {
+    for (const param of noTools ? [] : v?.serverTools ?? m.serverTools ?? []) {
       const name = serverToolName(param)
       if (!readOnly && take(name)) entries.push({ plugin: m.id, name, hot: true, param }) // server tools are never deferred
     }
@@ -186,13 +188,13 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     for (const n of untrustedOf(m)) untrusted.add(n)
     for (const [n, f] of Object.entries(m.risk?.untrustedFrom ?? {})) untrustedFrom.set(n, [...(untrustedFrom.get(n) ?? []), f])
   }
-  for (const def of o.extra ?? []) entries.push({ plugin: def.plugin ?? 'extra', name: def.name, hot: true, def })
+  for (const def of noTools ? [] : o.extra ?? []) entries.push({ plugin: def.plugin ?? 'extra', name: def.name, hot: true, def })
   // Stable order: plugin id, then tool name.
   entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
   // native = Anthropic deferred search. auto + many on Anthropic = scoped (hot tools + load_tools). local = tool_search on other providers.
   const mode = ctx.settings.contextFor(agent).toolSearch
-  const anth = providerCaps(o.provider ?? 'anthropic').toolSearch
+  const anth = caps ? caps.toolSearch : o.provider ? providerCaps(o.provider).toolSearch : false
   const many = !o.all && mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD
   const search = anth && !o.all && (mode === 'native' || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
   const local = !anth && !o.all && (mode === 'local' || many)

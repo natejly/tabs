@@ -274,6 +274,7 @@ async function shot(c: ToolCtx, r: Omit<Read, 'op' | 'ref' | 'text' | 'keys'>): 
     if (!png) return '\nScreenshot unavailable: agent-desktop returned no image.'
     if (Buffer.byteLength(png, 'base64') > MAX_PNG) return '\nScreenshot skipped: the image is over 5 MB.'
     if (!c.attach) return '\nScreenshot unavailable here.'
+    if (c.can && !c.can('imageResults')) return '\nScreenshot skipped: this model does not read images in tool results; use the element tree.'
     c.attach([{ mediaType: 'image/png', dataBase64: png }])
     return '\nScreenshot attached.'
   } catch (e) {

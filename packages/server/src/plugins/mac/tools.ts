@@ -155,6 +155,7 @@ export const hostTools: ToolDef[] = [
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-pdf-'))
       try {
         if (i.mode === 'images') {
+          if (c.can && !c.can('imageResults')) return `${i.path}: this model does not read images in tool results. Read the text: host_read_pdf without mode images.`
           const file = path.join(dir, 'in.pdf')
           fs.writeFileSync(file, bytes)
           let n = 0, pages = 0

@@ -58,6 +58,7 @@ async function wholeText(c: ToolCtx, a: Attachment): Promise<string> {
 const MAX_SHOWN = 4 // page images per call, as host_read_pdf
 /** PDF pages as images the model sees, or the original image; page PNGs are cached under pagecache/. `range` is the 1-based [from, to] (at most MAX_SHOWN are rendered). */
 async function showImage(c: ToolCtx, a: Attachment, range: [number, number] | undefined, head: (n: string) => string): Promise<string> {
+  if (c.can && !c.can('imageResults')) return `Cannot show "${a.name}" as an image: this model does not read images in tool results. Read the text: attachment_read without image.`
   const root = c.ctx.cfg.dataRoot, src = a.blobId ? blobPath(root, a.blobId) : undefined
   if (a.kind === 'image') {
     if (!src || !fs.existsSync(src) || !/^image\/(png|jpeg|gif|webp)$/.test(a.mediaType)) return head('an image already shown in the message')

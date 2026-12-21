@@ -94,6 +94,7 @@ export const boxTools: ToolDef[] = [
   },
   {
     name: 'box_view_image',
+    requires: ['vision', 'imageResults'],
     description: 'Look at an image file on your own computer (a rendered slide, chart, screenshot). Use it to check your own visual work.',
     properties: { path: S('Absolute path, or relative to /home/box (.png, .jpg or .jpeg, up to 5 MB)') },
     required: ['path'],

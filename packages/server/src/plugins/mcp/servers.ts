@@ -457,6 +457,22 @@ function resultText(r: { content?: unknown; isError?: boolean; structuredContent
   return text || (r.structuredContent ? JSON.stringify(r.structuredContent) : '(empty)')
 }
 
+export const MAX_MCP_IMAGES = 4
+export const MAX_MCP_IMAGE_BYTES = 5 * 1024 * 1024
+const IMAGE_MIME = /^image\/(png|jpeg|gif|webp)$/
+/** Image parts a model can be shown: valid base64 in a known image type, at most 4, each under 5 MiB. Bytes never go into text. */
+export function imagesOf(r: { content?: unknown }): { mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; dataBase64: string }[] {
+  const parts = Array.isArray(r.content) ? (r.content as { type?: string; data?: unknown; mimeType?: unknown }[]) : []
+  const out: { mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; dataBase64: string }[] = []
+  for (const p of parts) {
+    if (out.length >= MAX_MCP_IMAGES) break
+    if (p?.type !== 'image' || typeof p.data !== 'string' || typeof p.mimeType !== 'string' || !IMAGE_MIME.test(p.mimeType)) continue
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(p.data) || Math.floor((p.data.length * 3) / 4) > MAX_MCP_IMAGE_BYTES) continue
+    out.push({ mediaType: p.mimeType as 'image/png', dataBase64: p.data })
+  }
+  return out
+}
+
 // ---- the runtime manifest of one server ----
 /** The class of one stored tool: from the owner's labels (never the raw listing), the trust switch and the name. Deterministic from stored data. */
 export const classOf = (rec: McpServer, t: McpTool): ToolClass => classify({ name: t.name, annotations: rec.labels?.tools[t.name] }, { trustHints: rec.trustHints === true })
@@ -492,6 +508,8 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
         const wrapped = wrapResult(rec.name, lim ? cap(resultText(r as never), Math.min(lim * 4, MAX_RESULT)) : resultText(r as never))
         if (r.isError) { failed = new Error(wrapped); throw failed } // the server's error text is third-party data too
         await postApp(ctx, c, client, rec, t, input, r as never, limits.callMs)
+        const imgs = imagesOf(r as never)
+        if (imgs.length) c.attach?.(imgs) // a blind model gets the wire's text note and the loop's owner notice
         return wrapped
       } catch (e) {
         const aborted = e instanceof Error && c.signal.aborted

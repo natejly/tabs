@@ -1,7 +1,7 @@
 import { derefSecret } from '../secrets/providers.js'
 import { open } from '../../secrets.js'
 import type { Ctx } from '../../ctx.js'
-import { providerOf } from '../../providers/models.js'
+import { isCliChat, providerOf } from '../../providers/models.js'
 import type { ToolParam } from '../../claude.js'
 import type { SearchProvider } from '../../slots.js'
 import { serverToolName, type PluginManifest } from '../types.js'
@@ -28,6 +28,18 @@ const brave = async (query: string, o: { signal?: AbortSignal }): Promise<string
 // `search` is a getter so the key is read per call: no key, no local search.
 const braveOnly: SearchProvider = { host: BRAVE_HOST, get search() { return braveKey() ? brave : undefined } }
 const ownSearch: SearchProvider = { host: BRAVE_HOST, serverTools: (p) => SERVER_TOOLS[p] ?? [], get search() { return braveOnly.search } }
+
+export const NO_SEARCH_NOTICE = 'This model has no built-in web search and no Brave Search key is set, so the Bot can read a page from a link but cannot search the web. Add a Brave Search API key in Settings > Web, or pick an Anthropic or OpenAI model.'
+const hinted = new Set<string>()
+/** The owner hint text when this turn's model has no web search (no server tool, no Brave key), else undefined. */
+export function searchHint(ctx: Ctx, agent: Parameters<NonNullable<PluginManifest['forProvider']>>[2], model: string): string | undefined {
+  const p = providerOf(model)
+  if (p === 'claude-cli' || isCliChat(p)) return undefined // a coding CLI's own sign-in brings its own tools: no nagging every plan chat
+  let sp: SearchProvider
+  try { sp = ctx.slots.get('search', { agent }) } catch { return undefined } // another provider is chosen: its own status speaks
+  if (sp.search || sp.serverTools?.(p).some((t) => serverToolName(t) === 'web_search')) return undefined
+  return NO_SEARCH_NOTICE
+}
 
 /**
  * Which tools a turn gets comes from the chosen search provider: its server tools for this model, else its local search.
@@ -58,6 +70,13 @@ const web: PluginManifest = {
     const st = readOnly ? [] : sp.serverTools?.(p) ?? [] // read-only turns drop server tools, so keep the local read-only ones
     if (st.some((t) => serverToolName(t) === 'web_search')) return { serverTools: st, tools: st.some((t) => serverToolName(t) === 'web_fetch') ? [] : [webFetchTool] }
     return { tools: sp.search ? [webFetchTool, webSearchTool] : [webFetchTool], serverTools: [] }
+  },
+  // Once per chat, tell the owner (not only the model) that search is missing and where to fix it.
+  notes: async (ctx, agent, m) => {
+    if (!m.owner || !m.t || hinted.has(m.t.mSessionId)) return undefined
+    const text = searchHint(ctx, agent, ctx.settings.modelFor(agent, m.t.mSessionId))
+    if (text) { hinted.add(m.t.mSessionId); ctx.tx.add(m.t.tAgentId, m.t.tSessionId, { kind: 'notice', text }, m.t.author) }
+    return undefined
   },
   // The guide follows the tools the turn really has: nothing extra on Anthropic, a one-line note elsewhere.
   context: (ctx, agent, has) => {

@@ -66,6 +66,7 @@ export async function renderHtml(html: string, o: { width: number; dark: boolean
 
 export const htmlPreviewTool: ToolDef = {
   name: 'html_preview',
+  requires: ['vision', 'imageResults'],
   readOnly: true,
   description: 'Check a self-contained HTML page (a chart, diagram or mockup) before you publish it: renders it in a headless browser and returns a PNG of it, its content height and any console errors. Fix what it shows, then publish with html_render. Network requests to private addresses are blocked.',
   properties: { html: S('The full HTML document'), width: { type: 'number', description: 'Viewport width in px (320 to 1920, default 800)' }, theme: { type: 'string', enum: ['light', 'dark'], description: 'Colour scheme the page sees (default light)' } },

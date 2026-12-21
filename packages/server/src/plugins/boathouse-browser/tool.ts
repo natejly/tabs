@@ -534,6 +534,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
         case 'get_text': return await pageSummary(ctx, s, t.targetId, site, B.GET_TEXT, typeof args.offset === 'number' ? args.offset : 0)
         case 'screenshot': {
+          if (c.can && !c.can('imageResults')) return 'A screenshot needs a model that reads images. Use read_page or get_text instead.'
           const data = await B.screenshot(s, t.targetId)
           c.attach?.([{ mediaType: 'image/jpeg', dataBase64: data }])
           return 'Screenshot attached.'

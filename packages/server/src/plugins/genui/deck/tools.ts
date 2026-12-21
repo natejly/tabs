@@ -133,6 +133,7 @@ const check: ToolDef = {
 
 const view: ToolDef = {
   name: 'deck_view',
+  requires: ['vision', 'imageResults'],
   description: 'Look at a rendered slide image (a PNG path from deck_render, e.g. decks/<job>/render-deck/slide-01.png, or its grid.png). Use it to check your own visual work.',
   properties: { page: S('Image path from deck_render (.png, .jpg or .jpeg, up to 5 MB)') },
   required: ['page'],
