@@ -22,7 +22,6 @@ import { openFileTab } from './fileTab'
 import { rememberScroll, scrollOf } from './fileScroll'
 import { ReviewSelection } from './ReviewSelection'
 import { useReviews } from './reviewComments'
-import { OpenInEditor } from '../../../components/OpenInEditor'
 import { HOST, hostApi, viewApi, type FileEntry, type HostFolder, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
@@ -184,7 +183,6 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   }, [p, draft, session.id, path])
   const name = path.split('/').pop() ?? path
   const filesHere = useFilesHere(session.machineId)
-  const editor = filesHere && typeof window.desktop?.openInEditor === 'function'
   const { select } = useApp()
   const asPage = filesHere && !session.id.startsWith(HOST) && isHtmlFileName(name) && typeof window.desktop?.htmlPage?.open === 'function' // an HTML file of a session on this computer opens as a web page; a pick on it goes to this session
   const working = session.live && session.state === 'running'
@@ -224,7 +222,6 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
           <Button size="sm" variant="primary" data-testid="files-save" disabled={saving || (!autosave && !dirty)} aria-busy={saving || undefined} onClick={() => { if (!dirty) setDraft(null); else void save() }}>{autosave ? t('Done') : t('Save')}</Button>
         </>}
         {asPage && draft === null && <Button size="sm" variant="ghost" icon="globe" data-testid="files-as-page" onClick={() => { openItem(newFileTab(session.agentId, { kind: 'path', path: `${session.cwd.replace(/\/$/, '')}/${path}`, sessionId: session.id })); select(session.agentId) }}>{t('Open as page')}</Button>}
-        {editor && draft === null && <OpenInEditor file={`${session.cwd.replace(/\/$/, '')}/${path}`} />}
       </div>
       {crumbMenu && <ContextMenu x={crumbMenu.x} y={crumbMenu.y} items={crumbMenu.items} onClose={() => setCrumbMenu(null)} label={crumbMenu.label} />}
       {gone && <div className="fv-note" data-testid="files-gone"><Banner kind="error">{t('This file was renamed or deleted. It is shown as it was.')}</Banner></div>}

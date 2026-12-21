@@ -7,13 +7,19 @@ import { IntegrationCard } from '../components/apps/IntegrationCard'
 import { IntegrationStub } from '../components/apps/IntegrationStub'
 import { cardState, connectable, groupItems, rowOf, signInAgain, type CardAction } from '../lib/integrations'
 import { useAppsFilter } from '../lib/appsFilter'
-import { on } from '../lib/bus'
+import { AppIcon } from '../components/apps/AppIcon'
+import { Card } from '../components/apps/AppCard'
+import { useApp } from '../context'
+import { builtInIntegrations } from '../plugins/registry'
+import { openAppNext } from '../lib/tour'
+import { emit, on } from '../lib/bus'
 import { takeIntegration } from '../lib/tour'
 import { Banner, Button, EmptyState, SkeletonList } from '../ui'
 import { t } from '../../../shared/i18n'
 
 /** Settings > Integrations: the catalog of services a Bot can connect to, one card each, with a one-click Connect. Hand-added MCP servers stay on Connections > Apps. */
 export function IntegrationsPage() {
+  const { navigate } = useApp()
   const q = useAppsFilter() // the Settings search box above narrows the cards
   const [items, setItems] = useState<IntegrationItem[] | null>(null)
   const [rows, setRows] = useState<AppRow[]>([])
@@ -57,6 +63,10 @@ export function IntegrationsPage() {
   if (opened) return <IntegrationStub item={opened} row={rowOf(opened, rows)} state={stateOf(opened)} busy={busy === opened.id} onBack={() => { setOpen(null); load() }} onAction={(a) => void act(opened, a)} onChanged={load} />
 
   const groups = groupItems(items ?? [], q)
+  const builtins = builtInIntegrations.flatMap(({ id, title }) => {
+    const row = rows.find((r) => r.id === id)
+    return row && `${title} ${row.name} ${row.description}`.toLowerCase().includes(q.trim().toLowerCase()) ? [{ row, title }] : []
+  })
   const connecting = item(typeof dialog === 'string' && dialog !== 'custom' ? dialog : null)
   return (
     <div className="page">
@@ -65,6 +75,13 @@ export function IntegrationsPage() {
       {items === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups" data-setting="integrations.list">
           <p className="hint">{t('Services your Bots can use. Connect one, review its tools, then turn it on for a Bot.')}</p>
+          {builtins.length > 0 && <section className="sec" aria-label={t('Built in')}>
+            <h2 className="sec-title">{t('Built in')}</h2>
+            <div className="app-grid">{builtins.map(({ row, title }) => (
+              <Card key={row.id} icon={<AppIcon icon={row.icon} name={row.name} homepage={row.homepage} />} title={title} desc={row.description}
+                pill={row.name} tone="" onClick={() => { openAppNext(row.id); emit('apps:open'); navigate('apps') }} />
+            ))}</div>
+          </section>}
           {groups.map((g) => (
             <section key={g.category} className="sec" aria-label={g.title}>
               <h2 className="sec-title">{g.title}</h2>
@@ -73,7 +90,7 @@ export function IntegrationsPage() {
               </div>
             </section>
           ))}
-          {q && groups.length === 0 && <EmptyState title={t('No matches')} />}
+          {q && !builtins.length && groups.length === 0 && <EmptyState title={t('No matches')} />}
           <section className="sec" aria-label={t('Custom')}>
             <div className="app-grid">
               <div className="row gap wrap" data-setting="integrations.add-server">

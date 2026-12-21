@@ -62,7 +62,7 @@ function Section({ title, label, children, actions }: { title?: string; label: s
   )
 }
 
-export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void; /** The goal as the tab shows it (the owner's change at once, then the server's). */ goal?: CodeSession['goal']; onGoal(text: string | null): Promise<boolean>; goalBusy: boolean }) {
+export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalBusy }: { children?: ReactNode; s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void; /** The goal as the tab shows it (the owner's change at once, then the server's). */ goal?: CodeSession['goal']; onGoal(text: string | null): Promise<boolean>; goalBusy: boolean }) {
   const id = s.id
   const det = usePoll(() => detailsApi.get(id), 60_000, id) // git changes arrive as `code:git` (the server watches); the slow poll only covers a missed event
   const git = usePoll(() => gitState(id).catch(() => null), 60_000, id)
@@ -177,9 +177,8 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   return (
     <aside className="dp" ref={panel} data-testid="code-details" aria-label={t('Session details')}>
       <div className="dp-card">
+        {children && <div className="dp-sec dp-session">{children}</div>}
         {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || t('Loading…')}</p></div>}
-
-        <GoalSection goal={goal} last={s.lastGoal} busy={goalBusy} onSet={onGoal} />
 
         {hasWorkspace && (
           <Section label={t('workspace')}>
@@ -187,10 +186,6 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
               {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
             <SessionRepos s={s} />
-            <MachineLoad sessionId={id} machineId={s.machineId} />
-            {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title={t('A new worktree from where this session is now. This one keeps running.')} onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">{t('Fork session')}</span></Button>}
-            {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
-            <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
             {actionMenu.length > 0 && (
               <div className="dp-split" data-testid="dp-actions">
                 <MenuTrigger label={t('Project actions')} items={actionMenu}>
@@ -240,23 +235,6 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
           </Section>
         )}
 
-        {showVc && <Section label={t('pull-requests')} title={t('Pull requests')}><PullRequests s={s} /></Section>}
-        <Section label={t('linked-issues')} title={t('Linked items')}><LinkedIssues s={s} /></Section>
-
-        {isClaude(s) && <CcUsage s={s} />}
-        {s.engine === 'codex' && <CodexUsage s={s} />}
-        <BoundLimits engine={s.engine ?? 'claude-code'} profileId={s.profile?.id} />
-
-        {routines.some((r) => r.code?.sessionId === id && r.state !== 'done') && (
-          <Section label={t('automations')} title={t('Automations')}><AutomationsSection sessionId={id} /></Section>
-        )}
-
-        {(s.tasks ?? []).some((t) => taskLive(t.status)) && (
-          <Section label={t('tasks')} title={t('Background tasks')}>
-            <Tasks tasks={s.tasks ?? []} onStop={stopTask} defaultOpen />
-          </Section>
-        )}
-
         {list.length > 0 && (
           <Section label={t('servers')} title={t('Servers')}>
             <ul className="dp-servers" data-testid="dp-servers">
@@ -274,6 +252,34 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
                 <Icon name={hidden > 0 ? 'chevronDown' : 'chevronUp'} /><span className="dp-label">{hidden > 0 ? `Show ${Math.min(hidden, SERVER_PAGE)} more` : t('Show less')}</span>
               </Button>
             )}
+          </Section>
+        )}
+
+        {hasWorkspace && (
+          <div className="dp-sec">
+            <MachineLoad sessionId={id} machineId={s.machineId} />
+            {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title={t('A new worktree from where this session is now. This one keeps running.')} onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">{t('Fork session')}</span></Button>}
+            {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
+            <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
+          </div>
+        )}
+
+        <GoalSection goal={goal} last={s.lastGoal} busy={goalBusy} onSet={onGoal} />
+
+        {showVc && <Section label={t('pull-requests')} title={t('Pull requests')}><PullRequests s={s} /></Section>}
+        <Section label={t('linked-issues')} title={t('Linked items')}><LinkedIssues s={s} /></Section>
+
+        {isClaude(s) && <CcUsage s={s} />}
+        {s.engine === 'codex' && <CodexUsage s={s} />}
+        <BoundLimits engine={s.engine ?? 'claude-code'} profileId={s.profile?.id} />
+
+        {routines.some((r) => r.code?.sessionId === id && r.state !== 'done') && (
+          <Section label={t('automations')} title={t('Automations')}><AutomationsSection sessionId={id} /></Section>
+        )}
+
+        {(s.tasks ?? []).some((t) => taskLive(t.status)) && (
+          <Section label={t('tasks')} title={t('Background tasks')}>
+            <Tasks tasks={s.tasks ?? []} onStop={stopTask} defaultOpen />
           </Section>
         )}
 

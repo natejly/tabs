@@ -4,9 +4,9 @@ import type { CodeSession } from '@boathouse/protocol'
 export const COMPACT_COMPOSER_PX = 620
 export const compactComposer = (width: number | null): boolean => width !== null && width > 0 && width < COMPACT_COMPOSER_PX
 
-/** T3 shows the branch and worktree strip before a thread's first message, and after it only when Settings > Appearance > Composer context is on. A folder that is not git has no branch to show. */
+/** The optional branch toolbar stays out of the composer unless explicitly enabled. */
 export function contextStripShows(s: Pick<CodeSession, 'turns' | 'vcs'>, keep: boolean): boolean {
-  return s.vcs !== 'none' && (s.turns === 0 || keep)
+  return s.vcs !== 'none' && keep
 }
 
 /** What the workspace chip says: where the session's files are. */
