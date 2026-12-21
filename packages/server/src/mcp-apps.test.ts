@@ -6,7 +6,7 @@ import { McpServer as SdkServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { createApp } from './http.js'
-import { apps, buildCsp, cspOf, domainOk, UI_MIME, uiOf, viewOf, withCsp } from './plugins/mcp/app.js'
+import { apps, buildCsp, checkViewSize, cspOf, domainOk, UI_MIME, uiOf, viewOf, withCsp } from './plugins/mcp/app.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
 
@@ -98,7 +98,11 @@ test('pure: the policy is a meta before any author markup; the MIME type must ma
   assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, text: HTML })?.html, HTML)
   assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, blob: Buffer.from(HTML).toString('base64') })?.html, HTML)
   assert.equal(viewOf({ uri: 'https://x/y', mimeType: UI_MIME, text: HTML }), undefined)
-  assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, text: 'x'.repeat(5 * 1024 * 1024 + 1) }), undefined)
+  const big = 2 * 1024 * 1024
+  assert.equal(viewOf({ uri: URI, mimeType: UI_MIME, text: 'x'.repeat(big) })?.html.length, big) // at the cap is fine
+  for (const c of [{ text: 'x'.repeat(big + 1) }, { text: 'é'.repeat(big / 2 + 1) }, { blob: Buffer.from('x'.repeat(big + 1)).toString('base64') }, { blob: 'A'.repeat(big * 2) }]) {
+    assert.throws(() => viewOf({ uri: URI, mimeType: UI_MIME, ...c }), /larger than 2 MB, so it is not shown/) // was 5 MB, and a silent skip
+  }
 })
 
 test('the client declares io.modelcontextprotocol/ui with the app MIME type', async () => {
@@ -269,4 +273,10 @@ test('ui/message asks first and is sent as scripted text only after the owner al
   assert.equal(sent.length, 1)
   assert.equal(sent[0]!.scripted, true)
   assert.match(String(sent[0]!.text), /please book it/)
+})
+
+test('a view stored before the cap was lowered is refused when opened (413), one at the cap is fine', () => {
+  const big = 2 * 1024 * 1024
+  assert.doesNotThrow(() => checkViewSize('x'.repeat(big)))
+  assert.throws(() => checkViewSize('x'.repeat(big + 1)), (e: { status?: number }) => e.status === 413)
 })

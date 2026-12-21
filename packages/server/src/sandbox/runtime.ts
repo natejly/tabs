@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { log } from '../log.js'
 import { resourcePath } from '../resources.js'
-import { binDirs } from '../plugins/computer/backend.js'
+import { binDirs } from './bindirs.js'
 
 /**
  * App-managed, pinned toolchain for sandboxed scripts at `<dataRoot>/runtimes/deck` (the dir and `deck.lock.json` keep the name from when only decks
