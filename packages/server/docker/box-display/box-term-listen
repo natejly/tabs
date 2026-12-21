@@ -2,9 +2,11 @@
 # Runs as `box`, started by the server after box-display. Idempotent: returns at once; a detached loop opens a window per line written to /tmp/.box-term.
 F=/tmp/.box-term
 if [ "$1" != --loop ]; then
+  box-a11y-bus >/dev/null 2>&1 || true # the Bot's own accessibility bus (one per user; best effort)
   pgrep -r R,S,D -u box -f 'box-term-listen --[l]oop' >/dev/null || setsid nohup "$0" --loop >/dev/null 2>&1 </dev/null &
   exit 0
 fi
+eval "$(box-a11y-bus env 2>/dev/null)" # windows opened here (lxterminal, pcmanfm) join box's bus
 [ -p $F ] || { rm -f $F; mkfifo -m 622 $F; }
 exec 3<>$F
 while read -r W <&3; do

@@ -14,7 +14,7 @@
     "e2e:deck": "DECK_E2E=1 tsx --test --test-timeout=900000 src/eval/deck/deck.e2e.test.ts",
     "typecheck": "tsc --noEmit",
     "chaos": "tsx --test --test-concurrency=2 --test-timeout=120000 src/chaos/*.chaos.ts",
-    "box:build": "docker build -t boathouse-box-display:2 docker/box-display",
+    "box:build": "docker build -t boathouse-box-display:4 docker/box-display",
     "eval:ctxindex": "tsx src/eval/ctxindex.ts",
     "eval:automode": "tsx src/eval/automode.eval.ts",
     "eval:replay": "tsx src/eval/replay-cli.ts",

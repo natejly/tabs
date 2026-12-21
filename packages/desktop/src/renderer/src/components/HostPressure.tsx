@@ -3,7 +3,8 @@ import type { HeavyAgent, MachinePressure } from '@boathouse/protocol'
 import { api } from '../api'
 import { codeApi } from '../plugins/claude-code/api'
 import { notifyError } from '../context'
-import { askConfirm, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { useEffect, useRef, useState } from 'react'
+import { askConfirm, Button, MenuTrigger, Popover, Tip, type MenuEntry } from '../ui'
 import { issueKey, useHostPressure, visibleMachines, type HideFor } from '../lib/hostPressure'
 import { Icon } from './icons'
 import { t } from '../../../shared/i18n'
@@ -46,13 +47,38 @@ function Roomy({ rooms, refresh }: { rooms: { machineId: string; label: string }
   )
 }
 
-/** The sidebar notice (a pill on a narrow window): "Low on memory", "Almost out of disk space", "Machine overloaded", "Disk I/O waits", per computer. */
+/** The full words of a notice, one line per computer: the accessible name and tooltip of the rail tile. */
+export const pressureText = (machines: MachinePressure[]): string => machines.map((m) => `${machines.length > 1 && !m.local ? `${m.label}: ` : ''}${m.issues.map((i) => i.label).join(' · ')}`).join('. ')
+
+/**
+ * The sidebar notice: "Low on memory", "Almost out of disk space", "Machine overloaded", "Disk I/O waits", per computer.
+ * The rail is an icon column, so it is one rail-sized status tile (a warning glyph in the severity colour). Its tooltip and accessible name carry the full text;
+ * a click or Enter opens the cards (with the Hide menu and Force stop) in a popover beside it.
+ */
 export function HostPressureNotice() {
   const { data, hidden, hide, refresh } = useHostPressure()
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
   const shown = data ? visibleMachines(data.machines, hidden) : []
+  useEffect(() => { if (open && !shown.length) setOpen(false) }, [open, shown.length])
   if (!data || !shown.length) return null
+  const text = pressureText(shown)
+  const bad = shown.some((m) => m.issues.some((i) => i.level === 'critical'))
   return (
-    <div className="hp" role="status" data-testid="host-pressure">
+    <div className="hp-rail" role="status" data-testid="host-pressure">
+      <Tip label={text} side="right">
+        <button ref={btn} type="button" className={`rail-tile hp-tile ${bad ? 'bad' : 'warn'}`} data-nav-item="" data-id="host-pressure" aria-label={text} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <Icon name="warn" size={20} />
+        </button>
+      </Tip>
+      {open && <Popover anchor={btn} onClose={() => setOpen(false)} side="right" align="end" offset={10} role="dialog" label={text} className="hp-panel"><div className="hp">{cards(shown, data, hide, refresh)}</div></Popover>}
+    </div>
+  )
+}
+
+function cards(shown: MachinePressure[], data: NonNullable<ReturnType<typeof useHostPressure>['data']>, hide: (m: MachinePressure, how: HideFor) => void, refresh: () => void) {
+  return (
+    <>
       {shown.map((m) => (
         <section key={issueKey(m)} className={`hp-card ${m.issues.some((i) => i.level === 'critical') ? 'bad' : 'warn'}`} aria-label={`${m.label}: ${m.issues.map((i) => i.label).join(', ')}`}>
           <div className="hp-head">
@@ -65,7 +91,7 @@ export function HostPressureNotice() {
           {m.local && <Roomy rooms={data.roomy} refresh={refresh} />}
         </section>
       ))}
-    </div>
+    </>
   )
 }
 

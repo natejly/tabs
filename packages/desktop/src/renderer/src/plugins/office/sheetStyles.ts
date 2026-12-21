@@ -4,6 +4,7 @@ import { parseCf, type CfBlock } from './sheetCond'
 import { colorOf, DEFAULT_THEME, tint } from './sheetColor'
 import { parseXml } from './xml'
 import { sheetPaths } from './xlsxPatch'
+import { BLACK } from '../../lib/artColors'
 
 export type EdgeStyle = 'thin' | 'medium' | 'thick' | 'dashed' | 'dotted' | 'double' | 'hair'
 export interface Edge { style: EdgeStyle; color: string }
@@ -47,7 +48,7 @@ const edge = (b: Element | undefined, name: string, theme: string[]): Edge | und
   const e = kids(b, name)[0]
   const st = e?.getAttribute('style')
   if (!e || !st || !EDGES[st]) return undefined
-  return { style: EDGES[st]!, color: colorOf(kids(e, 'color')[0], theme) ?? '#000000' }
+  return { style: EDGES[st]!, color: colorOf(kids(e, 'color')[0], theme) ?? BLACK }
 }
 
 const BUILTIN_NF: Record<number, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??', 14: 'm/d/yy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'm/d/yy h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mmss.0', 48: '##0.0E+0', 49: '@' }

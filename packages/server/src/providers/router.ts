@@ -1,9 +1,8 @@
 import type { AnyProviderId } from '@boathouse/protocol'
 import { ConfigError, type BetaMessage, type ClaudeClient } from '../claude.js'
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
-import { createLocalComplete } from '../plugins/local/complete.js'
 import { createFireworks } from './fireworks.js'
-import { ATTENDED, providerClient } from './cliclient.js'
+import { ATTENDED, providerClient, providerCompleterFactory, type Completer } from './cliclient.js'
 import { isCliChat, splitModel, type CliChatProvider } from './models.js'
 import { createOpenAI } from './openai.js'
 
@@ -18,7 +17,12 @@ export function createRouter(key: (p: AnyProviderId, model?: string) => string |
   const openai = createOpenAI({ key: () => undefined, fetch: f, plan })
   const localBaseOf = (m?: string) => localBase?.(m) || (() => { throw new Error('No local model server is running') })()
   const local = createFireworks({ name: 'Local', key: (m) => key('local', m) || 'local', fetch: f, base: localBaseOf })
-  const localComplete = createLocalComplete({ key: (m) => key('local', m) || 'local', fetch: f, base: localBaseOf })
+  // One completer per provider id, built on first use from the registry (a memo, so its probe caches live as long as the router).
+  const completers = new Map<string, Completer | null>()
+  const completerOf = (p: string): Completer | undefined => {
+    if (!completers.has(p)) completers.set(p, providerCompleterFactory(p)?.({ key: (m) => key(p as AnyProviderId, m), fetch: f, base: localBaseOf }) ?? null)
+    return completers.get(p) ?? undefined
+  }
   const pick = (m: string) => {
     const { provider } = splitModel(m)
     if (isCliChat(provider)) {
@@ -34,12 +38,13 @@ export function createRouter(key: (p: AnyProviderId, model?: string) => string |
     /** Only the ChatGPT login and local models complete; the Claude plan (one CLI spawn per call), Cursor and Grok never do, and a missing client cannot throw here. */
     canComplete(model) {
       const p = splitModel(model).provider
-      return p === 'openai' ? openai.canComplete!(model) : p === 'local' ? localComplete.canComplete(model) : 'no'
+      return p === 'openai' ? openai.canComplete!(model) : completerOf(p)?.canComplete(model) ?? 'no'
     },
     async complete(req) {
       const p = splitModel(req.model).provider
       if (p === 'openai') return openai.complete!(req)
-      if (p === 'local') return localComplete.complete(req)
+      const c = completerOf(p)
+      if (c) return c.complete(req)
       throw new ConfigError('This model cannot do inline completions.')
     },
     async stream(req, h) {

@@ -13,7 +13,7 @@ const watches: PluginManifest = {
   name: 'Watches',
   icon: 'eye',
   version: '1.0.0',
-  description: 'Standing monitors that wake a Bot only when a repo, pull request, CI run, page, log or command output really changes',
+  description: 'Standing monitors that wake a Bot only when a repo, PR, CI run, page, log or command output changes',
   tools: watchTools,
   hot: ['watch_create'],
   outbound: [],

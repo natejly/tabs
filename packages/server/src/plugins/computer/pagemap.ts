@@ -90,11 +90,26 @@ export function centerOf(b: [number, number, number, number]): [number, number] 
 }
 
 const maps = new Map<string, Map<number, [number, number]>>()
-export function rememberElements(agentId: string, els: { n: number; bbox: [number, number, number, number] }[]): void {
+const names = new Map<string, Map<number, string>>()
+export function rememberElements(agentId: string, els: { n: number; bbox: [number, number, number, number]; name?: string }[]): void {
   maps.set(agentId, new Map(els.map((e) => [e.n, centerOf(e.bbox)])))
+  names.set(agentId, new Map(els.map((e) => [e.n, e.name ?? ''])))
 }
 export function elementCenter(agentId: string, n: number): [number, number] | undefined {
   return maps.get(agentId)?.get(n)
+}
+/** The name the page map showed for [n] ('' when it had none, undefined when there is no such element). */
+export function elementName(agentId: string, n: number): string | undefined {
+  return names.get(agentId)?.get(n)
+}
+/** The highest page-map number of the last look (0 when there was none): native nodes are numbered after it. */
+export function lastElementNumber(agentId: string): number {
+  return Math.max(0, ...(maps.get(agentId)?.keys() ?? []))
+}
+/** Forget this Bot's page-map numbers (the Bot was deleted). */
+export function forgetElements(agentId: string): void {
+  maps.delete(agentId)
+  names.delete(agentId)
 }
 
 const onScreen = (r: [number, number, number, number]): boolean =>
