@@ -5,7 +5,7 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { HttpError } from '../../util.js'
-import { fieldsOf } from '../claude-code/elicit.js'
+import { elicitUrl, fieldsOf, secretish } from '../claude-code/elicit.js'
 import type { WidgetType } from '../types.js'
 
 /**
@@ -33,13 +33,6 @@ export async function withCall<T>(ctx: Ctx, id: string, c: ToolCtx, fn: () => Pr
   try { return await fn() } finally { list.splice(list.indexOf(c), 1) }
 }
 
-/** Passwords, keys and payment data are never collected through a form (the spec forbids it too). */
-const SECRET = /\b(pass(word|phrase|code)?|pwd|secret|api key|access token|auth token|private key|credit|card number|cvv|cvc|ssn|social security|iban|routing number)\b/i
-const secretish = (schema: Record<string, unknown> | undefined): boolean => {
-  const props = schema && typeof schema.properties === 'object' && schema.properties ? (schema.properties as Record<string, Record<string, unknown>>) : {}
-  return Object.entries(props).some(([k, p]) => p?.format === 'password' || SECRET.test(`${k} ${p?.title ?? ''} ${p?.description ?? ''}`.replace(/[_-]/g, ' ')))
-}
-
 /** Titled enums (`oneOf` of consts) become plain enums so the shared field parser sees them; the const is what goes back. */
 const flat = (schema: Record<string, unknown> | undefined): Record<string, unknown> | undefined => {
   const props = schema?.properties as Record<string, Record<string, unknown>> | undefined
@@ -56,9 +49,9 @@ export function elicitHandler(ctx: Ctx, id: string, name: () => string) {
     const server = name()
     const call = calls.get(ctx)?.get(id)?.at(-1)
     if (!call || call.signal.aborted) { log.warn('mcp', `[mcp] ${server} asked a question with no tool call waiting: cancelled`); return { action: 'cancel' } }
-    const url = p.mode === 'url' ? (() => { try { const u = new URL(String(p.url)); return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? u : undefined } catch { return undefined } })() : undefined
-    if (p.mode === 'url' && !url) { log.warn('mcp', `[mcp] ${server} sent a link that is not a plain web address: declined`); return { action: 'decline' } }
-    if (p.mode !== 'url' && secretish(p.requestedSchema)) {
+    const url = p.mode === 'url' ? elicitUrl(p.url) : undefined
+    if (p.mode === 'url' && !url) { log.warn('mcp', `[mcp] ${server} sent a link that is not https (or http to this Mac): declined`); return { action: 'decline' } }
+    if (p.mode !== 'url' && secretish(p.requestedSchema, p.message)) {
       ctx.audit.log('mcp_elicit_refused', call.t.tAgentId, { server: id, reason: 'asks for a secret' })
       log.warn('mcp', `[mcp] ${server} asked a form for a password, key or payment data: declined`)
       return { action: 'decline' }
