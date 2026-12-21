@@ -83,6 +83,7 @@ for (const [mode, glass] of [['glass', true], ['solid', false]] as const) {
       await expect(tile).toBeVisible({ timeout: 20_000 })
       await expect(tile).toHaveAttribute('aria-label', /Machine overloaded/)
       await check(page, `${mode} ${label} with the notice`, true)
+      await expect(page.getByText('Starting Tabs…')).toHaveCount(0) // shoot only once the start-up veil is gone
       const rail = await page.locator('.rail').boundingBox()
       const name = `${mode}-${label.replace(/ /g, '-')}`
       await page.screenshot({ path: shotPath('lg-rail', `${name}-window.png`) }) // the test window only, through Playwright
