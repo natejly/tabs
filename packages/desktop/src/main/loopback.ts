@@ -1,8 +1,9 @@
 import http from 'node:http'
 
 export interface Callback { code: string; state: string; /** RFC 9207: the issuer the response says it came from. */ iss?: string; /** The server's error code (the response carried a state, so the caller can still check `iss`). */ error?: string }
-/** One-shot OAuth redirect listener on 127.0.0.1: resolves with the first /callback's code, state and iss (an error response that has a state resolves too, with `error`); closes after one request or `ms`. */
-export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string; result: Promise<Callback>; close(): void }> {
+/** One-shot OAuth redirect listener on 127.0.0.1 (with a state set, by argument or expectState, a callback carrying another state is answered 400 and ignored): resolves with the first /callback's code, state and iss (an error response that has a state resolves too, with `error`); closes after one request or `ms`. */
+export async function startLoopback(ms = 300_000, expectedState?: string): Promise<{ redirectUri: string; result: Promise<Callback>; close(): void; expectState(state: string): void }> {
+  let expected = expectedState
   let done: (v: Callback) => void
   let fail: (e: Error) => void
   const result = new Promise<Callback>((res, rej) => ((done = res), (fail = rej)))
@@ -12,6 +13,8 @@ export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string
     if (req.headers.host !== `127.0.0.1:${(server.address() as { port: number } | null)?.port}`) return void res.writeHead(421).end()
     const u = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (u.pathname !== '/callback') return void res.writeHead(404).end()
+    // A stray request (another local page) whose state is not the one this sign-in started with is refused and ignored: the listener keeps waiting.
+    if (expected !== undefined && u.searchParams.get('state') !== expected) return void res.writeHead(400).end()
     const err = u.searchParams.get('error')
     const code = u.searchParams.get('code')
     const state = u.searchParams.get('state')
@@ -37,5 +40,5 @@ export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string
     server.closeAllConnections()
     fail(new Error('Sign-in was restarted')) // no-op once settled
   }
-  return { redirectUri: `http://127.0.0.1:${(server.address() as { port: number }).port}/callback`, result, close }
+  return { redirectUri: `http://127.0.0.1:${(server.address() as { port: number }).port}/callback`, result, close, expectState: (s) => { expected = s } }
 }
