@@ -32,9 +32,9 @@ import { create, recoverSessions, stop } from './runner.js'
 import { startEnginesRoutes, type StartEnginesRes } from './startengines.js'
 import { sessions, type Rec } from './store.js'
 
-const HOME = '/Users/nate'
+const HOME = '/Users/tabs-remote-fixture'
 const MAC = 'Nate MacBook Pro'
-const CWD = '/Users/nate/proj'
+const CWD = `${HOME}/proj`
 const HELP = ['Options:', '  -p, --print', '  --trust', '  --workspace <path>', '  --force', '  --mode <mode>', '  --resume [chatId]'].join('\n')
 
 /** The process the daemon would run: a codex app-server that answers JSON-RPC, or a cursor-agent that prints what a test queues. */
@@ -80,8 +80,8 @@ function world(have: { codex: boolean; cursor: boolean; grok?: boolean } = { cod
     const requestId = (f as { requestId: string }).requestId
     let out = '', code = 0
     if (/command -v codex/.test(cmd)) { if (have.codex) out = '/opt/homebrew/bin/codex'; else code = 1 }
-    else if (/command -v cursor-agent/.test(cmd)) { if (have.cursor) out = '/Users/nate/.local/bin/cursor-agent'; else code = 1 }
-    else if (/command -v grok/.test(cmd)) { if (have.grok !== false) out = '/Users/nate/.local/bin/grok'; else code = 1 }
+    else if (/command -v cursor-agent/.test(cmd)) { if (have.cursor) out = `${HOME}/.local/bin/cursor-agent`; else code = 1 }
+    else if (/command -v grok/.test(cmd)) { if (have.grok !== false) out = `${HOME}/.local/bin/grok`; else code = 1 }
     else if (/tabs-codex/.test(cmd) && /mkdir/.test(cmd)) out = `${HOME}\n${HOME}/.cache/tabs-codex/${/tabs-codex\/([\w-]+)/.exec(cmd)![1]}\n`
     else if (cmd === 'printf %s "$HOME"') out = HOME
     else if (/--help/.test(cmd)) out = HELP
@@ -132,8 +132,8 @@ test('the probe script is fixed text per binary name: no shell can be smuggled i
 })
 
 test('remoteEnv: the engine\'s own scrub, then nothing of the server\'s, then that computer\'s HOME and TMPDIR', () => {
-  const e = remoteEnv((b) => ({ ...b as Record<string, string>, HOME: '/srv/home', CODEX_HOME: '/srv/codex', OPENAI_API_KEY: 'k', CODEX_API_KEY: 'k', CURSOR_API_KEY: 'k', USER: 'srv', TMPDIR: '/srv/tmp', XDG_CONFIG_HOME: '/srv/c', MY_TOKEN: 't', GH_SECRET: 's', LANG: 'C' }), { home: '/Users/nate', tmp: '/Users/nate/.cache/tabs-codex/s1' })
-  assert.deepEqual(e, { LANG: 'C', HOME: '/Users/nate', TMPDIR: '/Users/nate/.cache/tabs-codex/s1' })
+  const e = remoteEnv((b) => ({ ...b as Record<string, string>, HOME: '/srv/home', CODEX_HOME: '/srv/codex', OPENAI_API_KEY: 'k', CODEX_API_KEY: 'k', CURSOR_API_KEY: 'k', USER: 'srv', TMPDIR: '/srv/tmp', XDG_CONFIG_HOME: '/srv/c', MY_TOKEN: 't', GH_SECRET: 's', LANG: 'C' }), { home: HOME, tmp: `${HOME}/.cache/tabs-codex/s1` })
+  assert.deepEqual(e, { LANG: 'C', HOME, TMPDIR: `${HOME}/.cache/tabs-codex/s1` })
   assert.deepEqual(remoteEnv((b) => b as Record<string, string>, { home: '/h' }), { HOME: '/h' }) // Cursor: HOME only
 })
 

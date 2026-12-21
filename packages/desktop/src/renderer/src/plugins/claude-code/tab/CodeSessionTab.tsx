@@ -24,13 +24,11 @@ import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
 import { keepEvents, keptEvents } from './viewKeep'
 import { CodeComposer } from './Composer'
-import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
 import { PrChip } from './PrChip'
 import { secondaryViews } from './index'
 import { Finder } from './Finder'
 import { requestOpenFile } from './openFile'
-import { OpenInEditor } from '../../../components/OpenInEditor'
 import { FileLinkCtx, type FileLinkEnv } from '../../../components/fileLinkEnv'
 import { fileRef } from './fileTab'
 import { useFilesHere } from '../useCodeMachines'
@@ -436,7 +434,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     openTab: (rel) => openItem({ kind: 'codeview', ref: fileRef(id, rel), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === id)?.botId ?? s.agentId, title: `${rel.split('/').pop() ?? rel} · ${s.title}` }),
     openDiff: s.vcs !== 'none' && secondaryViews.some((v) => v.id === 'diff') ? (rel) => { const v = secondaryViews.find((x) => x.id === 'diff')!; requestDiffNav(id, { mode: 'branch', path: rel }); openView(s, v.id, v.label) } : undefined,
   } : undefined
-  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || v.id === 'terminal' || (v.id === 'pr' && canPr(s))) // a session in the live terminal shows that terminal too // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
+  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || v.id === 'terminal' || (v.id === 'pr' && canPr(s))) // a session in the live terminal shows that terminal too // a plain folder has no diff to show
   const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
     <RunCtx.Provider value={runIn}>
@@ -444,22 +442,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
     <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
-        <div className="ct-row">
-          <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
-          <SessionSwitcher tab={tab} />
-          {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
-          {s.vcs !== 'none' && <PrChip s={s} />}
-          <span className="grow" />
-          {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
-          {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">{t('Sleeping: wakes when you send a message')}</span>}
-          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>{t('Link')}</Button>}
-          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? t('Moving…') : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
-          {s.cwd && typeof window.desktop?.openInEditor === 'function' && <OpenInEditor file={s.cwd} sessionId={id} remote={filesHere ? undefined : { id: s.machineId ?? 'server', label: s.machineLabel }} />}
-          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}<PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} /><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
-        </div>
-        {s.statusLine && <StatusLine text={s.statusLine} />}
-        {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
-        {goal && <GoalLine goal={goal} busy={busy} onClear={() => void setGoal(null)} />}
+        <div className="ct-actions"><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></div>
       </header>
       <FolderGone s={s} />
       <SideChatHost s={s} front={front} />
@@ -487,12 +470,29 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       <Todos todos={todos} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">{t('Usage limit reached. It resumes at {until}.', { until: stat.until })}</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>{t('Resume now')}</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
-      {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">{t('This session was continued on {v0}; it can\'t take messages. Use the link above to open the one that carries on.', { v0: s.continuedOn.machine?.label ?? CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code'] })}</p>
+      {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">{t('This session was continued on {v0}; it can\'t take messages. Use the link in Session details to open the one that carries on.', { v0: s.continuedOn.machine?.label ?? CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code'] })}</p>
         : <CodeComposer editLast={lastQueuedSeq ? () => queuedAct(lastQueuedSeq, 'edit') : undefined} s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
       <DockTerm sessionId={id} cwd={s.cwd} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
-    {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+    {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }}>
+        <div className="ct-row">
+          <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
+          <SessionSwitcher tab={tab} />
+          {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
+          {s.vcs !== 'none' && <PrChip s={s} />}
+        </div>
+        <div className="ct-row">
+          {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
+          {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">{t('Sleeping: wakes when you send a message')}</span>}
+          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>{t('Link')}</Button>}
+          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? t('Moving…') : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
+        </div>
+        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : 'branch'} aria-label={v.label} tip={v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}<PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
+        </div>
+        {s.statusLine && <StatusLine text={s.statusLine} />}
+        {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
+      </DetailsPanel>}
     </div>
     </RunCtx.Provider>
   )

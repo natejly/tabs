@@ -2,7 +2,7 @@ import type { ProviderInfo } from '@boathouse/protocol'
 
 /** Status-to-badge decisions for the Models page's Connect section, kept pure so a test can pin every state. */
 export type Badge = { text: string; cls: '' | 'ok' | 'bad' | 'warn' }
-export type ChatgptRow = { status: string; sharing: boolean; email?: string } | null
+export type ChatgptRow = { status: string; viaCodex?: boolean; sharing: boolean; email?: string } | null
 
 export interface ChatgptState {
   kind: 'checking' | 'connected' | 'expired' | 'attention' | 'off'
@@ -25,7 +25,7 @@ export function chatgptState(row: ChatgptRow, signingIn: boolean): ChatgptState 
   const pending = signingIn ? CHATGPT_PENDING : null
   if (!row) return { kind: 'checking', badge: { text: 'Not connected', cls: '' }, primary: 'Sign in with ChatGPT', secondary: null, line: null, pending, signedIn: false }
   if (row.status === 'connected' && row.sharing) {
-    return { kind: 'connected', badge: { text: 'Connected', cls: 'ok' }, primary: null, secondary: 'Sign out', line: row.email ? `Signed in as ${row.email}` : 'Signed in', pending, signedIn: true }
+    return { kind: 'connected', badge: { text: 'Connected', cls: 'ok' }, primary: null, secondary: row.viaCodex ? 'Disconnect' : 'Sign out', line: row.viaCodex ? 'Using your Codex sign-in for chats. Disconnecting here leaves Codex signed in.' : row.email ? `Signed in as ${row.email}` : 'Signed in', pending, signedIn: true }
   }
   if (row.status === 'reauth_required') {
     return { kind: 'expired', badge: { text: 'Sign-in expired', cls: 'bad' }, primary: 'Sign in again', secondary: null, line: 'Your ChatGPT sign-in ran out. Sign in again to keep using your plan.', pending, signedIn: false }

@@ -543,7 +543,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   return (
     <div className="chat-layout">
       <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} data-focused={glass && chatFocus.focused ? '' : undefined} onFocusCapture={chatFocus.claim} onPointerDownCapture={chatFocus.claim} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
-        {glass && <><div className="g-edge top" aria-hidden /><div className="g-edge bottom" aria-hidden /></>}
         {header}
         {body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}

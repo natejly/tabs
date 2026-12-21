@@ -1,5 +1,22 @@
 # Coding orchestration audit, and what Tabs does about it
 
+## Implementation handoff on 2026-12-21
+
+The November gap table records the audit baseline. These are the current places to continue work in `packages/server/src/plugins/claude-code` and the desktop coding tab.
+
+| Audit area | Implementation and verification |
+| --- | --- |
+| G1 and G2 | `delegate.ts` and `runner.ts` handle delegated sessions and background tasks. Exercise the approval ceiling, child completion and wake paths with `delegate.test.ts` and `bgtasks.test.ts`. |
+| G3 and G4 | Open Session details to rename, fork, inspect linked sessions and see PR state. The composer reads queued messages and context from the session. Check handoff and control routes separately from the desktop layout. |
+| G5 and G6 | `NewTabCoding.tsx` handles additional runs and planning. Check the selected engine's capabilities before expecting native plan controls. |
+| G7 | `prwatch.ts` handles PR updates. The test suite uses fixtures, so a real forge notification still needs a live PR to verify. |
+| G8 | Sessions carry a machine ID. `remoteengine.ts` and the paired-machine paths route remote work. A second machine was not used in this pass. |
+| G9 | `watch.test.ts` checks that a silent session, long turn or in-flight tool stays running. The watchdog no longer treats silence alone as failure. |
+
+Focused checks also cover checkpoint restoration, project defaults, attachments, terminal and Git routes, import, search, notifications, ACP profiles and Codex. Live cross-device scenarios remain unverified. Keep the historical reproduction notes below for those checks.
+
+## November audit
+
 Audited 2026-11-26. Follows `docs/coding-orchestration.md` (2026-11-18).
 
 Sources: Tabs at `origin/build` `1a63234ba`. Citations into the `dist/*.mjs` bundle are `S:` `server-hANTJVk5.mjs`, `R:` `runtimeLayer-CMUqXtti.mjs`, `M:` `ManagedEndpointRuntime-BwLSmT4D.mjs`, `RT:` `relayTracing-DzPH5i5n.mjs`. "Confirmed" below means traced in code, not reproduced by running, unless a test is named.

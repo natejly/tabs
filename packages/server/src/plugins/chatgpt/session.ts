@@ -8,6 +8,8 @@ import { describeModel, isChatModel } from '../../providers/models.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
 import { forgetModels, setPlanModels } from '../../providers/keys.js'
+import { codexChat } from '../codex-cli/chat.js'
+import { codexStatus } from '../codex-cli/status.js'
 import type { PlanSource } from './pay.js'
 
 export { CHATGPT_USAGE_URL }
@@ -85,16 +87,26 @@ export function forgetPlan(ctx: Ctx): void { listed.delete(ctx.cfg.dataRoot); fo
 
 function flagPath(ctx: Ctx): string { return path.join(ctx.cfg.dataRoot, 'chatgpt', 'status.json') }
 
-function writeFlag(ctx: Ctx, s: SessionState): void {
-  const dir = path.dirname(flagPath(ctx))
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(flagPath(ctx), JSON.stringify({ status: s.status, sharing: s.sharing, email: s.identity?.email, name: s.identity?.name }), { mode: 0o600 })
+type PlanSession = SessionState & { viaCodex?: boolean }
+const optOut = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'chatgpt', 'codex-off')
+
+async function localModels(ctx: Ctx) {
+  if (ctx.plugins.isOff('codex-cli') || fs.existsSync(optOut(ctx))) return []
+  const st = await codexStatus(ctx).catch(() => null)
+  if (st?.state !== 'ready' || !st.enabled || st.auth !== 'chatgpt' || fs.existsSync(optOut(ctx))) return []
+  return st.models.filter((m) => isChatModel(m.id)).sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault)).map((m) => infoOf(m.id, m.label))
 }
 
-export async function publicStatus(ctx: Ctx): Promise<{ status: SessionState['status']; sharing: boolean; email?: string; name?: string; usage: null; usageNote: string; manageUrl: string; planFallback: boolean }> {
+function writeFlag(ctx: Ctx, s: PlanSession): void {
+  const dir = path.dirname(flagPath(ctx))
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(flagPath(ctx), JSON.stringify({ status: s.status, sharing: s.sharing, viaCodex: s.viaCodex, email: s.identity?.email, name: s.identity?.name }), { mode: 0o600 })
+}
+
+export async function publicStatus(ctx: Ctx): Promise<{ status: SessionState['status']; sharing: boolean; viaCodex?: boolean; email?: string; name?: string; usage: null; usageNote: string; manageUrl: string; planFallback: boolean }> {
   const s = await refreshFlag(ctx)
   return {
-    status: s.status, sharing: s.sharing,
+    status: s.status, sharing: s.sharing, ...(s.viaCodex ? { viaCodex: true } : {}),
     ...(s.identity?.email ? { email: s.identity.email } : {}),
     ...(s.identity?.name ? { name: s.identity.name } : {}),
     usage: null, usageNote: USAGE_NOTE, manageUrl: CHATGPT_USAGE_URL,
@@ -102,12 +114,13 @@ export async function publicStatus(ctx: Ctx): Promise<{ status: SessionState['st
   }
 }
 
-export function readFlag(ctx: Ctx): { status: SessionState['status']; sharing: boolean; email?: string; name?: string } {
+export function readFlag(ctx: Ctx): { status: SessionState['status']; sharing: boolean; viaCodex?: boolean; email?: string; name?: string } {
   try { return JSON.parse(fs.readFileSync(flagPath(ctx), 'utf8')) } catch { return { status: 'disconnected', sharing: false } }
 }
 
-async function refreshFlag(ctx: Ctx): Promise<SessionState> {
-  const s = await clientFor(ctx).getSession()
+async function refreshFlag(ctx: Ctx): Promise<PlanSession> {
+  let s: PlanSession = await clientFor(ctx).getSession()
+  if (s.status === 'disconnected' && (await localModels(ctx)).length) s = { status: 'connected', sharing: true, viaCodex: true }
   writeFlag(ctx, s)
   return s
 }
@@ -119,9 +132,10 @@ const infoOf = (slug: string, displayName: string): ModelInfo => {
 
 /** Models the plan can serve. Empty when signed out. Cached 10 minutes; failures 30 seconds. */
 export async function planModels(ctx: Ctx): Promise<ModelInfo[]> {
+  const session = await refreshFlag(ctx)
+  if (session.viaCodex) return localModels(ctx)
   const hit = listed.get(ctx.cfg.dataRoot)
   if (hit && Date.now() - hit.at < (hit.error ? 30_000 : 600_000)) return hit.models
-  const session = await refreshFlag(ctx)
   if (session.status !== 'connected' || !session.sharing) {
     listed.set(ctx.cfg.dataRoot, { at: Date.now(), models: [] })
     return []
@@ -153,6 +167,11 @@ export type SignInStart = { session: SessionState } | { url: string }
  */
 export async function beginSignIn(ctx: Ctx): Promise<SignInStart> {
   const root = ctx.cfg.dataRoot
+  const reconnect = fs.existsSync(optOut(ctx))
+  if (reconnect) fs.rmSync(optOut(ctx), { force: true })
+  const session = await refreshFlag(ctx)
+  if (session.viaCodex) { forgetPlan(ctx); return { session } }
+  if (reconnect) fs.writeFileSync(optOut(ctx), '', { mode: 0o600 })
   let f = flights.get(root)
   if (!f) {
     let resolveReady!: () => void
@@ -192,6 +211,9 @@ export async function finishSignIn(ctx: Ctx, pasted: string): Promise<SessionSta
 export function cancelSignIn(ctx: Ctx): void { clientFor(ctx).cancelSignIn() }
 
 export async function signOut(ctx: Ctx): Promise<void> {
+  // Disconnect Tabs only. Never run codex logout or immediately reattach.
+  fs.mkdirSync(path.dirname(optOut(ctx)), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(optOut(ctx), '', { mode: 0o600 })
   await clientFor(ctx).disconnect()
   writeFlag(ctx, await clientFor(ctx).getSession())
   forgetPlan(ctx)
@@ -220,6 +242,8 @@ export const planFor = (ctx: Ctx): PlanSource | undefined => bound?.(ctx)
 
 export function planHooks(ctx: Ctx): PlanSource {
   return {
+    nativeChat: async () => (await refreshFlag(ctx)).viaCodex ? codexChat : undefined,
+    attendedOnly: () => readFlag(ctx).viaCodex === true,
     serves: async (modelId) => {
       const models = await planModels(ctx)
       if (models.some((m) => m.id === `openai:${modelId}`)) return true
@@ -229,7 +253,7 @@ export function planHooks(ctx: Ctx): PlanSource {
     },
     async token(force) {
       const session = await refreshFlag(ctx)
-      if (session.status === 'disconnected') return {}
+      if (session.viaCodex || session.status === 'disconnected') return {}
       if (session.status === 'reauth_required') return { failed: true }
       try {
         const token = await clientFor(ctx).accessToken({ force })

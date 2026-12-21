@@ -9,13 +9,13 @@ export type View = (typeof VIEWS)[number] | 'site'
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
   { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice', 'snapshots'] },
   { label: msg('Agents'), heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
-  { label: msg('Connections'), heading: true, pages: ['backends', 'connections'] },
+  { label: msg('Connections'), heading: true, pages: ['backends', 'connections', 'integrations'] },
   { label: msg('More'), heading: false, pages: ['advanced', 'labs', 'about'] },
   { label: msg('Dev mode'), heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
 ]
 
 /** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
-export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'integrations', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
@@ -66,7 +66,12 @@ const isPage = (p: string): p is SettingsPage => (SETTINGS_PAGES as readonly str
 /** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>[#<row id>]' (bare 'settings' keeps the current page). */
 export const settingsPage = (target: string): SettingsPage | null => {
   const p = target === 'usage' || target === 'activity' ? target : target.startsWith('settings:') ? target.slice(9).split('#')[0]! : ''
-  return resolvePage(p)
+  return resolvePage(integrationTarget(target) ? 'integrations' : p)
+}
+/** The catalog id (a slug) in `settings:integrations/<id>[#row]`, the target the server's connect card and lapse notice emit; null for any other target or an id that is not a plain slug. */
+export const integrationTarget = (target: string): string | null => {
+  const m = /^settings:integrations\/([a-z0-9][a-z0-9-]{0,63})(?:#.*)?$/.exec(target)
+  return m ? m[1]! : null
 }
 /** The registry row a `settings:<page>#<row id>` target points at, or null. */
 export const settingsRow = (target: string): string | null => (target.startsWith('settings:') && target.includes('#') ? target.slice(target.indexOf('#') + 1) || null : null)

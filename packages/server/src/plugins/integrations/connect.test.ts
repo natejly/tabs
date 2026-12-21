@@ -6,7 +6,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { forget, freeId, manifestFor, netGuard, reserved, servers, type McpServer } from '../mcp/servers.js'
 import { hasMcp } from '../recommended/resolve.js'
-import { adopt, migrateWith, placeholder, reregister } from './index.js'
+import { adopt, migrateWith, placeholder, reregister, withClasses } from './index.js'
 import type { Entry } from './schema.js'
 import { fakeMcpServer } from './testkit.js'
 
@@ -234,4 +234,27 @@ test('placeholder connect for an already-connected id is refused', async () => {
   const e = entry('kit1', 'https://mcp.example.com/mcp')
   servers(s.ctx).put(stored('kit1', 'https://elsewhere.example.org/mcp'))
   await assert.rejects(placeholder(s.ctx, e).connect!(s.ctx, { step: 'review' }), /already connected/)
+})
+
+test('the catalog review step gives every tool a class and lists the scopes; a hand-added server review has neither', async () => {
+  netGuard.publicOnly = false
+  const k = await fakeMcpServer({ tools: [{ name: 'search', description: 'find' }, { name: 'post_message', description: 'say' }, { name: 'remove_page', description: 'gone' }, { name: 'update_page', description: 'edit' }] })
+  cleanups.push(k.close)
+  const s = mk()
+  migrateWith(s.ctx, [entry('kit1', k.url, { tools: { reads: ['search'], risky: { remove_page: 'delete' }, trustReadOnlyHints: false } })])
+  const r = (await (await s.post('/api/apps/mcp:kit1/connect', { step: 'review' })).json()) as { step: string; tools: { name: string; class: string }[]; scopes?: string[] }
+  assert.equal(r.step, 'review')
+  assert.deepEqual(Object.fromEntries(r.tools.map((t) => [t.name, t.class])), { search: 'read', post_message: 'send', remove_page: 'delete', update_page: 'write' })
+  assert.equal(r.scopes, undefined) // a no-sign-in entry asks for no scopes
+  const plain = (await (await s.post('/api/apps/mcp/connect', { name: 'Mine', url: k.url, step: 'review' })).json()) as { tools?: { class?: string }[]; scopes?: unknown }
+  assert.ok(plain.tools?.length)
+  assert.ok(plain.tools!.every((t) => t.class === undefined))
+  assert.equal(plain.scopes, undefined)
+})
+
+test('withClasses adds the entry scopes for a sign-in entry and leaves a non-review result alone', () => {
+  const e = entry('kit2', 'https://mcp.example.com/mcp', { auth: { kind: 'oauth', client: 'dcr', scopes: ['read', 'write'] } as never })
+  const r = withClasses(e, { step: 'review', tools: [{ name: 'get_x', description: 'd' }], hash: 'h' }) as { scopes: string[]; tools: { class: string }[] }
+  assert.deepEqual(r.scopes, ['read', 'write'])
+  assert.equal(r.tools[0]!.class, 'write') // not in the entry's reads table, no annotation seen yet: a change
 })

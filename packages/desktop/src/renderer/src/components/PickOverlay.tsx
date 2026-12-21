@@ -7,7 +7,7 @@ import { emit, on } from '../lib/bus'
 import type { StyleChange } from '../../../shared/styleTweak'
 import { Button, SegmentedControl } from '../ui'
 import { hasOpenLayer } from '../ui/hooks'
-import { DictateButton, DictateStatus, useDictationOn } from './DictateButton'
+import { DictateStatus, useDictationOn } from './DictateButton'
 import { StyleTweakPanel } from './StyleTweakPanel'
 import { t } from '../../../shared/i18n'
 
@@ -153,7 +153,6 @@ export function PickOverlay({ guestId, onPick, onAnnotate, onCancel }: { guestId
         {multi
           ? <input ref={noteBox} data-dictate className="input pick-note" value={note} maxLength={ANNOTATE_MAX.note} placeholder={t('Add a comment')} aria-label={t('Comment')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === NOTE_TARGET) : null; if (dk) { e.preventDefault(); e.stopPropagation(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', NOTE_TARGET); return } if (e.key === 'Enter') { e.preventDefault(); void attach() } }} />
           : <span className="hint">{t('Click an element to attach it. Shift-click to add more.')}</span>}
-        {multi && dictOn && <DictateButton target={NOTE_TARGET} />}
         {multi && targets.length > 0 && <Button variant="ghost" size="sm" icon="edit" aria-pressed={styleOn} onClick={() => setStyleOn((v) => !v)}>{t('Style')}</Button>}
         {multi && <Button variant="primary" size="sm" disabled={!marked} loading={working} onClick={() => void attach()}>{t('Attach')}</Button>}
         <Button variant="ghost" size="sm" onClick={onCancel}>{t('Cancel')}</Button>
