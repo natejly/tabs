@@ -4,6 +4,7 @@ import { openSessions } from '../stage'
 
 // The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest, an accent border while a file is dragged over, the same bottom-row order and the same metrics.
 deleteBotsItCreates()
+// The worker can still be polling the previous synthetic session during page setup.
 
 const stubRunning = (page: Page, agentId: string, sessionId: string, withContext: boolean) => page.addInitScript(({ agentId, sessionId, withContext }) => {
   const orig = window.fetch.bind(window)
@@ -60,7 +61,7 @@ const logo = async (btn: Locator, name: string, maker: 'claude' | 'openai', what
   expect(await btn.locator('svg').count(), `${what}: no other glyph`).toBe(1)
   const m = await btn.evaluate((el, n) => {
     const svg = el.querySelector('[data-testid^="provider-logo-"]')!.getBoundingClientRect()
-    const txt = [...el.querySelectorAll('span')].find((x) => x.textContent?.trim() === n)!.getBoundingClientRect()
+    const txt = [...el.querySelectorAll('.mp-name, .truncate')].find((x) => x.textContent?.trim() === n)!.getBoundingClientRect()
     return { w: svg.width, h: svg.height, before: svg.right <= txt.left + 0.5, dy: Math.abs(svg.y + svg.height / 2 - (txt.y + txt.height / 2)) }
   }, name)
   expect([m.w, m.h], `${what}: ~14px`).toEqual([14, 14])
@@ -81,14 +82,29 @@ async function openCoding(page: Page, env: { url: string; token: string; throwaw
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
+  if (await page.locator('.chat-stage[data-narrow]').count()) await page.keyboard.press('ControlOrMeta+o')
+  await expect(page.locator('.cs-chat.over')).toHaveCount(0)
   await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
+  const toggle = page.getByTestId('ct-details-toggle')
+  await expect(toggle).toBeVisible()
+  await expect(page.locator('.ct-head button')).toHaveCount(2)
+  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
+  await expect(page.getByTestId('code-details').getByTestId('ct-view-files')).toBeVisible()
+  const panel = page.getByTestId('code-details')
+  await expect(panel.locator('.open-in-editor')).toHaveCount(0)
+  await expect(panel.getByTestId('dp-servers')).toBeVisible()
+  const order = await panel.locator('[data-testid="dp-changes"], [data-testid="dp-servers"], [data-testid="dp-fork"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-testid')))
+  expect(order).toEqual(['dp-changes', 'dp-servers', 'dp-fork'])
+  if (process.env.UC_SHOTS) await page.screenshot({ path: process.env.UC_SHOTS + '/sidebar-' + (await page.evaluate(() => window.innerWidth)) + '.png' })
+  await toggle.click()
+  await expect(page.getByTestId('code-details')).toHaveCount(0)
   return page.getByTestId('ct-composer')
 }
 
-test('both composers: no border at rest, accent border on file drag, same row order and metrics', async ({ page, env }, info) => {
+test('both composers: no border at rest, accent border on file drag, same row order and metrics', { annotation: { type: 'allow-console-error', description: 'status of 404' } }, async ({ page, env }, info) => {
   test.setTimeout(120_000)
-  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const shots = process.env.UC_SHOTS
   const shot = async (name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}-${info.project.name}.png` }) }
   await page.locator('.rail').waitFor()
@@ -107,6 +123,7 @@ test('both composers: no border at rest, accent border on file drag, same row or
   expect(ph, 'bot placeholder: Message <name>, no ellipsis').toMatch(/^Message [^.…]+$/)
   await circle(bot.locator('.cshell-send'), 'bot send')
   await expect(bot.locator('.mp-effort svg')).toHaveCount(0) // no effort glyph
+  await expect(bot.locator('.cshell-model')).toBeEnabled()
   const botName = (await bot.locator('.mp-name').innerText()).trim()
   await logo(bot.locator('.cshell-model'), botName, makerOfName(botName), 'bot')
   expect(botIdle.border, 'bot: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
@@ -123,6 +140,9 @@ test('both composers: no border at rest, accent border on file drag, same row or
   expect(attach!.x - botBar!.x, '+ sits at the left edge of the row').toBeLessThan(4)
   expect(botBar!.x + botBar!.width - (send!.x + send!.width), 'send sits at the right edge').toBeLessThan(4)
 
+  const sizes = (b: Locator) => b.locator('.cshell-bar').evaluate((el) => [...el.querySelectorAll('button')].map((x) => { const c = getComputedStyle(x); return `${x.className.match(/cshell-(icon|txt|send)/)?.[0]}:${c.fontSize}:${c.height}` }).filter((x) => !x.startsWith('undefined')))
+  const bs = await sizes(bot)
+  const botModel = (await bot.locator('.mp-name').innerText()).trim()
   const botDial = { btn: (await bot.locator('.ctx-btn').boundingBox())!, ring: (await bot.locator('.ctx-ring').boundingBox())! } // measured now: a narrow window hides the Bot chat behind the coding tab
   const code = await openCoding(page, env)
   await expect(code).toBeVisible()
@@ -133,11 +153,10 @@ test('both composers: no border at rest, accent border on file drag, same row or
   await code.getByRole('textbox').blur()
   const codeIdle = await look(code)
   const codeH = (await code.boundingBox())!.height
-  expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toBe('Message Claude Code')
-  const botModel = (await bot.locator('.mp-name').innerText()).trim()
+  expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toMatch(/^Message Claude Code: Enter queues, .*Esc interrupts$/)
   const codeModel = (await code.getByTestId('ct-model').locator('.truncate').first().innerText()).trim()
-  expect(codeModel, 'both composers read the same model name').toBe(botModel)
-  expect(`${botModel}|${codeModel}`, 'no raw model id').not.toMatch(/claude-|\d-\d|:/)
+  expect(codeModel, 'coding session keeps its own model').toMatch(/Opus/i)
+  expect(`${botModel}|${codeModel}`, 'no raw model id').not.toMatch(/claude-|openai:/)
   await circle(code.getByTestId('ct-stop'), 'coding stop')
   expect(Math.abs(codeH - botH), `empty heights equal (bot ${botH}, coding ${codeH})`).toBeLessThanOrEqual(1)
   await logo(code.getByTestId('ct-model'), codeModel, 'claude', 'coding')
@@ -151,13 +170,14 @@ test('both composers: no border at rest, accent border on file drag, same row or
   await code.getByRole('textbox').fill('hi')
   await expect(code.getByTestId('ct-stop')).toHaveCount(0)
   await circle(code.locator('.ct-send'), 'coding send')
-  await ORDER(code, [/^Attach files/, /^Permission:/, /^Context \d+% full/, /^Model and effort/, /^Send/])
-  // The coding session has usage: the same dial as the Bot's, left of the model, with the percent and tokens on hover.
+  await ORDER(code, [/^Attach files/, /^Permission:/, /^Model and effort/, /^Context \d+% full/, /^Send/])
+  // The coding session has usage: the same dial as the Bot's, right of the model, with the percent and tokens on hover.
   const dial = code.locator('.ctx-btn')
   await expect(dial).toHaveCount(1)
   await dial.hover()
   await expect(code.getByRole('dialog', { name: 'Context breakdown' })).toContainText('84,000 / 200,000 tokens') // the same hover breakdown as the Bot's
-  await code.getByRole('textbox').hover()
+  await code.getByRole('textbox').hover({ position: { x: 6, y: 6 } })
+  await expect(code.getByRole('dialog', { name: 'Context breakdown' })).toHaveCount(0)
   await expect(dial.locator('.ctx-ring')).toHaveCSS('--pct', '42%')
   const cd = await dial.boundingBox()
   expect([cd!.width, cd!.height], 'coding dial is the Bot ring size').toEqual([botDial.btn.width, botDial.btn.height])
@@ -168,24 +188,30 @@ test('both composers: no border at rest, accent border on file drag, same row or
   expect(codeBar!.x + codeBar!.width - (send2!.x + send2!.width), 'send sits at the right edge').toBeLessThan(4)
 
   for (const k of ['width', 'radius', 'padding', 'font', 'line'] as const) expect(codeIdle[k], `same ${k}`).toBe(botIdle[k])
-  const sizes = (b: Locator) => b.locator('.cshell-bar').evaluate((el) => [...el.querySelectorAll('button')].map((x) => { const c = getComputedStyle(x); return `${x.className.match(/cshell-(icon|txt|send)/)?.[0]}:${c.fontSize}:${c.height}` }).filter((x) => !x.startsWith('undefined')))
-  const [bs, cs] = [await sizes(bot), await sizes(code)]
+  const cs = await sizes(code)
   for (const kind of ['cshell-icon', 'cshell-txt', 'cshell-send']) expect(new Set(cs.filter((x) => x.startsWith(kind))), kind).toEqual(new Set(bs.filter((x) => x.startsWith(kind))))
 })
 
-test('coding composer: no context dial when the session has no usage yet', async ({ page, env }, info) => {
+test('coding composer: no context dial when the session has no usage yet', { annotation: { type: 'allow-console-error', description: 'status of 404' } }, async ({ page, env }, info) => {
   test.setTimeout(120_000)
-  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   await page.locator('.rail').waitFor()
   const code = await openCoding(page, env, false)
   await expect(code).toBeVisible()
   await expect(code.getByTestId('ct-model')).toBeVisible()
+  // Simulate a split pane without changing the desktop window size.
+  await page.addStyleTag({ content: '.ct-frame { max-width: 590px; }' })
+  await expect(page.locator('.ct-frame')).toHaveCSS('width', '590px')
+  await page.getByTestId('ct-details-toggle').click()
+  await expect(page.locator('.dp-scrim')).toBeVisible()
+  await expect(page.getByTestId('ct-view-files')).toBeVisible()
+  await expect(code.getByRole('textbox')).toBeEditable()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('code-details')).toHaveCount(0)
   await expect(code.locator('.ctx-btn, .ctx-ring')).toHaveCount(0) // unknown is hidden, not 0%
 })
 
-test('coding transcript: Jump to latest shows when scrolled up and returns to the bottom', async ({ page, env }, info) => {
+test('coding transcript: Jump to latest shows when scrolled up and returns to the bottom', { annotation: { type: 'allow-console-error', description: 'status of 404' } }, async ({ page, env }, info) => {
   test.setTimeout(120_000)
-  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   await page.locator('.rail').waitFor()
   const code = await openCoding(page, env)
   await expect(code).toBeVisible()

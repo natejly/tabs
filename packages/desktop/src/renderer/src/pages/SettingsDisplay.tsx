@@ -37,7 +37,7 @@ export function DisplaySections({ save }: { save: Save }) {
       <SettingRow setting="appearance.shared-panel-width" label={t('One panel width for all Bots')} desc={t('Keep the side panel the same width when you switch Bots, instead of bringing back each Bot\'s own.')}>
         <Switch checked={s.sharedPanelWidth === true} label={t('One panel width for all Bots')} onChange={(v) => void save({ sharedPanelWidth: v })} />
       </SettingRow>
-      <SettingRow setting="appearance.composer-context" label={t('Keep composer context visible')} desc={t("Keep a coding session's host, workspace and branch controls under the message box after it has started. Before its first message they always show.")}>
+      <SettingRow setting="appearance.composer-context" label={t('Keep composer context visible')} desc={t("Keep a coding session's host, workspace and branch controls under the message box.")}>
         <Switch checked={s.keepComposerContext === true} label={t('Keep composer context visible')} onChange={(v) => void save({ keepComposerContext: v })} />
       </SettingRow>
       <SettingRow setting="appearance.timestamp-format" label={t('Time format')} desc={t('The clock in message times, notices and lists. System follows your computer.')}>

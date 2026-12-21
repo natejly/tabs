@@ -111,11 +111,15 @@ const USAGE_URL = 'https://chatgpt.com/settings/usage'
 /** ChatGPT subscription. The token is not an API key. */
 function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
   const { settings, patchSettings, devMode } = useApp()
-  const [row, setRow] = useState<{ status: string; sharing: boolean; email?: string; manageUrl: string } | null>(null)
+  const [row, setRow] = useState<{ status: string; viaCodex?: boolean; sharing: boolean; email?: string; manageUrl: string } | null>(null)
   const [busy, setBusy] = useState<'in' | 'out' | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [pasteUrl, setPasteUrl] = useState<string | null>(null) // set when the server has no browser
-  const load = useCallback(() => api.chatgpt().then(setRow).catch(() => setRow(null)), [])
+  const [checkFailed, setCheckFailed] = useState(false)
+  const load = useCallback(() => {
+    setCheckFailed(false)
+    return api.chatgpt().then(setRow).catch(() => { setRow(null); setCheckFailed(true) })
+  }, [])
   useEffect(() => { void load() }, [load])
   const run = async (kind: 'in' | 'out', fn: () => Promise<unknown>) => {
     setBusy(kind); setNote(null)
@@ -132,7 +136,8 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
       {st.line && <p className="hint">{st.line}</p>}
       {st.pending && <p className="hint" role="status">{st.pending}</p>}
       <div className="row gap">
-        {st.primary && <Button disabled={!!busy} loading={busy === 'in'} onClick={() => void run('in', () => api.connectApp('chatgpt', { step: 'start' }))} variant="primary" size="sm">{st.primary}</Button>}
+        {checkFailed && <Button size="sm" onClick={() => void load()}>{t('Retry')}</Button>}
+        {row && st.primary && <Button disabled={!!busy} loading={busy === 'in'} onClick={() => void run('in', () => api.connectApp('chatgpt', { step: 'start' }))} variant="primary" size="sm">{st.primary}</Button>}
         {st.kind === 'connected' && <ExtLink href={row?.manageUrl || USAGE_URL}>{t('Manage usage')}</ExtLink>}
         {st.secondary && <Button disabled={!!busy} loading={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))} variant="danger" size="sm">{st.secondary}</Button>}
       </div>
