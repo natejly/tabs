@@ -8,6 +8,7 @@ import { Button, Switch } from '../../ui'
 import { ActionButton, Chip, Meta, Row } from '../../widgets/kit'
 import { controls, NEED_ACTIONS, progress, sortMissions, STATUS, STEP, stepFacts, usd } from './lib'
 import { t, localeTag } from '../../../../shared/i18n'
+import { clock } from '../../lib/timeFormat'
 
 function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => void }) {
   const [open, setOpen] = useState(m.status === 'needs_you' || m.status === 'review_plan')
@@ -34,7 +35,7 @@ function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => voi
         </>
       )}
       <Switch checked={!!m.autoResume?.on} disabled={m.status === 'done' || m.status === 'stopped'} onChange={(on) => run(api.missionPatch(m.id, { autoResume: on }))} label={t('Try again by itself after 5, 20 and 80 minutes if a step fails')} showLabel />
-      {m.autoResume?.on && m.autoResume.nextAt !== undefined && <Meta>{`Trying again at ${new Date(m.autoResume.nextAt).toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' })}`}</Meta>}
+      {m.autoResume?.on && m.autoResume.nextAt !== undefined && <Meta>{`Trying again at ${clock(m.autoResume.nextAt, { hour: 'numeric', minute: '2-digit' })}`}</Meta>}
       <div className="wg-actions">
         {c.pause && <Button type="button" size="sm" onClick={() => run(api.missionAct(m.id, 'pause'))}>{t('Pause')}</Button>}
         {c.resume && !m.need && <Button type="button" size="sm" variant="primary" onClick={() => run(api.missionAct(m.id, 'resume'))}>{t('Resume')}</Button>}
@@ -50,7 +51,7 @@ function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => voi
                 {stepFacts(st) && <Meta>{stepFacts(st)}</Meta>}
                 {st.waitMerged && <Meta><a href={st.waitMerged.url} target="_blank" rel="noreferrer">{st.waitMerged.url}</a></Meta>}
                 {st.question && !st.question.ended && <Meta>{t('Asking you: {text} (answer it in the crew chat)', { text: st.question.text })}</Meta>}
-                {st.question?.ended === 'answered' && <Meta>{`You answered "${st.question.answer}"${st.question.reason ? ` because ${st.question.reason}` : ''}${st.question.answeredAt ? ` at ${new Date(st.question.answeredAt).toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' })}` : ''}`}</Meta>}
+                {st.question?.ended === 'answered' && <Meta>{`You answered "${st.question.answer}"${st.question.reason ? ` because ${st.question.reason}` : ''}${st.question.answeredAt ? ` at ${clock(st.question.answeredAt, { hour: 'numeric', minute: '2-digit' })}` : ''}`}</Meta>}
                 {st.error && <Meta>{st.error}</Meta>}
               </li>
             ))}

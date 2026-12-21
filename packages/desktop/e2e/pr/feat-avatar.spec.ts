@@ -11,7 +11,7 @@ test.afterEach(async ({ page, env, size }) => { // the page is shared by the wor
   await page.evaluate(() => { location.hash = ''; try { localStorage.removeItem('boathouse.avatarPresence') } catch { /* */ } })
   await page.reload()
 })
-// The Settings switch is gone (avatars are animated by default); the per-device key it wrote is still honoured, so the still-frame path is driven through it.
+// The Settings switch is gone and avatars are always animated: a stored per-device value (even '0') is ignored.
 const setPref = async (page: import('@playwright/test').Page, on: boolean) => {
   await page.evaluate((v) => localStorage.setItem('boathouse.avatarPresence', v), on ? '1' : '0')
   await page.reload(); await page.locator('.rail').waitFor()
@@ -19,7 +19,7 @@ const setPref = async (page: import('@playwright/test').Page, on: boolean) => {
 
 const railAva = (page: import('@playwright/test').Page, name: string) => page.locator(`.rail .ava-rail .crewmate[aria-label^="${name}:"]`)
 
-test('sidebar: the per-device pref (no Settings switch) swaps the animated rail Crewmates for still ones and back; the chat has no corner avatar', async ({ page }, info) => {
+test('sidebar: the animated rail Crewmates stay on even with a stored per-device 0; the chat has no corner avatar', async ({ page }, info) => {
   const open = async () => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter') }
   await open()
   await expect(shownChat(page).root).toBeVisible()
@@ -32,9 +32,9 @@ test('sidebar: the per-device pref (no Settings switch) swaps the animated rail 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
   await expect(page.locator('.set-row', { hasText: 'Animated avatar' })).toHaveCount(0) // no switch: animated by default
-  await setPref(page, false)
-  await expect(page.locator('.rail .ava-rail')).toHaveCount(0)
-  await expect(page.locator('.rail .rail-bot .crewmate, .rail .rail-row .crewmate').first()).toBeVisible() // still: the same Crewmate, one frame
+  await setPref(page, false) // a stored '0' is ignored: the animated avatar still shows
+  await expect(page.locator('.rail .ava-rail').first()).toBeVisible()
+  await expect(railAva(page, 'Bot 01')).toBeVisible()
 
   await setPref(page, true)
   await expect(railAva(page, 'Bot 01')).toBeVisible()
@@ -43,7 +43,7 @@ test('sidebar: the per-device pref (no Settings switch) swaps the animated rail 
 const open = async (page: import('@playwright/test').Page, name: string) => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter'); await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible() }
 const resize = async (env: { app: import('@playwright/test').ElectronApplication }, w: number, h: number) => { await env.app.evaluate(({ BrowserWindow }, [a, b]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(a!, b!) }, [w, h]) }
 
-test('live: a pending approval shows the approval mood, the pref never touches the card, and the mood leaves approval after Not now', async ({ page, env }) => {
+test('live: a pending approval shows the approval mood, a stored 0 never touches the avatar or the card, and the mood leaves approval after Not now', async ({ page, env }) => {
   await resize(env, 1280, 800)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
   const before = readFileSync(env.fakeScript, 'utf8')
@@ -57,12 +57,12 @@ test('live: a pending approval shows the approval mood, the pref never touches t
     const ava = railAva(page, 'Bot 11')
     await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/, { timeout: 20_000 }) // the status event trails the approval card on a busy machine
 
-    // switch off while pending: the avatar goes, the card stays and is still pending
+    // a stored '0' while pending: the avatar stays (ignored), the card stays and is still pending
     await setPref(page, false)
     await open(page, 'Bot 11')
     await expect(card).toBeVisible()
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeEnabled()
-    await expect(ava).toHaveCount(0)
+    await expect(ava).toBeVisible()
     await setPref(page, true)
     await open(page, 'Bot 11')
     await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/)
