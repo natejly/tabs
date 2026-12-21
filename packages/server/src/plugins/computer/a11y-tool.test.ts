@@ -8,6 +8,8 @@ import { toolSurface } from '../../tools/types.js'
 import { xdotoolArgs } from './docker-display.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
+import { forgetA11y } from './a11y.js'
+import { nativeClickKind, nativeFocusKind, nativePasswordGuard } from './password.js'
 import { forgetInput, probes, releaseHeldKeys, timing } from './tool.js'
 import { forgetWindows, lastListed } from './windows.js'
 
@@ -197,9 +199,30 @@ test('prepare: a coordinate click on a native window asks the box; if the box ca
   try {
     await tool.run({ action: 'screenshot' }, t.c)
     assert.equal(((await tool.prepare!({ action: 'left_click', coordinate: [20, 20] }, t.c)) as Record<string, unknown>)._sensitive, 'send')
-    // a click outside every window with a tree is not seen
-    assert.equal(((await tool.prepare!({ action: 'left_click', coordinate: [1279, 799] }, t.c)) as Record<string, unknown>)._sensitive, undefined)
+    // a point outside every known window is still asked, and a box that cannot answer is send
+    assert.equal(((await tool.prepare!({ action: 'left_click', coordinate: [1279, 799] }, t.c)) as Record<string, unknown>)._sensitive, 'send')
   } finally { t.cleanup() }
+})
+
+test('BC4-5: with no registry (turn start, before the first look) the box is asked anyway and a Log in button is login; truncated with no node is send/unknown', async () => {
+  const btn = (name: string) => JSON.stringify({ a11y: true, node: { role: 'push button', name, states: [], actions: ['click'] } })
+  const f = fake((argv) => ({ output: argv[1] === 'at' || argv[1] === 'focus' ? btn('Log in') : '{}', exitCode: 0 }))
+  const sb = f.sb
+  forgetA11y('p1')
+  assert.equal(await nativeClickKind(sb, 'p1', { action: 'left_click', coordinate: [100, 100] }), 'login')
+  assert.equal(await nativeFocusKind(sb, 'p1', 'enter'), 'login')
+  // no tree anywhere at the point (both buses say a11y:false) is not seen
+  const g = fake(() => ({ output: '{"a11y":false}', exitCode: 0 }))
+  forgetA11y('p1')
+  assert.equal(await nativeClickKind(g.sb, 'p1', { action: 'left_click', coordinate: [100, 100] }), undefined)
+  // a walk that hit its cap and found no node is not clear
+  const t = fake(() => ({ output: '{"a11y":true,"node":null,"truncated":true}', exitCode: 0 }))
+  assert.equal(await nativeClickKind(t.sb, 'p1', { action: 'left_click', coordinate: [100, 100] }), 'send')
+  assert.equal(await nativeFocusKind(t.sb, 'p1', 'enter'), 'send')
+  assert.equal(await nativePasswordGuard(t.sb, 'p1'), 'unknown')
+  const n = fake(() => ({ output: '{"a11y":true,"node":null,"truncated":false}', exitCode: 0 }))
+  assert.equal(await nativeClickKind(n.sb, 'p1', { action: 'left_click', coordinate: [100, 100] }), undefined)
+  assert.equal(await nativePasswordGuard(n.sb, 'p1'), 'clear')
 })
 
 test('passwordGuard through the tree: typing into a native password field is refused, and so is a box that cannot answer', async () => {
