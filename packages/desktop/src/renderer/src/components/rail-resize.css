@@ -16,4 +16,3 @@ html[data-rail-sheet] { --rail-live-w: 0px !important; }
 html[data-rail-sheet]:not([data-rail-hidden]) .app-body { position: relative; }
 html[data-rail-sheet]:not([data-rail-hidden]) .rail { position: absolute; left: 0; top: 0; bottom: 0; z-index: 31; box-shadow: var(--shadow-2); background-color: var(--surface); }
 html[data-rail-sheet]:not([data-rail-hidden]) .rail-scrim { display: block; position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, #000 32%, transparent); -webkit-app-region: no-drag; }
-.sidebar-links { display: flex; flex-wrap: wrap; gap: var(--s-3); }

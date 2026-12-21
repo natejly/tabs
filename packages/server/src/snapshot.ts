@@ -74,6 +74,8 @@ export interface SnapshotOpts {
   only?: string[]
   /** The turn's model provider. Anything but Anthropic: no tool search, no strict. Plugins may swap in `forProvider` tools for any provider. */
   provider?: AnyProviderId
+  /** The turn's model id, when known; handed to `forProvider` (e.g. a vision check). */
+  model?: string
   /** Message session: its loaded tools (local search) join the list. */
   session?: string
   /** Tools added to this one run only (the routine_report tool of a triggered run). */
@@ -159,7 +161,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
     if (o.child && m.childExcluded && !o.only) continue
-    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent, readOnly)
+    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent, readOnly, o.model)
     const granted = !!o.only && !!o.child && (v?.tools ?? m.tools).some((d) => o.only!.includes(d.name)) // a worker naming one of a plugin's tools also gets its reads (heartbeat allowlists stay exact)
     const take = (name: string, ro = false) => {
       if (ctx.plugins.policy(m.id, name) === 'block') return false

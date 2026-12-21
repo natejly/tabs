@@ -183,7 +183,7 @@ export function buildAppMenu(d: AppMenuDeps): MenuItemConstructorOptions[] {
   ] }
   const bookmarks: MenuItemConstructorOptions = { label: msg('Bookmarks'), submenu: bookmarksSubmenu([], false, d.bookmark) as MenuItemConstructorOptions[] }
   const windowMenu: MenuItemConstructorOptions = { role: 'window', label: msg('Window'), submenu: [
-    { role: 'minimize' }, { role: 'zoom' }, sep(), lit('Task Manager', () => d.nav('taskmanager:open')), lit('Downloads', () => d.nav('downloads:open')), sep(), { role: 'front', label: msg('Bring All to Front') },
+    { role: 'minimize' }, { role: 'zoom' }, sep(), lit('Task Manager', () => d.nav('taskmanager:open')), lit('Waiting for You', () => d.nav('waiting:open')), lit('Downloads', () => d.nav('downloads:open')), sep(), { role: 'front', label: msg('Bring All to Front') },
   ] }
   const help: MenuItemConstructorOptions = { role: 'help', label: msg('Help'), submenu: [
     lit('Tabs Help', d.openHelp), lit('Keyboard Shortcuts', () => d.nav('settings:shortcuts')), sep(), lit('Check for Updates…', d.updatesNow), lit('Report an Issue…', d.reportIssue), lit('Reveal Logs', d.revealLogs),

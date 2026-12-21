@@ -39,3 +39,8 @@ export function systemAccentFrom(defaultValue: string | undefined | null, accent
   const accent = multicolor || !m ? MULTICOLOR_BLUE : '#' + m[1]!.toLowerCase()
   return { accent, fg: contrast('#ffffff', accent) >= 2 ? '#ffffff' : '#1d1d1f', graphite, multicolor }
 }
+
+/** NM-059: System Settings > General > Date & Time. `AppleICUForce24HourTime` / `AppleICUForce12HourTime` are boolean user defaults (false when unset): true = 12-hour, false = 24-hour, undefined = the locale decides. */
+export function hour12From(force24: boolean | undefined, force12: boolean | undefined): boolean | undefined {
+  return force24 ? false : force12 ? true : undefined
+}

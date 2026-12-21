@@ -48,8 +48,16 @@ export interface PluginSnapshot {
 
 const empty = (): PluginSnapshot => ({ enabled: [], screens: [], settings: [], more: [], main: [] })
 
-/** Register contributions, then `setEnabled` / `sync` to mount and unmount them. */
-export function createPluginHost() {
+/** Slots the shell no longer draws, with what to use instead (the rail foot is three fixed buttons: LG-RAIL). */
+export const RETIRED_SLOTS: Record<string, string> = { 'rail-nav': 'The rail foot is only New Bot, Library and Settings. Use a Settings page, the More menu or the `shell` slot instead.' }
+/** The Dev mode console warning for a plugin that registers a retired slot, or null. */
+export const retiredSlotWarning = (pluginId: string, slot: string): string | null => (RETIRED_SLOTS[slot] ? `[plugins] "${pluginId}" registers the retired slot "${slot}": it is not drawn. ${RETIRED_SLOTS[slot]}` : null)
+
+/** Register contributions, then `setEnabled` / `sync` to mount and unmount them. `dev` and `warn` are injectable for tests. */
+export function createPluginHost(opts: { dev?: () => boolean; warn?: (m: string) => void } = {}) {
+  const warned = new Set<string>()
+  const dev = opts.dev ?? (() => { try { return (localStorage.getItem('boathouse.dev') ?? localStorage.getItem('boathouse.tweaker')) === '1' } catch { return false } })
+  const warn = opts.warn ?? ((m: string) => console.warn(m))
   const defs = new Map<string, DesktopPlugin>()
   const enabled = new Set<string>()
   const stops = new Map<string, Stop[]>()
@@ -67,7 +75,11 @@ export function createPluginHost() {
       on.push(id)
       main.push({ pluginId: id, ipc: !!d.ipc, shortcuts: !!d.shortcuts, windows: !!d.windows })
       if (d.requires?.some((r) => !enabled.has(r))) continue
-      for (const s of d.screens ?? []) screens.push({ ...s, pluginId: id })
+      for (const s of d.screens ?? []) {
+        screens.push({ ...s, pluginId: id })
+        const w = retiredSlotWarning(id, s.slot)
+        if (w && !warned.has(`${id}:${s.slot}`) && dev()) { warned.add(`${id}:${s.slot}`); warn(w) }
+      }
       for (const s of d.settings ?? []) settings.push({ ...s, pluginId: id })
       if (d.more) more.push({ ...d.more, pluginId: id })
     }

@@ -59,12 +59,14 @@ export function UpdateEverything({ onClose }: { onClose: () => void }) {
   const name = (id: string) => state?.rows.find((r) => r.id === id)?.name ?? id
   return (
     <Dialog title={t('Update Tabs')} size="md" onClose={onClose} footer={
-      step === 'confirm' ? <><Button variant="ghost" onClick={onClose}>{t('Not now')}</Button><Button variant="primary" onClick={() => void run()}>{t('Update')}</Button></>
+      step === 'confirm' && !sum.show ? <Button variant="primary" onClick={onClose}>{t('Done')}</Button>
+        : step === 'confirm' ? <><Button variant="ghost" onClick={onClose}>{t('Not now')}</Button><Button variant="primary" onClick={() => void run()}>{t('Update')}</Button></>
         : step === 'working' ? <><Button variant="ghost" onClick={() => void api.providerUpdateCancel().then(set).catch(() => {})}>{t('Cancel')}</Button></>
         : step === 'restart' ? <><Button variant="ghost" onClick={onClose}>{t('Later')}</Button><Button variant="primary" onClick={() => void window.desktop.updates?.install()}>{t('Restart now')}</Button></>
         : <Button variant="primary" onClick={onClose}>{t('Done')}</Button>}>
       {err && <p className="hint" role="alert">{err}</p>}
-      {step === 'confirm' && (
+      {step === 'confirm' && !sum.show && <p>{t('Everything is up to date.')}</p>}
+      {step === 'confirm' && sum.show && (
         <ul className="set-list">
           {sum.app && <li>{t('Tabs {v0} (restarts the app)', { v0: app?.next ?? 'update' })}</li>}
           {sum.remote.map((e) => <li key={e.id}>{t('{label} (remote server) runtime {from} to {to}', { label: e.label, from: e.runtimeVersion ?? '', to: remote.state?.latest ?? '' })}</li>)}
