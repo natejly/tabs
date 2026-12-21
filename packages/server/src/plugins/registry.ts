@@ -54,8 +54,6 @@ const unview = (m: PluginManifest): PluginManifest => ORIG.get(m) ?? m
 /** Kept raw: slots.ts keys by Provision, tools are collected/compared by identity, and `provides` stays on the raw ctx. */
 const RAW_KEYS = new Set<string | symbol>(['tools', 'provides'])
 
-type Factory = (id: string) => PluginManifest | undefined
-
 /** Provider-only plugins (engines with nothing to show) never appear as apps or suggestions. */
 export const providerOnly = (m: PluginManifest): boolean => !!m.provides?.length && !m.tools.length && !m.consumes?.length
 export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggestable === false || providerOnly(m)
@@ -65,8 +63,11 @@ const WAS_READY_KEY = 'plugins.wasReady'
 /** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
-/** Whether the Apps page says a new Bot gets this by default. Packages say no: a fresh install starts switched off for the whole app, even though defaultIds() lists them. */
-export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || !!m.defaultEnabled || (installable(m) && !m.id.startsWith('pkg:'))
+/** Installable and not opted out with `autoEnable: false`: turned on for every Bot when first seen. */
+const autoInstalled = (m: PluginManifest): boolean => installable(m) && m.autoEnable !== false
+
+/** Whether the Apps page says a new Bot gets this by default: exactly what defaultIds() gives it. A package is on for every Bot once the owner switches the app on (it starts off for the whole app after install); that switch is the owner's step, not a per-Bot one. */
+export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || !!m.defaultEnabled || autoInstalled(m)
 
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
@@ -91,12 +92,10 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
 
 /**
  * The plugin registry (`ctx.plugins`). Built-ins come from `builtin.ts`; Phase 2 plugins that exist only at runtime
- * (`mcp:<id>`) call `register(manifest)` when they connect and `unregister(id)` when they go away, or install a
- * lazy `addFactory('mcp', id => manifest)`.
+ * (`mcp:<id>`) call `register(manifest)` when they connect and `unregister(id)` when they go away.
  */
 export class Plugins {
   private map = new Map<string, PluginManifest>()
-  private factories = new Map<string, Factory>()
   private stops: (() => unknown)[] = []
   constructor(private ctx: Ctx) {
     for (const m of BUILTIN) this.register(m)
@@ -145,7 +144,7 @@ export class Plugins {
     checkSafety(m)
     checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
-    if (this.seen && installable(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); this.enableForAll(m) }
+    if (this.seen && installable(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); if (m.autoEnable !== false) this.enableForAll(m) }
   }
   unregister(id: string): void {
     this.map.delete(id)
@@ -168,7 +167,7 @@ export class Plugins {
     const old = new Set(this.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && m.id !== CORE_PLUGIN).map((m) => m.id))
     const isOld = (a: Agent) => !!a.plugins && a.plugins.filter((i) => i !== CORE_PLUGIN).length === old.size && a.plugins.every((i) => i === CORE_PLUGIN || old.has(i))
     const untouched = new Set(raw ? [] : this.ctx.agents.list().filter(isOld).map((a) => a.id)) // decided before any list changes
-    for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
+    for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); if (m.autoEnable !== false) this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
     this.saveSeen()
   }
   private seen?: Set<string>
@@ -183,11 +182,6 @@ export class Plugins {
       this.ctx.agents.update(a.id, { plugins: [...new Set([...cur, ...ids])], ...(b.skills ? { skills: [...new Set([...(a.skills ?? []), ...b.skills])] } : {}) })
     }
   }
-  /** Resolve unknown ids that start with `<prefix>:` through `fn` (result is cached by `register`). */
-  addFactory(prefix: string, fn: Factory): void {
-    this.factories.set(prefix, fn)
-  }
-
   /** Ask plugin `id` to run its `serve` hook; runs under its own scoped ctx (see `PluginManifest.serve`). */
   async call<T = unknown>(id: string, name: string, ...args: unknown[]): Promise<T> {
     const m = this.map.get(id)
@@ -196,11 +190,7 @@ export class Plugins {
   }
   get(id: string): PluginManifest | undefined {
     const known = this.map.get(id)
-    if (known) return this.view(known)
-    const f = this.factories.get(id.split(':')[0])
-    const made = id.includes(':') ? f?.(id) : undefined
-    if (made) this.map.set(id, unview(made))
-    return made && this.view(made)
+    return known && this.view(known)
   }
   list(): PluginManifest[] {
     return [...this.map.values()].map((m) => this.view(m))
@@ -226,7 +216,7 @@ export class Plugins {
   /** `isOff` for a loop over many plugins: settings are read (and parsed) once, not once per plugin. */
   offTest(): (id: string) => boolean {
     const off = this.ctx.settings.get().disabledPlugins
-    return (id) => id !== CORE_PLUGIN && !this.map.get(id)?.partOfCore && off.includes(id) // a stale disabledPlugins entry must not turn off a folded plugin
+    return (id) => { const m = this.map.get(id); return id !== CORE_PLUGIN && !m?.partOfCore && !m?.alwaysOn && off.includes(id) } // a stale disabledPlugins entry must not turn off a folded or always-on plugin
   }
 
   /** A skill that a plugin manages (source `pkg:<id>`) is usable only while that plugin is ready. */
@@ -276,7 +266,7 @@ export class Plugins {
   /** Test seam (createCtx): ids a new Bot gets on top of the manifests' defaults. */
   extraDefaults: string[] = []
   defaultIds(): string[] {
-    return this.list().filter((m) => m.defaultEnabled || installable(m) || this.extraDefaults.includes(m.id)).map((m) => m.id)
+    return this.list().filter((m) => m.defaultEnabled || autoInstalled(m) || this.extraDefaults.includes(m.id)).map((m) => m.id)
   }
 
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */
@@ -310,13 +300,16 @@ export class Plugins {
     return this.list().map((m) => this.info(m, agent))
   }
 
-  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes and every MCP tool ask first). */
+  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes ask first; so does every MCP tool unless it is marked `readOnly`, which is allowed). */
   policy(pluginId: string | undefined, tool: string): ToolPolicy {
     return this.ctx.settings.get().toolPolicy[tool] ?? this.defaultPolicy(pluginId, tool)
   }
   defaultPolicy(pluginId: string | undefined, tool: string): ToolPolicy {
     const c = pluginId ? this.get(pluginId) : undefined
-    return c?.connection && (c.connection.provider === 'mcp' || outboundOf(c).includes(tool)) ? 'ask' : 'allow'
+    if (!c?.connection) return 'allow'
+    if (outboundOf(c).includes(tool)) return 'ask'
+    if (c.connection.provider === 'mcp') return c.tools.find((t) => t.name === tool)?.readOnly ? 'allow' : 'ask'
+    return 'allow'
   }
 
   /** Run every plugin's `start` (after migrate); `stop()` ends them. */
