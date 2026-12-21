@@ -85,6 +85,13 @@ test('MA-3 8: fireworksCaps(model).images is capsOf(model).vision for every id (
   assert.equal(fireworksCaps('llama3.1:8b').images, true) // the owner's word reaches this wire too
 })
 
+test('MA-3 15: price lookup names no plugin id: models.ts has none, caps.ts keeps its one old window default', () => {
+  const dir = dirname(fileURLToPath(import.meta.url))
+  const count = (f: string) => (readFileSync(join(dir, f), 'utf8').match(/'local'/g) ?? []).length
+  assert.equal(count('models.ts'), 0)
+  assert.ok(count('caps.ts') <= 1)
+})
+
 test('MA-3 14: the family tables live in caps.ts only', () => {
   const dir = dirname(fileURLToPath(import.meta.url))
   const files = [
