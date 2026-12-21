@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { kvGet } from '../db.js'
 import { createApp } from '../http.js'
+import { defaultOn } from './registry.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import type { PluginManifest } from './types.js'
 
@@ -44,5 +46,56 @@ test('hook 1: PUT stores only differences from the new default', async () => {
   assert.equal(ctx.settings.get().toolPolicy.t_read, 'ask')
   await put(app, '/api/apps/mcp:a/tools/t_write', { policy: 'ask' })
   assert.ok(!('t_write' in ctx.settings.get().toolPolicy))
+  cleanup()
+})
+
+// Hook 2: autoEnable:false
+const inst = (id: string, extra: Partial<PluginManifest> = {}): PluginManifest => plug(id, 'mcp', { tools: [], ...extra })
+const botIds = (ctx: ReturnType<typeof makeCtx>['ctx']) => ctx.agents.list().filter((a) => a.kind === 'bot').map((a) => ctx.plugins.idsFor(a))
+const seenSet = (ctx: ReturnType<typeof makeCtx>['ctx']): string[] => JSON.parse(kvGet(ctx.db, 'plugins.installedSeen') ?? '[]')
+
+test('hook 2: autoEnable:false is on no Bot after a live register, a new Bot, or a reboot; the control is on for all', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.agents.create({ name: 'A', instructions: 'x' })
+  ctx.plugins.syncInstalled()
+  ctx.plugins.register(inst('mcp:manual', { autoEnable: false }))
+  ctx.plugins.register(inst('mcp:control'))
+  for (const ids of botIds(ctx)) { assert.ok(!ids.includes('mcp:manual')); assert.ok(ids.includes('mcp:control')) }
+  const b = ctx.agents.create({ name: 'B', instructions: 'y' })
+  assert.ok(!ctx.plugins.idsFor(b).includes('mcp:manual'))
+  assert.ok(ctx.plugins.idsFor(b).includes('mcp:control'))
+  assert.ok(!ctx.plugins.defaultIds().includes('mcp:manual'))
+  assert.equal(defaultOn(ctx.plugins.get('mcp:manual')!), false)
+  assert.ok(seenSet(ctx).includes('mcp:manual')) // seen, so a reboot does not treat it as new
+  ctx.plugins.syncInstalled()
+  for (const ids of botIds(ctx)) assert.ok(!ids.includes('mcp:manual'))
+  cleanup()
+})
+
+test('hook 2: syncInstalled (first boot with untouched-default Bots, and a later boot) skips autoEnable:false', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [inst('mcp:manual', { autoEnable: false }), inst('mcp:control')])
+  const old = ctx.plugins.list().filter((m) => m.defaultEnabled || m.id === 'computer').map((m) => m.id)
+  const fresh = ctx.agents.create({ name: 'F', instructions: 'x' })
+  ctx.agents.update(fresh.id, { plugins: old })
+  ctx.plugins.syncInstalled() // first boot
+  const ids = () => ctx.plugins.idsFor(ctx.agents.get(fresh.id)!)
+  assert.ok(ids().includes('mcp:control'))
+  assert.ok(!ids().includes('mcp:manual'))
+  assert.ok(seenSet(ctx).includes('mcp:manual'))
+  ctx.plugins.syncInstalled() // later boot
+  assert.ok(!ids().includes('mcp:manual'))
+  cleanup()
+})
+
+test('hook 2: defaultEnabled:true with autoEnable:false is a default for new Bots only', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const a = ctx.agents.create({ name: 'A', instructions: 'x' })
+  ctx.plugins.syncInstalled()
+  const m = inst('mcp:dflt', { autoEnable: false, defaultEnabled: true })
+  ctx.plugins.register(m)
+  assert.ok(!ctx.plugins.idsFor(ctx.agents.get(a.id)!).includes('mcp:dflt')) // existing Bot unchanged
+  assert.ok(ctx.plugins.defaultIds().includes('mcp:dflt'))
+  assert.equal(defaultOn(m), true)
+  assert.ok(ctx.plugins.idsFor(ctx.agents.create({ name: 'B', instructions: 'y' })).includes('mcp:dflt'))
   cleanup()
 })
