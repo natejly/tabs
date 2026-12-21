@@ -49,27 +49,52 @@ export function classify8080(propsOk: boolean, modelsOk: boolean): 'llama' | 'ml
 }
 
 const TIMEOUT = 400
-async function get(url: string, f: typeof fetch): Promise<{ status: number; text: string } | undefined> {
+/** The "Other server" may be a hosted API: its probe gets the list timeout, local probes stay at 400 ms. */
+const LIST_TIMEOUT = 3000
+const bearer = (key?: string): Record<string, string> => (key ? { authorization: `Bearer ${key}` } : {})
+async function get(url: string, f: typeof fetch, o: { key?: string; timeout?: number } = {}): Promise<{ status: number; text: string } | undefined> {
   try {
-    const res = await f(url, { signal: AbortSignal.timeout(TIMEOUT) })
+    const res = await f(url, { headers: bearer(o.key), signal: AbortSignal.timeout(o.timeout ?? TIMEOUT) })
     return { status: res.status, text: (await res.text().catch(() => '')).slice(0, 400) }
   } catch { return undefined }
 }
 /** Like get, but the whole body and a timeout that suits a model list (get keeps 400 chars for status probes, which cuts a JSON list mid-way). */
-async function getJson(url: string, f: typeof fetch): Promise<{ status: number; text: string } | undefined> {
+async function getJson(url: string, f: typeof fetch, key?: string): Promise<{ status: number; text: string } | undefined> {
   try {
-    const res = await f(url, { signal: AbortSignal.timeout(3000) })
+    const res = await f(url, { headers: bearer(key), signal: AbortSignal.timeout(LIST_TIMEOUT) })
     return { status: res.status, text: await res.text().catch(() => '') }
   } catch { return undefined }
 }
 const up = (r: { status: number } | undefined) => !!r && (r.status === 200 || r.status === 401)
 
-export async function detectRuntime(id: RuntimeId, o: { fetch?: typeof fetch; endpoint?: string; installed?: boolean; version?: string } = {}): Promise<RuntimeStatus> {
+/** The base each "Other server" address resolved to: the address as typed, or (an older saved address) the address plus /v1. */
+const resolvedBases = new Map<string, string>()
+const trimSlash = (u: string): string => u.replace(/\/+$/, '')
+/** Forget what an address resolved to (the owner edited the endpoint). */
+export const forgetResolvedBase = (endpoint?: string): void => { if (endpoint === undefined) resolvedBases.clear(); else resolvedBases.delete(trimSlash(endpoint)) }
+/**
+ * The address as typed answers `<base>/models` (200, or 401 when the key is missing or wrong). When it does not and the address does not end in /v1,
+ * one retry with /v1 appended keeps an older saved `http://127.0.0.1:8000` working. The winner is remembered per address.
+ */
+export async function resolveBase(endpoint: string, f: typeof fetch = fetch, key?: string): Promise<{ base: string; probe?: { status: number } }> {
+  const typed = trimSlash(endpoint)
+  if (!typed) return { base: '' }
+  const known = resolvedBases.get(typed)
+  const first = known ?? typed
+  const probe = await get(`${first}/models`, f, { key, timeout: LIST_TIMEOUT })
+  if (up(probe)) { resolvedBases.set(typed, first); return { base: first, probe } }
+  if (known || /\/v1$/.test(typed)) return { base: first, probe }
+  const retry = await get(`${typed}/v1/models`, f, { key, timeout: LIST_TIMEOUT })
+  if (up(retry)) { resolvedBases.set(typed, `${typed}/v1`); return { base: `${typed}/v1`, probe: retry } }
+  return { base: typed, probe: probe ?? retry }
+}
+
+export async function detectRuntime(id: RuntimeId, o: { fetch?: typeof fetch; endpoint?: string; installed?: boolean; version?: string; key?: string } = {}): Promise<RuntimeStatus> {
   const f = o.fetch ?? fetch
   if (id === 'openai-compat') {
-    const endpoint = (o.endpoint ?? '').replace(/\/$/, '')
+    const endpoint = trimSlash(o.endpoint ?? '')
     const installed = o.installed ?? !!endpoint
-    const probe = endpoint ? await get(`${endpoint.replace(/\/v1$/, '')}/v1/models`, f) : undefined
+    const { probe } = await resolveBase(endpoint, f, o.key)
     return { installed, running: up(probe) }
   }
   if (id === 'llama') {
@@ -95,8 +120,8 @@ export async function detectRuntime(id: RuntimeId, o: { fetch?: typeof fetch; en
 
 export function baseFor(id: RuntimeId, endpoint = ''): string {
   if (id === 'openai-compat') {
-    const u = endpoint.replace(/\/$/, '')
-    return u ? (u.endsWith('/v1') ? u : `${u}/v1`) : ''
+    const u = trimSlash(endpoint)
+    return u ? (resolvedBases.get(u) ?? u) : ''
   }
   if (id === 'ollama') return 'http://127.0.0.1:11434/v1'
   if (id === 'lmstudio') return 'http://127.0.0.1:1234/v1'
@@ -126,7 +151,7 @@ async function ollamaWindow(origin: string, name: string, f: typeof fetch): Prom
 }
 /** llama-server names its model by file path: show the file name without the folder, `.gguf` and the `-00001-of-0000N` shard suffix. */
 export const niceLabel = (id: string): string => (id.includes('/') ? id.slice(id.lastIndexOf('/') + 1).replace(/\.gguf$/i, '').replace(/-0*1-of-\d+$/, '') : id)
-export async function listAt(base: string, f: typeof fetch = fetch): Promise<{ id: string; label: string; contextWindow?: number }[]> {
+export async function listAt(base: string, f: typeof fetch = fetch, key?: string): Promise<{ id: string; label: string; contextWindow?: number }[]> {
   if (!base) return []
   const origin = base.replace(/\/v1$/, '')
   const tags = origin.includes('11434') ? await getJson(`${origin}/api/tags`, f) : undefined
@@ -134,9 +159,11 @@ export async function listAt(base: string, f: typeof fetch = fetch): Promise<{ i
     const names = ((JSON.parse(tags.text) as { models?: { name?: string }[] }).models ?? []).map((m) => m.name ?? '').filter((n) => n && !SKIP.test(n))
     return Promise.all(names.map(async (id) => { const contextWindow = await ollamaWindow(origin, id, f); return { id, label: id, ...(contextWindow ? { contextWindow } : {}) } }))
   }
-  const res = await getJson(`${base}/models`, f)
+  const res = await getJson(`${base}/models`, f, key)
   if (!res || res.status !== 200) return []
-  const data = (JSON.parse(res.text) as { data?: ({ id?: string } & Record<string, unknown>)[] }).data ?? []
+  let body: { data?: ({ id?: string } & Record<string, unknown>)[] }
+  try { body = JSON.parse(res.text) as typeof body } catch { return [] }
+  const data = body.data ?? []
   return data.flatMap((m) => { if (!m.id || SKIP.test(m.id)) return []; const contextWindow = reported(m); return [{ id: m.id, label: niceLabel(m.id), ...(contextWindow ? { contextWindow } : {}) }] })
 }
 
@@ -170,17 +197,17 @@ export interface Discovered { id: string; label: string; contextWindow?: number;
  * Every model that every running local server offers, so the picker can show them all at once.
  * The owner's pick is asked first and wins a duplicate id; a server that is down or errors adds nothing.
  */
-export async function discoverLocal(o: { chosen?: string; endpoint?: string; fetch?: typeof fetch } = {}): Promise<{ models: Discovered[]; status: Map<RuntimeId, RuntimeStatus> }> {
+export async function discoverLocal(o: { chosen?: string; endpoint?: string; key?: string; fetch?: typeof fetch } = {}): Promise<{ models: Discovered[]; status: Map<RuntimeId, RuntimeStatus> }> {
   const f = o.fetch ?? fetch
   const first = RUNTIME_IDS.includes(o.chosen as RuntimeId) ? [o.chosen as RuntimeId] : []
   const ids = [...new Set<RuntimeId>([...first, ...AUTO_RUNTIMES])].filter((id) => id !== 'openai-compat' || !!o.endpoint)
   const status = new Map<RuntimeId, RuntimeStatus>()
   const found = await Promise.all(ids.map(async (id) => {
-    const st = await detectRuntime(id, { endpoint: o.endpoint, fetch: f })
+    const st = await detectRuntime(id, { endpoint: o.endpoint, key: o.key, fetch: f })
     status.set(id, st)
     if (!st.running) return [] as Discovered[]
     const base = baseFor(id, o.endpoint)
-    const rows = await listAt(base, f).catch(() => [])
+    const rows = await listAt(base, f, id === 'openai-compat' ? o.key : undefined).catch(() => [])
     return rows.map((m) => ({ ...m, base, runtime: id }))
   }))
   const seen = new Set<string>()

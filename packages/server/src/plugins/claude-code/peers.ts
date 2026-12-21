@@ -1,6 +1,7 @@
 import os from 'node:os'
 import type { CodeEvent, CodeMachine, CodePeer, CodeSession, PairCompleteResponse, Platform } from '@boathouse/protocol'
 import type { Context } from 'hono'
+import { RELAYED_PHONE_HEADER } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { open, seal } from '../../secrets.js'
@@ -178,6 +179,7 @@ export async function relay(ctx: Ctx, p: PeerRow, c: Context, path: string, opts
   const q = opts.query ?? src.searchParams
   const headers = new Headers()
   for (const h of FORWARD) { const v = c.req.header(h); if (v && h !== 'content-length') headers.set(h, v) }
+  if ((c.get('principal') as { kind?: string } | undefined)?.kind !== 'owner') headers.set(RELAYED_PHONE_HEADER, '1') // a paired phone's request: the link token is the owner's, so the peer must treat it as the phone's
   const method = c.req.method
   const stream = (c.req.header('accept') ?? '').includes('text/event-stream')
   const body = method === 'GET' || method === 'HEAD' ? undefined : opts.body ?? (await c.req.arrayBuffer())

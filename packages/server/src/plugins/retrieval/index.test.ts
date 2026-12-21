@@ -133,11 +133,15 @@ test('rerank on without a model still returns the fusion hit', async () => {
   }
 })
 
+test('only the local and keyword engines are offered; a saved openai or fireworks choice still reads as local', () => {
+  assert.deepEqual(retrieval.provides!.map((p) => p.id).sort(), ['keyword', 'local'])
+})
+
 test('touching a non-chosen engine never wipes the active index', () => {
   const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'local' })
   try {
     m.ctx.db.prepare("INSERT INTO rag_vecs(chunk_id, embedder, vec) VALUES ('c', 'local:embeddinggemma-2-270m-q8', x'00')").run()
-    for (const id of ['fireworks', 'openai', 'keyword']) (retrieval.provides!.find((p) => p.id === id)!.impl as (c: typeof m.ctx) => { stats(): unknown })(m.ctx).stats()
+    for (const id of ['keyword']) (retrieval.provides!.find((p) => p.id === id)!.impl as (c: typeof m.ctx) => { stats(): unknown })(m.ctx).stats()
     assert.equal((m.ctx.db.prepare('SELECT count(*) n FROM rag_vecs').get() as { n: number }).n, 1)
   } finally { m.cleanup() }
 })

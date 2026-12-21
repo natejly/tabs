@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { joinCommand } from './index.js'
 import { discoverHosts, parseKnownHosts, parseSshConfig, validHost } from './hosts.js'
 import { updateRemote, probe, type UpdateStage } from './runtime.js'
 import { Prompts, targetArg, type Runner } from './ssh.js'
@@ -145,4 +147,19 @@ test('keepTunnel: up only after ssh says it is connected, restarts after an exit
   assert.equal(states.at(-1), 'needs-auth')
   assert.equal(kids.length, 2) // not retried in a loop
   t.stop()
+})
+
+test('sec-5-05: the join command carries no code; the code reaches the daemon through stdin and its environment, on both attempts', () => {
+  const home = mkdtempSync(join(tmpdir(), 'sshjoin-'))
+  const bin = join(home, '.boathouse/runtime/current')
+  mkdirSync(bin, { recursive: true })
+  const log = join(home, 'calls.txt')
+  writeFileSync(join(bin, 'boathouse-daemon'), `#!/bin/sh\nprintf '%s|%s\\n' "$BH_JOIN_CODE" "$*" >> "${log}"\ncase "$*" in *--service) exit 1;; esac\n`, { mode: 0o755 })
+  const cmd = joinCommand(47123, "box 'one'")
+  assert.ok(!/\d{6}/.test(cmd), cmd)
+  const r = spawnSync('sh', ['-c', cmd], { input: '48151623\n', env: { ...process.env, HOME: home }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  const calls = readFileSync(log, 'utf8').trim().split('\n')
+  assert.equal(calls.length, 2) // --service failed, so --start ran
+  for (const c of calls) { assert.ok(c.startsWith('48151623|join http://127.0.0.1:47123 --label '), c); assert.ok(!c.split('|')[1]!.includes('48151623')) }
 })
