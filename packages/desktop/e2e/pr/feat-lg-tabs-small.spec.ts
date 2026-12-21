@@ -35,8 +35,10 @@ test('glass tabs at 760x480: selected tab stays visible under Reduce Transparenc
   await tabs(page).first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: /^Pin tab/ }).click().catch(async () => { await page.getByText(/^Pin tab$/).click() })
   await expect(page.locator('.top-rail .bs-tab[data-pinned]')).toHaveCount(1)
-  const clip = { x: 0, y: 0, width: 760, height: 90 }
-  const shot = (name: string) => page.screenshot({ path: `${SHOTS}/small-${theme}-${name}.png`, clip })
+  await tabs(page).nth(2).click() // the last (active) tab is clipped by the overflow at 760px: select one that is in view
+  await expect(tabs(page).nth(2)).toHaveClass(/\bon\b/)
+  const clip ={ x: 0, y: 0, width: 760, height: 90 }
+  const shot = async (name: string) => { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/small-${theme}-${name}.png`, clip }) }
 
   await setClass(page, 'glass', true)
   await shot('glass')
