@@ -1,0 +1,52 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test } from '../fixtures'
+import { openSessions, openSessionTab } from '../stage'
+
+// GP-5: the PR and Issues pages open from the Coding pane and the session "+", the per-session Pull request view needs no Dev mode, and the pages count as coding (Go > Coding Actions).
+const mkRepo = (name: string) => {
+  const d = join(mkdtempSync(join(tmpdir(), 'gp5-')), name); mkdirSync(join(d, 'src'), { recursive: true })
+  for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) execFileSync('git', a, { cwd: d })
+  writeFileSync(join(d, 'src/a.ts'), 'export const a = 1\n'); execFileSync('git', ['add', '.'], { cwd: d }); execFileSync('git', ['commit', '-qm', 'init'], { cwd: d })
+  return d
+}
+const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+
+test('PR and Issues pages open from the Coding pane; the PR view opens without Dev mode', async ({ page, env }) => {
+  test.setTimeout(180_000)
+  const wsmode = () => env.app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('chord.wsmode')?.enabled)
+
+  await page.locator('.rail .rail-bot').first().click()
+  await expect.poll(wsmode).toBe(false) // a Bot chat is not a coding place
+
+  const sessions = await openSessions(page)
+  await expect(sessions.getByTestId('sessions-open-pulls')).toBeVisible()
+  await sessions.getByTestId('sessions-open-pulls').click()
+  await expect(page.locator('.stage-item[data-kind="pulls"]').first()).toBeVisible({ timeout: 15_000 })
+  await expect.poll(wsmode, { timeout: 10_000 }).toBe(true)
+
+  const issuesPane = await openSessions(page)
+  await issuesPane.getByTestId('sessions-open-issues').click()
+  await expect(page.locator('.stage-item[data-kind="issues"]').first()).toBeVisible({ timeout: 15_000 })
+  await expect.poll(wsmode, { timeout: 10_000 }).toBe(true)
+
+  await page.locator('.rail .rail-bot').first().click() // back to a Bot chat
+  await expect.poll(wsmode, { timeout: 10_000 }).toBe(false)
+
+  const repo = mkRepo('gp5-repo')
+  await call(env, 'POST', '/api/claude-code/repos', { path: repo })
+  const started = await call(env, 'POST', '/api/claude-code/sessions', { repoId: 'gp5-repo', engine: 'claude-code', workspace: 'new', mode: 'skip', confirm: true, prompt: 'Add a greeting' })
+  await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${started.id}`)).cwd, { timeout: 40_000 }).toBeTruthy()
+  await openSessionTab(page, started.id)
+  const tab = page.getByTestId('code-session').last()
+  await expect(tab).toBeVisible()
+  await expect(tab.getByTestId('ct-view-pr')).toBeVisible() // header button, Dev mode off
+  await tab.getByTestId('ct-view-pr').click()
+  await expect(page.locator('.stage-panel').last()).toBeVisible()
+})
