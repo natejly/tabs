@@ -224,7 +224,7 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
       await steer(ctx, c.id, text, 'next', undefined, undefined, by)
       return waitingWord(ctx, c) ?? `Queued for "${c.title}": it goes out as its next turn.`
     }
-    case 'schedule_task': case 'list_scheduled_tasks': case 'delete_scheduled_task': case 'run_scheduled_task_now': return scheduleCall(ctx, parent, name, args)
+    case 'schedule_task': case 'list_scheduled_tasks': case 'delete_scheduled_task': case 'run_scheduled_task_now': return scheduleCall(ctx, parent, name, args, signal)
     case 'task_cancel': {
       const c = v.pick(args.task)
       touched.id = c.id

@@ -3342,6 +3342,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   sparsePaths?: string[]
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean
+  /** SHA-256 of each automatic action's command the owner approved (turning project scripts on, or "Approve changed commands" in Settings > Projects). An automatic run skips an action whose command is not pinned; missing = none pinned (fail closed). Set by the server only. */
+  projectScriptHashes?: string[]
   /** SHA-256 of the exact `worktreeLayout.create` / `remove` command strings of .tabs/project.json the owner approved on this computer (wtlayout.ts). A changed string no longer matches, so it asks again. */
   layoutApproved?: { create?: string; remove?: string }
   /** Multi-repository projects (multirepo.ts): extra folders the owner tracks for this project on this computer (up to CODE_TRACKED_FOLDERS_MAX). Each is a repository or a folder of them; removing one never deletes files. */
@@ -3368,6 +3370,8 @@ export interface CodeSessionRepos { repos: CodeSessionRepo[]; available: CodePro
 export interface CodeScanCandidate { name: string; path: string; source: 'code-workspace' | 'child' | 'folder' }
 export const CODE_TASK_REPOS_DEFAULT_MAX = 8
 /** What a project file's `worktreeLayout` asks and whether the owner approved those exact strings (Settings > Projects). */
+/** The project file's automatic actions (run by themselves when "project scripts" is on) and whether each exact command is pinned. */
+export interface CodeScriptsView { automatic: { name: string; command: string; approved: boolean }[] }
 export interface CodeLayoutView { create?: { command: string; approved: boolean }; remove?: { command: string; approved: boolean } }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
 export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const

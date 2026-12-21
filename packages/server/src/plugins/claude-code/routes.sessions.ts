@@ -38,6 +38,7 @@ import { endSession } from './endsession.js'
 import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { ProjectDefaultsSchema } from './projectdefaults.js'
+import { commandHash, isAutomatic, readProjectFile } from './projectfile.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
@@ -63,7 +64,7 @@ const absDir = z.string().max(1000) // safeDir is checked in the route, only for
 const Rules = z.object({ enabled: z.boolean(), inactiveDays: z.number().int().min(1).max(3650).optional(), settledDays: z.number().int().min(1).max(3650).optional(), onMerged: z.boolean().optional(), noCommits: z.boolean().optional(), keep: z.enum(['uncommitted', 'files', 'tracked']).optional() })
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
-  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), layoutApproved: z.object({ create: z.string().regex(/^[0-9a-f]{64}$/).optional(), remove: z.string().regex(/^[0-9a-f]{64}$/).optional() }).optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(), defaults: ProjectDefaultsSchema.optional(),
+  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), projectScriptHashes: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(30).optional(), layoutApproved: z.object({ create: z.string().regex(/^[0-9a-f]{64}$/).optional(), remove: z.string().regex(/^[0-9a-f]{64}$/).optional() }).optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(), defaults: ProjectDefaultsSchema.optional(),
   cleanup: z.union([z.literal('off'), Rules]).optional(), sparsePaths: z.array(z.string().regex(SPARSE_PATH)).max(50).optional(),
   folders: z.array(z.string().max(1000)).max(128).optional(), // tracked folders (multirepo.ts): kept through a whole-config save; added and removed only by their own routes
 })
@@ -119,6 +120,10 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const prev = new Map(config(ctx).repos.map((r) => [r.id, r]))
     for (const r of p.data.repos) {
       const was = prev.get(r.id)
+      // sec-7-07: the pins are the server's own: a saved config never sets them, and turning project scripts on pins what the file says now (the owner just read and chose it).
+      if (r.projectScripts && !was?.projectScripts) r.projectScriptHashes = readProjectFile(r.path).filter(isAutomatic).map((a) => commandHash(a.command))
+      else if (was?.projectScriptHashes) r.projectScriptHashes = was.projectScriptHashes
+      else delete r.projectScriptHashes
       // A stale path someone else left must not block saving other settings: only paths this save changes are checked.
       if (was?.path !== r.path) { // any existing folder, git or not; the server decides which, whatever the client sent
         if (!(await dirOn(ctx, r.machineId, r.path))) throw new HttpError(400, `repos.${r.id}.path: Folder not found`)
