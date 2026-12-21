@@ -288,7 +288,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.engine-accounts', 'Engine accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude code', 'codex', 'profile', 'sign in'] }),
   // Environment and launch (plugins/claude-code ProfilesCard): a section for each engine without accounts
   ...(['cursor-cli', 'grok'] as const).map((id) => e(`models.launch.${id}`, `${id === 'grok' ? 'Grok' : 'Cursor'} environment`, 'models', { kw: ['environment', 'variables', 'arguments', 'binary', 'launch', id, 'coding'] })),
-  e('models.accounts.claude-code','Claude Code accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude-code', 'profile'] }),
+  e('models.accounts.claude-code', 'Claude Code accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude-code', 'profile'] }),
   e('models.accounts.codex', 'Codex accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'codex', 'profile'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
