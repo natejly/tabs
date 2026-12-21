@@ -81,7 +81,7 @@ function fallbackNotice(get: () => Ctx): NonNullable<Parameters<typeof withGuard
   }
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers off by default). */ extraDefaults?: string[] }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers off by default). */ extraDefaults?: string[]; /** Test seam: the rule for what a new Bot gets, in place of "everything" (see `Plugins.defaultRule`). */ defaultRule?: (m: PluginManifest) => boolean }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   initLog(cfg.dataRoot)
   initErrors(cfg.dataRoot)
@@ -119,6 +119,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   } as Ctx
   ctx.plugins = new Plugins(ctx)
   ctx.plugins.extraDefaults = o.extraDefaults ?? []
+  ctx.plugins.defaultRule = o.defaultRule
   tx.cardOf = (pluginId, type, data, state) => ctx.plugins.get(pluginId)?.cards?.[type]?.model(data, state)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
   settings.registerPluginSchemas(ctx.plugins.list()) // before any plugin migrate
@@ -130,6 +131,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.inbox = new Inbox(ctx)
   wireBudgetAlerts(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
+  ctx.agents.defaultSkills = () => ctx.skills.list().map((s) => s.name)
   settings.lockedOn = () => ctx.plugins.list().filter((m) => m.partOfCore || m.alwaysOn).map((m) => m.id)
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)

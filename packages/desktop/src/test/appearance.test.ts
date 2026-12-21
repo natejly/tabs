@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ACCENTS, THEMES, contrast, themeById } from '@boathouse/protocol'
-import { appearanceVars, blend, contrastVars, glassVars, systemAccentOn, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
+import { appearanceVars, blend, contrastVars, glassVars, scopedTheme, systemAccentOn, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
 
 const dark = themeById('dark'), light = themeById('light')
 
@@ -133,4 +133,16 @@ test('--accent-text (the accent as text) keeps 4.5:1: the macOS blue mixed 70% t
     const c = mix('#007aff', mixTo, 0.7)
     assert.ok(contrast(c, bg) >= 4.5, `${c} on ${bg} = ${contrast(c, bg).toFixed(2)}`)
   }
+})
+
+test('scopedTheme: a subtree gets a theme\'s base, id and tokens; empty or a theme that is gone gives nothing, so it follows the app', () => {
+  const nord = themeById('nord')
+  const p = scopedTheme('nord', {})
+  assert.equal(p['data-theme'], nord.base)
+  assert.equal(p['data-theme-id'], 'nord')
+  assert.equal(p.style!['--bg'], nord.t.bg)
+  assert.equal(p.style!.color, 'var(--text)')
+  assert.equal(scopedTheme('solarized-light', {})['data-theme'], 'light')
+  for (const none of ['', undefined, 'custom-deleted', 'system']) assert.deepEqual(scopedTheme(none, {}), {})
+  assert.notEqual(scopedTheme('nord', { contrast: 150 }).style!['--text-2'], p.style!['--text-2']) // the app's contrast setting applies inside too
 })

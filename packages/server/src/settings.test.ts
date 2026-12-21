@@ -173,8 +173,8 @@ test('an older client PUTting a whole-object save keeps it, with any live theme'
 
 test('tool-call toggles: both new keys start from the old single showToolCalls, and are independent after', () => {
   const { ctx, cleanup } = mk()
-  assert.equal(ctx.settings.get().showBotToolCalls, true) // defaults on
-  assert.equal(ctx.settings.get().showCodeToolCalls, true)
+  assert.equal(ctx.settings.get().showBotToolCalls, false) // Bot chats hide tool calls by default
+  assert.equal(ctx.settings.get().showCodeToolCalls, true) // coding sessions still show them
   kvSet(ctx.db, 'settings', JSON.stringify({ showToolCalls: false })) // an install that had hidden them
   assert.equal(ctx.settings.get().showBotToolCalls, false)
   assert.equal(ctx.settings.get().showCodeToolCalls, false)
@@ -190,6 +190,32 @@ test('tool-call toggles: both new keys start from the old single showToolCalls, 
   kvSet(ctx.db, 'settings', JSON.stringify({ showToolCalls: true }))
   assert.equal(ctx.settings.get().showBotToolCalls, true)
   cleanup()
+})
+
+test('settings migration: stored Bot tool calls are hidden once; turning them on afterwards sticks; coding sessions are untouched', () => {
+  const { ctx, cleanup } = mk()
+  const run = (raw: object) => { kvSet(ctx.db, 'settings', JSON.stringify(raw)); ctx.db.prepare("DELETE FROM settings WHERE key='settings_bot_tool_calls_hidden_migrated'").run(); new SettingsStore(ctx.db); return ctx.settings.get() }
+  try {
+    for (const raw of [{ showBotToolCalls: true }, { showToolCalls: true }, { model: 'x' }, { showBotToolCalls: false }]) assert.equal(run(raw).showBotToolCalls, false, JSON.stringify(raw))
+    assert.equal(run({ showBotToolCalls: true, showCodeToolCalls: true }).showCodeToolCalls, true)
+    kvSet(ctx.db, 'settings', JSON.stringify({ showBotToolCalls: true })) // chosen after the migration: stays
+    new SettingsStore(ctx.db)
+    assert.equal(ctx.settings.get().showBotToolCalls, true)
+  } finally { cleanup() }
+})
+
+test('codeTheme: empty follows the app; a built-in or custom id is kept; anything else is refused on write and dropped on read', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    assert.equal(ctx.settings.get().codeTheme, '')
+    assert.equal(ctx.settings.put({ codeTheme: 'nord' }, 'owner').codeTheme, 'nord')
+    assert.equal(ctx.settings.put({ theme: 'light' }, 'owner').codeTheme, 'nord') // another save keeps it
+    assert.equal(ctx.settings.put({ codeTheme: 'custom-mine' }, 'owner').codeTheme, 'custom-mine')
+    for (const bad of ['system', 'no-such-theme']) assert.throws(() => ctx.settings.put({ codeTheme: bad }, 'owner'))
+    kvSet(ctx.db, 'settings', JSON.stringify({ codeTheme: 'no-such-theme' }))
+    assert.equal(ctx.settings.get().codeTheme, '')
+    assert.equal(ctx.settings.put({ codeTheme: '' }, 'owner').codeTheme, '')
+  } finally { cleanup() }
 })
 
 test('Liquid Glass: on at 80 by default; opacity clamps on read and rejects out of range on write', () => {

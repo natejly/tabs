@@ -153,7 +153,7 @@ test('cleanup: onAgentDelete and purgeSource', () => withCtx(async ({ ctx, a }) 
 test('migration adds files to existing Bots once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'ownerprofile', 'selfimprove', 'python'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer'])
   ctx.agents.update(a, { plugins: ['core'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core'])
