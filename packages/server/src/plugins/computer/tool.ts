@@ -316,7 +316,13 @@ const TREE_PROPS: ToolDef['properties'] = {
   expect: S('What you expect this action to change (checked against the next look)'),
   evidence: S('For action "done": text on screen that proves the goal was reached'),
 }
-const NOTHING_READABLE = 'Nothing on the screen can be read as text (no web page and no window with an accessibility tree). You can still type and press keys; use box_shell, or tell the owner you need a model with vision for this.'
+/** An empty look that was narrowed by window or query: the screen is fine, the filter matched nothing. '' when no filter was set. */
+function nothingMatched(t?: TreeLook): string {
+  const parts = [t?.window ? `window "${t.window}"` : '', t?.query ? `query "${t.query}"` : ''].filter(Boolean)
+  return parts.length ? `Nothing matches ${parts.join(' and ')}; the screen itself can be read. Call look without ${t?.window && t?.query ? 'window or query' : t?.window ? 'window' : 'query'} to see everything.` : ''
+}
+
+const NOTHING_READABLE ='Nothing on the screen can be read as text (no web page and no window with an accessibility tree). You can still type and press keys; use box_shell, or tell the owner you need a model with vision for this.'
 const TREE_NO =(a: string): string => `"${a.slice(0, 40)}" is not available: you read the screen as text. Use look, then the element actions (press_element, set_text, select_element, focus_element), or type, key and scroll.`
 /** What the model sent that only makes sense with a picture: dropped, so the tree actions never act on a pixel it guessed. */
 const PICTURE_KEYS = ['coordinate', 'start_coordinate', 'path', 'region', 'max_width', 'button', 'modifiers'] as const
@@ -492,7 +498,7 @@ function buildComputer(mode: ScreenMode, budget: number): ToolDef {
       const s = await seen(c, sb, d, { tree: treeLook(i), maxWidth: shotWidth(i) })
       if (!s) return OWNER_HAS_IT
       observe(c.turn, s.obs)
-      if (tree) return cap(s.map || NOTHING_READABLE)
+      if (tree) return cap(s.map || nothingMatched(treeLook(i)) || NOTHING_READABLE)
       return `Screenshot attached (${s.width}x${s.height}).${s.map ? `\n${s.map}` : ''}`
     }
     if (isElementAction(action)) {

@@ -141,6 +141,10 @@ test('look with query= or window= narrows the text and says nothing it was not a
     assert.ok(!q.includes('"OK"') && !q.includes('Name'))
     const w = await tree.run({ action: 'look', window: 'nothing like this' }, s.c)
     assert.ok(!w.includes('Files'))
+    assert.match(w, /Nothing matches window "nothing like this"/)
+    const n = await tree.run({ action: 'look', query: 'zzzznomatch' }, s.c)
+    assert.match(n, /Nothing matches query "zzzznomatch".*look without query/)
+    assert.ok(!/cannot be read|vision|unreadable/i.test(n) && !/cannot be read|vision/i.test(w))
     assert.deepEqual(f.calls, { screenshot: 0, zoom: 0 })
   } finally { s.done() }
 })
