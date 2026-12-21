@@ -29,7 +29,10 @@ test('the full-bleed settings sheet starts below the traffic lights', () => {
 test('the session header keeps controls whole, wraps when narrow, and gives the title a floor', () => {
   const tab = css('plugins/claude-code/tab/tab.css')
   assert.match(tab, /\.ct-head \.open-in-editor\s*\{[^}]*flex:\s*none[^}]*white-space:\s*nowrap/)
-  assert.match(tab, /\.ct-head \.env-picker\s*\{[^}]*flex:\s*none/)
+  // GP-5 round 6: the machine label shrinks (ellipsis on its name); its icon and platform hint stay whole
+  assert.match(tab, /\.ct-head \.env-picker\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0/)
+  assert.match(tab, /\.ct-head \.env-picker \.env-name\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis/)
+  assert.match(tab, /\.ct-head \.env-picker > svg, \.ct-head \.env-picker > \.hint\s*\{\s*flex:\s*none/)
   assert.match(tab, /\.ct-head \.ct-title\s*\{[^}]*min-width:\s*min\(12ch/)
   assert.match(tab, /@container \(max-width: 760px\)\s*\{[^}]*\.ct-row:first-child\s*\{\s*flex-wrap:\s*wrap/)
 })
