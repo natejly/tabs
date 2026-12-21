@@ -7,6 +7,7 @@ import { AddMcpDialog } from '../components/apps/AddMcpDialog'
 import { AddSkillDialog } from '../components/apps/AddSkillDialog'
 import { AppDetail } from '../components/apps/AppDetail'
 import { AppIcon } from '../components/apps/AppIcon'
+import { Card } from '../components/apps/AppCard'
 import { ReviewDialog } from '../components/plugins/ReviewDialog'
 import { ConnectButton } from '../components/apps/ConnectButton'
 import { SkillDetail } from '../components/apps/SkillDetail'
@@ -23,15 +24,7 @@ import { t } from '../../../shared/i18n'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
 
-export function Card({ icon, title, desc, pill, tone, sub, badge, onClick, footer }: { sub?: string; badge?: string | null; icon: ReactNode; title: string; desc: string; pill: string; tone: string; onClick(): void; footer?: ReactNode }) {
-  const card = (
-    <button type="button" className="card interactive app-card" onClick={onClick}>
-      <span className="row gap">{icon}<span className="grow stack app-card-text"><strong className="truncate">{title}</strong><span className="hint app-desc">{desc}</span></span></span>
-      <span className="row gap">{pill && <span className={`badge ${tone}`}>{pill}</span>}{badge && <span className="badge">{badge}</span>}{sub && <span className="hint truncate">{sub}</span>}</span>
-    </button>
-  )
-  return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card // the Connect button is a sibling of the card button, never nested in it
-}
+export { Card } // the grid card moved to components/apps/AppCard.tsx (a test can import it without the page); callers keep this path
 
 function AddCard({ label, help, onClick, setting }: { label: string; help?: string; onClick(): void; setting?: string }) {
   return <button type="button" className="app-card app-add" data-setting={setting} onClick={onClick}><Icon name="plus" size={16} /> <span className="stack"><span>{label}</span>{help && <span className="hint">{help}</span>}</span></button>

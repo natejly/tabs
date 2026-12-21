@@ -33,7 +33,8 @@ export function hasMcp(stored: { url: string; integration?: { id: string }; stdi
   const how = r.how
   const integration = r.id.replace(/^mcp-/, '')
   if (stored.some((s) => s.integration?.id === integration)) return true
-  if (how.kind === 'mcp') return stored.some((s) => !s.stdio && norm(s.url) === norm(how.url))
+  const addr = how.kind === 'mcp' ? how.url : r.url
+  if (addr) return stored.some((s) => !s.stdio && norm(s.url) === norm(addr))
   if (how.kind !== 'local') return false
   const pkg = how.args.find((a) => !a.startsWith('-'))
   return stored.some((s) => !!s.stdio && s.stdio.args.includes(pkg ?? '\0'))
