@@ -683,6 +683,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       >
           <ComposerField
             ref={area} rich={settings.richComposer === true} pickerOpen={!!popup} dictating={() => dictOn && getDictation().target === agentId} agentId={isCrew ? undefined : agentId} ariaLabel="Message" ariaControls={popup ? listId : undefined} ariaActivedescendant={popup && items[idx] ? `slash-${idx}` : undefined} value={text} disabled={halted}
+            placeholderKeep={halted ? undefined : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}`}
             placeholder={halted ? t('Stopped') : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}${busy ? `: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : ''}`}
             onText={(v, c) => { setText(v); setCaret(c); if (v) warm() }}
             onCaret={setCaret}
