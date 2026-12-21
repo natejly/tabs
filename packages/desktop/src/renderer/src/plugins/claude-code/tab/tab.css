@@ -31,6 +31,10 @@
 /* Transcript lane */
 .ct-scroll-wrap { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .ct-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s-4) var(--s-4) var(--s-2); }
+/* scroll edge: text fades out under the header as it does in a Bot chat. The fade is as tall as the top padding, so nothing at rest is dimmed. */
+@media not (prefers-reduced-transparency: reduce) {
+  .ct-scroll { padding-top: var(--s-6); -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--s-6)); mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--s-6)); }
+}
 .ct-lane { width: 100%; max-width: 736px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .ct-empty, .ct-folded { margin: 0; font-size: var(--t-12); color: var(--text-3); }
 .ct-text { font-size: var(--t-13); line-height: var(--lh-2); min-width: 0; overflow-wrap: anywhere; padding: 2px var(--s-1); }
