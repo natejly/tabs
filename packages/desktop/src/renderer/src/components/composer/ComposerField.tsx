@@ -75,7 +75,7 @@ export const ComposerField = forwardRef<FieldHandle, FieldProps>(function Compos
   const plain = (
     <textarea
       ref={setEl} data-dictate aria-label={p.ariaLabel} aria-controls={p.ariaControls} aria-activedescendant={p.ariaActivedescendant} rows={1} value={p.value} disabled={p.disabled}
-      aria-description={fit && p.placeholder ? p.placeholder : undefined}
+      aria-description={p.placeholder}
       maxLength={p.maxLength} data-editing={p.editing ? '' : undefined} placeholder={fit ?? p.placeholder}
       onChange={(e) => { fieldInput(fx.textarea, e); p.onText(e.target.value, e.target.selectionStart) }}
       onSelect={(e) => p.onCaret(e.currentTarget.selectionStart)}
