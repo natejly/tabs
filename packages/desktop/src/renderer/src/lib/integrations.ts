@@ -89,6 +89,12 @@ const asReview = (r: Record<string, unknown>): ReviewView => {
 /** True when the entry signs in (the dialog shows "Sign in"); an entry with no sign-in goes straight to the tool review. */
 export const signsIn = (item: IntegrationItem): boolean => item.auth?.kind === 'oauth'
 
+/**
+ * Whether "Try again" may run the sign-in again. A bring-your-own app's secret is cleared after each attempt, so a retry without it would
+ * open a loopback listener and send `start` with the client id only (the server answers 400 needs_client). Retry waits until it is retyped.
+ */
+export const canRetrySignIn = (item: Pick<IntegrationItem, 'byo'>, c: ConnectChoice): boolean => !item.byo || (!!c.clientId?.trim() && !!c.clientSecret)
+
 /** An entry that needs no sign-in: one call lists the tools. */
 export async function reviewTools(d: ConnectDeps, item: IntegrationItem, c: ConnectChoice): Promise<ReviewView> {
   return asReview(await d.connectApp(pluginIdOf(item), { ...(c.variant ? { variant: c.variant } : {}) }))
