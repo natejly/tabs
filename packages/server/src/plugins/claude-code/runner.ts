@@ -26,7 +26,7 @@ import { claimGoal, commandRefusal, goalDelivered, goalLine, markGoal, pinnedGoa
 import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
-import { runAutomatic } from './projectactions.js'
+import { runAutomatic, setupPlan } from './projectactions.js'
 import { fastOpt } from './fastcheckout.js'
 import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
 import { readEnv, repoExecPairs, repoExecPairsSync, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
@@ -1773,7 +1773,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       branch = made.branch
       madeWt = made.path
       await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', made.path, setup)
-      queueSetupActions(o.origin === 'user' && repo.projectScripts ? readProjectFile(repo.path).filter((a) => a.runOnWorktreeCreate).map((a) => a.name) : [], setup)
+      { const plan = o.origin === 'user' && repo.projectScripts ? setupPlan(repo) : { run: [], waiting: [] }; queueSetupActions(plan.run, setup, plan.waiting) } // only pinned commands run (sec-7-07); the rest are named as waiting
       setup.stage('start')
       ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
     } else if (repo) {
