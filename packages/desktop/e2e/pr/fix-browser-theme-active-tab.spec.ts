@@ -66,6 +66,25 @@ test('the selected tab is clearly stronger than an unselected one', async ({ pag
   expect(await on.locator('.bs-body, [role="tab"]').first().evaluate((el) => !!el.closest('.bs-tab.on'))).toBe(true)
 })
 
+// LG-TABS round 5: Liquid Glass is on by default, so the test above takes the glass branch. This one forces glass off and holds the 12-19 look: opaque, taller, heavier selected tab.
+test('glass off: the selected tab is opaque, taller and heavier than a resting one', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.locator('.rail').waitFor()
+  await openStagePanel(page, 'Details')
+  await openNewTab(page)
+  const strip = page.locator('.top-rail .bs-list')
+  await expect(strip.locator('.bs-tab')).toHaveCount(2)
+  await page.evaluate(() => document.documentElement.classList.remove('glass'))
+  const on = strip.locator('.bs-tab.on').first(), off = strip.locator('.bs-tab:not(.on)').first()
+  const px = (l: typeof on) => l.evaluate((el) => { const cs = getComputedStyle(el), tc = getComputedStyle(el.querySelector('.bs-title') ?? el); return { bg: cs.backgroundColor, weight: Number(tc.fontWeight), h: el.getBoundingClientRect().height } })
+  await page.mouse.move(700, 500)
+  const [a, i] = [await px(on), await px(off)]
+  expect(alpha(a.bg), 'selected tab has a fill').toBeGreaterThan(0.8)
+  expect(alpha(i.bg), 'resting tab is far less filled').toBeLessThan(alpha(a.bg) - 0.5)
+  expect(a.h).toBeGreaterThan(i.h)
+  expect(a.weight).toBeGreaterThan(i.weight)
+})
+
 test('web content follows the app theme, live', async ({ page, env, theme }) => {
   test.setTimeout(120_000)
   await page.locator('.rail').waitFor()
