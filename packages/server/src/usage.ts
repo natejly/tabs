@@ -97,7 +97,8 @@ export class Usage {
   /** `tier`: the service speed a call ran at ('fast', ...); absent or '' = standard. */
   record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource; sessionId?: string; reason?: PayReason; tier?: string }): number {
     const billing: BillingSource = o.billing ?? (o.model.startsWith('local:') ? 'local' : 'api_key')
-    const cost = billing === 'subscription' || billing === 'local' ? 0 : estimateUsd(o.model, o.tokens)
+    // A local model is free unless the owner (or its own model list) gave it a price: estimateUsd is 0 for an unpriced model.
+    const cost = billing === 'subscription' ? 0 : estimateUsd(o.model, o.tokens)
     const t = o.tokens
     const day = this.today()
     if (this.prunedOn !== day) { this.prunedOn = day; try { this.prune() } catch {} }

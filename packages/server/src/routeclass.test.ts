@@ -113,7 +113,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/apps/google/outbox/:id/send-now': 'owner',
   'POST /api/apps/mcp/local': 'owner',
   'PUT /api/apps/mcp/servers/:id': 'owner',
-  'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'POST /api/apps/mcp/servers/:id/restart': 'owner',
   // handler calls denyNonOwner(c) first (INT-2 trust switch)
   'PUT /api/apps/mcp/servers/:id/trust': 'owner',
@@ -897,6 +896,29 @@ test('review probes: modelOverrides, reviewer/fallback model, loop budgets and p
     assert.equal((await dev('PATCH', `/api/agents/${main}`, { proactivity: { heartbeat: { ...hb, everyMinutes: 120 }, activeHours: null, digestTime: null } })).status, 200)
     assert.equal(ctx.agents.get(main)?.proactivity?.heartbeat.decisionsGate, true)
     assert.equal(ctx.agents.get(main)?.proactivity?.heartbeat.everyMinutes, 120)
+  })
+})
+
+test('MA-3 12: the five new override fields validate as booleans, unknown keys and other types are refused, old rows still load', async () => {
+  await withServer(async ({ ctx, own }) => {
+    const model = 'local:qwen3-8b'
+    const put = (o: unknown) => own('PUT', '/api/settings', { modelOverrides: { [model]: o } })
+    assert.equal((await put({ tools: false, documents: true, parallelTools: true, imageResults: false, structuredOutput: true })).status, 200)
+    assert.deepEqual(ctx.settings.get().modelOverrides[model], { tools: false, documents: true, parallelTools: true, imageResults: false, structuredOutput: true })
+    for (const bad of [{ tools: 'yes' }, { imageResults: 1 }, { structuredOutput: null }, { toolz: true }]) assert.equal((await put(bad)).status, 400, JSON.stringify(bad))
+    assert.equal((await put({ vision: true, priceIn: 1 })).status, 200) // an old-shaped row
+  })
+})
+
+test('MA-3 13: the batch caps route is read-only, answers a device as the single-model route does, and lists the connected models', async () => {
+  await withServer(async ({ ctx, dev, own }) => {
+    const model = ctx.settings.get().model
+    const one = await dev('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`)
+    assert.equal(one.status, 200)
+    const all = await dev('GET', '/api/providers/caps')
+    assert.equal(all.status, 200)
+    assert.ok(Array.isArray(await all.json()))
+    assert.equal((await own('POST', '/api/providers/caps', {})).status === 200, false) // no write method on this path
   })
 })
 

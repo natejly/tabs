@@ -121,8 +121,7 @@ export function priceOf(model: string): Price | undefined {
   const u = usagePrices[model]
   if (u) return { in: u.in, out: u.out, cr: u.cacheRead !== undefined && u.in > 0 ? u.cacheRead / u.in : base?.cr ?? 1, cw: u.cacheWrite !== undefined && u.in > 0 ? u.cacheWrite / u.in : base?.cw ?? 1 }
   const o = overrideOf(model)
-  const p = splitModel(model).provider
-  const l = isBuiltin(p) ? undefined : listedModel(model) // custom endpoints, may publish prices in their model list
+  const l = listedModel(model) // endpoints that publish prices in their model list; undefined when nothing was noted
   const [i, out] = [o?.priceIn ?? l?.priceIn, o?.priceOut ?? l?.priceOut]
   if (i === undefined && out === undefined) return base
   return { in: i ?? base?.in ?? 0, out: out ?? base?.out ?? 0, cr: base?.cr ?? 1, cw: base?.cw ?? 1 }
