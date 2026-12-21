@@ -3697,7 +3697,7 @@
  "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.": "Elle n’apparaît donc plus dans la liste de reprise de Claude Code. Une session importée conserve son original.",
  "Soft pop": "Pop doux",
  "Some areas have custom permissions{v0}. They are set under Approvals by area below.": "Certaines zones ont des autorisations personnalisées{v0}. Elles se règlent sous Approbations par zone ci-dessous.",
- "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.": "Certains modèles n’ont pas de prix connu : leurs appels sont comptés, leur coût s’affiche à 0 $, et les plafonds quotidiens ne comptent que les modèles dont le prix est connu.",
+ "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.": "Certains modèles n’ont pas de prix connu : leurs appels sont comptés et leur coût s’affiche à 0 $. Lorsque « S’arrêter à la limite » est activé, ils comptent selon une estimation de niveau haut de gamme pour les plafonds quotidiens.",
  "Some settings are managed by your organization and cannot be changed here.": "Certains réglages sont gérés par votre organisation et ne peuvent pas être modifiés ici.",
  "Some tools were skipped or limited:": "Certains outils ont été ignorés ou limités :",
  "Someone": "Quelqu’un",
