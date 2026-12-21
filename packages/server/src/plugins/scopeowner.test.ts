@@ -11,6 +11,8 @@ const denied = (fn: () => unknown, what: string) => assert.throws(fn, (e) => e i
 test('the guard lists are the HTTP owner lists (one source of truth)', () => {
   for (const k of OWNER_SETTINGS_KEYS) assert.ok(SETTINGS_SAFETY.includes(k), k)
   for (const k of OWNER_AGENT_TRUST_FIELDS) assert.ok(AGENT_SAFETY.includes(k), k)
+  // QF-F1 (sec-5-08): provider auto-update switches are owner-only through the shared list
+  for (const k of ['autoUpdateProviders', 'providerUpdateChecks']) { assert.ok((OWNER_SETTINGS_KEYS as readonly string[]).includes(k), k); assert.ok(SETTINGS_SAFETY.includes(k), k) }
   for (const k of ['allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'customProviders', 'reviewerModel', 'fallbackModel', 'modelOverrides', 'instanceName']) assert.ok(SETTINGS_SAFETY.includes(k), k)
   for (const k of ['autonomy', 'autonomyOverride', 'autoMode', 'skills']) assert.ok(AGENT_SAFETY.includes(k), k)
 })

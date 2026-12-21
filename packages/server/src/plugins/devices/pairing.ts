@@ -10,11 +10,11 @@ const LIMIT = 10 // attempts per IP per minute
 
 export type Grant = 'device' | 'owner'
 export interface Pending { code: string; url: string; expiresAt: number; grant: Grant; secrets: boolean }
-interface Minted { grant: Grant; secrets: boolean; scope?: PairScope; label?: string; /** The owner-grant device whose token minted the code; absent for the real owner token. */ by?: string }
+interface Minted { phone?: boolean; relay?: boolean; grant: Grant; secrets: boolean; scope?: PairScope; label?: string; /** The owner-grant device whose token minted the code; absent for the real owner token. */ by?: string }
 
 /** In-memory pairing codes (one live code at a time, single use) and a per-IP attempt limiter. Lost on restart, which is fine: codes live 5 minutes. */
 export class Pairing {
-  private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope; /** Set while the owner has not approved a code the `tabs` command minted: it redeems as a wrong code until then. */ requestId?: string; /** Three digits, unrelated to the code, shown in the command's output and the app's dialog so the owner can tell their own request from a Bot's. */ tag?: string; approved: boolean }
+  private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope; /** Set while the owner has not approved a code the `tabs` command minted: it redeems as a wrong code until then. */ requestId?: string; /** Three digits, unrelated to the code, shown in the command's output and the app's dialog so the owner can tell their own request from a Bot's. */ tag?: string; approved: boolean; phone?: boolean; relay?: boolean }
   private done = new Map<string, { key: string; result: unknown; until: number }>() // in memory only: the result holds a token
   private lastDeny = 0
   private hits = new Map<string, number[]>()
@@ -22,11 +22,11 @@ export class Pairing {
   constructor(private now: () => number = () => Date.now()) {} // late-bound so tests can move the clock
 
   /** What the code grants is fixed here and read back only when it is redeemed (`minted`). */
-  start(url: string, grant: Grant = 'device', secrets = false, label?: string, by?: string, scope?: PairScope, needsApproval = false): Pending & { requestId?: string } {
+  start(url: string, grant: Grant = 'device', secrets = false, label?: string, by?: string, scope?: PairScope, kind: { phone?: boolean; relay?: boolean } = {}, needsApproval = false): Pending & { requestId?: string } {
     const digits = grant === 'owner' ? 8 : 6 // full control gets a longer code: 10^8 against 3 tries a code and 10 tries a minute
     const code = String(crypto.randomInt(0, 10 ** digits)).padStart(digits, '0')
     this.wrongBy.clear()
-    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), wrong: 0, approved: !needsApproval, ...(needsApproval ? { requestId: crypto.randomBytes(8).toString('hex'), tag: String(crypto.randomInt(0, 1000)).padStart(3, '0') } : {}) }
+    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), ...(kind.phone ? { phone: true } : {}), ...(kind.relay ? { relay: true } : {}), wrong: 0, approved: !needsApproval, ...(needsApproval ? { requestId: crypto.randomBytes(8).toString('hex'), tag: String(crypto.randomInt(0, 1000)).padStart(3, '0') } : {}) }
     return { code, url, expiresAt: this.cur.expiresAt, grant, secrets, ...(this.cur.requestId ? { requestId: this.cur.requestId, tag: this.cur.tag } : {}) }
   }
 
@@ -53,8 +53,11 @@ export class Pairing {
 
   /** The live code's grant. Call after `check` said ok and before `complete` burns it. */
   minted(): Minted | undefined {
-    return this.cur && { grant: this.cur.grant, secrets: this.cur.secrets, ...(this.cur.scope ? { scope: this.cur.scope } : {}), ...(this.cur.label ? { label: this.cur.label } : {}), ...(this.cur.by ? { by: this.cur.by } : {}) }
+    return this.cur && { ...(this.cur.phone ? { phone: true } : {}), ...(this.cur.relay ? { relay: true } : {}), grant: this.cur.grant, secrets: this.cur.secrets, ...(this.cur.scope ? { scope: this.cur.scope } : {}), ...(this.cur.label ? { label: this.cur.label } : {}), ...(this.cur.by ? { by: this.cur.by } : {}) }
   }
+
+  /** The live, unexpired code was minted for the SSH relay (mintPairCode). Peeks only: spends and counts nothing. */
+  relayLive(): boolean { return !!this.cur?.relay && this.now() <= this.cur.expiresAt }
 
   /** Burns the code on success and after 3 wrong guesses. */
   complete(code: string, src = ''): 'ok' | 'expired' | 'wrong' {

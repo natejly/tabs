@@ -1,16 +1,17 @@
 import type { ModelInfo } from '@boathouse/protocol'
-import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
+import type { BetaMessage, ClaudeClient, CompletionRequest, ReviewRequest, TurnRequest } from '../claude.js'
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { payFor } from '../plugins/chatgpt/pay.js'
 import type { Tokens } from '../usage.js'
 import { capsOf } from './caps.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { PLAN_POLICY } from '../util.js'
-import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
+import { cutAtStop, failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_OPENAI_KEY = 'Sign in with ChatGPT in Settings → Models to use OpenAI models'
 const BASE = 'https://api.openai.com/v1'
 const REVIEW_TIMEOUT_MS = 120_000
+const COMPLETE_TIMEOUT_MS = 30_000
 
 export const openaiCaps = (): Caps => ({
   promptCache: true, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
@@ -89,7 +90,7 @@ const hasImages = (req: TurnRequest): boolean => req.messages.some((m) => typeof
 export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string; plan?: () => PlanSource | undefined }): ClaudeClient {
   const f = o.fetch ?? fetch
   const base = o.base ?? BASE
-  const authed = async <T>(req: TurnRequest | ReviewRequest, run: (token: string, viaPlan: boolean) => Promise<T>): Promise<T> => {
+  const authed = async <T>(req: TurnRequest | ReviewRequest | CompletionRequest, run: (token: string, viaPlan: boolean) => Promise<T>): Promise<T> => {
     const modelId = splitModel(req.model).id
     const paid = await payFor({
       modelId, images: 'messages' in req && hasImages(req), agentId: req.agentId, plan: o.plan?.(), apiKey: () => o.key(), noKey: NO_OPENAI_KEY, run,
@@ -113,6 +114,21 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
       const text = m.content.find((b) => b.type === 'text')
       if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
       return JSON.parse(text.text)
+    },
+    /** The ChatGPT login is unmeasured: `slow` until real use says otherwise. */
+    canComplete: () => 'slow',
+    async complete(req: CompletionRequest) {
+      const input = req.suffix ? `<before>\n${req.prompt}\n</before>\n<after>\n${req.suffix}\n</after>` : req.prompt
+      const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
+        model: splitModel(req.model).id, input: [{ role: 'user', content: [{ type: 'input_text', text: input }] }], store: false, stream: true, // the plan endpoint only streams; no tools
+        ...(req.system ? { instructions: req.system } : {}),
+        max_output_tokens: req.maxTokens,
+        ...(capsOf(req.model).reasoning ? { reasoning: { effort: 'low' } } : {}),
+      }, AbortSignal.any([AbortSignal.timeout(COMPLETE_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]), viaPlan ? PLAN_POLICY : undefined))))
+      req.onUsage?.(tokensFrom(m))
+      const joined = m.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
+      const cut = cutAtStop(joined, req.stop) // the Responses API has no stop field
+      return { text: cut.text, truncated: !cut.stopped && m.stop_reason === 'max_tokens' }
     },
     // prewarm: no-op on non-Anthropic providers (left undefined)
   }
