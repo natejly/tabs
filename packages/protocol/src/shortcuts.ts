@@ -23,7 +23,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   ] },
   { group: 'Layout', rows: [
     ['Mod U / Mod Opt 1', 'Switch to Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod I / Mod Opt 2', 'Switch to Split: chat on one side, tabs on the other. Pressing it again does nothing'], ['Mod O / Mod Opt 3', 'Switch to Full: tabs fill the window. Hover the Bot tab or the Bot name (or Mod L) to bring the chat out. Pressing it again does nothing'],
-    ['Mod Shift B', 'Cycle Split, Full and Chat only', 'Cycle Split, Full and Chat only'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)', 'Hide or show the sidebar'], ['Ctrl Mod S', 'Hide or show the sidebar (macOS key, also on the View menu)', 'Hide or show the sidebar'],
+    ['Mod Shift B', 'Cycle Split, Full and Chat only', 'Cycle Split, Full and Chat only'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)', 'Hide or show the sidebar'], ['Ctrl Mod S', 'Hide or show the sidebar (macOS key, also on the View menu)'],
   ] },
   { group: 'Chat', rows: [
     ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same', 'Jump to the approval waiting; Mod Enter approves'], ['Esc', 'Leave the message box; while a turn is running, interrupt it instead (the text stays)'],
