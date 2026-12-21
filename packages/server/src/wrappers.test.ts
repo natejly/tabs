@@ -30,7 +30,7 @@ test('destructive floors see the real program behind every wrapper spelling', ()
   }
 })
 test('wrapped harmless commands stay harmless', () => {
-  for (const c of ['timeout 5 ls', 'nice -n 5 make test', 'env FOO=1 ls', 'command -v git', 'xcrun --find clang', 'sudo -u root ls', 'caffeinate -i make', 'stdbuf -oL ls', 'watch -n 1 ls', 'nohup node x.js', 'time git status', 'taskset -c 0 ls', 'flock /tmp/l ls']) {
+  for (const c of ['timeout 5 ls', 'nice -n 5 make test', 'env CI=1 ls', 'command -v git', 'xcrun --find clang', 'sudo -u root ls', 'caffeinate -i make', 'stdbuf -oL ls', 'watch -n 1 ls', 'nohup node x.js', 'time git status', 'taskset -c 0 ls', 'flock /tmp/l ls']) {
     assert.equal(isDestructive(c), false, c)
     assert.equal(forceOrReset(c), false, c)
   }
