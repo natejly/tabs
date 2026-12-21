@@ -7,7 +7,7 @@ html.glass .rail {
   align-items: stretch; border-right: 0; background: var(--material-sidebar);
 }
 html.glass .main {
-  margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; box-shadow: -1px 0 0 rgb(0 0 0 / .10);
+  margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; box-shadow: -1px 0 0 color-mix(in srgb, var(--black) 10%, transparent);
 }
 html.glass .rail > * { min-width: 0; }
 /* the header (round New Bot button and search capsule) sits in the 40 px window row and just under it */
@@ -32,7 +32,7 @@ html.glass .rail-row:hover:not(.active) { background: var(--material-control); }
 html.glass .rail-row:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 html.glass .rail-row-av {
   grid-row: 1 / span 2; align-self: center; position: relative; display: grid; place-items: center;
-  width: var(--g-av); height: var(--g-av); margin-top: -8px; border-radius: 999px; background: rgb(255 255 255 / .12); overflow: visible;
+  width: var(--g-av); height: var(--g-av); margin-top: -8px; border-radius: 999px; background: color-mix(in srgb, var(--white) 12%, transparent); overflow: visible;
 }
 html.glass .rail-row-av > :first-child { border-radius: 999px; overflow: hidden; max-width: 100%; max-height: 100%; }
 html.glass .rail-row-name { font: 600 var(--t-13)/16px var(--font); color: inherit; }

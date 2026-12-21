@@ -5,9 +5,9 @@
 .hos-title { font-size: var(--t-15); font-weight: 600; }
 .hos-page { font-size: var(--t-12); color: var(--text-2); }
 .hos-field { font-size: var(--t-12); font-weight: 400; color: var(--text-2); margin-top: 4px; }
-.hos-input { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: var(--t-13); width: 100%; box-sizing: border-box; }
-.hos-input:focus-visible, .hos-share input:focus-visible, .hos-act .ui-btn.hos-go:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; box-shadow: none; }
-.hos-share { display: flex !important; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: var(--t-13); font-weight: 500; }
+.hos-input { height: 32px; padding: 0 12px; border-radius: 8px; border: var(--hairline) solid var(--border); background: var(--surface-2); color: var(--text); font-size: var(--t-13); width: 100%; box-sizing: border-box; }
+.hos-input:focus-visible, .hos-share input:focus-visible, .hos-act .ui-btn.hos-go:focus-visible { box-shadow: none; }
+.hos-share { display: flex !important; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 12px; border-radius: 12px; border: var(--hairline) solid var(--border); background: var(--surface-2); font-size: var(--t-13); font-weight: 500; }
 .hos-share input { accent-color: var(--bot); }
 .hos > * { flex: none; }
 .hos-act { position: sticky; bottom: -16px; padding: 8px 0 0; background: var(--surface); }

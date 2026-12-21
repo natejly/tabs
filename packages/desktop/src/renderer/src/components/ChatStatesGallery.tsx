@@ -15,6 +15,7 @@ import { SteerDock } from './SteerPlan'
 import { Presence } from './Presence'
 import { StatusIndicator, TypingIndicator } from './TypingIndicator'
 import * as fx from './chatStateFixtures'
+import { SAMPLE_BOT } from '../lib/artColors'
 import './chatStatesGallery.css'
 
 type Theme = ThemeId
@@ -130,7 +131,7 @@ export function ChatStatesGallery() {
 
             <Section id="tool-group-failed-many" title="Tool group, two failed"><Col>{group(fx.tools.failedMany)}</Col></Section>
             <Section id="tool-group-red-bot" title="Red Bot: done group, then a failed group (the dots differ)">
-              <div className="bot-scope" style={botStyle('#e5484d')}><Col>{group(fx.tools.done)}{group(fx.tools.failed)}</Col></div>
+              <div className="bot-scope" style={botStyle(SAMPLE_BOT)}><Col>{group(fx.tools.done)}{group(fx.tools.failed)}</Col></div>
             </Section>
 
             <Section id="approval-pending" title="Approval, pending"><Col>{item(fx.approvals.pending)}</Col></Section>

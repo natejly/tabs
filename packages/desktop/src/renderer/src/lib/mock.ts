@@ -72,7 +72,7 @@ export function mockPdf(): ArrayBuffer {
   s += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`
   return new TextEncoder().encode(s).buffer as ArrayBuffer
 }
-const MOCK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a56d6"/><stop offset="1" stop-color="#4cc38a"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><circle cx="320" cy="180" r="90" fill="#fff" fill-opacity=".85"/></svg>'
+const MOCK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${MOCK_A}"/><stop offset="1" stop-color="${MOCK_B}"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><circle cx="320" cy="180" r="90" fill="${WHITE}" fill-opacity=".85"/></svg>`
 
 export const mockFiles: Record<string, BotFile & { size: number }> = {
   'mock-pdf': { id: 'mock-pdf', agentId: 'mock', name: 'contract.pdf', kind: 'pdf', version: 1, text: '--- page 1 ---\n\nQuarterly contract, page one\n\n--- page 2 ---\n\nTerms and signatures, page two', mediaType: 'application/pdf', blobId: 'mock', size: 2048, pages: 2, createdAt: 0, updatedAt: 0 },
@@ -99,6 +99,7 @@ export async function mockUpload(file: File, onProgress?: (f: number) => void): 
 // ---- Bot identity fixtures (#botid): ten Bots with varied looks, roles and badges; Mailer and Scout share a color ----
 import type { Agent, AgentStatus, BadgeId, BladePattern } from '@boathouse/protocol'
 import { BLADE_COLORS as C } from '@boathouse/protocol'
+import { MOCK_A, MOCK_B, WHITE } from './artColors'
 const bot = (id: string, name: string, role: string, color: string, blade: BladePattern, extra: Partial<Agent> = {}, status: AgentStatus = 'idle'): Agent => ({
   id, name, role, roleBy: 'auto', color, blade, emoji: '', instructions: '', model: '', kind: 'bot', isMain: false, status, currentSessionId: id, createdAt: 0, ...extra,
 })
