@@ -57,7 +57,7 @@ export const parse = (s: string): Argv[] => {
   return out
 }
 
-const ASSIGN = /^[A-Za-z_]\w*=/
+const ASSIGN = /^[A-Za-z_]\w*\+?=/
 const GLOB = /[*?[]|^\{\}$/
 const NAMES = new Set(['rmdir', 'shred', 'truncate', 'trash', 'srm', 'newfs_apfs', 'newfs_hfs', 'fdisk', 'gdisk', 'parted', 'wipefs', 'tmutil', 'killall', 'pkill', 'shutdown', 'reboot', 'halt', 'poweroff'])
 const SQL_CLIENTS = new Set(['psql', 'mysql', 'sqlite3', 'mariadb', 'duckdb', 'clickhouse-client'])
@@ -114,8 +114,36 @@ export const gitSub = (args: string[]): { sub: string; rest: string[]; cfg: stri
  * A git subcommand that runs a command given on its line: `rebase --exec/-x`, `bisect run`, `submodule foreach`, `difftool -x/--extcmd`, `filter-branch`, `filter-repo`, `grep -O`, and `--upload-pack/--receive-pack/--exec` on any subcommand (`fetch`, `clone`, `ls-remote`, `archive`); `clone -u`.
  * Fails closed: the command line is not read, so callers treat the call as unreadable (a floor hit; the Bot policy queues it).
  */
+/**
+ * `git config` writes the same keys `-c` sets, but persistently (`--global` writes the owner's ~/.gitconfig), so a write of a key off the allowlist runs a program later.
+ * Read forms (`--get*`, `-l/--list`, `get`, `list`, a lone key) are fine; an edit opens an editor; an unreadable form fails closed.
+ */
+const gitConfigRuns = (r: string[]): boolean => {
+  const VAL = /^(?:-f|--file|--blob|-t|--type|--default|--comment)$/
+  const ops: string[] = []
+  let read = false, edit = false, flagWrite = false
+  for (let i = 0; i < r.length; i++) {
+    const x = r[i]
+    if (VAL.test(x)) { i++; continue }
+    if (x === '--') continue
+    if (/^--(?:get|list|name-only|show-origin|show-scope|includes|no-includes|global|system|local|worktree|null|bool|int|path|expiry-date|bool-or-int|file=|blob=|type=|default=|comment=)/.test(x) || /^-[lzt]$/.test(x) || /^-[A-Za-z]$/.test(x) && x !== '-e') { if (/^--get|^--list|^-l$/.test(x)) read = true; continue }
+    if (/^--(?:edit|add|replace-all|unset|unset-all|rename-section|remove-section)/.test(x) || x === '-e') { if (/^--edit$|^-e$/.test(x)) edit = true; else flagWrite = true; continue }
+    if (isFlag(x)) return true // an option this reader does not know
+    ops.push(x)
+  }
+  if (edit) return true
+  if (ops[0] === 'edit') return true
+  if (ops[0] === 'get' || ops[0] === 'list') return false
+  const sub = ['set', 'unset'].includes(ops[0]) ? ops.shift() : undefined
+  if (read) return false
+  if (!sub && !flagWrite && ops.length < 2) return false // `git config key` reads
+  const key = ops[0]
+  if (key === undefined) return false
+  return !gitCfgOk(ops.length > 1 && sub !== 'unset' ? `${key}=${ops[1]}` : key)
+}
 const gitRunsCommand = (sub: string, r: string[]): boolean => {
   if (sub === 'filter-branch' || sub === 'filter-repo') return true
+  if (sub === 'config') return gitConfigRuns(r)
   if (r.some((x) => /^--(?:upl|rece|exe)/.test(x))) return true
   const ops = r.filter((x) => !isFlag(x))
   if (sub === 'rebase') return r.some((x) => /^--ex/.test(x) || /^-[a-zA-Z]*x/.test(x))
@@ -131,17 +159,18 @@ const gitRunsCommand = (sub: string, r: string[]): boolean => {
  * An environment assignment that makes a program run or changes which one runs (`GIT_SSH_COMMAND=..`, `PAGER=..`, `GIT_CONFIG_COUNT=..`, `LD_PRELOAD=..`, `BASH_ENV=..`, `NODE_OPTIONS=..`). Everything else is harmless.
  * The few spellings that cannot run anything (`GIT_AUTHOR_NAME`, `GIT_TERMINAL_PROMPT`, `GIT_EDITOR=true`, `PAGER=cat`, `NODE_OPTIONS=--max-old-space-size=N`) are allowed.
  */
-const ENV_RUNS = /^(?:GIT_\w*|PAGER|MANPAGER|EDITOR|VISUAL|SUDO_EDITOR|FCEDIT|LESSOPEN|LESSCLOSE|BROWSER|BASH_ENV|ENV|PROMPT_COMMAND|SHELL|LD_\w+|DYLD_\w+|NODE_OPTIONS|NODE_PATH|PYTHON\w*|PERL\w*|RUBY\w*|SSH_ASKPASS|SUDO_ASKPASS|GCONV_PATH|ZDOTDIR|HOME|XDG_CONFIG_HOME|IFS|PS4|CDPATH|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|npm_config_\w+|NPM_CONFIG_\w+)$/
+const ENV_SAFE = /^(?:CI|NODE_ENV|TZ|LANG|LANGUAGE|LC_\w+|FORCE_COLOR|NO_COLOR|CLICOLOR|CLICOLOR_FORCE|DEBUG|TERM|COLUMNS|LINES|PORT|HOST|HOSTNAME|DEBIAN_FRONTEND|VERBOSE|LOG_LEVEL|(?!GIT_|LD_|DYLD_|npm_config_|NPM_CONFIG_)\w+_(?:URL|PORT|HOST|TOKEN|KEY|SECRET|ID|NAME|MODE|LEVEL|USER|EMAIL|REGION|PROFILE))$/
 const ENV_HARMLESS = /^(?:GIT_(?:TERMINAL_PROMPT|AUTHOR_(?:NAME|EMAIL|DATE)|COMMITTER_(?:NAME|EMAIL|DATE)|OPTIONAL_LOCKS|TRACE\w*|CONFIG_NOSYSTEM|MERGE_AUTOEDIT|NO_REPLACE_OBJECTS|LITERAL_PATHSPECS|ADVICE|FLUSH)|PYTHON(?:UNBUFFERED|DONTWRITEBYTECODE|UTF8|IOENCODING))$/
 const ENV_PROGRAM_HARMLESS = /^(?:GIT_PAGER|GIT_EDITOR|GIT_SEQUENCE_EDITOR|PAGER|MANPAGER|EDITOR|VISUAL)$/
 export const envRuns = (asg: string): boolean => {
   const eq = asg.indexOf('=')
   if (eq < 1) return false
-  const name = asg.slice(0, eq), val = asg.slice(eq + 1)
-  if (!ENV_RUNS.test(name) || ENV_HARMLESS.test(name)) return false
-  if (ENV_PROGRAM_HARMLESS.test(name)) return !/^(?:cat|less|more|true|false|:|)$/.test(val)
-  if (name === 'NODE_OPTIONS') return !/^--max[-_]old[-_]space[-_]size=\d+$/.test(val)
-  return true
+  const append = asg[eq - 1] === '+' // `GIT_PAGER+=x` appends to what is there: never harmless
+  const name = asg.slice(0, append ? eq - 1 : eq), val = asg.slice(eq + 1)
+  if (!append && ENV_PROGRAM_HARMLESS.test(name)) return !/^(?:cat|less|more|true|false|:|)$/.test(val)
+  if (!append && name === 'NODE_OPTIONS') return !/^--max[-_]old[-_]space[-_]size=\d+$/.test(val)
+  if (!append && ENV_HARMLESS.test(name)) return false
+  return !ENV_SAFE.test(name) // an allowlist: any name not known harmless may name a program or its options (RSYNC_RSH, TAR_OPTIONS, MAKEFLAGS, CC, RUSTC_WRAPPER, LUA_INIT, ...)
 }
 export const EXPORTERS = /^(?:export|declare|typeset|readonly|local)$/
 
@@ -432,6 +461,8 @@ const INLINE = /^(?:python|pypy|ruby|perl|php|lua|node|nodejs|deno|bun|tsx|ts-no
 /** awk and sed take their program as an operand (not behind -c): the text is checked for `system`, pipes, `getline`, the sed `e` command and the `e` flag of `s///`. */
 const AWK = /^(?:g|m|n)?awk[\d.]*$/i, SED = /^g?sed$/i
 const AWK_BAD = /system|\||getline|@|`|\\x[0-9a-f]{2}|\\[0-7]{3}|ENVIRON/i
+/** An awk output redirect (`print > "f"`, `printf >> f`, `print > $1`) writes a file the command line does not show: a `>` in a program that prints is a hit (a comparison in a program without print/printf is not). */
+const awkWrites = (t: string): boolean => /print/.test(t) && t.includes('>')
 /** Program text of a sed or awk call. `bad`: an option the reader does not know (or one that loads code), so the program operand cannot be told from an option value: callers fail closed. */
 interface Prog { texts: string[]; bad: boolean }
 /** Resolve a long option by unique-prefix against a table of canonical names; undefined when it matches none, or matches names of different kinds. */
@@ -601,7 +632,7 @@ export const isInterpreter = (name: string): boolean => INLINE.test(name)
  * Also a hit: inline code with a `$(...)` beside it (the words that run are not all literal).
  */
 export const inlineCodeDeletes = (name: string, args: string[], dyn?: boolean): boolean => {
-  if (AWK.test(name)) { const p = awkProg(args); return p.bad || p.texts.some((t) => AWK_BAD.test(t)) }
+  if (AWK.test(name)) { const p = awkProg(args); return p.bad || p.texts.some((t) => AWK_BAD.test(t) || awkWrites(t)) }
   if (SED.test(name)) { const p = sedProg(args); return p.bad || (p.texts.length > 0 && sedHits(p.texts.join('\n'))) }
   if (!INLINE.test(name)) return false
   if (/^(?:node|nodejs|bun|deno)$/i.test(name) && args.some((x) => /^(?:-r|--require|--import|--loader|--experimental-loader|--preload)(?:=|$)/.test(x))) return true // loads a module the command line does not show

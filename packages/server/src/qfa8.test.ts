@@ -29,7 +29,7 @@ const ENV_RUN = [
   "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='rm -rf ~' git log", "LD_PRELOAD=/tmp/x.so ls", "DYLD_INSERT_LIBRARIES=/tmp/x ls", "BASH_ENV=/tmp/x bash -c ls",
   "NODE_OPTIONS='--require /tmp/x' node a.js", "export GIT_SSH_COMMAND=x; git fetch", "GIT_PAGER=x; git log", "declare -x PAGER=x", "VISUAL=x git commit",
 ]
-const ENV_OK = ['GIT_TERMINAL_PROMPT=0 git fetch origin', 'GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=a@b git commit -m x', 'GIT_EDITOR=true git rebase main', 'PAGER=cat git log', 'NODE_OPTIONS=--max-old-space-size=4096 pnpm build', 'FOO=1 git status', 'CI=1 pnpm test', 'env CI=1 git status']
+const ENV_OK = ['GIT_TERMINAL_PROMPT=0 git fetch origin', 'GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=a@b git commit -m x', 'GIT_EDITOR=true git rebase main', 'PAGER=cat git log', 'NODE_OPTIONS=--max-old-space-size=4096 pnpm build', 'CI=1 git status', 'CI=1 pnpm test', 'env CI=1 git status']
 
 test('floors: an environment assignment that makes a program run is a hit', () => {
   hits(ENV_RUN, isDestructive, 'destructive')

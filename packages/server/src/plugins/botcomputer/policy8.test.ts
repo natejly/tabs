@@ -40,7 +40,7 @@ test('policy: an environment assignment that runs a program queues (deny in repo
       "GIT_SSH_COMMAND='x' git fetch origin", "GIT_PAGER='x' git log", "GIT_EDITOR='x' git commit", "GIT_EXTERNAL_DIFF='x' git diff", "GIT_ASKPASS='x' git fetch", "PAGER='x' git log", "env GIT_SSH_COMMAND='x' git fetch",
       "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='x' git log", 'LD_PRELOAD=/tmp/x ls', 'BASH_ENV=/tmp/x ls', "NODE_OPTIONS='--require x' node a.js", 'export GIT_PAGER=x',
     ])
-    for (const c of ['GIT_TERMINAL_PROMPT=0 git fetch origin', 'GIT_EDITOR=true git status', 'PAGER=cat git log', 'FOO=1 ls']) assert.notEqual(s.v(c).v, 'queue', c)
+    for (const c of ['GIT_TERMINAL_PROMPT=0 git fetch origin', 'GIT_EDITOR=true git status', 'PAGER=cat git log', 'CI=1 ls']) assert.notEqual(s.v(c).v, 'queue', c)
   } finally { s.cleanup?.() }
 })
 
