@@ -63,6 +63,7 @@ Each release must therefore carry: `Boathouse-<v>-arm64.dmg`, `Boathouse-<v>-arm
 
 ## Release flow
 
+0. Top up the translations: `node scripts/i18n.mjs release-check` must pass (every shipped locale in `packages/desktop/src/shared/locales/` has every key of `packages/desktop/i18n/en.json`, with every plural form the language needs). Between releases a missing key shows English, so PRs need not translate; this step fills the gaps (see docs/i18n.md).
 1. Branch `release/<version>` off `build`. Bump `version` in `packages/desktop/package.json` (`0.2.0`, or `0.2.0-beta.1` for a beta). Merge into `build`, then `build` into `main` as usual.
 2. Run the full suite once: `pnpm test:full`, plus `pnpm smoke`.
 3. Run the **Release** workflow (`.github/workflows/release.yml`, workflow_dispatch, input `channel`). It checks that the version matches the channel, writes the API key, runs `pnpm package` with the signing secrets, verifies, then creates a draft release (`--prerelease` for beta) and uploads the artifacts with `gh release upload`. `scripts/package.mjs` stays on `--publish never`.
