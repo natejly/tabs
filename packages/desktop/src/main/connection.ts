@@ -1,5 +1,5 @@
 // Check connection (staged report) and multi-route racing for one backend. No electron imports: the probes are injected.
-import { randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { isTailnetBindHost, type DiagReport, type DiagStage, type RouteProbe, type TailscaleStatus } from '@boathouse/protocol'
 import { probeUrl, type ProbeResult } from './probe'
 
@@ -9,10 +9,25 @@ export const ROUTE_SLACK_MS = 50
 export type Probe = (url: string, o: { token?: string; timeoutMs: number }) => Promise<ProbeResult>
 export const defaultProbe: Probe = (url, o) => probeUrl(url, o)
 
-/** Probes every address at once. `best`: the first (most preferred) answering one whose latency is within ROUTE_SLACK_MS of the fastest. */
-export async function raceRoutes(urls: readonly string[], probe: Probe = defaultProbe, timeoutMs = 3000): Promise<{ probes: RouteProbe[]; best?: string }> {
+/**
+ * Is `url` the server this device token was issued by? The server answers HMAC(sha256(token), nonce) at /device-proof, asked with only a 12-character prefix of that hash and a fresh nonce, so nothing sent can be turned into the answer
+ * and a stranger on a saved LAN address (cafe Wi-Fi, a hotel) cannot give it. An older server has no such route: unproven, so never chosen.
+ */
+export async function verifyDevice(url: string, token: string, fetchFn: typeof fetch = fetch, timeoutMs = 3000): Promise<boolean> {
+  const key = createHash('sha256').update(token).digest('hex'), nonce = randomBytes(16).toString('hex')
+  try {
+    const r = await fetchFn(`${url}/device-proof?k=${key.slice(0, 12)}&nonce=${nonce}`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
+    if (!r.ok) return false
+    const got = String(((await r.json()) as { proof?: unknown }).proof ?? ''), want = createHmac('sha256', key).update(nonce).digest('hex')
+    return got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want))
+  } catch { return false }
+}
+
+/** Probes every address at once. `best`: the first (most preferred) answering one whose latency is within ROUTE_SLACK_MS of the fastest. With `verify`, an answering address that fails it is not up (the token goes only to a verified server). */
+export async function raceRoutes(urls: readonly string[], probe: Probe = defaultProbe, timeoutMs = 3000, verify?: (url: string) => Promise<boolean>): Promise<{ probes: RouteProbe[]; best?: string }> {
   const probes = await Promise.all(urls.map(async (url): Promise<RouteProbe> => {
     const r = await probe(url, { timeoutMs })
+    if (r.ok && verify && !(await verify(url))) return { url, ok: false, rttMs: r.rttMs, reason: 'other' }
     return { url, ok: r.ok, rttMs: r.rttMs, ...(r.reason && { reason: r.reason }) }
   }))
   const up = probes.filter((p) => p.ok)
