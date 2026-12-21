@@ -1,6 +1,6 @@
 # The `tabs` command
 
-`tabs` drives a Tabs server from a terminal. It needs Node 22 and talks to the server at `http://127.0.0.1:4000` (`--url` or `TABS_URL` for another port) with the owner token in the data folder (`--data-root` or `BOATHOUSE_DATA_ROOT`). The token is sent only to a server whose `/health` names the same data folder, and never to another computer (`TABS_TOKEN` is the way to reach one).
+`tabs` drives a Tabs server from a terminal. It needs Node 22 and talks to the server at `http://127.0.0.1:4000` (`--url` or `TABS_URL` for another port) with the command's own token in the data folder (`cli.json`; `--data-root` or `BOATHOUSE_DATA_ROOT`). It is not the owner token: it cannot approve a card, make an allow rule, change a trust setting in Settings, or mint a pairing code that works (`tabs pair`, `tabs up` and `tabs serve --pair` print a code that stays inert until you approve it in the Tabs app). A Bot's shell can run `tabs`, which is why. The command may also not turn on Skip or Act for a Bot or a coding session, grant a Bot tools or autonomy, add a new project folder, or change the coding config: do those in the app. It also cannot open the server to your tailnet, answer or resume a workflow run, or read anything that is not on the short list `tabs` itself reads (a routine's webhook URL and deliveries, the phone's ntfy topic and Settings are refused); the server refuses everything not named, so a new route is closed to it until it is added on purpose. With the owner token (`TABS_TOKEN`) those work again. The approval dialog and the command print the same three-digit request number; approve only when they match, and a second request cannot replace one that is waiting. With no app on this computer (`tabs serve`), answer it from a terminal with the owner token: `TABS_TOKEN=<token in server.json> tabs pair approve <number>` (or `deny`). The token is sent only after the server answers a fresh challenge that only the holder of that token can, bound to the port you dialed so a relay on another port cannot pass it on (the data folder's id is public and proves nothing), and never to another computer (`TABS_TOKEN` is the way to reach one).
 
 Where it comes from:
 
@@ -19,7 +19,7 @@ macOS has its own `/usr/bin/tabs` (tab stops). `tabs install` puts `~/.local/bin
 | `tabs serve [--port] [--tailscale] [--pair]` | Run the server here, without the app. Refuses a second server on the same data folder. |
 | `tabs up` | Start a background server if none runs, open it to your tailnet, print a pairing code. |
 | `tabs status` | Server, who can reach it, running work, daemon. |
-| `tabs pair [--owner]` | One-time code and join link for another computer. |
+| `tabs pair [--owner]` | One-time code and join link for another computer. Needs approval in the app; `tabs pair approve\|deny <number>` does it from a terminal (owner token). |
 | `tabs thread start <dir> [prompt\|-]` | `--worktree`, `--title`, `--engine`, `--model`, `--effort`, `--mode`, `--option k=v`, `--bot`, `--machine`, `--wait`. |
 | `tabs thread send <id> <msg\|-> [--wait]` | A waiting question is answered instead of queuing a turn. Exit 0 ok, 1 failed or stopped, 2 waiting for you. |
 | `tabs thread show / list / configure / stop` | |
