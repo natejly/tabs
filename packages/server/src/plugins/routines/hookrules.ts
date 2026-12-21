@@ -1,4 +1,7 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Routine } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
@@ -6,6 +9,7 @@ import { open, seal } from '../../secrets.js'
 import { parseSecretRef } from '@boathouse/protocol'
 import { derefSecret } from '../secrets/providers.js'
 import { cleanPayload, PAYLOAD_MAX } from './triggers.js'
+import { admit as gate, MAX_BODY, refuse, type Refusal } from './hookgate.js'
 
 /** P76: what an owner can set on a webhook routine beyond its secret URL. All optional; a routine with no config behaves as before. */
 export type HookOp = 'eq' | 'ne' | 'contains' | 'startsWith' | 'in' | 'exists'
@@ -49,6 +53,7 @@ export interface Delivery {
   /** The event text the run got (accepted only). */
   prompt?: string
 }
+/** `log` is the old in-document log (rewritten whole on every request); it is moved to the append-only file on the next delivery. */
 interface Doc extends HookConfig { id: string; agentId: string; hmacSealed?: string; seen?: Record<string, number>; log?: Delivery[] }
 
 export const DEDUPE_MS = 7 * 86_400_000
@@ -56,7 +61,9 @@ export const LOG_KEEP = 50
 /** Repeats and filtered requests are noise: keep fewer of them so they cannot push real deliveries out. */
 export const LOG_KEEP_NOISE = 20
 const SEEN_MAX = 1000
-const BODY_LOG_MAX = 64 * 1024
+const BODY_LOG_MAX = 8 * 1024
+/** One delivery log file per routine, appended to; past this size it becomes `.1` (replacing the older one), so the log is bounded at twice this and a request never rewrites it. */
+export const LOG_FILE_MAX = 512 * 1024
 const VALUE_MAX = 2000
 const coll = (ctx: Ctx) => ctx.store<Doc>('routinehooks')
 
@@ -80,7 +87,27 @@ export function putHookConfig(ctx: Ctx, id: string, agentId: string, cfg: HookCo
   const hmacSealed = hmacSecret === undefined ? old?.hmacSealed : hmacSecret ? seal(ctx.cfg.dataRoot, hmacSecret) : undefined
   coll(ctx).put({ ...cfg, id, agentId, ...(hmacSealed ? { hmacSealed } : {}), ...(old?.seen ? { seen: old.seen } : {}), ...(old?.log ? { log: old.log } : {}) })
 }
-export const listDeliveries = (ctx: Ctx, id: string): Delivery[] => [...(coll(ctx).get(id)?.log ?? [])].reverse()
+const logPath = (ctx: Ctx, id: string): string => path.join(ctx.cfg.dataRoot, 'webhook-log', `${id.replace(/[^\w-]/g, '_').slice(0, 100)}.jsonl`)
+function readLog(file: string): Delivery[] {
+  try { return fs.readFileSync(file, 'utf8').split('\n').flatMap((l) => { try { return l ? [JSON.parse(l) as Delivery] : [] } catch { return [] } }) } catch { return [] }
+}
+function appendLog(ctx: Ctx, id: string, entries: Delivery[]): void {
+  if (!entries.length) return
+  const f = logPath(ctx, id)
+  fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 })
+  try { if (fs.statSync(f).size >= LOG_FILE_MAX) fs.renameSync(f, `${f}.1`) } catch { /* no file yet */ }
+  fs.appendFileSync(f, entries.map((e) => `${JSON.stringify(e)}\n`).join(''), { mode: 0o600 })
+}
+const noisy = (d: Delivery) => d.outcome === 'duplicate' || d.outcome === 'filtered'
+/** Newest first. Repeats and filtered requests are capped lower than the rest so they cannot push real deliveries out. */
+export function listDeliveries(ctx: Ctx, id: string): Delivery[] {
+  const f = logPath(ctx, id)
+  const all = [...(coll(ctx).get(id)?.log ?? []), ...readLog(`${f}.1`), ...readLog(f)]
+  const out: Delivery[] = []
+  let quiet = 0
+  for (let i = all.length - 1; i >= 0 && out.length < LOG_KEEP; i--) { const d = all[i]!; if (noisy(d) && ++quiet > LOG_KEEP_NOISE) continue; out.push(d) }
+  return out
+}
 
 /** Values at a dotted path, arrays by index or `[]` for every element. Empty when missing. */
 export function getPaths(root: unknown, path: string): unknown[] {
@@ -143,14 +170,18 @@ const batches = new Map<string, { text: string; timer: NodeJS.Timeout }>()
 export interface Verdict { outcome: Outcome; /** Text for the run; absent unless outcome is accepted. */ text?: string }
 export interface Request { headers: Record<string, string>; query: Record<string, string>; raw: string }
 
-/** Append one entry; repeats and filtered requests are capped lower than the rest. */
+/** Append one entry to the routine's log file. Never rewrites the log: the cost of a request does not grow with what is already there. */
 export function logDelivery(ctx: Ctx, r: { id: string; agentId: string }, req: Request, outcome: Outcome, now: number, o: { signature?: Delivery['signature']; prompt?: string; seen?: Record<string, number> } = {}): void {
-  const doc = coll(ctx).get(r.id)
   const entry: Delivery = { at: now, outcome, signature: o.signature ?? 'none', query: req.query, headers: safeHeaders(req.headers), body: redactSecrets(req.raw).slice(0, BODY_LOG_MAX), ...(o.prompt ? { prompt: redactSecrets(o.prompt) } : {}) }
-  const noisy = (d: Delivery) => d.outcome === 'duplicate' || d.outcome === 'filtered'
-  let log = [...(doc?.log ?? []), entry]
-  if (log.filter(noisy).length > LOG_KEEP_NOISE) { const drop = log.findIndex(noisy); log = log.filter((_, i) => i !== drop) }
-  try { coll(ctx).put({ ...(doc ?? { id: r.id, agentId: r.agentId }), ...(o.seen ? { seen: o.seen } : {}), log: log.slice(-LOG_KEEP) }) } catch { /* bookkeeping only */ }
+  try {
+    const doc = coll(ctx).get(r.id)
+    if (doc?.log?.length || o.seen) { // the old in-document log moves out once; `seen` is the only thing still stored in the document
+      const { log: old, ...rest } = doc ?? { id: r.id, agentId: r.agentId }
+      appendLog(ctx, r.id, old ?? [])
+      coll(ctx).put({ ...rest, ...(o.seen ? { seen: o.seen } : {}) })
+    }
+    appendLog(ctx, r.id, [entry])
+  } catch { /* bookkeeping only */ }
 }
 
 /** Decide what one delivery does and log it. `fire` receives the event text (now, or when a coalescing window closes). */
@@ -194,19 +225,38 @@ export function handleDelivery(ctx: Ctx, r: { id: string; agentId: string }, req
   return { outcome: 'accepted', text }
 }
 
-/** A delivery a relay held while this computer was off. Skipped if the routine says it is too old. */
+/** What happens once a delivery has passed the gate (hookgate.ts) and its body is in: the routine must be active, then filters, signature, dedupe and the run. Live and replayed deliveries both end here. */
+export interface Delivered { outcome: Outcome | 'unknown'; refusal?: Refusal; body?: { ok: true; skipped?: Outcome } }
+export async function deliver(ctx: Ctx, r: Routine, req: Request, src: string, now: number, fire: (text: string) => boolean = (text) => !!ctx.triggers.admit(r.id, { label: 'webhook', text })): Promise<Delivered> {
+  if (r.state !== 'active') { logDelivery(ctx, r, req, 'disabled', now); return { outcome: 'unknown', refusal: refuse(ctx, src, { reason: 'not_found', status: 404, error: 'not found' }) } }
+  ctx.audit.log('webhook_fired', r.agentId, { routineId: r.id, bytes: Buffer.byteLength(req.raw) })
+  let secret: string | undefined
+  try { secret = await hookSecret(ctx, r.id) } catch { secret = '' } // an unreadable reference rejects the delivery (an empty secret never matches)
+  const v = handleDelivery(ctx, r, req, fire, now, secret)
+  if (v.outcome === 'rejected_signature') return { outcome: v.outcome, refusal: refuse(ctx, src, { reason: 'bad_signature', status: 401, error: 'bad signature' }) }
+  if (v.outcome === 'dispatch_failed') return { outcome: v.outcome, refusal: refuse(ctx, src, { reason: 'dropped', status: ctx.settings.get().halted ? 503 : 429, error: 'routine not accepting events right now', retry: 60 }) }
+  return { outcome: v.outcome, body: v.outcome === 'accepted' ? { ok: true } : { ok: true, skipped: v.outcome } }
+}
+
+/** A delivery a relay held while this computer was off. It carries the secret in its query (`k`) like the live request did. Skipped if the routine says it is too old. */
 export interface Held { routineId: string; receivedAt: number; headers: Record<string, string>; query?: Record<string, string>; body: string }
-export async function replayHeld(ctx: Ctx, items: Held[], admit: (routineId: string, text: string) => boolean, now: number): Promise<Array<{ routineId: string; outcome: Outcome | 'unknown' }>> {
+export const REPLAY_SOURCE = 'replay'
+/** Replay goes through exactly what a live delivery does: the Settings switch, the secret, the per-source, global and per-routine limits, then `deliver`. Items the limits refuse come back `rate_limited`; the relay may send them again later. */
+export async function replayHeld(ctx: Ctx, items: Held[], fire: (routineId: string, text: string) => boolean, now: number): Promise<Array<{ routineId: string; outcome: Outcome | 'unknown' }>> {
   const out: Array<{ routineId: string; outcome: Outcome | 'unknown' }> = []
   for (const h of items) out.push(await (async () => {
-    const r = ctx.scheduler.get(h.routineId)
-    if (!r || r.trigger.kind !== 'webhook' || r.state !== 'active') return { routineId: h.routineId, outcome: 'unknown' as const }
-    const req: Request = { headers: Object.fromEntries(Object.entries(h.headers).map(([k, v]) => [k.toLowerCase(), v])), query: h.query ?? {}, raw: h.body }
+    const { k, ...query } = h.query ?? {}
+    const req: Request = { headers: Object.fromEntries(Object.entries(h.headers).map(([key, v]) => [key.toLowerCase(), v])), query, raw: h.body }
+    const g = gate(ctx, { id: h.routineId, k: k ?? '', src: REPLAY_SOURCE, replay: true }, now)
+    if (!g.ok) {
+      if (g.slow) logDelivery(ctx, g.slow, req, 'rate_limited', now)
+      return { routineId: h.routineId, outcome: g.refusal.reason === 'disabled' ? 'disabled' as const : g.refusal.reason === 'rate_limited' ? 'rate_limited' as const : 'unknown' as const }
+    }
+    const r = g.r
+    if (Buffer.byteLength(h.body) > MAX_BODY) { refuse(ctx, REPLAY_SOURCE, { reason: 'too_large', status: 413, error: 'payload too large' }); return { routineId: r.id, outcome: 'unknown' as const } }
     const skip = coll(ctx).get(r.id)?.skipOlderSec
     if (skip && now - h.receivedAt > skip * 1000) { logDelivery(ctx, r, req, 'expired', now); return { routineId: r.id, outcome: 'expired' as const } }
-    let secret: string | undefined
-    try { secret = await hookSecret(ctx, r.id) } catch { secret = '' } // an unreadable reference rejects the delivery (an empty secret never matches)
-    return { routineId: r.id, outcome: handleDelivery(ctx, r, req, (t) => admit(r.id, t), now, secret).outcome }
+    return { routineId: r.id, outcome: (await deliver(ctx, r, req, REPLAY_SOURCE, now, (t) => fire(r.id, t))).outcome }
   })())
   return out
 }
