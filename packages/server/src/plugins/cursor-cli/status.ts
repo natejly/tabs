@@ -1,6 +1,7 @@
 import type { PlanWindow, CursorStatus } from '@boathouse/protocol'
 import { parseCliLimits } from '../usage/cliLimits.js'
 import type { Ctx } from '../../ctx.js'
+import { setCliChatStatus } from '../../providers/keys.js'
 import { engineChanged } from '../claude-code/clistate.js'
 import { cursorVersion, forgetCursorLookup, forgetHelp, NOT_INSTALLED, resolveCursor, runCursor, SIGNED_OUT } from './cli.js'
 import { FALLBACK_MODELS, parseModels, type Listed } from './models.js'
@@ -54,3 +55,4 @@ export async function cursorStatus(ctx: Ctx, fresh = false): Promise<CursorStatu
   if (fresh || !raw) { if (fresh) raw = undefined; await refresh() } else if (Date.now() - raw.at > TTL) void refresh()
   return derive(ctx, raw)
 }
+setCliChatStatus('cursor', (ctx) => cursorStatus(ctx)) // the chat-model rows read this through providers/keys.ts

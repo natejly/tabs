@@ -178,3 +178,10 @@ test('describeCheck: the server view list and status print when the daemon write
   assert.match(describeCheck({ ok: false, status: 401, error: 'HTTP 401' }), /join again/)
   assert.equal(describeCheck({ ok: false, error: 'ECONNREFUSED' }), 'unreachable (ECONNREFUSED)')
 })
+
+test('sec-5-05: the code can come from BH_JOIN_CODE, so the SSH setup keeps it out of the command line', () => {
+  assert.deepEqual(parseTargets(['http://127.0.0.1:47000'], { BH_JOIN_CODE: '1234 5678' }), [{ url: 'http://127.0.0.1:47000', code: '12345678' }])
+  assert.ok('error' in (parseTargets(['http://127.0.0.1:47000'], {}) as object)) // no code anywhere
+  assert.ok('error' in (parseTargets(['http://127.0.0.1:47000'], { BH_JOIN_CODE: 'abc' }) as object)) // not a code
+  assert.deepEqual(parseTargets(['http://127.0.0.1:47000', '111111'], { BH_JOIN_CODE: '222222' }), [{ url: 'http://127.0.0.1:47000', code: '111111' }]) // the typed code wins
+})

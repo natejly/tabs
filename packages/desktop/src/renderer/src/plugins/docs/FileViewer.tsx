@@ -6,7 +6,7 @@ import { displayName, viewerFor } from '../../lib/uploads'
 import { pushedFor } from '../../lib/fileview'
 import { useApp } from '../../context'
 import { inspectKind, type Protection } from '../../lib/inspect'
-import { fileViewerKind, type ViewerKind } from '../../lib/viewerHeader'
+import { fileStamp, fileViewerKind, type ViewerKind } from '../../lib/viewerHeader'
 import type { MenuItem } from '../../ui'
 import type { ViewerProps } from '../../components/Viewer'
 import { escClose, ViewerHeader } from '../../components/viewer/ViewerHeader'
@@ -85,7 +85,8 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
   }
   const save = () => api.saveAttachment(item.id).then(() => setSaved(true)).catch((e) => setErr(errText(e)))
   const blob = f?.blob
-  const loadBlob = useCallback(() => api.bytes(blob!), [blob]) // stable: the PDF and image views reload whenever this changes
+  const stamp = fileStamp(f) // the blob address is the same after a rewrite
+  const loadBlob = useCallback(() => api.bytes(blob!), [blob, stamp]) // stable between rewrites: the PDF and image views reload whenever this changes
 
   const view = f ? viewerFor(f.kind) : undefined
   const kind: ViewerKind = f ? fileViewerKind(f, view!, false, false) : 'file'

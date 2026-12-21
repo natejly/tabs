@@ -120,7 +120,18 @@ const staticFrame = (title: string, html: string) => <span className="md-embed">
 /** ```html preview: the block's own html in a sandboxed frame. */
 export function HtmlPreview({ code }: { code: string }) {
   const ctx = useContext(EmbedCtx)
-  return ctx?.html ? staticFrame('HTML preview', code) : <EmbedFrame title={t('HTML preview')} frame={{ srcDoc: srcDocOf(code) }} />
+  // The block runs from main's canvas scheme (a srcdoc frame inherits the app's script policy, so no script in it ever ran): sandboxed without same-origin, no network. While it registers (or when it
+  // cannot: no desktop shell, over 2 MB) the frame shows the block as plain markup with scripts off.
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    setSrc(null)
+    const reg = typeof window !== 'undefined' ? window.desktop?.canvasSnippet : undefined
+    if (ctx?.html || !reg) return
+    let dead = false
+    const timer = setTimeout(() => { void reg(code).then((u) => { if (!dead && typeof u === 'string') setSrc(u) }, () => {}) }, 250) // a block still streaming in is not registered on every token
+    return () => { dead = true; clearTimeout(timer) }
+  }, [code, !!ctx?.html]) // eslint-disable-line react-hooks/exhaustive-deps
+  return ctx?.html ? staticFrame('HTML preview', code) : <EmbedFrame title={t('HTML preview')} frame={src ? { src } : { srcDoc: srcDocOf(code) }} />
 }
 
 function Embed({ name }: { name: string }) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describe, test } from 'node:test'
+import { afterEach, beforeEach, describe, test } from 'node:test'
 import type { ReviewRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
@@ -142,6 +142,10 @@ test('capture and decide failures reach the repeat counter that feeds Health', a
 })
 
 describe('catch-up', { concurrency: 1 }, () => {
+  // Hermetic: BOATHOUSE_FAKE_PROVIDER=1 (set by e2e and integration runners) makes catchUpAll return 0 (offline.ts), which is not what these tests measure.
+  let fakeProvider: string | undefined
+  beforeEach(() => { fakeProvider = process.env.BOATHOUSE_FAKE_PROVIDER; delete process.env.BOATHOUSE_FAKE_PROVIDER })
+  afterEach(() => { if (fakeProvider === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = fakeProvider })
   let fail = false
   const proposer = (r: ReviewRequest) => {
     if (r.source === 'memory-capture') {
@@ -253,6 +257,21 @@ describe('catch-up', { concurrency: 1 }, () => {
       const calls = captures(claude)
       assert.equal(await catchUpAll(ctx, { gapMs: 0 }), 0)
       assert.equal(captures(claude), calls)
+    } finally { cleanup() }
+  })
+
+  test('with the fake provider switch on (offline) boot catch-up does nothing, so the suite above must not inherit it', async () => {
+    const { claude, ctx, turn, end, cleanup } = setup()
+    try {
+      turn('a', 'My sister is Ada.')
+      await end('a')
+      turn('b', 'My city is Denver.')
+      const calls = captures(claude)
+      process.env.BOATHOUSE_FAKE_PROVIDER = '1'
+      assert.equal(await catchUpAll(ctx, { gapMs: 0 }), 0)
+      assert.equal(captures(claude), calls)
+      delete process.env.BOATHOUSE_FAKE_PROVIDER
+      assert.ok((await catchUpAll(ctx, { gapMs: 0 })) > 0, 'the same state catches up once the switch is off')
     } finally { cleanup() }
   })
 })
