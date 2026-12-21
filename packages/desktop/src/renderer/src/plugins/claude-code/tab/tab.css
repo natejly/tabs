@@ -293,3 +293,8 @@
 .ct-reqcard-head { display: flex; align-items: center; gap: var(--s-2); margin: 0; min-width: 0; }
 .ct-reqcard-head .ct-divider-detail { flex: 1; min-width: 0; }
 .ct-reqcard-log summary { cursor: pointer; color: var(--text-3); }
+/* Header controls keep their own size and never stack over each other; below a pane width where they all fit with a readable title, the row wraps instead of squeezing the title to a glyph or clipping the last icon. */
+.ct-head .open-in-editor { display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
+.ct-head .env-picker { flex: none; white-space: nowrap; max-width: none; }
+.ct-head .ct-title { min-width: min(12ch, 100%); }
+@container (max-width: 760px) { .ct-head > .ct-row:first-child { flex-wrap: wrap; } .ct-head > .ct-row:first-child > .grow { display: none; } }
