@@ -35,7 +35,7 @@ export const suggestTools: ToolDef[] = [
       name: S('agent / crew / skill / routine: name'),
       instructions: S('agent: the new Bot\'s instructions'),
       color: S('agent: optional hex color'),
-      plugins: { type: 'array', items: { type: 'string' }, description: 'agent: plugin ids to enable (default: the standard set)' },
+      plugins: { type: 'array', items: { type: 'string' }, description: 'agent: plugin ids to enable (default: every plugin)' },
       memberIds: { type: 'array', items: { type: 'string' }, description: 'crew: Bot ids or "new:<name>"' },
       description: S('skill: when to use it (one or two sentences)'),
       body: S('skill: the full instructions (markdown)'),

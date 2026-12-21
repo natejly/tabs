@@ -11,7 +11,7 @@ const has = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string) => ctx.agents.g
 test('a new Bot has its own computer on, and the app-wide switch still turns it off', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.plugins.extraDefaults = [] // production defaults, not the suite's
+    ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults, not the suite's
     assert.ok(ctx.plugins.defaultIds().includes('botcomputer'))
     const a = ctx.agents.create({ name: 'N', instructions: 'x' })
     assert.ok(has(ctx, a.id))
