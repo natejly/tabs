@@ -158,6 +158,28 @@ test('a Bot cannot widen what it watches: outside paths refused, reaching out wa
   } finally { fs.rmSync(repo, { recursive: true, force: true }); s.cleanup() }
 })
 
+test('watch_create: the guard against a tainted or injected create is the pause, not a card (no surface except schedule); an outside-reaching watch made by a Bot, tainted or not, never polls until the owner allows it', async () => {
+  const s = setup()
+  try {
+    const tool = watchTools.find((x) => x.name === 'watch_create')!
+    // The approval table records "no card" for every kind but schedule: surface says so, and what stops an injected create is the pause below.
+    for (const kind of ['url', 'git', 'github', 'log', 'command']) assert.equal(tool.surface!({ kind }), undefined, kind)
+    assert.equal(tool.surface!({ kind: 'schedule' }), 'automation_write')
+    assert.equal(tool.gateWhenTainted, true)
+    for (const tainted of [false, true]) {
+      const before = watchesOf(s.ctx).list(s.bot.id).length
+      const out = await s.call('watch_create', { kind: 'url', name: `page${tainted}`, url: `https://example.com/${tainted}` }, tainted)
+      assert.match(out, /owner has to allow/)
+      const w = watchesOf(s.ctx).list(s.bot.id).at(-1)!
+      assert.equal(watchesOf(s.ctx).list(s.bot.id).length, before + 1)
+      assert.equal(w.paused, 'approval')
+      assert.equal(w.createdBy, 'bot')
+      await s.tick(10 * 60_000)
+      assert.equal(watchesOf(s.ctx).get(w.id)!.lastCheckedAt, undefined, 'never polled before the owner allows it')
+    }
+  } finally { s.cleanup() }
+})
+
 test('github watch: only fixed read-only gh calls; PR and CI events; first poll is a baseline', async () => {
   const s = setup()
   try {
