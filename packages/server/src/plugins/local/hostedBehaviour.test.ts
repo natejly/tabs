@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { capsOf } from '../../providers/caps.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { listedLocal, localKey, saveEndpoint } from './index.js'
+import { keyForBase, listedLocal, localKey, saveEndpoint } from './index.js'
 import { chatAt, detectRuntime, discoverLocal, listAt } from './runtime.js'
 
 const KEY = 'sk-hosted-test-key-9876'
@@ -75,9 +75,21 @@ test('a saved key does not follow an endpoint change to another host', async () 
     await listedLocal(ctx, true)
     assert.ok(seen.length > 0)
     assert.ok(seen.every((s) => s.auth === null), JSON.stringify(seen))
-    // same host, different path: the key stays
+    // same URL re-saved with a blank key: the key stays; same host, other path: it does not (build's identical-URL rule)
     saveEndpoint(ctx, 'https://openrouter.ai/api/v1', KEY)
-    saveEndpoint(ctx, 'https://openrouter.ai/api/v2')
+    saveEndpoint(ctx, 'https://openrouter.ai/api/v1/', undefined, ['a/b'])
     assert.equal(localKey(ctx), KEY)
+    saveEndpoint(ctx, 'https://openrouter.ai/api/v2')
+    assert.equal(localKey(ctx), undefined)
+  } finally { cleanup() }
+})
+
+test('keyForBase matches the typed base and a cached resolved /v1 base', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    saveEndpoint(ctx, 'http://127.0.0.1:48555', KEY)
+    assert.equal(keyForBase(ctx, 'http://127.0.0.1:48555'), KEY)
+    assert.equal(keyForBase(ctx, 'http://127.0.0.1:48556'), undefined)
+    assert.equal(keyForBase(ctx, 'http://127.0.0.1:11434/v1'), undefined)
   } finally { cleanup() }
 })

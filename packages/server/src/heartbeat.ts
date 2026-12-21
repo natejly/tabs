@@ -149,7 +149,7 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
     // tAgentId is a hidden scope: tool-call cards from heartbeats never clutter the Bot's chat.
     text = await loop.runConversation({
       t: { agent, tAgentId: sid, tSessionId: sid, mSessionId: sid },
-      signal, effort: 'low', quiet: true, source: 'heartbeat', tools: HEARTBEAT_TOOLS,
+      signal, effort: 'low', quiet: true, source: 'heartbeat', tools: HEARTBEAT_TOOLS, untrusted: true, // the prompt embeds past replies and card text: data nobody vetted, so the turn starts tainted as a routine's does
     })
   } catch (e) {
     if (signal.aborted) return
