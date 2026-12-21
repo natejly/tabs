@@ -46,7 +46,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-btn.primary:active:not(:disabled) { background: var(--ui-pri-pr); }
 .ui-btn.danger:hover:not(:disabled) { background: var(--ui-dng-hv); }
 .ui-btn.danger:active:not(:disabled) { background: var(--ui-dng-pr); }
-.ui-btn:disabled { cursor: not-allowed; color: var(--text-3); background: transparent; border-color: transparent; }
+.ui-btn:disabled { color: var(--text-3); background: transparent; border-color: transparent; }
 .ui-btn.secondary:disabled { border-color: var(--border); }
 .ui-btn.primary:disabled, .ui-btn.danger:disabled { background: var(--ui-sel); }
 .ui-btn[aria-busy='true'] { cursor: progress; }
@@ -73,7 +73,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-menu-item:active:not(:disabled), .ui-menu-item[aria-expanded='true'] { background: var(--ui-pr); }
 .ui-menu-item.danger { color: var(--bad); }
 .ui-menu-item.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); }
-.ui-menu-item:disabled { color: var(--text-3); cursor: not-allowed; }
+.ui-menu-item:disabled { color: var(--text-3); }
 .ui-menu-item svg { flex: none; }
 .ui-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu-item.has-desc { height: auto; min-height: 32px; padding-block: var(--s-2); align-items: flex-start; }
@@ -88,7 +88,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-field.inline { width: auto; min-width: 128px; }
 .ui-field:hover:not(:disabled) { border-color: var(--text-3); }
 .ui-field[aria-invalid='true'] { border-color: var(--bad); }
-.ui-field:disabled { cursor: not-allowed; color: var(--text-3); background: var(--ui-hv); border-color: var(--border); }
+.ui-field:disabled { color: var(--text-3); background: var(--ui-hv); border-color: var(--border); }
 .ui-field-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-field-text.placeholder { color: var(--text-3); }
 .ui-field-chev { display: grid; flex: none; color: var(--text-3); transform: rotate(90deg); pointer-events: none; }
@@ -100,11 +100,10 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-combo input.ui-field:not(#ui)[aria-invalid='true'] { border-color: var(--bad); }
 .ui-combo input.ui-field:not(#ui):focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; box-shadow: none; border-color: var(--control-border); }
 .ui-combo input.ui-field:not(#ui)::placeholder { color: var(--text-3); }
-.ui-listbox { min-width: 0; max-width: 360px; } /* the inline min-width (the trigger's) still wins for a wide trigger; a long option label truncates instead of widening the list across the window */
-.ui-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); line-height: 20px; cursor: pointer; }
+.ui-listbox { min-width: 0; max-width: 360px; } .ui-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); line-height: 20px; }
 .ui-option[data-active] { background: var(--ui-hv); }
 .ui-option[aria-selected='true'] { font-weight: 500; }
-.ui-option[aria-disabled='true'] { color: var(--text-3); cursor: not-allowed; }
+.ui-option[aria-disabled='true'] { color: var(--text-3); }
 .ui-option.empty { cursor: default; background: transparent; }
 .ui-group-label { padding: var(--s-1) var(--s-2); font-size: var(--t-11); line-height: 16px; font-weight: 500; color: var(--text-3); }
 .ui-option-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -112,10 +111,10 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 /* SegmentedControl: 32 trough, 24 segments, radius 4 (8 - 4), never wraps */
 .ui-seg { display: inline-flex; flex: none; box-sizing: border-box; height: 32px; max-width: 100%; padding: var(--s-1); overflow: hidden; border-radius: var(--radius-sm); background: var(--surface); }
 .ui-seg-item { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1); height: 24px; padding: 0 var(--s-3); border: var(--hairline) solid transparent; border-radius: 4px; background: transparent; color: var(--text-2); font-size: var(--t-12); line-height: 16px; font-weight: 500; white-space: nowrap; transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
-.ui-seg-item:hover:not([aria-disabled='true']) { background: var(--ui-hv); color: var(--text); }
+.ui-seg-item:hover:not([aria-disabled='true']) { color: var(--text); }
 .ui-seg-item:active:not([aria-disabled='true']) { background: var(--ui-pr); }
 .ui-seg-item[aria-checked='true'] { background: var(--overlay-bg); border-color: var(--border-strong); color: var(--text); }
-.ui-seg-item[aria-disabled='true'] { color: var(--text-3); cursor: not-allowed; }
+.ui-seg-item[aria-disabled='true'] { color: var(--text-3); }
 .ui-seg.icons .ui-seg-item { width: 32px; padding: 0; }
 
 /* Tabs: one strip, underline on the selected tab */
@@ -124,13 +123,11 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-tab:hover:not(:disabled) { color: var(--text); background: var(--ui-hv); }
 .ui-tab[aria-selected='true'] { color: var(--text); }
 .ui-tab[aria-selected='true']::after { content: ''; position: absolute; left: var(--s-2); right: var(--s-2); bottom: -1px; height: 2px; background: var(--accent); }
-.ui-tab:disabled { color: var(--text-3); cursor: not-allowed; }
+.ui-tab:disabled { color: var(--text-3); }
 .ui-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 
-/* Checkbox, Switch, RadioGroup: 24px hit area (switch 32 x 24) around a 16px box; the native input stretches over it */
-/* styles.css turns every bare label into a column (0,3,1) and paints every checkbox and radio: :not(#ui) outranks both without !important */
-label.ui-row:not(#ui) { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); min-height: 32px; cursor: pointer; font-size: var(--t-13); line-height: 20px; font-weight: 400; color: var(--text); }
-label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); cursor: not-allowed; }
+label.ui-row:not(#ui) { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); min-height: 32px; font-size: var(--t-13); line-height: 20px; font-weight: 400; color: var(--text); }
+label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); }
 .ui-radios { display: flex; flex-direction: column; }
 .ui-hit { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; }
 .ui-hit.sw { width: 32px; }
@@ -165,3 +162,6 @@ label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); cursor: not-allowed
 /* Bare Dialog: the caller's class draws the panel (command palette) */
 .ui-dialog-bare { max-width: 100%; outline: none; }
 .ui-scrim.palette-backdrop { align-items: start; padding-top: 14vh; }
+
+/* The pointing hand is for links only (NM-010, guard G-01): buttons, rows, tabs and menu items keep the arrow. */
+a[href], .link, .link-btn, .md a { cursor: pointer; }

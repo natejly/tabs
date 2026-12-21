@@ -31,10 +31,10 @@
 .setup-key input { flex: 1; min-width: 0; height: 32px; padding: 0 8px !important; border-radius: 8px !important; font-size: var(--t-13); }
 .setup-bad { margin: 0; font-size: var(--t-12); line-height: 16px; color: var(--bad); }
 .setup-nav { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.setup-primary { height: 40px; padding: 0 24px; border: 0; border-radius: var(--r-control); background: var(--accent); color: var(--accent-fg); font-size: var(--t-13); font-weight: 400; cursor: pointer; }
+.setup-primary { height: 40px; padding: 0 24px; border: 0; border-radius: var(--r-control); background: var(--accent); color: var(--accent-fg); font-size: var(--t-13); font-weight: 400; }
 .setup-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .setup-primary:disabled { cursor: default; color: var(--label-3); background-color: var(--fill-disabled); }
-.setup-quiet { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-size: var(--t-13); font-weight: 500; cursor: pointer; }
+.setup-quiet { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-size: var(--t-13); font-weight: 500; }
 .setup-quiet:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .setup-quiet:disabled { cursor: default; color: var(--label-3); background-color: var(--fill-disabled); }
 .setup-who { display: flex; align-items: center; gap: 16px; }
@@ -43,14 +43,13 @@
 .setup-name label { font-size: var(--t-12); line-height: 16px; font-weight: 400; color: var(--text-3); flex: none; }
 .setup-shell .setup-name input { width: 160px !important; flex: none; height: 32px; padding: 0 8px !important; border-radius: 8px !important; background: var(--surface); font-size: var(--t-13); font-weight: 400; } /* !important: the global input rule's :not() chain outranks any scoped selector */
 .setup-faces { display: flex; gap: 8px; }
-.setup-faces button { width: 40px; height: 40px; padding: 0; border-radius: 12px; border: 2px solid transparent; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.setup-faces button { width: 40px; height: 40px; padding: 0; border-radius: 12px; border: 2px solid transparent; background: transparent; display: flex; align-items: center; justify-content: center; }
 .setup-faces button:hover { background: var(--surface-hover); }
 .setup-faces button[aria-pressed='true'] { border-color: var(--text); background: var(--surface); }
 .setup-composer { height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-radius: 16px; border: var(--hairline) solid var(--border-strong); background: var(--surface); }
 .setup-shell .setup-composer input { border: 0 !important; border-radius: 0 !important; background: transparent !important; padding: 0 !important; box-shadow: none; flex: 1; min-width: 0; height: 32px; border: 0; background: transparent; color: var(--text); font-size: var(--t-15); outline: none; padding: 0; }
 .setup-composer input:focus-visible { outline: none; }
-.setup-composer:focus-within { border-color: var(--text-2); } /* focus = the composer's own border, no outline or ring around it */
-.setup-send { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.setup-composer:focus-within { border-color: var(--text-2); } .setup-send { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; }
 .setup-send:disabled { cursor: default; color: var(--label-3); background-color: var(--fill-disabled); }
 @media (max-width: 900px), (max-height: 700px) {
   .setup-bot { gap: 12px; }

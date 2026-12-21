@@ -151,9 +151,7 @@ html.glass .g-round {
   box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
   transition: background-color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy);
 }
-html.glass .g-round:hover:not(:disabled) { background-color: var(--material-control-hover); }
-html.glass .g-round:active:not(:disabled) { scale: .94; }
-html.glass .g-round.lg { width: var(--g-round-lg); height: var(--g-round-lg); }
+html.glass .g-round:hover:not(:disabled) { background-color: var(--material-control-hover); }html.glass .g-round.lg { width: var(--g-round-lg); height: var(--g-round-lg); }
 html.glass .g-round.bar { width: var(--g-round-bar); height: var(--g-round-bar); }
 html.glass .g-round.accent { background-color: var(--glass-accent); background-image: var(--glass-sheen); color: var(--glass-on-accent); }
 html.glass .g-round svg { width: 16px; height: 16px; }
@@ -239,7 +237,7 @@ html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html.glass .g-surface, html.glass .g-edge { background-color: var(--surface-2); } }
 /* An unfocused window composites no blur. */
 html.glass.inactive .g-surface, html.glass.inactive .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
-@media (prefers-reduced-motion: reduce) { html.glass .g-round { transition: none; } html.glass .g-round:active:not(:disabled) { scale: 1; } }
+@media (prefers-reduced-motion: reduce) { html.glass .g-round { transition: none; } }
 
 /* Settings: the Glass opacity slider and its value */
 html.glass .g-opacity { display: flex; align-items: center; gap: 10px; width: 200px; }
