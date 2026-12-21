@@ -70,12 +70,13 @@ struct BoathouseApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
+                        state.retryKeychain()
                         if state.phase == .ready { state.foreground(); Task { await state.drainShares() } }
                         if state.locked { Task { if await Lock.authenticate() { state.locked = false } } }
                     case .background:
                         state.background()
                         if state.lockEnabled && state.phase == .ready { state.locked = true; state.talk = nil }
-                        state.dropPendingTalk()
+                        state.dropPendingTalk(); state.dropPendingWidgetPress()
                     default: break
                     }
                 }

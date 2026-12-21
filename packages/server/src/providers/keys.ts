@@ -66,6 +66,15 @@ export async function usableModels(ctx: Ctx, f?: typeof fetch): Promise<string[]
   for (const p of list) for (const m of p.models) if (m.pays === 'plan' || p.connected) ids.add(m.id)
   return [...ids]
 }
+/** The model a first chat can use when Claude cannot run: the first model of the first connected route, in the order ChatGPT, local server, Cursor, Grok. Claude is not a candidate (the caller keeps it while the plan is on). Pure. */
+const ROUTE_ORDER: AnyProviderId[] = ['openai', 'local', 'cursor', 'grok']
+export const firstUsableModel = (list: ProviderInfo[]): string | undefined => {
+  for (const id of ROUTE_ORDER) {
+    const m = list.find((p) => p.id === id && p.connected)?.models[0]
+    if (m) return m.id
+  }
+  return undefined
+}
 export const allProviders = async (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => {
   const [builtin, cli] = await Promise.all([
     Promise.all(PROVIDER_IDS.filter((p) => p === 'openai' || p === 'local' || p === 'claude-cli').map((p) => providerInfo(ctx, p, f))),

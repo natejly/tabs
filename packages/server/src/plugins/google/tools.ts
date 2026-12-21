@@ -330,6 +330,7 @@ const calendarTools: GTool[] = [
     summary: (i, a) => `Create event "${i.title}"${strs(i.attendees).length ? ` with ${strs(i.attendees).join(', ')}` : ''}${from(a)}`,
     detail: (i, a) => `${fromLine(a)}${JSON.stringify(i, null, 2)}`,
     async run(i, c) {
+      if (strs(i.attendees).length > 20) throw new Error('Attendees must be email addresses (at most 20)')
       const attendees = strs(i.attendees).map((email) => ({ email }))
       const body = clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description), ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}) })
       const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events`, { query: { sendUpdates: attendees.length ? 'all' : 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
