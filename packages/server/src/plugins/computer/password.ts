@@ -115,6 +115,19 @@ async function withCdp<T>(ctx: Ctx, id: string, f: (cdp: CdpClient) => Promise<T
 export const clickTarget = (ctx: Ctx, id: string, input: Record<string, unknown>) => withCdp(ctx, id, (cdp) => probeClick(cdp, input))
 export const focusKind = (ctx: Ctx, id: string, gesture: 'enter' | 'space') => withCdp(ctx, id, (cdp) => probeFocus(cdp, gesture))
 
+const FOCUSED_PASSWORD = '(() => { if (document.visibilityState !== "visible") return ""; let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement; return el instanceof HTMLInputElement && el.type === "password" ? "1" : ""; })()'
+
+/**
+ * Before the Bot types: 'password' (a password field has focus), 'clear', or 'unknown' (a live browser could not answer, so it fails closed).
+ * No browser up is 'clear': nothing on the screen is a web page.
+ */
+export async function passwordGuard(ctx: Ctx, id: string): Promise<'password' | 'clear' | 'unknown'> {
+  let cdp: CdpClient | null
+  try { cdp = await browserFor(ctx, id).cdp(id) } catch { return 'unknown' } // cdp() returns null when no browser is up; a throw means a live browser could not answer
+  if (!cdp) return 'clear'
+  try { return (await inPages(cdp, () => FOCUSED_PASSWORD)).includes('1') ? 'password' : 'clear' } catch { return 'unknown' } finally { cdp.close() }
+}
+
 /** True when the focused element is a password field. False when the browser can't be asked. */
 export async function passwordFocused(ctx: Ctx, id: string): Promise<boolean> {
   try {
