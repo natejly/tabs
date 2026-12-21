@@ -34,6 +34,8 @@ test('cc-start opens the start box for the open Bot with no repo preselected; wi
   const a = env({ agentId: 'bot1', homeBotId: 'home' })
   await row.run(a.env)
   assert.deepEqual(a.log, ['select:bot1', 'nav:chat'])
+  assert.deepEqual(calls, []) // asked for after ⌘K has closed and handed focus back
+  await new Promise((r) => setTimeout(r, 400))
   assert.deepEqual(calls, ['compose:bot1']) // no pick: no repo preselected
   calls.length = 0
   const b = env()

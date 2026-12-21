@@ -18,8 +18,9 @@ const startIn = (repoId?: string) => (env: PaletteEnv) => {
   if (!bot) return env.toast('Add a Bot first')
   if (repoId) pickStartRepo(repoId)
   env.select(bot); env.navigate('chat')
-  requestCodeComposer(bot)
+  setTimeout(() => requestCodeComposer(bot), COMPOSE_AFTER_CLOSE_MS) // ⌘K hands focus back to the message box as it closes; ask for the coding box after that
 }
+const COMPOSE_AFTER_CLOSE_MS = 150
 
 /**
  * ⌘K coding commands (read each time ⌘K opens): a row per project ("New session in <project>", also under the "New session in…" submenu),

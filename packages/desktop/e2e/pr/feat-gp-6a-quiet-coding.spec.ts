@@ -28,7 +28,8 @@ async function fresh(page: Page, bot: string) {
   await box(page).fill('')
 }
 
-test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧C reach coding', async ({ page, env }) => {
+const SHOTS = process.env.GP6A_SHOTS // a folder: the PR's after pictures are written there
+test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧C reach coding', async ({ page, env }, info) => {
   test.setTimeout(150_000)
   await quiet(env)
   const sessions = (await call(env, 'GET', '/api/claude-code/sessions')) as unknown[]
@@ -37,16 +38,20 @@ test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧
   await fresh(page, env.throwaway)
   await page.waitForTimeout(1500) // the in-use read answers; the rows must stay away
   await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `quiet-newtab-${info.project.name}.png`) })
   await box(page).fill('/c')
   await expect(page.getByTestId('newtab').getByRole('option').first()).not.toContainText('Start coding session')
   await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
   await box(page).fill('')
-  await page.keyboard.press('Escape')
 
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette-list').waitFor()
+  // The plugin rows load after ⌘K opens: wait for the row itself, and press Enter only once it is the first one.
+  const row = page.locator('.palette-list li[role=option]').filter({ hasText: 'Start a coding session…' })
   await page.keyboard.type('Start a coding session')
-  await expect(page.locator('.palette-list li[role=option]').first()).toContainText('Start a coding session')
+  await expect(row).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('.palette-list li[role=option]').first()).toContainText('Start a coding session…')
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `cmdk-row-${info.project.name}.png`) })
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('sessions-panel')).toBeVisible()
   await expect(page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })).toBeFocused()
