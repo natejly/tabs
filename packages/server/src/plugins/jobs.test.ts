@@ -42,3 +42,16 @@ test('jobs: Stop all through loop.interruptAll aborts in-flight jobs and counts 
     assert.equal(signal!.aborted, true)
   } finally { stop(); cleanup() }
 })
+
+test('jobs: a plugin the owner switched off runs nothing, and runs again when switched back on', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  let runs = 0
+  const stop = startJobs(ctx, [plug([{ id: 'tick', every: 10, run: async () => { runs++ } }])])
+  try {
+    ctx.settings.put({ disabledPlugins: ['jobp'] }, 'owner')
+    await new Promise((r) => setTimeout(r, 80))
+    assert.equal(runs, 0, 'off: no run')
+    ctx.settings.put({ disabledPlugins: [] }, 'owner')
+    await waitFor(() => runs > 0)
+  } finally { stop(); cleanup() }
+})
