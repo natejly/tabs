@@ -81,7 +81,7 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 
 /** Ask the owner to save a secret into a private card (a Bot's vault_request, a coding session's request_secret). The value never passes through here. */
-export async function requestSecret(c: Pick<ToolCtx, 'ctx' | 't' | 'toolUseId' | 'toolEntryId' | 'signal' | 'source'>, i: Record<string, unknown>): Promise<string> {
+export async function requestSecret(c: Pick<ToolCtx, 'ctx' | 't' | 'toolUseId' | 'toolEntryId' | 'signal' | 'source'>, i: Record<string, unknown>, where = 'the Bot only gets a {{vault:name}} placeholder, never the value; the value goes to the tools and sites listed above'): Promise<string> {
   const name = str(i.name, 'name')
   if (!SLUG.test(name)) throw new Error('name must be 1 to 40 characters: a-z, 0-9, - or _')
   if (byName(c.ctx, name)) throw new Error(`A secret named "${name}" already exists`)
@@ -92,7 +92,7 @@ export async function requestSecret(c: Pick<ToolCtx, 'ctx' | 't' | 'toolUseId' |
   let id = ''
   const g = await c.ctx.gate.ask({
     t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
-    input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
+    input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; ${where})`,
     signal: c.signal, source: c.source, strict: true, title: 'Bot wants to save a secret',
     card: { vault: { secret: name, request: { kind, note, tools, sites } } }, secret: true,
     onAsk: (a) => { id = a; requests.set(a, rec) },
