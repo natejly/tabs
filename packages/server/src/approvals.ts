@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { ntfyNotifier } from './plugins/notify/push.js'
-import { APPROVAL_CHAT_LABEL, approvalTitle, CLI_VIA, ATTENDED_APPROVAL_TTL_MS, mcpToolLabel, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL, approvalTitle, CLI_VIA, ATTENDED_APPROVAL_TTL_MS, isMacWhere, mcpToolLabel, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import type { Block } from './claude.js'
@@ -313,11 +313,12 @@ export class Approvals {
   boxOnly = (sid: string): boolean => this.boxChats.has(sid)
   /** An owner message's `whereOverride`: 'mac' counts as the chat's Mac approval, 'box' bars host_* for this turn, anything else resets the turn. */
   noteWhere(sid: string, w: 'mac' | 'box' | undefined): void {
-    if (w === 'mac') this.localSaid.add(sid)
+    const mac = isMacWhere(w)
+    if (mac) this.localSaid.add(sid)
     else this.localSaid.delete(sid)
     if (w === 'box') this.boxChats.add(sid)
     else this.boxChats.delete(sid)
-    if (w === 'mac') this.macChats.set(sid, this.macChats.get(sid) ?? new Set())
+    if (mac) this.macChats.set(sid, this.macChats.get(sid) ?? new Set())
   }
   constructor(private ctx: Ctx) {
     this.coll = new Coll<ApprovalRec>(ctx.db, 'approvals')

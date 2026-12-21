@@ -1,6 +1,7 @@
 import type { PlanWindow, GrokStatus } from '@boathouse/protocol'
 import { parseCliLimits } from '../usage/cliLimits.js'
 import type { Ctx } from '../../ctx.js'
+import { setCliChatStatus } from '../../providers/keys.js'
 import { engineChanged } from '../claude-code/clistate.js'
 import { forgetGrokLookup, grokVersion, NOT_INSTALLED, resolveGrok, runGrok, SIGNED_OUT } from './cli.js'
 import { FALLBACK_MODELS, parseModels, type Listed } from './models.js'
@@ -53,3 +54,4 @@ export async function grokStatus(ctx: Ctx, fresh = false): Promise<GrokStatus> {
   if (fresh || !raw) { if (fresh) raw = undefined; await refresh() } else if (Date.now() - raw.at > TTL) void refresh()
   return derive(ctx, raw)
 }
+setCliChatStatus('grok', (ctx) => grokStatus(ctx)) // the chat-model rows read this through providers/keys.ts

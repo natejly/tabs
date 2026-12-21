@@ -60,10 +60,12 @@ test('old records of every state map to the right phase, idempotently, without t
     const one = snap()
     await recoverAll(ctx)
     assert.equal(snap(), one)
-    // non-destructive: worktrees and branches are exactly as they were, events only grew for the one live record
+    // non-destructive: worktrees and branches are exactly as they were, and no transcript event is added
     assert.deepEqual(fs.readdirSync(path.join(f.repo, '.claude', 'worktrees')).sort(), before.wt)
     assert.equal(f.g(f.repo, 'branch', '--list').trim(), before.branches)
-    for (const s of sessions(ctx).list()) assert.equal(before.ev(s.id), evBefore[s.id]! + (s.id === 'live-idle-at-crash' ? 1 : 0), s.id)
+    // a337165b5 (status as notices): the live record's line goes to the audit log only, not to the transcript
+    for (const s of sessions(ctx).list()) assert.equal(before.ev(s.id), evBefore[s.id]!, s.id)
+    assert.match(ctx.audit.list({ kinds: ['claude_code_status'], limit: 100 }).map((a) => JSON.stringify(a)).join('\n'), /live-idle-at-crash.*Server restarted; Resume continues it/)
   } finally { await new Promise((r) => setTimeout(r, 50)); cleanup(); f.cleanup() }
 })
 
