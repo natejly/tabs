@@ -1370,7 +1370,9 @@ export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
 /** What each pairing scope reaches, as Settings > Devices words it. */
 export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings' }
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
-export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
+export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean; /** Set when the code was minted from the `tabs` command line: it works only after the owner approves it in the app. */ pendingApproval?: boolean; /** Names that approval request (never the code). */ requestId?: string; /** Three digits shown in the app's approval dialog too; they are not part of the code. */ tag?: string }
+/** The `via` of the principal behind the `tabs` command's own token: an owner who cannot approve cards, change trust settings, or mint a working pairing code. */
+export const CLI_VIA = 'cli'
 /** No grant field: what a code grants is decided at minting, never by the redeemer. */
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
 export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number; grant: PairGrant; secrets: boolean; scope?: PairScope }
@@ -2016,9 +2018,11 @@ export interface SseChannelMap {
   codegit: { sessionId: string; branch: string; ahead: number; behind: number; dirty: number }
   /** Transient (never stored): a passing status line (noticeClass.ts) the desktop shows as a toast instead of a chat row. */
   notice: NoticeEvent
+  /** A `tabs` command asked for a pairing code that stays inert until the owner approves it in the app. Names the request, never the code. */
+  pairrequest: { requestId: string; tag: string; grant: PairGrant; label?: string; expiresAt: number }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'workflows', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'workflows', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice', 'pairrequest']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
