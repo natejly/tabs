@@ -2,7 +2,7 @@ import type { IntegrationItem, IntegrationsResponse } from '@boathouse/protocol'
 import { appOwner, type Principal } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
-import { servers } from '../mcp/servers.js'
+import { remoteUrls } from '../mcp/remoteurls.js'
 import type { PluginManifest } from '../types.js'
 import raw from './catalog.json'
 import { loadCatalog, normUrl, urlsOf, type Entry } from './schema.js'
@@ -15,7 +15,7 @@ export function entries(ctx: Ctx, data: unknown = raw): Entry[] {
 }
 
 export function items(ctx: Ctx, owner: boolean, list: Entry[]): IntegrationItem[] {
-  const stored = new Set(servers(ctx).list().filter((s) => !s.stdio).map((s) => normUrl(s.url)))
+  const stored = new Set(remoteUrls(ctx).map(normUrl))
   return list.map((e) => {
     const state: IntegrationItem['state'] = e.needs ? 'needs' : urlsOf(e).some((u) => stored.has(normUrl(u))) ? 'connected' : 'available'
     const base: IntegrationItem = { id: e.id, name: e.name, description: e.description, category: e.category, icon: e.icon, homepage: e.homepage, status: e.status, ...(e.needs ? { needs: e.needs } : {}), ...(e.blocker ? { blocker: e.blocker } : {}), state }

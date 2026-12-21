@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, test } from 'node:test'
 import type { IntegrationsResponse } from '@boathouse/protocol'
 import { Hono } from 'hono'
@@ -102,6 +105,21 @@ test('a catalog id equal to a built-in plugin id is dropped', () => {
   const ids = entries(s.ctx, data).map((e) => e.id)
   assert.ok(!ids.includes('mcp'))
   assert.equal(ids.length, (raw as unknown[]).length)
+})
+
+test('the integrations plugin cannot write the MCP server store or make a local command', async () => {
+  // stdio.test.ts keeps the list of files that touch the store closed: this plugin must reach it only through the read-only module
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  for (const f of fs.readdirSync(here).filter((n) => /\.(ts|json)$/.test(n) && !/\.test\.ts$/.test(n) && n !== 'testkit.ts')) {
+    const src = fs.readFileSync(path.join(here, f), 'utf8')
+    assert.ok(!/mcp\/servers\.js|mcp_servers|stdio|\.put\(|\.delete\(/.test(src), `${f} must not touch the server store or stdio`)
+  }
+  const mod = await import('../mcp/remoteurls.js')
+  assert.deepEqual(Object.keys(mod), ['remoteUrls'])
+  const s = mk()
+  s.store('https://example.com/mcp', { oauth: { sealed: 'SEALED-CANARY' } } as unknown as Partial<McpServer>)
+  s.store('', { transport: 'stdio', stdio: { command: 'node', args: [], env: {}, folders: [], unsandboxed: true } } as unknown as Partial<McpServer>)
+  assert.deepEqual(mod.remoteUrls(s.ctx), ['https://example.com/mcp'])
 })
 
 test('the plugin is hidden, takes no tools and is registered as a built-in', async () => {
