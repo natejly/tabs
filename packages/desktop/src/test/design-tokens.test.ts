@@ -186,6 +186,8 @@ test('type tokens are whole px and the column is 960', () => {
 })
 // The unified ComposerShell (composer-shell.css) replaced the old .composer box: radius 16, flat, focus is a neutral fill (no border colour), 28px radius-8 buttons, round send.
 test('composer: radius 16, flat, neutral focus fill, 28px radius-8 buttons', () => {
+  const shell = strip('components/composer-shell.css')
+  assert.doesNotMatch(shell, /:focus-within[^{]*\{[^}]*border-color/)
   assert.match(composerCss, /\.cshell\.cshell \{[^}]*border-radius: 16px;[^}]*box-shadow: none/)
   assert.match(composerCss, /\.cshell\.cshell:focus-within \{ background: color-mix\(in srgb, var\(--surface-2\) 93%, var\(--text\)\); \}/)
   // height: the shell has no height of its own; its fields set the floor, so a collapsed composer must still fail here
@@ -195,7 +197,7 @@ test('composer: radius 16, flat, neutral focus fill, 28px radius-8 buttons', () 
   assert.match(composerCss, /\.cshell-icon \{[^}]*width: 28px; height: 28px;[^}]*border-radius: 8px/)
   assert.match(composerCss, /\.cshell-send:not\(#x\) \{[^}]*border-radius: 50%/)
   assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
-  assert.doesNotMatch(composerCss, /bot-ring/)
+  assert.doesNotMatch(shell, /bot-ring/)
 })
 test('bubbles: owner 14% Bot tint, Bot raised with no border, radius 16, 2px runs', () => {
   assert.match(chatCss, /\.bubble\.user \{[^}]*border: 0; border-radius: 16px; background: color-mix\(in srgb, var\(--bot\) 14%, var\(--surface\)\)/)

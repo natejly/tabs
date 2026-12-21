@@ -3,7 +3,7 @@ import { SEARCH_ENGINES, type SearchEngineId } from '@boathouse/protocol'
 import { webTarget } from '../../../shared/webUrl'
 import { addrParts } from '../lib/browserTab'
 import { Icon } from './icons'
-import { Menu, type MenuEntry } from '../ui'
+import { Button, Menu, type MenuEntry } from '../ui'
 import { SiteInfoButton } from './SiteInfo'
 import { t } from '../../../shared/i18n'
 import './addressbar.css'
@@ -77,7 +77,7 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
       {siteInfo && page && parts && !focus
         ? <span className="ab-drag" draggable onDragStart={dragUrl}><SiteInfoButton url={page} {...(prompt ? { prompt } : {})} /></span>
         : <span className={`ab-ico${parts?.secure && !focus ? ' ok' : ''}`} draggable={!!page && !!parts && !focus} onDragStart={dragUrl}><Icon name={parts && !focus ? (parts.secure ? 'lock' : 'info') : 'search'} size={16} /></span>}
-      {chip && <span className="ab-chip" data-testid="omnibox-chip">{chip.label}<button type="button" tabIndex={-1} aria-label={t('Leave search mode')} onMouseDown={(e) => e.preventDefault()} onClick={chip.onExit}><Icon name="x" size={12} /></button></span>}
+      {chip && <span className="ab-chip" data-testid="omnibox-chip">{chip.label}<Button variant="ghost" tabIndex={-1} aria-label={t('Leave search mode')} onMouseDown={(e) => e.preventDefault()} onClick={chip.onExit}><Icon name="x" size={12} /></Button></span>}
       <div className="ab-field">
         {idle && <span className="ab-shown truncate" aria-hidden="true">{fullUrls || !/^https?:/i.test(page ?? '') ? <><span>{parts.scheme}</span><strong>{parts.rawHost}</strong><span>{parts.rest}</span></> : <strong>{parts.host || page}</strong>}</span>}
         <input {...inputProps} ref={setField} onContextMenu={openMenu} className="ab-input" aria-label={label} value={value} placeholder={placeholder} readOnly={readOnly} spellCheck={false} autoComplete="off"

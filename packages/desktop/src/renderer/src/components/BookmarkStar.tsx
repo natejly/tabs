@@ -39,9 +39,9 @@ export function BookmarkStar({ url, title, tabId }: { url: string; title: string
   }
   return (
     <>
-      <button ref={btn} type="button" className="ab-star" data-on={mark ? '' : undefined} aria-label={mark ? t('Edit bookmark') : t('Bookmark this page')} aria-pressed={!!mark} title={mark ? t('Edit this bookmark') : t('Bookmark this page (⌘D)')} disabled={!url} onClick={() => void star()}>
+      <Button ref={btn} variant="ghost" className="ab-star" data-on={mark ? '' : undefined} aria-label={mark ? t('Edit bookmark') : t('Bookmark this page')} aria-pressed={!!mark} title={mark ? t('Edit this bookmark') : t('Bookmark this page (⌘D)')} disabled={!url} onClick={() => void star()}>
         <Icon name="star" size={20} />
-      </button>
+      </Button>
       {open && mark && (
         <Popover anchor={btn} onClose={() => setOpen(false)} side="bottom" align="end" label={t('Bookmark added')} className="bm-bubble" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); done() } }}>
           <h3 className="bm-bubble-h">{mark.at > Date.now() - 5000 ? t('Bookmark added') : t('Edit bookmark')}</h3>
