@@ -3,22 +3,15 @@ import { denyNonOwner } from '../../auth.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
-import { checkUrl, closeAll, closeSession, diffTools, hashTools, labelsOf, liveIds, manifestFor, peek, peekStdio, pluginId, sealToken, servers, session, shown, slug, where, type McpServer } from './servers.js'
+import { checkUrl, closeAll, closeSession, connectRemote, diffTools, freeId, hashTools, labelsOf, liveIds, manifestFor, peekStdio, pluginId, reserved, servers, session, shown, where, type McpServer } from './servers.js'
 import { appRoutes } from './approutes.js'
-import { cimdClientId, cimdDocument, finishSignIn, parked, parkSignIn, signOut, startSignIn, wantsSignIn } from './oauth.js'
+import { cimdClientId, cimdDocument, signOut } from './oauth.js'
 import { commandLine, idleFor, parseStdio, readLog, removeScratch, resetSup, stdioLimits, stdioStatus, type StdioConfig } from './stdio.js'
 
 const name = (v: unknown): string => {
   const s = typeof v === 'string' ? v.trim() : ''
   if (!s || s.length > 60) throw new HttpError(400, 'Give the server a name (at most 60 characters)')
   return s
-}
-const freeId = (ctx: Ctx, n: string): string => {
-  const taken = new Set(servers(ctx).list().map((s) => s.id))
-  const base = slug(n)
-  let id = base
-  for (let i = 2; taken.has(id); i++) id = `${base}-${i}`
-  return id
 }
 const stdioView = (ctx: Ctx, r: McpServer) => r.stdio && ({
   commandLine: commandLine(r.stdio), sandboxed: !r.stdio.unsandboxed, folders: r.stdio.folders, envNames: Object.keys(r.stdio.env), ...(r.stdio.cwd ? { cwd: r.stdio.cwd } : {}), status: stdioStatus(ctx, r.id),
@@ -119,29 +112,7 @@ const mcp: PluginManifest = {
     if (['command', 'args', 'env', 'stdio', 'cwd', 'folders', 'unsandboxed'].some((k) => k in input) || (input.transport !== undefined && input.transport !== 'http')) throw new HttpError(403, 'A local command can only be added by the owner, from Add a custom app on the home device')
     const n = name(input.name)
     const url = checkUrl(input.url).toString()
-    const tok = token(input.token)
-    // OAuth: the owner's Sign in click runs start (browser page) then finish (code back); the tokens wait under a ticket until the tools are approved
-    if (input.step === 'start') return { step: 'start', url: await startSignIn(ctx, { serverUrl: url, redirectUri: input.redirectUri, clientId: token(input.clientId), clientSecret: token(input.clientSecret) }) }
-    let ticket = typeof input.ticket === 'string' ? input.ticket : undefined
-    if (input.step === 'finish') ticket = parkSignIn(ctx, await finishSignIn(ctx, input))
-    const signed = ticket ? parked(ctx, ticket, url, input.step === 'approve') : undefined
-    let tools
-    const skipped: string[] = []
-    try { tools = await peek(url, signed?.access ?? (tok ? await derefSecret(ctx, tok) : tok), skipped) } catch (e) {
-      if (!tok && !signed && (await wantsSignIn(url))) return { step: 'signin', name: n, url: shown(url) }
-      throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`)
-    }
-    const hash = hashTools(tools)
-    if (input.step !== 'approve') return { step: 'review', name: n, url: shown(url), ...(ticket ? { ticket } : {}), ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
-    // approve: only what the owner reviewed gets stored
-    if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
-    const id = freeId(ctx, n)
-    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), ...(signed ? { oauth: signed.oauth } : {}), hash, tools, labels: labelsOf(tools), ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
-    servers(ctx).put(rec)
-    ctx.plugins.register(manifestFor(ctx, rec))
-    ctx.audit.log('mcp_added', undefined, { id, url: shown(url), tools: tools.map((t) => t.name), hash })
-    if (signed) ctx.audit.log('mcp_oauth_grant', undefined, { id, issuer: signed.oauth.issuer, scope: signed.oauth.scope, resource: signed.oauth.resource })
-    return { step: 'done', id }
+    return connectRemote(ctx, { name: n, url, input })
   },
   // Rebuild one runtime manifest per stored server (recover() runs this before HTTP serves).
   migrate(ctx) {
@@ -171,7 +142,7 @@ export function sweepSessions(ctx: Ctx): void {
 async function addLocal(ctx: Ctx, input: Record<string, unknown>) {
   const n = name(input.name)
   const cfg = parseStdio(ctx, input)
-  const id = freeId(ctx, n)
+  const id = freeId(ctx, n, reserved(ctx))
   const skipped: string[] = []
   let tools
   try { tools = await peekStdio(ctx, id, cfg, skipped) } catch (e) {
