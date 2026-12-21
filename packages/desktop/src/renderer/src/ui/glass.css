@@ -198,11 +198,35 @@ html.glass .g-edge.bottom { bottom: 0; height: var(--g-edge-bottom-h, 96px);
 html.glass.glass-solid .g-surface, html.glass.glass-solid .g-edge, html.glass.glass-solid .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.glass.glass-solid[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
 html.glass.glass-solid .g-edge { display: none; }
+/* NM-060 begin */
+/* Reduce Transparency (NM-060): the one block. Every --material-* and --glass-* fill goes to its opaque floor and every selector that blurs the backdrop loses the blur.
+   A selector that declares backdrop-filter must be listed here (guard G-24); the list is written twice: for the media query and for the live state main reports (html.glass-solid, vibrancy off). */
 @media (prefers-reduced-transparency: reduce) {
-  html.glass .g-surface, html.glass .g-edge, html.glass .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root, [data-theme] { --glass-bg: var(--surface-2); --glass-bg-strong: var(--surface-2); --glass-blur: 0px; --glass-saturate: 1; --rail-glass-bg: var(--bg-sunk); --tab-raised-bg: var(--surface); }
   html.glass[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
   html.glass .g-edge { display: none; }
+  html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }
+  html.vibrant .app { background: var(--glass-rail-bg); }
+  html.glass .g-surface,
+  html.glass .g-edge,
+  html.glass .g-panel,
+  html.glass .settings-scrim,
+  html.glass .quick-card,
+  .quick-card,
+  .cshell.cshell,
+  .fp,
+  .web-find,
+  .chat-edge,
+  .sp-dock,
+  html.glass .sp-dock,
+  .top-rail { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .top-rail { background: var(--bg-sunk); }
+  .sp-dock { background: var(--surface); }
 }
+html.glass-solid :is(.g-surface, .g-edge, .g-panel, .settings-scrim, .quick-card, .cshell.cshell, .fp, .web-find, .chat-edge, .sp-dock, .top-rail) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass-solid .top-rail { background: var(--bg-sunk); }
+html.glass-solid .sp-dock { background: var(--surface); }
+/* NM-060 end */
 /* Increase Contrast: opaque fills, a solid control border for the rim, no sheen or blur, a stronger focus ring. */
 html.glass.hi-contrast[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
 html.glass.hi-contrast .g-surface, html.glass.hi-contrast .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -214,7 +238,7 @@ html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html.glass .g-surface, html.glass .g-edge { background-color: var(--surface-2); } }
 /* An unfocused window composites no blur. */
-html.glass.blurred .g-surface, html.glass.blurred .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass.inactive .g-surface, html.glass.inactive .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) { html.glass .g-round { transition: none; } html.glass .g-round:active:not(:disabled) { scale: 1; } }
 
 /* Settings: the Glass opacity slider and its value */
