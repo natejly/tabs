@@ -171,10 +171,15 @@ test('rich composer: ghost after 12 characters; Esc dismisses it and does not in
     const interrupts: string[] = []
     page.on('request', (r) => { if (/\/api\/interrupt$/.test(r.url()) && r.method() === 'POST') interrupts.push(r.url()) })
     await page.reload(); await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill("Bot 01")
-    await page.locator('.palette').getByRole('option').filter({ hasText: /^[\sz]*Bot 01(?![0-9])/ }).filter({ hasNotText: /Main chat|^Ask / }).first().click() // openBotChat waits for a plain textarea: the rich box has none
+    // openBotChat waits for a plain textarea, which the rich box lacks. Same steps: a Bot already open as a tab (the earlier tests) lists under another label, so the first row is taken.
     const box = page.locator(`${SHOWN_CHAT} .composer .rich-field .cm-content`).first()
-    await expect(box).toBeVisible({ timeout: 15_000 }) // fails, never skips: the rich composer must be on
+    await expect(async () => {
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01')
+      const row = page.locator('.palette').getByRole('option').filter({ hasText: /^[\sz]*Bot 01(?![0-9])/ }).filter({ hasNotText: /Main chat|^Ask / }).first()
+      if (await row.waitFor({ timeout: 4000 }).then(() => true, () => false)) await row.click(); else await page.keyboard.press('Enter')
+      await expect(box).toBeVisible({ timeout: 4000 }) // fails, never skips: the rich composer must be on
+    }).toPass({ timeout: 30_000 })
     const ghosts = page.locator(`${SHOWN_CHAT} .composer .cm-content .ig-ghost`)
 
     await box.click()
