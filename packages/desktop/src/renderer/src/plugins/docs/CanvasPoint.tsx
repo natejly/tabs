@@ -7,11 +7,12 @@ import { Icon } from '../../components/icons'
 import { Tip, Button, Menu } from '../../ui'
 import { describePoint, placePopover, pointLine, rectToSurface, type OutlineItem, type PointInfo } from '../../lib/canvasPoint'
 import { parseCanvasMsg } from '../../lib/canvasState'
+import { INK_0 } from '../../lib/artColors'
 import { t } from '../../../../shared/i18n'
 
 const CHIPS = ['Make this bigger', 'Change the color', 'Remove this']
 const POP = { w: 340, h: 108 }
-const INK = '#0B0B10'
+const INK = INK_0
 
 /** Point-and-ask: the Point button, the frame bridge (point mode lives inside the sandboxed frame, everything crosses by postMessage), the outline over the picked element and the compact composer. `toolbar` goes in the tool bar, `layer` over the frame. */
 export function usePointAsk({ frame, z, canvasId, agentId, version, title, enabled }: {
