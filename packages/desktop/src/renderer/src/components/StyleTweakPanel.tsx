@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { cleanStyleValue, FONT_FAMILIES, FONT_WEIGHTS, lockedSide, recordChange, rgbToHex, STYLE_PROPS, type StyleChange, type StyleProp } from '../../../shared/styleTweak'
 import { Checkbox, Select } from '../ui'
+import { BLACK } from '../lib/artColors'
 import { msg, t, t as tl, tn } from '../../../shared/i18n'
 
 /**
@@ -51,7 +52,7 @@ export function StyleTweakPanel({ guestId, targets, changes, onChanges }: { gues
     const common = { 'aria-label': p.label, 'aria-invalid': bad === p.prop || undefined }
     if (p.kind === 'family') return <Select label={p.label} value={FONT_FAMILIES.find((f) => v.toLowerCase().includes(f)) ?? ''} options={FONT_FAMILIES} onChange={(x) => void edit(p, x)} placeholder={tl('Keep')} />
     if (p.kind === 'weight') return <Select label={p.label} value={FONT_WEIGHTS.includes(v as never) ? v : ''} options={FONT_WEIGHTS} onChange={(x) => void edit(p, x)} placeholder={v || tl('Keep')} />
-    if (p.kind === 'color') return <input {...common} className="style-color" type="color" value={rgbToHex(firstColor(v)) ?? '#000000'} onChange={(e) => void edit(p, e.target.value)} />
+    if (p.kind === 'color') return <input {...common} className="style-color" type="color" value={rgbToHex(firstColor(v)) ?? BLACK} onChange={(e) => void edit(p, e.target.value)} />
     if (p.kind === 'number') return <input {...common} className="style-range" type="range" min={0} max={1} step={0.05} value={v === '' ? 1 : Number(v)} onChange={(e) => void edit(p, e.target.value)} />
     return <input key={`${selector}-${p.prop}-${v}`} {...common} className="input style-text" defaultValue={v} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); void edit(p, e.currentTarget.value) } }} onBlur={(e) => { if (e.currentTarget.value !== v) void edit(p, e.currentTarget.value) }} />
   }
