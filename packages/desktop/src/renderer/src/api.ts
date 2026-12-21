@@ -20,7 +20,7 @@ import { approvalPath } from './lib/peerApprovals'
 import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_CAP_MS, UPLOAD_IDLE_MS, ApiTimeoutError, fetchWithTimeout, guardUpload, request, withAuthRetry, type ReqEnv } from './lib/net'
+import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_CAP_MS, UPLOAD_IDLE_MS, ApiTimeoutError, fetchWithTimeout, guardUpload, request, withAuthRetry, type ReqEnv, type RequestOpts } from './lib/net'
 import { setAuthExpired } from './lib/authState'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 
@@ -141,8 +141,8 @@ export interface HookCfg {
   dedupePath?: string; coalesceSec?: number; coalescePath?: string; skipOlderSec?: number
 }
 export interface HookDelivery { at: number; outcome: string; signature: 'none' | 'ok' | 'bad'; query: Record<string, string>; headers: Record<string, string>; body: string; prompt?: string }
-export function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
-  return request<T>({ fetch: (...a) => fetch(...a), getConnection, platform: window.desktop.environment.platform, ...authEnv() }, method, path, body, raw, asText, timeoutMs)
+export function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS, opts?: RequestOpts): Promise<T> {
+  return request<T>({ fetch: (...a) => fetch(...a), getConnection, platform: window.desktop.environment.platform, ...authEnv() }, method, path, body, raw, asText, timeoutMs, opts)
 }
 
 /** List endpoints may return a bare array or `{ <key>: [...] }`; accept both. */
