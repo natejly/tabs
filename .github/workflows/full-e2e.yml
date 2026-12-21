@@ -3,6 +3,8 @@ on:
   schedule:
     - cron: '0 8 * * *' # nightly, 4 AM ET
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   full:
     runs-on: macos-latest
