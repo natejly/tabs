@@ -113,6 +113,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/apps/google/outbox/:id/send-now': 'owner',
   'POST /api/apps/mcp/local': 'owner',
   'PUT /api/apps/mcp/servers/:id': 'owner',
+  'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'POST /api/apps/mcp/servers/:id/restart': 'owner',
   'DELETE /api/apps/notify': 'owner',
   'PUT /api/apps/notify': 'owner',

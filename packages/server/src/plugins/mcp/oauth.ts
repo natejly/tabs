@@ -282,7 +282,7 @@ export async function finishSignIn(ctx: Ctx, cb: Callback): Promise<{ ticket?: s
   const secret: Secret = { asUrl: p.d.asUrl, client: p.client, tokens: { access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in ?? 3600) * 1000 } }
   const prev = p.rec ? recs(ctx, p.rec).get(p.rec)?.oauth : undefined
   const granted = t.scope ?? p.scope
-  const label = accountLabel(seen) ?? prev?.account?.label
+  const label = accountLabel(seen) // a re-sign-in may be another account: never carry the old label over; integrationAccount re-reads it
   const oauth: McpOAuth = { issuer: p.d.meta.issuer, resource: p.d.resource, ...(granted ? { scope: granted } : {}), ...(label ? { account: { label } } : {}), ...(p.stepUp ? { stepUps: (prev?.stepUps ?? 0) + 1 } : {}), signedInAt: Date.now(), sealed: seal(ctx.cfg.dataRoot, JSON.stringify(secret)) }
   return { serverUrl: p.serverUrl, oauth, secret, rec: p.rec }
 }
