@@ -173,8 +173,8 @@ test('an older client PUTting a whole-object save keeps it, with any live theme'
 
 test('tool-call toggles: both new keys start from the old single showToolCalls, and are independent after', () => {
   const { ctx, cleanup } = mk()
-  assert.equal(ctx.settings.get().showBotToolCalls, true) // defaults on
-  assert.equal(ctx.settings.get().showCodeToolCalls, true)
+  assert.equal(ctx.settings.get().showBotToolCalls, false) // Bot chats hide tool calls by default
+  assert.equal(ctx.settings.get().showCodeToolCalls, true) // coding sessions still show them
   kvSet(ctx.db, 'settings', JSON.stringify({ showToolCalls: false })) // an install that had hidden them
   assert.equal(ctx.settings.get().showBotToolCalls, false)
   assert.equal(ctx.settings.get().showCodeToolCalls, false)
@@ -190,6 +190,18 @@ test('tool-call toggles: both new keys start from the old single showToolCalls, 
   kvSet(ctx.db, 'settings', JSON.stringify({ showToolCalls: true }))
   assert.equal(ctx.settings.get().showBotToolCalls, true)
   cleanup()
+})
+
+test('settings migration: stored Bot tool calls are hidden once; turning them on afterwards sticks; coding sessions are untouched', () => {
+  const { ctx, cleanup } = mk()
+  const run = (raw: object) => { kvSet(ctx.db, 'settings', JSON.stringify(raw)); ctx.db.prepare("DELETE FROM settings WHERE key='settings_bot_tool_calls_hidden_migrated'").run(); new SettingsStore(ctx.db); return ctx.settings.get() }
+  try {
+    for (const raw of [{ showBotToolCalls: true }, { showToolCalls: true }, { model: 'x' }, { showBotToolCalls: false }]) assert.equal(run(raw).showBotToolCalls, false, JSON.stringify(raw))
+    assert.equal(run({ showBotToolCalls: true, showCodeToolCalls: true }).showCodeToolCalls, true)
+    kvSet(ctx.db, 'settings', JSON.stringify({ showBotToolCalls: true })) // chosen after the migration: stays
+    new SettingsStore(ctx.db)
+    assert.equal(ctx.settings.get().showBotToolCalls, true)
+  } finally { cleanup() }
 })
 
 test('Liquid Glass: on at 80 by default; opacity clamps on read and rejects out of range on write', () => {

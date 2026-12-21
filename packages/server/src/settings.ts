@@ -339,6 +339,15 @@ export class SettingsStore {
       }
       kvSet(db, 'settings_bubbles_restored_migrated', '1')
     }
+    // Tool calls in Bot chats are hidden by default now. Clients PUT the whole object back, so a stored `true` is the old default as often as a choice: hide them once; turning them on afterwards sticks.
+    if (!kvGet(db, 'settings_bot_tool_calls_hidden_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.showBotToolCalls !== false) kvSet(db, 'settings', JSON.stringify({ ...s, showBotToolCalls: false }))
+      }
+      kvSet(db, 'settings_bot_tool_calls_hidden_migrated', '1')
+    }
     // The level is the source of truth: make decide/auto-review/modes follow it. Never lowers anyone's autonomy.
     const rawAutonomy = kvGet(db, 'settings')
     if (rawAutonomy) {
@@ -460,7 +469,7 @@ export class SettingsStore {
       browserRecordingOverlays: s.browserRecordingOverlays === true,
       openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
-      showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
+      showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) === true, // off unless turned on; one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
       showBotNames: s.showBotNames === true,
       docDiffs: s.docDiffs !== false,

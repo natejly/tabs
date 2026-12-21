@@ -316,7 +316,7 @@ function ChatSettings({ save }: { save: Save }) {
     <>
     <Sec title={t('Bot chats')}>
       <SettingRow setting="appearance.bot-tool-calls" label={t('Show tool calls')} desc={t('Show the tools a Bot runs in Bot and Crew chats. Off keeps just the messages, files and approvals.')}>
-        <Switch checked={settings.showBotToolCalls !== false} label={t('Show tool calls in Bot chats')} onChange={(v) => void save({ showBotToolCalls: v })} />
+        <Switch checked={settings.showBotToolCalls === true} label={t('Show tool calls in Bot chats')} onChange={(v) => void save({ showBotToolCalls: v })} />
       </SettingRow>
     </Sec>
     <Sec title={t('Bot replies')}>
