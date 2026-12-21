@@ -54,10 +54,11 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
   const submit = () => write(buildOverride({ contextWindow: num(ctx), priceIn: num(pin), priceOut: num(pout), ...tris }))
   const imagesNow = (c: ModelCapsInfo) => (!c.visionKnown ? t('unknown') : c.vision ? t('reads') : t('cannot read'))
   return (
-    <SettingRow setting="models.model-details" label={t('Model details')} desc={t('Correct the context window, abilities, reasoning and price Tabs assumes for a model.')}>
+    <SettingRow block setting="models.model-details" label={t('Model details')} desc={t('Correct the context window, abilities, reasoning and price Tabs assumes for a model.')}>
+      <div className="stack gap" style={{ width: '100%', alignItems: 'flex-start' }}>
       <Button type="button" aria-label={t('Edit model details')} aria-expanded={open} onClick={() => setOpen(!open)} size="sm">{open ? t('Hide') : t('Edit')}</Button>
       {open && (
-        <div className="stack gap" style={{ marginTop: 'var(--s-3)' }}>
+        <div className="stack gap" style={{ width: '100%' }}>
           {list && <ModelPicker label={t('Model to describe')} value={model} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={setModel} />}
           {caps && (
             <>
@@ -79,6 +80,7 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
           </div>
         </div>
       )}
+      </div>
     </SettingRow>
   )
 }
