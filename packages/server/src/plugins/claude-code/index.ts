@@ -2,12 +2,14 @@ import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type C
 import { HttpError } from '../../util.js'
 import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
+import { pollWatches } from './prwatch.js'
 import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
+import { syncRemotes, watchGit } from './pull.js'
 import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { outsideMcp } from './outside.js'
-import { prune, startCheckpoints } from './checkpoint.js'
+import { extraDirs, prune, startCheckpoints } from './checkpoint.js'
 import { startRewind } from './rewind.js'
 import { codeRoutes } from './routes.js'
 import { stoppedByOwner } from './botwake.js'
@@ -15,14 +17,18 @@ import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
-import { CODE_SETTINGS, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
+import { remoteMcpRoutes } from './remotebrowser.js'
+import { CODE_SETTINGS, config, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git, removeWorktree } from './git.js'
 import { lockSessionWorktrees } from './wtsafe.js'
+import { installLayoutHooks } from './wtlayout.js'
+import { removeTaskRepos } from './taskfolder.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { botsOf, rehome } from './control.js'
 import { importWidget } from './importcard.js'
+import { linkMachineWidget } from './linkmachine.js'
 import { dropFromIndex, ensureSearch } from './search.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
@@ -31,12 +37,16 @@ import { needsHuman } from './afterthefact.js'
 import { afterTheFact } from './engines.js'
 import { watchStartEngines } from './startengines.js'
 import { startAutoMove } from './automove.js'
+import { startRemoteTasks } from './delegatemachine.js'
 import { watchPeers } from './peers.js'
+import { cleanupTick } from './wtcleanup.js'
+import { sweepLifecycle } from './lifesweep.js'
+import { sweepSecretFiles } from './secrettool.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
 /** Per-turn orchestration guidance (here, not in prompt.ts). */
-export const ORCHESTRATE = 'Several independent coding tasks: one code start each in the same round (every session gets its own worktree; up to 4 run at once, past the limit a start is refused). Then code_status with wait any or all returns when they reach needs_you, ready, failed or done, instead of polling. To compare approaches, read each one\'s files and measured diff in code_status and tell the owner which to land. Before code finish ask which result to land, unless they already said. The owner can type into the same session at any time, and so can you: read its recent activity in code_status (the owner\'s messages are labelled) before you steer, do not fight the owner\'s direction, and queue (queue true) rather than interrupt when they are mid-conversation. If code_status says the owner is typing in it, ending it needs their approval card.'
+export const ORCHESTRATE = 'Several independent coding tasks: one code start each in the same round (every session gets its own worktree). Then code_status with wait any or all returns when they reach needs_you, ready, failed or done, instead of polling. To compare approaches, read each one\'s files and measured diff in code_status and tell the owner which to land. Before code finish ask which result to land, unless they already said. The owner can type into the same session at any time, and so can you: read its recent activity in code_status (the owner\'s messages are labelled) before you steer, do not fight the owner\'s direction, and queue (queue true) rather than interrupt when they are mid-conversation. If code_status says the owner is typing in it, ending it needs their approval card.'
 const GUIDE = [
   'Coding sessions are run by you with the code tool (start, message, finish, stop) and code_status; the owner never starts one by hand.',
   'Take everything from what the owner said: the repo (names in the repo list), the engine, model and effort words, the follow-up. Write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
@@ -87,7 +97,7 @@ const plugin: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  collections: ['claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside'],
+  collections: ['engine_launch', 'claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups', 'claude_code_host_folders'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
@@ -96,6 +106,7 @@ const plugin: PluginManifest = {
     'claude-code.allow_repo': allowRepoWidget,
     'claude-code.questions': questionsWidget,
     'claude-code.import': importWidget,
+    'claude-code.link-machine': linkMachineWidget,
     'claude-code.session': {
       parse: parseCard,
       actions: {
@@ -122,11 +133,21 @@ const plugin: PluginManifest = {
     let recovering = true
     void measureRecovered(ctx, pending).finally(() => { recovering = false })
     resumeWakes(ctx) // helper results still owed to a parent from before the restart
+    installLayoutHooks((p) => config(ctx).repos.find((r) => r.path === p))
+    extraDirs.of = (id) => sessions(ctx).get(id)?.taskRepos?.map((r) => ({ name: r.name, cwd: r.cwd })) ?? [] // turn checkpoints follow every repository of a task folder
     void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
+    sweepSecretFiles() // typed secrets older than 24 h: the in-process timer does not survive a restart
+    setInterval(() => sweepSecretFiles(), 3600_000).unref()
+    setTimeout(() => void cleanupTick(ctx, true).catch(() => {}), 90_000).unref() // once soon after start
     const t = setInterval(() => {
       tick(ctx)
+      if (!recovering) void cleanupTick(ctx).catch(() => {}) // worktree and file cleanup, off until a rule is on; at most hourly
+      try { sweepLifecycle(ctx) } catch { /* the sweep never stops the tick */ }
       if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
+      if (!recovering) void pollWatches(ctx).catch(() => {}) // watched pull requests, about every 2 min each
+      if (!recovering) void syncRemotes(ctx).catch(() => {}) // fresh ahead/behind, and the optional fast-forward
+      if (!recovering) void watchGit(ctx).catch(() => {}) // a `codegit` event when a session's branch state changes, so Details need not poll
       if (sweeping) return
       sweeping = true
       void watch(ctx).catch(() => {}).finally(() => { sweeping = false })
@@ -139,7 +160,8 @@ const plugin: PluginManifest = {
     const offCap = startScratchCap(ctx)
     const offPeers = watchPeers(ctx) // linked servers' online state and sessions, for the machine picker and the list
     const offMove = startAutoMove(ctx) // sessions driven on another computer's daemon move to that computer's own server (owner confirmed once)
-    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers(), offMove())
+    const offRemote = startRemoteTasks(ctx) // helpers a linked server runs wake their parent here (delegatemachine.ts)
+    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers(), offMove(), offRemote())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
@@ -155,6 +177,7 @@ const plugin: PluginManifest = {
       dropAll(ctx, s.id) // its attachments go with it
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
+      if (s.taskRepos?.length) await removeTaskRepos(s).catch(() => [])
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await removeWorktree(repo.path, s.cwd, s.id).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
@@ -170,7 +193,7 @@ const plugin: PluginManifest = {
   inbox: {
     reconcile: reconcileItems,
   },
-  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx) }, // /mcp checks its own token, loopback and Host
+  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx); remoteMcpRoutes(app, ctx) }, // /mcp checks its own token, loopback and Host
   routes: codeRoutes,
   upgrades: (ctx) => [...termUpgrades(ctx), ...shellUpgrades(ctx)],
 }

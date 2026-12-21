@@ -75,3 +75,33 @@ export function buildTree(paths: string[]): TreeNode[] {
 
 /** The Diff header's one line: "3 files · +10 −2". */
 export const diffSummary = (files: number, add: number, del: number): string => `${files} ${files === 1 ? 'file' : 'files'} · +${add} −${del}`
+
+/** Test and spec files, by the usual names: *.test.*, *.spec.*, *_test.*, test_*.py, and files under test(s)/__tests__/spec(s). */
+export const isTestFile = (path: string): boolean => /(^|\/)(__tests__|tests?|specs?)\//.test(path) || /(\.(test|spec)\.[^/]+|_test\.[^/]+|(^|\/)test_[^/]+\.py)$/.test(path)
+
+/** A short fingerprint of a patch (FNV-1a), so a "viewed" tick can tell when the file changed again. */
+export function patchHash(patch: string | undefined): string {
+  let h = 2166136261
+  const s = patch ?? ''
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return `${s.length}:${(h >>> 0).toString(36)}`
+}
+
+/** Indexes of lines whose text holds `q` (case-insensitive). Empty query = none. */
+export const matchLines = (lines: { text: string }[], q: string): number[] => {
+  const n = q.toLowerCase()
+  return n ? lines.flatMap((l, i) => (l.text.toLowerCase().includes(n) ? [i] : [])) : []
+}
+
+/** Where the editor should open: the first added line, if the patch has one. */
+export const firstChangedLine = (lines: DiffLine[]): { line: number } | undefined => { const n = lines.find((l) => l.kind === 'add' && l.no)?.no; return n ? { line: n } : undefined }
+
+/** Multi-repository turn diffs: the files' repositories in first-seen order, and the files stably ordered by them. Null when fewer than two repositories are involved (the plain list). */
+export function groupRepos<T extends { path: string; repo?: string }>(files: T[]): { repos: string[]; files: T[] } | null {
+  const repos = [...new Set(files.flatMap((f) => (f.repo ? [f.repo] : [])))]
+  return repos.length < 2 ? null : { repos, files: [...files].sort((a, b) => repos.indexOf(a.repo ?? repos[0]!) - repos.indexOf(b.repo ?? repos[0]!)) }
+}
+/** The tree for those groups: one top folder per repository, its changed files below. */
+export const REPO_NODE = '\0repo:'
+export const repoTree = (g: { repos: string[]; files: { path: string; repo?: string }[] }): TreeNode[] =>
+  g.repos.map((r) => ({ name: r, path: `${REPO_NODE}${r}`, dir: true, children: buildTree(g.files.filter((f) => (f.repo ?? g.repos[0]) === r).map((f) => f.path)) }))

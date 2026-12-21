@@ -145,7 +145,7 @@ t('a usage limit with a reset time parks the session as waiting, then continues 
   await waitFor(() => x.get(id).state === 'waiting')
   assert.match(x.get(id).step!, /^Resumes at \d\d:\d\d$/)
   assert.match(x.get(id).notice?.text ?? '', /Usage limit reached\. Resumes at \d\d:\d\d/)
-  assert.equal(x.notes(id).some((n) => /Usage limit/.test(n)), false)
+  assert.equal(x.notes(id).some((n) => /^Usage limit reached\. Retry after \d\d:\d\d$/.test(n)), true) // the timeline's lifecycle row (P42); the header keeps the notice
   assert.equal(x.get(id).error, undefined)
   await waitFor(() => sentText(x.fakes[0]!).length === 2)
   assert.match(sentText(x.fakes[0]!)[1]!, /Continue/)

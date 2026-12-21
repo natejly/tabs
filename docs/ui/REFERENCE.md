@@ -6,12 +6,13 @@ Before any UI change, read this. Reach for a component below before writing CSS.
 
 ## Rules
 
-- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs.
-- Cards 12. Panels, panes, dialogs, menus, popovers, bubbles and the composer 16. Full radius only for chips, toggles, avatars, status dots.
-- Focus is a 2px solid outline with a 2px offset (-1px on inputs), keyboard focus only. No `box-shadow` rings, no Bot-colour glow, no `outline: none` without a `:focus-visible` replacement.
-- No gradients, glows or glass highlights on controls inside the panel. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
-- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use `ContextMenu`.
-- Dialogs: radius 16, padding 24, widths 400, 520 or 720, 32px buttons with radius 8, destructive action is a filled red button. Use `Modal` or `askConfirm`.
+- Native Mac look (NM-A1, REFERENCE-HIG): the font is the system font (`--font` is `system-ui`, mono is Menlo), surfaces are neutral, text uses the alpha label colours (`--label` to `--label-4`), controls and links use the macOS accent. No bundled fonts, no beige, no blue-tinted greys.
+- Controls (buttons, inputs, selects, segmented) are 24 pt tall (`--ctl-h-medium`; 20 small in dense chrome, 16 mini) with radius 6 (`--r-control`); large (28) and extra large (36) controls are capsules. (Liquid Glass on: capsules and round buttons are full radius, from `--gr-*`.)
+- Cards 10 (`--r-card`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel is concentric with the 21 pt window corner (`--radius-panel` is `--window-r` minus the 8 px inset). Full radius only for chips, toggles, avatars, status dots.
+- Focus is one global ring in `styles.css`: a 3px outline in `--focus-ring-color` (the accent at 50 percent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No `box-shadow` rings, no Bot-colour glow, no `--info` ring, no `outline: none` without a `:focus-visible` replacement.
+- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (`.g-*`, `R/ui/glass.css`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press, never move.
+- Menus and popovers: radius 16, padding 8, items radius 8 and 24px tall (the HIG menu row), full-bleed separators, one shadow. Use `ContextMenu`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
+- Dialogs: radius 16, padding 24, widths 400, 520 or 720, 24px buttons with radius 6, destructive action is a filled red button. Use `Modal` or `askConfirm`.
 - Labels and buttons are sentence case. No uppercase tracked eyebrows, no negative letter-spacing on small text.
 - Font weight 600 only on titles. Body and controls are 400 or 500. Never 700 or above in UI text.
 - Spacing and sizes come from the tokens above. No fractional pixel font sizes, no hex literals outside token definitions.
@@ -26,17 +27,52 @@ Read from the CSS custom properties in `styles.css` (the `:root` dark block, lig
 ### Radius
 | Token | Value |
 |---|---|
-| `--radius-sm` | `8px` |
-| `--radius-md` | `12px` |
+| `--r-mini` | `4px` |
+| `--r-small` | `6px` |
+| `--r-control` | `6px` |
+| `--r-card` | `10px` |
+| `--r-capsule` | `999px` |
+| `--r-tick` | `2px` |
+| `--radius-sm` | `var(--r-control)` |
+| `--radius-md` | `var(--r-card)` |
 | `--radius-lg` | `16px` |
 | `--radius-xl` | `16px` |
 | `--radius-bubble` | `16px` |
-| `--radius-panel` | `16px` |
+| `--radius-panel` | `calc(var(--window-r) - var(--s-2))` |
 | `--radius-full` | `999px` |
 | `--radius-icon` | `6px` |
 | `--r-inner` | `calc(var(--radius-xl) - var(--s-2))` |
 
 Target use: 8 controls (`--radius-sm`), 12 cards (`--radius-md`), 16 panels, modals, menus, popovers, bubbles, composer (`--radius-lg`), full only for chips, toggles, avatars and status dots. Inner radius = outer radius minus the inset; insets are 4, 8 or 12.
+
+### Control sizes (HIG 5.2)
+| Token | Value |
+|---|---|
+| `--ctl-h-mini` | `16px` |
+| `--ctl-h-small` | `20px` |
+| `--ctl-h-medium` | `24px` |
+| `--ctl-h-large` | `28px` |
+| `--ctl-h-xl` | `36px` |
+| `--ctl-r-mini` | `4px` |
+| `--ctl-r-small` | `6px` |
+| `--ctl-r-medium` | `6px` |
+| `--ctl-r-large` | `14px` |
+| `--ctl-r-xl` | `18px` |
+| `--ctl-text-mini` | `9px` |
+| `--ctl-text-small` | `11px` |
+| `--ctl-text-medium` | `13px` |
+| `--field-h-mini` | `19px` |
+| `--field-h-small` | `22px` |
+| `--field-h-medium` | `24px` |
+| `--search-h-medium` | `24.5px` |
+| `--ctl-hit` | `28px` |
+| `--ctl-hit-min` | `20px` |
+| `--row-h-small` | `24px` |
+| `--row-h-medium` | `32px` |
+| `--row-h-large` | `40px` |
+| `--hairline` | `1px` |
+
+Sizes come from these tokens (mini 16, small 20, medium 24, large 28, extra large 36). Dense chrome uses small; the browser toolbar keeps Chrome's 32. The `size` prop on the controls follows in NM-029 to NM-033.
 
 ### Spacing
 | Token | Value |
@@ -79,28 +115,29 @@ Use 2 (micro), 4, 8, 12, 16, 24, 32, 48. Off-scale steps still defined: `--s-5` 
 | `--lh-3` | `22px` |
 | `--lh-4` | `24px` |
 | `--lh-5` | `28px` |
-| `--font` | `'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif` |
-| `--font-display` | `'Space Grotesk', 'Inter', -apple-system, system-ui, sans-serif` |
-| `--mono` | `ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace` |
+| `--font` | `system-ui, sans-serif` |
+| `--mono` | `Menlo, monospace` |
+| `--font-mono` | `var(--mono)` |
+| `--font-sans` | `var(--font)` |
 
 Use the whole-pixel `--t-*` scale (caption 11/16, meta 12/16, UI 13/20, reading 15/22, h3 17/24, h2 22/28, h1 28/36). `--fs-*` are the old fractional steps () kept for unmigrated surfaces. Weights 400, 500, 600.
 
 ### Surfaces, text, status
 | Token | Dark | Light |
 |---|---|---|
-| `--glass-rail-bg` | `#101010` | `#f6f5f2` |
-| `--bg` | `#171717` | `#ffffff` |
-| `--surface` | `#1e1e1e` | `#f0eee9` |
-| `--surface-2` | `#252525` | `#f3f1ec` |
-| `--surface-hover` | `#282828` | `#f3f1ec` |
-| `--border` | `#2a2a2a` | `#e4e2dc` |
-| `--border-strong` | `#3d3d3d` | `#cfccc4` |
-| `--control-border` | `#727272` | `#838388` |
-| `--text` | `#ececec` | `#1a1a22` |
-| `--text-2` | `#c6c6c6` | `#44444f` |
-| `--text-3` | `#a8a8a8` | `#5c5c6e` |
-| `--accent` | `#ececec` | `#1a1a22` |
-| `--accent-fg` | `#171717` | `#ffffff` |
+| `--glass-rail-bg` | `#101010` | `#f6f6f6` |
+| `--bg` | `#1e1e1e` | `#ffffff` |
+| `--surface` | `#262626` | `#f5f5f5` |
+| `--surface-2` | `#2b2b2b` | `#fafafa` |
+| `--surface-hover` | `#2d2d2d` | `#ededed` |
+| `--border` | `var(--sys-separator)` | `var(--sys-separator)` |
+| `--border-strong` | `#4a4a4a` | `#c8c8c8` |
+| `--control-border` | `var(--control-bezel)` | `var(--control-bezel)` |
+| `--text` | `var(--label)` | `var(--label)` |
+| `--text-2` | `#c6c6c6` | `#4d4d4d` |
+| `--text-3` | `#acacac` | `#606060` |
+| `--accent` | `var(--accent-sys, #007aff)` | `var(--accent-sys, #007aff)` |
+| `--accent-fg` | `var(--accent-sys-fg, #ffffff)` | `var(--accent-sys-fg, #ffffff)` |
 | `--ok` | `#4cc38a` | `#13693f` |
 | `--warn` | `#e5a93d` | `#7d5200` |
 | `--bad` | `#f57a75` | `#b0242a` |
@@ -110,7 +147,10 @@ Use the whole-pixel `--t-*` scale (caption 11/16, meta 12/16, UI 13/20, reading 
 L0 to L2 are flat with a border; only L3 (menus, dialogs) has a shadow (`--overlay-shadow`). Hover, pressed and selected are alpha overlays. Never dim text with opacity; use `--text-2` or `--text-3`.
 
 ### Focus
-No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outline: 2px solid var(--info); outline-offset: 2px` (`-1px` on inputs) on `:focus-visible`.
+| Token | Value |
+|---|---|
+| `--focus-ring-color` | `color-mix(in srgb, var(--accent-sys, #007aff) 50%, transparent)` |
+| `--focus-ring` | `0 0 0 3px var(--focus-ring-color)` |
 
 ### Overlays and motion
 | Token | Value |
@@ -125,7 +165,88 @@ No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outlin
 Motion tokens live in `motion.css` (it loads after `styles.css`, so the values above are fallbacks). One UI curve, `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`); `--spring-snappy` for layout and disclosure; `--spring-bouncy` (4.6% overshoot) only for the Bot character and rare first-time moments. Durations: `--dur-hover` 140, `--dur-snap`/`--dur-pop` 160, `--dur-reveal` 240, `--dur-spring` 280. UI motion stays under 300ms. Keyboard-driven changes (`html[data-input=key]`, `keyDriven()` in `lib/motion.ts`) never animate. Reduced motion keeps fades and spinners, drops movement. See `docs/motion.md`.
 
 ### Off-scale radius tokens
-`--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
+`--radius-sm` (var(--r-control)), `--radius-md` (var(--r-card)), `--radius-panel` (calc(var(--window-r) - var(--s-2))), `--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
+
+## Materials (Liquid Glass)
+
+Liquid Glass is an Appearance setting (`liquidGlass`, on by default) with a Glass opacity slider (`glassOpacity`, 40 to 100, default 80, shown only while the switch is on). It is one class on `<html>` (`html.glass`) plus `--glass-p`. Every glass rule lives in `ui/glass.css` or a `liquid-*.css` file and every selector starts with `html.glass`, so with the switch off nothing changes. Glass is the navigation and control layer. Content (messages, cards, code, documents, web pages, settings rows) stays solid.
+
+Fills are alphas at opacity 80 and scale with `--glass-k` (`--glass-p` / 80). The sidebar tint sits over native macOS vibrancy.
+
+| Token | Dark | Light | Midnight |
+|---|---|---|---|
+| `--material-sidebar` | `rgb(22 22 30 / max(.30, calc(var(--glass-k) * .40)))` | `rgb(246 246 248 / max(.34, calc(var(--glass-k) * .46)))` | `rgb(0 0 0 / max(.55, min(1, calc(var(--glass-k) * .85))))` |
+| `--material-chrome` | `rgb(23 23 23 / calc(var(--glass-k) * .62))` | `rgb(255 255 255 / calc(var(--glass-k) * .70))` | `rgb(10 10 10 / calc(var(--glass-k) * .72))` |
+| `--material-control` | `rgb(255 255 255 / calc(var(--glass-k) * .13 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .60 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .10 + var(--glass-boost)))` |
+| `--material-control-hover` | `rgb(255 255 255 / calc(var(--glass-k) * .19 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .78 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .15 + var(--glass-boost)))` |
+| `--material-overlay` | `rgb(37 37 37 / var(--glass-overlay-a))` | `rgb(246 244 240 / var(--glass-overlay-a))` | `rgb(20 20 20 / var(--glass-overlay-a))` |
+
+Blur and saturate: chrome 20px / 1.6 (1.4 midnight), overlay 28px / 1.8 (1.5 midnight). Sidebar and controls spend none.
+
+### Rim, sheen, shadow
+
+| Token | Dark | Light | Midnight |
+|---|---|---|---|
+| `--glass-rim-top` | `rgb(255 255 255 / .34)` | `rgb(255 255 255 / .95)` | `rgb(255 255 255 / .26)` |
+| `--glass-rim-bottom` | `rgb(255 255 255 / .24)` | `rgb(255 255 255 / .60)` | `rgb(255 255 255 / .16)` |
+| `--glass-keyline` | `rgb(0 0 0 / .40)` | `rgb(20 22 26 / .14)` | `rgb(0 0 0 / .55)` |
+| `--glass-shadow` | `0 1px 2px rgb(0 0 0 / .25), 0 6px 16px rgb(0 0 0 / .22)` | `0 1px 2px rgb(20 22 26 / .08), 0 6px 16px rgb(20 22 26 / .10)` | `0 1px 2px rgb(0 0 0 / .40), 0 6px 16px rgb(0 0 0 / .35)` |
+| `--glass-shadow-pop` | `0 10px 30px rgb(0 0 0 / .38), 0 2px 6px rgb(0 0 0 / .20)` | `0 10px 30px rgb(20 22 26 / .16), 0 2px 6px rgb(20 22 26 / .08)` | `0 10px 30px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .30)` |
+| `--glass-sep` | `rgb(255 255 255 / .11)` | `rgb(20 22 26 / .10)` | `rgb(255 255 255 / .09)` |
+
+The rim is a 1px gradient ring cut out with a mask on `::after` (bright along the top, a fainter lower edge, nothing on the sides). The sheen is the first background layer. Only the `.g-*` primitives declare them.
+
+### Radii and sizes
+
+| Token | px | Where |
+|---|---|---|
+| `--gr-1` | 6 | kbd chips, checkboxes |
+| `--gr-2` | 8 | menu and palette items, toolbar tiles |
+| `--gr-3` | 10 | window radius, selected sidebar row |
+| `--gr-4` | 14 | menus, popovers, toasts, floating panels |
+| `--gr-5` | 20 | dialogs, palette, quick entry |
+| `--gr-bubble` | 18 | owner bubble |
+| `--gr-full` | 999 | capsules, round buttons, avatars |
+
+Sizes: `--g-sidebar-w` 304 (264 below a 1100px window), `--g-row-h` 78, `--g-av` 38, `--g-h-field` 36, `--g-h-bar` 35, `--g-round-lg` 35, `--g-round` 30, `--g-round-bar` 32, `--g-inset` 8, `--g-dock-inset` 10.
+
+### Primitives (`ui/glass.css`)
+
+| Class | Use | Radius | Height |
+|---|---|---|---|
+| `.g-capsule` | search, composer field, omnibox | full | 36 |
+| `.g-round` (`.lg`, `.bar`, `.accent`) | icon buttons | full | 30 (35, 32) |
+| `.g-bar` | floating header or toolbar | full | 35 |
+| `.g-panel` | floating tile | 14 | auto |
+| `.g-surface` (`.xl`, `.toast`) | menus, popovers, palette, dialogs, toasts | 14 (20) | auto |
+| `.g-edge` (`.top`, `.bottom`) | blurred scroll-edge strip over a transcript | none | auto |
+| `.g-rim`, `.g-sheen` | rim or sheen on a custom shape | inherit | n/a |
+
+`::after` is the rim on every `.g-*` element; do not use it for anything else there.
+
+### Blur budget
+
+At most 3 CSS blur layers on screen (native vibrancy does not count), none animating at idle, none over a webview.
+
+| Layer | When |
+|---|---|
+| `.g-edge.top` in the open chat | a chat is open |
+| `.g-edge.bottom` in the open chat | a chat is open |
+| one `.g-surface` | a menu, popover, palette or dialog is open |
+
+Flat, no blur: sidebar, sidebar search, rows, round buttons, header capsule, composer capsule, omnibox, web toolbar, toasts (92% fill), quick entry (native vibrancy window), the plan dock. `design-tokens.test.ts` fails on a fourth blur surface.
+
+### Chat (Liquid Glass on)
+
+The chat header is a `.g-bar` floating 3px from the top; the composer floats as `[.g-round +] [.g-capsule field] [.g-round trailing]` 10px from the left, right and bottom (model, effort and context become pills above it while it is focused or has text). The transcript scrolls under both, with a `.g-edge` strip at each end. Owner messages are `--glass-accent` bubbles (radius `--gr-bubble`, `--glass-on-accent` text); Bot replies stay unbubbled on the solid panel. Styles live in `liquid-chat.css`; `ComposerShell` renders the extra `cshell-lead`, `cshell-field`, `cshell-trail` and `cshell-meta` wrappers only while the option is on.
+
+### Fallbacks
+
+- Reduce Transparency (live, main re-syncs vibrancy): solid fills, no blur, no sheen, rim kept; the slider is ignored.
+- Increase Contrast: opaque fills, the rim becomes a solid 1px `--control-border`, 3px focus ring.
+- Unfocused window (`html.blurred`): no blur composited.
+- Windows and Linux: no native vibrancy, fills about 10 points more opaque, sidebar solid.
+- Accent: the macOS accent colour, darkened until white text passes 4.5:1 (`glassAccent`); Tabs blue for graphite and multicolour. A picked Tabs accent swatch wins.
 
 ## Do and don't
 
@@ -144,7 +265,7 @@ From the 2026-11-17 UX and unslop audits (`design-review-1115/audit-1117.md`, `u
 | Set uppercase, letter-spaced section labels (16 classes) | Sentence-case label at 12/500 in `--text-2` |
 | Declare `font-weight: 600` on body or control text (130 declarations) | 400 or 500; 600 on titles |
 | Use `13.125px`, `13.5px`, `11.5px` font sizes | `--t-13`, `--t-12`, `--t-11` |
-| Add `glass-highlight`, `backdrop-filter` or a resting shadow to a control or composer | A flat surface token and a 1px `--border` |
+| Add a rim, sheen or backdrop blur by hand | `.g-capsule`, `.g-round`, `.g-bar`, `.g-surface`, `.g-edge` (Liquid Glass), else a flat surface token and a 1px `--border` |
 | Dim text with `opacity` | `--text-2` or `--text-3` |
 | Add a new `*pulse*` keyframe or a glowing status dot | The existing status dot, no halo |
 | Hard-code colours or radii in `style={{ }}` | A CSS class using the tokens |
@@ -478,6 +599,7 @@ Modal dialog: three widths, focus moves in and is trapped, the page behind is in
 | `bare?` | `boolean` |  |
 | `className?` | `string` |  |
 | `scrimClassName?` | `string` |  |
+| `escapeKeepsFields?` | `boolean` |  |
 | `onKeyDown?` | `KeyboardEventHandler<HTMLDivElement>` |  |
 | `children` | `ReactNode` |  |
 
@@ -540,6 +662,7 @@ A button that opens a Menu under it. Sets `aria-haspopup` and `aria-expanded`; A
 | `label` | `string` |  |
 | `side?` | `Side` |  |
 | `align?` | `Align` |  |
+| `onOpen?` | `() => void` | Called each time the menu opens (to load the rows it shows). |
 | `children` | `(p: { ref: RefObject<HTMLButtonElement>; 'aria-haspopup': 'menu'; 'aria-expanded': boolean; 'aria-controls'?: string; onClick: () => void; onKeyDown: (e: KeyboardEvent) => void }) => ReactNode` |  |
 
 ```tsx
@@ -667,10 +790,11 @@ Tooltip for icon-only controls: appears after a hover delay or at once on keyboa
 
 | Prop | Type | Notes |
 |---|---|---|
+| `card?` | `boolean` |  |
 | `label` | `ReactNode` |  |
 | `side?` | `'top' \| 'bottom' \| 'right' \| 'left'` |  |
 | `shortcut?` | `string` |  |
-| `delay?` | `number` |  |
+| `delay?` | `number \| ((anchor: HTMLElement) => number)` |  |
 | `children` | `ReactElement` |  |
 
 ```tsx
@@ -739,7 +863,7 @@ if (hasOpenLayer()) return // a menu or dialog is open: skip the global shortcut
 
 Closes a layer on Escape and on a press outside it, but only while it is the innermost layer: Escape in a menu inside a dialog closes the menu and leaves the dialog. `inside` lists the elements a press may land on without dismissing (the layer itself, its trigger).
 
-Signature: `useDismiss(o: { active: boolean; onDismiss: () => void; inside: RefObject<Element | null>[]; escape?: boolean; outside?: boolean })`
+Signature: `useDismiss(o: { active: boolean; onDismiss: () => void; inside: RefObject<Element | null>[]; /** 'not-in-fields': Escape typed in a text field, select or editable is the field's (Settings). */ escape?: boolean | 'not-in-fields'; outside?: boolean })`
 
 ```tsx
 useDismiss({ active: open, onDismiss: close, inside: [panelRef, triggerRef] })

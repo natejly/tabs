@@ -4,11 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DownloadRow } from '@boathouse/protocol'
+import type { DownloadPrefs, DownloadRow } from '@boathouse/protocol'
 import { forwardsKey } from './webGuard'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { WEB_PARTITION } from '../shared/webUrl'
-import { DL_PARTITION, DL_SCHEME, VIEW_CSP, canOpenWithApp, capList, markMissing, parseList, resolveDownload, toRow, viewIdOf, viewType, viewUrl, type DownloadEntry } from '../shared/downloads'
+import { DL_PARTITION, DL_SCHEME, VIEW_CSP, canOpenWithApp, capList, extOf, markMissing, parseList, persistable, parsePrefs, resolveDownload, toRow, viewIdOf, viewType, viewUrl, withType, type DownloadEntry } from '../shared/downloads'
+import { t } from '../shared/i18n'
 
 /**
  * The owner's Downloads list. Only the owner's Browser session feeds it (main/web.ts calls trackDownload; a Bot's session cancels every download there and never reaches this file),
@@ -24,8 +25,17 @@ let sendTo: () => WebContents | null = () => null
 const file = () => join(app.getPath('userData'), 'downloads.json')
 const items = (): DownloadEntry[] => list ??= parseList(readJsonObject(file()))
 const io = { realpath: (p: string) => realpathSync(p), isFile: (p: string) => lstatSync(p).isFile() }
-const rows = (): DownloadRow[] => markMissing(items(), existsSync).map(toRow)
-const save = () => { try { writeFileAtomic(file(), JSON.stringify({ items: items() })) } catch (e) { console.error('[desktop] downloads list not saved:', (e as Error).message) } }
+let prefsNow: DownloadPrefs | null = null
+const prefsFile = () => join(app.getPath('userData'), 'download-prefs.json')
+const prefs = (): DownloadPrefs => prefsNow ??= parsePrefs(readJsonObject(prefsFile()))
+function setPrefs(p: DownloadPrefs): DownloadPrefs {
+  prefsNow = p
+  try { writeFileAtomic(prefsFile(), JSON.stringify(p)) } catch (e) { console.error('[desktop] download choices not saved:', (e as Error).message) }
+  changed(false)
+  return p
+}
+const rows = (): DownloadRow[] => markMissing(items(), existsSync).map((e) => toRow(e, { paused: live.get(e.id)?.isPaused(), alwaysOpen: prefs().alwaysOpen }))
+const save = () => { try { writeFileAtomic(file(), JSON.stringify({ items: persistable(items()) })) } catch (e) { console.error('[desktop] downloads list not saved:', (e as Error).message) } }
 let pending: ReturnType<typeof setTimeout> | undefined
 function changed(persist: boolean): void {
   if (persist) save()
@@ -34,6 +44,9 @@ function changed(persist: boolean): void {
 }
 const entry = (id: unknown): DownloadEntry | undefined => (typeof id === 'string' ? items().find((e) => e.id === id) : undefined)
 const resolved = (id: unknown): string | null => resolveDownload(items(), id, app.getPath('downloads'), io)
+
+/** How many owner downloads are still running (the quit prompt asks while this is not 0). */
+export const activeDownloads = (): number => live.size
 
 /** A path another running download is about to write, so two downloads of one name in the same moment get different names. */
 export const isReserved = (path: string): boolean => items().some((e) => e.state === 'progress' && e.path === path)
@@ -49,16 +62,29 @@ function quarantine(path: string): Promise<void> {
   })
 }
 
-/** An owner download was accepted and given its save path: follow it to the end. */
-export function trackDownload(item: DownloadItem, path: string): void {
-  const e: DownloadEntry = { id: randomUUID(), name: basename(path), path, url: item.getURL(), mime: item.getMimeType(), received: 0, total: Math.max(0, item.getTotalBytes()), started: Date.now(), ended: 0, state: 'progress' }
+/**
+ * An owner download was accepted: follow it to the end. Normally it saves into Downloads at `path`; with "Ask where to save" on, a native Save panel opens (starting at `path`) and the
+ * file is followed once the owner has picked a place (Cancel in the panel ends the download before it is ever listed).
+ */
+export function trackDownload(item: DownloadItem, path: string, priv = false): void {
+  if (!prefs().ask) { item.setSavePath(path); follow(item, path, false, priv); return }
+  item.setSaveDialogOptions({ defaultPath: path, title: t('Save as') })
+  item.once('updated', () => { const p = item.getSavePath(); if (p) follow(item, p, true, priv) })
+}
+
+/** `priv`: a Private profile's download is listed while the app runs but never written to downloads.json (its address included); the file itself is the owner's own save. */
+function follow(item: DownloadItem, path: string, asked: boolean, priv: boolean): void {
+  const e: DownloadEntry = { id: randomUUID(), name: basename(path), path, url: item.getURL(), mime: item.getMimeType(), received: 0, total: Math.max(0, item.getTotalBytes()), started: Date.now(), ended: 0, state: 'progress', ...(asked ? { asked: true } : {}), ...(priv ? { private: true } : {}) }
   list = capList([e, ...items()])
   live.set(e.id, item)
   item.on('updated', () => { e.received = item.getReceivedBytes(); e.total = Math.max(0, item.getTotalBytes()); changed(false) })
   item.once('done', (_ev, state) => {
     e.ended = Date.now(); e.received = item.getReceivedBytes(); e.total = Math.max(e.received, Math.max(0, item.getTotalBytes()))
     live.delete(e.id)
-    const finish = (s: DownloadEntry['state']): void => { e.state = s; changed(true) }
+    const finish = (s: DownloadEntry['state']): void => {
+      e.state = s; changed(true)
+      if (s === 'done' && canOpenWithApp(e.name) && prefs().alwaysOpen.includes(extOf(e.name))) { const p = resolved(e.id); if (p) void shell.openPath(p) } // "Always open files of this type": only the open allowlist, only once marked
+    }
     if (state === 'completed') void quarantine(path).then(() => finish('done')) // not 'done' (so not openable) until the file is marked
     else finish(state === 'cancelled' ? 'cancelled' : 'failed')
   })
@@ -95,11 +121,17 @@ export function installDownloads(o: { handle: (channel: string, fn: (...args: an
   const { handle } = o
   handle('downloads:list', () => rows())
   handle('downloads:cancel', (id) => { live.get(String(id))?.cancel() })
+  handle('downloads:pause', (id) => { const it = live.get(String(id)); if (!it || it.isPaused()) return false; it.pause(); changed(false); return true })
+  handle('downloads:resume', (id) => { const it = live.get(String(id)); if (!it || !it.canResume()) return false; it.resume(); changed(false); return true })
+  handle('downloads:alwaysOpen', (id, on) => { const e = entry(id); if (!e || !canOpenWithApp(e.name)) return false; setPrefs(withType(prefs(), extOf(e.name), on === true)); return true })
+  handle('downloads:prefs', () => prefs())
+  handle('downloads:setAsk', (on) => setPrefs({ ...prefs(), ask: on === true }))
+  handle('downloads:forgetType', (ext) => setPrefs(withType(prefs(), String(ext), false)))
   handle('downloads:remove', (id) => { const e = entry(id); if (!e) return; live.get(e.id)?.cancel(); list = items().filter((x) => x !== e); changed(true) })
   handle('downloads:clear', () => { list = items().filter((x) => x.state === 'progress'); changed(true) })
   handle('downloads:retry', (id) => {
     const e = entry(id)
-    if (!e || (e.state !== 'failed' && e.state !== 'cancelled') || !/^https?:\/\//i.test(e.url)) return false
+    if (!e || e.private || (e.state !== 'failed' && e.state !== 'cancelled') || !/^https?:\/\//i.test(e.url)) return false // a Private download is not retried through the Default session
     list = items().filter((x) => x !== e); changed(true)
     ownerSession().downloadURL(e.url) // a new row, through the same owner will-download path
     return true

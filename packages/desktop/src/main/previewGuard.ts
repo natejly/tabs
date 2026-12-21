@@ -1,4 +1,7 @@
 // Pure half of the Preview webview guard (main/preview.ts wires it to Electron): tests load this directly.
+import net from 'node:net'
+import { hostPortKey, urlPort } from '@boathouse/protocol'
+import { v6Words } from '../shared/netGuard'
 import { isPreviewNav, isPreviewOrigin } from '../shared/previewUrl'
 
 /** Each Bot gets its own in-memory partition (no `persist:`), so no cookies from the app and none shared between Bots. Anything else the renderer asks for falls back to one shared partition. */
@@ -35,13 +38,24 @@ export const isAppRequest = (url: string, appUrls: string[]): boolean => {
   try { const o = new URL(url).origin; return appUrls.some((a) => new URL(a).origin === o) } catch { return false }
 }
 
-/** Any loopback spelling (localhost, 127.x, 0.0.0.0, [::1]; the URL parser already turns a decimal or hex address into 127.x) with the Boathouse server's own port, for owner Previews too: a Bot's text can name `http://[::1]:<port>/` and one click would load the server's unauthenticated routes in the owner's tab. Other hosts on that port are left alone. */
+/** Whether a URL host is this computer: localhost and *.localhost (with or without the trailing dot), 127.0.0.0/8, 0.0.0.0/8, ::1, ::, and IPv6 forms that embed those (v4-mapped, v4-compatible, NAT64). The URL parser has already turned decimal, octal and hex IPv4 spellings into dotted form. */
+export const isLoopbackHost = (hostname: string): boolean => {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  if (h === 'localhost' || h.endsWith('.localhost')) return true
+  if (net.isIPv4(h)) { const a = Number(h.split('.')[0]); return a === 127 || a === 0 }
+  const w = net.isIPv6(h) ? v6Words(h) : null
+  if (!w) return false
+  const head = w.slice(0, 5).every((n) => n === 0)
+  const embedded = head && (w[5] === 0 || w[5] === 0xffff) ? w[6]! >> 8 : w.slice(0, 2).join() === '100,65435' && w.slice(2, 6).every((n) => n === 0) ? w[6]! >> 8 : -1 // ::a.b.c.d, ::ffff:a.b.c.d, 64:ff9b::a.b.c.d
+  return embedded === 127 || embedded === 0
+}
+
+/** Any loopback spelling of this computer (see isLoopbackHost) with the Boathouse server's own port, for owner Previews too: a Bot's text can name `http://[::1]:<port>/` and one click would load the server's unauthenticated routes in the owner's tab. Other hosts on that port are left alone. */
 export const isAppLoopbackPort = (url: string, appUrls: string[]): boolean => {
   try {
     const u = new URL(url)
-    if (!(u.hostname === 'localhost' || u.hostname.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname === '0.0.0.0' || u.hostname === '[::1]')) return false
-    const port = (x: URL) => x.port || (x.protocol === 'https:' ? '443' : '80')
-    return appUrls.some((a) => port(new URL(a)) === port(u))
+    if (!isLoopbackHost(u.hostname)) return false
+    return appUrls.some((a) => urlPort(new URL(a)) === urlPort(u))
   } catch { return false }
 }
 
@@ -50,7 +64,7 @@ export const appOrigins = (server: string): string[] => [server, ...(process.env
 
 /** Any loopback spelling of the Boathouse server's own port: previews opened by a Bot never reach it, whatever the host is called (isAppRequest compares exact origins only). */
 export const isAppPort = (url: string, appUrls: string[]): boolean => {
-  try { const p = new URL(url).port || '80'; return appUrls.some((a) => (new URL(a).port || '80') === p) } catch { return false }
+  try { const p = urlPort(new URL(url)); return appUrls.some((a) => urlPort(new URL(a)) === p) } catch { return false }
 }
 
 /**
@@ -62,7 +76,9 @@ export const isAppPort = (url: string, appUrls: string[]): boolean => {
 /** Set by main (preview.ts) from app.isPackaged: this file stays Electron-free. Packaged until told otherwise, so the e2e seam is off by default. */
 export const previewEnv = { packaged: true }
 export const deadProxy = (): string => (process.env['BOATHOUSE_E2E'] === '1' && !previewEnv.packaged && process.env['BOATHOUSE_PREVIEW_DEAD_PROXY']) || '127.0.0.1:9'
-export const proxyConfig = (keys: string[]): { proxyRules: string; proxyBypassRules: string } => ({ proxyRules: `http://${deadProxy()}`, proxyBypassRules: ['<-loopback>', ...keys].join(',') })
+/** A bypass rule without a port matches every port of that host, so a key the owner approved on the default port (`localhost`, no `:port`) goes in as `localhost:80`. */
+export const bypassKey = (key: string): string => (/:\d+$/.test(key) ? key : `${key}:80`)
+export const proxyConfig = (keys: string[]): { proxyRules: string; proxyBypassRules: string } => ({ proxyRules: `http://${deadProxy()}`, proxyBypassRules: ['<-loopback>', ...keys.map(bypassKey)].join(',') })
 /** The part of an Electron Session the guard drives (tests pass a fake). */
 export interface PreviewSes { setProxy(c: { mode?: 'direct'; proxyRules?: string; proxyBypassRules?: string }): Promise<void> }
 /** `evaluate` text wrapped so the PAGE returns one string of at most EVAL_CAP chars: strings as they are, undefined, circular and BigInt values and thrown errors handled. A page can override JSON.stringify and the like, so main re-checks (boundedEval). */
@@ -122,9 +138,9 @@ export class AgentPreviews {
     let u: URL
     try { u = new URL(url) } catch { return false }
     if (u.protocol === 'about:' || u.protocol === 'data:' || u.protocol === 'blob:') return true
-    if (u.protocol !== 'http:' && u.protocol !== 'ws:') return false
+    if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'ws:' && u.protocol !== 'wss:') return false // key = host:port, so https and wss ride the same host:port grant as http and ws
     if (u.username || u.password) return false
-    const key = u.host
+    const key = hostPortKey(u)
     return this.granted(agentId, key) || [...(this.tabs.get(agentId)?.values() ?? [])].includes(key)
   }
 }
@@ -133,3 +149,5 @@ export const agentPreviews = new AgentPreviews()
 export const armIfAgent = (partition: string): string | undefined => { const bot = agentOfPartition(partition); if (bot) agentPreviews.arm(bot); return bot }
 /** Why a request was cancelled, as the console's failed-loads list says it. */
 export const PREVIEW_BLOCKED = 'blocked: a preview opened by a Bot only reaches the localhost ports the owner approved'
+/** The same line naming the blocked host:port, so the Bot can tell which service its page called and ask for it with preview_open (a loopback address only: anything else is not a preview port to offer). */
+export const previewBlockedText = (url: string): string => { try { const u = new URL(url); return isPreviewOrigin(u.href) ? `${PREVIEW_BLOCKED}; ${u.host} is not approved, call preview_open for it if it is a dev server you need` : PREVIEW_BLOCKED } catch { return PREVIEW_BLOCKED } }

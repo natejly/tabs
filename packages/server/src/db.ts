@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3'
+import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { errMsg } from './util.js'
@@ -49,7 +50,10 @@ export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; 
     const restored = restoreFromBackup(dataRoot)
     log.error('db', `[db] server.db is corrupt (${errMsg(e)}); moved aside to server.db.corrupt-*. ${restored ? `Restored from backups/${restored}; changes since that backup are lost.` : 'No usable backup; refusing to start on an empty database. Restore a backup by hand.'}`)
     if (!restored) throw e
-    return openDbOnce(dataRoot, extra)
+    const db = openDbOnce(dataRoot, extra)
+    // Clients may hold updatedSeq values from after this older copy: jump the counter far past anything they could have seen so none of their cursors sit ahead of the server.
+    kvSet(db, 'updatedSeqMark', String((Number(kvGet(db, 'updatedSeqMark')) || 0) + 1_000_000))
+    return db
   }
 }
 
@@ -93,53 +97,77 @@ export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
   const cur = db.pragma('user_version', { simple: true }) as number
   if (cur > migrations.length) throw new Error(`database schema v${cur} is newer than this app supports (v${migrations.length}); update the app`)
   if (cur === migrations.length) return
-  if (file) backupDb(db, path.dirname(file), `pre-v${migrations.length}`)
-  for (let v = cur; v < migrations.length; v++) {
-    db.transaction(() => {
-      migrations[v]!(db)
-      db.pragma(`user_version = ${v + 1}`)
-    })()
+  if (file) {
+    // VACUUM INTO writes a full copy: say so plainly instead of dying inside SQLite on a full disk (which would loop the desktop's restarts).
+    const need = fs.statSync(file).size, free = freeBytes(path.dirname(file))
+    if (free < need) throw new Error(`Not enough free disk space to back up the database before upgrading it (${Math.ceil(need / 1048576)} MB needed, ${Math.floor(free / 1048576)} MB free). Free some space and start Tabs again.`)
+    backupDb(db, path.dirname(file), `pre-v${migrations.length}`)
   }
+  // The desktop splash reads this file: "Finishing update · step n of m". Best effort, removed when done.
+  const progress = file ? path.join(path.dirname(file), 'upgrade-progress.json') : undefined
+  try {
+    for (let v = cur; v < migrations.length; v++) {
+      if (progress) try { fs.writeFileSync(progress, JSON.stringify({ step: v - cur + 1, of: migrations.length - cur })) } catch { /* cosmetic */ }
+      db.transaction(() => {
+        migrations[v]!(db)
+        db.pragma(`user_version = ${v + 1}`)
+      })()
+    }
+  } finally { if (progress) fs.rmSync(progress, { force: true }) }
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 const pre = /^server-pre-v\d+-.*\.db$/
 const auto = /^server-auto-.*\.db$/
 
-/** Consistent snapshot (VACUUM INTO works under WAL) at <dataRoot>/backups/server-<tag>-<ts>.db. Throws on failure. */
-export function backupDb(db: DB, dataRoot: string, tag: string): string {
+const backupPath = (dataRoot: string, tag: string): string => {
   const dir = path.join(dataRoot, 'backups')
   fs.mkdirSync(dir, { recursive: true })
-  const out = path.join(dir, `server-${tag}-${stamp()}.db`)
-  db.prepare('VACUUM INTO ?').run(out)
+  return path.join(dir, `server-${tag}-${stamp()}.db`)
+}
+
+/** Consistent snapshot (VACUUM INTO works under WAL) at <dataRoot>/backups/server-<tag>-<ts>.db. Written as .part and renamed, so a killed copy never counts as a backup. Throws on failure. Blocks the thread: only for the pre-migration copy at boot. */
+export function backupDb(db: DB, dataRoot: string, tag: string): string {
+  const out = backupPath(dataRoot, tag), part = `${out}.part`
+  try { db.prepare('VACUUM INTO ?').run(part); fs.renameSync(part, out) } catch (e) { fs.rmSync(part, { force: true }); throw e }
   return out
 }
 
-/** Keep the newest `keep` files in dir matching `re`; other files are never touched. */
+/** Same snapshot through SQLite's online backup API: copies in slices between event-loop turns, so a large database does not freeze requests and streams. */
+export async function backupDbAsync(db: DB, dataRoot: string, tag: string): Promise<string> {
+  const out = backupPath(dataRoot, tag), part = `${out}.part`
+  try { await db.backup(part); fs.renameSync(part, out); trackIo('db.backup', 'write', fs.statSync(out).size) } catch (e) { fs.rmSync(part, { force: true }); throw e }
+  return out
+}
+
+/** Keep the newest `keep` files in dir matching `re`; other files are never touched. Names sort numerically, so pre-v10 outranks pre-v9. */
 export function pruneBackups(dir: string, keep: number, re: RegExp = auto): void {
   if (!fs.existsSync(dir)) return
-  for (const f of fs.readdirSync(dir).filter((n) => re.test(n)).sort().reverse().slice(keep)) fs.rmSync(path.join(dir, f), { force: true })
+  for (const f of fs.readdirSync(dir).filter((n) => re.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).reverse().slice(keep)) fs.rmSync(path.join(dir, f), { force: true })
 }
 
 /** Daily-ish rotating backup. Timer is unref'd; returns stop. Errors are logged, never thrown. */
-export function startDbBackups(db: DB, dataRoot: string, { everyMs = 24 * 3600_000, keep = 7 } = {}): () => void {
+export function startDbBackups(db: DB, dataRoot: string, { everyMs = 24 * 3600_000, keep = 7 } = {}): (() => void) & { ready: Promise<void> } {
   const dir = path.join(dataRoot, 'backups')
-  const run = () => {
+  const run = async () => {
     try {
+      if (fs.existsSync(dir)) for (const n of fs.readdirSync(dir)) if (n.endsWith('.db.part') && Date.now() - fs.statSync(path.join(dir, n)).mtimeMs > 3600_000) fs.rmSync(path.join(dir, n), { force: true }) // a copy a killed server left behind
       const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => auto.test(n)).sort() : []
       const last = names.length ? fs.statSync(path.join(dir, names[names.length - 1]!)).mtimeMs : 0
       if (Date.now() - last >= everyMs) {
         if (freeBytes(dataRoot) < DISK_BACKUP_MIN_FREE) log.warn('backup', '[backup] automatic database backup skipped: under 2 GB free') // prunes below still free space
-        else backupDb(db, dataRoot, 'auto')
+        else await backupDbAsync(db, dataRoot, 'auto')
       }
       pruneBackups(dir, keep, auto)
       pruneBackups(dir, 3, pre)
     } catch (e) { log.error('backup', '[backup] failed:', { extra: errMsg(e) }) }
   }
-  run()
-  const t = setInterval(run, Math.min(everyMs, 3600_000))
+  let running: Promise<void> | undefined
+  const tick = () => (running ??= run().finally(() => { running = undefined }))
+  const ready = tick()
+  const t = setInterval(() => void tick(), Math.min(everyMs, 3600_000))
   t.unref()
-  return () => clearInterval(t)
+  return Object.assign(() => clearInterval(t), { ready })
 }
 
 /** Tiny JSON-document table, insertion-ordered (rowid is stable across upserts). */

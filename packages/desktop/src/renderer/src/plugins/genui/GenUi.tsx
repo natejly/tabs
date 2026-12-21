@@ -5,6 +5,7 @@ import { Combobox, Switch, Button as UiButton, Checkbox as UiCheckbox, Tabs as U
 import { Image, Link, useOpen } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
+import { t } from '../../../../shared/i18n'
 
 export interface GenUiProps {
   /** BUI source. A partial stream prefix is fine with `streaming`: unresolved parts draw as skeletons. */
@@ -62,7 +63,7 @@ function toItems(e: Expr | undefined, ctx: Ctx): Item[] {
 }
 
 export const Skel = ({ tall }: { tall?: boolean }) => <div className={`gu-skel${tall ? ' tall' : ''}`} aria-hidden="true" />
-const Heavy = () => <div className="gu-heavy" role="note">Too heavy to draw</div>
+const Heavy = () => <div className="gu-heavy" role="note">{t('Too heavy to draw')}</div>
 
 function Kids({ items, ctx, depth }: { items: Item[]; ctx: Ctx; depth: number }) {
   return <>{items.map((it, i) => ('skel' in it ? <Skel key={i} /> : 'text' in it ? <span key={i}>{it.text}</span> : <Node key={it.el.key ?? i} el={it.el} ctx={ctx} depth={depth + 1} />))}</>
@@ -119,7 +120,7 @@ function Tabs({ items, ctx, depth }: CP) {
   if (!tabs.length) return items.some((x) => 'skel' in x) ? <Skel tall /> : null
   return (
     <div className="gu-tabs">
-      <UiTabs className="gu-tabbar" label="Tabs" value={String(Math.min(i, tabs.length - 1))} onChange={(v) => setI(Number(v))} tabs={tabs.map((t, n) => ({ value: String(n), label: label(t) }))} />
+      <UiTabs className="gu-tabbar" label={t('Tabs')} value={String(Math.min(i, tabs.length - 1))} onChange={(v) => setI(Number(v))} tabs={tabs.map((t, n) => ({ value: String(n), label: label(t) }))} />
       <div className="gu-tabpanel" role="tabpanel">{cur && <Node el={cur} ctx={ctx} depth={depth + 1} />}</div>
     </div>
   )
@@ -140,7 +141,7 @@ const Progress = ({ p }: CP) => {
   return (
     <div className="gu-progress">
       {p.label !== undefined && p.label !== null && <span className="gu-label">{show(p.label)}</span>}
-      <div className="gu-bar" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={v} aria-label={show(p.label) || 'Progress'}><div style={{ '--p': v / max } as CSSProperties} /></div>
+      <div className="gu-bar" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={v} aria-label={show(p.label) || t('Progress')}><div style={{ '--p': v / max } as CSSProperties} /></div>
     </div>
   )
 }
@@ -245,7 +246,7 @@ export function GenUi({ spec, data, initialState, onState, onSend, streaming = f
   }
   return (
     <div className="gu genui" data-streaming={streaming || undefined}>
-      {parse.root ? <Node el={parse.root} ctx={ctx} depth={0} /> : streaming ? <Skel tall /> : <p className="hint">Nothing to show.</p>}
+      {parse.root ? <Node el={parse.root} ctx={ctx} depth={0} /> : streaming ? <Skel tall /> : <p className="hint">{t('Nothing to show.')}</p>}
     </div>
   )
 }

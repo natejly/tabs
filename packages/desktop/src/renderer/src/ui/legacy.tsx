@@ -9,6 +9,7 @@ import { ContextMenu, type MenuEntry } from './Menu'
 import { SegmentedControl, type SegmentOption } from './SegmentedControl'
 import { Combobox } from './Select'
 import { Tooltip } from './Tooltip'
+import { t } from '../../../shared/i18n'
 
 /** One selectable menu row; `danger` renders it red, `checked` shows a check mark. */
 export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
@@ -61,5 +62,5 @@ export function ContextMenuAdapter({ x, y, items, onClose }: { x: number; y: num
  * <ComboboxAdapter label="Model" value={model} options={models} onChange={setModel} />
  */
 export function ComboboxAdapter({ id, value, options, onChange, label }: { id?: string; value: string; options: string[]; onChange(v: string): void; label?: string }) {
-  return <Combobox id={id} value={value} options={options} onChange={onChange} label={label ?? 'Select'} />
+  return <Combobox id={id} value={value} options={options} onChange={onChange} label={label ?? t('Select')} />
 }

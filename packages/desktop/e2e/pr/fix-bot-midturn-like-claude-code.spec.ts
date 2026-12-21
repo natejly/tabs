@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 
 // A message typed while a Bot works behaves like Claude Code: Enter goes into the running turn and is read with the next tool result (no cut, no new turn),
 // Ctrl/Cmd+Enter sends it now (cuts the step in flight), Esc interrupts, a side turn starts only from the owner's explicit "New request", and no bubble stays "Queued".
@@ -21,7 +21,7 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
-const user = (page: Page, t: string) => page.locator('.bubble.user', { hasText: t }).last()
+const user = (page: Page, t: string) => page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: t }).last()
 const stopBtn = (page: Page) => page.getByRole('button', { name: /^Stop/ })
 async function say(page: Page, text: string, key = 'Enter') { await box(page).fill(text); await box(page).press(key) }
 const transcript = async (env: { url: string; token: string }, name: string) => {
@@ -40,12 +40,12 @@ test('Enter mid-turn: muted at once, no cut, read with the next tool result of t
   await expect(user(page, 'mm second thought')).toHaveClass(/queued/) // at once
   await page.waitForTimeout(1500)
   // pinned: the waiting bubble is the lowest owner bubble, and the order unit test covers output arriving above it
-  const bottoms = await page.locator('.transcript .bubble.user').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom))
+  const bottoms = await page.locator(`${SHOWN_CHAT} .transcript .bubble.user`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom))
   expect(bottoms.at(-1)).toBe(Math.max(...bottoms))
   await expect(user(page, 'mm second thought')).toHaveClass(/queued/) // the held model step was not cut, and nothing delivered it yet
   await expect(page.getByText('seq done')).toBeVisible({ timeout: 30_000 })
   await expect(user(page, 'mm second thought')).not.toHaveClass(/queued/) // delivered
-  await expect(page.locator('.bubble.user.queued')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(0)
   await expect(page.getByText('seq done')).toHaveCount(1) // one turn, one reply
   await expect(page.getByText('Not sent')).toHaveCount(0)
   // it sits after the tool card the turn ran, where the model met it
@@ -65,7 +65,7 @@ test('Ctrl/Cmd+Enter sends now: the step in flight is cut and the message is rea
   await expect(page.getByText('now done')).toBeVisible({ timeout: 15_000 }) // the step was held 40 s
   expect(Date.now() - t0).toBeLessThan(15_000)
   await expect(user(page, 'mm cut here')).not.toHaveClass(/queued/)
-  await expect(page.locator('.bubble.user.queued')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(0)
 })
 
 test('Ctrl/Cmd+Enter on an empty box pushes what is queued; Esc closes the / list first, then interrupts', async ({ page }) => {
@@ -101,7 +101,7 @@ test('a side turn starts only from "New request": plain Enter waits for the turn
   await expect(page.getByText(/Mock reply:/).filter({ hasText: 'mm side quick question' })).toBeVisible({ timeout: 8000 }) // answered while the main turn is still held
   await expect(page.getByText('main reply')).toHaveCount(0)
   await expect(page.getByText('main reply')).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(0, { timeout: 30_000 })
 })
 
 test('no bubble stays Queued: Esc with three messages waiting settles every one', async ({ page }) => {
@@ -110,8 +110,8 @@ test('no bubble stays Queued: Esc with three messages waiting settles every one'
   await say(page, 'mm stick go')
   await expect(box(page)).toHaveAttribute('placeholder', /Esc interrupts/)
   for (const t of ['mm s1', 'mm s2', 'mm s3']) await say(page, t)
-  await expect(page.locator('.bubble.user.queued')).toHaveCount(3)
+  await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(3)
   await box(page).press('Escape')
-  await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(0, { timeout: 15_000 })
   await expect(user(page, 'mm s3')).toBeVisible()
 })

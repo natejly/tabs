@@ -25,8 +25,8 @@
   --dur-tile: 180ms;
 
   /* Panels (sidebar, Stage) and exits. Layout changes land at once; only transform/opacity move. --ease-in is for exits. */
-  --dur-panel: 200ms;
-  --dur-exit: 150ms;
+  --dur-panel: var(--panel-ms, 200ms); /* Settings > Appearance > Panel animations sets --panel-ms; the reduced-motion block below still wins */
+  --dur-exit: calc(var(--panel-ms, 200ms) * 0.75);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --shift-panel: 32px;
 
@@ -178,4 +178,24 @@ html[data-input='pointer'] .ui-dialog { transition: opacity var(--dur-window) va
 @starting-style {
   html[data-input='pointer'] .ui-pop { opacity: 0; scale: 0.96; }
   html[data-input='pointer'] .ui-dialog { opacity: 0; scale: 0.98; }
+}
+
+/* Unfocused window: keep one-shot entrance animations running (styles.css pauses every animation under html.blurred, for idle CPU).
+   The selectors are the ones whose keyframes start at opacity 0; a paused entrance left new chats, new messages and newly shown tabs blank until the window got focus. */
+html.blurred :is(
+  .chat, .page, .fullview, .viewer-state,
+  .stage-item:not(.kept, .pane-empty),
+  .transcript-col > .enter > *, .rail-tile.enter,
+  .lib-grid[data-intro] > .lib-card,
+  .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt,
+  .approval.pending, .approval.resolved, .approval.settled .approval-line,
+  .collapse.open .tool-group-body > *,
+  .modal-backdrop, .palette, .ui-scrim, .ui-tip, .dock-pop, .thread-peek, .sel-bar,
+  .splash-over, .stream-dots, .lm-sug-in, .status-flip,
+  .ql-scrim, .ql-panel[data-at], .ql-stage > *,
+  .top-rail .bs-tab[data-fresh], .tl-avatar.pop svg, .bw-ring
+),
+html.blurred :is(.chat, .page, .stage-item:not(.kept, .pane-empty))::before,
+html.blurred :is(.chat, .page, .stage-item:not(.kept, .pane-empty))::after {
+  animation-play-state: running !important;
 }

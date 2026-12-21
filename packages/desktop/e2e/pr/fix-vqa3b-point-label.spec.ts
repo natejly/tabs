@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const TSX = `import { Section, Checkbox, Table } from 'boathouse/canvas'\nexport default function Canvas() {\n  return (<Section id="s1" title="Offsite tasks"><Checkbox id="c1" label="Book coach" /><Table columns={['Venue', 'Capacity']} rows={[['Lakehouse', 40]]} /></Section>)\n}\n`
 const SHOT = process.env.SHOT_PREFIX ?? 'after'
@@ -16,7 +16,7 @@ test('point mode labels a table header by what it is, not their tag', async ({ p
   await boot()
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 21'); await page.getByRole('option', { name: /^Bot 21/ }).first().click() // by name: a chat hit that mentions Bot 21 can rank first
   const box = page.locator('.composer textarea[placeholder^="Message Bot 21"]') // a Main chat (#828) is open already: wait for this Bot's own composer
-  const cards = page.locator('.transcript .canvas-card:has(iframe)')
+  const cards = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`)
   const had = await cards.count() // Bot 21 is shared: earlier specs asked it for their own canvas (no table) and their cards stay in its transcript
   await box.fill('make the canvas tools page'); await box.press('Enter')
   await expect(cards).toHaveCount(had + 1, { timeout: 30_000 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { boundHover, boundPick, fenceName, pickedLine, pickedText, pickJs, PICK_MAX, scrubHtml } from '../shared/pickElement'
+import { boundComponent, boundHover, boundPick, fenceName, pickedLine, pickedText, pickJs, PICK_MAX, scrubHtml } from '../shared/pickElement'
 import { pageUpload } from '../renderer/src/lib/pageContext'
 
 const page = { url: 'https://example.com/a', title: 'T' }
@@ -62,4 +62,20 @@ test('the reader takes visible text only: never textContent for an HTML element,
   const js = pickJs(1, 1, true)
   assert.ok(!/innerText\s*\|\|/.test(js) && !/textContent\s*\|\|/.test(js), 'no innerText-or-textContent fallback')
   assert.ok(js.includes('e instanceof HTMLElement ?') && js.includes('getClientRects().length'))
+})
+
+test('styles keep only known keys and component is bounded', () => {
+  const e = boundPick({ tag: 'div', selector: 'div', text: '', html: '<div>', box: { x: 0, y: 0, w: 1, h: 1 }, styles: { color: 'red', evil: 'x', display: 'b'.repeat(500) } }, { url: 'http://a', title: 't' })!
+  assert.equal(e.styles!.color, 'red'); assert.ok(!('evil' in e.styles!)); assert.equal(e.styles!.display.length, 100)
+  assert.deepEqual(boundComponent({ name: 'Btn', file: '/a.tsx', line: 3 }), { name: 'Btn', file: '/a.tsx', line: 3 })
+  assert.equal(boundComponent({ name: 5 }), null)
+  assert.ok(pickedText({ ...e, component: { name: 'Btn', file: '/a.tsx', line: 3 } }).includes('React component: Btn (/a.tsx:3)'))
+})
+
+test('the reader steps into open shadow roots and uses no CSP or Trusted Types sink', () => {
+  const inner = { nodeType: 1, tagName: 'BUTTON', getBoundingClientRect: () => ({ x: 1, y: 2, width: 3, height: 4 }) }
+  const host = { nodeType: 1, tagName: 'MY-CARD', shadowRoot: { elementFromPoint: () => inner }, getBoundingClientRect: () => ({ x: 0, y: 0, width: 9, height: 9 }) }
+  const run = new Function('document', `return ${pickJs(5, 5, false)}`)
+  assert.deepEqual(run({ elementFromPoint: () => host }), { tag: 'button', box: { x: 1, y: 2, w: 3, h: 4 } })
+  assert.doesNotMatch(pickJs(5, 5, true), /innerHTML|outerHTML|insertAdjacentHTML|\beval\(|new Function|createElement|\.write\(/)
 })

@@ -1,7 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { stoppedByOwner } from './botwake.js'
-import { ownerStop } from './ownerstop.js'
+import { ownerStop, stoppedByOwner } from './botwake.js'
 import { setNotice } from './notice.js'
 import { forgetPeerList, peerById, relayJson } from './peers.js'
 import { stop } from './runner.js'

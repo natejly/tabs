@@ -72,7 +72,9 @@ export interface Sandbox {
   /** Show or hide the dock (taskbar) of a running box. */
   dock?(agentId: string, show: boolean): Promise<void>
   /** Remove box volumes (including snapshots) whose Bot id is not in `keep`; returns the volume names removed. */
-  removeOrphans?(keep: Set<string>): Promise<string[]>
+  removeOrphans?(keep: Set<string>, o?: { /** Only `-snap` volumes. */ snapOnly?: boolean }): Promise<string[]>
+  /** App quit: stop the boxes that are doing nothing but showing their screen. */
+  stopIdle?(): Promise<void>
   /** Arm the idle stop for boxes already running (server restarted). */
   adoptRunning?(): Promise<void>
   /** Present when this kind of sandbox can have a screen. */
@@ -175,9 +177,9 @@ export interface BrowserLogins {
   /** "Chrome on macOS" */
   label: string
   /** The sites that browser has cookies for. No values, no OS prompt. */
-  origins(profile?: string): Promise<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>
+  origins(profile?: string, browser?: string): Promise<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>
   /** Cookie values of the given sites only (as `origins` names them). Throws an Error with a `code` of no_daemon, timeout, refused or failed. */
-  cookies(sites: string[], profile?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number>; /** The computer they came from, for the grant row. */ machine?: string }>
+  cookies(sites: string[], profile?: string, browser?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number>; /** The computer they came from, for the grant row. */ machine?: string }>
 }
 export interface SecureApproval {
   /** Something the client must satisfy: a nonce to attest, a challenge, or a password prompt. */

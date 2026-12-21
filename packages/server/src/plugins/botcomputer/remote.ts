@@ -5,7 +5,8 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { denyNonOwner } from '../../auth.js'
-import { errMsg, HttpError } from '../../util.js'
+import { redactSecrets } from '../../redact.js'
+import { errMsg, HttpError, uid } from '../../util.js'
 import { peerForMachine, relayJson, type PeerRow } from '../claude-code/peers.js'
 import { diskUsage, ensureHome, homeOf, resolveIn, wipeHome } from './home.js'
 import { logFile, procsOf, remote, run, sandboxAvailable, stopAll, stopProc, tailOf, type ProcRec, type RunOpts, type RunResult } from './procs.js'
@@ -39,8 +40,21 @@ remote.run = async (ctx, hostId, o: RunOpts, signal): Promise<RunResult> => {
   const rel = path.relative(homeOf(ctx, o.agentId), o.cwd)
   if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('That folder is outside the Bot computer.')
   if (signal?.aborted) throw new Error('Cancelled')
-  const r = await call<{ rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }>(ctx, p, 'POST', '/api/botcomputer/host/exec', { key: o.agentId, command: o.command, cwd: rel || '.', bg: !!o.bg, timeoutMs: o.timeoutMs, noSandbox: !!o.noSandbox, ownerEnv: !!o.ownerEnv }, (o.timeoutMs ?? 120_000) + 20_000)
-  const rec: ProcRec = { ...r.rec, agentId: o.agentId, host: p.id, cwd: o.cwd }
+  // A placeholder record exists before the relay call, so Stop (and the abort below) can reach the host process while the call is in flight.
+  const id = uid()
+  procsOf(ctx).put({ id, agentId: o.agentId, pid: 0, command: redactSecrets(o.command).slice(0, 2000), cwd: o.cwd, startedAt: Date.now(), status: 'running', bg: !!o.bg, sandbox: 'none', host: p.id })
+  const onAbort = () => { stopProc(ctx, id, 'aborted') }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  let r: { rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }
+  try {
+    r = await call<{ rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }>(ctx, p, 'POST', '/api/botcomputer/host/exec', { id, key: o.agentId, command: o.command, cwd: rel || '.', bg: !!o.bg, timeoutMs: o.timeoutMs, noSandbox: !!o.noSandbox, ownerEnv: !!o.ownerEnv }, (o.timeoutMs ?? 120_000) + 20_000)
+  } catch (e) {
+    const cur = procsOf(ctx).get(id)
+    if (cur) procsOf(ctx).put({ ...cur, status: cur.status === 'stopped' ? 'stopped' : 'exited', endedAt: Date.now() })
+    throw e
+  } finally { signal?.removeEventListener('abort', onAbort) }
+  const stopped = procsOf(ctx).get(id)?.status === 'stopped'
+  const rec: ProcRec = { ...r.rec, id, agentId: o.agentId, host: p.id, cwd: o.cwd, ...(stopped ? { status: 'stopped' as const } : {}) }
   procsOf(ctx).put(rec)
   try { fs.mkdirSync(path.dirname(logFile(ctx, rec)), { recursive: true }); fs.writeFileSync(logFile(ctx, rec), r.output ?? '') } catch { /* the tail is a convenience */ }
   return { rec, output: r.output ?? '', exitCode: r.exitCode, timedOut: r.timedOut }
@@ -96,12 +110,13 @@ export function hostRoutes(app: Hono, ctx: Ctx): void {
   }
   app.post('/api/botcomputer/host/exec', async (c) => {
     const no = gate(c); if (no) return no
-    const b = z.object({ key: z.string(), command: z.string().min(1).max(8000), cwd: z.string().max(500).default('.'), bg: z.boolean().default(false), timeoutMs: z.number().int().min(1000).max(540_000).optional(), noSandbox: z.boolean().default(false), ownerEnv: z.boolean().default(false) }).parse(await c.req.json())
+    const b = z.object({ key: z.string(), command: z.string().min(1).max(8000), cwd: z.string().max(500).default('.'), bg: z.boolean().default(false), timeoutMs: z.number().int().min(1000).max(540_000).optional(), noSandbox: z.boolean().default(false), ownerEnv: z.boolean().default(false), id: z.string().regex(KEY).optional() }).parse(await c.req.json())
     const h = home(b.key)
+    if (b.id && procsOf(ctx).get(b.id)) throw new HttpError(409, 'Process id in use')
     // Only the origin's own clone step runs outside the sandbox, and only as exactly that command.
     if (b.noSandbox && !/^git -c core\.hooksPath=\/dev\/null -c protocol\.ext\.allow=never clone --quiet /.test(b.command)) throw new HttpError(400, 'Only a clone may run unsandboxed')
-    const r = await run(ctx, { agentId: h.id, command: b.command, cwd: resolveIn(h.home, b.cwd), bg: b.bg, timeoutMs: b.timeoutMs, noSandbox: b.noSandbox, ownerEnv: b.ownerEnv })
-    ctx.audit.log('botcomputer_host_exec', h.id, { command: b.command.slice(0, 200), bg: b.bg, ownerEnv: b.ownerEnv })
+    const r = await run(ctx, { agentId: h.id, command: b.command, cwd: resolveIn(h.home, b.cwd), bg: b.bg, timeoutMs: b.timeoutMs, noSandbox: b.noSandbox, id: b.id }) // never ownerEnv: a linked computer's request must not get the host owner's HOME and git/gh sign-in
+    ctx.audit.log('botcomputer_host_exec', h.id, { command: b.command.slice(0, 200), bg: b.bg })
     return c.json({ rec: r.rec, output: r.output.slice(-200_000), exitCode: r.exitCode, timedOut: r.timedOut })
   })
   app.get('/api/botcomputer/host/status', (c) => {
@@ -114,7 +129,7 @@ export function hostRoutes(app: Hono, ctx: Ctx): void {
     const no = gate(c); if (no) return no
     const b = z.object({ key: z.string(), id: z.string().optional() }).parse(await c.req.json())
     const h = home(b.key)
-    return c.json({ stopped: b.id ? (stopProc(ctx, b.id, 'origin stop') ? 1 : 0) : stopAll(ctx, h.id, 'origin stop') })
+    return c.json({ stopped: b.id ? (procsOf(ctx).get(b.id)?.agentId === h.id && stopProc(ctx, b.id, 'origin stop') ? 1 : 0) : stopAll(ctx, h.id, 'origin stop') })
   })
   app.post('/api/botcomputer/host/wipe', async (c) => {
     const no = gate(c); if (no) return no

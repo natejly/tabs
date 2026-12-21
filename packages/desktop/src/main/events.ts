@@ -1,9 +1,11 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
-import type { Agent, CodeNote, Entry } from '@boathouse/protocol'
+import { syncMenuChecks } from './menuChecks'
+import type { Agent, CodeNote, Entry, Task } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import { mateFor, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
 import { net, powerMonitor } from 'electron'
 import { trackStatus, trackTool } from './runs'
+import { trackBusyTask } from './keepAwakeLogic'
 import { parseApprovals, parseSse } from './logic'
 import { ApprovalTracker, SinceCursor, approvalAsEntry, isFreshEntry, parsePendingApprovals, runEventsLoop, watchOnline } from './eventsLogic'
 import { onUnauthorizedChange, setUnauthorized } from './probe'
@@ -18,6 +20,8 @@ const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // en
 export const taps = {
   /** A coding session changed to a state worth a note (already gated by Settings → Coding on the server). */
   codenote: new Set<(n: CodeNote) => void>(),
+  /** A `tabs` command asked for a pairing code that needs the owner's yes (pairing.ts asks). */
+  pairrequest: new Set<(r: unknown) => void>(),
 }
 const each = <T extends unknown[]>(set: Set<(...a: T) => void>, ...a: T): void => { for (const f of set) { try { f(...a) } catch { /* a tap never breaks the stream */ } } }
 
@@ -45,7 +49,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
     getSince: () => cursor.value,
     onUnauthorized: setUnauthorized,
     onError: (e) => console.error('[desktop] events:', redact(String((e as Error)?.stack ?? e))),
-    onDown: () => { state.live = false; state.runs.clear(); emitState() },
+    onDown: () => { state.live = false; state.runs.clear(); state.busyTasks.clear(); emitState() },
     async onStream(res, { resumed, connectedAt, touch }) {
       try { // older pending cards never arrive over SSE: seed the real set, and tell the owner about any they missed while we were away
         const body: unknown = await (await fetch(`${serverUrl()}/api/approvals`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()
@@ -58,6 +62,13 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
         for (const a of (await r.json()) as Agent[]) { state.agents.set(a.id, { name: a.name, status: a.status, mate: mateFor(a.id, a.avatar, a.isMain) }); trackStatus(state.runs, a.id, a.status, Date.now()) }
         emitState()
       } catch { /* names fall back to "Bot" */ }
+      try { // coding sessions mid-turn hold the Mac awake too
+        state.busyTasks.clear()
+        for (const t of (await (await fetch(`${serverUrl()}/api/tasks`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()) as Task[]) trackBusyTask(state.busyTasks, t)
+      } catch { /* the live stream fills it in */ }
+      try { // a code asked for while the stream was down: the event is one-shot, so read what is waiting
+        for (const w of (await (await fetch(`${serverUrl()}/api/devices/pair/requests`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()) as unknown[]) each(taps.pairrequest, w)
+      } catch { /* the live event covers new ones */ }
       state.live = true
       emitState()
       const dec = new TextDecoder()
@@ -83,8 +94,13 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
             if (e.body.kind === 'tool_call' && trackTool(state.runs, e.authorAgentId ?? e.agentId, e.body.toolUseId, e.body.name, Date.now())) emitState()
             const pending = e.body.kind === 'approval' && e.body.status === 'pending' ? e.body.approvalId : null
             if (isFreshEntry(e, connectedAt, resumed) && (pending === null || approvals.claim(pending))) onFreshEntry(e)
+          } else if (f.event === 'task') {
+            trackBusyTask(state.busyTasks, data as Task)
+            emitState()
           } else if (f.event === 'codenote') {
             each(taps.codenote, data as CodeNote)
+          } else if (f.event === 'pairrequest') {
+            each(taps.pairrequest, data)
           }
         }
       }
@@ -106,9 +122,14 @@ export function startHaltedPoll(): void {
         signal: AbortSignal.timeout(3000),
       })
       if (res.ok) {
-        const body = (await res.json()) as { halted?: boolean; budget?: { ntfy?: boolean } }
+        const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; quitMode?: string; showFullUrls?: boolean; budget?: { ntfy?: boolean } }
         halted = halted || body.halted === true
         state.notify = body.budget?.ntfy !== false
+        state.warnBeforeQuit = body.warnBeforeQuit !== false
+        state.quitMode = body.quitMode === 'double' ? 'double' : 'hold'
+        state.showFullUrls = body.showFullUrls === true
+        syncMenuChecks()
+        if ((body.keepAwake !== false) !== state.keepAwake) { state.keepAwake = body.keepAwake !== false; emitState() }
       }
     } catch { /* server down: local file only */ }
     if (halted !== state.halted) { state.halted = halted; emitState() }

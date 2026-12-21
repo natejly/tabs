@@ -2,7 +2,7 @@ import { test, expect, inside, boxOf, viewport, expectInside } from './fixtures'
 import type { Page } from '@playwright/test'
 
 /** New crew is a Dev mode action (cuts/dev-only-surfaces). */
-const devOn = async (page: Page) => { await page.keyboard.press('ControlOrMeta+Alt+Shift+d'); await expect(page.getByText('Dev mode on')).toBeVisible() }
+const devOn = async (page: Page) => { await page.evaluate(() => window.desktop.setDevMode(true)) } // the ⌘⌥⇧D toast text is gone
 
 const open = async (page: Page) => {
   await page.keyboard.press('ControlOrMeta+k')

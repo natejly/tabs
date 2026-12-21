@@ -7,6 +7,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMainUrl } from '../mainWindow'
 import { spawnServer } from '../serverProc'
+import { SHOWN_CHAT } from '../shownChat'
+
+
 
 /**
  * Auto-reconnect, end to end, with fault injection. A real server process and a real Electron app, with a TCP proxy in between so the link can be cut, blackholed or reset
@@ -259,13 +262,13 @@ test('4. a message sent while disconnected is auto-delivered exactly once', asyn
   const box = chat().getByLabel('Message', { exact: true })
   await box.fill(text)
   await box.press('Enter')
-  await expect(page.locator('.send-failed').first(), 'it sits in the outbox as Not sent').toBeVisible({ timeout: 20_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .send-failed`).first(), 'it sits in the outbox as Not sent').toBeVisible({ timeout: 20_000 })
   await sleep(20_000) // long enough for the outbox backoff to grow (2s, 4s, 8s)
   startServer()
   const back = await healthy()
   const rend = await until('renderer stream live again', () => !!proxy.liveSince('renderer', back - 30), 60_000)
   const delivered = await until('delivered to the server', async () => (await serverCount(text)) >= 1, 60_000)
-  await expect(page.locator('.send-failed'), 'no Not sent bubble left').toHaveCount(0, { timeout: 10_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .send-failed`), 'no Not sent bubble left').toHaveCount(0, { timeout: 10_000 })
   await sleep(2500)
   report({ scenario: '4. message sent while disconnected (20s down)', renderer: rend - back, main: NaN, ui: delivered - back, extra: 'ui = delivered on server' })
   expect(await serverCount(text), 'exactly once on the server').toBe(1)

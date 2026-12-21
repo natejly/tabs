@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { roleLine } from '../lib/crew'
 import { Avatar, Field, Modal, Button } from '../ui'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 
 /** New crew: name, starting Bots, optional purpose. `preselect` seeds the Bots (the "New crew…" menu on a Bot). */
 export function NewCrew({ preselect, onClose }: { preselect: string[]; onClose(): void }) {
@@ -31,18 +32,18 @@ export function NewCrew({ preselect, onClose }: { preselect: string[]; onClose()
   }
 
   return (
-    <Modal title="New crew" onClose={onClose} footer={
+    <Modal title={t('New crew')} onClose={onClose} footer={
       <>
         <span className="spacer" />
-        <Button type="button" onClick={onClose}>Cancel</Button>
-        <Button type="submit" form="new-crew" disabled={busy || !name.trim()} loading={busy} variant="primary">Create</Button>
+        <Button type="button" onClick={onClose}>{t('Cancel')}</Button>
+        <Button type="submit" form="new-crew" disabled={busy || !name.trim()} loading={busy} variant="primary">{t('Create')}</Button>
       </>
     }>
       <form id="new-crew" className="stack gap-4" onSubmit={create}>
-        <Field label="Name">{(fid) => <input id={fid} autoFocus required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+        <Field label={t('Name')}>{(fid) => <input id={fid} autoFocus required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
         {bots.length > 0 && (
           <div className="stack gap-2">
-            <span className="label" id="new-crew-bots">Bots</span>
+            <span className="label" id="new-crew-bots">{t('Bots')}</span>
             <ul className="list compact new-crew-bots" aria-labelledby="new-crew-bots">
               {bots.map((a) => (
                 <li key={a.id}>
@@ -57,7 +58,7 @@ export function NewCrew({ preselect, onClose }: { preselect: string[]; onClose()
             </ul>
           </div>
         )}
-        <Field label="Purpose">{(fid) => <textarea id={fid} rows={3} maxLength={MAX_CREW_INSTRUCTIONS} placeholder="Optional" value={purpose} onChange={(e) => setPurpose(e.target.value)} />}</Field>
+        <Field label={t('Purpose')}>{(fid) => <textarea id={fid} rows={3} maxLength={MAX_CREW_INSTRUCTIONS} placeholder={t('Optional')} value={purpose} onChange={(e) => setPurpose(e.target.value)} />}</Field>
         {err && <div className="error-text" role="alert">{err}</div>}
       </form>
     </Modal>

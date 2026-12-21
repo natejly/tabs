@@ -73,7 +73,7 @@ async function describe(ctx: Ctx, id: string): Promise<DisplayResponse> {
   const [state, display] = await Promise.all([sb.state(id), sb.display ? sb.display.status(id) : Promise.resolve('unavailable' as const)])
   return {
     state, display, width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id),
-    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? offlineHint(ctx, id) : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
+    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? offlineHint(ctx, id) : `The display image is not built yet (${BUILD_HINT}). Then open Settings > Computer > Update for this Bot; Update keeps its files.` } : {}),
   }
 }
 

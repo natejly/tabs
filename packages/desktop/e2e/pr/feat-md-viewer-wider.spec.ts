@@ -60,7 +60,7 @@ test('chat column is wider; transcript and composer line up; user bubble stays ~
   await page.waitForTimeout(500)
   const m = await page.evaluate(() => {
     const r = (s: string) => document.querySelector(s)!.getBoundingClientRect()
-    const col = r('.chat .transcript-col'), comp = r('.chat .composer'), own = document.querySelector('.chat .bubble.user')!.getBoundingClientRect()
+    const col = r('.chat .transcript-col'), comp = r('.chat .composer'), own = document.querySelector('.cs-chat .chat:not([hidden] *) .bubble.user')!.getBoundingClientRect()
     return { col: col.width, colL: col.left, comp: comp.width, compL: comp.left, own: own.width, pane: r('.chat .transcript').width }
   })
   console.log("CHATW", theme, JSON.stringify(m))
@@ -71,7 +71,7 @@ test('chat column is wider; transcript and composer line up; user bubble stays ~
   await shot(page, 'chat-wide', theme)
   await setMainSize(e.app, page, 700, 800)
   await page.waitForTimeout(400)
-  const n = await page.evaluate(() => ({ col: document.querySelector('.chat .transcript-col')!.getBoundingClientRect().width, comp: document.querySelector('.chat .composer')!.getBoundingClientRect().width }))
+  const n = await page.evaluate(() => ({ col: document.querySelector('.cs-chat .chat:not([hidden] *) .transcript-col')!.getBoundingClientRect().width, comp: document.querySelector('.cs-chat .chat:not([hidden] *) .composer')!.getBoundingClientRect().width }))
   expect(Math.abs(n.col - n.comp)).toBeLessThanOrEqual(1)
   await shot(page, 'chat-narrow', theme)
 })

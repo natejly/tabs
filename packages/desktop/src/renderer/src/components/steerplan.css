@@ -3,7 +3,7 @@
 @media (prefers-reduced-transparency: reduce) { .sp-dock { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .sp-bar { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: var(--s-3) var(--s-4); box-sizing: border-box; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }
 .sp-bar:hover { background: var(--surface-hover); }
-.sp-bar:focus-visible { outline: 2px solid var(--text-2); outline-offset: -2px; }
+.sp-bar:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .sp-cur { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-dock.st-stopped .sp-cur, .sp-dock.st-done .sp-cur { flex: none; }
 .sp-dock.st-stopped .sp-count, .sp-dock.st-done .sp-count { flex: 1; }

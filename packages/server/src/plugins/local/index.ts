@@ -6,10 +6,10 @@ import { embedServer, LlamaEmbedder, llamaInfo } from '../retrieval/llama.js'
 import type { LocalRuntime } from '../../slots.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
-import { tierModel } from '../../providers/models.js'
+import { isCliChat } from '../../providers/models.js'
 import type { PluginManifest } from '../types.js'
 import {
-  baseFor, cachedStatus, chatAt, detectRuntime, embedAt, listAt, localQuickReady,
+  baseFor, cachedStatus, chatAt, detectRuntime, discoverLocal, embedAt, listAt, localQuickReady,
   pickRuntime, RUNTIME_IDS, RUNTIME_LABEL, setCachedStatus, type RuntimeId, type RuntimeRow,
 } from './runtime.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -20,17 +20,24 @@ const saved = (ctx: Ctx): Saved => {
   if (!raw) return { url: '' }
   try { return JSON.parse(raw) as Saved } catch { return { url: '' } }
 }
-export const endpointOf = (ctx: Ctx): string => saved(ctx).url ?? ''
+/** The saved "Other server" address, else BOATHOUSE_LOCAL_URL (an OpenAI-compatible server, for example http://127.0.0.1:9090/v1). */
+export const endpointOf = (ctx: Ctx): string => saved(ctx).url || (process.env.BOATHOUSE_LOCAL_URL ?? '').trim().replace(/\/$/, '')
 export const localKey = (ctx: Ctx): string | undefined => {
   const s = saved(ctx)
   if (!s.enc) return undefined
   try { return open(ctx.cfg.dataRoot, s.enc) } catch { return undefined }
 }
+/** The key for a request about to go to `base`: the saved one only for the saved "Other server", never for Ollama, llama.cpp, LM Studio, MLX, LiteLLM or any other address. */
+export function keyForBase(ctx: Ctx, base: string): string | undefined {
+  const url = saved(ctx).url
+  if (!url || !base || baseFor('openai-compat', url) !== base.replace(/\/$/, '')) return undefined
+  return localKey(ctx)
+}
 export function saveEndpoint(ctx: Ctx, url: string, key?: string): void {
   const prev = saved(ctx)
   const next: Saved = { url: url.replace(/\/$/, '') }
   if (key) { next.enc = seal(ctx.cfg.dataRoot, key); next.last4 = key.slice(-4) }
-  else if (prev.enc) { next.enc = prev.enc; next.last4 = prev.last4 }
+  else if (prev.enc && prev.url && next.url === prev.url) { next.enc = prev.enc; next.last4 = prev.last4 } // a key belongs to the address it was typed for: a new or cleared address starts without one
   kvSet(ctx.db, 'local_endpoint', JSON.stringify(next))
 }
 
@@ -49,7 +56,7 @@ export function runtimeRows(ctx: Ctx): RuntimeRow[] {
 
 export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
   const base = () => baseFor(id, endpointOf(ctx))
-  const key = () => localKey(ctx) || 'local'
+  const key = () => (id === 'openai-compat' ? keyForBase(ctx, base()) : undefined) || 'local'
   const live = () => detectRuntime(id, { endpoint: endpointOf(ctx) }).then((s) => { setCachedStatus(id, s); return s })
   const rt: LocalRuntime = {
     detect: live,
@@ -97,6 +104,21 @@ export function activeBase(ctx: Ctx): string {
   return b
 }
 
+/** `local:<id>` model id -> the server base that listed it, filled by every listing (picker reads and the background poll). */
+const served = new CtxWeakMap<Map<string, string>>()
+/** The server that serves this model: the one that listed it, else the owner's pick (a tier id such as `local:default`), else any server that is up. */
+export function localBaseFor(ctx: Ctx, model?: string): string {
+  const id = (model ?? '').replace(/^local:/, '')
+  const map = served.get(ctx)
+  const hit = id ? map?.get(id) : undefined
+  if (hit) return hit
+  try { return activeBase(ctx) } catch (e) {
+    const any = map ? [...map.values()][0] : undefined
+    if (any) return any
+    throw e
+  }
+}
+
 /** True when a local embed would have to wait, or no runtime can embed. */
 export function localEmbedCold(ctx: Ctx): boolean {
   const id = pickRuntime(runtimeRows(ctx), explicitPick(ctx), 'embeddings')
@@ -112,19 +134,27 @@ export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
   return runtimeRows(ctx)
 }
 
-let listed: { at: number; id: string; models: { id: string; label: string; contextWindow?: number }[] } | undefined
-/** Models from the active runtime, when it is running. Cached for 30s so the picker does not probe on every settings read. */
-export async function listedLocal(ctx: Ctx): Promise<{ id: string; label: string; contextWindow?: number }[]> {
-  const id = ctx.slots.chosen('local-runtime')
-  const row = runtimeRows(ctx).find((r) => r.id === id)
-  if (!row?.running) return []
-  if (listed && listed.id === id && Date.now() - listed.at < 30_000) return listed.models
-  try {
-    const models = (await makeRuntime(ctx, id as RuntimeId).listModels()).map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}) }))
-    listed = { at: Date.now(), id, models }
-    return models
-  } catch { return [] }
+type LocalModel = { id: string; label: string; contextWindow?: number }
+const listed = new CtxWeakMap<{ at: number; models: LocalModel[] }>()
+/**
+ * Models from every running local server (llama.cpp, Ollama, LM Studio, MLX, the saved or BOATHOUSE_LOCAL_URL server), shown in the picker under the Local group.
+ * Servers are probed here, so a model server started after the app appears without opening Settings. Cached for 30s (`fresh` skips the cache).
+ */
+export async function listedLocal(ctx: Ctx, fresh = false): Promise<LocalModel[]> {
+  const hit = listed.get(ctx)
+  if (!fresh && hit && Date.now() - hit.at < 30_000) return hit.models
+  const { models: found, status } = await discoverLocal({ chosen: ctx.slots.chosen('local-runtime'), endpoint: endpointOf(ctx) })
+  for (const [id, st] of status) setCachedStatus(id, st)
+  served.set(ctx, new Map(found.map((m) => [m.id, m.base])))
+  const models = found.map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}) }))
+  listed.set(ctx, { at: Date.now(), models })
+  return models
 }
+
+/** A model a running server really listed (cached by the poll), for the low-tier fallback: a made-up id such as `local:default` is a 404 on Ollama. */
+const firstListedLocal = (ctx: Ctx): string | undefined => listed.get(ctx)?.models[0]?.id
+/** Test hook: seed the listing cache. */
+export const setListedForTest = (ctx: Ctx, models: LocalModel[]): void => { listed.set(ctx, { at: Date.now(), models }) }
 
 function statusFor(ctx: Ctx, id: RuntimeId) {
   const row = runtimeRows(ctx).find((r) => r.id === id)!
@@ -158,11 +188,15 @@ const local: PluginManifest = {
   // session.js is imported lazily: it registers itself with providers/keys at load, which imports this file.
   start: (ctx) => {
     let dead = false
+    // Keep the model -> server map and the Running badges fresh without a UI open (a Bot may be on local:<model> after a restart).
+    const poll = () => { if (!dead) void listedLocal(ctx, true).catch(() => {}) }
+    poll()
+    const timer = setInterval(poll, 30_000); timer.unref()
     void import('../chatgpt/session.js').then(({ readFlag }) => {
       if (dead) return
-      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : tierModel('local', 'low'))
+      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || isCliChat(p) || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : firstListedLocal(ctx))
     })
-    return () => { dead = true; ctx.settings.lowFallback = undefined }
+    return () => { dead = true; clearInterval(timer); ctx.settings.lowFallback = undefined }
   },
   routes: (app, ctx) => {
     app.get('/api/local-runtimes', async (c) => {

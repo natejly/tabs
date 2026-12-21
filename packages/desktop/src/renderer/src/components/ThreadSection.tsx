@@ -9,6 +9,7 @@ import { costLabel } from '../lib/visibility'
 import { Popover, Tip, useNow } from '../ui'
 import { Icon } from './icons'
 import { modelName, useProviders } from './ModelSelect'
+import { t } from '../../../shared/i18n'
 import './workitem.css'
 
 /**
@@ -53,31 +54,31 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
   if (!thread) return null
   const pill = <span className={`wi-pill ${status.kind}`} role="status"><span className="wi-dot" aria-hidden="true" />{status.label}{busy && turnStart !== undefined && elapsedText(now - turnStart) ? ` · ${elapsedText(now - turnStart)}` : ''}</span>
   return (
-    <section className="pane-section wi-sec" aria-label="This thread">
-      <h3 className="pane-title">This thread</h3>
+    <section className="pane-section wi-sec" aria-label={t('This thread')}>
+      <h3 className="pane-title">{t('This thread')}</h3>
       <div className="wi-head">
         {pill}
         <div className="wi-cost-wrap" style={model || (usage && usage.calls > 0) ? undefined : { display: 'none' }} /* no model name and no calls: the button would be a bare chevron */>
-          <button ref={popRef} className="wi-cost" aria-label={model ? `Model and cost: ${model}` : 'Model and cost'} aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{model}</span>{usage && usage.calls > 0 && <span className="wi-cost-amt">· {costLabel(usage.usd, usage.priced, usage.unpriced)}</span>}<span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
+          <button ref={popRef} className="wi-cost" aria-label={model ? `Model and cost: ${model}` : t('Model and cost')} aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{model}</span>{usage && usage.calls > 0 && <span className="wi-cost-amt">· {costLabel(usage.usd, usage.priced, usage.unpriced)}</span>}<span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
           {pop && (
-            <Popover anchor={popRef} onClose={() => setPop(false)} side="bottom" align="start" label="Thread usage" className="wi-pop">
-              <div className="wi-pop-cap">This thread so far</div>
+            <Popover anchor={popRef} onClose={() => setPop(false)} side="bottom" align="start" label={t('Thread usage')} className="wi-pop">
+              <div className="wi-pop-cap">{t('This thread so far')}</div>
               <dl>
-                <dt>Model</dt><dd>{model}</dd>
-                <dt>Cost</dt><dd>{usage && usage.calls ? costLabel(usage.usd, usage.priced, usage.unpriced) : '—'}</dd>
-                <dt>Tokens</dt><dd>{usage && usage.calls ? tokenLine(usage) : '—'}</dd>
-                <dt>Model calls</dt><dd>{usage?.calls ?? 0}</dd>
-                <dt>Tool calls</dt><dd>{usage?.toolCalls ?? 0}</dd>
+                <dt>{t('Model')}</dt><dd>{model}</dd>
+                <dt>{t('Cost')}</dt><dd>{usage && usage.calls ? costLabel(usage.usd, usage.priced, usage.unpriced) : '—'}</dd>
+                <dt>{t('Tokens')}</dt><dd>{usage && usage.calls ? tokenLine(usage) : '—'}</dd>
+                <dt>{t('Model calls')}</dt><dd>{usage?.calls ?? 0}</dd>
+                <dt>{t('Tool calls')}</dt><dd>{usage?.toolCalls ?? 0}</dd>
               </dl>
             </Popover>
           )}
         </div>
       </div>
       {outs.length > 0 && (
-        <div className="wi-outs" role="group" aria-label="Outputs">
+        <div className="wi-outs" role="group" aria-label={t('Outputs')}>
           <div className="wi-outs-head">
-            <span className="wi-cap">Outputs</span><span className="wi-count">{outs.length}</span>
-            <button className={`wi-all${next ? ' on' : ''}`} disabled={!next} onClick={() => next && open(next)}>{next ? 'Review all' : 'All reviewed'}</button>
+            <span className="wi-cap">{t('Outputs')}</span><span className="wi-count">{outs.length}</span>
+            <button className={`wi-all${next ? ' on' : ''}`} disabled={!next} onClick={() => next && open(next)}>{next ? t('Review all') : t('All reviewed')}</button>
           </div>
           <div className="wi-chips">
             {outs.map((o) => {
@@ -86,13 +87,13 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
                 <div key={o.id} className={`wi-chip ${o.state}`} data-state={o.state}>
                   <button className="wi-chip-main" aria-label={`Open ${o.name}, ${STATE_LABEL[o.state]}`} onClick={(e) => open(o, backgroundClick(e))} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); open(o, true) } }}>
                     <span className="wi-ext">{extOf(o.name)}</span>
-                    <span className="wi-chip-text"><span className="wi-chip-name">{o.name}</span><span className="wi-chip-sub">{o.created ? 'Created' : 'Edited'} · v{o.botVersion}</span></span>
+                    <span className="wi-chip-text"><span className="wi-chip-name">{o.name}</span><span className="wi-chip-sub">{o.created ? t('Created') : t('Edited')} · v{o.botVersion}</span></span>
                     <span className={`wi-st ${o.state}`}>{STATE_LABEL[o.state]}</span>
                   </button>
                   <span className="wi-qa">
-                    <Tip label={o.state === 'reviewed' ? 'Reviewed' : 'Mark reviewed'} side="top"><button className="wi-qb" aria-label={`Mark ${o.name} reviewed`} disabled={o.state === 'reviewed'} onClick={() => review(o)}><Icon name="check" size={13} /></button></Tip>
+                    <Tip label={o.state === 'reviewed' ? t('Reviewed') : t('Mark reviewed')} side="top"><button className="wi-qb" aria-label={`Mark ${o.name} reviewed`} disabled={o.state === 'reviewed'} onClick={() => review(o)}><Icon name="check" size={13} /></button></Tip>
                     {rt && <Tip label={rt.label === 'Revert' ? `Revert to before ${agent.name} changed it` : `Put ${agent.name}'s version back`} side="top"><button className="wi-qb" aria-label={`${rt.label} ${o.name}`} onClick={() => revert(o)}><Icon name="reply" size={13} /></button></Tip>}
-                    <Tip label="Open in new tab" side="top"><button className="wi-qb" aria-label={`Open ${o.name} in a new tab`} onClick={(e) => open(o, backgroundClick(e))}><Icon name="expand" size={13} /></button></Tip>
+                    <Tip label={t('Open in new tab')} side="top"><button className="wi-qb" aria-label={`Open ${o.name} in a new tab`} onClick={(e) => open(o, backgroundClick(e))}><Icon name="expand" size={13} /></button></Tip>
                   </span>
                 </div>
               )

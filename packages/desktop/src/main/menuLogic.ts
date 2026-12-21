@@ -26,3 +26,22 @@ export function appendToMenu<I>(items: { role?: string; submenu?: { append(i: I)
   for (const m of make) sub.append(m())
   return true
 }
+
+/** "Mod+Shift+B" as an Electron accelerator ("CmdOrCtrl+Shift+B"). */
+export const toAccelerator = (chord: string): string => chord.replace(/\bMod\b/, 'CmdOrCtrl').replace(/\+Arrow(Up|Down|Left|Right)$/, '+$1').replace(/\+Enter$/, '+Return')
+
+/** Menu items show the owner's rebound keys: `map` is default accelerator -> new accelerator (null = unbound, shown with none). Only items whose accelerator is a key in `map` change; returns a new tree. */
+export function remapAccelerators<T extends MenuTpl>(items: T[], map: Record<string, string | null>): T[] {
+  return items.map((it) => {
+    const a = it.accelerator, to = a !== undefined && a in map ? map[a] : undefined
+    return { ...it, ...(to !== undefined ? { accelerator: to ?? undefined } : {}), ...(it.submenu ? { submenu: remapAccelerators(it.submenu, map) } : {}) }
+  })
+}
+
+/** Menu labels in the interface language. The base tree keeps English (it is the message key); a rebuild runs it through `tr`. An item marked `i18n: false` (a bookmark: the owner's own words) is left alone, and the mark is dropped. Returns a new tree. */
+export function localizeMenu<T extends MenuTpl>(items: T[], tr: (s: string) => string): T[] {
+  return items.map((it) => {
+    const { i18n, ...rest } = it as MenuTpl & { i18n?: boolean }
+    return { ...rest, ...(typeof it.label === 'string' && i18n !== false ? { label: tr(it.label) } : {}), ...(it.submenu ? { submenu: localizeMenu(it.submenu, tr) } : {}) } as unknown as T
+  })
+}
