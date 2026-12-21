@@ -4,12 +4,13 @@ import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { classify } from '../mcp/classify.js'
 import { bearer, cleanLabel, onLapse, refreshDue, type Strategy } from '../mcp/oauth.js'
 import { callRaw, clientPolicy, closeSession, connectRemote, forget, manifestFor, onServerGone, onSignedIn, pluginId, reachOf, reservedIds, servers, session, type McpServer } from '../mcp/servers.js'
 import { push } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import raw from './catalog.json'
-import { loadCatalog, normUrl, urlsOf, type Entry } from './schema.js'
+import { loadCatalog, normUrl, tableOf, urlsOf, type Entry } from './schema.js'
 
 const where = (u: string) => { const x = new URL(u); return { host: x.host, path: x.pathname.replace(/\/+$/, '') } }
 
@@ -161,6 +162,16 @@ export function adopt(ctx: Ctx, list: Entry[]): string[] {
   return done
 }
 
+/**
+ * The review step of a catalog connection, with each tool's class (the entry's own table, then the name's leading verb) and the scopes the sign-in asks for. Additive: the generic
+ * Add dialog never sees them. Annotations are not available before approval, so a tool the entry does not list as a read shows as a change; after approval the stored hints may relax that.
+ */
+export function withClasses(e: Entry, r: Record<string, unknown>): Record<string, unknown> {
+  const tools = Array.isArray(r.tools) ? (r.tools as { name: string; description: string }[]).map((t) => ({ ...t, class: classify({ name: t.name }, { table: tableOf(e), trustHints: e.tools?.trustReadOnlyHints === true }) })) : r.tools
+  const scopes = e.auth?.kind === 'oauth' ? e.auth.scopes : undefined
+  return { ...r, tools, ...(scopes?.length ? { scopes } : {}) }
+}
+
 /** The card of a catalog entry that is not connected yet: no tools, Connect opens the catalog page, and the real manifest replaces it under the same id. */
 export function placeholder(ctx: Ctx, e: Entry): PluginManifest {
   const id = pluginId(e.id)
@@ -186,7 +197,8 @@ export function placeholder(ctx: Ctx, e: Entry): PluginManifest {
       // Only a bring-your-own app reads the typed client id and secret from the request.
       for (const k of ['step', 'ticket', 'hash', 'redirectUri', 'code', 'state', 'iss', 'error', ...(pol.strategy?.kind === 'byo' ? ['clientId', 'clientSecret'] : [])]) if (k in input) keep[k] = input[k]
       const ports = e.auth?.kind === 'oauth' ? e.auth.redirectPorts : undefined
-      return connectRemote(c, { name: e.name, url, input: keep, integration: { id: e.id, ...(variant ? { variant } : {}) }, ...pol, ...(ports?.length ? { ports } : {}) })
+      const r = await connectRemote(c, { name: e.name, url, input: keep, integration: { id: e.id, ...(variant ? { variant } : {}) }, ...pol, ...(ports?.length ? { ports } : {}) })
+      return r.step === 'review' ? withClasses(e, r) : r
     },
     async disconnect() { /* nothing is connected */ },
   }
