@@ -88,7 +88,7 @@ function sweepRule(sel, body, masked) {
   const ds = declsOf(body, masked)
   const sels = splitSel(sel)
   // NM-012: scrollbar pseudo-elements
-  if (sels.some((s) => s.includes('::-webkit-scrollbar'))) {
+  if (sels.some((s) => s.includes('::-webkit-scrollbar')) && sel.trim() !== '::-webkit-scrollbar') { // the bare global rule in styles.css stays (owner: no scrollbars)
     const keep = sels.filter((s) => !s.includes('::-webkit-scrollbar'))
     if (!keep.length) return null
     sel = keep.join(', ')
@@ -98,7 +98,7 @@ function sweepRule(sel, body, masked) {
     if (d.prop.startsWith('--')) continue
     if (d.prop === 'cursor' && /^pointer\b/.test(d.value) && !isLinkRule(sel)) drop.push(d)
     else if (d.prop === 'cursor' && /^not-allowed\b/.test(d.value)) drop.push(d)
-    else if (d.prop === 'scrollbar-width' && d.value === 'none' && !isStripRule(sel)) drop.push(d)
+    else if (d.prop === 'scrollbar-width' && d.value === 'none' && !isStripRule(sel) && sel.trim() !== '*') drop.push(d)
     else if ((d.prop === 'transform' || d.prop === 'scale' || d.prop === 'translate') && sels.every((s) => /:active/.test(s))) drop.push(d) // a mixed list (`.a, .a:active`) carries a position: by hand
   }
   let nb = without(body, drop)

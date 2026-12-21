@@ -18,10 +18,11 @@ test('NM-010: cursor: pointer goes from every rule that is not a link; links, te
   assert.equal(isLinkRule('.md a, .x'), false, 'every selector of the list must be a link selector')
 })
 
-test('NM-012: scrollbar rules go; scrollbar-width: none stays only on the horizontal strips', () => {
-  assert.equal(sweepCss('::-webkit-scrollbar { display: none; }\n.a { color: red; }'), '.a { color: red; }')
+test('NM-012: scrollbar rules go; scrollbar-width: none stays only on the horizontal strips and the global hide', () => {
+  assert.equal(sweepCss('::-webkit-scrollbar { display: none; }\n.a { color: red; }'), '::-webkit-scrollbar { display: none; }\n.a { color: red; }', 'the global hide stays')
+  assert.equal(sweepCss('.x::-webkit-scrollbar { display: none; }\n.a { color: red; }'), '.a { color: red; }')
   assert.equal(sweepCss('.a::-webkit-scrollbar, .b { width: 0; }'), '.b { width: 0; }', 'a mixed list loses only the pseudo selector')
-  assert.equal(sweepCss('* { scrollbar-width: none; }'), '')
+  assert.equal(sweepCss('* { scrollbar-width: none; }'), '* { scrollbar-width: none; }')
   assert.equal(sweepCss('.rail-scroll { overflow-y: auto; scrollbar-width: none; }'), '.rail-scroll { overflow-y: auto; }')
   assert.equal(sweepCss('.bs-list { overflow-x: auto; scrollbar-width: none; }'), '.bs-list { overflow-x: auto; scrollbar-width: none; }')
   assert.equal(sweepCss('.top-rail .bs-scroll { scrollbar-width: none; }'), '.top-rail .bs-scroll { scrollbar-width: none; }')
