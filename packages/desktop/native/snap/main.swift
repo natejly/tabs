@@ -1,6 +1,6 @@
 // boathouse-snap: SnapShots helper (macOS).
 //   boathouse-snap windows               -> JSON array of on-screen app windows, front to back
-//   boathouse-snap text <pid> <windowId> -> the window's accessibility text, one line per element (exit 3 = no Accessibility)
+//   boathouse-snap text <pid> <windowId> -> the window's accessibility text, one line per element, never a secure (password) field (exit 3 = no Accessibility)
 import Cocoa
 import ApplicationServices
 
@@ -46,6 +46,9 @@ func text(pid: pid_t, windowId: CGWindowID) {
   func walk(_ e: AXUIElement, _ depth: Int) {
     if nodes >= MAX_NODES || chars >= MAX_CHARS { return }
     nodes += 1
+    // A password field's text is never read, and nothing under it is walked. Native secure fields have the AXSecureTextField subrole; other toolkits say it in the role or its description.
+    let kind = [kAXRoleAttribute, kAXSubroleAttribute, kAXRoleDescriptionAttribute].compactMap { attr(e, $0 as String) as? String }.joined(separator: " ").lowercased()
+    if kind.contains("securetext") || kind.contains("secure text") || kind.contains("password") { return }
     let role = (attr(e, kAXRoleAttribute as String) as? String ?? "").replacingOccurrences(of: "AX", with: "")
     var parts: [String] = []
     for a in [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute] {

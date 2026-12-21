@@ -20,6 +20,7 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'POST /api/devices/pair/requests/:id': 'owner', // the owner's yes or no to a pairing code the `tabs` command asked for; handler refuses the command's own token
   'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
   'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
   'POST /api/provider-updates/cancel': 'owner',
@@ -187,6 +188,13 @@ const CLASS: Record<string, Class> = {
   'PUT /api/local-endpoint': 'owner',
   'PUT /api/meetings/prefs': 'owner',
   'POST /api/missions': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'DELETE /api/workflows/files/:file': 'owner', // a definition file is code that runs (C9 #1772)
+  'PUT /api/workflows/files/:file': 'owner',
+  'POST /api/workflows/files/:file/check': 'owner', // a check runs the file's top level
+  'POST /api/claude-code/sessions/manual-order': 'owner', // C5 #1758, gated with denyNonOwner
+  'PUT /api/sourcecontrol/tokens/:kind': 'owner', // gated with denyNonOwner
+  'DELETE /api/sourcecontrol/tokens/:kind': 'owner',
+  'POST /api/sourcecontrol/check/:kind': 'owner',
   'PUT /api/workflows/modes/:workflow': 'owner', // what a workflow's agent steps may do without asking (C9): only the home device sets it
   'POST /api/workflows/reload': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/workflows/runs': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
@@ -548,8 +556,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/usage/reset': 'owner',
   'POST /api/usage/sources': 'owner',
   'POST /api/usage/sources/test': 'owner',
-  'POST /api/voice/speak': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
-  'POST /api/voice/transcribe': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/voice/speak': 'mixed', // an app client's device passes; the web side panel and bridge tokens get 403 (denyNonApp)
+  'POST /api/voice/transcribe': 'mixed', // same: denyNonApp
   'PUT /api/acp/agents': 'owner',
   'PUT /api/claude-code/machine': 'owner',
   'PUT /api/claude-code/project-defaults/env': 'owner',
@@ -823,6 +831,7 @@ const MIXED_PROOF: Record<string, string> = {
   'POST /api/claude-code/sessions/:id/attachments': 'plugins/claude-code/attachroutes.test.ts (phone: same caps; side-panel device 403)', 'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'plugins/claude-code/attachroutes.test.ts', 'PUT /api/claude-code/sessions/:id/goal': 'plugins/claude-code/attachroutes.test.ts (side-panel device 403)',
   'POST /api/boathouse-browser/:id/chooser': 'plugins/boathouse-browser/stream.test.ts (phone: watch and drive switches; other devices refused)',
   'POST /api/claude-code/sessions/:id/review/guide': 'plugins/claude-code/reviewguide.test.ts (a paired iPhone only with the phone-review switch on; other devices refused)',
+  'POST /api/voice/speak': 'plugins/voice/voice.test.ts (web and telegram device tokens refused)', 'POST /api/voice/transcribe': 'plugins/voice/voice.test.ts (web and telegram device tokens refused)',
   'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)', 'DELETE /api/devices/:id': 'plugins/devices (notPhone, home machine refused)',
 }
 test('every mixed route names its proof', () => {
