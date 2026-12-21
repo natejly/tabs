@@ -25,15 +25,15 @@ export function sourceOf(ctx: Ctx, id: string | undefined): Source | null {
 }
 export const tokenOf = (ctx: Ctx, s: Source): string | undefined => s.tokenSealed ? open(ctx.cfg.dataRoot, s.tokenSealed) : undefined
 
-/** The backend for a source id (this Mac when absent). A machine over SSH gets its helpers installed on its first listing. */
-export function backendFor(ctx: Ctx, id: string | undefined): Backend {
+/** The backend for a source id (this Mac when absent). A machine over SSH gets its helpers installed on its first listing, but only when `mayInstall` (the owner's own panel and source test): a Bot's read-only device_list never runs brew or pipx on another Mac. */
+export function backendFor(ctx: Ctx, id: string | undefined, mayInstall = false): Backend {
   const s = sourceOf(ctx, id)
   if (!s) return simBackend(runner.run)
   if (s.kind === 'ssh') {
     const b = simBackend(sshRun(s))
     return { ...b, async list() {
       const m = helperRuns.get(ctx) ?? (helperRuns.set(ctx, new Map()), helperRuns.get(ctx)!)
-      if (!s.helpersAt && !m.has(s.id)) m.set(s.id, ensureHelpers(s).then((r) => { if (!r.error) sources(ctx).put({ ...s, helpersAt: Date.now() }) }, () => undefined))
+      if (mayInstall && !s.helpersAt && !m.has(s.id)) m.set(s.id, ensureHelpers(s).then((r) => { if (!r.error) sources(ctx).put({ ...s, helpersAt: Date.now() }) }, () => undefined))
       await m.get(s.id)
       return b.list()
     } }
