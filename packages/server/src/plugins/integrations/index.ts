@@ -1,4 +1,5 @@
 import type { IntegrationItem, IntegrationsResponse } from '@boathouse/protocol'
+import { appOwner, type Principal } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { servers } from '../mcp/servers.js'
@@ -48,7 +49,7 @@ const integrations: PluginManifest = {
     const list = entries(ctx)
     // A read only: a device sees which services exist, the endpoints and scopes belong to the owner.
     app.get('/api/integrations', (c) => {
-      const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
+      const owner = appOwner((c as unknown as { get(k: string): unknown }).get('principal') as Principal | undefined)
       return c.json({ items: items(ctx, owner, list) } satisfies IntegrationsResponse)
     })
   },
