@@ -39,11 +39,12 @@ export const localKey = (ctx: Ctx): string | undefined => {
   if (!s.enc) return undefined
   try { const k = open(ctx.cfg.dataRoot, s.enc); rememberSecret(k); return k } catch { return undefined }
 }
+const sameOrigin = (a: string, b: string): boolean => { try { return new URL(a).origin === new URL(b).origin } catch { return false } }
 export function saveEndpoint(ctx: Ctx, url: string, key?: string, models?: string[]): void {
   const prev = saved(ctx)
   const next: Saved = { url: url.replace(/\/$/, '') }
   if (key) { rememberSecret(key); next.enc = seal(ctx.cfg.dataRoot, key); next.last4 = key.slice(-4) }
-  else if (prev.enc) { next.enc = prev.enc; next.last4 = prev.last4 }
+  else if (prev.enc && sameOrigin(prev.url, next.url)) { next.enc = prev.enc; next.last4 = prev.last4 } // a saved key never follows the owner to another host
   const ids = models ?? prev.models
   if (ids?.length) next.models = ids
   forgetResolvedBase(prev.url); forgetResolvedBase(next.url)
