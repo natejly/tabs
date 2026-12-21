@@ -12,6 +12,9 @@ import { BUILTIN } from './plugins/builtin.js'
 import { createCtx, type Ctx } from './ctx.js'
 import { TOKEN_TTL_MS } from './plugins/devices/index.js'
 
+/** The optIn coding plugins: a new Bot does not get them in production, the suite's Bots do (tests that care set `ctx.plugins.extraDefaults = []`). */
+export const CODING_FAMILY = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
+
 // readPower() shells out to `pmset`; a PATH stub that reports mains keeps tests from depending on the host's battery (policy() pauses indexing under 20%).
 const pmsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pmset-'))
 fs.writeFileSync(path.join(pmsetDir, 'pmset'), "#!/bin/sh\necho \"Now drawing from 'AC Power'\"\n", { mode: 0o755 })
@@ -76,6 +79,12 @@ export class FakeBox implements Sandbox {
     if (!command.includes('-newermt')) this.commands.push(command) // the end-of-turn new-files scan is bookkeeping, not something a test scripted
     return { output: `ran: ${command}\n`, exitCode: 0 }
   }
+  /** Argv arrays handed to execArgv (never joined into a string). */
+  argvCommands: string[][] = []
+  async execArgv(_a: string, argv: string[]) {
+    this.argvCommands.push(argv)
+    return { output: '', exitCode: 0 }
+  }
   readFile = async () => ''
   writeFile = async () => {}
   list = async () => ''
@@ -96,7 +105,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
     hidden: true, suggestable: false, defaultEnabled: false,
     provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
   }
-  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer'] /* the suite's Bots keep Bot computers; default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer', ...CODING_FAMILY] /* the suite's Bots keep Bot computers and the six coding plugins (production Bots start general: optIn); default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.update(ctx.agents.ensureMain().id, { autoMode: false }) // Auto is the product default; its tests opt in (no OpenAI key here, so Auto would park an unresolved card)
   ctx.settings.put({ pauseWhenLocked: false, pauseWhenLowPower: false /* this host's lock screen or Low Power Mode must not decide a test (P01) */, autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false }, allowUnsignedPlugins: true, loop: { toolSearch: 'off', ctxtree: false } /* the default model is claude-cli now: auto would defer tools behind tool_search, and the unset tree would tag every message with <m id/>; the suite's scripted calls expect neither (their tests opt in) */ }, 'owner') // production defaults are on; tests opt in
   const wakes: { botId: string; text: string }[] = []
@@ -109,7 +118,8 @@ export function priceModel(ctx: Ctx, model: string, priceIn: number, priceOut: n
   ctx.settings.put({ modelOverrides: { ...ctx.settings.get().modelOverrides, [model]: { priceIn, priceOut } } }, 'owner')
 }
 
-export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
+/** `ms` is a ceiling, not a delay: a passing wait returns the moment `cond` holds. 20 s so a fake CLI that starts late under heavy machine load (many parallel test jobs) does not flake. */
+export async function waitFor(cond: () => boolean, ms = 20000): Promise<void> {
   const end = Date.now() + ms
   while (!cond()) {
     if (Date.now() > end) throw new Error('waitFor timed out')

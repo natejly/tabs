@@ -111,6 +111,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/apps/mcp/local': 'owner',
   'PUT /api/apps/mcp/servers/:id': 'owner',
   'POST /api/apps/mcp/servers/:id/restart': 'owner',
+  // handler calls denyNonOwner(c) first (INT-2 trust switch)
+  'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'DELETE /api/apps/notify': 'owner',
   'PUT /api/apps/notify': 'owner',
   'PUT /api/bind': 'owner',
@@ -556,8 +558,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/usage/reset': 'owner',
   'POST /api/usage/sources': 'owner',
   'POST /api/usage/sources/test': 'owner',
-  'POST /api/voice/speak': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
-  'POST /api/voice/transcribe': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/voice/speak': 'mixed', // an app client's device passes; the web side panel and bridge tokens get 403 (denyNonApp)
+  'POST /api/voice/transcribe': 'mixed', // same: denyNonApp
   'PUT /api/acp/agents': 'owner',
   'PUT /api/claude-code/machine': 'owner',
   'PUT /api/claude-code/project-defaults/env': 'owner',
@@ -831,6 +833,7 @@ const MIXED_PROOF: Record<string, string> = {
   'POST /api/claude-code/sessions/:id/attachments': 'plugins/claude-code/attachroutes.test.ts (phone: same caps; side-panel device 403)', 'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'plugins/claude-code/attachroutes.test.ts', 'PUT /api/claude-code/sessions/:id/goal': 'plugins/claude-code/attachroutes.test.ts (side-panel device 403)',
   'POST /api/boathouse-browser/:id/chooser': 'plugins/boathouse-browser/stream.test.ts (phone: watch and drive switches; other devices refused)',
   'POST /api/claude-code/sessions/:id/review/guide': 'plugins/claude-code/reviewguide.test.ts (a paired iPhone only with the phone-review switch on; other devices refused)',
+  'POST /api/voice/speak': 'plugins/voice/voice.test.ts (web and telegram device tokens refused)', 'POST /api/voice/transcribe': 'plugins/voice/voice.test.ts (web and telegram device tokens refused)',
   'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)', 'DELETE /api/devices/:id': 'plugins/devices (notPhone, home machine refused)',
 }
 test('every mixed route names its proof', () => {

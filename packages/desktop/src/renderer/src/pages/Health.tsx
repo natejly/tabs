@@ -8,6 +8,7 @@ import { ErrorBanner, Sec, type Save } from './common'
 import { Switch, Button } from '../ui'
 import { useViewActive } from '../components/KeepAlive'
 import { t, localeTag } from '../../../shared/i18n'
+import { clock } from '../lib/timeFormat'
 
 const THRESHOLDS = [1, 3, 5, 10, 25, 50]
 
@@ -21,7 +22,7 @@ function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
             <ul className="list">
               {g.rows.map((r, i) => (
                 <li key={`${r.ts}${i}`} className="list-item">
-                  <span className={`badge ${levelBadge(r.level)}`}>{r.level}</span> <span className="hint">{new Date(r.ts).toLocaleTimeString(localeTag())} {r.scope}</span> {r.msg}
+                  <span className={`badge ${levelBadge(r.level)}`}>{r.level}</span> <span className="hint">{clock(r.ts, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} {r.scope}</span> {r.msg}
                 </li>
               ))}
             </ul>

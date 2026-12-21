@@ -38,18 +38,22 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
 
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
- * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
+ * with `ctx.plugins.register(manifest)`.
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Stays out of a new Bot's starting list (and out of "On for new Bots") even when `defaultEnabled`; the owner adds it per Bot. Stored Bots are never touched. */
+  optIn?: boolean
+  /** Installable apps are turned on for every Bot when first seen. `false` skips that: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
+  autoEnable?: false
   /** Slot implementations this plugin offers (built-in plugins only). */
   provides?: Provision[]
   /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */
   consumes?: SlotId[]
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
-  /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). */
-  forProvider?(provider: AnyProviderId, ctx: Ctx, agent: Agent, readOnly?: boolean): { tools?: ToolDef[]; serverTools?: ToolParam[] }
+  /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). `model` is the turn's model id when known. */
+  forProvider?(provider: AnyProviderId, ctx: Ctx, agent: Agent, readOnly?: boolean, model?: string): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**
@@ -200,6 +204,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
     /** Tool -> source of untrusted content its result may carry (undefined = none). A returned source taints the turn. Union only: it sees just the output, so it can add taint, never clear it. */
     untrustedFrom?: Record<string, (output: string) => string | undefined>
     destructive?: string[]
+    /** Tools that accept only Ask or Block: a stored Allow reads back as Ask, and the owner's route refuses to store Allow. */
+    noAllow?: string[]
     /** Tool -> extra Skip floors; the kernel's own floor wins and the first entry is the plugin floor. */
     floors?: Partial<Record<string, SkipFloor[]>>
     /** Typed only. The kernel keeps reading `ToolDef.surface`: a plugin-supplied surface could replace a stricter one. */

@@ -186,7 +186,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .wg-srow-title { font-weight: 500; color: var(--text-2); white-space: nowrap; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .wg-srow-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .wg-srow.bad > summary svg { color: var(--bad); }
-.wg-srow-body { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1) 0 0 var(--s-4); }
+.wg-srow-body { white-space: pre-wrap; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1) 0 0 var(--s-4); }
 .wg-srow > .wg-card { margin-top: var(--s-1); }
 
 /* Numbered choice (single pick, 2-9 options): full-width rows with the key that answers them, in our flat card style. */

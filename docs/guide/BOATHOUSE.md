@@ -43,6 +43,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/fresh` (aliases `/clear`, `/new`): start fresh. A Bot has one chat, like a person you message. Start fresh drops a thin divider ("New topic") into it; from there the Bot starts with a clean slate (its memory and instructions still apply) and the history stays above, visible and scrollable. It is also in the chat menu (the three dots at the top right). Start fresh waits while the Bot is replying or an approval is waiting. For parallel work, ask or make another Bot.
 - `/stop`: stop the Bot's current work.
 - `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Plan is its own toggle: the Plan button under the message box, or ⌘⇧P (Ctrl+Shift+P off the Mac).
+- `/btw <text>`: add a side note without derailing the current work.
 - `/ask`, `/review`, `/act`: set this chat's permission step. **Ask first**: the Bot asks before every write or send. **Auto (review, then act)**: a reviewer checks writes and sends. **Act on its own**: runs without asking after a confirm, except sending as you, payments and saved secrets (force pushes and hard resets are approved too) (`/auto` and `/skip` still work as aliases of `/review` and `/act`). Shift+Tab in the composer (or ⌘⇧M, Ctrl+Shift+M off the Mac) cycles the three steps; the chip shows the chat's step, or your Settings > Approvals & privacy level when the chat has none of its own.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
@@ -50,7 +51,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/knowledge`: open the Knowledge tab (instructions and files).
 - `/code [prompt|stop]`: run a Claude Code session.
 - `/library`: open the Library tab (this Bot's canvases).
-- `/computer`: open the Computer tab (the Bot's computer).
+- `/screen` (alias `/computer`): open the Computer tab (the Bot's computer).
 - `/edit`: edit this Bot.
 - `/model <model|default>`: set this Bot's model. Dev mode only.
 - `/dev`: turn Dev mode on or off (also Cmd+Shift+T, or View > Dev mode).
@@ -218,7 +219,7 @@ Use Cmd on Mac, Ctrl elsewhere.
 - Cmd+T: new tab, a blank page to pick a Bot, browser, file, canvas or local page.
 - Cmd+W: close the open tab (a file with unsaved changes asks first). A Bot's chat is not a tab: Cmd+W does nothing on it unless the window is split, where it closes the focused tile. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the tab. In a pop-out window Cmd+W closes that window.
 - Cmd+Shift+W: close the window (Cmd+W no longer does).
-- Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B steps the sidebar through full, icons only and hidden, then back to full.
+- Cmd+B or Cmd+\ : hide or show the sidebar (Ctrl+Cmd+S does the same; View > Hide Sidebar shows Cmd+B; also the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window.
 - Cmd+, : Settings.
 - Cmd+. : stop the current run.
 - Option+Space: quick entry from any app (change it in Settings > Voice).

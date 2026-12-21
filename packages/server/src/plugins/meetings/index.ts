@@ -7,6 +7,7 @@ import { startSweep, unindexMeeting } from './rag.js'
 import { meetingRoutes, recoverStale } from './routes.js'
 import { getTranscriber, transcriberHint } from './slots.js'
 import { meetings, segments, segsOf } from './store.js'
+import { clearSpeakers, purgeSpeakers } from './diarize.js'
 import { meetingTools } from './tools.js'
 
 const GUIDE = 'Meeting notes are files; use meeting_transcript only for exact quotes; meeting_search finds lines across meetings; follow-ups use gmail_draft/tasks and need the owner\'s approval in a tainted turn.'
@@ -52,8 +53,10 @@ const plugin: PluginManifest = {
   start: startSweep,
   halt: () => 0, // the sweep is a local re-index of transcripts that never acts for the owner or sends anything; Stop all lets it finish
   onAgentDelete: (ctx, agentId) => {
-    for (const m of meetings(ctx).list(agentId)) { unindexMeeting(ctx, m.id); delHints(ctx, m.id); for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id) }
+    const spk: string[] = []
+    for (const m of meetings(ctx).list(agentId)) { unindexMeeting(ctx, m.id); delHints(ctx, m.id); clearSpeakers(m.id); for (const s of segsOf(ctx, m.id)) { if (s.speaker) spk.push(s.speaker); segments(ctx).del(s.id) } }
     meetings(ctx).delByAgent(agentId)
+    purgeSpeakers(ctx, spk)
   },
   routes: meetingRoutes,
 }

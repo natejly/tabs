@@ -3,7 +3,7 @@ import type { Agent } from '@boathouse/protocol'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { webTarget } from '../../../shared/webUrl'
-import { Avatar, Button, Menu, MenuTrigger, type MenuEntry } from '../ui'
+import { Avatar, Button, Menu, MenuTrigger, Switch, Tip, type MenuEntry } from '../ui'
 import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { FloatButton } from './FloatingPreview'
@@ -35,7 +35,7 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
   /** The page tried to open a popup with no click behind it: a "Popup blocked" chip beside the address, answered with Allow once, Always allow this site, or Keep blocking. */
   blocked?: { site: string; count: number; answer(a: boolean | null): void }
   /** An HTML file shown as a page: a read-only "file" chip with its name stands where the address is, and View source swaps the page for the text. */
-  file?: { name: string; viewing: boolean; toggle(): void }
+  file?: { name: string; viewing: boolean; toggle(): void; /** An HTML page's own switch: no internet unless the owner allows it for this page. */ net?: { on: boolean; set(on: boolean): void } }
   /** A pending site-permission request (Allow, Allow this time, Block): drawn under the lock icon. */
   prompt?: ReactNode
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
@@ -133,6 +133,7 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
         ? <div className="wtb-file" role="group" aria-label={t('File page')} title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />{t('File')}</span><span className="wtb-file-name truncate">{file.name}</span></div>
         : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{url ? <BlockedPerms url={url} /> : null}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
       {file && chipEls}
+      {file?.net && <Tip label={t('Off: the page cannot send or load anything from the internet. On: it can, and it then runs on its own, with no access to the other files beside it.')}><span className="wtb-net"><Switch checked={file.net.on} onChange={file.net.set} label={t('Allow internet for this page')} showLabel /></span></Tip>}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? t('View page') : t('View source')}</Button>}
       {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label={t('Point at an element')} aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
       {!slim && <FloatButton id={tabId} />}
