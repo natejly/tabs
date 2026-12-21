@@ -40,7 +40,9 @@ remote.via = (ctx, agentId) => peerOf(ctx, agentId)?.id
 remote.run = async (ctx, hostId, o: RunOpts, signal): Promise<RunResult> => {
   const p = peerOf(ctx, o.agentId)
   if (!p || p.id !== hostId) throw new Error('The computer hosting this Bot is not linked any more.')
-  const rel = path.relative(homeOf(ctx, o.agentId), o.cwd)
+  // Compare canonical paths on both sides (macOS aliases /var to /private/var).
+  const home = resolveIn(homeOf(ctx, o.agentId))
+  const rel = path.relative(home, resolveIn(home, o.cwd))
   if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('That folder is outside the Bot computer.')
   if (signal?.aborted) throw new Error('Cancelled')
   // A placeholder record exists before the relay call, so Stop (and the abort below) can reach the host process while the call is in flight.
