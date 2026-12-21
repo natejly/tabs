@@ -10,6 +10,7 @@ import { commandPrefs } from './commands'
 import { dictationPrefs, shortcutClash, validateDictationPatch } from './dictationLogic'
 import { snapShotWithDefaults, validateSnapShotPatch } from './snapShotLogic'
 import { cleanSitePerms } from './sitePerms'
+import { cleanTheme } from './windowLifecycleLogic'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
 
@@ -32,6 +33,12 @@ export const getDevMode = (): boolean => { const s = read(); return (s.devMode ?
 export function setDevMode(devMode: boolean): void {
   const { advancedMode: _legacy, ...rest } = read()
   write({ ...rest, devMode })
+}
+
+/** The app theme main last heard ('system' or a built-in id): the next launch paints its window background from it before the page loads (NM-019). */
+export const getSavedTheme = (): string => cleanTheme(read().theme)
+export function setSavedTheme(theme: string): void {
+  if (read().theme !== theme) write({ ...read(), theme })
 }
 
 /** Thin client: with a remote active, this run never starts or falls back to the local server. Takes effect at next launch. */

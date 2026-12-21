@@ -23,6 +23,7 @@ import { HALTED, liveRec, save } from './runner.js'
 import type { Rec } from './store.js'
 import { AGENT_MCP_READ, AGENT_MCP_TOOLS, agentAddOn, agentMcpTools, callAgentRead, callAgentWrite } from '../code-mcp/agentadd.js'
 import { callHandoff, callWtRead, WT_READS, WT_TOOLS, WT_WRITE, wtTools } from './wttools.js'
+import { scrubByPlugins } from '../scrubhooks.js'
 
 /**
  * The Boathouse browser inside a Claude Code session (SDK and TUI): one loopback MCP host per live session, one tool, `boathouse_browser`, restricted to ALLOWED.
@@ -183,10 +184,10 @@ export function writeSdkMcpConfig(ctx: Ctx, id: string, servers: unknown): strin
 export function closeBrowserMcp(ctx: Ctx, id: string): void {
   fs.rmSync(mcpFile(ctx, id), { force: true })
   fs.rmSync(sdkMcpFile(ctx, id), { force: true })
+  dropTemp(id) // also for a session whose host is gone (a restart): its temp folder holds the owner's typed secrets
   const h = hosts(ctx).get(id)
   if (!h) return
   hosts(ctx).delete(id)
-  dropTemp(id)
   h.ac.abort()
   h.host.close()
   const sess = mods?.B.browsersOf(ctx).sessions.get(h.botId)
@@ -243,8 +244,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   const t = { ...base, mSessionId: `code:${rec.id}` }
   const scrub = (x: string): string => {
     x = ctx.vault?.scrubAll?.(x) ?? x
-    for (const m of ctx.plugins.list()) if (m.scrubToolResult) try { x = m.scrubToolResult(ctx, agent, NAME, x) } catch { /* a plugin's scrub never fails a call */ }
-    return x
+    return scrubByPlugins(ctx, agent, NAME, x) // fails closed
   }
   const fail = (x: string): McpResult => errResult(scrub(x))
   const act = args.action

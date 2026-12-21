@@ -38,6 +38,7 @@ export function viewState(ctx: Ctx, id: string, page?: { tabId?: string; url?: s
 /** One Bot's live feed to every open Browser tab: screencast frames, state, and (only while the owner holds the browser) input going back. */
 class Feed {
   viewers = new Set<WebSocket>()
+  private mayWatch = new Map<WebSocket, () => boolean>() // each socket's own right to watch, asked again every tick so a switch turned off ends its sockets
   private target?: { targetId: string; sid: string }
   private timer?: NodeJS.Timeout
   private off?: () => void
@@ -49,8 +50,9 @@ class Feed {
   private extras?: StreamExtras
   constructor(private ctx: Ctx, private id: string) {}
 
-  add(ws: WebSocket): void {
+  add(ws: WebSocket, mayWatch?: () => boolean): void {
     this.viewers.add(ws)
+    if (mayWatch) this.mayWatch.set(ws, mayWatch)
     if (this.lastState) ws.send(this.lastState)
     if (this.last) ws.send(JSON.stringify(this.last))
     for (const m of this.extras?.current() ?? []) ws.send(JSON.stringify(m))
@@ -59,7 +61,7 @@ class Feed {
   }
   /** `took`: the tabs this viewer took over (`true`: the Bot's whole browser). A closed window hands each of those back, not the Bot's other tabs. A viewer can hold several (the desktop shares one socket for all of a Bot's pages). */
   remove(ws: WebSocket, took?: string | true | ReadonlySet<string | true>): void {
-    this.viewers.delete(ws)
+    this.viewers.delete(ws); this.mayWatch.delete(ws)
     for (const k of took === undefined ? [] : typeof took === 'object' ? took : [took]) {
       const tab = typeof k === 'string' ? k : undefined
       if (holds(this.ctx, this.id, tab) && handBack(this.ctx, this.id, undefined, tab)) {
@@ -122,6 +124,7 @@ class Feed {
   }
   /** The tab the Bot (or owner) is on, its address and history. Never mutates the Bot's session. */
   tick(): Promise<void> {
+    for (const [ws, ok] of this.mayWatch) if (!ok()) { try { ws.close(4403, 'not allowed') } catch { /* already closed */ } this.mayWatch.delete(ws) } // its close handler runs remove()
     if (!this.viewers.size) return Promise.resolve()
     return (this.inflight ??= this.poll().finally(() => { this.inflight = undefined }))
   }
@@ -217,7 +220,7 @@ export function viewUpgrades(ctx: Ctx) {
       actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
         const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         const took = new Set<string | true>() // every tab this socket holds
-        feed.add(ws)
+        feed.add(ws, () => !!watchPrincipal(ctx, principal))
         ws.on('error', () => {})
         ws.on('message', bindActor((raw) => {
           let msg: BrowserClientMsg

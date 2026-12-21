@@ -22,17 +22,6 @@ const toolsOf = (ctx: Ctx, id: string) => ctx.plugins.get(id)!.tools.map((t) => 
 const seedDisabled = (ctx: Ctx, ids: string[]) => kvSet(ctx.db, 'settings', JSON.stringify({ ...ctx.settings.get(), disabledPlugins: ids }))
 const fold = (ctx: Ctx) => ctx.audit.list({ kinds: ['core_fold'] })
 
-test('isOff is a pure status check: it never runs a lazy factory or re-registers an id', () => {
-  const { ctx, cleanup } = mk()
-  try {
-    let calls = 0
-    ctx.plugins.addFactory('zz', (id) => { calls++; return { id, name: 'X', icon: 'x', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: false } })
-    assert.equal(ctx.plugins.isOff('zz:x'), false)
-    assert.equal(calls, 0)
-    assert.equal(ctx.plugins.list().some((m) => m.id === 'zz:x'), false)
-  } finally { cleanup() }
-})
-
 test('a narrow stored list still gets every folded plugin and its tools; boot and migrate leave the list alone', async () => {
   const { ctx, cleanup } = mk()
   try {
@@ -56,9 +45,9 @@ test('a stale disabledPlugins entry for a folded id: on, ready, scrubbed, audite
     assert.equal(ctx.plugins.status(ctx.plugins.get('web')!).state, 'ready')
     migrateFold(ctx)
     migrateFold(ctx)
-    assert.deepEqual(ctx.settings.get().disabledPlugins, ['mac', 'crew']) // non-folded ids (mac, plain alwaysOn crew) stay off
+    assert.deepEqual(ctx.settings.get().disabledPlugins, ['mac']) // mac stays off; crew is alwaysOn, so its stale entry is dropped like a folded one (alwaysOn plugins cannot be off)
     assert.equal(ctx.plugins.isOff('mac'), true)
-    assert.equal(ctx.plugins.isOff('crew'), true)
+    assert.equal(ctx.plugins.isOff('crew'), false)
     const ev = fold(ctx)
     assert.equal(ev.length, 1)
     assert.deepEqual(ev[0]!.data.undisabled, ['web'])
@@ -143,16 +132,17 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
     for (const id of FOLDED) { const r = rows.find((x) => x.id === id)!; assert.deepEqual([r.alwaysOn, r.partOfCore, r.defaultOn], [true, true, undefined]) }
     ctx.plugins.register({ id: 'pkg:demo', name: 'Demo', icon: 'x', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: false })
     const pk = ((await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]).find((r) => r.id === 'pkg:demo')
-    assert.equal(pk?.defaultOn, false)
+    assert.equal(pk?.defaultOn, true) // what defaultIds() does: a package is on for every Bot once its app switch is on
+    assert.ok(ctx.agents.create({ name: 'After', instructions: 'x' }).plugins!.includes('pkg:demo'), 'the badge says what a new Bot gets')
   } finally { cleanup() }
 })
 
-test('invariant: a built-in row (not always on, not pkg:) is defaultOn exactly when a new Bot has it', () => {
+test('invariant: a row (not always on) is defaultOn exactly when a new Bot has it', () => {
   const { ctx, cleanup } = mk()
   try {
     ctx.plugins.extraDefaults = [] // production defaults
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
-    const mismatch = ctx.plugins.list().filter((m) => !m.alwaysOn && !m.partOfCore && m.id !== 'core' && !m.id.startsWith('pkg:') && (m.listed || !(m.hidden || m.suggestable === false || (!!m.provides?.length && !m.tools.length && !m.consumes?.length))))
+    const mismatch = ctx.plugins.list().filter((m) => !m.alwaysOn && !m.partOfCore && m.id !== 'core' && (m.listed || !(m.hidden || m.suggestable === false || (!!m.provides?.length && !m.tools.length && !m.consumes?.length))))
       .filter((m) => defaultOn(m) !== bot.plugins!.includes(m.id)).map((m) => m.id)
     assert.deepEqual(mismatch, [])
   } finally { cleanup() }

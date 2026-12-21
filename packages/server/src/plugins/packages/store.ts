@@ -261,7 +261,7 @@ export async function remove(ctx: Ctx, id: string): Promise<void> {
   const source = pluginId(id)
   for (const p of row.members.plugins) { await forget(ctx, p.slice(4)); await ctx.plugins.purgeSource(p) }
   for (const n of row.members.skills) dropSkill(ctx, n)
-  for (const a of ctx.agents.list()) if (a.plugins?.includes(source)) rawCtx(ctx).agents.update(a.id, { plugins: a.plugins.filter((p) => p !== source) })
+  for (const a of ctx.agents.list()) if (a.plugins?.includes(source)) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== source) })
   await ctx.plugins.purgeSource(source)
   ctx.plugins.unregister(source)
   setOff(ctx, source, false)

@@ -22,7 +22,7 @@ const FIVE_MIN = 5 * 60_000
 export async function mintJoinBundle(d: MintDeps, label = 'Phone'): Promise<JoinBundle> {
   const included: JoinBundle['included'] = [], skipped: JoinBundle['skipped'] = [], nodes: JoinNode[] = []
   let expiresAt = Infinity
-  const post = (base: string, token: string, url: string) => d.fetch(`${base}/api/devices/pair/start`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url, grant: 'owner', secrets: false, label }), signal: AbortSignal.timeout(5000) })
+  const post = (base: string, token: string, url: string) => d.fetch(`${base}/api/devices/pair/start`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url, grant: 'owner', secrets: false, label, phone: true }), signal: AbortSignal.timeout(5000) })
   await Promise.all(d.backends.map(async (b) => {
     const skip = (reason: string) => { skipped.push({ name: b.name, reason }) }
     let reach: string, base: string, token: string

@@ -1,5 +1,4 @@
 import { log } from '../../log.js';
-import { rawCtx } from '../../rawctx.js'
 import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { MemoryScope } from '@boathouse/protocol'
@@ -14,7 +13,7 @@ import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
 import { snippet } from '../../search.js'
 import { quoted } from '../../eventline.js'
-import { rememberLine } from './decide.js'
+import { publish, rememberLine } from './decide.js'
 import { dayIn } from '../optmem/optmem.js'
 import { refuseSecret } from './secret.js'
 import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
@@ -158,9 +157,9 @@ const memory: PluginManifest = {
   booted: (ctx) => { if (!offline()) setTimeout(() => void catchUpAll(ctx), CATCHUP_DELAY_MS).unref() },
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
   migrate: (ctx) => {
-    for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) rawCtx(ctx).agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
+    for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
     if (kvGet(ctx.db, 'memory.plugin_given')) return
-    if (!kvGet(ctx.db, 'memory.migrated')) for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) rawCtx(ctx).agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
+    if (!kvGet(ctx.db, 'memory.migrated')) for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
     kvSet(ctx.db, 'memory.plugin_given', '1')
   },
   search: async (ctx, q) => {
@@ -176,6 +175,13 @@ const memory: PluginManifest = {
     app.get('/api/memories', async (c) => {
       const agentId = c.req.query('agentId') || undefined, scope = scopeQ(c.req.query('scope'))
       return c.json(await provider(agentId).list({ ...(agentId ? { agentId } : {}), ...(scope ? { scope } : {}) }))
+    })
+    // The summaries over a scope's lines (what the Summaries panel shows). Owner-only: the same bar as edit and delete.
+    app.get('/api/memories/tree', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const agentId = c.req.query('agentId') || undefined, scope = scopeQ(c.req.query('scope'))
+      const m = provider(agentId)
+      return c.json({ tree: m.tree ? await m.tree({ ...(agentId ? { agentId } : {}), ...(scope ? { scope } : {}) }) : [] })
     })
     // Owner-written note: same one-line/280-byte validation as memory_note, no model turn. `shared` writes the shared owner memory.
     app.post('/api/memories', async (c) => {
@@ -203,7 +209,10 @@ const memory: PluginManifest = {
       const { token } = z.object({ token: z.string() }).parse(await c.req.json())
       const l = undone.take(token)
       if (!l) throw new HttpError(404, 'Nothing to restore')
-      try { await provider(l.scope === 'bot' ? l.agentId : undefined).note(l.agentId, l.text, { scope: l.scope, ...(l.source ? { source: l.source } : {}), at: l.createdAt }) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      try {
+        const result = await provider(l.scope === 'bot' ? l.agentId : undefined).note(l.agentId, l.text, { scope: l.scope, ...(l.source ? { source: l.source } : {}), at: l.createdAt })
+        publish(ctx, l.agentId, l.scope, l.text, result, l.source) // searchable at once, like a new note
+      } catch (e) { throw new HttpError(400, errMsg(e)) }
       return c.json({ ok: true }, 201)
     })
     app.patch('/api/memories/:id', async (c) => {
@@ -230,18 +239,36 @@ const memory: PluginManifest = {
       const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
       const raw = await c.req.text()
       if (raw.length > IMPORT_MAX) throw new HttpError(413, 'Import is over 5 MB')
-      const rows = raw.split('\n').filter((l) => l.trim()).map((l, n) => {
-        try { return line.parse(JSON.parse(l)) } catch { throw new HttpError(400, `Line ${n + 1} is not a memory line`) }
-      })
-      rows.forEach((r, n) => { try { refuseSecret(ctx, r.text) } catch (e) { throw new HttpError(400, `Line ${n + 1}: ${errMsg(e)}`) } })
-      rows.sort((a, b) => a.createdAt - b.createdAt) // the log is ordered by index: import oldest first
+      const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim()
       const m = provider()
-      let imported = 0
+      // Every row is checked before anything is written: one bad line refuses the whole file, named by its line in the file.
+      const rows: (z.infer<typeof line> & { at: number })[] = []
+      raw.split('\n').forEach((l, n) => {
+        if (!l.trim()) return
+        let r: z.infer<typeof line>
+        try { r = line.parse(JSON.parse(l)) } catch { throw new HttpError(400, `Line ${n + 1} is not a memory line`) }
+        try {
+          refuseSecret(ctx, r.text)
+          m.check?.(r.text) // one line, 280 bytes
+          if (r.scope === 'bot' && !ctx.agents.get(r.agentId)) throw new Error('No such Bot')
+        } catch (e) { throw new HttpError(400, `Line ${n + 1}: ${errMsg(e)}`) }
+        rows.push({ ...r, at: n })
+      })
+      rows.sort((a, b) => a.createdAt - b.createdAt || a.at - b.at) // the log is ordered by index: import oldest first
+      // A clean line and an untrusted line with the same text are different memories: the key says which one it is.
+      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${untrustedLabel(source) ? 'untrusted' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
+      const have = new Set((await m.list({})).map((l) => keyOf(l.scope, l.agentId, l.text, l.source)))
+      let imported = 0, skipped = 0
       for (const r of rows) {
-        try { await m.note(r.agentId, r.text, { scope: r.scope, ...(r.source ? { source: r.source } : {}), at: r.createdAt }) } catch (e) { throw new HttpError(400, `Line ${imported + 1}: ${errMsg(e)}`) }
-        imported++
+        const k = keyOf(r.scope, r.agentId, r.text, r.source)
+        if (have.has(k)) { skipped++; continue }
+        try {
+          const result = await m.note(r.agentId, r.text, { scope: r.scope, ...(r.source ? { source: r.source } : {}), at: r.createdAt })
+          publish(ctx, r.agentId, r.scope, r.text, result, r.source) // searchable at once, like POST /api/memories
+        } catch (e) { throw new HttpError(400, `Line ${r.at + 1}: ${errMsg(e)}`) }
+        have.add(k); imported++
       }
-      return c.json({ imported })
+      return c.json({ imported, skipped })
     })
   },
 }

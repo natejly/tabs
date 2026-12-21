@@ -141,13 +141,13 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
   })
   // Large text in slices (Preview.truncated files) and image/audio/video bytes. Same containment and the same phone read access as GET file; not for sessions on another computer.
   app.get(`${base}/file/range`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadRange(ctx, s, c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))) } catch (e) { return refuse(() => { throw e }) } } // "Load anyway"
     return c.json(refuse(() => readRange(confine(s.cwd), c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))))
   })
   app.get(`${base}/file/raw`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Media opens only on the computer the session runs on')
     const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? ''))
