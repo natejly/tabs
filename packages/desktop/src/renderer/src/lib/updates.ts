@@ -20,6 +20,13 @@ export function updateLine(s: DesktopUpdateStatus | null): string {
   }
 }
 
+/** What the Update dialog says when nothing is offered. "Everything is up to date." is only true once the check finished and found nothing newer; while checking, after a failed check, for a copy that cannot update itself, or before any check, the dialog says what is really the case. */
+export function nothingToUpdateLine(app: DesktopUpdateStatus | null): string {
+  if (!app || app.phase === 'up-to-date') return 'Everything is up to date.'
+  if (app.phase === 'checking') return 'Checking for updates…'
+  return updateLine(app)
+}
+
 export interface Summary { show: boolean; app: boolean; /** Remote servers (SSH environments) running an older runtime than this Mac builds. */ remote: SshEnvView[]; /** CLIs Tabs can update. */ updatable: ProviderUpdateRow[]; /** Outdated CLIs Tabs does not own: a command to copy. */ skipped: ProviderUpdateRow[] }
 /** What the sidebar Update button offers: the app's own update (available, downloading or ready), the outdated coding CLIs and the remote servers behind this Mac's runtime. Shows when any has something. */
 export function summarize(app: DesktopUpdateStatus | null, p: ProviderUpdateState | null, remote: SshEnvView[] = []): Summary {
