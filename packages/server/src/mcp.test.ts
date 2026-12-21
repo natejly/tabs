@@ -134,7 +134,7 @@ test('tools: namespaced and sanitised, 1024-char descriptions, never hot, raw sc
   assert.ok(m.tools.every((t) => t.write === true && t.inputSchema && (t.inputSchema as { type: string }).type === 'object'))
   const a = s.ctx.agents.update(s.main.id, { plugins: ['core', `mcp:${id}`] })
   s.ctx.settings.put({ loop: { toolSearch: 'native' } }, 'owner') // Core's folded tools make the default (auto) mode scoped, which lists cold tools only via load_tools
-  const snap = buildSnapshot(s.ctx, a)
+  const snap = buildSnapshot(s.ctx, a, { provider: 'anthropic' }) // no provider = no tool search, since MA-4
   const params = snap.params.filter((p) => (p as { name: string }).name.startsWith('mcp_')) as unknown as { defer_loading?: boolean; strict?: boolean; input_schema: { properties?: object } }[]
   assert.equal(params.length, 3)
   assert.ok(params.every((p) => p.defer_loading === true && !p.strict && p.input_schema.properties && 'q' in p.input_schema.properties)) // deferred even though there are few tools
