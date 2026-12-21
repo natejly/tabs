@@ -907,7 +907,7 @@ export const writeVars = (cmd: string): { dyn: boolean; lits: string[] } => {
     if (RESET_LITS.has(name)) vars.clear()
     if (name === 'cd' || name === 'pushd') { if (a.dyn || args.some((x) => !isFlag(x) && dynamic(x))) cdDyn = true; continue }
     const isWriter = WRITER_NAMES.has(name) || ((name === 'sed' || name === 'perl') && args.some((x) => x === '--in-place' || x.startsWith('--in-place=') || (/^-[^-]/.test(x) && short(x, 'i'))))
-    if (name === 'git') { const g = gitSub(args); if (gitWriteTargets(g.sub, g.rest).some((t) => dynamic(t))) dyn = true; continue } // A2-6f: a git file-write option whose value is a variable
+    if (name === 'git') { const g = gitSub(args), ts = gitWriteTargets(g.sub, g.rest); if ((cdDyn || a.dyn) && ts.length) dyn = true; else if (ts.some((t) => dynamic(t))) dyn = true; continue } // A2-6f: a git file-write option whose value is a variable
     if (!isWriter) continue
     if (cdDyn || a.dyn) dyn = true
     const ops: string[] = []
