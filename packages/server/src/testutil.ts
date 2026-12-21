@@ -79,6 +79,12 @@ export class FakeBox implements Sandbox {
     if (!command.includes('-newermt')) this.commands.push(command) // the end-of-turn new-files scan is bookkeeping, not something a test scripted
     return { output: `ran: ${command}\n`, exitCode: 0 }
   }
+  /** Argv arrays handed to execArgv (never joined into a string). */
+  argvCommands: string[][] = []
+  async execArgv(_a: string, argv: string[]) {
+    this.argvCommands.push(argv)
+    return { output: '', exitCode: 0 }
+  }
   readFile = async () => ''
   writeFile = async () => {}
   list = async () => ''

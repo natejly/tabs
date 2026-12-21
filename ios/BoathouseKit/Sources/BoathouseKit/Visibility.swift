@@ -59,7 +59,7 @@ public enum Visibility {
         let latest = latestArtifacts(entries)
         return entries.filter { e in
             guard isShown(e) else { return false }
-            if case .approval(let a) = e.body { return !ChatCards.folded(a, in: entries) }
+            if case .approval(let a) = e.body { return a.folded != true && !ChatCards.folded(a, in: entries) }
             if case .artifact(let a) = e.body { return latest["\(a.type):\(a.id)"] == e.entryId }
             return true
         }
