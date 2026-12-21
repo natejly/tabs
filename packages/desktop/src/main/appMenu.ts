@@ -142,7 +142,8 @@ export function buildAppMenu(d: AppMenuDeps): MenuItemConstructorOptions[] {
 
   const layout = (id: string, label: string, ch: string): MenuItemConstructorOptions => cmd(ch, label, { id, type: 'checkbox', checked: false })
   const view: MenuItemConstructorOptions = { label: msg('View'), submenu: [
-    cmd('sidebar', 'Hide Sidebar', { id: ID.sidebar }),
+    // Shows ⌘B, but the click replays ⌘\ (hidesidebar): ⌘B is bold in the editors, ⌘\ works while typing.
+    cmd('sidebar', 'Hide Sidebar', { id: ID.sidebar, click: () => d.chord('hidesidebar') }),
     { id: ID.stage, label: msg('Show Stage'), click: () => d.chord(st().stage ? 'chatkey' : 'stage') },
     { label: msg('Layout'), submenu: [layout(ID.layoutChat, 'Chat Only', 'chatkey'), layout(ID.layoutSplit, 'Split', 'stage'), layout(ID.layoutFull, 'Full', 'fullkey'), sep(), cmd('layout', 'Cycle Layouts')] },
     { label: msg('Panes'), submenu: PANES.map(([id, l]) => cmd(id, l)) },

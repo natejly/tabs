@@ -65,6 +65,14 @@ test('KB-1: ⌘B, ⌘\\ and (Mac only) ⌃⌘S each hide the sidebar', () => {
   assert.equal(act('b', body, { ctrlKey: true }, false), 'hide-rail')
 })
 
+test('KB-1: with an editor focused, ⌘B stays bold but ⌘\\ (what the menu click replays) still hides the sidebar', () => {
+  for (const t of [el('.cm-editor'), el('[data-md-editor]'), el('textarea')]) {
+    assert.equal(act('b', t, { metaKey: true }), null, '⌘B is bold in an editor')
+    assert.equal(act('\\', t, { metaKey: true }), 'hide-rail')
+    assert.equal(act('\\', t, { ctrlKey: true }, false), 'hide-rail')
+  }
+})
+
 test('Cmd combos map; Ctrl is not Cmd on the Mac', () => {
   assert.equal(act('f', body, { metaKey: true }), null, '⌘F is find-in-page on a web tab, nothing here')
   assert.equal(act('l', body, { metaKey: true }), 'focus-composer')
