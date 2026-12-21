@@ -36,15 +36,18 @@ Converted controls now use the shared Button focus ring and hover; sizes are hel
 - GroupBubble is no longer part of this PR (build already used `useDismiss`). The "GroupBubble closes on outside press" line above is withdrawn.
 - The capture-only e2e spec is not in the PR; it lives in audit-1219/prs/BG-DD-shots/spec/.
 - Screenshots, 760x480 dark and 1600x1000 light, before (origin/build) and after: audit-1219/prs/BG-DD-shots/before/ and after/ (address bar, bookmarks bar, error toast with Dismiss, composer banner plus toast, stash, reply chip, thumbs, image annotator, sysline, commit chip, code session; Reduce Transparency variants). Not captured: PR rows, PrDetail, file viewer crumbs, thread chip, context ring (see spec Round 3).
-- Also owner-visible: `.lib-lrow` selected row has the accent-soft fill without needing focus; `.xl-tab` bottom padding 3px to 4px; toast padding 18 to 16 and margin 6 to 8; `.pptx-exact` and `.docx-pdf` transitions use var(--dur-reveal) var(--ease-out) instead of 240ms ease; `.ct-*` fade fallbacks dropped.
+- Also owner-visible: `.lib-lrow` selected row keeps its selected fill without needing focus (the fill is build's `var(--fill-2)` since the 12-21 merge with NM-S1; it was accent-soft before); `.xl-tab` bottom padding 3px to 4px; toast padding 18 to 16 and margin 6 to 8; `.pptx-exact` and `.docx-pdf` transitions use var(--dur-reveal) var(--ease-out) instead of 240ms ease; `.ct-*` fade fallbacks dropped.
 - Verified: 74/74 owned, typecheck clean, scoped 67/67 after merging build again.
 
 ## Round 2
 Merged origin/build (8 conflicts, both sides kept; build's own `ss-scope-panel` and `pr-hover` renames taken), fixed a duplicate `useDismiss` import, re-ran on the merged tree: 74/74 owned, typecheck clean, scoped 67/67, 6 guards fail with the sources at the parent.
 
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
 ## Round 6
 - PR row title keeps a 12ch minimum with ellipsis and the badges wrap beneath it (pulls.css), so it no longer collapses to one letter at 760x480. Test in bgddLayout.test.ts.
 - New shots: after/pr-detail-labels-window-* and pr-detail-reviewers-window-* (Labels and Reviewers chips, both sizes); pr-rows-* retaken.
 - e2e at small-dark: 35 pass; the 6 failures are the same midturn and queue-delivery ones that fail on build.
+
+## Notes
+- The branch was merged with build acd7a00bc on 2026-12-21 to resolve conflicts in bookmarksbar.css, plugins/claude-code/tab/tab.css, styles.css, design-qa.test.ts and design-tokens.test.ts, with the desktop typecheck passing, and it landed without further QA on the owner's instruction.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

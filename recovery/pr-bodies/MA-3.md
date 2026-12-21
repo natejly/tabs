@@ -59,4 +59,7 @@ Checks run: typecheck (all five packages) clean; `pnpm test:scoped --no-e2e` all
 - `imageResults` follows the resolved vision (owner correction, then host list, then table): marking a model "cannot read images" stops images in its tool results, and the reverse.
 - Tests: caps.ma3.test.ts 16 and 17 (fail on the parent caps.ts); runtime.test.ts MA-3 10 fails on build's runtime.ts and index.ts.
 
+## Notes
+- The branch was merged with build acd7a00bc on 2026-12-21 to resolve conflicts in packages/desktop/src/renderer/src/components/modelpicker.css (NM-S1 tokens kept, MA-3 chip rules written with them), with the typecheck passing (protocol, server, desktop; also removed a duplicate key in server routeclass.test.ts that build already had), and it landed without further QA on the owner's instruction.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

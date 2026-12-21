@@ -1,4 +1,10 @@
-# MA-3 handoff (round 7, feat/ma-3-caps, head set at push; merge 343c5440d)
+# MA-3 handoff (round 8, feat/ma-3-caps, head 5c902bc68; merge 343c5440d then build acd7a00bc)
+
+## Round 8 (2026-12-21, no QA, owner: push everything)
+- Merged origin/build acd7a00bc (merge commit 5694961a0). Sole conflict: components/modelpicker.css. Kept NM-S1 tokens (--t-12/--t-13 for --fs-0/--fs-1) and MA-3's .mp-chips/.mp-chip/.mp-chip.unknown, chip border as var(--hairline).
+- Extra commit 5c902bc68: removed duplicate 'PUT /api/apps/mcp/servers/:id/trust' key in server routeclass.test.ts (TS1117, already on build from the INT-4 merge; same entry, no assertion lost).
+- Checks: `node scripts/nm-s1-sweep.mjs --check` = 0 files; `pnpm ui:ref` no diff; `pnpm --filter @boathouse/{protocol,server,desktop} typecheck` via heavy.sh all exit 0 (logs /private/tmp/ma3-tc-*.log); git diff --check origin/build clean; no conflict markers. No tests run.
+- Left: build still carries the routeclass duplicate until this lands (identical fix, trivial merge).
 
 ## Round 7
 - Merged origin/build; only conflict was caps.ts (kept `isLocalRun(provider)` plus MA-3 resolve()). ui:ref produced no diff.

@@ -27,4 +27,9 @@ Round 6: merged origin/build (63 commits behind, clean merge); re-ran tsc (proto
 
 Round 7: the New tab's worktree setup stage now names only the on-create commands that will run (pinned ones). Unpinned ones are listed as "waiting for your approval in Settings > Projects" (new `setupPlan` in claude-code/projectactions.ts; test in projectscripts.test.ts). contract.test.ts (e) is green on this head and on build: schedtools.ts lives in the claude-code plugin, which holds the gate capability, and (e) judges each file by its owning plugin, so the `ctx.gate.ask` in schedtools.ts needs no change and no RAW_CTX_SITES entry. The earlier "(e) is red on build" claim was wrong and is withdrawn. Repositories that already had project scripts on need one approval.
 
+## Notes
+- Review 6 passed at 33184ede5. This PR also carries round 7 (997c33577: the setup stage text names only the commands that will run), which was not reviewed.
+- The branch was merged with build acd7a00bc on 2026-12-21. The only conflict was the git.js import line in plugins/claude-code/runner.ts; `NO_EXEC` was dropped because git.ts no longer exports it and nothing else uses it. Protocol and desktop typecheck pass. The server typecheck failed only on build's duplicate `PUT /api/apps/mcp/servers/:id/trust` key in routeclass.test.ts, which MA-3 (#1828) removed before this landed.
+- Landed without further QA on the owner's instruction. Still open: contract.test.ts (e). The `ctx.gate.ask` in plugins/claude-code/schedtools.ts sits in other plugins' import closures and needs a structural fix (main-session note QF-M-main7, blocking item 1).
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

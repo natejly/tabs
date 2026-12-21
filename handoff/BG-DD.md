@@ -1,4 +1,13 @@
-# BG-DD handoff (round 6, fix/bg-desktop-design, head see git log; base merge 3465debac, fix commit e9162a466)
+# BG-DD handoff (round 6 + merge round, fix/bg-desktop-design, pushed head 0c97019ee; fix commit e9162a466)
+
+## Merge round 2026-12-21 (no QA, owner instruction): merged origin/build acd7a00bc, head 0c97019ee
+- Conflicts and resolution (NM-S1 tokens kept, BG-DD layout/ui-btn selectors kept):
+  - bookmarksbar.css: .bmbar-btn.ui-btn with var(--t-12); .ab-star.ui-btn:disabled takes build's `color: var(--label-3)` instead of opacity .35.
+  - tab.css: .ct-sha.ui-btn kept; its focus-visible rule dropped as build did (global focus ring).
+  - styles.css (13 hunks): toast/sysline/reply-chip/ctx-btn/md-chip/img-annot-swatch keep BG-DD ui-btn selectors with build tokens (--t-*, --hairline, --label-2). xl-*, md-cite taken from build. pptx-exact and docx-pdf: build's --white plus BG-DD's var(--ease-out). .lib-lrow:has([aria-selected='true']) keeps BG-DD's no-focus-needed selector but uses build's neutral var(--fill-2) (was accent-soft); drop-over uses build's 3px outline. This is a judgement call: the PR body's "accent-soft fill" note is now fill-2.
+  - design-qa.test.ts: both sides were identical apart from a comment; kept build's. design-tokens.test.ts: kept build's composer assertions, added BG-DD's no-border-color-on-focus-within assertion (with `const shell`). No assertion dropped.
+- Checks: git grep for conflict markers = none; `node scripts/nm-s1-sweep.mjs --check` = 0 file(s) would change; `pnpm ui:ref` left REFERENCE.md unchanged; `heavy.sh pnpm -C packages/desktop typecheck` rc=0 (/private/tmp/claude-501/bgdd-tc.log); git diff --check origin/build HEAD clean. No tests, e2e or review run.
+- Left: design-qa/design-tokens/selectedRows tests not run after the merge.
 
 ## State
 - Round 6 closed review BG-DD-5: `.pr-title` wraps and its first span has min-width min(12ch,100%) (pulls.css); test in bgddLayout.test.ts; shots retaken (pr-rows-*), new pr-detail-labels-window-* and pr-detail-reviewers-window-* at both sizes; e2e small-dark recorded.
