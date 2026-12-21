@@ -6,7 +6,7 @@ import { PROJECT_COLORS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyNonOwner, trackSession, bearerOf } from '../../auth.js'
+import { denyCli, denyNonOwner, trackSession, bearerOf } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { enqueueSSE } from '../../events.js'
 import { subscribeEvents } from './eventstream.js'
@@ -113,7 +113,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   app.get('/api/claude-code/config', (c) => c.json(config(ctx)))
   app.put('/api/claude-code/config', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = denyNonOwner(c) ?? denyCli(c); if (no) return no // repos, permissions and the bypass switch are the owner's trust settings
     const p = await Config.safeParseAsync(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const prev = new Map(config(ctx).repos.map((r) => [r.id, r]))
@@ -145,7 +145,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
 
   app.get('/api/claude-code/repos/candidates', async (c) => c.json(isServerMachine(ctx, c.req.query('machineId')) ? await candidates(config(ctx).repos.filter((r) => isServerMachine(ctx, r.machineId)).map((r) => r.path), 8, claudeConfigDirs(ctx)) : [])) // another computer's folders are browsed, not guessed
   app.post('/api/claude-code/repos', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = denyNonOwner(c) ?? denyCli(c); if (no) return no // approving a folder is what lets a session run in it
     const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional(), machineId: z.string().max(100).optional() }))
     if (b.machineId?.startsWith(PEER_PREFIX)) { const r = await addPeerRepo(ctx, b.machineId, b.path); return c.json({ ...r.cfg, repoId: r.repo.id }) } // a linked server's computer with no daemon here
     const m = resolveMachine(ctx, b.machineId)

@@ -17,6 +17,7 @@ export const SERVE_USAGE = `tabs serve [--port <n>] [--data-root <dir>] [--tails
 tabs up [--no-tailscale] [--no-pair]    start a background server if none runs, open it to your tailnet, print a pairing code
 tabs status                             is the server up, who can reach it, what it is doing
 tabs pair [--owner] [--label <name>]    a one-time code for another computer (it must be on your tailnet)
+tabs pair approve|deny <number>         answer a code's request without the app (needs TABS_TOKEN, the owner token)
 tabs app [dir]                          open a folder in the Tabs app (the same as \`tabs .\`)`
 
 /** How to start the server from here: the packaged bundle next to this one, else the checkout's source. */
@@ -53,20 +54,20 @@ export function tailscaleIp(exec: (c: string, a: string[]) => string = (c, a) =>
 export async function openToTailnet(c: Conn, ip = tailscaleIp()): Promise<BindStatus> {
   const b = await api<BindStatus>(c, 'GET', '/api/bind')
   if (b.tailnetIp === ip && !b.restartRequired) return b
-  return api<BindStatus>(c, 'PUT', '/api/bind', { host: ip })
+  try { return await api<BindStatus>(c, 'PUT', '/api/bind', { host: ip }) } catch (e) { throw e instanceof CliError && /^403/.test(e.message) ? new CliError(`Opening the server to your tailnet (${ip}) is done in the Tabs app, because it changes who can reach this computer. Do that there, then run this again.`) : e }
 }
 
-export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } = {}): Promise<{ address: string; code: string; minutes: number; link: string; grant: string }> {
+export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } = {}): Promise<{ address: string; code: string; minutes: number; link: string; grant: string; pendingApproval?: boolean; tag?: string }> {
   const bind = await api<BindStatus>(c, 'GET', '/api/bind')
   if (!bind.tailnetIp) throw new CliError('This server listens only on this computer. Run `tabs up` (or `tabs serve --tailscale`) first, so the other computer has an address to reach.')
   if (bind.restartRequired) throw new CliError(`The tailnet address ${bind.tailnetIp} is saved but the server is not listening on it yet. Restart the server, then try again.`)
   const port = new URL(c.url).port || '80'
   const address = `http://${bind.tailnetIp}${port === '80' ? '' : `:${port}`}`
   const r = await api<PairStartResponse>(c, 'POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: false, ...(o.label ? { label: o.label } : {}) })
-  return { address, code: r.code, minutes: Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)), link: encodeJoin([{ name: hostname(), url: address, code: r.code }]), grant: r.grant }
+  return { address, code: r.code, minutes: Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)), link: encodeJoin([{ name: hostname(), url: address, code: r.code }]), grant: r.grant, ...(r.pendingApproval ? { pendingApproval: true, ...(r.tag ? { tag: r.tag } : {}) } : {}) }
 }
 const printCode = (p: Awaited<ReturnType<typeof mintCode>>): void => {
-  out(`\n  Address:  ${p.address}\n  Code:     ${p.code}   (works once, expires in ${p.minutes} minutes${p.grant === 'owner' ? '; full control' : ''})\n\nOn the other computer: open ${p.link}\n  or, in a terminal there: boathouse-daemon join ${p.address} ${p.code}`)
+  out(`\n  Address:  ${p.address}\n  Code:     ${p.code}   (works once, expires in ${p.minutes} minutes${p.grant === 'owner' ? '; full control' : ''})\n\nOn the other computer: open ${p.link}\n  or, in a terminal there: boathouse-daemon join ${p.address} ${p.code}${p.pendingApproval ? `\n\nThis code does not work yet. Request ${p.tag ?? ''}: the Tabs app on this computer is asking you to approve it. Choose Approve only if the dialog shows the same number as this line (a Bot can run this command too).\nNo app on this computer (a server run with \`tabs serve\`)? Approve it from a terminal with the owner token: TABS_TOKEN=<token in server.json> tabs pair approve ${p.tag ?? '<number>'}   (or \`deny\`).` : ''}`)
 }
 
 export async function serve(argv: readonly string[], g: Global, here: string): Promise<number> {
@@ -149,6 +150,18 @@ export async function status(g: Global): Promise<number> {
 
 export async function pair(argv: readonly string[], g: Global, c: () => Promise<Conn>): Promise<number> {
   const f = flags(argv, { options: { owner: { type: 'boolean' }, label: { type: 'string' } } })
+  const verb = f.positionals[0]
+  if (verb === 'approve' || verb === 'deny') { // the headless way to answer a request: the owner token only (the command's own token is refused)
+    if (!process.env.TABS_TOKEN) throw new CliError(`\`tabs pair ${verb}\` needs the owner token: run it as TABS_TOKEN=<token from server.json> tabs pair ${verb} <number>. The command's own token cannot approve.`, 3)
+    const oc = await connect(g)
+    const w = (await api<{ requestId: string; tag: string }[]>(oc, 'GET', '/api/devices/pair/requests'))[0]
+    if (!w) throw new CliError('No pairing request is waiting.')
+    if (f.positionals[1] !== w.tag) throw new CliError(`The request waiting is ${w.tag}, not ${f.positionals[1] ?? '(no number given)'}. Check the number printed by \`tabs pair\`.`)
+    await api(oc, 'POST', `/api/devices/pair/requests/${w.requestId}`, { approve: verb === 'approve' })
+    out(verb === 'approve' ? `Approved request ${w.tag}. The code works now.` : `Denied request ${w.tag}.`)
+    return 0
+  }
+  if (f.positionals.length) throw new CliError(`Unknown: ${f.positionals[0]}. Use \`tabs pair [--owner] [--label <name>]\`, or \`tabs pair approve|deny <number>\`.`)
   const p = await mintCode(await c(), { owner: f.values.owner, label: f.values.label })
   if (g.json) printJson(p); else printCode(p)
   return 0
