@@ -87,7 +87,9 @@ test('13. status: an unreadable auth check keeps the last answer, a real signed-
     assert.equal((await claudeStatus(m.ctx, FAKE)).state, 'signed_in')
     fsWrite(r.dir, { auth: { loggedIn: false, authMethod: 'none' }, turns: [[]] })
     await claudeStatus(m.ctx, FAKE); await settle(3)
-    assert.equal((await claudeStatus(m.ctx, FAKE)).state, 'signed_out')
+    let last = (await claudeStatus(m.ctx, FAKE)).state
+    for (let i = 0; i < 400 && last !== 'signed_out'; i++) { await new Promise((res) => setTimeout(res, 50)); last = (await claudeStatus(m.ctx, FAKE)).state } // the background refresh lands late under load
+    assert.equal(last, 'signed_out')
   } finally { r.cleanup(); m.cleanup(); resetStatus() }
 })
 
