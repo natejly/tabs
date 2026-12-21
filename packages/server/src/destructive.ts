@@ -226,7 +226,7 @@ const outsidePath = (p: string): boolean => /^(?:\/|~)/.test(p) || /(?:^|\/)\.\.
 /** The value of a long option in either spelling (`--output=f`, `--output f`), abbreviations included; undefined when it is not there. */
 const longVal = (r: string[], full: string): string[] => r.flatMap((x, i) => (gitLongOpt(x, full) ? [x.includes('=') ? x.slice(x.indexOf('=') + 1) : r[i + 1] ?? ''] : []))
 /** git subcommands that write a file the command line names (`diff --output=f`, `archive -o f`, `format-patch -o d`, `bundle create f`, `fast-export --export-marks=f`, `checkout-index --prefix=d`, `credential-store --file f`): a hit when the target leaves the working folder. */
-const gitWritesOutside = (sub: string, r: string[]): boolean => {
+export const gitWriteTargets = (sub: string, r: string[]): string[] => {
   const targets: string[] = []
   if (sub === 'diff' || sub === 'log' || sub === 'show' || sub === 'archive' || sub === 'format-patch' || sub === 'range-diff') targets.push(...longVal(r, '--output'))
   if (sub === 'archive' || sub === 'format-patch') r.forEach((x, i) => { if (x === '-o') targets.push(r[i + 1] ?? ''); else if (/^-o./.test(x)) targets.push(x.slice(2)) })
@@ -235,8 +235,9 @@ const gitWritesOutside = (sub: string, r: string[]): boolean => {
   if (sub === 'fast-export') targets.push(...longVal(r, '--export-marks'))
   if (sub === 'checkout-index') targets.push(...longVal(r, '--prefix'))
   if (sub === 'credential-store' || sub === 'credential-cache') targets.push(...longVal(r, '--file'))
-  return targets.some(outsidePath)
+  return targets
 }
+const gitWritesOutside = (sub: string, r: string[]): boolean => gitWriteTargets(sub, r).some(outsidePath)
 
 const git = (all: string[]): boolean => {
   const { sub, rest: r, runs } = gitSub(all)
@@ -866,9 +867,10 @@ const RESET_LITS = new Set(['read', 'mapfile', 'readarray', 'getopts', 'let', 'f
 const outTargets = (argv: string[]): string[] => {
   const out: string[] = []
   for (let i = 0; i < argv.length; i++) {
-    const m = /^(\d*|&)(>+)([|&]?)([\s\S]*)$/.exec(argv[i]!)
+    const m = /^(\d*|&)(>+|<>)([|&]?)([\s\S]*)$/.exec(argv[i]!)
     if (!m) continue
-    if (m[3] === '&' && /^\d*-?$/.test(m[4]!)) continue // 2>&1, >&2, >&-: fd dups
+    if (m[3] === '&' && m[4] && /^\d*-?$/.test(m[4])) continue // 2>&1, >&2, >&-: fd dups
+    if (m[3] === '&' && !m[4] && /^\d*-?$/.test(argv[i + 1] ?? '')) { i++; continue } // `>& 2`
     out.push(m[4] || (argv[++i] ?? ''))
   }
   return out.filter((t) => !/^\/dev\/(?:null|stdout|stderr|tty)$/.test(t))
@@ -891,7 +893,7 @@ export const writeVars = (cmd: string): { dyn: boolean; lits: string[] } => {
     if (!m) return
     if (built || m[2] || m[3] || /[\s$*?[{`(]/.test(m[4]!)) vars.delete(m[1]!); else vars.set(m[1]!, m[4]!) // `built`: the value came from a command substitution, which parse leaves out of the word
   }
-  for (const argv of parse(cmd)) {
+  for (const argv of parse(cmd.replace(/(>>?)\|(?!\|)/g, '$1'))) { // `>|` and `>>|` are write redirects (parse would read the `|` as a pipe)
     const a = [...argv] as Argv
     a.dyn = (argv as Argv).dyn
     built = !!a.dyn
@@ -905,6 +907,7 @@ export const writeVars = (cmd: string): { dyn: boolean; lits: string[] } => {
     if (RESET_LITS.has(name)) vars.clear()
     if (name === 'cd' || name === 'pushd') { if (a.dyn || args.some((x) => !isFlag(x) && dynamic(x))) cdDyn = true; continue }
     const isWriter = WRITER_NAMES.has(name) || ((name === 'sed' || name === 'perl') && args.some((x) => x === '--in-place' || x.startsWith('--in-place=') || (/^-[^-]/.test(x) && short(x, 'i'))))
+    if (name === 'git') { const g = gitSub(args); if (gitWriteTargets(g.sub, g.rest).some((t) => dynamic(t))) dyn = true; continue } // A2-6f: a git file-write option whose value is a variable
     if (!isWriter) continue
     if (cdDyn || a.dyn) dyn = true
     const ops: string[] = []
