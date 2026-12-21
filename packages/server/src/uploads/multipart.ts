@@ -5,6 +5,11 @@ export interface Upload { fields: Record<string, string>; file?: { name: string;
 const FIELD_MAX = 64 * 1024
 export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3 // the whole upload, streamed to disk: a ceiling against a disk-filling client, far above any real attachment
 
+const streamedUploadPaths = new Set<string>()
+/** A route that streams its body through `readUpload` registers its path, so the shared API body cap lets multipart through there only. */
+export const allowStreamedUpload = (path: string): void => { streamedUploadPaths.add(path) }
+export const isStreamedUploadPath = (path: string): boolean => streamedUploadPaths.has(path)
+
 /**
  * Streaming multipart/form-data: the one `file` part goes straight to a temp file in the blob dir (hashed on the fly), so memory
  * stays at one chunk whatever the size and there is no body limit. Other parts are small text fields. The temp file is removed on
