@@ -206,7 +206,7 @@ export interface ToolDef {
    */
   undo?(input: Record<string, unknown>, output: string, c: { ctx: Ctx; t: Target }): { label: string; tool: string; input: Record<string, unknown> } | undefined
   /** The call deletes, resets or force-pushes something: the owner is always asked, whatever the mode (a blocked surface stays blocked). */
-  destructive?(input: Record<string, unknown>): boolean
+  destructive?(input: Record<string, unknown>): boolean // MCP tools set it from their delete class
   /** Also asks the owner, but only while the chat is on Ask first: a stricter `destructive` (one plain file delete or overwrite). Auto and Act ignore it. */
   askFirstDestructive?(input: Record<string, unknown>): boolean
   /**
