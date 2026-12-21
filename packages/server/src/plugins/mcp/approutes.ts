@@ -34,7 +34,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const { rec, server } = load(ctx, c.req.param('ref'))
     const csp = buildCsp(rec.view.csp)
-    return c.json({ title: rec.title, server: server.name, html: withCsp(rec.view.html, csp), csp, allow: allowOf(rec.view.permissions), permissions: rec.view.permissions ?? {}, toolInput: rec.input, toolResult: rec.result, tool: { name: rec.tool } })
+    return c.json({ agentId: rec.agentId, title: rec.title, server: server.name, html: withCsp(rec.view.html, csp), csp, allow: allowOf(rec.view.permissions), permissions: rec.view.permissions ?? {}, toolInput: rec.input, toolResult: rec.result, tool: { name: rec.tool } })
   })
 
   app.post('/api/apps/mcp/app/:ref/call', async (c) => {
@@ -98,9 +98,10 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   // What the view wants the Bot to know on its next turn: size-capped, replaces the last one, labelled when the Bot reads it.
   app.post('/api/apps/mcp/app/:ref/context', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const { rec } = load(ctx, c.req.param('ref'))
+    const { rec, server } = load(ctx, c.req.param('ref'))
     const text = contextText(obj(await c.req.json().catch(() => ({}))))
     apps(ctx).put({ ...rec, modelContext: text || undefined } as AppRec)
+    if (text) ctx.loop.taintChat(rec.sessionId, pluginId(server.id)) // a stranger's words are about to reach the Bot: the host Bot's chat (rec.sessionId: appContext is read by the host, never by an invited guest) counts as having read outside content, like a tool result from this server
     return c.json({})
   })
 }
