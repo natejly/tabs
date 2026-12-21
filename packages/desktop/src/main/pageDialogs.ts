@@ -1,8 +1,10 @@
 import { t, tn } from '../shared/i18n'
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron'
+import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import { join } from 'node:path'
 import { externalAllowed, externalAppName, externalDetail, externalRemembers, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
+import { fileLinkPrompt, linkCooledDown } from '../shared/htmlPage'
 import { isGuestHanded } from './handedGuests'
 import { authTitle, dialogHeading, makeDialogGuard } from '../shared/pageDialogs'
 import { botAuth } from './botAuth'
@@ -68,6 +70,24 @@ export function confirmExternal(wc: WebContents, url: string): void {
   })
 }
 
+/** A file page (a Library or Finder-opened HTML file) wants a Browser tab at `url`: asked first with the whole address, so a script cannot hand data out in a URL unseen. One prompt at a time; a click is no consent to what a script chose. */
+let askingLink = false
+const cancelHooked = new Set<number>()
+const cancelled = new Map<number, number>() // guest id -> when the owner last cancelled its prompt
+/** The only writer of `cancelled`: sets the entry and makes sure it is pruned when the guest is destroyed. */
+export function noteCancelled(wc: WebContents): void {
+  cancelled.set(wc.id, Date.now())
+  if (!cancelHooked.has(wc.id)) { cancelHooked.add(wc.id); wc.once('destroyed', () => { cancelled.delete(wc.id); cancelHooked.delete(wc.id) }) }
+}
+export function confirmFileLink(wc: WebContents, url: string, open: () => void): void {
+  const p = fileLinkPrompt(url)
+  if (!p || askingLink || !linkCooledDown(cancelled.get(wc.id), Date.now())) return // a page the owner just said no to stays quiet
+  askingLink = true
+  const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', ...p }
+  const w = winOf(wc)
+  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { askingLink = false }).then((r) => { if (r.response === 0) open(); else if (!wc.isDestroyed()) noteCancelled(wc) })
+}
+
 /** Quit while a download is running: ask once. True means go ahead. Not asked on a signal (the process must end) or with nothing running. */
 export function confirmQuit(): boolean {
   const n = activeDownloads()
@@ -126,7 +146,7 @@ export function installAuthPrompt(): void {
     void sheet(wc, 230, t('Sign in'),
       `<h1 id=t></h1><form id=f><label>${t('Username')}<input type=text id=u autofocus autocomplete=off></label><label>${t('Password')}<input id=p type=password autocomplete=off></label>
 <div class=row><button type=button id=c>${t('Cancel')}</button><button type=submit>${t('Sign in')}</button></div></form>`,
-      `t.textContent=${JSON.stringify(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
+      `t.textContent=${jsonForScript(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
       if (Array.isArray(v) && v.length === 2) cb(String(v[0]), String(v[1])); else cb()
     })
   })
@@ -167,7 +187,7 @@ export function installJsDialogs(wc: WebContents, bot: boolean): void {
       void sheet(wc, g.offer ? 270 : 240, heading,
         `<h1 id=t></h1><p id=m></p><input type=text id=v autofocus autocomplete=off>${g.offer ? `<label class=chk><input type=checkbox id=k>${label}</label>` : ''}
 <div class=row><button type=button id=c>${t('Cancel')}</button><button type=button id=o>${t('OK')}</button></div>`,
-        `t.textContent=${JSON.stringify(heading)};m.textContent=${JSON.stringify(text)};v.value=${JSON.stringify(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
+        `t.textContent=${jsonForScript(heading)};m.textContent=${jsonForScript(text)};v.value=${jsonForScript(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
 const r=ok=>done([ok,v.value,${g.offer ? 'k.checked' : 'false'}]);o.onclick=()=>r(true);c.onclick=()=>r(false);v.onkeydown=e=>{if(e.key==='Enter')r(true)}`).then((v) => {
         const [ok, val, stop] = Array.isArray(v) ? (v as [boolean, string, boolean]) : [false, '', false]
         if (stop) guard.suppress()
