@@ -18,20 +18,28 @@ public enum PairingInput {
         return nil
     }
 
-    /// 100.64.0.0/10 (Tailscale), exactly four dotted numbers.
+    /// 100.64.0.0/10 (Tailscale), exactly four plain decimal numbers. A leading zero ("100.064.0.1", read as octal by the system resolver),
+    /// a sign or any other spelling is refused: those can name a different machine than they look like.
     public static func isTailnetIPv4(_ host: String) -> Bool {
-        let p = host.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-        guard p.count == 4, p.allSatisfy({ $0 != nil && $0! >= 0 && $0! <= 255 }) else { return false }
-        return p[0] == 100 && p[1]! >= 64 && p[1]! <= 127
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        var p: [Int] = []
+        for s in parts {
+            guard !s.isEmpty, s.count <= 3, s.allSatisfy({ $0.isASCII && $0.isNumber }), s == "0" || !s.hasPrefix("0"), let n = Int(s), n <= 255 else { return false }
+            p.append(n)
+        }
+        return p[0] == 100 && p[1] >= 64 && p[1] <= 127
     }
     static func isLoopback(_ host: String) -> Bool { host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" }
 
     /// The pairing rule (same as the desktop's `isPairableUrl`): https anywhere, plain http only to this device, a Tailscale address or a `*.ts.net` name.
-    /// iOS App Transport Security is off for the app (it cannot except an IP range), so this is the real guard.
+    /// App Transport Security stays on except local networking and `ts.net` (it cannot except an IP range), so plain http to a raw tailnet IP passes this
+    /// rule but the system still refuses it; `problem` says so.
     public static func isAllowed(_ u: URL) -> Bool {
         guard let h = u.host?.lowercased(), !h.isEmpty else { return false }
-        if u.scheme == "https" { return true }
-        guard u.scheme == "http" else { return false }
+        let scheme = u.scheme?.lowercased()
+        if scheme == "https" { return true }
+        guard scheme == "http" else { return false }
         return isLoopback(h) || isTailnetIPv4(h) || h == "ts.net" || h.hasSuffix(".ts.net")
     }
 
@@ -48,6 +56,14 @@ public enum PairingInput {
         }
         guard let u = URL(string: s), u.scheme == "https" || u.scheme == "http", let h = u.host, !h.isEmpty, isAllowed(u) else { return nil }
         return u
+    }
+
+    public static let rawIPNote = "iOS blocks plain http to a raw Tailscale IP. Use the https .ts.net name (run `tailscale serve` on the computer)."
+
+    /// A usable address that the system will still refuse: plain http to a raw tailnet IP (nil = no warning).
+    public static func warning(_ raw: String) -> String? {
+        guard let u = normalizeURL(raw), u.scheme == "http", let h = u.host, isTailnetIPv4(h) else { return nil }
+        return rawIPNote
     }
 
     /// Why an address can't be used, in plain words (nil = fine).

@@ -192,7 +192,7 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
             {title('Reviewers', d.reviewers, (v) => void guarded(() => pullsApi.edit(url, { removeReviewers: [v] })), { label: t('Add reviewer'), options: [...(opts?.people ?? []), ...(opts?.teams ?? [])].filter((n) => !d.reviewers.includes(n) && n !== d.author), onAdd: (v) => void guarded(() => pullsApi.edit(url, { addReviewers: [v] })) })}
             <div className="pr-bar">
               <strong>{t('Checks')}</strong>
-              <PopoverTrigger label={t('Check details')} content={() => <div className="pr-pop">{checks.length === 0 ? <span className="pr-meta">{t('No checks.')}</span> : checks.map((c, i) => <div key={i} className="pr-meta">{c.url ? <a className="pr-link" href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : c.name}: {c.state || 'pending'}</div>)}</div>}>
+              <PopoverTrigger label={t('Check details')} content={() => <div className="pr-hover">{checks.length === 0 ? <span className="pr-meta">{t('No checks.')}</span> : checks.map((c, i) => <div key={i} className="pr-meta">{c.url ? <a className="pr-link" href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : c.name}: {c.state || 'pending'}</div>)}</div>}>
                 {(p) => <Button size="sm" variant="secondary" {...p}>{d.checks === 'none' ? t('No checks') : `${checks.filter((c) => /success|neutral|skipped/.test(c.state)).length} of ${checks.length} passed`}</Button>}
               </PopoverTrigger>
             </div>
