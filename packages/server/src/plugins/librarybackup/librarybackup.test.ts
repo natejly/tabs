@@ -142,7 +142,10 @@ test('off by default; only the owner can turn it on, run or restore; no Bot tool
     // No tool of any plugin is about backups (so none can enable it or change the account).
     const tools = s.ctx.plugins.list().flatMap((m) => m.tools.map((t) => t.name))
     assert.ok(tools.length > 10)
-    assert.deepEqual(tools.filter((t) => /backup|librar/i.test(t)), [])
+    assert.deepEqual(tools.filter((t) => /backup/i.test(t)), [])
+    // library_export (files plugin) copies Library files to a temp folder on a computer, gated as host_write: it is not the backup, so it is the one named exception to the librar* match.
+    assert.deepEqual(tools.filter((t) => /librar/i.test(t) && t !== 'library_export'), [])
+    assert.ok(!plugin.tools.some((t) => t.name === 'library_export'), 'the backup plugin has no tools of its own')
     const { deviceToken } = mintTestDevice(s.ctx, 'd1', 'Phone', 'ios')
     const dev = { authorization: `Bearer ${deviceToken}`, 'content-type': 'application/json' }
     assert.equal((await s.call('PUT', '', { enabled: true, accountId: 'acct1' }, dev)).status, 403)
