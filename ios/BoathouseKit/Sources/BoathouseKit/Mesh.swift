@@ -124,7 +124,7 @@ public enum MeshPlan {
         var out: [URL] = []
         for kind in order {
             for a in s.addresses where a.kind == kind {
-                guard let u = URL(string: a.url), JoinLink.allowed(u), !out.contains(u) else { continue }
+                guard let u = URL(string: a.url), PairingInput.isAllowed(u), !out.contains(u) else { continue }
                 out.append(u)
             }
         }
