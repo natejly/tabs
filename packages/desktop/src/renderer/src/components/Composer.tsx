@@ -617,7 +617,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         {reply && (
           <div className="reply-chip" role="status">
             <span className="reply-mini">{reply.quote}</span>
-            <button type="button" aria-label={t('Cancel reply')} onClick={() => setReply(null)}><Icon name="x" size={10} /></button>
+            <Button variant="ghost" aria-label={t('Cancel reply')} onClick={() => setReply(null)}><Icon name="x" size={10} /></Button>
           </div>
         )}
         {(images.length > 0 || docs.length > 0) && (
@@ -651,10 +651,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         {lengthErr && <div className="attach-error error-text" role="alert">{lengthErr}</div>}
         </>}
         left={<>
-          <Tip label={pages.length ? t('Attach') : t('Attach files')} side="top"><button type="button" className={`btn ghost icon cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? t('Attach') : t('Attach files')} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
+          <Tip label={pages.length ? t('Attach') : t('Attach files')} side="top"><Button variant="ghost" size="sm" className={`cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? t('Attach') : t('Attach files')} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
             onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
-          </button></Tip>
+          </Button></Tip>
           {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />

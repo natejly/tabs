@@ -340,7 +340,7 @@ html.glass .web-bubble { background: var(--material-chrome); }
 .web-device-n { width: 64px; font-size: var(--fs-2); }
 .web-device-lock { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 .web-device-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.web-cert { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1) var(--s-3); margin: 0; text-align: left; font-size: var(--fs-0); color: var(--text-2); }
-.web-cert dt { font-weight: 600; }
+.web-cert { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1) var(--s-3); margin: 0; text-align: left; font-size: var(--t-12); color: var(--text-2); }
+.web-cert dt { font-weight: 500; }
 .web-cert dd { margin: 0; overflow-wrap: anywhere; }
 .web-cert-fp { font-family: var(--mono); }

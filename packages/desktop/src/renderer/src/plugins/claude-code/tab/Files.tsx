@@ -208,8 +208,8 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
         {onBack && <Button size="sm" variant="ghost" className="fv-back" onClick={onBack}>{t('Files')}</Button>}
         <span className="fv-path truncate" title={path} aria-label={t('Path')}>{path.split('/').map((seg, i, a) => { const parent = a.slice(0, i).join('/'); return (
           <span key={i} className="fv-crumbs">
-            {i === a.length - 1 || !onCrumb ? <span>{seg}</span> : <button type="button" className="fv-crumb" onClick={() => onCrumb(a.slice(0, i + 1).join('/'))}>{seg}</button>}
-            {onList ? <button type="button" className="fv-crumb fv-sib" aria-label={`Entries beside ${seg}`} aria-haspopup="menu" onClick={(ev) => sibMenu(parent, ev)}>{i === a.length - 1 ? '' : '/'}<Icon name="chevron" size={10} /></button> : i < a.length - 1 && '/'}
+            {i === a.length - 1 || !onCrumb ? <span>{seg}</span> : <Button variant="ghost" className="fv-crumb" onClick={() => onCrumb(a.slice(0, i + 1).join('/'))}>{seg}</Button>}
+            {onList ? <Button variant="ghost" className="fv-crumb fv-sib" aria-label={`Entries beside ${seg}`} aria-haspopup="menu" onClick={(ev) => sibMenu(parent, ev)}>{i === a.length - 1 ? '' : '/'}<Icon name="chevron" size={10} /></Button> : i < a.length - 1 && '/'}
           </span>) })}{dirty && <span className="fv-dirty" role="img" aria-label={t('Unsaved changes')} title={t('Unsaved changes')}> ●</span>}</span>
         {p && <span className="hint tnum">{kb(p.size)}</span>}
         {saved && <span className="hint" role="status" data-testid="files-saved">{t('Saved')}</span>}
