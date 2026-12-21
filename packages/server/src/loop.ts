@@ -1094,7 +1094,7 @@ export class Loop {
 
   /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
   private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[]; extra?: ToolDef[]; hint?: string } = {}): Snapshot {
-    const snap = buildSnapshot(this.ctx, agent, { ...o, hint: o.hint ?? userHint(this.ctx, mSessionId), provider: providerOf(this.ctx.settings.modelFor(agent, mSessionId)), session: mSessionId })
+    const snap = buildSnapshot(this.ctx, agent, { ...o, hint: o.hint ?? userHint(this.ctx, mSessionId), provider: providerOf(this.ctx.settings.modelFor(agent, mSessionId)), model: this.ctx.settings.modelFor(agent, mSessionId), session: mSessionId })
     const key = JSON.stringify(snap.params)
     const prev = this.snapshots.get(mSessionId)
     if (prev?.key === key) return prev.snap
@@ -1674,7 +1674,7 @@ export class Loop {
       }
       // Bookkeeping never sinks a finished reply: a failed SQLite write logs and the reply still closes below.
       if (injP) { await injP; injP = undefined; try { saveManifest(ctx, t.tSessionId, manifest) } catch (e) { log.error('loop', `[loop] manifest not saved: ${errMsg(e)}`) } }
-      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent, t.mSessionId), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
+      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
         const model = answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId) // the fallback model when it answered: its price, its billing
@@ -2170,7 +2170,7 @@ export class Loop {
         },
         // A tool that calls other tools (callsTools): same pipeline per call, against a snapshot with nothing deferred. Results are not spilled.
         callTool: async (name, input) => {
-          full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent, t.mSessionId)), session: t.mSessionId, all: true })
+          full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent, t.mSessionId)), model: ctx.settings.modelFor(t.agent, t.mSessionId), session: t.mSessionId, all: true })
           const r = await this.runTool(o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true)
           return { text: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), isError: !!r.is_error }
         },

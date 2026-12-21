@@ -32,7 +32,7 @@ test('enable registers every contribution and disable unregisters it', () => {
   assert.deepEqual(s.main, [{ pluginId: 'demo', ipc: true, shortcuts: true, windows: true }])
   assert.deepEqual(order, ['windows', 'shortcuts', 'ipc'])
   h.setEnabled('demo', false)
-  assert.deepEqual(h.snapshot(), { enabled: [], screens: [], settings: [], more: [], main: [] })
+  assert.deepEqual(h.snapshot(), { enabled: [], screens: [], settings: [], more: [], fields: [], main: [] })
   assert.deepEqual(order, ['windows', 'shortcuts', 'ipc', '-ipc', '-shortcuts', '-windows'])
   h.setEnabled('demo', true)
   assert.equal(h.snapshot().more.length, 1)

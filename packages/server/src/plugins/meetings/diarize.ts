@@ -1,7 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import { uid } from '../../util.js'
 import { meetingPrefs } from './prefs.js'
-import { speakers } from './store.js'
+import { segments, speakers } from './store.js'
 
 /** Whether to label speakers on the `them` track. */
 export const diarizeOn = (ctx: Ctx): boolean => meetingPrefs(ctx).diarize
@@ -91,8 +91,16 @@ type State = { spk: Map<string, { p: number[]; n: number }>; last?: string }
 // ponytail: in memory; after a server restart mid-meeting a returning speaker is matched from storage again and counted once more in `meetings`.
 const live = new Map<string, State>()
 const stateOf = (id: string): State => live.get(id) ?? live.set(id, { spk: new Map() }).get(id)!
-/** Forget a meeting's in-memory speakers (on end or delete). Stored speakers stay: they are cross-meeting. */
+/** Forget a meeting's in-memory speakers (on end or delete). Stored voiceprints are cross-meeting; deleting a meeting purges the ones nothing else uses (purgeSpeakers). */
 export const clearSpeakers = (meetingId: string): void => { live.delete(meetingId) }
+/** Voiceprints no segment of any remaining meeting uses (and no live recording matches against) are deleted: a deleted meeting or Bot must not leave its speakers behind. Call after the segments are removed. */
+export function purgeSpeakers(ctx: Ctx, ids: Iterable<string>): void {
+  const want = new Set(ids)
+  if (!want.size) return
+  for (const s of segments(ctx).list()) if (s.speaker) want.delete(s.speaker)
+  for (const st of live.values()) for (const id of st.spk.keys()) want.delete(id)
+  for (const id of want) speakers(ctx).del(id)
+}
 const hasPrevSpeaker = (meetingId: string): boolean => !!live.get(meetingId)?.last
 
 /** Speaker id per print, in order. A null print (a turn too short to measure) takes the previous turn's speaker. */

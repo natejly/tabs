@@ -6,7 +6,7 @@ import { audioInputs, clientPlatform, micStream, resolveProvider, systemSources,
 import { createChunker, type Chunk, type Rec } from './chunker'
 import { autosave } from '../../../lib/editing'
 import { EXPAND_EVERY_MS, shouldExpand } from './expand'
-import { createUploadQueue } from './uploadQueue'
+import { createUploadQueue, retryableUpload } from './uploadQueue'
 import { encodeWav16k } from './wav'
 
 export interface DialogInit { agentId?: string; title: string; calendarEventId?: string; attendees?: string[] }
@@ -174,6 +174,7 @@ export const recorder = {
       const queue = createUploadQueue<Chunk>({
         send: (c) => api.meetingChunk(meeting.id, c.track, c.seq, c.t0, c.blob, { fast: c.fast, end: c.end }),
         wait: sleep,
+        retryable: retryableUpload,
         onChange: () => { if (queue.lost !== state.lostAudio) set({ lostAudio: queue.lost }) },
       })
       const sources = ([['me', mic], ['them', them?.stream]] as const).flatMap(([track, stream]) => {

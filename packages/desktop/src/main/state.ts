@@ -10,8 +10,8 @@ export const state = {
   stopFailed: false,
   /** Settings > General > Keep this Mac awake. On until the server says otherwise. */
   keepAwake: true,
-  /** Settings > General > Hold ⌘Q to quit. */
-  warnBeforeQuit: true,
+  /** Settings > General > Warn before quitting: off until the server says otherwise, so ⌘Q quits at once (NM-017). */
+  warnBeforeQuit: false,
   /** Settings > General > Quit shortcut: hold or press twice (default), or press twice only. */
   quitMode: 'hold' as 'hold' | 'double',
   /** Settings > Browser > Always show full URLs. Off until the server says otherwise. */

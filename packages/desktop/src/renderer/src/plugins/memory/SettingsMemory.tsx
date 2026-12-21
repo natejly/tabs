@@ -24,9 +24,9 @@ export function MemoryPage({ botId }: { botId: string }) {
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null)
   const load = useCallback(() => {
     if (!botId) return
-    Promise.all([api.memoryBody(botId), api.memoryBody(undefined, 'owner')]).then(([o, s]) => {
+    Promise.all([api.memoryBody(botId), api.memoryBody(undefined, 'owner'), api.memoryTree(botId).catch(() => null), api.memoryTree(undefined, 'owner').catch(() => null)]).then(([o, s, ot, st]) => {
       setOwn(memoriesFromBody(o).map(asViewLine)); setShared(memoriesFromBody(s).map(asViewLine))
-      setOwnTree(treeFromBody(o)); setSharedTree(treeFromBody(s))
+      setOwnTree(treeFromBody(ot)); setSharedTree(treeFromBody(st))
       setErr(null)
     }).catch(setErr)
   }, [botId])
@@ -76,7 +76,7 @@ export function MemoryTuning() {
   const [shared, setShared] = useState<SummaryNode[] | null | undefined>(undefined)
   useEffect(() => {
     if (!botId) return
-    Promise.all([api.memoryBody(botId), api.memoryBody(undefined, 'owner')]).then(([o, s]) => { setOwn(treeFromBody(o)); setShared(treeFromBody(s)) }).catch(() => {})
+    Promise.all([api.memoryTree(botId), api.memoryTree(undefined, 'owner')]).then(([o, s]) => { setOwn(treeFromBody(o)); setShared(treeFromBody(s)) }).catch(() => {})
   }, [botId])
   return (
     <Sec title={t('Memory')}>
