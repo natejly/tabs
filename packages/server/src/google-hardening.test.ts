@@ -213,6 +213,7 @@ test('verify: a saved draft is read back (ok, differs, unread) and the result is
 
 test('verify: calendar_create and calendar_update read the event back and put verify in the result; never throw', async () => {
   const s = mk()
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner') // the test hard-codes -04:00; do not depend on the machine zone
   put(s, 'a', 'a@x.com')
   let stored: any = {}
   let getEvent: () => unknown = () => stored

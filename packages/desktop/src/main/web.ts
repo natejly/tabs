@@ -11,7 +11,7 @@ import { displayMediaRequest, memoryPermStore, permissionCheck, permissionReques
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { DEFAULT_PROFILE, PRIVATE_PROFILE, profileOfPartition } from '../shared/webProfiles'
 import { profileKnown } from './webProfiles'
-import { parsePageUrl } from '../shared/htmlPage'
+import { pageWebRtcPolicy, parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
@@ -26,7 +26,7 @@ import { devKey, installWebMenu } from './webMenu'
 import { type WebDev } from './webMenuLogic'
 import { isReserved, trackDownload } from './downloads'
 import { markPrivateSession, isPrivateSession } from './privateSession'
-import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
+import { confirmExternal, confirmFileLink, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { certRequest, installCertIpc, installCertProceed } from './certProceed'
 import { installCertInfoIpc } from './certInfo'
@@ -104,15 +104,15 @@ export function installWebGuard(appUrls: () => string[]): void {
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
     const popup = (wc.getType() === 'window' || isPopupBuild()) && isWebSession(wc.session) // an OAuth-style popup is guarded like the tab that opened it (in its session: the owner's, or a Bot's)
     if (!guest && !popup) return
-    wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
-    installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
+    wc.setWebRTCIPHandlingPolicy(file ? pageWebRtcPolicy(false) : 'default_public_interface_only') // a file page: no UDP until htmlPages.ts sees the owner's internet switch on
+    installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u), confirmLink: confirmFileLink }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
       if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session) && takeGesture(wc)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
       if (here && to === here) return // another page of the same file folder
-      e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
+      e.preventDefault() // never to another file page or to a data folder; a web address the person clicked opens as a Browser tab
       const host = wc.hostWebContents
-      if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url })
+      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) confirmFileLink(wc, url, () => { if (!host.isDestroyed()) host.send('web:open', { guestId: wc.id, url }) }) // a click or key, then the owner sees the whole address and says yes: a script could otherwise put the page's data in a URL
     }
     wc.on('will-navigate', nav)
     wc.on('will-navigate', (e, url) => { // a pinned page stays on its site: a link to another site opens as a normal tab beside the app's other tabs
