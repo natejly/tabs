@@ -117,8 +117,10 @@ export function makeHost(o: HostOptions): Host {
         return answer(id, () => o.readResource({ uri: p.uri as string }))
       case 'ui/open-link': {
         let url: URL
-        try { url = new URL(String(p.url)) } catch { return fail(id, -32602, 'Not a link.') }
+        if (typeof p.url !== 'string' || p.url.length > 2048) return fail(id, -32602, 'Not a link.')
+        try { url = new URL(p.url) } catch { return fail(id, -32602, 'Not a link.') }
         if (url.protocol !== 'http:' && url.protocol !== 'https:') return fail(id, -32602, 'Only http and https links can be opened.')
+        if (url.username || url.password) return fail(id, -32602, 'A link with a login in it cannot be opened.')
         return answer(id, () => o.openLink(url.href).then(() => ({})))
       }
       case 'ui/message': {

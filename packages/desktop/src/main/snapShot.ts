@@ -9,6 +9,7 @@ import { showPermissionHelper } from './permHelper'
 import { listWindows, snapHelper } from './snapBin'
 import { capText, createCaptureQueue, fitSize, pickWindow } from './snapShotLogic'
 import { createQuickShortcut } from './shortcuts'
+import { windowBg } from './window'
 
 const SOUND_DIR = '/System/Library/Sounds'
 const SHUTTER = '/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif'
@@ -21,9 +22,9 @@ function playSound(kind: SnapShotSettings['sound']): void {
   execFile('/usr/bin/afplay', [file], () => {})
 }
 
-/** A white sheet over the captured window that fades out; never takes focus or clicks. */
+/** A sheet in the window colour over the captured window that fades out; never takes focus or clicks. */
 function flashOver(b: { x: number; y: number; width: number; height: number }): void {
-  const w = new BrowserWindow({ ...b, frame: false, show: false, focusable: false, hasShadow: false, skipTaskbar: true, resizable: false, backgroundColor: '#ffffff', webPreferences: { sandbox: true } })
+  const w = new BrowserWindow({ ...b, frame: false, show: false, focusable: false, hasShadow: false, skipTaskbar: true, resizable: false, backgroundColor: windowBg(), webPreferences: { sandbox: true } })
   w.setIgnoreMouseEvents(true)
   w.setAlwaysOnTop(true, 'screen-saver')
   w.setOpacity(0.7)
