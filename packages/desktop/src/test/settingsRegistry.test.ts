@@ -15,7 +15,8 @@ const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true })
 /** Registry ids a source line marks: quoted ids on a `setting=`, `data-setting=`, `tag(` or `num(` line (the number-field helpers take the id as an argument), once per id per line. */
 const ID = /['"`]([a-z]+\.[a-z0-9._-]+(?:\$\{[^}]+\}[a-z0-9._-]*)?)['"`]/g
 const tags = (): string[] => walk(R).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').flatMap((line) => {
-  if (!/\bsetting=|data-setting=|\btag\(|\bnum\(/.test(line)) return []
+  // `setting:` is the object-key form (pages/DiagnosticsOtlp.tsx rows feed <SettingRow setting={row.setting}>)
+  if (!/\bsetting=|\bsetting:|data-setting=|\btag\(|\bnum\(/.test(line)) return []
   return [...new Set([...line.matchAll(ID)].map((m) => m[1]!))]
 }))
 const asRegex = (t: string) => new RegExp('^' + t.replace(/\$\{[^}]+\}/g, '[^.]+').replace(/\./g, '\\.') + '$')
@@ -38,7 +39,8 @@ test('every registry id is marked in the renderer exactly once, and nothing else
 
 /** A row written as `<SettingRow setting="id" label="X"` (both on one line) must carry the registry's label, so search names what the page shows. */
 test('registry labels match the labels the rows render', () => {
-  const OK = new Set(['memory.corrections']) // a "Show" filter that switches between memories and corrections
+  // memory.corrections: a "Show" filter that switches between memories and corrections. The two tool-call rows keep a short label under their Bot chats / Coding sessions section titles, which carry the surface; the registry uses long search labels.
+  const OK = new Set(['memory.corrections', 'appearance.bot-tool-calls', 'appearance.code-tool-calls'])
   const bad: string[] = []
   for (const f of walk(R)) for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
     if (!/<(SettingRow|Field)\b/.test(line)) continue
