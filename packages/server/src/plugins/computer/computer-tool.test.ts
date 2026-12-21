@@ -142,15 +142,29 @@ test('run: no screen, or no display image, is a clear error', async () => {
   try { await assert.rejects(unbuilt.c.ctx && tool.run({ action: 'screenshot' }, unbuilt.c), /pnpm box:build/) } finally { unbuilt.cleanup() }
 })
 
-test('provider: computer is offered to Claude (API and plan) only; screenshots taint the turn', () => {
+test('provider: computer follows the model vision flag; Claude always, cursor and grok never; screenshots taint the turn', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
-    const names = (p: 'anthropic' | 'openai' | 'claude-cli') => buildSnapshot(ctx, main, { provider: p }).defs.map((d) => d.name)
-    assert.ok(names('anthropic').includes('computer'))
-    assert.ok(names('claude-cli').includes('computer')) // the Claude plan: Bots no longer run on API keys
-    assert.ok(!names('openai').includes('computer'))
-    assert.ok(names('openai').includes('box_shell'))
+    const names = (model?: string) => buildSnapshot(ctx, main, { provider: model ? (model.split(':')[0] as any) : 'anthropic', model }).defs.map((d) => d.name)
+    assert.ok(names().includes('computer'))
+    assert.ok(names('anthropic:claude-opus-5-5').includes('computer'))
+    assert.ok(names('claude-cli:claude-opus-5-5').includes('computer')) // the Claude plan
+    assert.ok(buildSnapshot(ctx, main, { provider: 'claude-cli' }).defs.some((d) => d.name === 'computer')) // Claude without a model: unchanged
+    assert.ok(buildSnapshot(ctx, main, { provider: 'anthropic' }).defs.some((d) => d.name === 'computer'))
+    assert.ok(names('openai:gpt-6.1-terra').includes('computer')) // vision on every OpenAI id
+    assert.ok(names('openai:gpt-6.1-terra').includes('box_shell'))
+    assert.ok(names('local:llava-1.6').includes('computer'))
+    assert.ok(!names('local:default').includes('computer'))
+    assert.ok(!names('local:llama-3-8b').includes('computer'))
+    assert.ok(!buildSnapshot(ctx, main, { provider: 'openai' }).defs.some((d) => d.name === 'computer')) // no model known: no screen
+    assert.ok(!names('cursor:auto').includes('computer'))
+    assert.ok(!names('grok:default').includes('computer'))
+    assert.ok(names('cursor:auto').includes('box_shell'))
+    ctx.settings.put({ modelOverrides: { 'cursor:auto': { vision: true }, 'grok:default': { vision: true }, 'local:llama-3-8b': { vision: true } } }, 'owner')
+    assert.ok(!names('cursor:auto').includes('computer')) // an owner override cannot flip them
+    assert.ok(!names('grok:default').includes('computer'))
+    assert.ok(names('local:llama-3-8b').includes('computer')) // but the owner can correct a local model
     assert.ok(buildSnapshot(ctx, main).untrusted.has('computer'))
   } finally { cleanup() }
 })
@@ -436,11 +450,15 @@ test('box_shell description: browsing sentences only where the computer tool is 
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
-    const desc = (p: 'anthropic' | 'openai' | 'claude-cli') => buildSnapshot(ctx, main, { provider: p }).defs.find((d) => d.name === 'box_shell')!.description
-    assert.match(desc('anthropic'), /`computer` tool/)
-    assert.match(desc('claude-cli'), /`computer` tool/)
-    assert.doesNotMatch(desc('openai'), /`computer` tool|Chromium|browse/i)
-    assert.match(desc('openai'), /background=true/)
+    const desc = (model: string) => buildSnapshot(ctx, main, { provider: model.split(':')[0] as any, model }).defs.find((d) => d.name === 'box_shell')!.description
+    assert.match(desc('anthropic:claude-opus-5-5'), /`computer` tool/)
+    assert.match(desc('claude-cli:claude-opus-5-5'), /`computer` tool/)
+    assert.match(desc('openai:gpt-6.1-terra'), /`computer` tool/) // follows the tool
+    assert.match(desc('local:llava-1.6'), /`computer` tool/)
+    for (const m of ['local:llama-3-8b', 'cursor:auto']) {
+      assert.doesNotMatch(desc(m), /`computer` tool|Chromium|browse/i)
+      assert.match(desc(m), /background=true/)
+    }
   } finally { cleanup() }
 })
 

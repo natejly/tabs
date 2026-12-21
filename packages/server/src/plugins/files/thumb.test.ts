@@ -162,7 +162,8 @@ test('thumb cache serves the second request from disk (file with a blob)', async
 })
 
 test('pdf and docx first page via Quick Look (macOS only)', { skip: process.platform !== 'darwin' }, async () => {
-  for (const f of ['hello.pdf', 'memo.docx', 'book.xlsx']) {
+  // book.xlsx is not here: a35b0d12a ("Canvas polish - readable Word/Excel thumbs") draws spreadsheets as an SVG grid (sheetSvg), covered by the grid test above.
+  for (const f of ['hello.pdf', 'memo.docx']) {
     const o = await renderThumb({ name: f, bytes: fs.readFileSync(path.join(FX, f)) })
     assert.equal(o?.type, 'image/png', f)
     assert.ok(o!.bytes.length > 200, f)

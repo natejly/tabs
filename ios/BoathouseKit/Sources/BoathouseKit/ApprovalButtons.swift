@@ -21,6 +21,8 @@ public enum ApprovalRules {
             if a.actionHash == nil { return ApprovalUI(buttons: [], note: "Out of date. Reopen it in the Mac app", status: status) }
             if touchid { return ApprovalUI(buttons: [], note: "Needs your Mac", status: status) }
             if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
+            // Part of the action is hidden (server cut or the phone's limit): the only safe answer is Not now, on every card that can answer.
+            if !ApprovalDetail.canApprove(a) { return ApprovalUI(buttons: [.deny], note: ApprovalDetail.cutNote, status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
             if canAlways(a) { b.append(.alwaysAllow) }
             if a.chatScope != nil { b.append(.alwaysChat) }
@@ -110,8 +112,9 @@ public enum ApprovalSensitivity {
         return words.contains { w in text.range(of: "\\b" + w, options: .regularExpression) != nil }
     }
 
-    public static func isSensitive(_ a: ApprovalBody) -> Bool { isSensitive(surface: a.surface, title: a.presentation?.title ?? a.title, summary: a.summary) }
+    /// A card the phone cannot show whole is never approved from the lock screen: it opens the app.
+    public static func isSensitive(_ a: ApprovalBody) -> Bool { a.detailCut == true || isSensitive(surface: a.surface, title: a.presentation?.title ?? a.title, summary: a.summary) }
 
     /// The pending list carries no surface; the server marks only low-risk cards `inline`, so a non-inline card is sensitive.
-    public static func isSensitive(_ p: PendingApproval) -> Bool { !p.inline || isSensitive(surface: "", title: p.title, summary: p.summary) }
+    public static func isSensitive(_ p: PendingApproval) -> Bool { !p.inline || !p.canApprove || isSensitive(surface: "", title: p.title, summary: p.summary) }
 }
