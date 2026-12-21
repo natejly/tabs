@@ -15,6 +15,7 @@ import { ensureCliToken } from './config.js'
 import { bodyLimit } from 'hono/body-limit'
 import { appOwner, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
+import { buildInfo } from './buildInfo.js'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { Ctx } from './ctx.js'
@@ -155,7 +156,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/health', (c) => {
     const nonce = c.req.query('proof')
     const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
-    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
+    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
   })
   hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
   for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // each authenticates itself (pairing code)

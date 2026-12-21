@@ -64,7 +64,9 @@
   --label: var(--sys-label); --label-2: var(--sys-secondary-label); --label-3: var(--sys-tertiary-label); --label-4: var(--sys-quaternary-label); /* placeholder and disabled are --label-3, not an opacity */
   --fill-1: #ffffff19; --fill-2: #ffffff14; --fill-3: #ffffff0c; --fill-4: #ffffff07; --fill-5: #ffffff02;
   --fill-disabled: var(--fill-3); --fill-control: #ffffff3f; --control-bezel: #ffffff33; /* [D] bezel stroke of a control */
-  --sel-bg: var(--sys-selected-content-background); --sel-bg-inactive: var(--sys-unemphasized-selected-content-background); --sel-text-bg: var(--sys-selected-text-background);
+  --sel-bg: var(--glass-sys-accent, var(--sys-selected-content-background)); --sel-fg: var(--glass-sys-on-accent, #ffffff); /* a key window: selectedContentBackgroundColor, in the user's accent once main has sent it */
+  --sel-bg-inactive: var(--sys-unemphasized-selected-content-background); --sel-fg-inactive: var(--label); --sel-text-bg: var(--sys-selected-text-background); --sel-text-bg-inactive: var(--sys-unemphasized-selected-content-background);
+  --ctl-accent: var(--accent); --ctl-accent-off: #6c6c70; /* controls tinted with the accent; html.inactive turns --accent into --ctl-accent-off (NM-005) */
   --link: var(--sys-link);
   --focus-ring-color: color-mix(in srgb, var(--accent-sys, #007aff) 50%, transparent); /* keyboardFocusIndicatorColor: the accent at 0.498 (NM-006) */
   --focus-ring: 0 0 0 3px var(--focus-ring-color);
@@ -161,6 +163,7 @@
 }
 /* Light tokens. Markdown follows the theme (dark paper in a dark app), so it no longer borrows these in dark. */
 [data-theme='light'] {
+  --ctl-accent-off: #767676;
   --bg: #ffffff; /* the panel (windowBackground); the frame behind it is --glass-rail-bg #f6f6f6 */
   --surface: #f5f5f5; /* raised: cards, owner bubble, composer (neutral grey, no tint) */
   --surface-2: #fafafa;
@@ -239,13 +242,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 code, pre, kbd, samp { font-family: var(--mono); }
 ::selection { background: var(--sel-text-bg); color: inherit; } /* selectedTextBackgroundColor (NM-004) */
+html.inactive ::selection { background: var(--sel-text-bg-inactive); } /* unemphasizedSelectedTextBackgroundColor: the window is not key (NM-005) */
 /* One system focus ring (NM-006): the accent at 50 percent, 3 px, radius follows the control. Keyboard focus on buttons and rows, any focus on text fields.
    Chromium's outline: auto is a dark ring (HIG 11.3) and is never used. */
 :focus { outline: none; }
 :focus-visible, input:focus, textarea:focus, select:focus { outline: 3px solid var(--focus-ring-color); outline-offset: 0; }
 :where([role='row'], [role='option'], [role='treeitem'], [role='listitem'], [role='menuitem'], li, summary):focus-visible { outline-offset: -3px; } /* rows draw it inset so the list clips nothing */
-html.blurred:not([data-force-key='true']) :is(:focus-visible, input:focus, textarea:focus, select:focus) { outline-color: transparent; } /* the inactive window shows no ring (data-force-key is the capture tool's key-window stand-in) */
-@media (prefers-contrast: more) { :focus-visible, input:focus, textarea:focus, select:focus, html.blurred:not([data-force-key='true']) :is(:focus-visible, input:focus, textarea:focus, select:focus) { outline: 3px solid var(--text); } } /* Increase Contrast: the full-strength label colour, key or not */
+html.inactive :is(:focus-visible, input:focus, textarea:focus, select:focus) { outline-color: transparent; } /* the inactive window shows no ring (html.inactive: App.tsx, which also reads the capture tool's data-force-key) */
+@media (prefers-contrast: more) { :focus-visible, input:focus, textarea:focus, select:focus, html.inactive :is(:focus-visible, input:focus, textarea:focus, select:focus) { outline: 3px solid var(--text); } } /* Increase Contrast: the full-strength label colour, key or not */
 @media (prefers-contrast: more) { :root { --control-border: var(--control-border-hc, #727272) !important; } }
 @media (min-resolution: 2dppx) { :root { --hairline: 0.5px; } }
 html.hi-contrast { --control-border: var(--control-border-hc, #727272) !important; }
@@ -3156,3 +3160,49 @@ html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]
 .wf-file[aria-current] { background: var(--accent-soft); }
 .wf-loaderr { display: block; }
 @media (max-width: 760px) { .wf-body.open, .wf-defs-grid { grid-template-columns: minmax(0, 1fr); } }
+
+
+/* ---- NM-005: selection follows the window's state ----
+   A key window selects with selectedContentBackgroundColor and white text; an inactive one (html.inactive: App.tsx) with the grey unemphasized fill and normal text.
+   Every selected-row class reads --sel-*, never --accent (test selectedRows.test.ts). The rail tile keeps its Bot tint while key (rail-fidelity.css) and goes grey here. */
+html .rail-row.active,
+html .set-nav [role='tab'][aria-selected='true'],
+html .palette-list li.sel,
+html .doc-list > li.on,
+html .doc-list > li.selected,
+html .ftree-row.on,
+html .lib-row[aria-current],
+html .wf-file[aria-current],
+html .fd-list li[data-active],
+html .session-card[aria-current='true'],
+html .ui-btn.pane-row[aria-current='true'] { background: var(--sel-bg); color: var(--sel-fg); }
+html:not(.inactive) .rail-row.active :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .set-nav [role='tab'][aria-selected='true'] :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .palette-list li.sel :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .doc-list > li.on :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .doc-list > li.selected :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .ftree-row.on :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .lib-row[aria-current] :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .wf-file[aria-current] :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .fd-list li[data-active] :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .session-card[aria-current='true'] :where(.hint, .muted, small, time, [class*='time'], [class*='pre']),
+html:not(.inactive) .ui-btn.pane-row[aria-current='true'] :where(.hint, .muted, small, time, [class*='time'], [class*='pre']) { color: color-mix(in srgb, var(--sel-fg) 80%, transparent); }
+html:not(.inactive) .rail-row.active :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .set-nav [role='tab'][aria-selected='true'] :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .palette-list li.sel :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .doc-list > li.on :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .doc-list > li.selected :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .ftree-row.on :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .lib-row[aria-current] :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .wf-file[aria-current] :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .fd-list li[data-active] :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .session-card[aria-current='true'] :where(svg, b, strong, span, div, p, i, em),
+html:not(.inactive) .ui-btn.pane-row[aria-current='true'] :where(svg, b, strong, span, div, p, i, em) { color: inherit; }
+html.inactive .rail-tile.active, html.inactive .rail-tile.rail-bot.active:not([data-drop]), html.inactive .rail-tile.rail-site.active:not([data-drop]) { background: var(--sel-bg-inactive); }
+/* Controls tinted with the accent go grey when the window is not key (AppKit: checked boxes, default buttons, progress, switches). */
+html.inactive { --sel-bg: var(--sel-bg-inactive); --sel-fg: var(--sel-fg-inactive); --accent: var(--ctl-accent-off) !important; --accent-hover: var(--ctl-accent-off) !important; caret-color: var(--label-3); }
+
+/* ---- NM-060: Increase Contrast ----
+   Separators and hairlines go to the full label colour; the control bezel and the focus ring come back at full strength (live: the media query, and html.hi-contrast from main). */
+@media (prefers-contrast: more) { :root, [data-theme] { --border: var(--text) !important; --border-strong: var(--text) !important; --sys-separator: var(--text) !important; --glass-sep: var(--text) !important; --glass-border: var(--text) !important; --glass-keyline: var(--text) !important; } }
+html.hi-contrast { --border: var(--text) !important; --border-strong: var(--text) !important; --sys-separator: var(--text) !important; --glass-sep: var(--text) !important; --glass-border: var(--text) !important; --glass-keyline: var(--text) !important; }

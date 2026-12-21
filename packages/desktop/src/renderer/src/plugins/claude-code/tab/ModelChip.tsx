@@ -13,6 +13,7 @@ import { providerLocked, type PickerEngine } from './modelPickerModel'
 import { openItem } from '../../../lib/stage'
 import { codeApi } from '../api'
 import { t, localeTag } from '../../../../../shared/i18n'
+import { clock } from '../../../lib/timeFormat'
 
 // lazy: PluginSurfaces globs every plugin's surfaces, which node tests importing this file cannot do
 const RouteMeter = lazy(async () => ({ default: (await import('../../../components/PluginSurfaces')).RouteMeter }))
@@ -98,7 +99,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
       {view === 'effort' && <Menu anchor={btn} items={efforts.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } }))} label={t('Effort')} onClose={() => setView(null)} />}
       {view === 'model' && <ModelPicker anchor={btn} current={model || 'default'} models={list.map((m) => ({ id: m.id, label: m.label, fav: fav.includes(m.id) }))} engine={eng} engines={rail} canChangeProvider={!providerLocked(s)} onPick={(id) => void set({ model: id })} onPickOther={(engine, model) => void tabApi.continueOn(s.id, engine as never, model === 'default' ? undefined : model).then((r) => openItem({ kind: 'code', ref: r.sessionId, botId: s.agentId, title: s.title }, {})).catch((e) => { setNote('Failed'); setErr(errText(e)) })} onClose={() => setView(null)}
         onFavorite={(id) => toggle('codeModelFavorites', fav, id)} onMove={(id, d) => void patchSettings({ codeModelFavorites: moveId(fav, id, d) })} onHide={(id) => toggle('codeModelHidden', hid, id)} />}
-      {s.usingFallback && <span className="ct-fallback" role="status">{s.usingFallback.until ? t('Out of usage until {time}. Using {model}.', { time: new Date(s.usingFallback.until).toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' }), model: modelText }) : t('Out of usage. Using {model}.', { model: modelText })} <Button variant="ghost" className="ct-fallback-use" onClick={() => void set({ model: s.usingFallback!.from })}>{t('Use {v0}', { v0: s.usingFallback.from === 'default' ? 'default' : modelLabel(s.usingFallback.from, all) || s.usingFallback.from })}</Button></span>}
+      {s.usingFallback && <span className="ct-fallback" role="status">{s.usingFallback.until ? t('Out of usage until {time}. Using {model}.', { time: clock(s.usingFallback.until, { hour: 'numeric', minute: '2-digit' }), model: modelText }) : t('Out of usage. Using {model}.', { model: modelText })} <Button variant="ghost" className="ct-fallback-use" onClick={() => void set({ model: s.usingFallback!.from })}>{t('Use {v0}', { v0: s.usingFallback.from === 'default' ? 'default' : modelLabel(s.usingFallback.from, all) || s.usingFallback.from })}</Button></span>}
       <span className="sr-only" role="status">{note}</span>
     </span>
   )

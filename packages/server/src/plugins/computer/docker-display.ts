@@ -130,10 +130,12 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       if (r.code !== 0 || !b64) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }
     },
-    async input(id, a) {
+    async input(id, a, io) {
       const args = xdotoolArgs(a)
+      io?.signal?.throwIfAborted()
       await awake(id)
-      const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args], { killAfterMs: INPUT_BACKSTOP_MS })
+      io?.signal?.throwIfAborted() // Stop can land while the box wakes
+      const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args], { killAfterMs: INPUT_BACKSTOP_MS, signal: io?.signal })
       if (r.code !== 0) { const err = new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
     },
     openPipe,

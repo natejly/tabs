@@ -65,7 +65,7 @@ export async function contextReport(ctx: Ctx, base: Agent, preview?: ContextOver
   const last = ctx.usage.last(agent.currentSessionId)
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
-  const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), session: agent.currentSessionId })
+  const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), model, session: agent.currentSessionId })
   const sys = await withoutSummaries(() => buildSystem(ctx, agent, snap)) // a preview never starts a paid summary
   const owned = new Set(snap.owner.values())
   const memory = ctx.plugins.list().find((m) => m.id === 'memory' && owned.has(m.id))
