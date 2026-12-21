@@ -206,8 +206,8 @@ test('provider: computer_window follows the vision tool list; it is untrusted', 
     const names = (model: string) => buildSnapshot(ctx, main, { provider: model.split(':')[0] as never, model }).defs.map((d) => d.name)
     assert.ok(names('openai:gpt-6.1-terra').includes('computer_window'))
     assert.ok(names('local:llava-1.6').includes('computer_window'))
-    assert.ok(!names('local:llama-3-8b').includes('computer_window')) // until BC-5 changes the gate
-    assert.ok(names('openai:gpt-6.1-terra').includes('computer') && !names('local:llama-3-8b').includes('computer'))
+    assert.ok(names('local:llama-3-8b').includes('computer_window')) // BC-5: a model that cannot see gets the text version
+    assert.ok(names('openai:gpt-6.1-terra').includes('computer') && names('local:llama-3-8b').includes('computer'))
     assert.ok(buildSnapshot(ctx, main, { provider: 'anthropic' }).defs.some((d) => d.name === 'computer_window'))
     assert.ok(buildSnapshot(ctx, main, { provider: 'anthropic' }).untrusted.has('computer_window'))
     assert.ok(computer.untrusted!.includes('computer_window'))

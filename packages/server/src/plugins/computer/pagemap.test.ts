@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { centerOf, elementCenter, formatPageMap, pageMapText, type FrameCapture } from './pagemap.js'
+import { centerOf, elementCenter, formatPageMap, lookBudget, pageMapText, type FrameCapture } from './pagemap.js'
 
 type Spec = {
   tag: string
@@ -223,4 +223,62 @@ test('readPageMap: each frame is asked for the document, the snapshot and the ac
   }
   assert.equal(text, '[1] button "Go" [10,100,80,24]')
   assert.deepEqual(elementCenter('bot', 1), [50, 112])
+})
+
+const reading = (): Spec[] => [
+  { tag: 'H1', ax: { role: 'heading', name: 'Order placed' }, box: [10, 0, 200, 30] },
+  { tag: 'P', ax: { role: 'paragraph', name: 'Thanks. Your key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789' }, box: [10, 40, 300, 16] },
+  btn('Go', [10, 70, 80, 24]),
+  { tag: 'SPAN', ax: { role: 'StaticText', name: 'Total 12.50' }, box: [10, 100, 100, 16] },
+  { tag: 'TD', ax: { role: 'cell', name: 'Row one' }, box: [10, 120, 100, 16] },
+  { tag: 'DIV', ax: { role: 'alert', name: 'Saved' }, box: [10, 140, 100, 16] },
+  { tag: 'DIV', ax: { role: 'status', name: 'Ready' }, box: [10, 160, 100, 16] },
+  { tag: 'P', ax: { role: 'paragraph', name: 'Hidden text' }, box: [10, 180, 100, 16], style: ['none', 'visible', '1'] },
+  { tag: 'P', ax: { role: 'paragraph', name: 'Covered text' }, box: [10, 200, 100, 16], paint: 1 },
+  { tag: 'DIV', box: [0, 195, 300, 30], paint: 9 },
+]
+
+test('readable: headings, paragraphs, text and cells are unnumbered lines in document order, redacted; hidden and covered ones are dropped', () => {
+  const { text, elements } = formatPageMap([page(reading())], { readable: true })
+  const lines = text.split('\n')
+  assert.equal(lines.length, 7)
+  assert.deepEqual(lines.map((l) => /^( {2}· \w+|\[1\] button)/.exec(l)?.[0]), ['  · heading', '  · paragraph', '[1] button', '  · text', '  · cell', '  · alert', '  · status'])
+  assert.equal(lines[0], '  · heading "Order placed"')
+  assert.equal(lines[3], '  · text "Total 12.50"')
+  assert.ok(lines.includes('[1] button "Go" [10,70,80,24]'))
+  assert.ok(!text.includes('sk-ant-api03-abcdefghijklmnopqrstuvwxyz'), text)
+  assert.ok(!text.includes('Hidden text') && !text.includes('Covered text'))
+  assert.deepEqual(elements.map((e) => e.n), [1]) // text lines take no number
+})
+
+test('readable off: the same page prints exactly the numbered elements (default output unchanged)', () => {
+  const { text } = formatPageMap([page(reading())])
+  assert.equal(text, '[1] button "Go" [10,70,80,24]')
+})
+
+test('readable: a text node shown by its heading is printed once; a password field never prints text', () => {
+  const { text } = formatPageMap([page([
+    { tag: 'H1', ax: { role: 'heading', name: 'Welcome back' }, box: [0, 0, 100, 20], kids: [{ tag: 'SPAN', ax: { role: 'StaticText', name: 'Welcome back' }, box: [0, 0, 100, 20] }] },
+    { tag: 'DIV', attrs: [['type', 'password']], ax: { role: 'paragraph', name: 'hunter2hunter2' }, box: [0, 30, 100, 20] },
+  ])], { readable: true })
+  assert.equal(text, '  · heading "Welcome back"')
+})
+
+test('readable budget: text lines are dropped before numbered elements, which keep their numbers', () => {
+  const nodes: Spec[] = []
+  for (let i = 0; i < 40; i++) { nodes.push({ tag: 'P', ax: { role: 'paragraph', name: `Paragraph ${i} ${'w'.repeat(100)}` }, box: [0, i * 20, 300, 16] }); nodes.push(btn(`B${i}`, [400, i * 20, 40, 16])) }
+  const small = formatPageMap([page(nodes)], { readable: true, budget: 400 })
+  assert.ok(Math.ceil(small.text.length / 4) <= 400)
+  assert.equal(small.elements.length, 40) // every button survives
+  assert.match(small.text, /\[40\] button "B39"/)
+  const none = formatPageMap([page(nodes)], { readable: true, budget: 300 })
+  assert.ok(none.elements.length < 40) // then the numbered ones are cut, with a count
+  assert.match(none.text, /…\d+ more$/)
+})
+
+test('lookBudget: 5% of the window, between 1500 and 8000 tokens', () => {
+  assert.equal(lookBudget(32768), 1638)
+  assert.equal(lookBudget(1_000_000), 8000)
+  assert.equal(lookBudget(4096), 1500)
+  assert.equal(lookBudget(128_000), 6400)
 })

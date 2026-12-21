@@ -155,16 +155,19 @@ test('provider: computer follows the model vision flag; Claude always, cursor an
     assert.ok(names('openai:gpt-6.1-terra').includes('computer')) // vision on every OpenAI id
     assert.ok(names('openai:gpt-6.1-terra').includes('box_shell'))
     assert.ok(names('local:llava-1.6').includes('computer'))
-    assert.ok(!names('local:default').includes('computer'))
-    assert.ok(!names('local:llama-3-8b').includes('computer'))
-    assert.ok(!buildSnapshot(ctx, main, { provider: 'openai' }).defs.some((d) => d.name === 'computer')) // no model known: no screen
-    assert.ok(!names('cursor:auto').includes('computer'))
-    assert.ok(!names('grok:default').includes('computer'))
+    // BC-5: a model that cannot see still gets `computer`, in text (tree) mode: no coordinates, no screenshots.
+    const full = (model: string, provider?: string) => 'coordinate' in buildSnapshot(ctx, main, { provider: (provider ?? model.split(':')[0]) as any, model }).defs.find((d) => d.name === 'computer')!.properties
+    assert.ok(names('local:default').includes('computer') && !full('local:default'))
+    assert.ok(names('local:llama-3-8b').includes('computer') && !full('local:llama-3-8b'))
+    assert.ok(buildSnapshot(ctx, main, { provider: 'openai' }).defs.some((d) => d.name === 'computer')) // no model known: the text version
+    assert.ok(names('cursor:auto').includes('computer') && !full('cursor:auto'))
+    assert.ok(names('grok:default').includes('computer') && !full('grok:default'))
     assert.ok(names('cursor:auto').includes('box_shell'))
+    assert.ok(full('openai:gpt-6.1-terra') && full('local:llava-1.6'))
     ctx.settings.put({ modelOverrides: { 'cursor:auto': { vision: true }, 'grok:default': { vision: true }, 'local:llama-3-8b': { vision: true } } }, 'owner')
-    assert.ok(!names('cursor:auto').includes('computer')) // an owner override cannot flip them
-    assert.ok(!names('grok:default').includes('computer'))
-    assert.ok(names('local:llama-3-8b').includes('computer')) // but the owner can correct a local model
+    assert.ok(!full('cursor:auto')) // an owner override cannot flip them
+    assert.ok(!full('grok:default'))
+    assert.ok(full('local:llama-3-8b')) // but the owner can correct a local model
     assert.ok(buildSnapshot(ctx, main).untrusted.has('computer'))
   } finally { cleanup() }
 })
@@ -173,7 +176,8 @@ test('MA-3 9: the computer tool follows capability data (vision and imageResults
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
-    const has = (model: string) => buildSnapshot(ctx, main, { provider: model.split(':')[0] as any, model }).defs.some((d) => d.name === 'computer')
+    // "has" = the screenshot version; the others get the text version (BC-5), so `computer` is always there.
+    const has = (model: string) => { const t = buildSnapshot(ctx, main, { provider: model.split(':')[0] as any, model }).defs.find((d) => d.name === 'computer'); assert.ok(t, model); return 'coordinate' in t.properties }
     const ids = ['openai:gpt-5', 'local:llava-1.6', 'local:llama-3-8b', 'cursor:auto', 'grok:default']
     const none = [true, true, false, false, false]
     ids.forEach((m, i) => assert.equal(has(m), none[i], `${m} with no override`))
@@ -464,7 +468,7 @@ test('box_write_file: ~/x.md lands in /home/box, written to a tmp file then move
   assert.deepEqual(readdirSync(dir), ['f.txt'])
 })
 
-test('box_shell description: browsing sentences only where the computer tool is offered', async () => {
+test('box_shell description: browsing sentences name the computer tool, which every model has (BC-5)', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
@@ -473,8 +477,8 @@ test('box_shell description: browsing sentences only where the computer tool is 
     assert.match(desc('claude-cli:claude-opus-5-5'), /`computer` tool/)
     assert.match(desc('openai:gpt-6.1-terra'), /`computer` tool/) // follows the tool
     assert.match(desc('local:llava-1.6'), /`computer` tool/)
-    for (const m of ['local:llama-3-8b', 'cursor:auto']) {
-      assert.doesNotMatch(desc(m), /`computer` tool|Chromium|browse/i)
+    for (const m of ['local:llama-3-8b', 'cursor:auto']) { // BC-5: they have the computer tool too, as text
+      assert.match(desc(m), /`computer` tool/)
       assert.match(desc(m), /background=true/)
     }
   } finally { cleanup() }

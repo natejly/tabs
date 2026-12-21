@@ -18,13 +18,14 @@ import { effectiveSandbox } from './runtime.js'
 import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, computerWanted, runSetup, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
 import { capsOf } from '../../providers/caps.js'
-import { computerTool, forgetInput, releaseHeldKeys } from './tool.js'
-import { forgetWindows, windowTool } from './windows.js'
+import { computerFor, computerTool, forgetInput, releaseHeldKeys, type ScreenMode } from './tool.js'
+import { FULL_BUDGET, lookBudget } from './pagemap.js'
+import { forgetWindows, windowTool, windowToolFor } from './windows.js'
 import { handoffTool } from './handoff.js'
-import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
+import { desktopTool, desktopToolFor, haltDesktop, haltDesktopAgent } from './desktop.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
-import { boxTools, shellWithoutComputer } from './tools.js'
+import { boxTools } from './tools.js'
 import { jobTools } from './jobs.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
 import { clearedOnReset, exposed, guarded } from './exposure.js'
@@ -66,10 +67,23 @@ const marked = (t: ToolDef): ToolDef => guarded({ ...t, run: (i, c) => (usedBox.
 const base = [...boxTools, deliverTool].map(marked)
 const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
 
-/** Whether this turn's model gets the `computer` tool: it reads images and screenshots in tool results reach it. Both are capability data (Claude's rows are true; Cursor and grok are `imageResults: false` until a live round trip passes, so an owner vision flag alone cannot flip them). No model known means no screen. */
-function offersScreen(provider: string, model?: string): boolean {
-  const c = capsOf(model || `${provider}:`) // no model named: the provider's own row (Claude's is true; nothing is claimed for a provider whose models differ)
-  return c.vision && c.imageResults
+/** How this turn's model reads the screen. `full`: it reads images and screenshots in tool results reach it (both are capability data: Claude's rows are true; Cursor and grok are `imageResults: false` until a live round trip passes, so an owner vision flag alone cannot flip them). `tree`: every other model reads the screen as text. No model named means the provider's own row. Never a provider name here: the data decides. */
+export function screenMode(provider: string, model?: string): { mode: ScreenMode; budget: number } {
+  const c = capsOf(model || `${provider}:`)
+  return { mode: c.vision && c.imageResults ? 'full' : 'tree', budget: lookBudget(c.contextWindow) }
+}
+
+const treeTools = new Map<number, ToolDef[]>()
+const fullTools = new Map<number, ToolDef[]>()
+/** The tool list for a mode (memoised by budget, so each model's snapshot key is stable). Tree: no `box_view_image` (a picture it cannot be shown), text-only window and desktop tools. */
+function screenTools(mode: ScreenMode, budget: number): ToolDef[] {
+  const memo = mode === 'tree' ? treeTools : fullTools
+  let list = memo.get(budget)
+  if (!list) {
+    const shell = mode === 'tree' ? base.filter((t) => t.name !== 'box_view_image') : base
+    memo.set(budget, (list = [...shell, ...jobTools.map(guarded), guarded(computerFor(mode, budget)), guarded(windowToolFor(mode)), handoffTool, desktopToolFor(mode)]))
+  }
+  return list
 }
 
 const computer: PluginManifest = {
@@ -80,8 +94,11 @@ const computer: PluginManifest = {
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
   tools: [...base, ...jobTools.map(guarded), guarded(computerTool), guarded(windowTool), handoffTool, desktopTool],
-  // `computer` is an ordinary function tool (its own schema, screenshots as image tool results), so any model that can see images can drive it: Claude always, other models when their vision flag is on (see offersScreen). A model that cannot see keeps the shell tools, handoff and desktop, with the shell text that does not mention the screen.
-  forProvider: (provider, _ctx, _agent, _readOnly, model) => (offersScreen(provider, model) ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
+  // `computer` is an ordinary function tool, so any model that calls tools can drive it. One that takes images in tool results gets screenshots plus the maps (`full`, the manifest list); every other model gets the same tool in `tree` mode, reading the screen as text and acting by element. Which one comes from capability data (see screenMode). A window too small for the full 8000-token map list asks smaller pictures.
+  forProvider: (provider, _ctx, _agent, _readOnly, model) => {
+    const { mode, budget } = screenMode(provider, model)
+    return mode === 'full' && budget >= FULL_BUDGET ? {} : { tools: screenTools(mode, budget) }
+  },
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.

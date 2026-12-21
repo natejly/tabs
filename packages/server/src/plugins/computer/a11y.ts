@@ -27,6 +27,24 @@ const STATES = new Set(['focused', 'focusable', 'checked', 'selected', 'expanded
 export const NO_A11Y = 'There is no accessibility tree on this computer (its image is older than :4). Use the screenshot and coordinates.'
 export const NOT_SEEN = 'This window has no accessibility tree (it is not seen): use the screenshot and the keyboard.'
 
+/** For a model that reads the screen as text only: no screenshot to fall back on, so say what is left. */
+export const NO_A11Y_TEXT = 'There is no accessibility tree on this computer (its image is older than :4), so apart from a web page you cannot read the screen. You can still type and press keys; use box_shell, or ask the owner for a model with vision.'
+export const NOT_SEEN_TEXT = 'No accessibility tree: you can type and press keys but not read it; use box_shell or ask the owner for a model with vision.'
+export interface LookOpts {
+  first: number
+  hasPageMap: boolean
+  activeTitle?: string
+  noTree?: boolean
+  /** Tree mode: say the no-tree sentences without a screenshot to fall back on. */
+  text?: boolean
+  /** Tokens of text this part of the look may use (undefined: no limit, as before). */
+  budget?: number
+  /** Only windows whose title or app contains this. */
+  window?: string
+  /** Only nodes whose role, name or value contains this. */
+  query?: string
+}
+
 const int = (v: unknown, lo: number, hi: number, what: string): string => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new Error(`${what} must be a whole number from ${lo} to ${hi}`)
   return String(v)
@@ -128,32 +146,52 @@ export function renderNode(n: number, a: A11yNode): string {
  * Merge the windows of both buses into one numbered list that continues after the page map (`first` is the next free number), focused window first.
  * Chromium windows are left out when a page map exists: the page map is the web source of truth. Returns the text and fills the registry.
  */
-export function mergeLook(agentId: string, windows: A11yWindow[], o: { first: number; hasPageMap: boolean; activeTitle?: string; noTree?: boolean }): string {
+export function mergeLook(agentId: string, windows: A11yWindow[], o: LookOpts): string {
   const r = reg(agentId)
   r.look++
   r.entries = new Map()
   r.windows = []
-  if (o.noTree) return `Look #${r.look}\n${NO_A11Y}`
+  if (o.noTree) return `Look #${r.look}\n${o.text ? NO_A11Y_TEXT : NO_A11Y}`
   const useful = windows.filter((w) => !(o.hasPageMap && w.user === 'screen') && (w.user === 'bot' || w.active || !o.hasPageMap))
   const ordered = [...useful.filter((w) => w.active), ...useful.filter((w) => !w.active)]
   const lines: string[] = []
   let n = o.first
+  // Token budget (tree mode): the focused window may take 5/8 of it, each other window 3/16, and the whole text never passes it.
+  const tok = (s: string): number => Math.ceil(s.length / 4) + 1
+  let spent = 0
+  const wantWin = o.window?.trim().toLowerCase()
+  const wantQ = o.query?.trim().toLowerCase()
   for (const w of ordered) {
+    if (wantWin && !`${w.title} ${w.app}`.toLowerCase().includes(wantWin)) continue
+    const head = `Window ${JSON.stringify(shownName(w.title) || w.app || 'untitled')}${w.active ? ' (focused)' : ''}:`
+    const mine = o.budget === undefined ? Infinity : Math.floor(o.budget * (w.active ? 5 / 8 : 3 / 16))
+    const nodes = wantQ ? w.nodes.filter((a) => `${a.role} ${a.name} ${a.value}`.toLowerCase().includes(wantQ)) : w.nodes
+    if (wantQ && !nodes.length) continue
     r.windows.push(w)
-    lines.push(`Window ${JSON.stringify(shownName(w.title) || w.app || 'untitled')}${w.active ? ' (focused)' : ''}:`)
-    for (const a of w.nodes) {
+    if (o.text && !w.nodes.length) { lines.push(`${head} ${NOT_SEEN_TEXT}`); continue } // never an empty entry for a window the model cannot read
+    lines.push(head)
+    let used = tok(head)
+    spent += used
+    let shown = 0
+    for (const a of nodes) {
       if (n - o.first >= MAX_NODES) break
+      const line = renderNode(n, a)
+      if (o.budget !== undefined && (used + tok(line) > mine || spent + tok(line) > o.budget)) break
       r.entries.set(n, { n, user: w.user, id: a.id, role: a.role, name: a.name, shown: shownName(a.name), rect: a.rect, states: a.states, actions: a.actions, look: r.look })
-      lines.push(renderNode(n, a))
+      lines.push(line)
+      used += tok(line)
+      spent += tok(line)
       n++
+      shown++
     }
+    if (nodes.length > shown && o.budget !== undefined) lines.push(`...${nodes.length - shown} more in ${JSON.stringify(shownName(w.title) || w.app || 'untitled')} (call look with window= or query=)`)
   }
   // A focused window the box has no tree for (xterm and some Java or SDL apps): said once, and recorded as not seen.
   const t = o.activeTitle?.trim()
   const covered = !t || ordered.some((w) => w.title && (t.includes(w.title) || w.title.includes(t)))
-  if (t && !covered && !o.hasPageMap) {
+  if (t && !covered && !o.hasPageMap && !wantWin && !wantQ) {
     r.windows.push({ id: 'x', app: '', title: t, active: true, a11y: false, rect: null, nodes: [], user: 'bot' })
-    lines.push(`Window ${JSON.stringify(shownName(t))} (focused): ${NOT_SEEN}`)
+    lines.push(`Window ${JSON.stringify(shownName(t))} (focused): ${o.text ? NOT_SEEN_TEXT : NOT_SEEN}`)
   }
   return lines.length ? `Look #${r.look}\n${lines.join('\n')}` : ''
 }
@@ -180,7 +218,7 @@ export async function helperCall(sb: Pick<Sandbox, 'execArgv'>, agentId: string,
 }
 
 /** Read both buses and merge with the page map. '' when nothing native is open or the box has no accessibility; registry always refreshed. */
-export async function nativeLook(sb: Pick<Sandbox, 'execArgv' | 'isolated'>, agentId: string, o: { first: number; hasPageMap: boolean; activeTitle?: string; signal?: AbortSignal }): Promise<string> {
+export async function nativeLook(sb: Pick<Sandbox, 'execArgv' | 'isolated'>, agentId: string, o: LookOpts & { signal?: AbortSignal }): Promise<string> {
   const r = reg(agentId)
   if (!sb.execArgv) { r.entries = new Map(); r.windows = []; return '' }
   // Two buses need two users: a box without the user split has one shared screen and no isolation, so it gets no tree.

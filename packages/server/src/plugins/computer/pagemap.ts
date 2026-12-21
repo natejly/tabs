@@ -4,10 +4,16 @@ import { SCREEN } from './docker-display.js'
 
 const ROLES = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'option', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'switch', 'slider', 'spinbutton', 'treeitem'])
 const TAGS = new Set(['A', 'BUTTON', 'INPUT', 'TEXTAREA', 'SELECT', 'SUMMARY'])
-const AUTO = /password|cc-number|cc-csc|cc-exp|cc-name/i
+/** Text a reader needs but cannot act on: kept only in a readable map, as unnumbered lines. */
+const READ_ROLES = new Set(['heading', 'paragraph', 'statictext', 'cell', 'gridcell', 'alert', 'status'])
+const MAX_TEXT = 300
+const AUTO =/password|cc-number|cc-csc|cc-exp|cc-name/i
 /** ~8k tokens, the same 4 chars ≈ 1 token estimate the prompt budget uses. */
 const TOKEN_CAP = 8000
-const HIDDEN = redactSecrets('password=xxxxxxxx').replace(/^password=/, '')
+/** Tokens of screen text one look may return: 5% of the model's context window, never under 1500 or over the 8000 default. */
+export const lookBudget = (contextWindow: number): number => Math.min(TOKEN_CAP, Math.max(1500, Math.floor(0.05 * contextWindow)))
+export const FULL_BUDGET = TOKEN_CAP
+const HIDDEN =redactSecrets('password=xxxxxxxx').replace(/^password=/, '')
 const SNAP = { computedStyles: ['display', 'visibility', 'opacity'], includePaintOrder: true, includeDOMRects: true }
 
 export interface DomNode {
@@ -115,6 +121,7 @@ export function forgetElements(agentId: string): void {
 const onScreen = (r: [number, number, number, number]): boolean =>
   r[2] >= 1 && r[3] >= 1 && r[0] < SCREEN.width && r[1] < SCREEN.height && r[0] + r[2] > 0 && r[1] + r[3] > 0
 
+const textLineOf = (role: string, text: string): string => `  · ${role === 'statictext' ? 'text' : role} ${JSON.stringify(text)}`
 const lineOf = (n: number, role: string, name: string, value: string, bbox: [number, number, number, number]): string =>
   [`[${n}]`, role, ...(name ? [JSON.stringify(name)] : []), ...(value ? [JSON.stringify(value)] : []), `[${bbox.join(',')}]`].join(' ')
 
@@ -122,7 +129,8 @@ const lineOf = (n: number, role: string, name: string, value: string, bbox: [num
  * Numbered interactive elements from one CDP pass. Occlusion is an O(n²) scan of layout boxes
  * (ponytail: fine for one page; a spatial index if a page ever has thousands of boxes).
  */
-export function formatPageMap(frames: FrameCapture[]): { text: string; elements: MappedEl[] } {
+export function formatPageMap(frames: FrameCapture[], opts: { readable?: boolean; budget?: number } = {}): { text: string; elements: MappedEl[] } {
+  const cap = opts.budget ?? TOKEN_CAP
   const boxes: Box[] = []
   const byBackend = new Map<number, Box>()
   const parentOf = new Map<number, number>()
@@ -223,7 +231,7 @@ export function formatPageMap(frames: FrameCapture[]): { text: string; elements:
   // ponytail: O(n²) pair scan, one page of boxes.
   const occluded = (el: Box): boolean => boxes.some((b) => covers(b, el))
   const hiddenStyle = (b: Box | undefined): boolean => !!b && (b.display === 'none' || b.visibility === 'hidden' || b.visibility === 'collapse' || (b.opacity !== '' && Number(b.opacity) === 0))
-  type Cand = { role: string; name: string; value: string; bbox: [number, number, number, number] }
+  type Cand = { role: string; name: string; value: string; bbox: [number, number, number, number]; text?: boolean }
   const cands: Cand[] = []
   const seen = new Set<number>()
   const take = (box: Box | undefined, ax: AxNode | undefined, hidden: boolean) => {
@@ -231,8 +239,18 @@ export function formatPageMap(frames: FrameCapture[]): { text: string; elements:
     seen.add(box.backend)
     const role = (ax?.role?.value || box.tag).toLowerCase()
     if (hidden || ax?.ignored || ax?.properties?.some((p) => p.name === 'hidden' && p.value?.value === true)) return
-    if (!(ROLES.has(role) || TAGS.has(box.tag) || box.click)) return
+    const interactive = ROLES.has(role) || TAGS.has(box.tag) || box.click
+    const readText = !interactive && !!opts.readable && READ_ROLES.has(role)
+    if (!interactive && !readText) return
     if (!onScreen(box.rect) || occluded(box)) return
+    if (readText) {
+      const sensitive = box.attrs.type?.toLowerCase() === 'password' || AUTO.test(box.attrs.autocomplete ?? '')
+      const t = sensitive ? '' : redactSecrets((ax?.name?.value ?? '').replace(/\s+/g, ' ').trim()).slice(0, MAX_TEXT)
+      // A heading or paragraph and the text node inside it say the same thing: print it once.
+      if (!t || cands.slice(-8).some((c) => c.text && c.name.includes(t))) return
+      cands.push({ role, name: t, value: '', bbox: box.rect.map((n) => Math.round(n)) as [number, number, number, number], text: true })
+      return
+    }
     const raw = (typeof ax?.value?.value === 'string' && ax.value.value) || box.input
     const sensitive = box.attrs.type?.toLowerCase() === 'password' || AUTO.test(box.attrs.autocomplete ?? '')
     const bbox = box.rect.map((n) => Math.round(n)) as [number, number, number, number]
@@ -242,7 +260,7 @@ export function formatPageMap(frames: FrameCapture[]): { text: string; elements:
     if (!node) return
     const box = node.backendNodeId === undefined ? undefined : byBackend.get(node.backendNodeId)
     const hidden = parentHidden || hiddenStyle(box)
-    const structural = node.nodeType === 9 || node.nodeType === 3 || node.nodeType === undefined
+    const structural = node.nodeType === 9 || (node.nodeType === 3 && !opts.readable) || node.nodeType === undefined // a readable map reads text nodes (StaticText)
     take(box, node.backendNodeId === undefined ? undefined : axOf.get(node.backendNodeId), hidden || structural)
     for (const c of node.children ?? []) walk(c, hidden)
     for (const s of node.shadowRoots ?? []) walk(s, hidden)
@@ -251,13 +269,29 @@ export function formatPageMap(frames: FrameCapture[]): { text: string; elements:
   for (const frame of frames) walk(frame.document.root, false)
   for (const box of boxes) if (!seen.has(box.backend)) take(box, axOf.get(box.backend), hiddenStyle(box))
   const render = (list: Cand[], more: number): string => [...list.map((c, i) => lineOf(i + 1, c.role, c.name, c.value, c.bbox)), ...(more ? [`…${more} more`] : [])].join('\n')
-  let n = cands.length
-  while (n > 0 && est(render(cands.slice(0, n), cands.length - n)) > TOKEN_CAP) n--
-  const kept = cands.slice(0, n)
-  return {
-    text: n ? render(kept, cands.length - n) : '',
-    elements: kept.map((c, i) => ({ n: i + 1, role: c.role, name: c.name, bbox: c.bbox })),
+  const nums = cands.filter((c) => !c.text)
+  let n = nums.length
+  while (n > 0 && est(render(nums.slice(0, n), nums.length - n)) > cap) n--
+  const kept = nums.slice(0, n)
+  const elements = kept.map((c, i) => ({ n: i + 1, role: c.role, name: c.name, bbox: c.bbox }))
+  if (!opts.readable) return { text: n ? render(kept, nums.length - n) : '', elements }
+  // Readable: the unnumbered text lines take what the numbered ones leave, in document order; they are dropped first.
+  let room = cap - est(render(kept, nums.length - n))
+  const keepText = new Set<Cand>()
+  for (const c of cands) {
+    if (!c.text) continue
+    const cost = est(textLineOf(c.role, c.name)) + 1
+    if (cost > room) break
+    room -= cost
+    keepText.add(c)
   }
+  let num = 0
+  const lines: string[] = []
+  for (const c of cands) {
+    if (c.text) { if (keepText.has(c)) lines.push(textLineOf(c.role, c.name)) } else if (num < n) lines.push(lineOf(++num, c.role, c.name, c.value, c.bbox))
+  }
+  if (nums.length > n) lines.push(`…${nums.length - n} more`)
+  return { text: lines.join('\n'), elements }
 }
 
 interface TargetInfo { targetId: string; type: string; title?: string }
@@ -341,11 +375,11 @@ export async function readPageMap(cdp: CdpClient, o: { title?: string } = {}): P
 }
 
 /** Page-map text for a screenshot, or '' when the focused window is not the box Chromium. Remembers [n] centers for later clicks. */
-export async function pageMapText(agentId: string, windowInfo: string, cdp: CdpClient | null): Promise<string> {
+export async function pageMapText(agentId: string, windowInfo: string, cdp: CdpClient | null, opts?: { readable?: boolean; budget?: number }): Promise<string> {
   if (!/chromium/i.test(windowInfo) || !cdp) { rememberElements(agentId, []); cdp?.close(); return '' }
   try {
     const title = windowInfo.trim().split('\n').at(-1) ?? ''
-    const built = formatPageMap(await readPageMap(cdp, { title }))
+    const built = formatPageMap(await readPageMap(cdp, { title }), opts)
     rememberElements(agentId, built.elements)
     return built.text
   } catch {

@@ -16,7 +16,7 @@ const of = (t: TurnState): StepState => { let s = steps.get(t); if (!s) steps.se
 export const sig = (b64: string): string => createHash('sha1').update(b64).digest('hex').slice(0, 12)
 
 /** Page-map element lines without their [n] numbers, so a renumbered but unchanged element is not "new". */
-export const elementLines = (map: string): string[] => map.split('\n').map((l) => /^\s*\[\d+\]\s*(.+)$/.exec(l)?.[1]?.trim()).filter((l): l is string => !!l)
+export const elementLines = (map: string): string[] => map.split('\n').map((l) => { const m = /^\s*\[\d+\]\s*(.+)$/.exec(l)?.[1] ?? /^\s*(·\s*.+)$/.exec(l)?.[1]; return m?.trim() }).filter((l): l is string => !!l)
 
 const short = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
@@ -40,7 +40,7 @@ export function diffObs(a: Observation | undefined, b: Observation): string {
 const changed = (a: Observation | undefined, b: Observation) => !a || diffObs(a, b) !== ''
 
 /** Feedback text appended to an acting action's result. `key` identifies the action (name + target + text). */
-export function stepFeedback(turn: TurnState, key: string, obs: Observation, expect?: string): string {
+export function stepFeedback(turn: TurnState, key: string, obs: Observation, expect?: string, text = false): string {
   const s = of(turn)
   const prev = s.last
   const moved = changed(prev, obs)
@@ -50,7 +50,7 @@ export function stepFeedback(turn: TurnState, key: string, obs: Observation, exp
   const lines: string[] = []
   lines.push(prev ? (moved ? `What changed:\n${diffObs(prev, obs)}` : 'What changed: nothing visible.') : '')
   if (expect) {
-    lines.push(`You expected: "${short(expect, 200)}". Check it against this screenshot and page map before the next step. If it does not match, say so and retry once or try a different way (max ${MAX_RETRIES} tries per step).`)
+    lines.push(`You expected: "${short(expect, 200)}". Check it against ${text ? 'the screen text below' : 'this screenshot and page map'} before the next step. If it does not match, say so and retry once or try a different way (max ${MAX_RETRIES} tries per step).`)
     if (!moved && prev) s.misses++
     else s.misses = 0
   } else lines.push('Before your next action, state its expected result in "expect".')

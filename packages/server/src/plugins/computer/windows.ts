@@ -147,3 +147,12 @@ export const windowTool: ToolDef = {
     return done
   },
 }
+
+/** computer_window for a model that reads the screen as text: "screenshot" in its words means the computer tool's look. */
+const SHOT_HINT = "Take a screenshot to see it, then list the windows."
+const textWindow: ToolDef = {
+  ...windowTool,
+  description: windowTool.description.replace("Take a screenshot after acting.", "Use the computer tool's look after acting."),
+  run: async (i, c) => { const r = await windowTool.run(i, c); return typeof r === "string" ? r.replace(SHOT_HINT, "Use the computer tool's look to see it, then list the windows.") : r },
+}
+export const windowToolFor = (mode: "full" | "tree"): ToolDef => (mode === "tree" ? textWindow : windowTool)

@@ -294,3 +294,9 @@ export function haltDesktopAgent(agentId: string): number {
   return n
 }
 export const inFlight = (): number => live.size
+
+/** agent_desktop for a model that reads the screen as text: no `screenshot` option, and one the model sends anyway is dropped. */
+const noPicture = (i: Record<string, unknown>): Record<string, unknown> => { const { screenshot: _s, ...rest } = i; return rest }
+const { screenshot: _picture, ...textProps } = desktopTool.properties
+const textDesktop: ToolDef = { ...desktopTool, properties: textProps, prepare: (i, c) => desktopTool.prepare!(noPicture(i), c), run: (i, c) => desktopTool.run(noPicture(i), c) }
+export const desktopToolFor = (mode: "full" | "tree"): ToolDef => (mode === "tree" ? textDesktop : desktopTool)
