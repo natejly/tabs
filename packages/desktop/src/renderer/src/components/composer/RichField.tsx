@@ -80,7 +80,7 @@ const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'> & { extension
     get offsetParent() { return host.current?.offsetParent ?? null },
   }) as FieldHandle, [])
 
-  return <div ref={host} className="rich-field" data-rich="" onKeyDownCapture={(e) => { const v = view.current; if (v && claimsKey(v.state, e.nativeEvent)) return; props.current.onKeyDown(e) }}onPasteCapture={p.onPaste} />
+  return <div ref={host} className="rich-field" data-rich="" onKeyDownCapture={(e) => { const v = view.current; if (v && claimsKey(v.state, e.nativeEvent)) return; props.current.onKeyDown(e) }} onPasteCapture={p.onPaste} />
 })
 export default RichField
 

@@ -25,6 +25,45 @@ test('debounce: editor 200, composer 250, speed multiplier', async () => {
   s.clock.tick(1); assert.equal(s.calls.length, 1)
 })
 
+test('"One line" keeps a next-line suggestion: the first non-empty line after the line break', async () => {
+  const req = { prefix: 'function f() {', suffix: '', surface: 'editor' as const }
+  assert.equal(sanitize('\nreturn 1\nreturn 2', { ...req, maxLines: 1 }), '\nreturn 1')
+  assert.equal(sanitize('\n\n  return 1\nreturn 2\nx', { ...req, maxLines: 1 }), '\n  return 1')
+  assert.equal(sanitize('\nreturn 1\nreturn 2\nx', { ...req, maxLines: 2 }), '\nreturn 1\nreturn 2')
+  assert.equal(sanitize('\n \n', { ...req, maxLines: 1 }), null)
+  assert.equal(sanitize('\nreturn 1\nreturn 2', { ...req, surface: 'composer', maxLines: 2 }), '\nreturn 1', 'a composer keeps one extra line at most')
+  for (const lines of [1, 2] as const) {
+    const r = rig({ settings: { maxLines: lines } }); r.type(SENT); r.clock.tick(200)
+    r.calls[0]!.resolve(answer('\nnext line\nthird line')); await r.flush()
+    assert.equal(r.engine.ghost()?.text, lines === 1 ? '\nnext line' : '\nnext line\nthird line')
+  }
+})
+
+test('a pause whose `until` is missing or already passed ends without a reload', async () => {
+  for (const until of [undefined, 1]) {
+    const r = rig(); r.type(SENT); r.clock.tick(200)
+    r.calls[0]!.resolve({ kind: 'paused', paused: 'cap', ...(until ? { until } : {}) }); await r.flush()
+    r.type('a'); r.clock.tick(500); assert.equal(r.calls.length, 1, 'paused for now')
+    r.clock.tick(61_000); r.type('b'); r.clock.tick(200)
+    assert.equal(r.calls.length, 2, 'asks again')
+  }
+  const off = rig(); off.type(SENT); off.clock.tick(200)
+  off.calls[0]!.resolve({ kind: 'paused', paused: 'off' }); await off.flush()
+  off.clock.tick(3_600_000); off.type('a'); off.clock.tick(500)
+  assert.equal(off.calls.length, 1, '"off" lasts until a reload')
+})
+
+test('a change made by code clears the ghost and nothing is asked', async () => {
+  const r = rig(); r.type(SENT); r.clock.tick(200)
+  r.calls[0]!.resolve(answer(' over the lazy dog')); await r.flush()
+  assert.ok(r.engine.ghost())
+  r.st.text = SENT + ' over'; r.st.caret = r.st.text.length // code inserts what the ghost starts with
+  r.engine.external()
+  assert.equal(r.engine.ghost(), null)
+  assert.equal(r.last()!.g, null)
+  r.clock.tick(1000); assert.equal(r.calls.length, 1)
+})
+
 test('debounce is 120 after a local answer', async () => {
   const r = rig(); r.type(SENT); r.clock.tick(200)
   r.calls[0]!.resolve(answer(' over', 'local:llama', 'fim')); await r.flush()

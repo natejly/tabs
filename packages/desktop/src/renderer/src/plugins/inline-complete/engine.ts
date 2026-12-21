@@ -59,6 +59,7 @@ const CACHE_MAX = 50
 const CACHE_TTL = 5 * 60_000
 const NONE_TTL = 30_000
 const BREAKER_STEPS = [30_000, 60_000, 300_000]
+const PAUSE_RETRY = 60_000
 const ANNOUNCE_AFTER = 600
 const SPEED = { fast: 0.6, balanced: 1, frugal: 2 } as const
 const MIN_COMPOSER_CHARS = 12
@@ -72,10 +73,15 @@ export function hash(s: string): string {
 const isLocal = (model: string | undefined) => !!model && /^local[:/]/.test(model)
 
 /** The model's answer made safe to show: control characters and ANSI escapes removed (never HTML), cut to `maxLines`, and null when it adds nothing. */
-export function sanitize(text: string, req: Pick<CompleteRequest, 'prefix' | 'suffix' | 'maxLines'>): string | null {
+export function sanitize(text: string, req: Pick<CompleteRequest, 'prefix' | 'suffix' | 'maxLines'> & { surface?: CompleteRequest['surface'] }): string | null {
   // eslint-disable-next-line no-control-regex
   let s = text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b[@-_]/g, '').replace(/\r/g, '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
-  s = s.split('\n').slice(0, req.maxLines).join('\n')
+  if (req.surface === 'editor' && s.startsWith('\n')) {
+    // A next-line suggestion: the line break is free, `maxLines` counts the lines after it (the first non-empty one first), so "One line" still shows the next line.
+    const lines = s.split('\n').slice(1)
+    while (lines.length && !lines[0]!.trim()) lines.shift()
+    s = lines.length ? `\n${lines.slice(0, req.maxLines).join('\n')}` : ''
+  } else s = s.split('\n').slice(0, req.maxLines).join('\n')
   if (!s.trim()) return null
   if (req.suffix.startsWith(s) || req.prefix.endsWith(s)) return null
   return s
@@ -212,13 +218,14 @@ export function createEngine(d: EngineDeps) {
     failures = 0
     if (res.kind === 'paused') {
       if (res.paused === 'slow') pausedSlow = true
-      else pausedUntil = res.until && res.until > clock.now() ? res.until : 0
+      // Only "off" lasts until a reload. A cap or budget pause ends at `until`; a missing or already-passed `until` (clock skew) retries after a minute.
+      else pausedUntil = res.paused === 'off' ? 0 : res.until && res.until > clock.now() ? res.until : clock.now() + PAUSE_RETRY
       return
     }
     trips = 0
     if (res.kind === 'none') { remember(key, null); return }
     lastLocal = isLocal(res.model) || /local/.test(res.strategy)
-    const out = sanitize(res.text, req)
+    const out = sanitize(res.text, { ...req, surface: cfg.surface })
     if (!out) { remember(key, null); return }
     remember(key, out)
     if (same) showNew(out, caret, now)
@@ -271,6 +278,8 @@ export function createEngine(d: EngineDeps) {
       if (blocked(false)) return
       schedule(false)
     },
+    /** The document was changed by code (a value set, the composer cleared, a template inserted): not typing, so no reuse; drop the ghost and ask nothing until the owner types. */
+    external(): void { context(set()); cut(); hide() },
     /** An accept inserted `rest`'s head; keep what is left (or nothing) with no request. */
     accepted(rest: Ghost | null): void {
       cut()
