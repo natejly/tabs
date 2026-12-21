@@ -45,14 +45,14 @@ async function expectClearOfEdgeTab(page: Page) {
   expect(over).toEqual([])
 }
 /** At 900px the chat drawer sits over the Stage (⌘I): the picture is taken in Full (⌘O) so the whole New tab page shows, then Split (⌘I) is put back. A no-op at larger sizes. */
-async function shot(page: Page, path: string) {
+async function shot(page: Page, path?: string) {
   const narrow = (await page.locator('.chat-stage[data-narrow]').count()) > 0
   if (narrow) await page.keyboard.press('ControlOrMeta+o')
   await expect(page.getByTestId('newtab')).toBeVisible()
   await expect(page.locator('.cs-chat.over')).toHaveCount(0)
   await page.waitForTimeout(800) // the slide ends
   await expectClearOfEdgeTab(page)
-  await page.screenshot({ path })
+  if (path) await page.screenshot({ path })
   if (narrow) { await page.keyboard.press('ControlOrMeta+i'); await page.waitForTimeout(400) }
 }
 test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧C reach coding', async ({ page, env }, info) => {
@@ -64,7 +64,7 @@ test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧
   await fresh(page, env.throwaway)
   await page.waitForTimeout(1500) // the in-use read answers; the rows must stay away
   await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
-  if (SHOTS) await shot(page, join(SHOTS, `quiet-newtab-${info.project.name}.png`))
+  await shot(page, SHOTS ? join(SHOTS, `quiet-newtab-${info.project.name}.png`) : undefined) // also asserts the page clears the edge tab
   await box(page).fill('/c')
   await expect(page.getByTestId('newtab').getByRole('option').first()).not.toContainText('Start coding session')
   await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
