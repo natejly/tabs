@@ -244,6 +244,77 @@ test('probe network error then a live server: chat answers without throwing', as
   } finally { await s.close() }
 })
 
+/** A fake fetch whose answers can change between calls. `rule` returns a Response, or throws for a network error. */
+function fakeFetch(rule: (url: string, n: number) => Response) {
+  const calls: string[] = []
+  const fn = (async (url: any) => { calls.push(String(url)); return rule(String(url), calls.length) }) as unknown as typeof fetch
+  return { fn, calls }
+}
+const J = (status: number, body?: unknown) => new Response(body === undefined ? '' : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const chatBody = { choices: [{ message: { content: 'from chat' }, finish_reason: 'stop' }] }
+
+test('probe: server down on call 1, Ollama up on call 2 -> native is used (nothing cached on a network error)', async () => {
+  let up = false
+  const ff = fakeFetch((url) => {
+    if (!up) throw new TypeError('fetch failed')
+    if (url.endsWith('/api/version')) return J(200, { version: '1' })
+    if (url.endsWith('/api/generate')) return J(200, { response: 'native' })
+    return J(200, chatBody)
+  })
+  const l = createLocalComplete({ key: () => undefined, base: () => 'http://fake-down-up.test/v1', fetch: ff.fn })
+  await assert.rejects(l.complete(creq())) // chat is down too
+  up = true
+  assert.equal((await l.complete(creq())).text, 'native')
+  assert.ok(ff.calls.some((u) => u.endsWith('/api/generate')))
+})
+
+test('probe: 5xx on both probes caches nothing; a later Ollama answer is used', async () => {
+  let phase = 0
+  const ff = fakeFetch((url) => {
+    if (phase === 0) return url.endsWith('/chat/completions') ? J(200, chatBody) : J(503)
+    if (url.endsWith('/api/version')) return J(200, { version: '1' })
+    if (url.endsWith('/api/generate')) return J(200, { response: 'native' })
+    return J(200, chatBody)
+  })
+  const l = createLocalComplete({ key: () => undefined, base: () => 'http://fake-5xx.test/v1', fetch: ff.fn })
+  assert.equal((await l.complete(creq())).text, 'from chat')
+  phase = 1
+  assert.equal((await l.complete(creq())).text, 'native')
+})
+
+test('a transient native failure (503, 429, 401, network) does not mark the model; the next call is native again', async () => {
+  for (const [i, bad] of [503, 429, 401, 'net'].entries()) {
+    let failNext = true
+    const ff = fakeFetch((url) => {
+      if (url.endsWith('/api/version')) return J(200, { version: '1' })
+      if (url.endsWith('/api/generate')) {
+        if (failNext) { failNext = false; if (bad === 'net') throw new TypeError('fetch failed'); return J(bad as number) }
+        return J(200, { response: 'native' })
+      }
+      return J(200, chatBody)
+    })
+    const l = createLocalComplete({ key: () => undefined, base: () => `http://fake-transient-${i}.test/v1`, fetch: ff.fn })
+    assert.equal((await l.complete(creq())).text, 'from chat', String(bad))
+    assert.equal((await l.complete(creq())).text, 'native', `call 2 after ${bad}`)
+  }
+})
+
+test('an unsupported answer (422) marks the model, and the mark expires after the TTL', async (t) => {
+  let generate = 0
+  const ff = fakeFetch((url) => {
+    if (url.endsWith('/api/version')) return J(200, { version: '1' })
+    if (url.endsWith('/api/generate')) { generate++; return generate === 1 ? J(422) : J(200, { response: 'native' }) }
+    return J(200, chatBody)
+  })
+  const l = createLocalComplete({ key: () => undefined, base: () => 'http://fake-ttl.test/v1', fetch: ff.fn })
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  assert.equal((await l.complete(creq())).text, 'from chat')
+  assert.equal((await l.complete(creq())).text, 'from chat')
+  assert.equal(generate, 1, 'marked: no second native call')
+  t.mock.timers.setTime(1_000_000 + 11 * 60_000)
+  assert.equal((await l.complete(creq())).text, 'native', 'expired')
+})
+
 test('canComplete: fast when the base resolves, no when it throws; no probe', () => {
   assert.equal(mk('http://127.0.0.1:1').canComplete('local:x'), 'fast')
   const down = createLocalComplete({ key: () => undefined, base: () => { throw new Error('No local model server is running') } })
