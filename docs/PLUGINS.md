@@ -30,7 +30,7 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 
 | Field | Meaning |
 |---|---|
-| `capabilities` | What the scoped ctx may touch: `net`, `net:google`, `host_shell`, `box`, `fs:files`, `fs:dataRoot`, `credentials`, `vault:resolve`, `db:own`, `inbox`, `triggers`, `threads`, `loop:runTurn`, `settings:own`. Never a safety capability. Only `host_shell` and `vault:resolve` are enforced today (section 4); the rest are declarative. |
+| `capabilities` | What the scoped ctx may touch: `net`, `net:google`, `host_shell`, `box`, `fs:files`, `fs:dataRoot`, `credentials`, `vault:resolve`, `gate`, `db:own`, `inbox`, `triggers`, `threads`, `loop:runTurn`, `settings:own`. Never a safety capability. Only `host_shell`, `vault:resolve` and `gate` are enforced today (section 4); the rest are declarative. |
 | `risk.outbound` / `risk.untrusted` | Extra outbound / taint-causing tool names, unioned with `outbound` / `untrusted` (`outboundOf`, `untrustedOf`). |
 | `risk.untrustedFrom` | Tool -> `(output) => source \| undefined`. A returned source taints the turn. Cannot clear taint. |
 | `risk.destructive` | Extra destructive tool names. |
@@ -93,8 +93,8 @@ Every plugin hook and tool receives a proxy of `Ctx`, not the real one (`plugins
 
 | Access | Throws when |
 |---|---|
-| `ctx.settings.put(patch, 'owner')` (the second argument is required; HTTP routes pass the caller's kind) | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
-| `ctx.agents.update(id, patch)` | `patch` has `skipPermissions`, `allowTools`, `approvalModes` or `agentBox` |
+| `ctx.settings.put(patch, 'owner')` (the second argument is required; HTTP routes pass the caller's kind), and every other Settings write: `setHalted`, assigning `lockedOn` or `onChange` | `patch` has a key in `SETTINGS_SAFETY`, `loop.profile`, `loop.globalInstructions`, `loop.maxRounds`, `loop.subagentMaxConcurrent`, `loop.subagentMaxRounds`, `assistant.danger` or `assistant.decide`. `SETTINGS_SAFETY` is `OWNER_SETTINGS_KEYS` (`packages/protocol/src/ownerKeys.ts`, the keys a paired device cannot change over HTTP) plus `capabilities`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox`, `runOn`, `customProviders`, `allowUnsignedPlugins`, `workflowsEnabled`, `pluginCatalog`, `allowWebhooks`, `holdWebhooks`, `routineGateScripts`, `agentSchedules`, `instanceName`, `modelOverrides`, `usageConfig`, `usageSources`, `reviewerModel`, `fallbackModel`. The patch is read once and the write gets that copy |
+| `ctx.agents.update(id, patch)`, `agents.create`, `agents.setMode`, `agents.grantTool` | the write sets a key in `AGENT_SAFETY` (`OWNER_AGENT_TRUST_FIELDS`): `skipPermissions`, `autoMode`, `allowTools`, `approvalModes`, `autonomy`, `autonomyOverride`, `agentBox`, `runOn` or `skills` |
 | `ctx.approvals` | any access (kernel-only; only `core` gets it) |
 | `ctx.gate` | the manifest lacks `gate`. `ask` (the approvals gate, which accepts `skip`), `settle` (allow-once or deny only), `isPending`, `chatRuleHit`, `ttlMs`, `runOwnerTool`. Built-ins only, pinned in the contract test |
 | `ctx.bridge` | the manifest lacks `host_shell` |
@@ -180,4 +180,4 @@ Works:
 - One process per server, started on first use, restarted with backoff (3 tries, then "Stopped" with the redacted stderr tail), stopped on remove, disable, idle (15 min) and shutdown (SIGTERM then SIGKILL to its process group); an `sh` watchdog kills the group if Boathouse is killed outright. stderr goes to `logs/mcp-<id>.log` (256 KB, one rotation).
 - Pasting a Claude Desktop / Cursor / `.mcp.json` `mcpServers` block fills the add form; nothing starts until the owner presses Connect.
 
-Does not work: running a local command in the Bot's computer, OAuth for HTTP servers, resources, prompts, sampling, elicitation, Claude Code plugin manifests, editing a local command from the UI (the owner API `PUT /api/apps/mcp/servers/:id` does it), and SSE-only servers.
+Does not work: running a local command in the Bot's computer, OAuth for HTTP servers, resources, prompts, sampling, elicitation, the parts of a Claude Code plugin other than its skills, URL MCP servers and `mcp_tool` hooks (`.claude-plugin/plugin.json` is imported by `packages/claudeplugin.ts`; its agents, commands and local-command servers are skipped), editing a local command from the UI (the owner API `PUT /api/apps/mcp/servers/:id` does it), and SSE-only servers.

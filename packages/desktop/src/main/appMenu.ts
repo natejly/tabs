@@ -10,16 +10,17 @@ import { toAccelerator, type MenuTpl } from './menuLogic'
 export type CloseTarget = 'tab' | 'thread' | 'window'
 export type MenuLayout = 'chat' | 'split' | 'full'
 /** What the menu needs to know about the window (the renderer sends it, throttled: App.tsx useMenuState; `fullscreen` comes from main). The menu is built once; state only flips labels, checks and enabled flags. */
-export interface MenuState { canBack: boolean; canForward: boolean; hasBrowserTab: boolean; hasThread: boolean; sidebar: boolean; stage: boolean; layout: MenuLayout; fullscreen: boolean; closeTarget: CloseTarget; dev: boolean }
-export const MENU_STATE0: MenuState = { canBack: true, canForward: true, hasBrowserTab: false, hasThread: false, sidebar: true, stage: false, layout: 'chat', fullscreen: false, closeTarget: 'window', dev: false }
+export interface MenuState { canBack: boolean; canForward: boolean; hasBrowserTab: boolean; hasThread: boolean; sidebar: boolean; stage: boolean; layout: MenuLayout; fullscreen: boolean; closeTarget: CloseTarget; dev: boolean; /** The scope (family) of the page in front, '' for none (renderer lib/tabScope.ts). */ scope: string; /** A coding session tab is current: the Coding Actions items act on it. */ sessionFront: boolean }
+export const MENU_STATE0: MenuState = { canBack: true, canForward: true, hasBrowserTab: false, hasThread: false, sidebar: true, stage: false, layout: 'chat', fullscreen: false, closeTarget: 'window', dev: false, scope: '', sessionFront: false }
 
-const FLAGS = ['canBack', 'canForward', 'hasBrowserTab', 'hasThread', 'sidebar', 'stage', 'fullscreen', 'dev'] as const
+const FLAGS = ['canBack', 'canForward', 'hasBrowserTab', 'hasThread', 'sidebar', 'stage', 'fullscreen', 'dev', 'sessionFront'] as const
 /** A menu state from an IPC payload: only known keys of the right type survive. */
 export function parseMenuState(x: unknown): Partial<MenuState> {
   const o = x && typeof x === 'object' ? (x as Record<string, unknown>) : {}, out: Partial<MenuState> = {}
   for (const k of FLAGS) if (typeof o[k] === 'boolean') out[k] = o[k] as boolean
   if (o.layout === 'chat' || o.layout === 'split' || o.layout === 'full') out.layout = o.layout
   if (o.closeTarget === 'tab' || o.closeTarget === 'thread' || o.closeTarget === 'window') out.closeTarget = o.closeTarget
+  if (typeof o.scope === 'string' && o.scope.length <= 32 && /^[a-z0-9-]*$/.test(o.scope)) out.scope = o.scope
   return out
 }
 
@@ -41,6 +42,7 @@ export function menuPatches(s: MenuState, packaged: boolean): { labels: Patch[];
     { id: ID.reload, enabled: web }, { id: ID.hardReload, enabled: web }, { id: ID.stop, enabled: web }, { id: ID.zoom, enabled: web },
     { id: ID.back, enabled: !web || s.canBack }, { id: ID.forward, enabled: !web || s.canForward },
     { id: ID.layoutChat, checked: s.layout === 'chat' }, { id: ID.layoutSplit, checked: s.layout === 'split' }, { id: ID.layoutFull, checked: s.layout === 'full' },
+    ...CODING_IDS.map((id) => ({ id, enabled: SCOPE_ONLY.includes(id) ? s.scope === 'coding' : s.sessionFront })),
     ...[ID.devOnly, `${ID.devOnly}.sep`, `${ID.devOnly}.tools`].map((id) => ({ id, visible: !packaged || s.dev })),
   ]
   return { labels, flags }
@@ -58,6 +60,9 @@ const FILE = [['new', 'New Chat'], ['newnote', 'New Note']] as const
 const FILE2 = [['open', 'Open…'], ['popout', 'Pop Out'], ['pinthread', 'Pin Thread']] as const
 const GO = [['files', 'Library'], ['details', 'Details'], ['code', 'Coding'], ['approval', 'Next Approval'], ['composer', 'Focus Message Box'], ['prevbot', 'Previous Bot'], ['nextbot', 'Next Bot'], ['stop', 'Stop Run'], ['settle', 'Settle Session']] as const
 const CODING = [['openeditor', 'Open in Editor'], ['copypr', 'Copy PR Link'], ['copyprnum', 'Copy PR Number'], ['wsmode', 'Switch Workspace Mode'], ['wtthread', 'New Worktree Thread'], ['modelprev', 'Previous Provider'], ['modelnext', 'Next Provider']] as const
+/** Go > Coding Actions: each item follows the place its handler acts. Open in Editor, PR link and number, New Worktree Thread (SessionKeys) and Previous/Next Provider (the session's model picker) need the session in front. Switch Workspace Mode is handled by the start box in the Sessions pane, so it follows the coding scope. */
+export const CODING_IDS: readonly string[] = CODING.map(([id]) => `chord.${id}`)
+const SCOPE_ONLY: readonly string[] = ['chord.wsmode']
 const PANES = [['split', 'Split with Previous Tab'], ['splitright', 'Split Right'], ['splitdown', 'Split Below'], ['prevpane', 'Previous Pane'], ['nextpane', 'Next Pane']] as const
 const APPEARANCE = [['theme', 'Theme…'], ['thememode', 'Cycle Appearance'], ['themeeditor', 'Theme Editor…'], ['themerescue', 'Theme Rescue']] as const
 const SECTION_NAMES = [msg('Chat'), msg('Library'), msg('Settings')]
