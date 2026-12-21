@@ -1,3 +1,4 @@
+import { createSocket } from 'node:dgram'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -7,6 +8,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openLibraryTab } from '../library'
 import { showChat } from '../stage'
+import { pageCsp } from '../../src/shared/htmlPage'
 
 // HTML files open as real web pages (a web tab in file mode): relative assets load from the file's own folder through a scoped protocol, "point at" sends the element with its file,
 // an edit reloads the page and keeps the scroll, and nothing outside the folder (or the data folder) can be read. Fixture files only, a scripted model, no network.
@@ -48,7 +50,7 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   // open it from the Library (a sibling css and image sit beside it)
   const lib = await openLibraryTab(page, bot.name)
   await lib.getByLabel(`Choose files to add to ${bot.name}'s library`, { exact: true }).setInputFiles([{ name: 'pg-pic.png', mimeType: 'image/png', buffer: PNG }])
-  await expect(lib.locator('.lib-card-name', { hasText: /^pg-pic\.png$/ })).toBeVisible()
+  await expect(lib.locator('.lib-card-name', { hasText: /^pg-pic\.png$/ })).toBeVisible({ timeout: 30_000 })
   await lib.locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: /^pg-page\.html$/ }) }).getByRole('button').first().dblclick()
   await expect.poll(() => guestOf(env, 'tabspage://'), { timeout: 20_000 }).not.toBeNull()
   const g = (await guestOf(env, 'tabspage://'))!
@@ -69,21 +71,32 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   const ok = await fetchPage(env, `${origin}/pg-style.css`)
   expect(ok.status).toBe(200); expect(ok.type).toContain('text/css')
   const doc = await fetchPage(env, pageUrl)
-  expect(doc.csp, 'no page policy: a file page has the internet like a web tab').toBeNull()
+  expect(doc.csp, 'the served policy keeps every request on the page').toBe(pageCsp(false))
   for (const bad of ['/../x', '/%2e%2e/x', '/..%2fx', '/sub/%2e%2e/%2e%2e/x', '/nope.css']) expect((await fetchPage(env, origin + bad)).status, bad).toBe(404)
   expect((await fetchPage(env, 'tabspage://' + '0'.repeat(32) + '/pg-style.css')).status, 'an unregistered origin is cancelled before it is served').toBe(0)
   expect(await inGuest<string>(env, g, 'fetch("/..%2fpg-style.css").then((r) => String(r.status), () => "blocked")')).toBe('404') // the browser itself folds a plain `..` back into the root; an encoded slash reaches the server and is refused
-  // the internet like a web tab (a stub proxy stands in for a public host), but never loopback, the app server, the LAN or a file
+  // no internet by default (a stub proxy stands in for a public host): nothing leaves; "Allow internet for this page" lifts it, still never loopback, the app server, the LAN or a file
   const seen: string[] = []
   const stub = createServer((req, res) => { seen.push(req.url ?? ''); res.setHeader('access-control-allow-origin', '*'); res.end('from-the-internet') })
   await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r))
   await env.app.evaluate(({ session }, rules) => session.fromPartition('htmlpage').setProxy({ proxyRules: rules as string }), `http=127.0.0.1:${(stub.address() as AddressInfo).port}`)
   const reach = (u: string) => inGuest<string>(env, g, `fetch(${JSON.stringify(u)}).then((r) => r.text(), () => "blocked")`)
-  expect(await reach('http://203.0.113.5/data'), 'a public address is reachable').toBe('from-the-internet')
+  expect(await reach('http://203.0.113.5/data'), 'a page without the switch cannot fetch outside').toBe('blocked')
+  expect(await reach('/pg-style.css'), 'its own sibling is still readable').not.toBe('blocked')
+  expect(seen, 'nothing reached the network').toEqual([])
+  await expect.poll(() => env.app.evaluate(({ webContents }, i) => webContents.fromId(i as number)!.isLoading(), g), { timeout: 15_000 }).toBe(false) // the switch re-navigates: let the first load finish so it is not aborted mid-way (ERR_ABORTED -3)
+  await page.locator('.wtb-net input[role="switch"]').click()
+  await expect.poll(() => inGuest<string>(env, g, 'location.href').then((u) => u.replace(/^(tabspage:\/\/[a-f0-9]{32}).*/, '$1')), { timeout: 15_000 }).not.toBe(origin) // its own origin now
+  await expect.poll(() => reach('http://203.0.113.5/data'), { timeout: 15_000 }).toBe('from-the-internet')
   expect(seen).toContain('http://203.0.113.5/data')
+  expect(await reach('/pg-style.css'), 'a page with the internet has no sibling files').toBe('Not found')
   for (const u of ['http://127.0.0.1:1/', `http://127.0.0.1:${new URL(env.url).port}/api/health`, env.url + '/api/agents', 'http://192.168.1.10/', 'http://169.254.169.254/latest/meta-data/', 'http://localhost:4000/', 'file:///etc/hostname']) expect(await reach(u), u).toBe('blocked')
   expect(seen.filter((x) => !x.startsWith('http://203.0.113.5/')), 'nothing blocked reached the network').toEqual([])
-  stub.close()
+  // a prevented navigation (a script's location= has no click behind it) must not take the internet away from a page that was given it
+  await inGuest(env, g, 'location.href = "https://example.com/away"').catch(() => {})
+  await page.waitForTimeout(500)
+  expect(await reach('http://203.0.113.5/data'), 'a prevented navigation leaves the network as it was').toBe('from-the-internet')
+  const hits = seen.length
 
   // a folder on this computer: the file's own folder only, no `..`, no symlink out, never the data folder
   const outside = mkdtempSync(join(tmpdir(), 'pg-out-')), site = mkdtempSync(join(tmpdir(), 'pg-site-'))
@@ -133,6 +146,9 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   await expect.poll(() => inGuest<string>(env, g, 'document.getElementById("title").textContent'), { timeout: 15_000 }).toBe('Edited by a Bot')
   await expect.poll(() => inGuest<number>(env, g, 'window.scrollY'), { timeout: 5000 }).toBeGreaterThan(300)
   await shot('reloaded')
+  expect(await inGuest<string>(env, g, 'fetch("http://203.0.113.5/data").then((r) => r.text(), () => "blocked")'), 'an edited page loses the internet it was given').toBe('blocked')
+  expect(seen.length, 'the edited page reached nothing').toBe(hits)
+  stub.close()
 
   // View source and back
   await page.getByRole('button', { name: 'View source' }).click()
@@ -140,4 +156,23 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   await shot('source')
   await page.getByRole('button', { name: 'View page' }).click()
   await expect(page.locator('.web-source')).toHaveCount(0)
+})
+
+test('a file page with no internet cannot send UDP through WebRTC (STUN/TURN bypass the CSP and webRequest)', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  const call = api(env)
+  await page.locator('.rail').waitFor()
+  const bot = ((await call('GET', '/api/agents')) as { id: string; name: string }[])[0]!
+  await call('POST', '/api/files', { agentId: bot.id, name: 'rtc-page.html', text: '<!doctype html><title>rtc</title><p>x</p>' })
+  let got = 0
+  const udp = createSocket('udp4'); udp.on('message', () => { got++ }); await new Promise<void>((r) => udp.bind(0, '127.0.0.1', r))
+  const port = udp.address().port
+  const lib = await openLibraryTab(page, bot.name)
+  await lib.locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: /^rtc-page\.html$/ }) }).getByRole('button').first().dblclick()
+  await expect.poll(() => guestOf(env, 'tabspage://'), { timeout: 20_000 }).not.toBeNull()
+  const g = (await guestOf(env, 'tabspage://'))!
+  await inGuest(env, g, `(()=>{const c=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${port}',username:'u',credential:'c'}]});c.createDataChannel('d');c.createOffer().then((o)=>c.setLocalDescription(o))})()`).catch(() => {})
+  await page.waitForTimeout(4000)
+  udp.close()
+  expect(got, 'no datagram left the page').toBe(0)
 })

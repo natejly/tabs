@@ -1,5 +1,5 @@
 /* "Waiting for you": the list, in a dialog (Window > Waiting for You). */.waiting-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.waiting-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--border); }
+.waiting-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); padding: var(--s-2) 0; border-top: var(--hairline) solid var(--border); }
 .waiting-row:first-child { border-top: 0; }
 .waiting-txt { display: flex; flex-direction: column; min-width: 12ch; flex: 1; }
 .waiting-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

@@ -5,7 +5,7 @@
 .rail .rail-tile.hp-tile.bad { background: var(--bad-soft); color: var(--bad); }
 .hp-panel { width: 320px; max-width: calc(100vw - var(--s-6)); padding: 0; }
 .hp { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1) var(--s-2); }
-.hp-card { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); padding: var(--s-1) var(--s-2); font-size: var(--t-12); color: var(--text-2); }
+.hp-card { border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--surface); padding: var(--s-1) var(--s-2); font-size: var(--t-12); color: var(--text-2); }
 .hp-card.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .hp-card.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
 .hp-head, .hp-detail-row { display: flex; align-items: center; gap: var(--s-1); min-width: 0; }
@@ -18,4 +18,4 @@
 .hp-detail { padding: var(--s-1) var(--s-2); }
 .diag-table { width: 100%; border-collapse: collapse; font-size: var(--t-12); }
 .diag-table th { text-align: left; color: var(--text-3); font-weight: 500; padding: 4px 6px; }
-.diag-table td { padding: 4px 6px; border-top: 1px solid var(--border); vertical-align: middle; }
+.diag-table td { padding: 4px 6px; border-top: var(--hairline) solid var(--border); vertical-align: middle; }

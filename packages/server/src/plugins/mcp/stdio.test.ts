@@ -98,7 +98,19 @@ test('creation paths: a device token, the generic connect route, a package, a Bo
   const writers: string[] = []
   const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(ts|mjs)$/.test(e.name) && !/\.test\.ts$/.test(e.name) && /mcp\/servers\.js|store(<[^>]*>)?\('mcp_servers'\)/.test(fs.readFileSync(f, 'utf8'))) writers.push(path.relative(src, f)) } }
   walk(src)
-  assert.deepEqual(writers.filter((f) => !f.startsWith(`plugins${path.sep}mcp${path.sep}`)), [`plugins${path.sep}packages${path.sep}hooks.ts`, `plugins${path.sep}packages${path.sep}store.ts`]) // hooks.ts only reads a record to call its mcp_tool hook (#905)
+  const outside = writers.filter((f) => !f.startsWith(`plugins${path.sep}mcp${path.sep}`))
+  const P = (...p: string[]) => path.join('plugins', ...p)
+  assert.deepEqual(outside, [P('code-mcp', 'index.ts'), P('packages', 'hooks.ts'), P('packages', 'store.ts'), P('recommended', 'index.ts')]) // hooks.ts only reads a record to call its mcp_tool hook (#905)
+  // code-mcp (P27) only calls connectClient with a URL; recommended only lists the store. Neither writes it or builds a stdio transport, so the reasons are checked, not trusted.
+  const read = (...p: string[]) => fs.readFileSync(path.join(src, ...p), 'utf8')
+  const codeMcp = read('plugins', 'code-mcp', 'index.ts')
+  assert.doesNotMatch(codeMcp, /stdioTransport|stdio\.js/)
+  assert.doesNotMatch(codeMcp, /servers\(ctx\)|store(<[^>]*>)?\('mcp_servers'\)/)
+  assert.match(codeMcp, /connectClient\(w\.wire\.url, f\)/)
+  const recommended = read('plugins', 'recommended', 'index.ts')
+  assert.doesNotMatch(recommended, /stdioTransport|stdio\.js/)
+  assert.doesNotMatch(recommended, /servers\(ctx\)\.(?!list\(\))|store(<[^>]*>)?\('mcp_servers'\)/)
+  assert.match(recommended, /servers\(ctx\)\.list\(\)/)
   // a package manifest cannot declare a command, a transport, or a non-https URL
   const base = { format: 1, id: 'acme', name: 'Acme', version: '1.0.0', description: 'x', skills: [], mcp: [] as unknown[] }
   const pkg = (mcp: unknown) => validate(fromFolder({ 'boathouse-plugin.json': JSON.stringify({ ...base, mcp: [mcp] }) }))

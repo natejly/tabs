@@ -1,4 +1,5 @@
 import { contrast, MATE_COLORS, mateFor, THEMES, type MateColor } from '@boathouse/protocol'
+import { BLACK, INK_0, WHITE } from './artColors'
 
 /*
  * Per-Bot color. `botStyle(...)` returns CSS custom properties; put them on `.app` (App.tsx does, from the selected Bot) or inline on
@@ -11,7 +12,7 @@ import { contrast, MATE_COLORS, mateFor, THEMES, type MateColor } from '@boathou
  *   --bot-strong    --bot nudged toward the text color until >= 3:1 on every theme surface of the current light/dark base:
  *                   use for lines or glyphs that carry meaning on a panel (tab underline, context ring, composer ring stroke)
  */
-const INK = '#0b0b10', WHITE = '#ffffff'
+const INK = INK_0
 const HEX = /^#[0-9a-f]{6}$/i
 const rgb = (h: string): number[] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
 const hex = (c: number[]): string => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
@@ -23,7 +24,7 @@ const SURFACES = (base: 'dark' | 'light'): string[] => THEMES.filter((t) => t.ba
 
 /** `color`, shifted toward white (dark base) or black (light base) in 4% steps until it reaches 3:1 on every surface of that base. */
 export function strongFor(color: string, base: 'dark' | 'light'): string {
-  const surfaces = SURFACES(base), to = base === 'dark' ? WHITE : '#000000'
+  const surfaces = SURFACES(base), to = base === 'dark' ? WHITE : BLACK
   for (let t = 0; t <= 1.0001; t += 0.04) {
     const c = mixTo(color, to, Math.min(t, 1))
     if (surfaces.every((s) => contrast(c, s) >= 3)) return c

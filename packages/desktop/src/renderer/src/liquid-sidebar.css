@@ -15,7 +15,7 @@ html.glass .rail-tile {
   transition: background-color var(--dur-hover) var(--ease-out);
 }
 html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site) {
-  background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline);
+  background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
 }
 html.glass .rail-tile::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim);
@@ -31,7 +31,7 @@ html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--fo
 html.glass .rail-tile.rail-bot.active:not([data-drop]), html.glass .rail-tile.rail-folder.active:not([data-drop]), html.glass .rail-tile.rail-site.active:not([data-drop]) {
   border-radius: 16px;
   background-color: color-mix(in srgb, var(--tile-bot, var(--bot, var(--accent))) 22%, var(--material-control)); background-image: var(--glass-sheen);
-  box-shadow: 0 0 0 1px var(--glass-keyline);
+  box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
 }
 html.glass .rail-tile.rail-bot.active:not([data-drop])::after, html.glass .rail-tile.rail-folder.active:not([data-drop])::after, html.glass .rail-tile.rail-site.active:not([data-drop])::after { border-radius: 16px; }
 

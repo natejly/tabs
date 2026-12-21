@@ -9,10 +9,10 @@ html[data-rail-dragging] iframe, html[data-rail-dragging] webview { pointer-even
 .rail-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: transparent; transition: background var(--dur-hover) var(--ease-out); }
 .rail-edge:hover::after { background: var(--accent); }
 
-.rail [data-filedrop] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rail [data-filedrop] { outline: 3px solid var(--accent); outline-offset: -2px; }
 
 .rail-scrim { display: none; }
 html[data-rail-sheet] { --rail-live-w: 0px !important; }
 html[data-rail-sheet]:not([data-rail-hidden]) .app-body { position: relative; }
 html[data-rail-sheet]:not([data-rail-hidden]) .rail { position: absolute; left: 0; top: 0; bottom: 0; z-index: 31; box-shadow: var(--shadow-2); background-color: var(--surface); }
-html[data-rail-sheet]:not([data-rail-hidden]) .rail-scrim { display: block; position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, #000 32%, transparent); -webkit-app-region: no-drag; }
+html[data-rail-sheet]:not([data-rail-hidden]) .rail-scrim { display: block; position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, var(--black) 32%, transparent); -webkit-app-region: no-drag; }
