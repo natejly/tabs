@@ -1,3 +1,5 @@
+import type { FieldsContribution } from './fieldExtensions'
+
 export type Stop = () => void
 
 export interface ScreenContribution {
@@ -31,6 +33,8 @@ export interface DesktopPlugin {
   screens?: ScreenContribution[]
   settings?: SettingsContribution[]
   more?: MoreContribution
+  /** Behaviour added to text fields (see fieldExtensions.ts). */
+  fields?: FieldsContribution[]
   ipc?: () => Stop | void
   shortcuts?: () => Stop | void
   windows?: () => Stop | void
@@ -43,10 +47,11 @@ export interface PluginSnapshot {
   screens: (ScreenContribution & { pluginId: string })[]
   settings: (SettingsContribution & { pluginId: string })[]
   more: (MoreContribution & { pluginId: string })[]
+  fields: (FieldsContribution & { pluginId: string })[]
   main: { pluginId: string; ipc: boolean; shortcuts: boolean; windows: boolean }[]
 }
 
-const empty = (): PluginSnapshot => ({ enabled: [], screens: [], settings: [], more: [], main: [] })
+const empty = (): PluginSnapshot => ({ enabled: [], screens: [], settings: [], more: [], fields: [], main: [] })
 
 /** Register contributions, then `setEnabled` / `sync` to mount and unmount them. */
 export function createPluginHost() {
@@ -60,6 +65,7 @@ export function createPluginHost() {
     const screens: PluginSnapshot['screens'] = []
     const settings: PluginSnapshot['settings'] = []
     const more: PluginSnapshot['more'] = []
+    const fields: PluginSnapshot['fields'] = []
     const main: PluginSnapshot['main'] = []
     const on: string[] = []
     for (const [id, d] of defs) {
@@ -70,8 +76,9 @@ export function createPluginHost() {
       for (const s of d.screens ?? []) screens.push({ ...s, pluginId: id })
       for (const s of d.settings ?? []) settings.push({ ...s, pluginId: id })
       if (d.more) more.push({ ...d.more, pluginId: id })
+      for (const f of d.fields ?? []) fields.push({ ...f, pluginId: id })
     }
-    return { enabled: on, screens, settings, more, main }
+    return { enabled: on, screens, settings, more, fields, main }
   }
   function publish() {
     snap = build()
