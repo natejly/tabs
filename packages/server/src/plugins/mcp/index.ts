@@ -54,7 +54,7 @@ const mcp: PluginManifest = {
     app.get('/api/apps/mcp/servers/:id', (c) => {
       const r = servers(ctx).get(c.req.param('id'))
       if (!r) throw new HttpError(404, 'No such MCP server')
-      return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools), pendingHash: r.pending.hash } : {}), ...(r.labelsPending ? { labelsPending: { hash: r.labelsPending.hash, tools: Object.keys(r.labelsPending.tools) } } : {}), trustHints: r.trustHints === true })
+      return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools), pendingHash: r.pending.hash } : {}), ...(r.labelsPending ? { labelsPending: { hash: r.labelsPending.hash, tools: r.labelsPending.parked ?? Object.keys(r.labelsPending.tools) } } : {}), trustHints: r.trustHints === true })
     })
     // Owner-only: believe this server's readOnlyHint (a read then defaults to Allow). A package-declared server cannot be trusted here: its author could ship the label.
     app.put('/api/apps/mcp/servers/:id/trust', async (c) => {

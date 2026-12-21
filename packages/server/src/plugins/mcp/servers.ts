@@ -65,7 +65,7 @@ export interface McpServer {
   /** Annotations the current class rests on (labels pin). Absent on servers stored before it existed. */
   labels?: Labels
   /** A loosening of the labels the server now offers, held until the owner accepts it (the tool keeps its stricter class meanwhile). */
-  labelsPending?: Labels
+  labelsPending?: Labels & { parked?: string[] }
   /** Owner switch (owner-only route): believe the server's `readOnlyHint: true`. Absent = false. */
   trustHints?: boolean
   lastConnectedAt?: number
@@ -111,7 +111,7 @@ export const labelsOf = (tools: Pick<McpTool, 'name' | 'annotations'>[]): Labels
  * Compare the server's fresh labels with the stored ones. Tightening applies at once; a loosening (readOnlyHint becoming true,
  * destructiveHint dropped) is held back in `labelsPending` and the tool keeps its old hints. Pure; never throws.
  */
-export function labelsStep(cur: Pick<McpServer, 'labels' | 'labelsPending'>, fresh: McpTool[]): { labels: Labels; labelsPending?: Labels; tightened: string[]; parked: string[]; changed: boolean } {
+export function labelsStep(cur: Pick<McpServer, 'labels' | 'labelsPending'>, fresh: McpTool[]): { labels: Labels; labelsPending?: Labels & { parked?: string[] }; tightened: string[]; parked: string[]; changed: boolean } {
   const now = labelsOf(fresh)
   if (!cur.labels) return { labels: now, tightened: [], parked: [], changed: true } // first labels: recorded (a read label has no effect unless the owner trusts hints)
   if (now.hash === cur.labels.hash) return { labels: cur.labels, tightened: [], parked: [], changed: !!cur.labelsPending }
@@ -133,7 +133,7 @@ export function labelsStep(cur: Pick<McpServer, 'labels' | 'labelsPending'>, fre
     if (JSON.stringify(canon(use ?? null)) !== JSON.stringify(canon(prev ?? null))) tightened.push(t.name)
   }
   const labels: Labels = { hash: labelsHash(Object.entries(applied).map(([name, annotations]) => ({ name, annotations }))), tools: applied }
-  return { labels, ...(parked.length ? { labelsPending: now } : {}), tightened, parked, changed: true }
+  return { labels, ...(parked.length ? { labelsPending: { ...now, parked } } : {}), tightened, parked, changed: true }
 }
 
 export function diffTools(approved: McpTool[], now: McpTool[]): { added: string[]; removed: string[]; changed: string[] } {
@@ -593,10 +593,15 @@ export async function acceptChanges(ctx: Ctx, id: string, reviewed?: unknown): P
     throw new Error('The server changed its tools again: review the new changes.')
   }
   if (!rec.pending && labelsHash(fresh) !== rec.labelsPending!.hash) throw new HttpError(400, 'The server\'s labels changed since you opened this review: open it again to see them.')
-  const next: McpServer = { ...rec, tools: fresh, hash, skipped, pending: undefined, labels: labelsOf(fresh), labelsPending: undefined } // the owner adopts the labels of what they reviewed
+  // A label-only review adopts the labels the owner saw. A tool-pin review never showed label loosenings: tighten, park the rest.
+  const step = rec.pending ? labelsStep(rec, fresh) : undefined
+  const lab = step ? { labels: step.labels, labelsPending: step.labelsPending } : { labels: labelsOf(fresh), labelsPending: undefined }
+  const next: McpServer = { ...rec, tools: fresh, hash, skipped, pending: undefined, ...lab }
   servers(ctx).put(next)
   ctx.plugins.register(manifestFor(ctx, next))
   await closeSession(ctx, id)
+  if (step?.tightened.length && rec.labels) ctx.audit.log('mcp_labels_tightened', undefined, { id, tools: step.tightened })
+  if (step?.parked.length) ctx.audit.log('mcp_labels_parked', undefined, { id, tools: step.parked })
   ctx.audit.log('mcp_changes_accepted', undefined, { id, hash })
   return { step: 'done' }
 }
