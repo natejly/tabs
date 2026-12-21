@@ -160,7 +160,7 @@ def walk(acc, path, depth, state, res):
 def snapshot():
     state = {'n': 0, 'deadline': time.time() + MAX_SECONDS, 'truncated': False}
     res = []
-    for i, j, app, w in windows():
+    for i, j, app, w in sorted(windows(), key=lambda t: 0 if has(t[3], ST.ACTIVE) else 1):  # the active window first, so a big background window cannot starve it
         nodes = []
         walk(w, '%d/%d' % (i, j), 0, state, nodes)
         res.append({'id': '%d/%d' % (i, j), 'app': clip(app.get_name(), 80), 'title': clip(w.get_name(), MAX_NAME), 'active': has(w, ST.ACTIVE), 'a11y': True, 'rect': rect(w), 'nodes': nodes})
@@ -186,19 +186,28 @@ def describe(acc):
 
 
 def deepest_at(x, y):
-    best, best_area = None, None
-    state = {'n': 0, 'deadline': time.time() + MAX_SECONDS, 'truncated': False}
+    # AT-SPI gives no stacking order: try the active window first (the one in front), then the others. A window whose walk hit a cap and found nothing marks the answer truncated.
+    cands = []
     for _i, _j, _app, w in windows():
         r = rect(w)
-        if not r or not (r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]):
-            continue
+        if r and r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]:
+            cands.append((0 if has(w, ST.ACTIVE) else 1, w))
+    cands.sort(key=lambda c: c[0])
+    truncated = False
+    for _rank, w in cands:
+        state = {'n': 0, 'deadline': time.time() + MAX_SECONDS, 'truncated': False}
         found = []
         walk(w, 'x', 0, state, found)
+        best, best_area = None, None
         for n in found:
             a = n['rect']
             if a[0] <= x < a[0] + a[2] and a[1] <= y < a[1] + a[3] and (best_area is None or a[2] * a[3] <= best_area):
                 best, best_area = n, a[2] * a[3]
-        return {'a11y': True, 'node': best and {k: best[k] for k in ('role', 'name', 'states', 'actions')}}
+        if best:
+            return {'a11y': True, 'node': {k: best[k] for k in ('role', 'name', 'states', 'actions')}, 'truncated': state['truncated']}
+        truncated = truncated or state['truncated']
+    if cands:
+        return {'a11y': True, 'node': None, 'truncated': truncated}
     return {'a11y': False}
 
 
@@ -212,7 +221,7 @@ def focused():
         for n in nodes:
             if 'focused' in n['states']:
                 return {'a11y': True, 'node': {k: n[k] for k in ('role', 'name', 'states', 'actions')}}
-        return {'a11y': True, 'node': None}
+        return {'a11y': True, 'node': None, 'truncated': state['truncated']}
     return {'a11y': False}
 
 

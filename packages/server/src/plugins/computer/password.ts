@@ -3,7 +3,7 @@ import { boxBrowserFor as browserFor } from './browser.js'
 import type { CdpClient } from './cdp.js'
 import { attach, originOf } from './pagemap.js'
 import { SEND_VERBS } from '../boathouse-browser/policy.js'
-import { a11yEntry, atArgs, FOCUS_ARGS, helperCall, lastWindows } from './a11y.js'
+import { a11yEntry, atArgs, type A11yUser, FOCUS_ARGS, helperCall, lastWindows } from './a11y.js'
 import { sandboxFor } from './sandbox.js'
 import type { Sandbox } from '../../slots.js'
 
@@ -109,26 +109,37 @@ export async function nativeClickKind(sb: Pick<Sandbox, 'execArgv'>, id: string,
   if (n) return worst(n)
   const c = input.coordinate
   if (!Array.isArray(c) || c.length !== 2 || !c.every((v) => typeof v === 'number' && Number.isInteger(v))) return undefined
-  const win = lastWindows(id).find((w) => w.a11y && inRect(w.rect, c[0] as number, c[1] as number))
-  if (!win) return undefined
+  // The registry only narrows the question: a point inside windows that all have no tree is not asked; with no registry (turn start, before a look, a window opened since) the box is asked as both users.
+  const here = lastWindows(id).filter((w) => inRect(w.rect, c[0] as number, c[1] as number))
+  if (here.length > 0 && here.every((w) => !w.a11y)) return undefined
+  const known = here.filter((w) => w.a11y)
   let argv: string[]
   try { argv = atArgs(c[0], c[1]) } catch { return 'send' }
-  const r = await ask(sb, id, win.user, argv, { timeoutSec: 10 })
-  if (r.kind !== 'ok') return 'send'
-  const j = r.json as { a11y?: unknown; node?: unknown }
-  if (j.a11y !== true) return 'send'
-  const node = nodeOf(j.node)
-  return node ? worst(node) : undefined
+  const users: A11yUser[] = known.length ? [...new Set(known.map((w) => w.user))] : ['bot', 'screen']
+  let out: Sensitive | undefined
+  for (const u of users) {
+    const r = await ask(sb, id, u, argv, { timeoutSec: 10 })
+    if (r.kind === 'missing') { if (known.length) out = stricter(out, 'send'); continue }
+    if (r.kind !== 'ok') return 'send'
+    const j = r.json as { a11y?: unknown; node?: unknown; truncated?: unknown }
+    if (j.a11y !== true) { if (known.length) out = stricter(out, 'send'); continue }
+    const node = nodeOf(j.node)
+    out = stricter(out, node ? worst(node) : j.truncated === true ? 'send' : undefined) // no node but the walk hit its cap: a control may lie beyond it
+  }
+  return out
 }
 
 /** Enter or Space on the focused native control, judged from the tree of the focused window (the Bot's own apps). */
 export async function nativeFocusKind(sb: Pick<Sandbox, 'execArgv'>, id: string, gesture: 'enter' | 'space', ask: typeof helperCall = helperCall): Promise<Sensitive | undefined> {
-  if (!lastWindows(id).some((w) => w.a11y && w.active && w.user === 'bot')) return undefined
+  const active = lastWindows(id).filter((w) => w.active && w.user === 'bot')
+  if (active.length > 0 && active.every((w) => !w.a11y)) return undefined // a known window with no tree; with no registry the box is asked anyway
   const r = await ask(sb, id, 'bot', FOCUS_ARGS, { timeoutSec: 10 })
+  if (r.kind === 'missing') return active.length ? 'send' : undefined
   if (r.kind !== 'ok') return 'send'
-  const j = r.json as { a11y?: unknown; node?: unknown }
+  const j = r.json as { a11y?: unknown; node?: unknown; truncated?: unknown }
   const node = j.a11y === true ? nodeOf(j.node) : undefined
-  return node ? kindOf(factsFromNode(node), gesture) : undefined
+  if (node) return kindOf(factsFromNode(node), gesture)
+  return j.a11y === true && j.truncated === true ? 'send' : undefined
 }
 
 /** Is the focused native control a password field? 'unknown' when the box could not answer; 'clear' when there is no tree to ask or an old image. */
@@ -137,8 +148,10 @@ export async function nativePasswordGuard(sb: Pick<Sandbox, 'execArgv'>, id: str
   const r = await ask(sb, id, 'bot', FOCUS_ARGS, { timeoutSec: 10 })
   if (r.kind === 'missing') return 'clear'
   if (r.kind !== 'ok') return 'unknown'
-  const node = nodeOf((r.json as { node?: unknown }).node)
-  return node && factsFromNode(node).type === 'password' ? 'password' : 'clear'
+  const j = r.json as { node?: unknown; truncated?: unknown }
+  const node = nodeOf(j.node)
+  if (node) return factsFromNode(node).type === 'password' ? 'password' : 'clear'
+  return j.truncated === true ? 'unknown' : 'clear' // no focused node found but the walk hit its cap
 }
 
 /** Evaluate in every page target (flat sessions, as the page map does); only the visible tab answers. Throws when the browser can't be asked. */
