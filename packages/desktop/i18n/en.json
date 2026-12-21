@@ -1334,6 +1334,7 @@
   "English-only models always use English. Pick a multilingual model for anything else.": "English-only models always use English. Pick a multilingual model for anything else.",
   "Enter": "Enter",
   "Enter Full Screen": "Enter Full Screen",
+  "Enter the client ID and client secret to sign in.": "Enter the client ID and client secret to sign in.",
   "Environment": "Environment",
   "Environment variables": "Environment variables",
   "Environments": "Environments",
