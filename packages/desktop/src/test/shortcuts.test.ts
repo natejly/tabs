@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { agentForDigit, CHEAT_SHEET, shortcutLabel, sidebarKeyLabel } from '../renderer/src/lib/shortcuts'
 
@@ -16,6 +17,13 @@ test('KB-1: the Settings sidebar line names every key of the platform', () => {
   for (const k of ['⌘B', '⌘\\', '⌃⌘S']) assert.ok(mac.includes(k), k)
   assert.ok(other.includes('Ctrl+B') && other.includes('Ctrl+\\') && !other.includes('⌃⌘S'))
   assert.ok(CHEAT_SHEET.flatMap((g) => g.rows).some(([k, d]) => k === 'Mod B / Mod \\' && d.includes('⌃⌘S')))
+})
+test('KB-1: the guide keeps the sidebar and Settings shortcuts on separate bullets', () => {
+  const lines = readFileSync(new URL('../../../../docs/guide/BOATHOUSE.md', import.meta.url), 'utf8').split('\n')
+  const side = lines.findIndex((l) => l.startsWith('- Cmd+B or Cmd+\\'))
+  assert.ok(side >= 0, 'sidebar bullet exists')
+  assert.ok(!lines[side].includes('- Cmd+,'), 'Settings bullet is not glued onto the sidebar bullet')
+  assert.ok(lines[side + 1].startsWith('- Cmd+, : Settings'), 'Settings bullet follows on its own line')
 })
 test('digit maps to sidebar position', () => {
   assert.equal(agentForDigit('1', ['a', 'b']), 'a')
