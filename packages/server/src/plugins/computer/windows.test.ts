@@ -186,6 +186,19 @@ test('windows: a missing wmctrl (an old image) is a plain text pointing at the r
   try { assert.match(await windowTool.run({ action: 'list' }, s.c), /pnpm box:build/) } finally { s.cleanup() }
 })
 
+test('image :2 (no wmctrl): focus, close and resize answer with the rebuild text after a list, never a crash', async () => {
+  const f = fake((a) => (a[0] === 'wmctrl' && a[1] === '-lGp' ? { output: LIST, exitCode: 0 } : { output: `exec: "${a[0]}": executable file not found in $PATH`, exitCode: 127 }))
+  const s = setup(f.sb)
+  try {
+    await windowTool.run({ action: 'list' }, s.c)
+    for (const a of [{ action: 'focus' }, { action: 'close' }, { action: 'maximize' }, { action: 'resize', width: 800, height: 600 }]) {
+      const out = await windowTool.run({ ...a, window: '0x04200007' }, s.c)
+      assert.match(out, /may need a rebuild/, a.action)
+      assert.match(out, /pnpm box:build/, a.action)
+    }
+  } finally { s.cleanup() }
+})
+
 test('provider: computer_window follows the vision tool list; it is untrusted', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {

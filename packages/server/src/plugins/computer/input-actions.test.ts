@@ -393,6 +393,18 @@ test('clipboard_write: text only on stdin, read back, over the cap refused', asy
   try { assert.match(await tool.run({ action: 'clipboard_write', text: 'abc' }, stuck.c), /did not take/) } finally { stuck.cleanup() }
 })
 
+test('image :2 (no xclip): clipboard_write answers with the rebuild text, never a crash or a false success', async () => {
+  const f = fake({}, () => ({ output: 'exec: "xclip": executable file not found in $PATH', exitCode: 127 }))
+  const s = setup(f.sb)
+  try {
+    const out = await tool.run({ action: 'clipboard_write', text: 'abc' }, s.c)
+    assert.match(out, /may need a rebuild/)
+    assert.match(out, /pnpm box:build/)
+    assert.doesNotMatch(out, /Copied/)
+    assert.equal(f.argvCalls.length, 1) // no read-back after the missing program
+  } finally { s.cleanup() }
+})
+
 test('blocksBot: every new action stops while the owner holds the screen, and nothing runs', async () => {
   const f = fake({}, () => ({ output: '', exitCode: 0 }))
   const s = setup(f.sb)
