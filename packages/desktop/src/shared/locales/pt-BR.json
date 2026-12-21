@@ -127,7 +127,6 @@
  "A scratch folder, no project": "Uma pasta temporária, sem projeto",
  "A separate conversation in this folder that starts from this session's record. It stays out of this session's history and the sessions list; merge a reply back when you want it here.": "Uma conversa separada nesta pasta que parte do registro desta sessão. Ela fica fora do histórico desta sessão e da lista de sessões; faça merge de uma resposta de volta quando quiser aqui.",
  "A shortcut captures the frontmost window of another app and puts it in the open draft. Off until you turn it on.": "Um atalho captura a janela da frente de outro app e a coloca no rascunho aberto. Desativado até você ativar.",
- "A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.": "Um único ⌘Q só mostra uma dica. Segure-o ou pressione duas vezes para sair. O item Encerrar do menu e a bandeja ainda saem na hora.",
  "A small image inside the project folder. It replaces the icon.": "Uma imagem pequena dentro da pasta do projeto. Ela substitui o ícone.",
  "A table of contents instead of pasted files": "Um índice em vez dos arquivos colados",
  "A very long chat is shortened instead of failing.": "Um chat muito longo é encurtado em vez de falhar.",
