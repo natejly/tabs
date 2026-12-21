@@ -1578,7 +1578,11 @@ The owner wrote:
 9. **Owner lists:**
    - audit-1219/owner/TEST-CHECKLIST-1221.md has 119 checks; audit-1219/owner/STILL-TO-DO-1221.md has 67 items.
    - owner-lists-1221.js drafted them (6 PR-range readers, one to-do reader, one drafter). The main session then reviewed and corrected them: it added the five packages merged after drafting and fixed stale dependencies and owner items.
-10. **Next:**
-   - install only after the owner says yes (the open question from 12-20 22:55 still stands);
-   - keep or remove the public audit backup, as the owner decides;
-   - a full test run on build (INT-1228) is advised, and it is on the to-do list.
+10. **The owner kept the public audit backup (10:25).**
+    - Asked "did we push the handoff docs". All 47 handoff notes were in ba2186f6b (09:44), but BG-DD, MA-3 and NM-S2 changed afterwards. Offered a refresh without INCIDENT-1220.md and guard-dev; the owner chose "Push as is".
+    - Pushed 973a873c8 as a fast-forward on top of ba2186f6b. It adds 14 changed files: the three handoff notes, DECISIONS.md, both owner lists, four PR bodies, owner-lists-1221.js and heavy.sh state.
+    - A scan of the added lines found no keys, no email addresses and no host name. The owner's screenshot is not in it. Script: scratchpad refresh-audit.mjs.
+    - This record was pushed in one more fast-forward.
+11. **Next:**
+    - install only after the owner says yes (the open question from 12-20 22:55 still stands);
+    - a full test run on build (INT-1228) is advised, and it is on the to-do list.
