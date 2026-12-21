@@ -19,6 +19,7 @@ export const A2_HITS: Record<string, string[]> = {
   'A2-3 runner options that take a shell string, open --args': ['npx -c "x"', 'npx --call="x"', 'nix-shell --run x', 'doppler run --command x', 'open -a Foo --args y', 'open --args x'],
   'A2-4 variable write targets': [
     'cat a >| $F', 'cat a >|$F', 'cat a >>| $F', 'cat a 1>| $F', 'cat a >& $F', 'cat a >&$F', 'cat a <> $F', 'cat a >& *.txt', 'git diff --output="$X"', 'git diff --output=$X', 'git bundle create $B HEAD', 'git archive -o $X HEAD',
+    'cd $D; git bundle create b HEAD', 'cd $D; git diff --output=b', 'cd $D; git archive -o b.tar HEAD', 'pushd $D; git archive -o b HEAD', 'cd $D; git format-patch -o out HEAD~1', 'cd $OLDPWD; git diff --output=b',
     'cat f > $1','cat f > "$X"', 'tee $F', 'tee -a $F', 'cp a $D', 'mv a $D', 'touch $F', 'echo hi >> $F', 'xargs touch < l', 'cd $OTHER && touch x', 'cd "$X"; touch y', 'rm $X', 'rm -- $x', 'install a $D', 'ln -s a $L', 'cp -t $D a',
     'dd if=a of=$O', 'sed -i s/a/b/ $F', 'mkdir -p $D', 'chmod 644 $F', 'cat f > $(echo x)', 'cat f > *.txt', 'cp a {b,c}', 'rm $OPTS x', 'sh -c \'touch $F\'',
   ],
