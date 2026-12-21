@@ -61,7 +61,22 @@ struct RootView: View {
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
             .sheet(isPresented: $s.showQueue) { PendingQueueSheet() }
+            FloatingWindow(shown: state.talk != nil && !state.locked, full: !state.talkMinimized) {
+                if let t = state.talk {
+                    TalkView(agentId: t.id).id(t.id)
+                        .padding(.top, state.talkMinimized ? 4 : 0)
+                        .environment(state)
+                        .preferredColorScheme(Appearance.scheme(Appearance.theme))
+                }
+            }
+            .frame(width: 0, height: 0)
             if state.locked && state.phase == .ready { LockView() }
+        }
+        .confirmationDialog("Start a call?", isPresented: Binding(get: { state.askTalk && !state.locked }, set: { if !$0 { state.askTalk = false } }), titleVisibility: .visible) {
+            Button("Start call") { state.confirmTalk() }
+            Button("Cancel", role: .cancel) { state.dropPendingTalk() }
+        } message: {
+            Text("A link asked to open the microphone and talk to your Bot.")
         }
         .overlay(alignment: .bottom) {
             if let t = state.toast {
@@ -71,6 +86,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: state.toast)
+        .animation(.easeInOut(duration: 0.2), value: state.talk)
     }
 
     private func terminalSource(_ id: String) -> TerminalSource? {

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { WebSocketServer } from 'ws'
-import { expect, openBotChat, PREVIEW_PROXY, test } from '../fixtures'
+import { expect, openBotChat, PREVIEW_PROXY, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // B3: a Bot (and a coding session) opens a localhost dev server in a Preview tab and drives it. Fixture servers on 127.0.0.1 only; a scripted model; no provider key.
@@ -173,7 +173,7 @@ test('a Bot asks to open a dev server (a card), drives it in a Preview tab the o
     b.pause()
     await showChat(page) // at 900px the chat and the Stage take turns
     await b.start('pv open')
-    const card = page.locator('.approval.pending').first()
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`).first()
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card).toContainText(`Let Bot 05 open 127.0.0.1:${port}?`)
     await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
@@ -266,9 +266,9 @@ test('a coding session opens a preview with one card and drives it; its tab belo
   writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-pv', tool: 'code', input: { action: 'start', repo: 'pv-repo', prompt: 'Look at my dev server', title: 'Preview check', worktree: 'none' } } }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('zz-pv'); await box.press('Enter')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Preview check') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Preview check')

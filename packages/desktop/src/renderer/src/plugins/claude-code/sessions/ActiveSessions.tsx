@@ -1,10 +1,12 @@
 import type { CodeSession } from '@boathouse/protocol'
+import { prHint } from '../tab/prState'
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { formatRelative } from '../../../lib/format'
 import { modelDisplay } from '../../../lib/modelDisplay'
 import { Button } from '../../../ui'
 import { ACTIVE_LABEL, ACTIVE_TOP, activeKind, isEndKey, lastActivity } from './active'
 import { useEndSessions } from './EndSessions'
+import { t } from '../../../../../shared/i18n'
 
 const inField = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 const where = (s: CodeSession, repo: (id: string) => string): string => (s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? s.cwd : repo(s.repoId))
@@ -37,9 +39,9 @@ export function ActiveSessions({ sessions, repo, now, onOpen, onChanged }: { ses
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (!n.delete(id)) n.add(id); return n })
 
   return (
-    <section ref={root} className="pane-section ss-group ss-active" aria-label="Active sessions" data-testid="sessions-active" onKeyDown={key}>
+    <section ref={root} className="pane-section ss-group ss-active" aria-label={t('Active sessions')} data-testid="sessions-active" onKeyDown={key}>
       <div className="ss-recent">
-        <h3 className="ss-recent-h">Active</h3>
+        <h3 className="ss-recent-h">{t('Active')}</h3>
         {chosen.length > 0 && <Button variant="ghost" size="sm" className="ss-endsel" data-testid="active-end-selected" onClick={() => void end(chosen)}>{`End selected (${chosen.length})`}</Button>}
       </div>
       <ul className="list compact">
@@ -52,18 +54,18 @@ export function ActiveSessions({ sessions, repo, now, onOpen, onChanged }: { ses
                 onClick={(e) => { if (e.shiftKey || e.metaKey) toggle(s.id); else onOpen(s, e.ctrlKey) }}>
                 <span className="ss-main">
                   <span className="ss-line"><span className="truncate item-title" title={s.title}>{s.title}</span><span className="ss-chip" data-kind={k} data-testid="active-chip">{ACTIVE_LABEL[k]}</span></span>
-                  <span className="hint truncate">{[s.machineLabel ?? s.peer?.label ?? 'This computer', [where(s, repo), s.branch].filter(Boolean).join(' / '), s.model ? modelDisplay(s.model) : '', formatRelative(lastActivity(s), now)].filter(Boolean).join(' · ')}</span>
+                  <span className="hint truncate">{[s.machineLabel ?? s.peer?.label ?? 'This computer', [where(s, repo), s.branch].filter(Boolean).join(' / '), prHint(s), s.model ? modelDisplay(s.model) : '', formatRelative(lastActivity(s), now)].filter(Boolean).join(' · ')}</span>
                 </span>
               </Button>
               <span className="ss-acts" data-always={k === 'sleeping' ? '' : undefined}>
-                {k === 'sleeping' && <Button variant="ghost" size="sm" data-testid="active-wake" tip="Open it. It wakes when you send a message." onClick={() => onOpen(s, false)}>Wake</Button>}
+                {k === 'sleeping' && <Button variant="ghost" size="sm" data-testid="active-wake" tip="Open it. It wakes when you send a message." onClick={() => onOpen(s, false)}>{t('Wake')}</Button>}
                 <Button variant="ghost" size="sm" className="icon" icon="x" aria-label={`End ${s.title}`} data-testid="active-end" tip="End session" onClick={() => void end([s])} />
               </span>
             </li>
           )
         })}
       </ul>
-      {sessions.length > ACTIVE_TOP && <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={all} data-testid="active-more" onClick={() => setAll((v) => !v)}>{all ? 'Show less' : `Show all (${sessions.length})`}</Button>}
+      {sessions.length > ACTIVE_TOP && <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={all} data-testid="active-more" onClick={() => setAll((v) => !v)}>{all ? t('Show less') : `Show all (${sessions.length})`}</Button>}
       {dialog}
     </section>
   )

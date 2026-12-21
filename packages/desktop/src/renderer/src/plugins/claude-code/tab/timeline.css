@@ -4,7 +4,7 @@
 .tl-row.ui-btn, .tl-row { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; min-height: 24px; padding: 0 2px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); text-align: left; border-radius: var(--radius-sm); cursor: pointer; }
 .tl-row.static { cursor: default; }
 button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
-.tl-row:focus-visible, .tl-foldbtn:focus-visible, .tl-agent-head:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.tl-row:focus-visible, .tl-foldbtn:focus-visible, .tl-agent-head:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .tl-ico { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--text-3); opacity: .85; }
 .tl-ico.bad { color: var(--bad); opacity: 1; }
 .tl-ico.warn { color: var(--warn); opacity: 1; margin-top: 2px; }
@@ -119,7 +119,7 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 
 /* Picture thumbnails are buttons that open the lightbox (Lightbox.tsx). */
 .tl-imgbtn { display: inline-flex; padding: 0; border: 0; background: none; border-radius: var(--radius-md); cursor: zoom-in; }
-.tl-imgbtn:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.tl-imgbtn:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 .tl-imgbtn:hover .tl-img, .tl-imgbtn:hover .ct-sent-img { border-color: var(--text-3); }
 
 /* Verb + monospace target, duration at the right. */
@@ -143,3 +143,36 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-imgs.compact .tl-img { max-width: 160px; max-height: none; height: 80px; width: auto; }
 .tl-imgs.compact .tl-img.wait { width: 120px; height: 80px; }
 .tl-more.ui-btn { color: var(--text-3); }
+
+/* ---------- Smoothness (docs/research/coding-ui-teardown.md) ----------
+   Motion tokens from motion.css, transform/opacity only. styles.css drops every animation under reduced motion; the fades come back below, the movement does not. */
+/* A row that arrives while the tab is open rises in (T3's step-in: opacity + 4px). Rows already there when it opened just appear (fresh.ts). */
+.tl-in { min-width: 0; animation: row-in var(--dur-reveal, 240ms) var(--ease-out, ease-out) backwards; }
+/* Disclosures open with the shared Collapse (grid rows 0fr to 1fr); the first rows of a list follow in a short stagger, capped at 5. */
+.collapse.open > .collapse-in > .tl-list > * { animation: row-in var(--dur-snap, 160ms) var(--ease-out, ease-out) backwards; }
+.collapse.open > .collapse-in > .tl-list > :nth-child(2) { animation-delay: 25ms; }
+.collapse.open > .collapse-in > .tl-list > :nth-child(3) { animation-delay: 50ms; }
+.collapse.open > .collapse-in > .tl-list > :nth-child(4) { animation-delay: 75ms; }
+.collapse.open > .collapse-in > .tl-list > :nth-child(5) { animation-delay: 100ms; }
+html[data-input='key'] .collapse.open > .collapse-in > .tl-list > * { animation: none; }
+/* The fold's call count and the live row's clock: quiet, tabular, never wrap. */
+.tl-foldmeta { color: var(--text-3); white-space: nowrap; }
+.tl-elapsed { flex: none; font-size: var(--t-12); color: var(--text-3); }
+/* A finished turn's Changes card (Claude Code's "+12 -1" card): flat, 1px border, the file rows inside. */
+.tl-changes { min-width: 0; padding: 2px var(--s-1); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.tl-changes-head { display: flex; align-items: center; gap: var(--s-1); min-width: 0; }
+.tl-changes-head > .tl-row { flex: 1; color: var(--text-2); }
+.tl-changes-open.ui-btn { flex: none; color: var(--text-3); }
+.tl-changes-open.ui-btn:hover { color: var(--text); }
+.tl-changes-list { margin: 2px 0; padding-top: 2px; border-top: 1px solid var(--border); }
+.tl-dir { font-size: var(--t-12); color: var(--text-3); }
+@media (prefers-reduced-motion: reduce) {
+  .tl-in, .collapse.open > .collapse-in > .tl-list > * { animation: fade var(--dur-reveal) var(--ease-out) backwards !important; }
+}
+
+/* A subagent's own tab: read-only child thread. */
+.tl-subtab { padding: var(--s-4); overflow: auto; height: 100%; display: flex; flex-direction: column; gap: var(--s-2); }
+.tl-subtab-head { display: flex; align-items: center; gap: var(--s-2); }
+.tl-subtab-text { white-space: pre-wrap; color: var(--muted); }
+.tl-more { align-self: flex-start; }
+.tl-subtab-wrap { height: 100%; min-height: 0; }

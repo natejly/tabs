@@ -1,43 +1,60 @@
+import { setTimeFormat } from './lib/timeFormat'
 import { refreshPending } from './lib/botApprovals'
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
-import { scoped } from './lib/workspace'
+import { scoped, windowAgent } from './lib/workspace'
+import { POP_APP } from './lib/popScope'
+import { popOutFront } from './lib/popFront'
+import { closeItem } from './lib/closeItem'
+import { isAppPop, popAgent, type AppPop } from './lib/popout'
 import { hotStable, type HotData } from './lib/hotStable'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { isAuthExpired, subscribeAuth } from './lib/authState'
 import { kickOutbox } from './lib/chatSend'
 import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
+import { installKeyRules } from './lib/keyRules'
+import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
+import { setSearchTemplate } from '../../shared/webUrl'
+import { getLocale, loadLocale, resolveLocale, setLocale, subscribeLocale } from '../../shared/i18n'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
 import { createMoments } from './lib/moments'
 import { applyLook } from './lib/appearance'
+import { openThemeEditor } from './lib/themeEditor'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { parseHref } from './lib/href'
 import { isMock } from './lib/mock'
 import type { PanelItem } from './lib/panel'
-import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
+import { flashSetting } from './lib/settingsFocus'
+import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, settingsRow, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
 import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey, inEditor } from './lib/inEditor'
-import { MODAL } from './lib/keynav'
+import { inWebTab, MODAL } from './lib/keynav'
 import { refetchThreads, setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
-import { htmlPageItem } from './lib/htmlPage'
-import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { htmlPageItem, newFileTab } from './lib/htmlPage'
+import { osTarget } from './lib/osLink'
+import { PR_LINK } from './plugins/pulls/PrLink'
+import { newWebTab } from './lib/webTab'
+import { itemFor, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
 import { hereMachineId } from './plugins/claude-code/FolderBrowser'
 import { showError, showToast, ToastLayer } from './lib/toast'
+import { ingestSnapShot } from './lib/snapShot'
 import { applyLive, chatKey } from './lib/chatCache'
+import { setUiPrefs } from './lib/uiPrefs'
 import { replacePreviews, setPreview } from './lib/previews'
 import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
+import { t as tl } from '../../shared/i18n'
 
 
 export type { View }
@@ -55,6 +72,8 @@ interface AppState {
   agents: Agent[]
   /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
   crews: CrewsState
+  /** The crews list has been read at least once (a failed first read leaves it empty, which is not "no crews"). */
+  crewsReady: boolean
   setCrews(s: CrewsState): void
   /** Live floor per crew (who is thinking, whether it is running). */
   crewFloors: Record<string, CrewFloor>
@@ -166,7 +185,7 @@ export const useAppOptional = (): AppState | null => useContext(Ctx)
 /** Provider for a pop-out window: just enough of AppState for the viewers (live canvas events, defaults for the rest). Docking sends the item back to the main window. */
 export function PopOutProvider({ subscribeCanvas, children }: { subscribeCanvas: AppState['subscribeCanvas']; children: ReactNode }) {
   const value = useMemo(() => ({
-    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null,
+    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, crewsReady: false, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null,
     subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
   }) as unknown as AppState, [subscribeCanvas])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
@@ -185,6 +204,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { if (ready) { const t = setTimeout(() => setSplash(false), 360); return () => clearTimeout(t) } }, [ready])
   const [agents, setAgents] = useState<Agent[]>([])
   const [crews, setCrews] = useState<CrewsState>({ crews: [], layout: EMPTY_LAYOUT })
+  const [crewsReady, setCrewsReady] = useState(false)
   const [crewFloors, setCrewFloors] = useState<Record<string, CrewFloor>>({})
   const [exchanges, setExchanges] = useState<Record<string, BotExchange>>({})
   const [mutedPairs, setMutedPairs] = useState<Muted[]>([])
@@ -194,9 +214,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [instance, setInstance] = useState<InstanceInfo | null>(null)
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  // Interface language (shared/i18n): the catalog loads on demand, then the subtree below remounts in it, and main follows for its menus.
+  const wantLocale = resolveLocale(settings.language, navigator.languages)
+  useEffect(() => { let live = true; void loadLocale(wantLocale).then(() => { if (live) setLocale(wantLocale) }, () => {}); return () => { live = false } }, [wantLocale])
+  const locale = useSyncExternalStore(subscribeLocale, getLocale)
+  useEffect(() => { document.documentElement.lang = locale === 'en-XA' ? 'en' : locale; window.desktop.setLocale?.(locale)?.catch(() => {}) }, [locale])
+  setTimeFormat(settings.timestampFormat) // every clock the app writes reads this (lib/timeFormat.ts)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
-  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem(scoped('boathouse.selected')) } catch { return null } })
+  const [selectedId, setSelectedId] = useState<string | null>(() => { if (windowAgent()) return windowAgent(); try { return localStorage.getItem(scoped('boathouse.selected')) } catch { return null } })
   const savedSelection = useRef(false)
   useEffect(() => { try { if (selectedId) localStorage.setItem(scoped('boathouse.selected'), selectedId); else localStorage.removeItem(scoped('boathouse.selected')) } catch { /* private mode */ } }, [selectedId])
   // A Bot deleted while it was open (here or elsewhere): fall back to the main Bot, or none, so nothing keeps requesting the dead id.
@@ -226,7 +252,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const startedAt = useRef(Date.now())
   const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
+  const patchRef = useRef<(patch: Partial<Settings>) => Promise<void>>(async () => {}) // the ⌘⌥⇧A mode cycle runs before patchSettings is defined
   settingsRef.current = settings
+  setUiPrefs(settings)
+  setSearchTemplate(settings.searchTemplate) // the Custom search engine's address (shared/webUrl)
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
@@ -238,7 +267,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
-    if (sec) setCrews(sec)
+    if (sec) { setCrews(sec); setCrewsReady(true) }
     setAgents(a); setTasks((cur) => t.map((x) => { const c = cur.find((y) => y.id === x.id); return c && x.status === 'running' && c.status !== 'running' ? c : x }).concat(cur.filter((c) => !t.some((x) => x.id === c.id)))); // a slow snapshot must not turn a task the stream already finished back into running
     setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.instance().then((i) => { setInstance(i); setModelsHost(i.name) }).catch(() => {}) // an older server has none: copy falls back to "this computer"
@@ -246,7 +275,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     api.failedChats().then(setFailedChats).catch(() => {})
     const first = !savedSelection.current
     let saved: string | null = null
-    if (first) { savedSelection.current = true; try { saved = localStorage.getItem(scoped('boathouse.selected')) } catch { /* private mode */ } }
+    if (first) { savedSelection.current = true; saved = windowAgent(); if (!saved) try { saved = localStorage.getItem(scoped('boathouse.selected')) } catch { /* private mode */ } }
     setSelectedId((c) => { const cur = first ? saved : c; return cur && (a.some((x) => x.id === cur) || sec?.crews.some((cr) => cr.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null })
   }, [])
 
@@ -284,9 +313,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Main points prefers-color-scheme at the chosen theme (nativeTheme.themeSource), so popups and the overlay follow it.
   useEffect(() => {
     if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
-    window.desktop.setTheme?.(settings.theme).catch(() => {})
-    applyLook(settings)
-  }, [ready, settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
+    applyLook(settings) // first: the quick-entry window main rebuilds for the new switch paints from this cached look
+    window.desktop.setTheme?.(isCustomThemeId(settings.theme) ? themeById(settings.theme).base : settings.theme).catch(() => {}) // applyLook registered the custom themes above; main knows built-in ids only: a custom theme goes as its base
+    window.desktop.setGlass?.(settings.liquidGlass !== false).catch(() => {})
+    if (settings.theme !== 'system') return
+    const mq = matchMedia('(prefers-color-scheme: dark)') // System: repaint when the OS flips
+    const on = () => applyLook(settings)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.contrast, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap, settings.customThemes, settings.themeLight, settings.themeDark])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
@@ -319,9 +354,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [select])
   useEffect(() => noteSelected(selectedId), [selectedId])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
-  useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
+  useEffect(() => { if (!POP_APP) window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId]) // the main window's alone: a chat window must not say what the main one shows
   // The main process shows a banner for a coding note only while the owner is away; it needs to know which session tabs are on screen.
   useEffect(() => {
+    if (POP_APP) return
     let last = ''
     const report = () => { const ids = viewingCodeIds(stageGet(), view); if (ids.join() === last) return; last = ids.join(); window.desktop.setViewingCode?.(ids)?.catch(() => {}) }
     report()
@@ -356,12 +392,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [select])
 
   const openCodeSession = useCallback((agentId: string, sessionId: string, title = 'Coding session') => { openItem(itemFor({ type: 'code', id: sessionId, title }, agentId)); select(agentId) }, [select])
+  /** The Bot a link from outside opens on: the open chat's, else the main Bot. */
+  const linkOwner = () => (agentsRef.current.find((x) => x.id === selectedIdRef.current && x.kind === 'bot') ?? agentsRef.current.find((x) => x.isMain) ?? agentsRef.current[0])?.id
+  const runOsTarget = (t: NonNullable<ReturnType<typeof osTarget>>) => {
+    const id = linkOwner()
+    if (t.kind === 'signin') { if (t.provider) { setPage('models'); return setView('settings') } showToast(tl('Signed in. You can close the browser tab.')); return }
+    if (!id) return
+    if (t.kind === 'link' || t.kind === 'file') { setView('chat'); select(id); const item = t.kind === 'link' ? (PR_LINK.test(t.url) ? { kind: 'pulls' as const, ref: t.url, botId: id, title: t.url.replace('https://github.com/', '').replace('/pull/', ' #') } : newWebTab(id, t.url)) : newFileTab(id, { kind: 'path', path: t.path }); return void setTimeout(() => openItem(item), 60) }
+    if (t.kind === 'draft') { // only ever fills the draft: the owner reads it, then sends
+      select(t.agentId && agentsRef.current.some((x) => x.id === t.agentId) ? t.agentId : id)
+      showToast(t.stripped ? 'A link filled your draft. Hidden characters were removed from it. Read it before you send.' : 'A link filled your draft. Read it before you send.', { id: 'draft-link' })
+      return void setTimeout(() => emit('prefill', { text: t.text, append: true }), 150)
+    }
+  }
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
     const code = parseCodeTarget(target) // a coding note was clicked: that session's tab
     if (code) return openCodeSession(code.agentId, code.sessionId)
     if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
+    if (target === 'pref:full-urls' || target === 'pref:warn-quit') { const k = target === 'pref:full-urls' ? 'showFullUrls' : 'warnBeforeQuit'; return void patchSettings({ [k]: !(k === 'warnBeforeQuit' ? settingsRef.current.warnBeforeQuit !== false : settingsRef.current.showFullUrls === true) }).catch(() => {}) } // the View and app menu checkboxes
+    const os = osTarget(target) // a link another app handed to Tabs: a page tab, a draft, a sign-in return, an HTML file
+    if (os) return runOsTarget(os)
     if (target === 'chat') {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]
@@ -374,16 +426,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return bot ? setEditor({ agent: bot, tab }) : undefined
     }
     const p = settingsPage(target)
-    if (p) { setPage(p); return setView('settings') }
+    if (p) { setPage(p); const row = settingsRow(target); if (row) flashSetting(row); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
   }, [select, setPage, openCodeSession, setEditor])
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  // SnapShots: the shortcut captured another app's window. It goes into the open chat's draft (else the main Bot's), and Tabs comes to the front.
+  useEffect(() => window.desktop.snapShot?.onCapture((c) => {
+    const id = selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id
+    if (!id) return
+    if (viewRef.current.view !== 'chat' || viewRef.current.selectedId !== id) navRef.current(`chat:${id}`)
+    setTimeout(() => { const note = ingestSnapShot(id, c); if (note) showToast(note) }, 120) // the draft's composer must be mounted
+  }), [])
+  useEffect(() => window.desktop.snapShot?.onError((m) => showToast(m, { id: 'snapshot-error' })), [])
+  useEffect(() => window.desktop.onQuitHint?.(() => showToast(tl('Hold ⌘Q to quit'), { id: 'quit-hint', ms: 1500 })), [])
+  useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: tl('Open'), run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
+  // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
+  const openApp = useCallback((it: AppPop) => {
+    const bot = popAgent(it)
+    if (it.type === 'chat') return select(it.id)
+    if (it.type === 'code') return openCodeSession(bot, it.id, it.title)
+    openItem({ kind: 'web', ref: it.id, botId: bot, title: it.title })
+    select(bot)
+  }, [select, openCodeSession])
   const besideRef = useRef<AppState['openBeside']>(() => {})
-  useEffect(() => window.desktop.onDock?.((item) => besideRef.current(item)), []) // a pop-out window was docked: show it in the side viewer
+  useEffect(() => window.desktop.onDock?.((item) => (isAppPop(item) ? openApp(item) : besideRef.current(item as PanelItem))), [openApp]) // a pop-out window was docked: show it in the side viewer (a chat, session or tab: back where it came from)
+  const booted = useRef(false)
+  useEffect(() => {
+    if (!ready || booted.current || !POP_APP) return
+    booted.current = true
+    openApp(POP_APP)
+    if (POP_APP.type === 'web') setLayout('full') // a tab's window is the page
+  }, [ready, openApp])
 
   const stopAll = useCallback(async () => {
     setSettings((s) => ({ ...s, halted: true }))
@@ -410,7 +487,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   toggleRef.current = toggleDevMode
   useEffect(() => {
     const off = on('toggle-dev', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true) })
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'browser:window' || v === 'browser:private-window') emit('new-window', { private: v === 'browser:private-window' }); else if (v === 'history:open') emit('open-history'); else if (v === 'downloads:open') emit('open-downloads'); else if (v === 'taskmanager:open') emit('open-task-manager'); else if (v.startsWith('bookmarks:')) { const [, act, ...u] = v.split(':'); emit('bookmarks', { act, ...(u.length ? { url: u.join(':') } : {}) }) } }) // the Bookmarks menu: bookmarks:manager, :star-front, :all, :bar, :open:<url>
     return off
   }, [])
   useEffect(() => {
@@ -418,8 +495,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
+      // ⌘⌥A opens the theme picker (the palette drilled to "Theme: "), ⌘⌥⇧A cycles System / Light / Dark: T3's theme.select and mode cycle, rebindable.
+      const tc = chordOf(e, mac), tb = effective(settingsRef.current.keybindings ?? [])
+      if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('omnibox', { query: '>Theme: ' }); return }
+      if (tc && tc === tb.themeeditor?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) { const s = settingsRef.current; emit('navigate', 'settings:appearance'); openThemeEditor(isCustomThemeId(s.theme) ? s.theme : 'new') } return }
+      if (tc && tc === tb.themerescue?.key) { e.preventDefault(); if (!e.repeat) void patchRef.current(rescuePatch(settingsRef.current)).catch(() => {}); return }
+      if (tc && tc === tb.thememode?.key) { e.preventDefault(); if (!e.repeat) { const s = settingsRef.current; void patchRef.current(modePatch(s, nextMode(themeMode(s.theme)))).catch(() => {}) } return }
+      if (tc && tc === tb.popout?.key) { // ⌘⌥O: the front web or coding tab, else this chat, in its own window
+        e.preventDefault()
+        if (!e.repeat && !document.querySelector(MODAL)) { const st = stageGet(), bot = agentsRef.current.find((a) => a.id === selectedIdRef.current); if (!popOutFront(st.items.find((i) => i.id === st.current), bot, (id) => void closeItem(id, { agents: agentsRef.current, toast: showToast }).catch(notifyError))) showToast(tl('A window of its own needs the desktop app.')) }
+        return
+      }
+      if ((mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && e.altKey && e.code === 'KeyN') { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('new-window', { private: e.shiftKey }); return } // ⌘⌥N a new window, ⌘⌥⇧N a private one
       // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
-      if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus'); return }
+      if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus', { web: inWebTab(e.target) }); return }
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !(mac ? e.ctrlKey : e.metaKey) && !e.altKey && !e.shiftKey) && /^[tnk]$/i.test(e.key))) return
       if (e.key.toLowerCase() === 'k' && !inEditor(e)) { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘K: open anything (components/Omnibox.tsx)
@@ -438,6 +527,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [ready])
 
+  const rulesRef = useRef(settings.keybindings)
+  rulesRef.current = settings.keybindings ?? []
+  const rulesKey = JSON.stringify(settings.keybindings ?? [])
+  useEffect(() => { if (ready) window.desktop?.setChords?.(chordsForMain(JSON.parse(rulesKey))) }, [ready, rulesKey])
+  useEffect(() => ready ? installKeyRules(() => rulesRef.current, window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)) : undefined, [ready])
+
   // A chat's passing status and failures are toasts, not grey rows (lib/chatToasts.ts). Only the chat on screen toasts; the rail dot and notifications cover the rest.
   const lastUser = useRef<Record<string, string>>({}) // the owner's last message per Bot, for Try again
   const toasted = useRef(new Set<string>())
@@ -446,8 +541,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (p.kind === 'status') { showToast(p.text, { id: p.id, ms: 6000 }); return }
     toasted.current.add(p.id)
     const text = lastUser.current[agentId]
-    const action = p.action === 'settings' ? { label: 'Open settings', run: () => navRef.current('settings:models') }
-      : p.action === 'retry' && text ? { label: 'Try again', run: () => { api.sendPrompt(agentId, text).catch((er) => showError(errText(er))) } } : undefined
+    const action = p.action === 'settings' ? { label: tl('Open settings'), run: () => navRef.current('settings:models') }
+      : p.action === 'retry' && text ? { label: tl('Try again'), run: () => { api.sendPrompt(agentId, text).catch((er) => showError(errText(er))) } } : undefined
     showError(p.text, { key: p.id, ...(action ? { action } : {}) })
   }
   const onScreen = (agentId: string) => viewRef.current.view === 'chat' && viewRef.current.selectedId === agentId
@@ -484,10 +579,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { if (m.data.type !== 'meta') canvasToStage(m.data); canvasSubs.current.forEach((cb) => cb(m.data)) }
-      else if (m.channel === 'crews') setCrews(m.data)
+      else if (m.channel === 'crews') { setCrews(m.data); setCrewsReady(true) }
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
+      else if (m.channel === 'codegit') emit('code:git', m.data) // a session's branch state changed on the server: an open Details panel re-reads git
       else if (m.channel === 'notice') showPlan(planNoticeEvent(m.data, onScreen(m.data.agentId)), m.data.agentId)
       else if (m.channel === 'settings') { prefetchStartCoding(); if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
@@ -512,6 +608,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!--patching.current && missed.current) { missed.current = false; void refreshSettings().catch(() => {}) }
     }
   }, [refreshSettings])
+  patchRef.current = patchSettings
 
   const openTab = useCallback<AppState['openTab']>((item, agentId, opts) => {
     const id = agentId ?? selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id
@@ -529,7 +626,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(() => ({
     toast: showToast,
-    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, instance, settings,
+    agents, crews, crewsReady, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, instance, settings,
     reloadSettings: refreshSettings,
     patchSettings,
     activity, devMode, setDevMode, page, setPage,
@@ -548,7 +645,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     editor, setEditor,
     refreshAgents, refreshRoutines, removeAgent, patchAgent,
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
+  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
   besideRef.current = openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = openBeside }, [openBeside])
@@ -556,20 +653,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   if (error) {
     return (
       <div className="splash" role="alert">
-        <h1>Can't reach the server</h1>
+        <h1>{tl('Can\'t reach the server')}</h1>
         <p>{error}</p>
-        <Button onClick={boot} variant="primary">Retry</Button>
+        <Button onClick={boot} variant="primary">{tl('Retry')}</Button>
       </div>
     )
   }
   return (
     <>
-      {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      {ready && <Ctx.Provider value={value}><Fragment key={locale}>{children}</Fragment></Ctx.Provider>}
       <ToastLayer />
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />
-          <p>Starting Tabs…</p>
+          <p>{tl('Starting Tabs…')}</p>
         </div>
       )}
     </>

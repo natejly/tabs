@@ -13,6 +13,7 @@ import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { FileMenu, type FileAction, type FileRef } from '../FileMenu'
 import { Icon } from '../icons'
 import { usePopOut } from '../PopOutButton'
+import { t } from '../../../../shared/i18n'
 
 /** What the host (side tab, pane, Library, pop-out window, browser overlay) adds around any viewer. */
 export interface ViewerHost {
@@ -59,11 +60,11 @@ function VersionMenu({ at, version, bot, load, onRestore, onReview, onClose }: {
     load().then(setRows).catch((e) => setErr(errText(e)))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const items: MenuItem[] = err ? [{ label: err, onSelect() {} }]
-    : rows === null ? [{ label: 'Loading history…', onSelect() {} }]
+    : rows === null ? [{ label: t('Loading history…'), onSelect() {} }]
     : [...rows.map((v): MenuItem => v.version === version
       ? { label: `v${v.version} · ${who(v, bot)} · ${formatRelative(v.createdAt, now)} · Current`, checked: true, onSelect() {} }
       : { label: `Restore v${v.version} · ${who(v, bot)} · ${formatRelative(v.createdAt, now)}`, onSelect: () => void onRestore(v.version).catch((e) => setErr(errText(e))) }),
-      ...(onReview ? ['sep' as const, { label: 'Review changes', icon: 'activity' as const, onSelect: onReview }] : [])]
+      ...(onReview ? ['sep' as const, { label: t('Review changes'), icon: 'activity' as const, onSelect: onReview }] : [])]
   return <ContextMenu x={at.x} y={at.y} items={items} onClose={onClose} />
 }
 
@@ -72,7 +73,7 @@ function VersionChip({ version, bot, load, onRestore, onReview }: { version: num
   const btn = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <Tip label="Version history"><Button ref={btn} type="button" aria-label={`Version history, version ${version}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-ver tnum">v{version}<span className="vh-caret" aria-hidden="true"><Icon name="chevron" size={10} /></span></Button></Tip>
+      <Tip label={t('Version history')}><Button ref={btn} type="button" aria-label={`Version history, version ${version}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-ver tnum">v{version}<span className="vh-caret" aria-hidden="true"><Icon name="chevron" size={10} /></span></Button></Tip>
       {at && <VersionMenu at={at} version={version} bot={bot} load={load} onRestore={onRestore} onReview={onReview} onClose={() => { setAt(null); btn.current?.focus() }} />}
     </>
   )
@@ -91,7 +92,7 @@ function Name({ title, onRename }: { title: string; onRename?(name: string): Pro
   }
   return (
     <span className="vh-name-wrap">
-      <input className="viewer-title vh-name vh-name-input" aria-label="File name" title={err ?? title} aria-invalid={!!err} value={v} spellCheck={false}
+      <input className="viewer-title vh-name vh-name-input" aria-label={t('File name')} title={err ?? title} aria-invalid={!!err} value={v} spellCheck={false}
         onChange={(e) => setV(e.target.value)} onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { e.stopPropagation(); setV(title); e.currentTarget.blur() } }} />
       {err && <span className="error-text vh-name-err" role="alert">{err}</span>}
@@ -143,7 +144,7 @@ export function ViewerHeader(p: ViewerHeaderProps) {
   const head = useRef<HTMLElement>(null)
   const tab = !!p.inTab
   const hist: MenuItem[] = tab && p.history && showVersionChip(p.version)
-    ? [{ label: 'Version history', icon: 'activity', onSelect: () => { const r = head.current?.getBoundingClientRect(); setHistAt({ x: Math.max(8, (r?.right ?? 300) - 260), y: (r?.bottom ?? 40) + 4 }) } }] : []
+    ? [{ label: t('Version history'), icon: 'activity', onSelect: () => { const r = head.current?.getBoundingClientRect(); setHistAt({ x: Math.max(8, (r?.right ?? 300) - 260), y: (r?.bottom ?? 40) + 4 }) } }] : []
   const rename = p.renameable && p.fileRef && p.fileRef.type !== 'doc'
     ? async (typed: string) => {
       const f = p.fileRef!
@@ -157,7 +158,7 @@ export function ViewerHeader(p: ViewerHeaderProps) {
   const histView = histAt && p.history && showVersionChip(p.version) ? <VersionMenu at={histAt} version={p.version} bot={bot?.name} load={p.history.load} onRestore={p.history.restore} onReview={p.history.review} onClose={() => setHistAt(null)} /> : null
   if (tab) {
     const own: MenuItem[] = [...plain, ...hist]
-    const popItem: MenuItem[] = popOk ? [{ label: 'Pop out', icon: 'panel', onSelect: pop.run }] : []
+    const popItem: MenuItem[] = popOk ? [{ label: t('Pop out'), icon: 'panel', onSelect: pop.run }] : []
     const solo = [...own, ...(own.length && popItem.length ? ['sep' as const] : []), ...popItem]
     return (
       <header ref={head} className={`viewer-head vh vh-tab${p.className ? ` ${p.className}` : ''}`}>
@@ -165,12 +166,12 @@ export function ViewerHeader(p: ViewerHeaderProps) {
         <div className="vh-act">
           <span className="viewer-slot vh-slot" ref={p.slot} />
           {plan.toggle && p.onEditing && (p.editorMode
-            ? <span className="vh-mode"><Segmented label="Preview or source" value={p.editorMode.value} options={[{ value: 'preview', label: 'Preview' }, { value: 'source', label: 'Source' }]} onChange={(v) => p.editorMode!.onChange(v as 'preview' | 'source')} /></span>
-            : <Segmented label="View or edit" value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }]} onChange={(v) => p.onEditing!(v === 'edit')} />)}
+            ? <span className="vh-mode"><Segmented label={t('Preview or source')} value={p.editorMode.value} options={[{ value: 'preview', label: t('Preview') }, { value: 'source', label: t('Source') }]} onChange={(v) => p.editorMode!.onChange(v as 'preview' | 'source')} /></span>
+            : <Segmented label={t('View or edit')} value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: t('View') }, { value: 'edit', label: t('Edit') }]} onChange={(v) => p.onEditing!(v === 'edit')} />)}
           {p.fileRef
             ? <FileMenu f={p.fileRef} trigger="viewer" extra={own.length ? () => own : undefined} hide={['open', 'history', ...(popOk ? [] : ['popout' as const]), ...(p.hideFileActions ?? [])]} onChanged={p.onChanged} onRenamed={p.onRenamed} onDeleted={p.onClose} />
             : solo.length > 0 && <>
-              <Tip label="More"><Button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={!!menuAt} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>
+              <Tip label={t('More')}><Button type="button" aria-label={t('More')} aria-haspopup="menu" aria-expanded={!!menuAt} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>
               {menuAt && <ContextMenu x={menuAt.x} y={menuAt.y} items={solo} onClose={() => setMenuAt(null)} />}
             </>}
         </div>
@@ -187,7 +188,7 @@ export function ViewerHeader(p: ViewerHeaderProps) {
         {bot && (
           <span className="vh-from" title={`From ${bot.name}${p.at ? ` · ${formatRelative(p.at, now)}` : ''}`}>
             <BotCrewmate agent={bot} size={20} still label={bot.name} />
-            <span className="vh-from-text hint">from {bot.name}{p.at ? ` · ${formatRelative(p.at, now)}` : ''}</span>
+            <span className="vh-from-text hint">{t('from {name}{v1}', { name: bot.name, v1: p.at ? ` · ${formatRelative(p.at, now)}` : '' })}</span>
           </span>
         )}
         {p.history && showVersionChip(p.version) && <VersionChip version={p.version} bot={bot?.name} load={p.history.load} onRestore={p.history.restore} onReview={p.history.review} />}
@@ -195,18 +196,18 @@ export function ViewerHeader(p: ViewerHeaderProps) {
       <div className="vh-act">
         <span className="viewer-slot vh-slot" ref={p.slot} />
         {plan.toggle && p.onEditing && (p.editorMode
-            ? <span className="vh-mode"><Segmented label="Preview or source" value={p.editorMode.value} options={[{ value: 'preview', label: 'Preview' }, { value: 'source', label: 'Source' }]} onChange={(v) => p.editorMode!.onChange(v as 'preview' | 'source')} /></span>
-            : <Segmented label="View or edit" value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }]} onChange={(v) => p.onEditing!(v === 'edit')} />)}
+            ? <span className="vh-mode"><Segmented label={t('Preview or source')} value={p.editorMode.value} options={[{ value: 'preview', label: t('Preview') }, { value: 'source', label: t('Source') }]} onChange={(v) => p.editorMode!.onChange(v as 'preview' | 'source')} /></span>
+            : <Segmented label={t('View or edit')} value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: t('View') }, { value: 'edit', label: t('Edit') }]} onChange={(v) => p.onEditing!(v === 'edit')} />)}
         {p.fileRef
           ? <FileMenu f={p.fileRef} trigger="share" extra={plain.length ? () => plain : undefined} hide={['open', 'popout', 'history', ...(p.hideFileActions ?? [])]} onChanged={p.onChanged} onRenamed={p.onRenamed} onDeleted={p.onClose} />
           : plain.length > 0 && <>
-            <Tip label="Share and export"><Button type="button" aria-label="Share" aria-haspopup="menu" aria-expanded={!!menuAt} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: r.right - 190, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">Share</span></Button></Tip>
+            <Tip label={t('Share and export')}><Button type="button" aria-label={t('Share')} aria-haspopup="menu" aria-expanded={!!menuAt} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: r.right - 190, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">{t('Share')}</span></Button></Tip>
             {menuAt && <ContextMenu x={menuAt.x} y={menuAt.y} items={plain} onClose={() => setMenuAt(null)} />}
           </>}
-        {p.onExpand && <Tip label={p.expanded ? 'Restore' : 'Expand'}><Button type="button" aria-label={p.expanded ? 'Restore' : 'Expand'} aria-pressed={!!p.expanded} onClick={p.onExpand} variant="ghost" size="sm" className="icon"><Icon name="expand" size={14} /></Button></Tip>}
-        {popOk && <Tip label="Pop out"><Button type="button" aria-label="Pop out" onClick={() => pop.run()} variant="ghost" size="sm" className="icon"><Icon name="popout" size={14} /></Button></Tip>}
+        {p.onExpand && <Tip label={p.expanded ? t('Restore') : t('Expand')}><Button type="button" aria-label={p.expanded ? t('Restore') : t('Expand')} aria-pressed={!!p.expanded} onClick={p.onExpand} variant="ghost" size="sm" className="icon"><Icon name="expand" size={14} /></Button></Tip>}
+        {popOk && <Tip label={t('Pop out')}><Button type="button" aria-label={t('Pop out')} onClick={() => pop.run()} variant="ghost" size="sm" className="icon"><Icon name="popout" size={14} /></Button></Tip>}
         {p.actions}
-        {p.onClose && <Tip label="Close"><Button type="button" aria-label="Close" onClick={p.onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={14} /></Button></Tip>}
+        {p.onClose && <Tip label={t('Close')}><Button type="button" aria-label={t('Close')} onClick={p.onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={14} /></Button></Tip>}
       </div>
       {pop.view}
     </header>

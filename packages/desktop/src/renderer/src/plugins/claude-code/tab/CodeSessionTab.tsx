@@ -1,9 +1,11 @@
+import { FolderGone, SideChatHost } from './SideChat'
 import { ordered } from './ordered'
 import { EnvPicker } from '../EnvPicker'
 import { useCodeMachines } from '../useCodeMachines'
-import { CODE_ENGINE_ATTACH, CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeGoal, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { chatGptAdminRequest, isChatGptWorkspaceLimit, CODE_ENGINE_ATTACH, CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeGoal, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { errText } from '../../../api'
+import { api, errText } from '../../../api'
+import { RunCtx } from '../../../components/Markdown'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
 import { emit, on } from '../../../lib/bus'
@@ -12,7 +14,9 @@ import { isTypingTarget } from '../../../lib/keynav'
 import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner } from '../../../ui'
-import { usePanelOpen, usePoll } from '../../coding/hooks'
+import { useCodeConfig, usePanelOpen, usePoll } from '../../coding/hooks'
+import { codexApi } from '../../codex-cli/api'
+import { codeStreaming, shownPartial } from './streamBlocks'
 import { codeApi } from '../api'
 import { codeError } from '../errors'
 import { limitUntil, statusOf } from '../status'
@@ -22,12 +26,23 @@ import { keepEvents, keptEvents } from './viewKeep'
 import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
+import { PrChip } from './PrChip'
 import { secondaryViews } from './index'
+import { Finder } from './Finder'
+import { requestOpenFile } from './openFile'
+import { OpenInEditor } from '../../../components/OpenInEditor'
+import { FileLinkCtx, type FileLinkEnv } from '../../../components/fileLinkEnv'
+import { fileRef } from './fileTab'
+import { useFilesHere } from '../useCodeMachines'
+import { requestDiffNav } from './diffNav'
 import { codeKey, keyReaches, stepSession, type CodeKey } from './keys'
 import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
+import { PanelPlus } from './PanelPlus'
+import { openSubagentTab } from './subagentRef'
+import { ProactiveAgents } from '../sessions/ProactiveAgents'
 import { subagentModel } from './subagentModel'
 import { Todos } from './Todos'
 import { ElicitCard } from './ElicitCard'
@@ -36,14 +51,19 @@ import { viewAllowed } from './claude'
 import { forkAndOpen, HandoffLinks } from './Handoff'
 import { RenameTitle } from './RenameTitle'
 import { SessionSwitcher } from './SessionSwitcher'
+import { codeviewSession } from '../../../lib/codeNote'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Clipped, Transcript } from './Transcript'
 import { isSleepNote, isStatusNote } from './clean'
 import { DockTerm } from './DockTerm'
 import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
+import { useTermRunning } from './useTermRunning'
 import './tab.css'
+import './view.css'
 import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { useStreamActive, useViewActive } from '../../../components/KeepAlive'
+import { t } from '../../../../../shared/i18n'
+import { t as tr } from '../../../../../shared/i18n'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
 /** The request this tab is waiting on (approval, plan or question): what ⌘⇧A focuses. */
@@ -56,7 +76,7 @@ const status = (e: unknown): number | undefined => (e as { status?: number } | n
 function InlineApproval({ s }: { s: CodeSession }) {
   const w = s.waiting!
   const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
-  if (!data || data.approvalId !== w.approvalId) return <p className="hint">Loading the request…</p>
+  if (!data || data.approvalId !== w.approvalId) return <p className="hint">{t('Loading the request…')}</p>
   if (s.peer) registerPeerApproval(w.approvalId, s.peer.id) // another server owns this session: the answer goes there
   const { open: _here, context: _title, ...card } = approvalView(data) // the card lives in its own session: no "Open session" link back to it, no repeat of its title
   return <ApprovalCard key={w.approvalId} approval={card} agentId={s.agentId} fullPreview />
@@ -66,7 +86,7 @@ function InlineApproval({ s }: { s: CodeSession }) {
 function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; text?: string; onDone(): void }) {
   const { data } = usePoll(() => (text ? Promise.resolve(null) : tabApi.approval(s.id)), 2000, askId)
   const t = text ?? data?.command ?? data?.detail
-  if (t === undefined) return <p className="hint">Loading the plan…</p>
+  if (t === undefined) return <p className="hint">{tr('Loading the plan…')}</p>
   return <PlanCard key={askId} s={s} text={t} askId={askId} onDone={onDone} />
 }
 
@@ -78,22 +98,38 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 }
 
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
+/** T3's "Copy request for admin" on a ChatGPT workspace cap: its fixed request, with the plan Codex reports filled in. */
+async function copyAdminRequest(s: CodeSession, toast: (m: string) => void): Promise<void> {
+  const plan = await codexApi.status().then((st) => st.plan, () => undefined)
+  try { await navigator.clipboard.writeText(chatGptAdminRequest({ ...(plan ? { plan } : {}), at: s.endedAt ?? Date.now() })); toast(t('Request copied. Send it to your workspace admin.')) } catch { toast(t('Could not copy the request.')) }
+}
+
 export function CodeSessionTab({ tab }: TabViewProps) {
   const envs = useCodeMachines() // only for the name when the record has none; one machine = nothing extra to show
   usePanelOpen()
   const id = tab.ref
-  const { agents, openHref, selectedId, offline, devMode, toast } = useApp()
+  const { agents, openHref, selectedId, offline, devMode, settings: appSettings, toast } = useApp()
+  const termRunning = useTermRunning(tab.ref)
   const [gone, setGone] = useState(false)
   const [dock, setDock] = useState(() => dockWasOpen(id))
   const [dockH, setDockH] = useState(readDockH)
   const dockFirst = useRef(true)
   const [details, setDetails] = useState(detailsOpen)
+  useEffect(() => on('code:details', () => { if (stageGet().current === tab.id) { setDetailsOpen(true); setDetails(true) } }), [tab.id]) // ⌘K > Show forwarded ports
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const front = shownIds(useStage()).includes(tab.id)
+  useEffect(() => { // a visible session renews its background-work lease (45 s), so Battery saver still fetches for what is on screen
+    if (!front) return
+    const renew = () => { if (!document.hidden) void api.healthLease([id]).catch(() => {}) }
+    renew()
+    const t = setInterval(renew, 30_000)
+    return () => clearInterval(t)
+  }, [front, id])
   const s = run.data
+  const filesHere = useFilesHere(s?.machineId)
   const askId = s?.waiting?.kind === 'approval' ? s.waiting.approvalId : undefined
   useEffect(() => (front && askId ? showInline(askId) : undefined), [front, askId]) // this tab shows the ask itself while it is in front
   useEffect(() => { // other toasts sit above this tab's composer, never over it
@@ -150,7 +186,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const read = useRef(events) // what `events` will be once the queued update lands: kept on the way out, with the cursor that matches it
   const [queued, setQueued] = useState(0)
   // Sends in flight or refused: shown at once under the transcript, grey; a failed one says why and offers Retry. Gone once the server has it.
-  const [outbox, setOutbox] = useState<{ key: number; text: string; steer: boolean; extras?: CodeSendExtras; failed?: string }[]>([])
+  const [outbox, setOutbox] = useState<{ key: number; cid: string; text: string; steer: boolean; extras?: CodeSendExtras; failed?: string }[]>([])
   const outKey = useRef(0)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -160,6 +196,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [moving, setMoving] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
+  const [finder, setFinder] = useState<'file' | 'text' | null>(null) // ⌘P Go to file, ⌘⇧F Search in files
+  const [finderFromPalette, setFinderFromPalette] = useState(false)
+  useEffect(() => on('code:finder', (d) => { // the palette's Go to file / Search in files: only the session in front takes it
+    const st = stageGet(), cur = st.items.find((i) => i.id === st.current)
+    if (st.current !== tab.id && !(cur?.kind === 'codeview' && codeviewSession(cur.ref) === id)) return
+    setFinderFromPalette(true); setFinder((d as { mode?: 'file' | 'text' } | undefined)?.mode === 'text' ? 'text' : 'file')
+  }), [tab.id, id])
   useEffect(() => on('stop-run', () => { // ⌘. stops the front coding tab's turn too (the Bot chat beside it takes the same event)
     if (stageGet().current === tab.id && !modalOpen()) keyAct.current('stop')
   }), [tab.id])
@@ -172,7 +215,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       if (!shownIds(st).includes(tab.id)) return null
       const t = e.target as HTMLElement | null
       const cur = st.items.find((i) => i.id === st.current)
-      const sibling = cur?.kind === 'codeview' && cur.ref.endsWith(`:${id}`) // this session's Diff or Files view is the front tab: its chords are still this session's
+      const sibling = cur?.kind === 'codeview' && codeviewSession(cur.ref) === id // this session's Diff or Files view is the front tab: its chords are still this session's
       const k = codeKey(e, mac)
       if (!k || !keyReaches(k, t, { inside: !!t && el.contains(t), front: st.current === tab.id, sibling: !!sibling, body: t === document.body }) || modalOpen()) return null
       return k
@@ -215,8 +258,22 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (dockFirst.current) { dockFirst.current = false; return }
     if (!dock) root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus() // not in a frame callback: a window that is not painting (background, occluded) holds those back and the focus lands seconds late
   }, [dock, id])
+  // "Run" on a shell block in a reply: open the dock and paste the command into its terminal (the owner's click is the go-ahead; the shell is the owner's own)
+  const runIn = useCallback((command: string) => {
+    setDock(true)
+    const paste = (tries: number) => {
+      const ta = root.current?.querySelector<HTMLTextAreaElement>('[data-testid="ct-dock-term"] .xterm-helper-textarea')
+      if (!ta) return void (tries > 0 && setTimeout(() => paste(tries - 1), 250))
+      ta.focus()
+      const dt = new DataTransfer(); dt.setData('text/plain', `${command.replace(/\n+$/, '')}\n`)
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }
+    paste(20)
+  }, [])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   const [partial, setPartial] = useState<string | null>(null) // the turn's text streaming in (never stored); the finished text event replaces it
+  const { config: codeCfg } = useCodeConfig()
+  const streaming = codeStreaming(codeCfg?.repos.find((r) => r.id === s?.repoId)?.defaults?.responseStreaming, appSettings.responseStreaming) // the project's Response streaming override, else Chat's
   useEffect(() => {
     const k = keptEvents(id)
     after.current = k?.after ?? 0; read.current = k?.events ?? []; setEvents(read.current); setQueued(0); setGone(false); setPartial(null); noEvents.current = false
@@ -255,7 +312,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         take(b, mine, true) // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
         if (b.length < PAGE) break
       }
-    })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })
+    })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false; if (force.current) setTick((n) => n + 1) }) // a gap that arrived during the pull is pulled next
   }, [id, tick, up, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   const viewActive = useViewActive()
   const streamOk = useStreamActive() // a split with several streaming panes gives each only so many slots (the connection limit); the rest poll
@@ -295,7 +352,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (tab.title === 'Coding session' || (prev !== undefined && prev !== title && tab.title !== title)) stageDispatch({ t: 'patch', id: tab.id, patch: { title } })
   }, [title, id, tab.id, tab.title])
 
-  if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
+  useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views // above the early returns: a hook after them throws React error 310 on the render that finds the session
+  if (gone) return <div className="ct"><div className="ct-body"><EmptyState title={t('This session no longer exists')} /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
   const upRows = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live)
@@ -315,18 +373,18 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     tabApi.withdraw(id, seq).then((r) => { if (action === 'edit') emit('code-edit-queued', { sessionId: id, text: r.text }) }).catch((e) => setErr(errText(e))).finally(() => { void run.reload(); emit('code:update', { sessionId: id }) })
   }
   const lastQueuedSeq = (() => { if (!s?.live) return undefined; const rows = buildRows(events, { engine: s.engine }); for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'owner' && r.queued && !r.undelivered) return r.seq } return undefined })() // Up arrow in an empty box edits this one
-  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => {
+  const send = (text: string, steer: boolean, extras?: CodeSendExtras, cid: string = crypto.randomUUID()) => { // `cid` rides every try of this message, so a Retry after a slow accept is not a second send (server sendonce.ts)
     const key = ++outKey.current
     const files = !!extras?.attachments?.length // attachments stay in the composer until accepted, so a refusal shows there, not here
-    setOutbox((o) => [...o, { key, text, steer, extras }])
+    setOutbox((o) => [...o, { key, cid, text, steer, extras }])
     return inOrder(async () => {
       setErr(null)
-      try { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1); setOutbox((o) => o.filter((x) => x.key !== key)); return true }
+      try { const r = await tabApi.send(id, text, steer, extras, cid); if (r.queued) setQueued((q) => q + 1); setOutbox((o) => o.filter((x) => x.key !== key)); return true }
       catch (e) { if (files) { setOutbox((o) => o.filter((x) => x.key !== key)); setErr(errText(e)) } else setOutbox((o) => o.map((x) => (x.key === key ? { ...x, failed: errText(e) } : x))); return false }
       finally { void run.reload(); emit('code:update', { sessionId: id }) }
     })
   }
-  const resend = (key: number) => { const m = outbox.find((x) => x.key === key); if (!m) return; setOutbox((o) => o.filter((x) => x.key !== key)); void send(m.text, m.steer, m.extras) }
+  const resend = (key: number) => { const m = outbox.find((x) => x.key === key); if (!m) return; setOutbox((o) => o.filter((x) => x.key !== key)); void send(m.text, m.steer, m.extras, m.cid) }
   const sendNow = () => act(() => tabApi.sendHeld(id)) // "Send now" (the chip, or ⌘Enter on an empty box): queued messages go in now, cutting the step in flight
   // The owner's goal change shows at once ("Setting…"), until the server's answer is read back.
   const setGoal = async (text: string | null) => {
@@ -352,69 +410,89 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const resumeNow = () => void act(() => codeApi.resumeNow(id))
   const retry = (confirm = false) => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id, confirm)))
   const lowMem = !!err && /resume anyway/.test(err) // the same prompt the New tab shows for a start
-  const hasView = (v: string) => secondaryViews.some((x) => x.id === v && viewAllowed(x, devMode, s)) // Terminal: Dev mode, or a session in the live terminal
+  const hasView = (v: string) => secondaryViews.some((x) => x.id === v && viewAllowed(x, devMode, s)) 
   escAct.current = () => { if (s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) stopTurn() } // an unresponsive turn is the Force stop button's, not Esc's
   keyAct.current = (k) => {
     if (k === 'dock') setDock((o) => !o)
+    else if (k === 'findfile' || k === 'search') { setFinderFromPalette(false); setFinder(k === 'findfile' ? 'file' : 'text') }
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
+    else if (k === 'model' || k === 'effort' || k === 'effort+' || k === 'effort-') root.current?.querySelector<HTMLButtonElement>('[data-testid="ct-model"]:not(:disabled)')?.dispatchEvent(new CustomEvent('ct-open', { detail: k }))
+    else if (k === 'branch') { if (!details) { setDetails(true); setDetailsOpen(true) } setTimeout(() => emit('code:branches', { sessionId: id }), details ? 0 : 150) } // the picker lives in the Details panel
     else if (k === 'ask') root.current?.querySelector<HTMLElement>(ASK_CARD)?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
-    else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label); else if (k === 'terminal') toast('The terminal is part of Dev mode. Turn Dev mode on in Settings to open it.') }
+    else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label); }
   }
   const w = s.waiting
   const planAsk = planAskId(s)
   const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
-  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || (v.id === 'terminal' && !!s.pty)) // a session in the live terminal shows that terminal too // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
+  const filesView = secondaryViews.find((v) => v.id === 'files')
+  const linkEnv: FileLinkEnv | undefined = s.cwd ? {
+    cwd: s.cwd,
+    local: filesHere,
+    openFile: (rel, line) => { requestOpenFile(id, rel, line); if (filesView) openView(s, filesView.id, filesView.label) },
+    openTab: (rel) => openItem({ kind: 'codeview', ref: fileRef(id, rel), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === id)?.botId ?? s.agentId, title: `${rel.split('/').pop() ?? rel} · ${s.title}` }),
+    openDiff: s.vcs !== 'none' && secondaryViews.some((v) => v.id === 'diff') ? (rel) => { const v = secondaryViews.find((x) => x.id === 'diff')!; requestDiffNav(id, { mode: 'branch', path: rel }); openView(s, v.id, v.label) } : undefined,
+  } : undefined
+  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || v.id === 'terminal') // a session in the live terminal shows that terminal too // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
+  const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
+    <RunCtx.Provider value={runIn}>
     <div className="ct-frame">
-    <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
+      {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
+    <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
         <div className="ct-row">
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           <SessionSwitcher tab={tab} />
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
+          {s.vcs !== 'none' && <PrChip s={s} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
-          {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">Sleeping: wakes when you send a message</span>}
-          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>Link</Button>}
-          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? 'Moving…' : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
-          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
+          {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">{t('Sleeping: wakes when you send a message')}</span>}
+          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>{t('Link')}</Button>}
+          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? t('Moving…') : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
+          {s.cwd && typeof window.desktop?.openInEditor === 'function' && <OpenInEditor file={s.cwd} sessionId={id} remote={filesHere ? undefined : { id: s.machineId ?? 'server', label: s.machineLabel }} />}
+          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}<PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} /><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {goal && <GoalLine goal={goal} busy={busy} onClear={() => void setGoal(null)} />}
       </header>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}{lowMem && <> <Button size="sm" onClick={() => retry(true)}>Resume anyway</Button></>}</Banner>}
+      <FolderGone s={s} />
+      <SideChatHost s={s} front={front} />
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}{lowMem && <> <Button size="sm" onClick={() => retry(true)}>{t('Resume anyway')}</Button></>}</Banner>}
       {needsYou(s) && w && !inlineAsk && ( // the card pinned under the transcript is the ask; the banner only points at one answered in chat
         <div className="ct-needs" role="status" data-testid="ct-needs">
-          <strong>Needs you</strong>
+          <strong>{t('Needs you')}</strong>
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript onQueued={s.live ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} events={events} partial={partial} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
-      {outbox.map((m) => <div key={m.key} className="ct-owner ct-outbox" data-testid="ct-outbox"><div className="ct-bubble queued"><Clipped text={m.text} /></div><span className={`ct-owner-meta${m.failed ? ' failed' : ''}`} role={m.failed ? 'alert' : undefined}>{m.failed ? <>Not sent: {m.failed} · <Button size="sm" variant="ghost" className="ct-resend" onClick={() => resend(m.key)}>Retry</Button></> : 'Sending\u2026'}</span></div>)}
-      {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner></div>}
+      <FileLinkCtx.Provider value={linkEnv}><Transcript onQueued={s.live ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} onDiff={diffView ? (nav) => { if (nav) requestDiffNav(id, nav); openView(s, diffView.id, diffView.label) } : undefined} events={events} partial={shownPartial(partial, streaming)} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} /></FileLinkCtx.Provider>
+      {outbox.map((m) => <div key={m.key} className="ct-owner ct-outbox" data-testid="ct-outbox"><div className="ct-bubble queued"><Clipped text={m.text} /></div><span className={`ct-owner-meta${m.failed ? ' failed' : ''}`} role={m.failed ? 'alert' : undefined}>{m.failed ? <>{t('Not sent: {why}', { why: m.failed })} · <Button size="sm" variant="ghost" className="ct-resend" onClick={() => resend(m.key)}>{t('Retry')}</Button></> : t('Sending…')}</span></div>)}
+      {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : t('Turn on Dev mode in Settings for the raw error')}>{codeError(s.error, devMode)}</span>{isChatGptWorkspaceLimit(s.error) && <Button size="sm" variant="ghost" data-testid="ct-admin-request" onClick={() => void copyAdminRequest(s, toast)}>{t('Copy request for admin')}</Button>}</Banner></div>}
       {needsYou(s) && w && (
         <div className="ct-ask">
           {planAsk ? <LivePlan s={s} askId={planAsk} text={planTextFor(events, w.toolUseId)} onDone={afterAnswer} />
             : w.kind === 'approval' && w.approvalId ? <InlineApproval s={s} />
             : (w.kind === 'question' || w.kind === 'resume') && w.entryId ? <QuestionCard sessionId={s.id} entryId={w.entryId} onDone={afterAnswer} />
-            : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>Answer in chat</Button>}
+            : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>{t('Answer in chat')}</Button>}
         </div>
       )}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
-      <AgentsRunning n={agentsUp} models={upModels} />
+      <ProactiveAgents s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
+      <AgentsRunning n={agentsUp} models={upModels} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} onOpen={(tid) => { const r = upRows.find((x) => x.id === tid); if (r) openSubagentTab(s, { id: r.id, label: r.summary.replace(/^Subagent /, '') }) }} />
       <Todos todos={todos} />
-      {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
+      {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">{t('Usage limit reached. It resumes at {until}.', { until: stat.until })}</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>{t('Resume now')}</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
-      {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
+      {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">{t('This session was continued on {v0}; it can\'t take messages. Use the link above to open the one that carries on.', { v0: s.continuedOn.machine?.label ?? CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code'] })}</p>
         : <CodeComposer editLast={lastQueuedSeq ? () => queuedAct(lastQueuedSeq, 'edit') : undefined} s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
-      <DockTerm sessionId={id} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
+      <DockTerm sessionId={id} cwd={s.cwd} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
     {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
+    </RunCtx.Provider>
   )
 }

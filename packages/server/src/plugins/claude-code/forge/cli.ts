@@ -17,10 +17,10 @@ export const host: Pat = (a) => HOST.test(a)
 export const number: Pat = (a) => /^\d{1,9}$/.test(a)
 
 /** One forge CLI, only through its allowlist: anything else throws before spawning (so no merge, login, api write or flag injection can ever reach it). Arguments are an argv array, never a shell string. */
-export function cliFor(bin: string, shapes: Pat[][], extraEnv: Record<string, string>) {
+export function cliFor(bin: string, shapes: Pat[][], extraEnv: Record<string, string>, lateEnv?: () => Promise<Record<string, string>>) {
   return async (args: string[], cwd?: string, timeout = 15_000): Promise<string> => {
     if (!matches(shapes, args)) throw new ForgeRefused(`${bin} ${args.join(' ')} is not allowed`.slice(0, 200))
-    return String((await env.execFile(bin, args, { ...(cwd ? { cwd } : {}), timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', ...extraEnv } })).stdout)
+    return String((await env.execFile(bin, args, { ...(cwd ? { cwd } : {}), timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', ...extraEnv, ...(lateEnv ? await lateEnv() : {}) } })).stdout)
   }
 }
 

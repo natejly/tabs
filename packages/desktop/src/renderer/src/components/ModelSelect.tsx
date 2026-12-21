@@ -3,16 +3,17 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAppOptional } from '../context'
 import { ModelPicker, type ModelPickerOption } from './ModelPicker'
+import { t } from '../../../shared/i18n'
 
 /** The server's name, set once the app learns it (context.tsx). */
 const host = { name: 'the server' }
 export const setModelsHost = (name: string): void => { host.name = name }
 const PAY = {
-  plan: { label: 'Your ChatGPT plan', tag: 'ChatGPT plan' },
-  claude: { label: 'Your Claude plan', tag: 'Claude plan' },
-  cursor: { label: 'Cursor', tag: 'Cursor' }, // a coding CLI on its own sign-in: no plan row of ours, so never under "Your ChatGPT plan" or "API key"
-  grok: { label: 'Grok', tag: 'Grok' },
-  key: { label: 'API key (pay per use)', tag: 'API key' },
+  plan: { get label() { return t('Your ChatGPT plan') }, tag: 'ChatGPT plan' },
+  claude: { get label() { return t('Your Claude plan') }, tag: 'Claude plan' },
+  cursor: { get label() { return t('Cursor') }, tag: 'Cursor' }, // a coding CLI on its own sign-in: no plan row of ours, so never under "Your ChatGPT plan" or "API key"
+  grok: { get label() { return t('Grok') }, tag: 'Grok' },
+  key: { get label() { return t('API key (pay per use)') }, tag: 'API key' },
   get local() { return { label: `On ${host.name} (free)`, tag: `On ${host.name}` } }, // models run on the server's computer
 } as const
 type Pay = keyof typeof PAY
@@ -42,7 +43,7 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
     if (p.id === 'local' && !p.connected) continue
     for (const m of p.models) {
       if (m.pays === 'plan') continue
-      take(m.id, m.label, p.id === 'cursor' || p.id === 'grok' ? p.id : p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
+      take(m.id, m.label, p.id === 'cursor' ? 'cursor' : p.id === 'grok' ? 'grok' : p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
   return (['plan', 'claude', 'cursor', 'grok', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
@@ -92,7 +93,7 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
   const devMode = useAppOptional()?.devMode ?? false
   const cur = value && !value.includes(':') ? `anthropic:${value}` : value
   return (
-    <ModelPicker id={id} label={label ?? 'Model'} value={cur} onChange={onChange}
+    <ModelPicker id={id} label={label ?? t('Model')} value={cur} onChange={onChange}
       options={none ? [{ id: '', label: none }] : []}
       groups={groupModels(list, devMode)} nameOf={modelName(list)} />
   )
@@ -101,6 +102,6 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
 /** Model picker; while the provider list is unavailable it shows the stored value in a disabled select (never a free-text field). */
 export function ModelField({ id, value, onChange, none, label }: { id?: string; value: string; onChange(v: string): void; none?: string; label?: string }) {
   const { list } = useProviders()
-  if (!list) return <select id={id} aria-label={label} value={value} disabled><option value={value}>{value || none || 'Models unavailable'}</option></select>
+  if (!list) return <select id={id} aria-label={label} value={value} disabled><option value={value}>{value || none || t('Models unavailable')}</option></select>
   return <ModelSelect id={id} list={list} value={value} onChange={onChange} none={none} label={label} />
 }

@@ -3,7 +3,7 @@ import { spawnServer } from '../serverProc'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')
@@ -46,7 +46,7 @@ test('U5: approval card Approve double-click sends one resolve', async ({ page, 
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('u5 write')
     await box.press('Enter')
-    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 20_000 })
     // Count resolves in-page and hold each one so a second click would land while the first is in flight.
     await page.evaluate(() => {
       const w = window as unknown as { __posts: number }; w.__posts = 0
@@ -56,7 +56,7 @@ test('U5: approval card Approve double-click sends one resolve', async ({ page, 
         return orig(i, init)
       }
     })
-    const approve = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first()
+    const approve = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first()
     await expect(approve).toBeVisible()
     await approve.dblclick()
     await expect(approve).toBeDisabled()

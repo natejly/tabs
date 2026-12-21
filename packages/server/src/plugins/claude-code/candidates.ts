@@ -6,7 +6,7 @@ import { git } from './git.js'
 export interface Candidate { path: string; label: string; lastUsedAt: number }
 
 /** The cwd recorded in a transcript's first lines (only the first 64KB is read). */
-function cwdOf(file: string): string | undefined {
+export function cwdOf(file: string): string | undefined {
   const fd = fs.openSync(file, 'r')
   try {
     const buf = Buffer.alloc(65536)

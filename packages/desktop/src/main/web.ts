@@ -1,26 +1,38 @@
-import { app, BrowserWindow, session, webContents, type Session, type WebContents } from 'electron'
-import { existsSync } from 'node:fs'
+import { app, BrowserWindow, ipcMain, session, webContents, type Session, type WebContents } from 'electron'
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { join } from 'node:path'
-import { isAppRequest } from './previewGuard'
-import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, zoomedLevel } from './webGuard'
-import { permissionCheck, permissionRequest } from './sitePermsMain'
+import { basename, join } from 'node:path'
+import { isAppLoopbackPort, isAppRequest } from './previewGuard'
+import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
+import { installWebZoom } from './webZoom'
+import { displayMediaRequest, memoryPermStore, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { DEFAULT_PROFILE, PRIVATE_PROFILE, profileOfPartition } from '../shared/webProfiles'
+import { profileKnown } from './webProfiles'
 import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
+import { cleanStyleValue, STYLE_MAX, styleJs } from '../shared/styleTweak'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
-import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
+import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
-import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
+import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
-import { installWebMenu } from './webMenu'
+import { devKey, installWebMenu } from './webMenu'
+import { type WebDev } from './webMenuLogic'
 import { isReserved, trackDownload } from './downloads'
-import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
+import { markPrivateSession, isPrivateSession } from './privateSession'
+import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
+import { offerBotDownload } from './botDownloads'
+import { certRequest, installCertIpc, installCertProceed } from './certProceed'
+import { installCertInfoIpc } from './certInfo'
+import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild, takeGesture } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
+import { isPromptableExternally } from './external'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
 
 /**
@@ -34,51 +46,68 @@ const botSessions = new WeakSet<Session>()
 export const isBotSession = (s: Session): boolean => botSessions.has(s)
 /** Sessions of the previews a Bot opened (`agentpreview:<id>`), added by main/preview.ts when it locks one. */
 export const agentPreviewSessions = new WeakSet<Session>()
-export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
+/** Owner sessions of the Private profile and the named profiles: guarded like the Default one, but their visits never feed address suggestions. */
+const profileSessions = new WeakSet<Session>()
+export const isProfileSession = (s: Session): boolean => profileSessions.has(s)
+/** The Private profile's session: in memory, and nothing it does is recorded anywhere (downloads list, site settings, zoom). */
+export { isPrivateSession } from './privateSession'
+export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s) || profileSessions.has(s)
 
+/** Guests whose focus is in a text field (preload/popupGesture.ts reports it): ⌘I/U/K stay with the page there. */
+const editing = new Set<number>()
 export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
+  installCertIpc()
+  installCertInfoIpc()
+  ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
-  const lock = (ses: Session, bot: boolean) => {
+  const lock = (ses: Session, bot: boolean, botId?: string | null, profile = false, priv = false) => {
     if (locked.has(ses)) return
     locked.add(ses)
     if (bot) botSessions.add(ses)
+    if (profile) profileSessions.add(ses)
+    if (priv) markPrivateSession(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
-    ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
-    ses.setPermissionCheckHandler(permissionCheck(bot))
+    if (!bot) installCertProceed(ses) // the interstitial's Proceed, owner sessions only (main/certProceed.ts)
+    const permStore = priv ? memoryPermStore() : undefined // one store for both handlers
+    ses.setPermissionRequestHandler(permissionRequest(bot, permStore)) // per-site policy: main/sitePerms.ts
+    ses.setPermissionCheckHandler(permissionCheck(bot, permStore))
+    ses.setDisplayMediaRequestHandler(displayMediaRequest(bot)) // screen sharing: the owner picks a screen, a Bot's page gets nothing
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
     ses.webRequest.onBeforeRequest((d, cb) => {
-      if (isAppRequest(d.url, appUrls())) return cb({ cancel: true })
+      if (!bot) certRequest(ses, d.url)
+      if (isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // any loopback spelling of the server's port too
       if (!bot) return cb({ cancel: false })
       void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
     })
     ses.on('will-download', (_e, item, wc) => {
       const host = hostOf(wc) // a popup's download reports to the tab that opened it
-      if (bot) { console.warn('[desktop] a Bot tab download was blocked'); return item.cancel() } // a Bot's page never writes to the owner's Downloads (and a Bot has no download list)
+      if (bot) return botId ? offerBotDownload(item, botId, wc) : item.cancel() // a Bot's page never writes to the owner's Downloads: the owner is asked, and the file goes to the Bot's own folder (main/botDownloads.ts)
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
-      item.setSavePath(join(dir, name))
-      trackDownload(item, join(dir, name))
-      item.once('done', (_ev, state) => { if (host && !host.isDestroyed()) host.send('web:download', { name, ok: state === 'completed' }) }) // never opened
+      trackDownload(item, join(dir, name), priv) // sets the save path itself, or asks the owner where (main/downloads.ts)
+      item.once('done', (_ev, state) => { if (state === 'cancelled' && !item.getSavePath()) return; if (host && !host.isDestroyed()) host.send('web:download', { name: basename(item.getSavePath() || name), ok: state === 'completed' }) }) // never opened
     })
   }
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (!isWebPartition(params.partition)) return // the Preview guard handles its own
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
-      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION)
+      const prof = profileOfPartition(params.partition)
+      if (prof && !profileKnown(prof)) return e.preventDefault() // a removed profile's tab does not reopen its session
+      lock(session.fromPartition(params.partition!), !prof, botOfPartition(params.partition), !!prof && prof !== DEFAULT_PROFILE, prof === PRIVATE_PROFILE)
     })
     const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
     const popup = (wc.getType() === 'window' || isPopupBuild()) && isWebSession(wc.session) // an OAuth-style popup is guarded like the tab that opened it (in its session: the owner's, or a Bot's)
     if (!guest && !popup) return
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
-    installPopupHandling(wc, { bot: isBotSession(wc.session), file }) // window.open, target=_blank and popups: main/popups.ts
+    installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
-      if (!file) { if (!isWebNav(url)) e.preventDefault(); return }
+      if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session) && takeGesture(wc)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
       if (here && to === here) return // another page of the same file folder
       e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
@@ -97,21 +126,22 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-redirect', nav)
     // no 'certificate-error' listener on purpose: an unhandled error is denied by default, and calling the callback synchronously inside a listener
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
+    installLeavePrompt(wc, isBotSession(wc.session))
+    installJsDialogs(wc, isBotSession(wc.session)) // alert/confirm/prompt as "<origin> says" with prevent-more (owner tabs); a Bot tab's sign-in ask for its status
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
+    installWebZoom(wc, isBotSession(wc.session) || isPrivateSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
-    if (!isBotSession(wc.session) && !file) { // a file page and a Bot's visits and favicons never feed the owner's autocomplete
-      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
-      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
-      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
+    if (!isBotSession(wc.session) && !isProfileSession(wc.session) && !file) { // a file page, a Private or named profile's and a Bot's visits and favicons never feed the owner's autocomplete
+      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle(), wc.id))
+      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle(), wc.id) })
+      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title, wc.id))
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
-      if (input.type === 'keyDown' && (process.platform === 'darwin' ? input.meta : input.control) && !input.alt) {
-        const z = zoomedLevel(input.key, wc.getZoomLevel()) // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app
-        if (z !== null) { e.preventDefault(); wc.setZoomLevel(z); return }
-      }
-      if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      const stopKey = input.type === 'keyDown' && input.key === 'Escape' && !input.shift && !input.alt && !input.control && !input.meta && !isBotSession(wc.session) && wc.isLoading() // Esc stops a load, as Chrome (only while one runs, so a page keeps Esc otherwise)
+      if (!stopKey && !forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      if (editing.has(wc.id) && !input.shift && !input.alt && /^([iuk]|Arrow(Left|Right))$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field, ⌘←/→ move the caret: the page keeps them while a field has focus
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
       e.preventDefault()
@@ -214,7 +244,8 @@ export async function webPick(guestId: number, x: number, y: number, commit: boo
     // A page in a busy loop never answers: give up after 2 s (the overlay then asks again on the next move).
     let timer: ReturnType<typeof setTimeout> | undefined
     const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer))
-    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); return element ? { ok: true, zoom, element } : { ok: false } }
+    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); if (element) { const c = await Promise.race([wc.executeJavaScript(reactJs(x / zoom, y / zoom)).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]); const component = boundComponent(c); if (component) element.component = component }
+      return element ? { ok: true, zoom, element } : { ok: false } }
     const hover = boundHover(raw)
     return hover ? { ok: true, zoom, hover } : { ok: false }
   } catch { return { ok: false } }
@@ -223,6 +254,38 @@ export async function webPick(guestId: number, x: number, y: number, commit: boo
 export function webPickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void {
   const wc = pickGuest(guestId, x, y)
   if (wc && [dx, dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -dx, deltaY: -dy })
+}
+
+/** The owner's annotation: a cropped picture of the page (px from the webview's top-left), as PNG base64. The renderer paints the marks on it. */
+export async function webShot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }> {
+  const wc = pickGuest(guestId, x, y)
+  if (!wc || ![w, h].every((n) => Number.isFinite(n) && n >= 8 && n <= 8000)) return { ok: false }
+  try {
+    const img = await wc.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) })
+    const s = img.getSize()
+    return s.width && s.height ? { ok: true, png: img.toPNG().toString('base64'), width: s.width, height: s.height } : { ok: false }
+  } catch { return { ok: false } }
+}
+
+/**
+ * Live style tweaks while the owner annotates (P91). Same guard as the pick: an app-window sender and a page the owner is looking at. Only an allowed property with a value that fits its kind is applied (shared/styleTweak.ts);
+ * the page is told nothing but a style change, and the strings that come back are bounded plain text. `revert` puts every inline value back (Cancel).
+ */
+export async function webStyle(guestId: number, mode: 'read' | 'set' | 'revert', selector?: unknown, property?: unknown, value?: unknown): Promise<{ ok: true; values: Record<string, string>; previous?: string } | { ok: false }> {
+  const wc = pickGuest(guestId, 0, 0)
+  if (!wc) return { ok: false }
+  const sel = typeof selector === 'string' && selector.length <= STYLE_MAX.selector ? selector : ''
+  if (mode !== 'revert' && !sel) return { ok: false }
+  const prop = typeof property === 'string' ? property : '', val = mode === 'set' ? cleanStyleValue(prop, value) : ''
+  if (mode === 'set' && val === null) return { ok: false }
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: styleJs(mode, sel, prop, val ?? '') }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer)) as { values?: unknown; previous?: unknown } | null
+    if (!raw || typeof raw.values !== 'object' || !raw.values) return { ok: false }
+    const values: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw.values as Record<string, unknown>)) if (typeof v === 'string' && k.length < 32) values[k] = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value)
+    return { ok: true, values, ...(typeof raw.previous === 'string' ? { previous: raw.previous.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value) } : {}) }
+  } catch { return { ok: false } }
 }
 
 // ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
@@ -242,8 +305,9 @@ async function faviconUpdated(wc: WebContents, icons: unknown): Promise<void> {
   const origin = faviconOrigin(wc.getURL()), src = firstFavicon(icons)
   if (!origin || !src) return
   const data = await fetchFavicon(favFetch, src)
-  if (data) favRemember(origin, data)
-  const dataUrl = data ?? favCache().get(origin)
+  const priv = isPrivateSession(wc.session) // a Private tab's icons are shown, never cached or written to favicons.json
+  if (data && !priv) favRemember(origin, data)
+  const dataUrl = data ?? (priv ? undefined : favCache().get(origin))
   const host = wc.isDestroyed() ? null : wc.hostWebContents
   if (dataUrl && host && !host.isDestroyed()) host.send('web:favicon', { origin, dataUrl })
 }
@@ -264,6 +328,59 @@ const pinnedGuests = new Map<number, string>()
 const ownerGuest = (guestId: number): WebContents | null => {
   const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
   return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() ? wc : null
+}
+/** The tab's session history for the long-press Back/Forward list. */
+export function webNavList(guestId: number): { entries: { title: string; url: string }[]; index: number } {
+  const h = ownerGuest(guestId)?.navigationHistory
+  return h ? { entries: h.getAllEntries().map((e) => ({ title: e.title, url: e.url })), index: h.getActiveIndex() } : { entries: [], index: 0 }
+}
+/** What the tab hover card shows beyond the title: the page's memory (its renderer process, MB) and a small preview picture (data URL), kept 20 s per tab so sweeping across tabs does not capture each time. */
+const previews = new Map<number, { at: number; url: string | null }>()
+export async function webHoverInfo(guestId: number): Promise<{ memoryMb?: number; preview?: string }> {
+  const wc = ownerGuest(guestId)
+  if (!wc) return {}
+  const pid = wc.getOSProcessId()
+  const m = app.getAppMetrics().find((x) => x.pid === pid)?.memory
+  const memoryMb = m ? Math.round(m.workingSetSize / 1024) : undefined // KB -> MB
+  let hit = previews.get(guestId)
+  if (!hit || Date.now() - hit.at > 20_000) {
+    let url: string | null = null
+    try { const img = await wc.capturePage(); if (!img.isEmpty()) url = img.resize({ width: 256, quality: 'good' }).toDataURL() } catch { /* a page that is not showing cannot be captured */ }
+    hit = { at: Date.now(), url }; previews.set(guestId, hit)
+    if (previews.size > 40) previews.delete(previews.keys().next().value!)
+  }
+  return { memoryMb, preview: hit.url ?? undefined }
+}
+/** Saved captures older than the Settings retention (browserArtifactsAfterDays, default 30) are deleted on the next capture. */
+/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path and the picture back (null when the page cannot be captured). */
+export async function webCapture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null> {
+  const wc = ownerGuest(guestId)
+  if (!wc) return null
+  try {
+    const png = (await wc.capturePage()).toPNG()
+    if (!png.length) return null
+    const dir = dataFile('browser-artifacts')
+    mkdirSync(dir, { recursive: true })
+    const days = Number.isFinite(keepDays) && keepDays! >= 1 ? Math.min(365, keepDays!) : 30
+    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > days * 864e5) unlinkSync(p) } catch { /* gone already */ } }
+    const file = join(dir, `tab-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
+    writeFileSync(file, png)
+    return { file, png: png.toString('base64') }
+  } catch { return null }
+}
+/** The tab's prefers-color-scheme: light or dark, or system to go back to following the Mac. */
+export async function webAppearance(guestId: number, mode: string): Promise<boolean> {
+  const wc = ownerGuest(guestId)
+  if (!wc || !['system', 'light', 'dark'].includes(mode)) return false
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+    await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode === 'system' ? '' : mode }] })
+    return true
+  } catch { return false }
+}
+export function webGoToIndex(guestId: number, index: number): void {
+  const h = ownerGuest(guestId)?.navigationHistory
+  if (h && Number.isInteger(index) && index >= 0 && index < h.length()) h.goToIndex(index)
 }
 /** The app window says this owner page is pinned (its home address) or no longer is (null). */
 export function webPinned(guestId: number, home: string | null): void {
@@ -297,4 +414,10 @@ export async function webPageIcon(guestId: number): Promise<string | null> {
     }
   } catch { /* the page went away */ }
   return null
+}
+
+/** Developer > View Source / JavaScript Console from the app menu, for one owner tab. */
+export function webDev(guestId: number, k: WebDev): void {
+  const wc = ownerGuest(guestId)
+  if (wc) devKey(wc, k)
 }

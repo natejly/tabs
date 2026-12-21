@@ -1,14 +1,16 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
+import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
+import { seal } from './secrets.js'
 import { kvGet, kvSet, type DB } from './db.js'
-import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, setUsagePrices, tierModel } from './providers/models.js'
 import { customProvider as configuredCustomProvider, setModelConfig } from './providers/registry.js'
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
+import { managedConflict, readManaged, type ManagedPrefs } from './managed.js'
 
 /** macOS: is the OS appearance dark right now? (`defaults` prints "Dark" only in dark mode.) Elsewhere: dark, the default. */
 const osIsDark = (): boolean => {
@@ -32,6 +34,19 @@ const usdCap = z.number().min(0).max(100_000)
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
 /** http(s) only: the server calls this URL for the owner (documented, owner-only routes), never a file:/ftp:/data: URL. */
 const httpUrl = z.string().trim().max(500).refine((u) => { try { return /^https?:$/.test(new URL(u).protocol) } catch { return false } }, 'must be an http or https URL')
+const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i)
+const customTheme = z.object({
+  id: z.string().refine(isCustomThemeId, 'Bad theme id'),
+  label: z.string().trim().min(1).max(48),
+  base: z.enum(['light', 'dark']),
+  t: z.record(z.string(), hexColor),
+  from: z.string().max(48).optional(),
+  css: z.string().max(100_000).optional(),
+  source: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('openvsx'), ext: z.string().max(170), version: z.string().max(40), url: httpUrl, variant: z.string().max(80) }).strict(),
+    z.object({ kind: z.literal('env'), id: z.string().max(48), at: z.number().finite(), image: z.boolean().optional() }).strict(),
+  ]).optional(),
+}).strict()
 const customProvider = z.object({
   id: z.string().regex(CUSTOM_ID_RE, 'lowercase letters, digits and dashes, 2-31 characters').refine((i) => !(PROVIDER_IDS as string[]).includes(i) && !isCliChat(i) && i !== 'custom', 'collides with a built-in provider'),
   name: z.string().trim().min(1).max(60),
@@ -43,12 +58,25 @@ const modelOverride = z.object({
   contextWindow: z.number().int().min(1000).max(100_000_000), vision: z.boolean(), reasoning: z.boolean(),
   priceIn: z.number().min(0).max(100_000), priceOut: z.number().min(0).max(100_000),
 }).partial().strict()
+const usdPerM = z.number().min(0).max(100_000)
+const modelId = z.string().min(1).max(250)
+/** Usage page: prices, aliases, filter and retention. Whole-map writes; an alias may not point at itself or at another alias (no chains). */
+const usageConfig = z.object({
+  priceOverrides: z.record(modelId, z.object({ in: usdPerM, out: usdPerM, cacheRead: usdPerM.optional(), cacheWrite: usdPerM.optional() }).strict()),
+  aliases: z.record(modelId, modelId).superRefine((a, ctx) => { for (const [k, v] of Object.entries(a)) if (k === v || v in a) ctx.addIssue({ code: 'custom', message: `alias ${k} must point at a model that is not itself an alias` }) }),
+  filter: z.object({ mode: z.enum(['off', 'include', 'exclude']), models: z.array(modelId).max(500) }).strict(),
+  retentionDays: z.number().int().min(0).max(3650),
+}).partial().strict()
+/** A font-family list the stylesheet can take as-is: names, commas, quotes; no braces, semicolons or url(). */
+const cssFamily = (f: string) => /^[\w .,'"-]*$/.test(f)
 const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
     agentBox: z.string().max(200).nullable(),
     runOn: z.enum(['auto', 'cloud', 'local']),
+    loadBalancing: z.boolean(),
+    loadWeights: z.record(z.string().min(1).max(200), z.enum(['prefer', 'normal', 'less', 'manual'])).refine((r) => Object.keys(r).length <= 200, 'Too many computers'),
     instanceName: z.string().trim().max(60), // '' = the computer's host name
     reviewerModel: z.string().min(1).max(200),
     fallbackModel: z.string().max(200),
@@ -56,22 +84,111 @@ const patchSchema = z
     modelOverrides: z.record(z.string().min(1).max(250), modelOverride),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(THEME_IDS),
+    theme: z.string().refine((id) => THEME_SETTINGS.includes(id) || isCustomThemeId(id), 'Unknown theme'),
+    // A custom id passes here; resolveTheme falls back when the theme is gone or the wrong base.
+    themeLight: z.string().refine((id) => isCustomThemeId(id) || (themeById(id).id === id && themeById(id).base === 'light'), 'Not a light theme'),
+    themeDark: z.string().refine((id) => isCustomThemeId(id) || (themeById(id).id === id && themeById(id).base === 'dark'), 'Not a dark theme'),
+    customThemes: z.array(customTheme).max(CUSTOM_THEME_LIMIT).superRefine((l, ctx) => { const why = customThemeProblem(l); if (why) ctx.addIssue({ code: 'custom', message: why }) }),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
-    accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
+    accent: z.enum(['default', 'system', 'ink', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
-    chatWidth: z.enum(['narrow', 'default', 'wide']),
+    chatWidth: z.enum(['narrow', 'default', 'wide', 'full']),
+    htmlPreviewWidth: z.enum(['chat', 'wide', 'full']),
+    language: z.enum(UI_LANGUAGES),
+    timestampFormat: z.enum(['system', '12h', '24h']),
+    usageShows: z.enum(['used', 'remaining']),
+    screenReaderAnnouncements: z.enum(['status', 'messages', 'everything']),
+    screenReaderWindowTitle: z.boolean(),
+    separateFonts: z.boolean(),
+    promptFontSize: z.number().int().min(12).max(20),
+    codeFontSize: z.number().int().min(10).max(18),
+    promptFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    codeFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    terminalFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    fontSmoothing: z.boolean(),
+    codeWordWrap: z.boolean(),
+    confirmDelete: z.boolean(),
+    confirmUnpin: z.boolean(),
+    confirmArchive: z.boolean(),
+    envBadge: z.enum(['pill', 'artwork', 'none']),
+    sharedPanelWidth: z.boolean(),
+    keepComposerContext: z.boolean(),
     stageSide: z.enum(['right', 'left']),
+    liquidGlass: z.boolean(),
+    glassOpacity: z.number().int().min(40).max(100),
+    contrast: z.number().int().min(50).max(200),
+    panelAnimation: z.number().int().min(0).max(400),
+    voiceStreaming: z.boolean(),
+    voiceLive: z.boolean(),
+    voiceDevice: z.enum(VOICE_DEVICES),
+    voiceIdleUnload: z.enum(VOICE_IDLE_UNLOADS),
+    voiceLanguage: z.string().refine((l) => VOICE_LANGUAGES.some(([id]) => id === l), 'Unknown language'),
+    talkListen: z.enum(TALK_LISTENS),
+    talkVoice: z.string().max(80).regex(/^[\w .()'-]*$/, 'Unknown voice'),
+    talkWpm: z.number().int().min(TALK_WPM_MIN).max(TALK_WPM_MAX),
+    talkSilenceMs: z.number().int().min(TALK_SILENCE_MIN).max(TALK_SILENCE_MAX),
+    talkWake: z.boolean(),
+    keepAwake: z.boolean(),
+    updateChannel: z.enum(['stable', 'nightly']),
+    providerUpdateChecks: z.boolean(),
+    autoUpdateProviders: z.boolean(),
+    warnBeforeQuit: z.boolean(),
+    quitMode: z.enum(['hold', 'double']),
+    powerCheckSeconds: z.union([z.literal(15), z.literal(30), z.literal(60), z.literal(120), z.literal(300)]),
+    powerProfile: z.enum(['balanced', 'performance', 'battery']),
+    pauseWhenLocked: z.boolean(),
+    pauseWhenLowPower: z.boolean(),
+    providerCheckMinutes: z.union([z.literal(1), z.literal(2), z.literal(5), z.literal(10), z.literal(30)]),
     searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
+    searchTemplate: z.string().max(500).refine((t) => t === '' || validSearchTemplate(t), 'A search address starts with http:// or https:// and contains %s'),
+    searchSuggestions: z.boolean(),
+    showFullUrls: z.boolean(),
+    showHomeButton: z.boolean(),
+    homepage: z.string().max(2048).refine((t) => t === '' || /^https?:\/\/[^\s/]+/i.test(t), 'A home page starts with http:// or https://'),
+    autoFloatPreview: z.boolean(),
+    showBookmarksBar: z.boolean(),
+    memorySaver: z.boolean(),
+    memorySaverMinutes: z.number().refine((m) => (MEMORY_SAVER_MINUTES as readonly number[]).includes(m), 'Pick one of the listed times'),
+    browserZoom: z.number().int().min(25).max(500),
+    browserRecordingFps: z.union([z.literal(30), z.literal(60)]),
+    browserRecordingOverlays: z.boolean(),
+    browserDevice: z.string().min(1).max(60),
+    browserAppearance: z.enum(['system', 'light', 'dark']),
+    browserArtifactsAfterDays: z.number().int().min(1).max(365),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
     showCodeToolCalls: z.boolean(),
+    toolCallFilter: z.enum(['all', 'failures', 'zen']),
+    sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
+    followUpDefault: z.enum(['steer', 'queue']),
+    subagentClick: z.enum(['tab', 'main']),
+    resizeImages: z.boolean(),
+    slashSkills: z.boolean(),
+    disabledSkills: z.array(z.string().regex(/^[A-Za-z0-9][\w:.-]{0,63}$/)).max(200).transform((a) => [...new Set(a)]),
+    openAtLastMessage: z.boolean(),
+    responseStreaming: z.enum(['full', 'paragraph']),
+    largePasteAttach: z.boolean(),
+    richComposer: z.boolean(),
+    secretPasteGuard: z.boolean(),
+    recentSwitcher: z.boolean(),
+    openLinksIn: z.enum(['tab', 'system']),
     showBotNames: z.boolean(),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),
     trustedDomains: z.array(z.string().max(255)).max(500).transform(normDomains),
+    codeModelFavorites: z.array(z.string().trim().min(1).max(200)).max(200),
+    codeModelHidden: z.array(z.string().trim().min(1).max(200)).max(200),
+    codeCustomModels: z.array(z.string().trim().min(1).max(200)).max(100),
+    codeLimitRecovery: z.enum(['resume', 'snooze', 'off']),
+    codeFallbackModel: z.string().trim().max(200),
+    codeAutoCompact: z.number().int().refine((n) => n === 0 || (n >= 100_000 && n <= 1_000_000), 'Use 0 or 100000 to 1000000'),
+    codeIdleCompaction: z.enum(['never', 'on-return', 'before-expiry']),
+    codeEffortDisplay: z.enum(['label', 'bars']),
+    terminalFontSize: z.number().int().min(8).max(20),
+    terminalConfirmClose: z.boolean(),
+    terminalScreenReader: z.boolean(),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
@@ -81,7 +198,12 @@ const patchSchema = z
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
     allowUnsignedPlugins: z.boolean(),
+    workflowsEnabled: z.boolean(),
+    keybindings: z.array(z.object({ command: z.string().regex(/^-?[a-z][a-z0-9:]{0,40}$/), key: z.string().regex(/^[A-Za-z0-9+\[\]\\,.\/;'`=-]{1,40}$/), when: z.string().max(100).regex(/^[a-zA-Z!&|() ]*$/).optional() })).max(200),
     allowWebhooks: z.boolean(),
+    holdWebhooks: z.boolean(),
+    routineGateScripts: z.boolean(),
+    agentSchedules: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
     budget: z
@@ -103,7 +225,10 @@ const patchSchema = z
     planOnly: z.boolean(),
     rerank: z.boolean(), // flat alias kept on purpose (rollback builds + /api/settings shape; Nate 2026-11-03)
     plugins: z.record(z.string().max(100), z.record(z.string().max(100), z.unknown())), // shape only; put() validates against the registered schemas
+    usageConfig,
     healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
+    telemetry: z.object(Object.fromEntries(['tracesUrl', 'metricsUrl', 'logsUrl'].map((k) => [k, z.union([z.literal(''), z.string().max(500).url().regex(/^https?:\/\//)])]))).partial().strict(),
+    usageSources: z.object({ enabled: z.boolean(), resetCredits: z.boolean() }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -144,7 +269,12 @@ const badValue = (f: Field, v: unknown): string | undefined =>
 export class SettingsStore {
   /** Plugin-declared settings (registerPluginSchemas); empty until boot wires them. */
   private schemas = new Map<string, SettingsSchema>()
-  constructor(private db: DB, osDark: () => boolean = osIsDark) {
+  /** Settings an organization's MDM profile fixes (macOS managed preferences). They override stored values and put() refuses to change them. */
+  readonly managed: ManagedPrefs
+  /** `sealRoot`: the data root whose secrets.key seals `secret` fields on write. */
+  constructor(private db: DB, osDark: () => boolean = osIsDark, private sealRoot?: string) {
+    // Only real settings with valid values count; halted, plugins and anything unknown are ignored.
+    this.managed = readManaged((k, v) => k in DEFAULT_SETTINGS && k !== 'halted' && k !== 'plugins' && patchSchema.safeParse({ [k]: v }).success)
     // Only Light and Dark remain: any stored theme becomes one of them once ('system' = the OS appearance now, then fixed).
     if (!kvGet(db, 'settings_theme_two_migrated')) {
       const raw = kvGet(db, 'settings')
@@ -274,7 +404,7 @@ export class SettingsStore {
       ...DEFAULT_SETTINGS,
       ...s,
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
-      reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
+      reviewerModel: !s.reviewerModel || s.reviewerModel === REVIEWER_MODEL ? REVIEWER_MODEL : normModel(s.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview, ...d?.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes, ...d?.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
@@ -285,6 +415,49 @@ export class SettingsStore {
       activity: { enabled: s.activity?.enabled ?? DEFAULT_SETTINGS.activity.enabled }, // the old activity.model was folded into the Background model
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
+      liquidGlass: s.liquidGlass !== false,
+      glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
+      contrast: Math.min(200, Math.max(50, Math.round(Number(s.contrast) || DEFAULT_SETTINGS.contrast))),
+      confirmUnpin: s.confirmUnpin === true,
+      confirmArchive: s.confirmArchive === true,
+      quitMode: s.quitMode === 'double' ? 'double' : 'hold',
+      powerCheckSeconds: ([15, 30, 60, 120, 300] as const).find((m) => m === s.powerCheckSeconds) ?? 60,
+      panelAnimation: Number.isFinite(Number(s.panelAnimation)) && s.panelAnimation !== undefined ? Math.min(400, Math.max(0, Math.round(Number(s.panelAnimation)))) : DEFAULT_SETTINGS.panelAnimation,
+      voiceStreaming: s.voiceStreaming !== false,
+      voiceLive: s.voiceLive === true,
+      voiceDevice: VOICE_DEVICES.find((v) => v === s.voiceDevice) ?? DEFAULT_SETTINGS.voiceDevice,
+      voiceIdleUnload: VOICE_IDLE_UNLOADS.find((v) => v === s.voiceIdleUnload) ?? DEFAULT_SETTINGS.voiceIdleUnload,
+      voiceLanguage: VOICE_LANGUAGES.find(([id]) => id === s.voiceLanguage)?.[0] ?? DEFAULT_SETTINGS.voiceLanguage,
+      talkListen: TALK_LISTENS.find((v) => v === s.talkListen) ?? DEFAULT_SETTINGS.talkListen,
+      talkVoice: typeof s.talkVoice === 'string' && /^[\w .()'-]{0,80}$/.test(s.talkVoice) ? s.talkVoice : DEFAULT_SETTINGS.talkVoice,
+      talkWpm: typeof s.talkWpm === 'number' && Number.isInteger(s.talkWpm) && s.talkWpm >= TALK_WPM_MIN && s.talkWpm <= TALK_WPM_MAX ? s.talkWpm : DEFAULT_SETTINGS.talkWpm,
+      talkSilenceMs: typeof s.talkSilenceMs === 'number' && Number.isInteger(s.talkSilenceMs) && s.talkSilenceMs >= TALK_SILENCE_MIN && s.talkSilenceMs <= TALK_SILENCE_MAX ? s.talkSilenceMs : DEFAULT_SETTINGS.talkSilenceMs,
+      talkWake: s.talkWake === true,
+      keepAwake: s.keepAwake !== false,
+      updateChannel: s.updateChannel === 'nightly' ? 'nightly' : 'stable',
+      providerUpdateChecks: s.providerUpdateChecks !== false,
+      autoUpdateProviders: s.autoUpdateProviders === true,
+      warnBeforeQuit: s.warnBeforeQuit !== false,
+      powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',
+      pauseWhenLocked: s.pauseWhenLocked !== false,
+      pauseWhenLowPower: s.pauseWhenLowPower !== false,
+      providerCheckMinutes: ([1, 2, 5, 10, 30] as const).find((m) => m === s.providerCheckMinutes) ?? 5,
+      browserZoom: Math.min(500, Math.max(25, Math.round(Number(s.browserZoom) || DEFAULT_SETTINGS.browserZoom))),
+      browserDevice: typeof s.browserDevice === 'string' && s.browserDevice.trim() ? s.browserDevice.trim().slice(0, 60) : DEFAULT_SETTINGS.browserDevice,
+      browserAppearance: s.browserAppearance === 'light' || s.browserAppearance === 'dark' ? s.browserAppearance : 'system',
+      browserArtifactsAfterDays: Math.min(365, Math.max(1, Math.round(Number(s.browserArtifactsAfterDays) || DEFAULT_SETTINGS.browserArtifactsAfterDays))),
+      searchTemplate: typeof s.searchTemplate === 'string' && validSearchTemplate(s.searchTemplate) ? s.searchTemplate : '',
+      searchSuggestions: s.searchSuggestions === true,
+      showFullUrls: s.showFullUrls === true,
+      showHomeButton: s.showHomeButton === true,
+      homepage: typeof s.homepage === 'string' && /^https?:\/\/[^\s/]+/i.test(s.homepage) ? s.homepage.slice(0, 2048) : '',
+      autoFloatPreview: s.autoFloatPreview === true,
+      showBookmarksBar: s.showBookmarksBar === true,
+      memorySaver: s.memorySaver !== false,
+      memorySaverMinutes: (MEMORY_SAVER_MINUTES as readonly number[]).includes(Number(s.memorySaverMinutes)) ? Number(s.memorySaverMinutes) : DEFAULT_SETTINGS.memorySaverMinutes,
+      browserRecordingFps: s.browserRecordingFps === 60 ? 60 : 30,
+      browserRecordingOverlays: s.browserRecordingOverlays === true,
+      openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
@@ -294,28 +467,35 @@ export class SettingsStore {
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
       healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
+      telemetry: { ...DEFAULT_SETTINGS.telemetry, ...s.telemetry },
+      usageSources: { ...DEFAULT_SETTINGS.usageSources, ...s.usageSources },
+      usageConfig: { ...DEFAULT_USAGE_CONFIG, ...s.usageConfig },
       customProviders: s.customProviders ?? [],
+      customThemes: s.customThemes ?? [],
       modelOverrides: s.modelOverrides ?? {},
       fallbackModel: s.fallbackModel ? normModel(s.fallbackModel) : '',
       plugins: s.plugins ?? {},
     }
+    setUsagePrices(out.usageConfig.priceOverrides)
     setModelConfig(out.customProviders, out.modelOverrides) // before anything reads a model id: splitModel/priceOf/capsOf use it
     // Dual read: a stored flat key wins (new builds keep it identical to plugins[id], so they only differ when an OLDER build wrote the flat key after a rollback; its write must not be lost); plugins[id] is the fallback.
     for (const [id, sch] of this.schemas) for (const f of sch.fields) {
       const v = s.plugins?.[id]?.[f.key]
       if (f.legacy && v !== undefined && (s as Record<string, unknown>)[f.legacy] === undefined) (out as unknown as Record<string, unknown>)[f.legacy] = v
     }
-    return out
+    return Object.keys(this.managed.values).length ? Object.assign(out, this.managed.values) : out // the organization's values win over anything stored
   }
 
   /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to the OpenAI default; old cheap picks (reviewer, activity line) to the OpenAI background model. */
   migrateOpenAiModels(): void {
     const raw = kvGet(this.db, 'settings')
+    const legacyAuto = !kvGet(this.db, 'reviewerAutoSentinel') // once: Automatic used to be stored as Haiku 5.5's own id, so that id then meant "unset"
+    if (legacyAuto) kvSet(this.db, 'reviewerAutoSentinel', '1')
     if (!raw) return
     const s = JSON.parse(raw) as Partial<Settings>
     const next = { ...s }
     if (s.model) next.model = migrateOpenAi(normModel(s.model))
-    if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
+    if (s.reviewerModel) next.reviewerModel = s.reviewerModel === REVIEWER_MODEL ? s.reviewerModel : legacyAuto && normModel(s.reviewerModel) === 'claude-cli:claude-haiku-5-5' ? REVIEWER_MODEL : migrateOpenAi(normModel(s.reviewerModel), true)
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
@@ -327,10 +507,12 @@ export class SettingsStore {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
     // webPages was removed (page maps are always on); an older client still sending it (or taskLocation, or voiceAckMs from the archived voice feature) is accepted and ignored.
     const { halted: _halted, webPages: _webPages, taskLocation: _tl, voiceAckMs: _va, ...rest } = (patch ?? {}) as Record<string, unknown>
-    // An older client (phone, older desktop) may still send a removed theme or 'system' in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' keeps the current theme.
-    if (typeof rest.theme === 'string' && REMOVED_THEMES.includes(rest.theme)) rest.theme = rest.theme === 'system' ? this.get().theme : migrateTheme(rest.theme, false)
+    // An older client (phone, older desktop) may still send a removed theme in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' is a live theme again (follow the OS).
+    if (typeof rest.theme === 'string' && rest.theme !== 'system' && REMOVED_THEMES.includes(rest.theme)) rest.theme = migrateTheme(rest.theme, false)
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    const locked = managedConflict(r.data as Record<string, unknown>, this.managed.values)
+    if (locked) throw new HttpError(409, `"${locked}" is managed by your organization.`)
     const cur = this.get()
     if (r.data.disabledPlugins) { const l = this.lockedOn(); r.data.disabledPlugins = r.data.disabledPlugins.filter((i) => !l.includes(i)) }
     const { globalInstructions: old, ...loop } = r.data.loop ?? {}
@@ -357,7 +539,8 @@ export class SettingsStore {
       const pv = pp?.[id]?.[f.key], fv = f.legacy ? (p as Record<string, unknown>)[f.legacy] : undefined
       const curV = f.legacy ? (cur as unknown as Record<string, unknown>)[f.legacy] : plugins[id]?.[f.key]
       if (by !== 'owner' && !f.device && ((pv !== undefined && pv !== curV) || (fv !== undefined && fv !== curV))) throw new HttpError(403, 'Only the home device can do that')
-      const v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
+      let v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
+      if (f.kind === 'secret' && typeof v === 'string' && v && !v.startsWith('v1:') && this.sealRoot) v = seal(this.sealRoot, v) // a PUT-back of the stored value is already sealed
       if (v === undefined) { if (f.legacy && plugins[id]?.[f.key] !== undefined) plugins[id][f.key] = curV; continue } // resync a plugins copy left stale by an older build
       plugins[id] = { ...plugins[id], [f.key]: v }
       if (f.legacy) flatNext[f.legacy] = v
@@ -383,7 +566,11 @@ export class SettingsStore {
       planOnly: p.planOnly ?? cur.planOnly,
       rerank: p.rerank ?? cur.rerank,
       healthDigest: { ...cur.healthDigest, ...p.healthDigest },
+      telemetry: { ...cur.telemetry, ...p.telemetry },
+      usageSources: { ...cur.usageSources, ...p.usageSources },
+      usageConfig: { ...cur.usageConfig, ...p.usageConfig }, // each of the four members is written whole
       customProviders: p.customProviders ?? cur.customProviders,
+      customThemes: p.customThemes ?? cur.customThemes, // whole list, like customProviders
       modelOverrides: p.modelOverrides ?? cur.modelOverrides, // whole map: a PUT-back or the editor sends the full set
       fallbackModel: p.fallbackModel ?? cur.fallbackModel,
       ...flatNext,

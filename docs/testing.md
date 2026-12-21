@@ -5,6 +5,7 @@ The full end-to-end suite is slow, so it no longer runs per PR.
 ## Per PR or run: scoped QA
 
 1. Write a focused Playwright spec for what your change does at `packages/desktop/e2e/pr/<branch-slug>.spec.ts` (branch name with `/` replaced by `-`). Import `test`/`expect` from `../fixtures`. Skip it if the change has no UI.
+   Keep-alive leaves earlier Bots' chats mounted but hidden (`<div hidden>`), so a page-level `.composer`, `.transcript`, `.assistant`, `.approval` or `getByLabel('Message')` matches two chats and trips strict mode. Scope chat selectors through `shownChat(page)` or `${SHOWN_CHAT}` (`e2e/shownChat.ts`, re-exported from `../fixtures`).
 2. Add or update unit tests next to the code you changed (`foo.ts` -> `foo.test.ts`, or desktop's `src/test/foo*.test.ts`).
 3. Run `pnpm typecheck && pnpm test:scoped`.
 

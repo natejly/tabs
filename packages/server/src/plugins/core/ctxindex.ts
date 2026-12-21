@@ -154,7 +154,7 @@ export function indexBlock(ctx: Ctx, agent: Agent, capTokens = INDEX_TOKENS): st
 // ---- items the core plugin owns: skills, past chats, stored tool outputs ----
 
 export function coreIndex(ctx: Ctx, agent: Agent): IndexItem[] {
-  const skills = (agent.skills ?? []).flatMap((n): IndexItem[] => {
+  const skills = (agent.skills ?? []).filter((n) => !ctx.settings.get().disabledSkills.includes(n)).flatMap((n): IndexItem[] => {
     const s = ctx.skills.verified(n)
     if (!s || !ctx.plugins.skillOk(s)) return []
     let body = ''
@@ -197,7 +197,7 @@ export const ctxTools: ToolDef[] = [
       const docs = new Map<Doc, IndexItem>(items.map((it) => [{ name: it.title, description: it.text.slice(0, 50_000) }, it]))
       const hits = rank([...docs.keys()], q, 8).map((d) => docs.get(d)!)
       if (!hits.length) return 'No matches. Try other words, or conversation_search for chat history.'
-      for (const it of hits) if (it.untrusted) (c.turn.tainted = true, it.untrusted.source && c.turn.sources.add(it.untrusted.source))
+      for (const it of hits) if (it.untrusted) (c.turn.tainted = true, c.turn.sources.add(it.untrusted.source ?? 'conversation'))
       return hits.map((it) => `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)}${snippet(it.text, words) ? ` - ${snippet(it.text, words)}` : ''}`).join('\n')
     },
   },
@@ -213,7 +213,7 @@ export const ctxTools: ToolDef[] = [
       const id = str(i.id, 'id')
       const chat = c.ctx.tx.sessions(c.t.tAgentId, c.t.tSessionId, 100).find((x) => x.id === id) // ponytail: newest 100 past conversations
       if (!chat) throw new Error('conversation_read failed because that conversation id is unknown. Use an id from the context index or ctx_search.')
-      if (chat.tainted) c.turn.tainted = true
+      if (chat.tainted) (c.turn.tainted = true, c.turn.sources.add('conversation'))
       const a = Math.max(1, Math.floor(optNum(i.from) ?? 1)), b = Math.min(chat.messages.length, Math.floor(optNum(i.to) ?? chat.messages.length))
       const tz = c.ctx.settings.timezone()
       const when = (ms: number) => { try { return new Date(ms).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16) } catch { return new Date(ms).toISOString().slice(0, 16) } }

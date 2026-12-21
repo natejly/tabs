@@ -330,7 +330,7 @@ public enum PermissionSteps {
     public static func next(_ id: String) -> String { steps[((steps.firstIndex { $0.id == id } ?? 0) + 1) % steps.count].id }
     public static let actConfirmationCopy = "The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets, and anything done after it reads outside content (mail, web pages, fetched files). Routines and background runs still ask."
     /// Same text as SKIP_CONFIRM_COPY in desktop lib/composerMode.ts.
-    public static let skipConfirmCopy = "Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. It approves force pushes and hard resets too. Only sending as you, payments and saved secrets still ask. Routines and background runs still ask. It stays on until you turn it off."
+    public static let skipConfirmCopy = "Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. It approves force pushes and hard resets too. Only sending as you, payments and saved secrets still ask. This also covers routines, heartbeats, tasks and Bot-to-Bot work, and pages in the Bot's browser can use your camera, microphone and location. It stays on until you turn it off."
     public static func needsActConfirmation(from: String, to: String) -> Bool { from != "act" && to == "act" }
     /// Agent patch for a chat step: the override plus the flags it drives (review = the Auto classifier). Always clears Skip, which is its own switch (`skipPatch`).
     public static func patch(_ id: String) -> AgentPatch {

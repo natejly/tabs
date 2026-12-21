@@ -1,4 +1,4 @@
-import { deleteBotsItCreates, expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -23,7 +23,7 @@ const api = (env: { url: string; token: string }) => async (method: string, path
 }
 const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
 }
 
 test('a turn that created a routine shows no suggestion card; a plain repeated ask still does', async ({ page, env }) => {

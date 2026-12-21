@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { CHATGPT_WORKSPACE_LIMIT_LINE, isChatGptWorkspaceLimit } from '@boathouse/protocol'
+import { launchOfAsync } from '../claude-code/enginelaunch.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -7,6 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { endGoal, goalFromCodex, goalOf } from '../claude-code/goal.js'
 import { save } from '../claude-code/save.js'
+import { codexSkillArgs } from '../claude-code/commands.js'
 import { toCodexInput } from '../claude-code/attachmap.js'
 import { profileEnv } from '../claude-code/profiles.js'
 import { real } from '../claude-code/realpath.js'
@@ -23,6 +26,7 @@ import { TurnConfig } from './switch.js'
 import { spawnResult, spawnUse, SubAgents } from './subagents.js'
 import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
+import { KNOWN_NOTICES } from './notices.js'
 import { capsOf } from '../../providers/caps.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
@@ -52,12 +56,15 @@ export const USAGE_LIMIT = 'Codex usage limit reached.'
 /** `Codex usage limit reached. Resets at <ISO>` (the runner's limit wait reads that shape, retry.ts resetAt). */
 export const usageLimitLine = (at?: number): string => (at && Number.isFinite(at) ? `${USAGE_LIMIT} Resets at ${new Date(at).toISOString()}` : USAGE_LIMIT)
 
+/** What a failed turn stores for a usage limit: the workspace cap has no reset time (the admin raises it, "Copy request for admin" in the session), a personal limit says when it lifts. */
+export const limitLine = (e: { message?: string } | null | undefined, at?: number): string => (isChatGptWorkspaceLimit(e?.message) ? CHATGPT_WORKSPACE_LIMIT_LINE : usageLimitLine(at))
+
 /** A turn failure in plain words; an auth failure also says how to sign in. */
 export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
   const info = typeof e?.codexErrorInfo === 'string' ? e.codexErrorInfo : ''
   const msg = e?.message || 'Codex failed'
   if (info === 'unauthorized') return `${msg}. ${SIGN_IN_HINT}`
-  if (info === 'usageLimitExceeded') return USAGE_LIMIT // Codex's own text (often 150+ characters) goes to stderr at the call site
+  if (info === 'usageLimitExceeded') return limitLine(e) // Codex's own text (often 150+ characters) goes to stderr at the call site
   return msg
 }
 
@@ -94,6 +101,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let turnAt = Date.now()
   let lastText = ''
   let interrupting = false
+  let starting = false // a turn/start is in flight: its turn id is not known yet
+  let stopRequested = false // a Stop that landed in that window
   const subs = new SubAgents(() => tid)
   const meter = new TokenMeter(!!options.resume, () => tid) // a resumed thread's first total holds earlier spend: baseline only
   const turnCfg = new TurnConfig(rec.effort)
@@ -101,6 +110,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let offered: Listed[] = [] // what `model/list` returned, for a mid-session switch
   let billing: 'subscription' | 'api_key' = 'api_key'
   let curModel = rec.model ?? 'codex'
+  let curTier = rec.fast ? 'fast' : '' // the service speed the ledger tags this thread's turns with
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>, parent: string | null = null): void => msg({ type: 'assistant', parent_tool_use_id: parent, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
@@ -117,17 +127,17 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   /** Only OUR browser server may carry the exact name the early allow in prompts.ask matches; an owner's server of the same name (ours was dropped) is gated under another one, so it gets the normal card. */
   const named = (g: GateCall): GateCall => (oursOn || !g.toolName.startsWith(`mcp__${BROWSER_SERVER}__`) ? g : { ...g, toolName: g.toolName.replace(`mcp__${BROWSER_SERVER}__`, `mcp__${BROWSER_SERVER}(owner)__`) })
   /** One gate decision; a throw or an abort is a denial. */
-  async function gate(g: GateCall, id: string, reqId?: number | string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
+  async function gate(g: GateCall, id: string, reqId?: number | string, agent?: string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
     const ctl = new AbortController()
     asks.add(ctl)
     if (reqId !== undefined) byRequest.set(String(reqId), ctl) // `serverRequest/resolved` closes the card of a question Codex no longer waits for
-    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Tabs could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
+    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, ...(agent ? { agentID: agent } : {}), suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Tabs could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
   }
   /** All calls must be allowed; the first denial wins and nothing after it is asked. */
-  async function allowAll(calls: GateCall[], id: string, reqId?: number | string): Promise<boolean> {
+  async function allowAll(calls: GateCall[], id: string, reqId?: number | string, agent?: string): Promise<boolean> {
     const key = JSON.stringify(calls)
     if (approved.get(id) === key) return true
-    for (const g of calls) if ((await gate(g, id, reqId)).behavior !== 'allow') return false
+    for (const g of calls) if ((await gate(g, id, reqId, agent)).behavior !== 'allow') return false
     if (closed) return false
     approved.set(id, key)
     return true
@@ -173,10 +183,12 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   async function onRequest(r: ServerRequest): Promise<unknown> {
     const p = r.params
     const item = typeof p.itemId === 'string' ? items.get(p.itemId) : undefined
+    const th = typeof p.threadId === 'string' && p.threadId !== tid ? p.threadId : undefined
+    const sub = th ? subs.parent(th) ?? th : undefined // a sub-agent's approval: the card says whose it is (its spawn call names it; plan.ts subOf)
     switch (r.method) {
       // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
-      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
-      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId))) ? 'accept' : 'decline' }
+      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId), undefined, sub)) ? 'accept' : 'decline' }
+      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId), undefined, sub)) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([named(mcpCall(p))], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
       case 'item/tool/requestUserInput': return askUser(r)
@@ -234,25 +246,29 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   function ledger(): void {
     const spent = meter.take()
     if (!any(spent)) return
-    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id }) } catch { /* the ledger never fails a turn */ }
+    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id, tier: curTier }) } catch { /* the ledger never fails a turn */ }
   }
   /** `turn/start` with whatever model or effort switch is waiting; it stays on the thread for the turns after. */
   const turnParams = (input: unknown): Record<string, unknown> => {
     const c = turnCfg.take()
     if (c.model) curModel = c.model
+    if (c.serviceTier) curTier = c.serviceTier === 'default' ? '' : c.serviceTier // stays on the thread for the turns after, so the ledger tags them
+    const ok = offered.find((m) => (m.model ?? m.id) === curModel)?.supportedReasoningEfforts?.map((e) => e.reasoningEffort) // an effort the model does not list is dropped: Codex would reject the whole turn
+    if (c.effort && ok?.length && !ok.includes(c.effort)) delete c.effort
     return { threadId: tid, input, ...c }
   }
   /** Mid-session switch (modelswitch.ts): applied on the next turn. A model Codex does not list is refused. */
-  function setTurnConfig(c: { model?: string; effort?: string }): void {
+  function setTurnConfig(c: { model?: string; effort?: string; serviceTier?: string }): void {
     let model = c.model
     if (model && offered.length) {
       const hit = matchListedModel(offered, model)
       if (!hit.model) throw new Error(`Codex does not offer ${model}`)
       model = hit.model
     }
-    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}) })
+    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}), ...(c.serviceTier ? { serviceTier: c.serviceTier } : {}) })
   }
 
+  const unseen = new Set<string>()
   function onNote({ method, params: d }: Notification): void {
     if (method === 'rawResponseItem/completed' && typeof d.turnId === 'string') { // before the thread filter: a sub-agent's turn is judged by its own calls too
       const r = raw.get(d.turnId) ?? { seen: false, escalated: false }
@@ -297,6 +313,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'turn/completed': {
         const t = d.turn ?? {}
         if (d.turn?.id) finished.add(d.turn.id)
+        rec.codexTurns = (rec.codexTurns ?? 0) + 1 // a rewind point remembers this count: rolling back to it drops the turns after
         turnId = ''
         ledger()
         // Codex never completes a command the profile blocked: its row would run forever.
@@ -304,12 +321,14 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         if (t.status === 'failed') { // a usage limit also says when it lifts (an ISO time the runner's usage-limit wait reads, retry.ts resetAt)
           const at = t.error?.codexErrorInfo === 'usageLimitExceeded' ? resetAtOf(rec.id) : undefined
           if (t.error?.codexErrorInfo === 'usageLimitExceeded' && t.error.message) options.stderr?.(`Codex: ${String(t.error.message).replace(/\s+/g, ' ').slice(0, 2000)}\n`)
-          result({ subtype: 'error_during_execution', error: t.error?.codexErrorInfo === 'usageLimitExceeded' ? usageLimitLine(at) : failure(t.error) })
+          result({ subtype: 'error_during_execution', error: t.error?.codexErrorInfo === 'usageLimitExceeded' ? limitLine(t.error, at) : failure(t.error) })
         }
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else result({ subtype: 'success' })
         break
       }
+      default: // a notice outside Codex's own list (notices.ts): dropped, but named once per run so protocol drift is visible; known-but-unused ones stay silent
+        if (!KNOWN_NOTICES.has(method) && !unseen.has(method)) { unseen.add(method); if (unseen.size === 1) options.stderr?.(`Codex: ignored an unknown notice: ${method}\n`) }
     }
   }
 
@@ -325,12 +344,13 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       if (closed) return void dropRemoteTmp(ctx, away, tmp)
       srv = await startRemoteEngine(ctx, rec, { command: 'codex', args: appServerArgs(!useGlobal), cwd, env: remoteEnv(codexEnv, d), ...(options.stderr ? { onStderr: options.stderr } : {}) })
     } else {
-      const bin = deps.resolve()
+      const ln = await launchOfAsync(ctx, rec) // the owner's CLI path, environment and arguments for Codex and this account
+      const bin = ln.bin ?? deps.resolve()
       if (!bin) throw new Error(NOT_INSTALLED)
       tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
       fs.rmSync(tmp, { recursive: true, force: true })
       fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
-      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
+      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, args: [...codexSkillArgs(ctx.settings.get().disabledSkills ?? [], cwd), ...ln.args], env: ln.env, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
       rec.pid = srv.pid
     }
     server = srv
@@ -363,19 +383,22 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
     }
     type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
+    const dropped = new Set<string>() // approved servers Codex refused, left out on the retry
     let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
     const start = async (): Promise<Started> => {
       // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
       const bs = away ? undefined : options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
       const bh = browser && bs?.url ? { url: bs.url, http_headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')])) } : undefined
       oursOn = !!bh
-      const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
+      // The owner's approved servers (code-mcp, already filled in by the runner): on for this thread, over a global one of the same name.
+      const shared = away ? {} : Object.fromEntries(Object.entries((options.mcpServers ?? {}) as Record<string, { url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> }>).filter(([n, v]) => n !== BROWSER_SERVER && !dropped.has(n) && (v.url || v.command)).map(([n, v]) => [n, { ...(v.url ? { url: v.url, http_headers: v.headers ?? {} } : { command: v.command, args: v.args ?? [], env: v.env ?? {} }), enabled: true }]))
+      const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...shared, ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
       const tc = { ...(away ? profileConfig(ctx.cfg.dataRoot, awayHome, [], true) : profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : [])), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: originOf(rec) === 'user' ? OWNER_GIT_NOTE : GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume
-        ? await rpc!.request<Started>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+        ? await rpc!.request<Started>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && e.code !== -32001 && /not found|no rollout|no such|does not exist|unknown thread/i.test(e.message) && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
         : await rpc!.request<Started>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
     }
     let t: Started | undefined
@@ -383,12 +406,35 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       try { t = await start() } catch (e) {
         const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
         if (bad === BROWSER_SERVER && browser && n < 5) { browser = false; continue }
+        if (bad && options.mcpServers?.[bad] && bad !== BROWSER_SERVER && !dropped.has(bad) && n < 5) { dropped.add(bad); options.stderr?.(`Codex refused the MCP server "${bad}": left out of this thread\n`); continue }
         if (n >= 5 || !bad || !off.includes(bad)) throw e
         off = off.filter((x) => x !== bad)
       }
     }
     if (t.activePermissionProfile?.id !== PROFILE) throw new Error(PROFILE_REFUSED) // never fall back to a legacy sandbox mode
     tid = t.thread.id
+    if (!options.resume) rec.codexTurns = 0
+    else if (rec.codexDrop && !rec.forkOnResume) { // a rewind: cut the later turns out of the thread itself, not just the files
+      const n = rec.codexDrop
+      delete rec.codexDrop
+      // Codex 0.172 removed `thread/rollback`; `thread/revert` takes the id of the first turn to drop. Read the turns, revert, and fall back to the old method only when Codex does not know the new one.
+      const gone = (e: unknown): boolean => e instanceof RpcError && e.code === -32601
+      const revert = async (): Promise<void> => {
+        try {
+          const turns = (await rpc!.request<{ thread?: { turns?: { id?: string }[] } }>('thread/read', { threadId: tid, includeTurns: true })).thread?.turns ?? []
+          const before = turns[turns.length - n]?.id
+          if (!before) throw new Error('Codex has fewer turns than expected')
+          await rpc!.request('thread/revert', { threadId: tid, beforeTurnId: before })
+        } catch (e) {
+          if (!gone(e)) throw e
+          await rpc!.request('thread/rollback', { threadId: tid, numTurns: n })
+        }
+      }
+      await revert().then(() => { rec.codexTurns = Math.max(0, (rec.codexTurns ?? n) - n) }, (e) => {
+        options.stderr?.(`Codex: the conversation was not rolled back: ${errMsg(e)}\n`)
+        assistant({ type: 'text', text: 'The files were rewound, but the Codex conversation was not: Codex could not drop the later turns, so it still remembers them.' })
+      })
+    }
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
@@ -404,9 +450,17 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
       // A message while a turn runs steers it (rejected: it starts the next turn instead); otherwise it starts the next turn. A uuid marks a message the runner tracks as queued: echo it once Codex has it, so the bubble clears.
       const sent = (): void => { if (m.uuid) msg({ type: 'user', isReplay: true, uuid: m.uuid, parent_tool_use_id: null, message: { role: 'user', content: typeof m.message.content === 'string' ? m.message.content : '' } }) }
-      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', turnParams(body))).then(sent)
-      else { open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id); sent() }
+      const lost = (e: unknown): void => options.stderr?.(`Codex: the message was not delivered: ${errMsg(e)}\n`) // a failed steer or start loses this message, not the session
+      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => startTurn(body)).then(sent, lost)
+      else await startTurn(body).then(sent, lost)
     }
+  }
+
+  /** `turn/start`, honouring a Stop that came while the request was in flight (the turn id is unknown then, so interrupt() could only note it). */
+  async function startTurn(body: ReturnType<typeof toCodexInput>): Promise<void> {
+    starting = true; stopRequested = false
+    try { open((await rpc!.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id) } finally { starting = false }
+    if (stopRequested) { stopRequested = false; await interrupt() }
   }
 
   /** Codex's own thread goal (app-server `thread/goal/*`, codex 0.164). Setting it also starts the work when Codex has not; the runner is waiting for a turn to end, so a clear (which runs none) ends one itself. */
@@ -419,10 +473,11 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   }
 
   async function interrupt(): Promise<void> {
+    if (starting && !turnId) { stopRequested = true; return }
     if (!rpc || !tid || !turnId || interrupting) return
     interrupting = true
     for (const c of asks) c.abort()
-    await rpc.request('turn/interrupt', { threadId: tid, turnId }, 10_000).catch(() => undefined)
+    await rpc.request('turn/interrupt', { threadId: tid, turnId }, 10_000).catch(() => { interrupting = false }) // not confirmed: a second Stop may try again
   }
   function close(): void {
     if (closed) return
@@ -431,7 +486,25 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     out.close()
   }
 
+  // MCP Apps (claude-code/mcpapps.ts): the same three calls the Claude SDK query offers, answered by the app-server for this thread.
+  const live = (): Rpc => { if (!rpc || !tid) throw new Error('Codex is not running a thread'); return rpc }
+  async function mcpServerStatus(): Promise<{ name: string; status: string; tools: { name: string; _meta?: unknown }[] }[]> {
+    const out: { name: string; status: string; tools: { name: string; _meta?: unknown }[] }[] = []
+    for (let cursor: string | undefined, n = 0; n < 20; n++) {
+      const page = await live().request<{ data?: { name: string; tools?: Record<string, { name?: string; _meta?: unknown }> }[]; nextCursor?: string | null }>('mcpServerStatus/list', { threadId: tid, detail: 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}) })
+      for (const sv of page.data ?? []) out.push({ name: sv.name, status: 'connected', tools: Object.entries(sv.tools ?? {}).map(([k, t]) => ({ name: t.name ?? k, _meta: t._meta })) })
+      if (!page.nextCursor) break
+      cursor = page.nextCursor
+    }
+    return out
+  }
+  const readMcpResource = (server: string, uri: string): Promise<unknown> => live().request('mcpServer/resource/read', { threadId: tid, server, uri })
+  async function request(r: Record<string, unknown>): Promise<{ response?: unknown }> {
+    if (r.subtype !== 'mcp_call' || typeof r.server !== 'string' || typeof r.name !== 'string') throw new Error('Codex only supports MCP tool calls here')
+    return { response: await live().request('mcpServer/tool/call', { threadId: tid, server: r.server, tool: r.name, arguments: r.arguments ?? {} }) }
+  }
+
   options.abortController?.signal.addEventListener('abort', close)
   void boot().catch((e) => fail(e))
-  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close, setTurnConfig } as unknown as Query
+  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close, setTurnConfig, mcpServerStatus, readMcpResource, request } as unknown as Query
 }

@@ -9,6 +9,7 @@ import { Markdown } from './Markdown'
 import { saveFile, TrashDialog } from './FileMenu'
 import { thumbUrl } from './FileThumb'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 import './quicklook.css'
 
 const OfficeQuick = lazy(() => import('../plugins/office/QuickPreview').then((m) => ({ default: m.OfficeQuick })))
@@ -38,13 +39,13 @@ function Preview({ i }: { i: LibraryItem }) {
     } else thumb()
     return () => { dead = true; if (obj) URL.revokeObjectURL(obj) }
   }, [mode, o.type, o.id, o.version, i.title])
-  if (mode === 'office' || mode === 'legacy') { const V = mode === 'office' ? OfficeQuick : LegacyQuick; return <Suspense fallback={<span className="skeleton ql-wait" aria-label="Loading preview" />}><V id={o.id} name={baseName(i.title)} /></Suspense> }
-  if (!s) return <span className="skeleton ql-wait" aria-label="Loading preview" />
-  if (s.failed) { const b = badgeOf(i); return <span className="ql-none"><span className={`lib-badge t-${b.tint}`}>{b.label}</span>No preview. Open it in a new tab to read it.</span> }
+  if (mode === 'office' || mode === 'legacy') { const V = mode === 'office' ? OfficeQuick : LegacyQuick; return <Suspense fallback={<span className="skeleton ql-wait" aria-label={t('Loading preview')} />}><V id={o.id} name={baseName(i.title)} /></Suspense> }
+  if (!s) return <span className="skeleton ql-wait" aria-label={t('Loading preview')} />
+  if (s.failed) { const b = badgeOf(i); return <span className="ql-none"><span className={`lib-badge t-${b.tint}`}>{b.label}</span>{t('No preview. Open it in a new tab to read it.')}</span> }
   if (s.text !== undefined) return (
     <div className="ql-paper" tabIndex={0} aria-label={`Preview of ${baseName(i.title)}`}>
       {mode === 'md' ? <Markdown text={s.text} /> : <pre className="ql-code">{s.text}</pre>}
-      {s.cut && <p className="ql-cut">Showing the start. Open it in a new tab for the whole file.</p>}
+      {s.cut && <p className="ql-cut">{t('Showing the start. Open it in a new tab for the whole file.')}</p>}
     </div>
   )
   if (mode === 'audio') return <audio className="ql-audio" src={s.url} controls autoPlay={false} />
@@ -113,20 +114,20 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
             <span className="ql-meta">{bot && <Avatar agent={bot} size={20} />}<span className="truncate">{[bot?.name, when(i.updatedAt)].filter(Boolean).join(' · ')}</span></span>
           </div>
           <span className="ql-count tnum" aria-live="polite">{counter(index, list.length)}</span>
-          <Button type="button" aria-label="Close" tip="Close (Esc)" onClick={onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={16} /></Button>
+          <Button type="button" aria-label={t('Close')} tip="Close (Esc)" onClick={onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={16} /></Button>
         </header>
         <div className="ql-body">
-          <button type="button" className="ql-nav prev" aria-label="Previous file" disabled={index <= 0} onClick={() => onStep(-1)}><span className="chev-back"><Icon name="chevron" size={16} /></span></button>
+          <button type="button" className="ql-nav prev" aria-label={t('Previous file')} disabled={index <= 0} onClick={() => onStep(-1)}><span className="chev-back"><Icon name="chevron" size={16} /></span></button>
           <div className="ql-stage" key={qlKey(i) + (o.version ?? '')}><Preview i={i} /></div>
-          <button type="button" className="ql-nav next" aria-label="Next file" disabled={index >= list.length - 1} onClick={() => onStep(1)}><Icon name="chevron" size={16} /></button>
+          <button type="button" className="ql-nav next" aria-label={t('Next file')} disabled={index >= list.length - 1} onClick={() => onStep(1)}><Icon name="chevron" size={16} /></button>
         </div>
         <footer className="ql-actions">
-          <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />{previewMode(i) === 'office' ? 'Open to edit' : 'Open in new tab'}</Button>
-          <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : 'Ask about this'}</Button>
+          <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />{previewMode(i) === 'office' ? t('Open to edit') : t('Open in new tab')}</Button>
+          <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : t('Ask about this')}</Button>
           <span className="grow" />
           {err && <span className="error-text ql-err" role="alert">{err}</span>}
-          {o.type !== 'doc' && <Button type="button" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))} variant="ghost"><Icon name="arrowIn" size={14} />Download</Button>}
-          <Button type="button" onClick={() => setTrash(true)} variant="danger"><Icon name="trash" size={14} />Delete</Button>
+          {o.type !== 'doc' && <Button type="button" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))} variant="ghost"><Icon name="arrowIn" size={14} />{t('Download')}</Button>}
+          <Button type="button" onClick={() => setTrash(true)} variant="danger"><Icon name="trash" size={14} />{t('Delete')}</Button>
         </footer>
       </div>
       {trash && <TrashDialog f={ref} onClose={() => setTrash(false)} done={(p) => void p.then(onChanged).catch((e) => setErr(errText(e)))} />}

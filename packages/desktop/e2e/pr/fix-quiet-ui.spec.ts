@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // Quiet UI: no shimmer in coding sessions; errors and undo toasts kept. Real server, fake engine.
@@ -24,9 +24,9 @@ async function startOne(page: Page, env: Env, title: string): Promise<any> {
   await showChat(page)
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(`zz-${title}`); await box.press('Enter')
-  await expect.poll(async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }); return !!(await byTitle(env, title)) }, { timeout: 40_000 }).toBe(true)
+  await expect.poll(async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }); return !!(await byTitle(env, title)) }, { timeout: 40_000 }).toBe(true)
   return byTitle(env, title)
 }
 

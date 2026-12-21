@@ -1,11 +1,13 @@
-import type { PluginInfo, Settings } from '@boathouse/protocol'
+import { SECRET_REF, type PluginInfo, type Settings } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { NumberInput, type Save } from '../pages/common'
 import { SettingRow } from '../pages/settingRow'
 import { Switch } from '../ui'
+import { SecretSourceInput } from './secrets/SecretSourceInput'
 import { fieldValue } from './schemaValue'
+import { t } from '../../../shared/i18n'
 
 type Schema = NonNullable<PluginInfo['settings']>
 type Field = Schema['fields'][number]
@@ -25,6 +27,14 @@ function TextField({ f, value, htmlId, set }: { f: Extract<Field, { kind: 'text'
     : <input id={htmlId} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={blur} />
 }
 
+/** A stored secret is never shown: an empty password box saves what is typed on blur, and a stored one says so in its placeholder. */
+function SecretField({ saved, htmlId, set }: { saved: boolean; htmlId: string; set: (v: string) => void }) {
+  const [draft, setDraft] = useState('')
+  const commit = () => { if (draft) { set(draft); setDraft('') } }
+  // A reference (`{{secret:...}}`) saves as soon as it is complete: its source picker has no blur to wait for.
+  return <SecretSourceInput id={htmlId} label={t('secret')} value={draft} onChange={(v) => { if (SECRET_REF.test(v)) { set(v); setDraft('') } else setDraft(v) }} input={(p) => <input id={htmlId} type="password" autoComplete="off" placeholder={saved ? t('Saved') : ''} value={p.value} onChange={(e) => p.onChange(e.target.value)} onBlur={commit} />} />
+}
+
 /** Props-only renderer of a plugin's settings schema as rows (testable without the app context). */
 export function SchemaForm({ id, fields, settings, devMode, save, devOnly, setting }: { id: string; /** Registry id of the group: marks its first row. */ setting?: string; fields: Field[]; settings: Pick<Settings, 'plugins'> & Record<string, unknown>; devMode: boolean; save: Save; devOnly?: string[] }) {
   return (
@@ -36,6 +46,7 @@ export function SchemaForm({ id, fields, settings, devMode, save, devOnly, setti
             {f.kind === 'toggle' ? <Switch checked={v === true} label={f.label} onChange={set} />
               : (htmlId) => f.kind === 'select' ? <select id={htmlId} value={String(v)} onChange={(e) => set(e.target.value)}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
               : f.kind === 'number' ? <NumberInput id={htmlId} value={Number(v)} min={f.min} max={f.max} int={Number.isInteger(f.min) && Number.isInteger(f.max) && Number.isInteger(f.default)} unit="" onCommit={set} />
+              : f.kind === 'secret' ? <SecretField saved={!!v} htmlId={htmlId} set={set} />
               : <TextField f={f} value={String(v)} htmlId={htmlId} set={set} />}
           </SettingRow>
         )

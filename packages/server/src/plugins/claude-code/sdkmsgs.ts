@@ -30,12 +30,20 @@ export function taskOf(ctx: Ctx, s: Rec, x: Loose): boolean {
   let t = list.find((y) => y.id === id)
   const desc = (str(x.description) || str(x.summary) || str(x.prompt) || str(x.task_type) || 'Background task').replace(/\s+/g, ' ').slice(0, 200)
   if (!t) { t = { id, description: desc, status: 'running', ...(str(x.task_type) ? { kind: str(x.task_type) } : {}), at: clock.now() }; list.push(t); if (list.length > 30) list.splice(0, list.length - 30) }
+  if ((str(x.workflow_name) || str(x.task_type) === 'local_workflow') && !t.workflow) t.workflow = str(x.workflow_name).slice(0, 80)
+  if (str(x.parent_task_id) && !t.parentId) t.parentId = str(x.parent_task_id)
+  // ponytail: the SDK gives an agent a workflow script launches no parent_task_id; one with no parent and no launching tool call, while exactly one workflow runs, is that workflow's. Two workflows at once leave it ungrouped.
+  else if (x.subtype === 'task_started' && str(x.task_type) === 'local_agent' && !str(x.tool_use_id) && !t.parentId) {
+    const wf = list.filter((y) => y.workflow !== undefined && !TASK_DONE.test(y.status))
+    if (wf.length === 1) t.parentId = wf[0]!.id
+  }
   if (str(x.tool_use_id) && !t.toolUseId) t.toolUseId = str(x.tool_use_id)
   if (x.subtype === 'task_notification') {
     t.status = str(x.status) || 'completed'
     if (t.toolUseId) addEvent(ctx, s.id, { kind: 'task_end', toolUseId: t.toolUseId, status: t.status, summary: redactSecrets(str(x.summary)).slice(0, 2000) })
     note(ctx, s, `Task ${t.status}: ${t.description}${x.summary && x.summary !== t.description ? ` (${str(x.summary).replace(/\s+/g, ' ').slice(0, 300)})` : ''}`)
-  } else if (x.subtype === 'task_started') note(ctx, s, `Task started: ${t.description}`)
+  } else if (x.subtype === 'task_started' && t.workflow !== undefined) void addEvent(ctx, s.id, { kind: 'note', text: redactSecrets(`Workflow started: ${t.workflow || t.description}`), workflow: { taskId: id, name: t.workflow, description: redactSecrets(t.description).slice(0, 200), ...(t.toolUseId ? { toolUseId: t.toolUseId } : {}) } })
+  else if (x.subtype === 'task_started') note(ctx, s, `Task started: ${t.description}`)
   else if (typeof x.status === 'string') t.status = x.status
   t.at = clock.now()
   return true
@@ -78,7 +86,7 @@ function system(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
     }
     case 'status': {
       if (typeof x.permissionMode === 'string') s.ccMode = x.permissionMode
-      if (x.status === 'compacting') s.step = 'Compacting the conversation'
+      if (x.status === 'compacting') { s.step = 'Compacting the conversation'; n('Compacting the conversation') }
       if (x.compact_result === 'failed') n(`Compaction failed${x.compact_error ? `: ${str(x.compact_error)}` : ''}`)
       return true
     }

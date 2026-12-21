@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage, openUsage } from '../settingsNav'
 import { PANE, openStagePanel } from '../stage'
 
@@ -36,9 +36,9 @@ test('canvas pane: zoom bar sits above the tool bar when the pane is narrow, no 
   script['qa-canvas'] = { match: 'qa make canvas', tool: 'canvas_create', input: { title: 'Venue shortlist', tsx: TSX } }
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   await open(page, 'Bot 08')
-  await page.locator('.composer textarea').first().fill('qa make canvas')
-  await page.locator('.composer textarea').first().press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  await shownChat(page).box.first().fill('qa make canvas')
+  await shownChat(page).box.first().press('Enter')
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 40_000 })
   await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Bot 08 canvas"]') // the viewer is a workbench tab pane now

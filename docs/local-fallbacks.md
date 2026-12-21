@@ -34,7 +34,7 @@ Update these together with the sha256 values, then re-run `node scripts/local-bi
 
 - llama.cpp `b11889`, `llama-b11889-bin-macos-arm64.tar.gz`, sha256 `4a3aa4a1e6425d6e0709dc3752943f5e58f4fde6ccb9cebdf0f5de8d1d694f57` (constants in `scripts/local-bins.mjs`; needs build 11799 or newer for EmbeddingGemma 2).
 - whisper.cpp `v1.9.5`, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037`, built with cmake from source (no macOS CLI release exists): Metal embedded, static libraries.
-- whisper models: Hugging Face `ggerganov/whisper.cpp` at commit `5359861c739e955e79d9a303bcbc70fb988958b1`. `MODEL_SHA256` in `plugins/transcription/whisper.ts` holds base.en `a03779c8…c6d002`, plus tiny.en, small.en, medium.en and large-v3-turbo. The tdrz model is not pinned and downloads unchecked.
+- whisper models: Hugging Face `ggerganov/whisper.cpp` at commit `5359861c739e955e79d9a303bcbc70fb988958b1`. `MODEL_SHA256` in `plugins/transcription/whisper.ts` holds base.en `a03779c8…c6d002`, plus tiny.en, small.en, medium.en, large-v3-turbo and the multilingual tiny, base, small, medium and large-v3. A model file the owner links with "Use existing" is theirs and is not hash-checked. The tdrz model is not pinned and downloads unchecked.
 - Embedding model: `ggml-org/embeddinggemma-2-GGUF` at commit `58faf90940886df2d62be555c8765d00dac362c5`, `embeddinggemma-2-Q8_0.gguf`, sha256 `2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135` (`MODEL_FILE` in `plugins/retrieval/llama.ts`).
 
 To update: get the new sha with `curl -s https://huggingface.co/api/models/<repo>/tree/<commit>` (`lfs.oid` is the sha256) or from the release digest, change the constants, and run the tests.

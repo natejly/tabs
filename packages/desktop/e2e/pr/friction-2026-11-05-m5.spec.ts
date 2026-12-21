@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -16,7 +16,7 @@ function localPng(page: Page): string {
   return p
 }
 async function say(page: Page, text: string) {
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
@@ -66,7 +66,7 @@ test('a remote image in a reply is a link chip: no <img>, no request, inline, cl
     expect(hits).toBe(0)
     // 5. screenshots for review
     mkdirSync(SHOTS, { recursive: true })
-    await page.locator('.assistant').last().screenshot({ path: `${SHOTS}/chip-${theme}.png` })
+    await page.locator(`${SHOWN_CHAT} .assistant`).last().screenshot({ path: `${SHOTS}/chip-${theme}.png` })
   } finally {
     await env.app.evaluate(({ shell }) => { const g = globalThis as unknown as { __real?: typeof shell.openExternal }; if (g.__real) shell.openExternal = g.__real })
     writeFileSync(env.fakeScript, before)

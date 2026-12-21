@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // The owner's message shows the moment it is sent: before the server has it (the request is held in the page here), muted and
 // marked Queued while the Bot is busy, then replaced in place by the server's copy (no duplicate) and normal once the Bot takes it up.
@@ -23,7 +23,7 @@ const instrument = (page: Page) => page.evaluate(() => {
     return res
   }
   new MutationObserver(() => {
-    for (const b of document.querySelectorAll('.bubble.user')) for (const k of Object.keys(w.__t).filter((x) => x.startsWith('key:')).map((x) => x.slice(4))) if (b.textContent?.includes(k)) w.__t[`dom:${k}`] ??= performance.now()
+    for (const b of document.querySelectorAll('.cs-chat .chat:not([hidden] *) .bubble.user')) for (const k of Object.keys(w.__t).filter((x) => x.startsWith('key:')).map((x) => x.slice(4))) if (b.textContent?.includes(k)) w.__t[`dom:${k}`] ??= performance.now()
   }).observe(document.body, { subtree: true, childList: true, characterData: true })
 })
 const hold = (page: Page, text: string) => page.evaluate((t) => { (window as unknown as { __hold: Map<string, () => void> }).__hold.set(t, () => {}) }, text)
@@ -50,7 +50,7 @@ test('owner messages render on send: before the server ack, queued (gray) mid-tu
   const box = page.locator(`.composer textarea[placeholder^="Message ${BOT}"]`)
   await expect(box).toBeVisible()
   await instrument(page)
-  const bubble = (text: string) => page.locator('.bubble.user', { hasText: text })
+  const bubble = (text: string) => page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: text })
   const send = async (text: string) => { await page.evaluate((k) => { (window as unknown as { __t: Record<string, number> }).__t[`key:${k}`] = performance.now() }, text); await box.fill(text); await box.press('Enter') }
 
   // 1. Idle Bot, request held in the page: the bubble is there although the server has not even received it.
@@ -81,20 +81,20 @@ test('owner messages render on send: before the server ack, queued (gray) mid-tu
   await expect(q).not.toHaveClass(/queued/, { timeout: 30_000 }) // taken up: a normal bubble
   await idle()
   await expect(q).toHaveCount(1)
-  const order = await page.locator('.bubble.user').allTextContents()
+  const order = await page.locator(`${SHOWN_CHAT} .bubble.user`).allTextContents()
   expect(order.findIndex((t) => t.includes('start the long job'))).toBeLessThan(order.findIndex((t) => t.includes('also check the totals')))
 
   // 3. A send that fails stays as "Not sent" with Retry; Retry delivers it once.
   await failOn(page, 'this one fails first', true)
   await send('this one fails first')
   await expect(bubble('this one fails first')).toBeVisible({ timeout: 1000 })
-  await expect(page.locator('.send-failed')).toContainText('Not sent')
+  await expect(page.locator(`${SHOWN_CHAT} .send-failed`)).toContainText('Not sent')
   await expect(bubble('this one fails first')).toHaveClass(/failed/)
   expect(await stored('this one fails first')).toBe(0)
   await failOn(page, 'this one fails first', false)
-  await page.locator('.send-failed').getByRole('button', { name: 'Retry' }).click()
+  await page.locator(`${SHOWN_CHAT} .send-failed`).getByRole('button', { name: 'Retry' }).click()
   await expect.poll(() => stored('this one fails first')).toBe(1)
-  await expect(page.locator('.send-failed')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .send-failed`)).toHaveCount(0)
   await expect(bubble('this one fails first')).toHaveCount(1)
 
   const t = await times(page)

@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { popupDecision, popupTitle } from './webGuard'
 import { isWebUrl, siteOfUrl } from '../shared/webUrl'
+import { isPromptableExternally } from './external'
+import { isPrivateSession } from './privateSession'
 import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, withPopupAllowed } from '../shared/popupPolicy'
 
 /**
@@ -13,12 +15,12 @@ import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, wit
  *  - window.open with features is a real child window in the opener's session (so logins carry over, window.opener, postMessage and window.close() work), sized as asked, centered over the app,
  *    with an origin strip above the page (lock for https) so a popup cannot dress up as another site.
  *  - target=_blank, middle-click and ⌘-click are Browser tabs (⌘/middle in the background), never carrying the opener.
- *  - an owner's popup is the owner's; a Bot's page opens Bot-session popups (a Bot has no tab opener of its own); a file page only ever opens tabs.
+ *  - an owner's popup is the owner's; a Bot's page opens Bot-session popups (a Bot has no tab opener of its own), which main/botRelay.ts adopts as that Bot's tabs through `onPopupWindow` (listed, readable, drivable and closable by the Bot, still on the owner's screen); a file page only ever opens tabs.
  */
 
 /** popup child window -> the tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
 const popupTab = new WeakMap<WebContents, WebContents>()
-const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the tab behind a guest, or behind a popup (and its nested popups)
+export const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the tab behind a guest, or behind a popup (and its nested popups)
 /** The app window's page behind a guest or popup (where its events and toasts go), or null. */
 export function hostOf(wc: WebContents | undefined): WebContents | null {
   const tab = wc ? tabOf(wc) : undefined, h = tab?.hostWebContents
@@ -34,12 +36,18 @@ export const onPopupWindow = (cb: (i: PopupWindowInfo) => void): (() => void) =>
 const gestures = new Map<number, number>()
 const allowFile = () => join(app.getPath('userData'), 'popup-allow.json')
 let allow: string[] | null = null
+const privateAllow: string[] = [] // a Private tab's "always allow": in memory, never the Default list or its file
+const allowListFor = (wc: WebContents): string[] => (isPrivateSession(wc.session) ? privateAllow : allowList())
 const allowList = (): string[] => allow ??= (() => { const v = readJsonObject<{ sites: unknown }>(allowFile()).sites; return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [] })()
+const allowSiteFor = (wc: WebContents, site: string): void => { if (isPrivateSession(wc.session)) { const n = withPopupAllowed(privateAllow, site); privateAllow.splice(0, privateAllow.length, ...n) } else allowSite(site) }
 const allowSite = (site: string): void => { allow = withPopupAllowed(allowList(), site); try { writeFileAtomic(allowFile(), JSON.stringify({ sites: allow })) } catch (e) { console.warn('[desktop] popup allow list not saved', (e as Error).message) } }
 
 /** the owner's tab -> the last popup it was refused (what Allow opens) */
 const blocked = new Map<number, { url: string; site: string; n: number }>()
 const tell = (tab: WebContents, n: number, site = ''): void => { const h = tab.hostWebContents; if (h && !h.isDestroyed()) h.send('web:popup-blocked', { guestId: tab.id, site, count: n }) }
+
+/** True once for a trusted click or key in the last few seconds (the gesture is spent), as a window.open needs. */
+export const takeGesture = (wc: WebContents): boolean => { const ok = gestureActive(gestures.get(wc.id), Date.now()); if (ok) gestures.delete(wc.id); return ok }
 
 let ipcOn = false
 export function installPopupIpc(): void {
@@ -59,7 +67,7 @@ export function installPopupIpc(): void {
     blocked.delete(tab.id)
     tell(tab, 0)
     if (answer === null) return
-    if (answer === true) allowSite(b.site)
+    if (answer === true) allowSiteFor(tab, b.site)
     if (isWebUrl(b.url)) e.sender.send('web:open', { guestId: tab.id, url: b.url })
   })
 }
@@ -75,6 +83,9 @@ const LOCK='<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 
 function set(s){const i=document.getElementById('i');i.innerHTML=s.secure?LOCK:WARN;i.setAttribute('class',s.secure?'ok':'warn');document.getElementById('t').textContent=s.text;document.body.title=s.text}
 </script>`
 
+/** popup windows open per tab, capped so a page cannot flood the screen */
+const open = new WeakMap<WebContents, number>()
+const MAX_POPUPS = 5
 let building = false
 /** True while main/popups.ts is constructing a popup's page: web.ts guards that WebContents as a popup (its type is `browserView`, not `window`) the moment it is created. */
 export const isPopupBuild = (): boolean => building
@@ -115,7 +126,7 @@ function openPopup(opener: WebContents, o: { owner: boolean; width: number; heig
   win.once('closed', () => { for (const w of [wc, bar.webContents]) if (!w.isDestroyed()) w.close() })
   opener.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // the popup goes with the tab that opened it
   const tab = tabOf(opener)
-  if (tab) popupTab.set(wc, tab)
+  if (tab) { popupTab.set(wc, tab); open.set(tab, (open.get(tab) ?? 0) + 1); wc.once('destroyed', () => open.set(tab, Math.max(0, (open.get(tab) ?? 1) - 1))) }
   for (const cb of listeners) { try { cb({ window: win, contents: wc, opener, tab, owner: o.owner }) } catch (e) { console.warn('[desktop] popup listener failed', (e as Error).message) } }
   return wc
 }
@@ -124,7 +135,7 @@ function openPopup(opener: WebContents, o: { owner: boolean; width: number; heig
  * Wires window.open and link handling for one web guest (`file`: an HTML file page; `bot`: a Bot's session) or for a popup window opened by one (nested popups follow the tab behind them).
  * Returns nothing: the handler lives on `wc`.
  */
-export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean }): void {
+export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean; external?: (url: string) => void }): void {
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
     if (o.file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
       const host = wc.hostWebContents
@@ -132,20 +143,23 @@ export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: b
       return { action: 'deny' }
     }
     const tab = tabOf(wc), host = hostOf(wc)
+    if (o.external && isPromptableExternally(url)) { if (gestureActive(gestures.get(wc.id), Date.now())) { gestures.delete(wc.id); o.external(url) } return { action: 'deny' } } // a mail, phone or app link the owner clicked: asked about, then handed to the OS
     const d = popupDecision(url, disposition, features)
     if (d.kind === 'deny') return { action: 'deny' }
     if (!gestureActive(gestures.get(wc.id), Date.now())) { // not from a click or key: blocked, as Chrome does
       const page = tab?.getURL() ?? wc.getURL(), site = siteOfUrl(page)
-      if (o.bot || !tab || !popupAllowed(allowList(), site)) {
+      if (o.bot || !tab || !popupAllowed(allowListFor(wc), site)) {
         if (!o.bot && tab && site) { const n = (blocked.get(tab.id)?.n ?? 0) + 1; blocked.set(tab.id, { url: d.kind === 'tab' ? d.url : isWebUrl(url) ? url : '', site, n }); tell(tab, n, site) }
         else console.warn('[desktop] a popup was blocked (no user gesture)')
         return { action: 'deny' }
       }
     }
+    gestures.delete(wc.id) // one click, one window: the gesture is spent
     if (d.kind === 'tab' && !o.bot) {
       if (tab && host) host.send('web:open', { guestId: tab.id, url: d.url, ...(d.background ? { background: true } : {}) }) // from a popup too: a new Browser tab in the opener's window
       return { action: 'deny' }
     }
+    if (tab && (open.get(tab) ?? 0) >= MAX_POPUPS) { console.warn('[desktop] a popup was blocked (too many open)'); return { action: 'deny' } }
     // A popup (or, for a Bot's page, any new window: the Bot has no tab opener, so it stays a popup in the Bot's own session).
     const w = d.kind === 'popup' ? d.width : 800, h = d.kind === 'popup' ? d.height : 650
     const parent = host ? BrowserWindow.fromWebContents(host) : BrowserWindow.fromWebContents(wc)

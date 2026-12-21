@@ -43,3 +43,23 @@ export function toCodexInput(content: unknown): { type: string; text?: string; t
   for (const b of arr(content)) if (b.type === 'image' && b.source?.type === 'base64') out.push({ type: 'image', url: `data:${String(b.source.media_type)};base64,${String(b.source.data)}` })
   return out
 }
+
+/** ACP `ContentBlock[]`: pictures only when the agent said it takes them (`promptCapabilities.image`); otherwise they are left out and the words say so. */
+export function toAcpPrompt(content: unknown, imagesOk: boolean): { type: string; text?: string; data?: string; mimeType?: string }[] {
+  let text = words(content)
+  const out: { type: string; text?: string; data?: string; mimeType?: string }[] = []
+  let dropped = 0
+  for (const b of arr(content)) {
+    if (b.type !== 'image' || b.source?.type !== 'base64') continue
+    if (imagesOk) out.push({ type: 'image', data: String(b.source.data), mimeType: String(b.source.media_type) }); else dropped++
+  }
+  if (dropped) text += `\n\n(${dropped} picture${dropped === 1 ? ' was' : 's were'} not sent: this agent does not take images.)`
+  return [{ type: 'text', text }, ...out]
+}
+
+/** The Cursor SDK's message: the words and the pictures as `{ data, mimeType }` (a PDF has no slot and is refused before this). */
+export function toCursorMessage(content: unknown): { text: string; images: { data: string; mimeType: string }[] } {
+  const images: { data: string; mimeType: string }[] = []
+  for (const b of arr(content)) if (b.type === 'image' && b.source?.type === 'base64') images.push({ data: String(b.source.data), mimeType: String(b.source.media_type) })
+  return { text: words(content), images }
+}
