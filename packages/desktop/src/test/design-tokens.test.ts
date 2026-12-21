@@ -188,6 +188,10 @@ test('type tokens are whole px and the column is 960', () => {
 test('composer: radius 16, flat, neutral focus fill, 28px radius-8 buttons', () => {
   assert.match(composerCss, /\.cshell\.cshell \{[^}]*border-radius: 16px;[^}]*box-shadow: none/)
   assert.match(composerCss, /\.cshell\.cshell:focus-within \{ background: color-mix\(in srgb, var\(--surface-2\) 93%, var\(--text\)\); \}/)
+  // height: the shell has no height of its own; its fields set the floor, so a collapsed composer must still fail here
+  assert.match(composerCss, /\.cshell\.cshell textarea[^{]*\{[^}]*min-height: 36px/)
+  assert.match(composerCss, /\.cshell \.rich-field \{[^}]*min-height: 36px/)
+  assert.match(composerCss, /\.cshell\.cshell \{[^}]*padding: 10px 10px 8px/)
   assert.match(composerCss, /\.cshell-icon \{[^}]*width: 28px; height: 28px;[^}]*border-radius: 8px/)
   assert.match(composerCss, /\.cshell-send:not\(#x\) \{[^}]*border-radius: 50%/)
   assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
