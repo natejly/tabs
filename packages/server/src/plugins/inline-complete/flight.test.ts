@@ -40,7 +40,7 @@ test('two identical in-flight requests make one provider call; each leaves on it
   const r = rig()
   try {
     let open!: () => void
-    r.fake.gate = () => new Promise<void>((ok) => { open = ok })
+    r.fake.hold = () => new Promise<void>((ok) => { open = ok })
     const a = r.post('/api/complete', body({ streamId: 'a' }))
     await tick()
     const b = r.post('/api/complete', body({ streamId: 'b' }))
@@ -52,7 +52,7 @@ test('two identical in-flight requests make one provider call; each leaves on it
     assert.equal(r.fake.n, 1)
     assert.equal(r.engine.flights.sharedSize, 0)
     // a different caret text is a different call
-    r.fake.gate = undefined
+    r.fake.hold = undefined
     await r.post('/api/complete', body({ streamId: 'a', prefix: 'zzz(' }))
     assert.equal(r.fake.n, 2)
   } finally { r.cleanup() }
