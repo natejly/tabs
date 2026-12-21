@@ -9,12 +9,12 @@ html.glass [data-ui-layer] [role='separator'] { margin: 4px 8px; background: var
 html.glass .bot-picker, html.glass .cmp-suggest, html.glass .selection-quote {
   position: relative; isolation: isolate; border: 0; border-radius: var(--gr-4);
   background-color: var(--material-overlay); background-image: var(--glass-sheen);
-  box-shadow: 0 0 0 1px var(--glass-keyline), var(--glass-shadow-pop);
+  box-shadow: 0 0 0 var(--hairline) var(--glass-keyline), var(--glass-shadow-pop);
   -webkit-backdrop-filter: none; backdrop-filter: none; /* one blur layer at a time (budget B3): these are flat 90% fills */
 }
 html.glass .bot-picker::after, html.glass .cmp-suggest::after, html.glass .selection-quote::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1;
+  -webkit-mask: linear-gradient(var(--black) 0 0) content-box, linear-gradient(var(--black) 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1;
 }
 /* a select or menu opened inside a dialog adds no 4th blur */
 html.glass:has(.ui-scrim) [data-ui-layer].g-surface { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--surface-2); }
@@ -29,7 +29,7 @@ html.glass .palette-list li[aria-selected='true'] * { color: inherit; }
 
 /* ---- 3. dialogs and sheets (Dialog adds .g-surface.xl) ---- */
 html.glass .ui-dialog.g-surface { border: 0; border-radius: var(--gr-5); }
-html.glass .web-sheet, html.glass .modal { border: 0; border-radius: var(--gr-5); background-color: var(--material-overlay); box-shadow: 0 0 0 1px var(--glass-keyline), var(--glass-shadow-pop); }
+html.glass .web-sheet, html.glass .modal { border: 0; border-radius: var(--gr-5); background-color: var(--material-overlay); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline), var(--glass-shadow-pop); }
 
 /* Settings modal scrim: the dimmed backdrop gets a light 4px blur (a named blur surface in design-tokens.test.ts); no blur when transparency is reduced, contrast is raised or the window is unfocused */
 html.glass .settings-scrim { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
@@ -37,35 +37,35 @@ html.glass.glass-solid .settings-scrim, html.glass.hi-contrast .settings-scrim, 
 @media (prefers-contrast: more) { html.glass .settings-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 /* ---- 4. toasts: flat 92% fill, no blur; the card paints on ::before so the rim is a keyline plus a top highlight ---- */
-html.glass [data-sileo-viewport] [data-sileo-toast]::before { border: 0; border-radius: var(--gr-4); background: rgb(var(--g-bg-rgb) / .92); box-shadow: 0 0 0 1px var(--glass-keyline), inset 0 1px 0 var(--glass-rim-top), var(--glass-shadow-pop); }
+html.glass [data-sileo-viewport] [data-sileo-toast]::before { border: 0; border-radius: var(--gr-4); background: color-mix(in srgb, var(--g-bg) 92%, transparent); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline), inset 0 1px 0 var(--glass-rim-top), var(--glass-shadow-pop); }
 
 /* ---- 5. tooltips ---- */
-html.glass .ui-tip { border: 0; border-radius: var(--gr-2); background: color-mix(in srgb, var(--material-overlay) 96%, transparent); box-shadow: 0 0 0 1px var(--glass-keyline), var(--glass-shadow); }
+html.glass .ui-tip { border: 0; border-radius: var(--gr-2); background: color-mix(in srgb, var(--material-overlay) 96%, transparent); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline), var(--glass-shadow); }
 
 /* ---- 6. quick entry: the window is the rounded vibrancy panel; the card is a light tint over it ---- */
-html.glass .quick-card { background: rgb(var(--g-bg-rgb) / calc(.30 * var(--glass-k))); border: 0; box-shadow: none; border-radius: 0; margin: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
-html.glass .quick-bot { border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline); }
+html.glass .quick-card { background: color-mix(in srgb, var(--g-bg) calc(100% * (.30 * var(--glass-k))), transparent); border: 0; box-shadow: none; border-radius: 0; margin: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass .quick-bot { border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline); }
 html.glass .quick-bot:hover, html.glass .quick-bot:focus-within { background-color: var(--material-control-hover); }
 
 /* ---- 7. browser: Chrome metrics stay (PR #1519); only the skin changes. Bar stays solid (a webview sits under it). ---- */
 html.glass .web-addr, html.glass .ab {
   border: 0; border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen);
-  box-shadow: 0 0 0 1px var(--glass-keyline);
+  box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
 }
 html.glass .web-addr::after, html.glass .ab::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none;
+  -webkit-mask: linear-gradient(var(--black) 0 0) content-box, linear-gradient(var(--black) 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none;
 }
 html.glass .web-addr:hover, html.glass .ab:hover { background-color: var(--material-control-hover); }
-html.glass .web-addr:focus-within, html.glass .ab.focus { border: 0; box-shadow: 0 0 0 1px var(--glass-keyline); outline: 3px solid var(--focus-ring-color); outline-offset: 0; background-color: var(--material-control); }
+html.glass .web-addr:focus-within, html.glass .ab.focus { border: 0; box-shadow: 0 0 0 var(--hairline) var(--glass-keyline); outline: 3px solid var(--focus-ring-color); outline-offset: 0; background-color: var(--material-control); }
 html.glass .web-bar .btn.icon, html.glass .web-bar .ui-btn.icon { border-radius: var(--gr-full); }
 html.glass .web-bar .btn.icon:hover:not(:disabled), html.glass .web-bar .ui-btn.icon:hover:not(:disabled) { background-color: var(--material-control-hover); }
 html.glass .web-bar .btn.icon.on, html.glass .web-bar .ui-btn.icon.on { background-color: var(--material-control-hover); color: var(--text); }
 
 /* ---- 8. remaining toolbars: coding tab, Stage panel header, Library, viewers ---- */
-html.glass .viewer-head.float { border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline), var(--glass-shadow); }
-html.glass .viewer-head:not(.float) { border-bottom: 1px solid var(--glass-sep); }
+html.glass .viewer-head.float { border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline), var(--glass-shadow); }
+html.glass .viewer-head:not(.float) { border-bottom: var(--hairline) solid var(--glass-sep); }
 html.glass .code-tab-head .btn.icon, html.glass .code-tab-head .ui-btn.icon, html.glass .stage-item-head .btn.icon, html.glass .stage-item-head .ui-btn.icon, html.glass .lib-bars .btn.icon, html.glass .lib-bars .ui-btn.icon, html.glass .viewer-head .btn.icon, html.glass .viewer-head .ui-btn.icon {
   border-radius: var(--gr-full); }
 html.glass .code-tab-head .btn.icon:hover:not(:disabled), html.glass .stage-item-head .btn.icon:hover:not(:disabled), html.glass .lib-bars .btn.icon:hover:not(:disabled), html.glass .viewer-head .btn.icon:hover:not(:disabled) { background-color: var(--material-control-hover); }
-html.glass .lib-bars input[type='search'], html.glass .lib-bars input[type='text'] { border-radius: var(--gr-full); background-color: var(--material-control); border: 0; box-shadow: 0 0 0 1px var(--glass-keyline); }
+html.glass .lib-bars input[type='search'], html.glass .lib-bars input[type='text'] { border-radius: var(--gr-full); background-color: var(--material-control); border: 0; box-shadow: 0 0 0 var(--hairline) var(--glass-keyline); }

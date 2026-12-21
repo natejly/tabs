@@ -1,5 +1,6 @@
 /** Bot colors: soft, mid-saturation, solid; picked from the agent id. */
 import { BLADE_COLORS as COLORS, BLADE_PATTERNS, type BladePattern } from '@boathouse/protocol'
+import { BEAN_DARK, BEAN_LIGHT } from './artColors'
 export { COLORS }
 export type BladeColor = keyof typeof COLORS
 export interface Blade { base: BladeColor; pattern: BladePattern }
@@ -17,7 +18,7 @@ export function lum(hex: string): number {
 const NAMES = Object.keys(COLORS) as BladeColor[]
 
 /** Eye ink: dark on light fills, light on darker ones. */
-export const inkFor = (hex: string): string => (lum(hex) < .25 ? '#F7F5EE' : '#1B1D22')
+export const inkFor = (hex: string): string => (lum(hex) < .25 ? BEAN_LIGHT : BEAN_DARK)
 
 /** FNV-1a of the id picks the color. */
 export function deriveBlade(id: string): Omit<Blade, 'pattern'> {

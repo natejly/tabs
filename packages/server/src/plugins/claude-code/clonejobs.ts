@@ -4,9 +4,8 @@ import path from 'node:path'
 import type { CodeRepo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { NO_EXEC } from './git.js'
+import { repoExecPairs, safeEnv } from './git.js'
 import { config } from './store.js'
-import { childEnv } from './term.js'
 
 /** Background project clones (P25): staged progress parsed from git, cancel, retry, and the SSH/HTTPS fallback. Jobs live in memory; the folder only joins the project list once git finishes. */
 export type CloneStage = 'connecting' | 'counting' | 'receiving' | 'resolving' | 'checkout'
@@ -67,9 +66,10 @@ export const listClones = (): CloneSnapshot[] => [...jobs.values()].map(snap).so
 export const getClone = (id: string): CloneSnapshot | undefined => { const j = jobs.get(id); return j && snap(j) }
 
 function attempt(j: Job, url: string, dir: string): Promise<{ ok: boolean; err: string }> {
-  return new Promise((resolve) => {
-    const args = [...NO_EXEC, '-c', 'protocol.ext.allow=never', '-c', 'protocol.file.allow=never', 'clone', '--progress', '--', url, dir]
-    const proc = env.spawn('git', args, { cwd: path.dirname(dir), env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' } as NodeJS.ProcessEnv })
+  // The folder the clone goes into may itself be a repo: its program settings are emptied, like every git run here (no attribute source: the clone's own LFS files must still be fetched).
+  return repoExecPairs(path.dirname(dir)).then((repo) => new Promise<{ ok: boolean; err: string }>((resolve) => {
+    const args = ['-c', 'protocol.ext.allow=never', '-c', 'protocol.file.allow=never', 'clone', '--progress', '--', url, dir]
+    const proc = env.spawn('git', args, { cwd: path.dirname(dir), env: safeEnv({ GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }, { repo }) })
     j.proc = proc
     let buf = '', tail = ''
     const timer = setTimeout(() => proc.kill('SIGTERM'), env.timeoutMs)
@@ -80,7 +80,7 @@ function attempt(j: Job, url: string, dir: string): Promise<{ ok: boolean; err: 
     proc.stderr?.on('data', (d: Buffer) => { buf += d.toString(); const parts = buf.split(/[\r\n]+/); buf = parts.pop()!; parts.forEach(line) })
     proc.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, err: errMsg(e) }) })
     proc.on('close', (code) => { clearTimeout(timer); if (buf) line(buf); resolve({ ok: code === 0, err: tail.trim() }) })
-  })
+  }), (e) => ({ ok: false, err: errMsg(e) }))
 }
 
 async function run(ctx: Ctx, j: Job, byHost: boolean): Promise<CloneSnapshot> {

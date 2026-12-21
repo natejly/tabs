@@ -48,7 +48,6 @@ const IMPORTS: Record<string, string[]> = {
 /** file -> built-in plugin id -> number of comparisons. Many are provider ids or card kinds that happen to equal a plugin id; they still pin plugin knowledge in core. */
 const IDS: Record<string, Record<string, number>> = {
   'approvals.ts': { 'canvas': 1, 'files': 1 },
-  'claude.ts': { 'activity': 1 },
   'context.ts': { 'files': 1, 'memory': 2 },
   'feel.ts': { 'computer': 1 },
   'http.ts': { 'activity': 1 },

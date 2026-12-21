@@ -4,6 +4,7 @@
 [ "$(id -un)" = chrome ] || { echo "the browser is started by the computer tool, not from the shell" >&2; exit 1; }
 export DISPLAY=:1
 box-display || exit 1
+eval "$(box-a11y-bus env 2>/dev/null)" # Chromium joins chrome's own accessibility bus, never the Bot's
 S=/home/chrome/run/cdp.sock
 if ! pgrep -r R,S,D -u chrome -f '[b]ox-cdp-broker' >/dev/null; then
   rm -f $S

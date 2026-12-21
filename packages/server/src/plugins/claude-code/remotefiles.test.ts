@@ -157,3 +157,18 @@ test('media and @files reach a session on another computer: the picture rides th
     fake.restore(); mem.level = orig; r.done()
   }
 })
+
+test('a remote diff never runs the repo external diff program, and every diff frame says so', async () => {
+  const r = rig()
+  try {
+    const marker = path.join(r.dir, '..', `extmark-${path.basename(r.dir)}`)
+    const prog = path.join(r.dir, '..', `extprog-${path.basename(r.dir)}.sh`)
+    fs.writeFileSync(prog, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 })
+    execFileSync('git', ['-C', r.dir, 'config', 'diff.external', prog])
+    const d = await r.get('/sessions/s1/diff')
+    assert.match(d.j.files.find((f: { path: string }) => f.path === 'a.txt').patch, /\+two/)
+    assert.equal(fs.existsSync(marker), false, 'the repo external diff program ran')
+    assert.ok(r.frames.filter((f) => f.type === 'exec' && /\s'?diff'?\s/.test(f.command)).every((f) => f.type === 'exec' && /--no-ext-diff/.test(f.command)))
+    fs.rmSync(prog, { force: true })
+  } finally { r.done() }
+})

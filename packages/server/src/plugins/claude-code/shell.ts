@@ -9,6 +9,7 @@ import { spawnRemote, type RemoteProcess } from '../../bridge-spawn.js'
 import { ptyEnv, spawnPtyAny, type PtyProc } from './term.js'
 import { absolutePath } from './worktreefiles.js'
 import { shimEnv } from './browsershim.js'
+import { redactSecrets } from '../../redact.js'
 
 /** Test seam: the stream that carries a remote shell. */
 export const remoteShell = { spawn: spawnRemote }
@@ -81,7 +82,7 @@ export function saveShell(ctx: Ctx, sh: OwnerShell): void {
   const write = (): void => {
     pendingSave.delete(sh.id)
     const { id, sessionId, kind, title, script, cwd, startedAt, machine, text, base } = sh
-    const saved: Saved = { id, sessionId, kind, title, script, cwd, startedAt, machine, text, base }
+    const saved: Saved = { id, sessionId, kind, title, script, cwd, startedAt, machine, text: redactSecrets(text), base } // what was printed (env, cat .env) stays out of the file; the live buffer is untouched
     try {
       fs.mkdirSync(dirOf(ctx), { recursive: true, mode: 0o700 })
       const tmp = `${fileOf(ctx, id)}.tmp`
