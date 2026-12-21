@@ -70,6 +70,8 @@ const NO_XCLIP = 'The clipboard tool did not run (the computer image may need a 
 
 /** Timing seams for tests. */
 export const timing = { settleMs: 400, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }
+/** Keys a Bot has pressed down with key_down and not yet released, per Bot. The password guard judges a new key together with these. */
+const heldKeys = new Map<string, Set<string>>()
 const counts = new WeakMap<TurnState, number>()
 /** Count one acting action against the turn's cap (shared with computer_window). False when the cap is spent. */
 export function takeAction(turn: TurnState): boolean {
@@ -394,8 +396,25 @@ export const computerTool: ToolDef = {
     const da = toDisplayAction(i)!
     if (da.type === 'type' && control.active(id)) return held(c, action)
     // A held printable key types into the focused field like `key` does; releasing one types nothing.
-    const typesText = da.type === 'type' || (da.type === 'key' && keyTypesText(da.keys)) || ((da.type === 'keydown' || da.type === 'hold') && keyTypesText(da.key))
+    // Keys already held down (key_down) count too: a held shift or ctrl turns the next key into a chord (shift+Insert and ctrl+v paste), and hold/keydown run without --clearmodifiers.
+    const downKeys = heldKeys.get(id)
+    const withHeld = (k: string): string => (downKeys?.size ? [...downKeys!, k].join('+') : k)
+    const typesText = da.type === 'type' || (da.type === 'key' && keyTypesText(downKeys?.size ? da.keys.trim().split(/\s+/).map(withHeld).join(' ') : da.keys)) || ((da.type === 'keydown' || da.type === 'hold') && keyTypesText(withHeld(da.key)))
     if (typesText && (await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
+    if (da.type === 'keydown' || da.type === 'keyup') {
+      await d.input(id, da, { signal: c.signal })
+      const set = heldKeys.get(id) ?? new Set<string>()
+      if (da.type === 'keydown') set.add(da.key.toLowerCase())
+      else set.delete(da.key.toLowerCase())
+      if (set.size) heldKeys.set(id, set)
+      else heldKeys.delete(id)
+      await timing.sleep(timing.settleMs)
+      const s = await shot(c, d)
+      if (!s.kept) return OWNER_HAS_IT
+      const { map, obs } = await look(c, sb, s.sig)
+      const fb = stepFeedback(c.turn, stepKey(i), obs, typeof i.expect === 'string' ? i.expect : undefined)
+      return cap(`Done: ${label(i)}. A fresh screenshot is attached.${fb ? `\n${fb}` : ''}${map ? `\n${map}` : ''}`)
+    }
     if (action === 'mouse_move') {
       await d.input(id, da, { signal: c.signal })
       return `Moved the pointer to [${raw![0]}, ${raw![1]}].`
