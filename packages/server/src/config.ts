@@ -55,3 +55,18 @@ export function ensureToken(dataRoot: string): string {
   fs.chmodSync(f, 0o600)
   return token
 }
+
+/** The `tabs` command's own token (`cli.json`, 0600): an owner who cannot approve cards, change trust settings or mint a working pairing code (auth.ts). The owner token in server.json is never read by the command. */
+export function ensureCliToken(dataRoot: string): string {
+  const f = path.join(dataRoot, 'cli.json')
+  try {
+    const t = JSON.parse(fs.readFileSync(f, 'utf8')).token
+    if (typeof t === 'string' && t.length >= 32) return t
+  } catch {
+    /* create below */
+  }
+  const token = crypto.randomBytes(32).toString('hex')
+  fs.writeFileSync(f, JSON.stringify({ token }), { mode: 0o600 })
+  fs.chmodSync(f, 0o600)
+  return token
+}
