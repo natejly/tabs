@@ -197,6 +197,12 @@ export function applyLook(look: LookIn): void {
   try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars, glass, flags, css })) } catch { /* no storage */ }
 }
 
+/** NM-020: the traffic lights' real place from main (win.getWindowButtonPosition + the OS's pitch): the window row, the sidebar toggle and the first sidebar row line up with them. Pure so a test reads the vars. */
+export const chromeVars = (m: { x: number; cy: number; w: number }): Record<string, string> => ({ '--traffic-x': `${m.x}px`, '--traffic-cy': `${m.cy}px`, '--traffic-w': `${m.w}px` })
+export function applyChromeMetrics(m: { x: number; cy: number; w: number }): void {
+  for (const [k, v] of Object.entries(chromeVars(m))) document.documentElement.style.setProperty(k, v)
+}
+
 /** Run before React renders: replays the last applied look (no flash of default theme/accent on relaunch). */
 export function prepaint(): void {
   try {
