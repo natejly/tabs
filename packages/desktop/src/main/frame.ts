@@ -7,10 +7,14 @@ export const FRAME_GAP = 8
 /** macOS standard window button since Big Sur. */
 export const TRAFFIC_BUTTON = 14
 
-/** Native macOS button pitch (center to center). Electron keeps native spacing. */
+/** Button pitch (centre to centre) before macOS 26. AppKit fixes it; Electron sets the origin only (LIMITS.md L-05). */
 export const TRAFFIC_PITCH = 20
-/** Native cluster width: 3 buttons at native pitch. */
+/** macOS 26 and later: measured 23 pt pitch on 14 pt buttons (capture NM-D1 chrome-metrics: circles at x 12 / 35 / 58). */
+export const TRAFFIC_PITCH_26 = 23
+/** Cluster width before macOS 26: 3 buttons at that pitch. */
 export const TRAFFIC_CLUSTER = TRAFFIC_PITCH * 2 + TRAFFIC_BUTTON
+/** Cluster width on macOS 26 and later. */
+export const TRAFFIC_CLUSTER_26 = TRAFFIC_PITCH_26 * 2 + TRAFFIC_BUTTON
 /** Lights' left inset from the window corner: Chrome's x=20 on macOS 15 and earlier (chrome-visual-002). Mirrored by --traffic-inset in openbot.css. */
 export const TRAFFIC_INSET = 20
 /** The window row's height (.window-row, .top-rail): one drag strip across the window top, above the sidebar and the main panel. Chrome's kTabStripHeight is 41 (6 top gap + 35 tab); the panel below is pulled up 1px so the toolbar overlaps it (kTabstripToolbarOverlap), 41 + 46 - 1 = 86. */
@@ -24,9 +28,15 @@ export const TRAFFIC_Y = TOP_RAIL_CENTRE - TRAFFIC_BUTTON / 2 // 12
 export const railInset = () => (RAIL_MIN - RAIL_TILE) / 2
 
 /** macOS window chrome. Other platforms get the default frame. */
-/** macOS 26 (Darwin 25+) draws a 62x18 button box that Chrome pins at x=12, y=10 (chrome-visual-002); earlier releases use the 54x16 box at x=20, y=11. */
-export const TRAFFIC_26 = { x: 12, y: 10 }
+/** macOS 26 (Darwin 25+): HIG unified compact row puts the lights at x 12 (REFERENCE-HIG 4.1). Electron places the 14 pt circle's top edge at y, so y is the shared line minus half a button (measured: y 10 drew the centre at 17 on a row whose line is 19). */
+export const TRAFFIC_26 = { x: 12, y: TRAFFIC_Y }
 export const isMacOS26 = (osRelease: string) => Number.parseInt(osRelease, 10) >= 25
+
+/** Where the lights are for this release: origin x, centre y and cluster width, as the renderer's --traffic-x, --traffic-cy and --traffic-w (main/chromeMetrics.ts publishes them after the window shows). `pos` is win.getWindowButtonPosition() when Electron reports one. */
+export function trafficMetrics(osRelease: string, pos: { x: number; y: number } | null): { x: number; cy: number; w: number } {
+  const o = pos ?? (isMacOS26(osRelease) ? TRAFFIC_26 : { x: TRAFFIC_INSET, y: TRAFFIC_Y })
+  return { x: o.x, cy: o.y + TRAFFIC_BUTTON / 2, w: isMacOS26(osRelease) ? TRAFFIC_CLUSTER_26 : TRAFFIC_CLUSTER }
+}
 
 export function darwinFrame(platform: string, osRelease = '') {
   if (platform !== 'darwin') return {}
