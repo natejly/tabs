@@ -220,6 +220,17 @@ export async function* sse(res: Response, idleMs = 90_000, tag?: { provider: str
  */
 export const GUARDED: FetchPolicy = { retries: 0, get timeoutMs() { return ttftCapMs() }, timeoutError: (ms) => new TtftTimeout(ms) }
 
+/** Cuts `text` at the first occurrence of any stop string (the stop itself is dropped); for APIs with no stop field. */
+export function cutAtStop(text: string, stop?: string[]): { text: string; stopped: boolean } {
+  let at = -1
+  for (const s of stop ?? []) {
+    if (!s) continue
+    const i = text.indexOf(s)
+    if (i >= 0 && (at < 0 || i < at)) at = i
+  }
+  return at < 0 ? { text, stopped: false } : { text: text.slice(0, at), stopped: true }
+}
+
 /** POST JSON; a non-2xx answer becomes a ProviderError with the provider's own message. */
 export async function postJson(provider: string, f: typeof fetch, url: string, key: string, body: unknown, signal?: AbortSignal, policy?: FetchPolicy): Promise<Response> {
   // retried on 429/5xx/network error before any body is read: the model has not started streaming, so a repeat is safe

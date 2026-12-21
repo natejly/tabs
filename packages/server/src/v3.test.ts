@@ -11,7 +11,7 @@ import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import type { PluginManifest } from './plugins/types.js'
 import { addMac, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
-import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { BUILTIN, LEGACY_PLUGINS } from './plugins/builtin.js'
 import { kvSet } from './db.js'
 import { systemBlocks } from './prompt.js'
 import { buildSnapshot } from './snapshot.js'
@@ -49,10 +49,11 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'genui', 'files', 'favicon', 'code', 'google', 'notify', 'claude-code', 'codex-cli', 'boathouse-browser', 'ownerprofile', 'selfimprove', 'recovery', 'python']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'genui', 'files', 'favicon', 'code', 'google', 'notify', 'code-mcp', 'claude-code', 'codex-cli', 'cursor-cli', 'grok-cli', 'acp-engine', 'boathouse-browser', 'ownerprofile', 'selfimprove', 'recovery', 'python']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'transcription', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'steerplan', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'codex-cli', 'briefings', 'capture', 'boathouse-browser', 'backup', 'librarybackup', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'handoff', 'insight', 'selfimprove', 'recovery', 'claude-plan', 'recommended', 'python', 'botthreads', 'chatprefs', 'missions', 'workflows', 'usage', 'fakebox'])
+    // the catalog lists every built-in in BUILTIN order (a hard-coded copy went stale with each new plugin), then the test's own fakebox
+    assert.deepEqual(cat.map((p) => p.id), [...BUILTIN.map((m) => m.id), 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
@@ -66,7 +67,9 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
     const folded = ctx.plugins.list().filter((m) => m.partOfCore).map((m) => m.id)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', 'crew', 'ctxtree', 'ambition', 'recovery', 'handoff', 'insight', 'botthreads', 'chatprefs', 'missions', 'workflows', 'steerplan', 'proactive', ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
+    const always = ctx.plugins.list().filter((m) => m.alwaysOn).map((m) => m.id) // read from the registry: a hand copy went stale with each new always-on plugin (bookmarks, ...)
+    assert.ok(['crew', 'ctxtree', 'ambition', 'recovery', 'handoff', 'insight', 'botthreads', 'chatprefs', 'missions', 'workflows', 'steerplan', 'proactive', 'bookmarks'].every((id) => always.includes(id)))
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', ...always, ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 

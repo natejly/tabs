@@ -101,6 +101,21 @@ test('Claude Code on its own login is not ready until that sign-in says so', opt
   assert.equal(sessions(w.ctx).list().length, 0)
 }, 'cli'))
 
+// GP-2: production Bots start general (no claude-code in their list). The suite's Bots keep the six (testutil extraDefaults), so this pins owner start on a production-default Bot.
+test('a start works when no Bot, the main Bot included, has claude-code in its list', opts, () => world(async (w) => {
+  w.ctx.plugins.extraDefaults = []
+  const six = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
+  const main = w.ctx.agents.ensureMain()
+  for (const a of [main, ...w.ctx.agents.list()]) w.ctx.agents.update(a.id, { plugins: (w.ctx.agents.get(a.id)!.plugins ?? w.ctx.plugins.defaultIds()).filter((i) => !six.includes(i)) })
+  for (const a of w.ctx.agents.list()) assert.ok(!six.some((i) => w.ctx.plugins.idsFor(a).includes(i)), `${a.name} has none of the six`)
+  const r = await w.post(w.as('owner'), body())
+  assert.equal(r.status, 200)
+  const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+  assert.equal(s.agentId, main.id)
+  assert.equal(w.fakes.length, 1)
+  assert.equal(w.ctx.tx.page(main.id).filter((e) => e.body.kind === 'approval').length, 0)
+}))
+
 test('a start: source user, no start card, a new worktree when asked, the prompt is the owner message, the mode rides the record', opts, () => world(async (w) => {
   const r = await w.post(w.as('owner'), body({ model: 'opus', mode: 'ask', workspace: 'new' }))
   assert.equal(r.status, 200)
