@@ -17,8 +17,7 @@ body { font-size: var(--t-13); line-height: var(--lh-13); } /* the 13 pt body (N
 }
 html.vibrant .main { background: var(--bg); }
 .rail-tile.active { background: var(--accent-soft); box-shadow: none; }
-.rail-row.active { background: var(--sel-bg); color: var(--sel-fg); box-shadow: none; } /* NM-005: --sel-* follows the window's state */
-.rail-tile:hover:not(.active), .rail-row:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.rail-tile:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 
 /* Cards are the lightest surface. Light mode strokes them; dark mode separates by tint alone. */
 .card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: var(--hairline) solid var(--border); border-radius: var(--radius-md); }

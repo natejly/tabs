@@ -6,9 +6,6 @@ import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type R
 import { RailResizer } from './RailResizer'
 import { hasFiles } from '../lib/drop'
 import { hasFolder, stashDrop } from '../lib/railDrop'
-import { FOOTER_LINKS, useFooterHidden, setFooterHidden, type FooterLinkId } from '../lib/railFooter'
-import { tabKindOf } from '../lib/tabKinds'
-import { openItem } from '../lib/stage'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
@@ -34,7 +31,8 @@ import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { DuoIcon, Icon } from './icons'
 import { UpdateEverything } from './UpdateEverything'
-import { remoteBehind, summarize, useDesktopUpdate, useProviderUpdates, useRemoteServers } from '../lib/updates'
+import { useRemoteServers } from '../lib/updates'
+import { useUpdateReady } from '../lib/useUpdateReady'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { appKey } from '../lib/inEditor'
@@ -51,16 +49,15 @@ import { PinnedSiteIcon } from './PinnedSiteIcon'
 import { railPicked } from '../lib/railHidden'
 import { useEnterIds } from '../lib/useEnterIds'
 import { useGlass } from '../lib/glass'
-import { mainPreview, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
-import { railTime } from '../lib/railTime'
 
-const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
-  { view: 'library', get label() { return t('Library') }, icon: 'library' },
-  { view: 'settings', get label() { return t('Settings') }, icon: 'gear' },
-]
+/** The foot's Library and Settings buttons (with the New Bot + above them, the foot is exactly these three). */
+const FOOT = [
+  { get label() { return t('Library') } },
+  { get label() { return t('Settings') } },
+] as const
 
 type TileProps = {
-  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail' | 'sites'; main?: boolean; shortcut?: string; /** Show Bot names: the name under the icon, inside the tile so the selected tint wraps both. */ caption?: string; /** Liquid Glass: the Messages-style row's text column. Ignored while the option is off. */ row?: { name: string; preview?: string; time?: string }
+  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail' | 'sites'; main?: boolean; shortcut?: string; /** Show Bot names: the name under the icon, inside the tile so the selected tint wraps both. */ caption?: string;
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   /** Files dropped from Finder on this row: open it and attach them to its composer. */ onFiles?(files: File[]): void
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
@@ -70,13 +67,11 @@ const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed =
 /** The main Bot cannot be reordered: a drag source only (no reorder state, no drop target). */
 const MAIN_DRAG: NonNullable<TileProps['drag']> = { start() {}, end() {}, over() {}, drop() {} }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, caption, row, onClick, onContextMenu, onHover, children, drag, onFiles }: TileProps) {
-  const glass = useGlass()
+function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, caption, onClick, onContextMenu, onHover, children, drag, onFiles }: TileProps) {
   const [fileOver, setFileOver] = useState(false)
-  const asRow = glass && !!row
   const btn = (
       <button
-        className={`${asRow ? 'rail-row' : 'rail-tile'} ${className}${caption && !asRow ? ' captioned' : ''}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
+        className={`rail-tile ${className}${caption ? ' captioned' : ''}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         data-filedrop={fileOver || undefined}
@@ -86,25 +81,17 @@ function Tile({ label, description, tip = label, active, className = '', style, 
         onDragLeave={onFiles ? (() => setFileOver(false)) : undefined}
         onDrop={(drag || onFiles) ? ((e) => { setFileOver(false); const fs = Array.from(e.dataTransfer.files); if (onFiles && hasFiles(e.dataTransfer) && fs.length && !hasFolder(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); onFiles(fs) } else drag?.drop(e, e.currentTarget) }) : undefined}
       >
-        {asRow ? <>
-          <span className="rail-row-av">{children}</span>
-          <span className="rail-row-name truncate">{row.name}</span>
-          <span className="rail-row-time">{row.time}</span>
-          <span className="rail-row-pre">{row.preview}</span>
-        </> : <>
-          {children}
-          {caption && <span className="rail-label truncate" aria-hidden="true">{caption}</span>}
-        </>}
+        {children}
+        {caption && <span className="rail-label truncate" aria-hidden="true">{caption}</span>}
       </button>
   )
-  return asRow ? btn : <Tip label={tip} side="right">{btn}</Tip>
+  return <Tip label={tip} side="right">{btn}</Tip>
 }
 
 type Menu =
   | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean; del?: boolean }
   | { kind: 'crew'; crew: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
   | { kind: 'site'; pin: PinnedSite; x: number; y: number }
-  | { kind: 'footer'; id: FooterLinkId; x: number; y: number }
 
 /** Small inline popover to rename a crew, anchored to a rail tile. Saves on blur. */
 function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
@@ -142,8 +129,6 @@ export function Sidebar() {
   const confirmDelete = (copy: Parameters<typeof askConfirm>[0]): Promise<boolean> => settings?.confirmDelete === false ? Promise.resolve(true) : askConfirm({ ...copy, danger: true }) // Settings > General > Confirm before deleting
   const names = settings?.showBotNames === true // Show Bot names: a small name under each Bot and pinned-site icon
   const glass = useGlass()
-  const [q, setQ] = useState('') // the glass search capsule: filters rows by name
-  const hit = (name: string) => !glass || !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase())
   const [menu, setMenu] = useState<Menu | null>(null)
   const say = (m: string) => showToast(m, { ms: 6000 })
   useEffect(() => on('new-crew', () => setNaming([])), [])
@@ -185,9 +170,6 @@ export function Sidebar() {
   }, [waitingKey])
 
   const allBots = agents.filter((a) => a.kind === 'bot')
-  // Glass rows preview each Bot's last message: the chat lists are fetched once per Bot, then kept fresh by the `threads` frames.
-  useThreadsTick()
-  useEffect(() => { if (glass) for (const a of allBots) if (!threadsLoaded(a.id)) api.threads(a.id).then((l) => { if (!threadsLoaded(a.id)) setThreads(a.id, l) }).catch(() => {}) }, [glass, allBots.map((a) => a.id).join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const ownerId = selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
   const openPin = (p: PinnedSite) => openPinned(p, setView)
   // A pin made before workspaces still has its page in a Bot's tab set: it leaves the set once (the pin loads on first open, from its last address).
@@ -278,20 +260,19 @@ export function Sidebar() {
   const stateOf = (a: Agent, active: boolean) => rowState({ error: failed(a), needsYou: a.status === 'waiting', status: a.status, unread: (unread.has(a.id) || !!a.markedUnread) && !active })
   const state = (a: Agent, s: RowState) => <BotLabel agent={a.role && a.name.toLowerCase().includes(a.role.toLowerCase()) ? { ...a, role: undefined } : a} meta={rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : CALLS.idle)} />
   /** The Bot's character with its status as the mood. */
-  const face = (a: Agent) => <BotCrewmate agent={a} size={glass ? 38 : RAIL_AV} mood={railMood(a, failed(a))} />
+  const face = (a: Agent) => <BotCrewmate agent={a} size={RAIL_AV} mood={railMood(a, failed(a))} />
   /** Count bubble in the given color: approvals pending, else a plain dot for unread. */
   const bubble = (b: ReturnType<typeof railBubble>, hex: string, noun?: 'unread') => b && (
     <span className={`rail-count${b === 'dot' ? ' dot' : ''}`} style={{ '--tile-bot': hex } as CSSProperties} role="img" aria-label={b === 'dot' ? t('Unread messages') : noun ? `${b.n} unread` : `${b.n} ${b.n === 1 ? 'approval' : 'approvals'} waiting`}>{b === 'dot' ? '' : b.n}</span>
   )
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
-    if (!a || !hit(a.name)) return null
+    if (!a) return null
     const active = view === 'chat' && selectedId === a.id
     const st = stateOf(a, active)
-    const last = glass ? mainPreview(threadsOf(a.id)) : null
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropFiles(a.id, fs)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names && !glass ? a.name : undefined} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropFiles(a.id, fs)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
@@ -322,29 +303,27 @@ export function Sidebar() {
   })
   const siteTile = (p: PinnedSite) => {
     const label = pinLabel(p)
-    if (!hit(label)) return null
     const itemId = pinItemId(p.id)
     const active = view === 'site' && ws.active === p.id
     const count = titleCount(p.title)
     const hue = `hsl(${siteHue(p.url)} 45% 45%)`
     const note = count ? `${count} unread` : undefined
     return (
-      <Tile key={p.id} id={p.id} shortcut={slot(`site:${p.id}`)} list="sites" label={label} description={note} tip={note ? `${label} · ${note}` : label} active={active} caption={names ? label : undefined} row={{ name: label, preview: new URL(p.url, 'http://x').hostname.replace(/^www\./, ''), time: '' }} style={{ '--tile-bot': hue } as CSSProperties} className="rail-site" onClick={() => openPin(p)} onContextMenu={siteCtx(p)} drag={siteDrag(p)}>
+      <Tile key={p.id} id={p.id} shortcut={slot(`site:${p.id}`)} list="sites" label={label} description={note} tip={note ? `${label} · ${note}` : label} active={active} caption={names && !glass ? label : undefined} style={{ '--tile-bot': hue } as CSSProperties} className="rail-site" onClick={() => openPin(p)} onContextMenu={siteCtx(p)} drag={siteDrag(p)}>
         <PinnedSiteIcon pin={p} />
         {bubble(count ? { n: count } : null, hue, 'unread')}
       </Tile>
     )
   }
   const crewTile = (c: Crew, memberIds: string[]) => {
-    if (!hit(c.name)) return null
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} row={{ name: c.name, preview: `${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`, time: '' }} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)} onFiles={(fs) => dropFiles(c.id, fs)}>
-          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={glass ? 38 : RAIL_FOLDER_AV} /></span>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)} onFiles={(fs) => dropFiles(c.id, fs)}>
+          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={RAIL_FOLDER_AV} /></span>
           {bubble(unread.has(c.id) && !active ? 'dot' : null, 'var(--accent)')} {/* --sec can be near the dark rail ground; the accent reads in both themes */}
         </Tile>
-        <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
+        {!glass && <span className="rail-label truncate" aria-hidden="true">{c.name}</span>}
       </div>
     )
   }
@@ -468,7 +447,6 @@ export function Sidebar() {
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
-  const kbd = /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
   // Main Bot stays out of the layout (the server rejects it there) and renders with the other ungrouped Bots.
   const recentIds = home ? [home.id, ...model.recent] : model.recent
   // ⌘1-9 open Bots in the order the rail renders them, then the pinned sites; badges come from data-shortcut={slot(id)}.
@@ -492,37 +470,29 @@ export function Sidebar() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [select])
-  const navBtn = (n: (typeof FOOT)[number]) => (
-    <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} label={n.label} active={view === n.view} row={{ name: n.label }} className="rail-nav-row" onClick={() => setView(n.view)}><DuoIcon name={n.icon} /></Tile>
-  )
-  const footerHidden = useFooterHidden()
+  // The foot is exactly + / Library / Settings. Search, the PR and Issue links, Usage, Update and the plugin foot slot moved out (see the LG-RAIL spec); the Update dialog opens from Settings or Check for Updates…
   const [updating, setUpdating] = useState(false)
   const remote = useRemoteServers(settings?.plugins?.sshenv?.enabled === true)
-  const upd = summarize(useDesktopUpdate(), useProviderUpdates().state, remoteBehind(remote.state))
-  const footerAll: { id: FooterLinkId; label: string; icon: 'pr' | 'issue' | 'usage'; open(): void }[] = [
-    { id: 'prs', label: t('Pull requests'), icon: 'pr', open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'pulls', ref: 'all', botId: id, title: t('Pull requests') }, { beside: true }), 60) } },
-    // Issues is its own package (P79): the link shows once that page registers its tab kind.
-    ...(tabKindOf('issues') ? [{ id: 'issues' as const, label: t('Issues'), icon: 'issue' as const, open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'issues', ref: 'all', botId: id, title: t('Issues') }, { beside: true }), 60) } }] : []),
-    { id: 'usage', label: t('Usage'), icon: 'usage', open: () => navigate('usage') },
-  ]
-  const footer = footerAll.filter((l) => !footerHidden.includes(l.id))
+  const upd = useUpdateReady()
+  useEffect(() => on('open-update', () => setUpdating(true)), [])
   const shownPins = model.pinned.length > 0 || !!dragId
+  const railRef = useRef<HTMLElement>(null)
+  // The active Bot stays fully in view: on load, when the selection changes, and whenever the list's height changes (a window resize, or the load notice appearing under it and taking space).
+  useEffect(() => {
+    if (view !== 'chat' || !selectedId) return
+    const list = railRef.current?.querySelector<HTMLElement>('.rail-scroll')
+    if (!list) return
+    const show = () => list.querySelector<HTMLElement>(`[data-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    show()
+    if (typeof ResizeObserver === 'undefined') return
+    let h = list.clientHeight
+    const ro = new ResizeObserver(() => { if (list.clientHeight !== h) { h = list.clientHeight; show() } })
+    ro.observe(list)
+    return () => ro.disconnect()
+  }, [selectedId, view, agents.length])
   return (
-    <nav className="rail" aria-label={t('Main')} {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
+    <nav ref={railRef} className="rail" aria-label={t('Main')} {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
       <RailResizer />
-      {glass && (
-        <div className="rail-glass-head">
-          <button className="g-round lg rail-new" aria-label={t('New Bot')} title={t('New Bot')} onClick={() => setEditor({})}><Icon name="plus" size={16} /></button>
-          <div className="g-capsule rail-search">
-            <Icon name="search" size={14} />
-            <input value={q} placeholder={t('Search')} aria-label={t('Search Bots')} onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') { e.stopPropagation(); setQ(''); e.currentTarget.blur() }
-                else if (e.key === 'ArrowDown') { e.preventDefault(); document.querySelector<HTMLElement>('.rail .rail-scroll [data-nav-item]')?.focus() }
-              }} />
-          </div>
-        </div>
-      )}
       <div className="rail-scroll" onKeyDown={arrows}>
         {shownPins && (
           <div className={`rail-pins rail-group${over?.id === 'pin' ? ' over' : ''}${model.pinned.length === 0 ? ' empty' : ''}`} {...pinZone} role="group" aria-label={t('Pinned')}>
@@ -536,13 +506,13 @@ export function Sidebar() {
           <div className="rail-group" role="group" aria-label={devMode ? t('Recent') : t('Bots')}>{recentIds.map((id) => item(id, 'rail'))}</div>
         )}
         {unlisted.length > 0 && (
-          <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} row={{ name: 'Hidden', preview: `${unlisted.length} Bots`, time: '' }} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
+          <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
             <span className="bench-n tnum">{unlisted.length}</span>
           </Tile>
         )}
         {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}
         {devMode && benchAgents.length > 0 && (
-          <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} row={{ name: 'Bench', preview: `${benchAgents.length} unused or archived`, time: '' }} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
+          <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
             <span className="bench-n tnum">{benchAgents.length}</span>
           </Tile>
         )}
@@ -559,16 +529,14 @@ export function Sidebar() {
       </div>
       <HostPressureNotice />
       <div className="rail-nav">
-        {navBtn(FOOT[0]!)}
-        {!glass && <Tile id="more" shortcut="new" label={t('Search')} tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
-        {navBtn(FOOT[1]!)}
-        {footer.map((l) => (
-          <Tile key={l.id} label={l.label} active={false} row={{ name: l.label }} className="rail-nav-row" onClick={l.open} onContextMenu={(e) => { e.preventDefault(); setMenu({ kind: 'footer', id: l.id, x: e.clientX, y: e.clientY }) }}><DuoIcon name={l.icon} /></Tile>
-        ))}
-        {upd.show && <Tile label={t('Update')} tip="Update Tabs, your coding CLIs and your remote servers" active={false} row={{ name: 'Update' }} className="rail-nav-row" onClick={() => setUpdating(true)}><DuoIcon name="update" /></Tile>}
-        <PluginPanels slot="rail-nav" />
+        <Tile id="new" label={t('New Bot')} className="rail-new" active={false} onClick={() => setEditor({})}><Icon name="plus" size={20} /></Tile>
+        <Tile key="library" shortcut="files" label={FOOT[0].label} active={view === 'library'} onClick={() => setView('library')}><DuoIcon name="library" /></Tile>
+        <Tile key="settings" shortcut="settings" label={FOOT[1].label} description={upd.show ? t('An update is ready') : undefined} active={view === 'settings'} onClick={() => setView('settings')}>
+          <DuoIcon name="gear" />
+          {upd.show && <span className="rail-update-dot" data-testid="update-dot" aria-hidden="true" />}
+        </Tile>
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : menu.kind === 'footer' ? [{ label: `Hide ${FOOTER_LINKS.find((l) => l.id === menu.id)?.label ?? 'link'}`, icon: 'x', onSelect: () => setFooterHidden(menu.id, true) }] : crewMenu(menu)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : crewMenu(menu)} />}
       {renamingCrew && (
         <NamePop anchor={renamingCrew.id} label={t('Crew name')} initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
           onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(notifyError) }} />
