@@ -42,6 +42,8 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Stays out of a new Bot's starting list (and out of "On for new Bots") even when `defaultEnabled`; the owner adds it per Bot. Stored Bots are never touched. */
+  optIn?: boolean
   /** Installable apps are turned on for every Bot when first seen. `false` skips that: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
   autoEnable?: false
   /** Slot implementations this plugin offers (built-in plugins only). */
