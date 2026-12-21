@@ -12,6 +12,9 @@ import { BUILTIN } from './plugins/builtin.js'
 import { createCtx, type Ctx } from './ctx.js'
 import { TOKEN_TTL_MS } from './plugins/devices/index.js'
 
+/** The optIn coding plugins: a new Bot does not get them in production, the suite's Bots do (tests that care set `ctx.plugins.extraDefaults = []`). */
+export const CODING_FAMILY = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
+
 // readPower() shells out to `pmset`; a PATH stub that reports mains keeps tests from depending on the host's battery (policy() pauses indexing under 20%).
 const pmsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pmset-'))
 fs.writeFileSync(path.join(pmsetDir, 'pmset'), "#!/bin/sh\necho \"Now drawing from 'AC Power'\"\n", { mode: 0o755 })
@@ -96,7 +99,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
     hidden: true, suggestable: false, defaultEnabled: false,
     provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
   }
-  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer'] /* the suite's Bots keep Bot computers; default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer', ...CODING_FAMILY] /* the suite's Bots keep Bot computers and the six coding plugins (production Bots start general: optIn); default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.update(ctx.agents.ensureMain().id, { autoMode: false }) // Auto is the product default; its tests opt in (no OpenAI key here, so Auto would park an unresolved card)
   ctx.settings.put({ pauseWhenLocked: false, pauseWhenLowPower: false /* this host's lock screen or Low Power Mode must not decide a test (P01) */, autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false }, allowUnsignedPlugins: true, loop: { toolSearch: 'off', ctxtree: false } /* the default model is claude-cli now: auto would defer tools behind tool_search, and the unset tree would tag every message with <m id/>; the suite's scripted calls expect neither (their tests opt in) */ }, 'owner') // production defaults are on; tests opt in
   const wakes: { botId: string; text: string }[] = []

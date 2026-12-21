@@ -15,6 +15,7 @@ const app = (id: string, extra: Partial<PluginManifest> = {}): PluginManifest =>
 
 test('a new Bot starts general: none of the six coding plugins, the general set stays', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
     for (const id of SIX) assert.ok(!bot.plugins!.includes(id), `${id} must not be on for a new Bot`)
@@ -25,6 +26,7 @@ test('a new Bot starts general: none of the six coding plugins, the general set 
 
 test('the six manifests keep defaultEnabled true and are the only optIn plugins', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     for (const id of SIX) { const m = ctx.plugins.get(id)!; assert.deepEqual([m.defaultEnabled, m.optIn], [true, true], id) }
     assert.deepEqual(ctx.plugins.list().filter((m) => m.optIn).map((m) => m.id).sort(), [...SIX].sort())
@@ -33,6 +35,7 @@ test('the six manifests keep defaultEnabled true and are the only optIn plugins'
 
 test('a Bot given the coding list keeps it, and stored Bots are untouched by a reboot sync', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     const coding = ctx.agents.create({ name: 'C', instructions: 'x', plugins: ['memory', 'web', 'files', 'code', 'claude-code'] })
     assert.ok(coding.plugins!.includes('claude-code'))
@@ -47,6 +50,7 @@ test('a Bot given the coding list keeps it, and stored Bots are untouched by a r
 
 test('defaultIds still adds installed servers, and extraDefaults can ask for an optIn id', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     ctx.plugins.register(app('mcp:srv'))
     assert.ok(ctx.plugins.defaultIds().includes('mcp:srv'))
@@ -58,6 +62,7 @@ test('defaultIds still adds installed servers, and extraDefaults can ask for an 
 
 test('first boot: a Bot holding exactly the general set counts as untouched; a customized one does not', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     const general = ctx.agents.create({ name: 'G', instructions: 'x' })
     ctx.agents.update(general.id, { plugins: ctx.plugins.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && !m.optIn).map((m) => m.id) }) // exactly the general starting set
@@ -72,6 +77,7 @@ test('first boot: a Bot holding exactly the general set counts as untouched; a c
 
 test('defaultEnabled stays true, so a stored Bot with an unconnected coding plugin gets no new needs-connecting line', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     const stored = ctx.agents.create({ name: 'S', instructions: 'x' })
     ctx.agents.update(stored.id, { plugins: [...stored.plugins!, 'claude-code'] })
@@ -84,6 +90,7 @@ test('defaultEnabled stays true, so a stored Bot with an unconnected coding plug
 
 test('Apps rows say the six are off for new Bots', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     const rows = appRows(ctx)
     for (const id of SIX) { const r = rows.find((x) => x.id === id); if (r) assert.equal(r.defaultOn, false, id) }
@@ -93,6 +100,7 @@ test('Apps rows say the six are off for new Bots', () => {
 
 test('engines admit a Bot that lacks their plugin; only the app-wide switch refuses', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
   try {
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
     const engines: [string, string][] = [['codex', 'codex-cli'], ['grok', 'grok-cli'], ['cursor-cli', 'cursor-cli'], ['acp', 'acp-engine']]
