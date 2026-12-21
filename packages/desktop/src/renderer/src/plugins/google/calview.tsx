@@ -4,6 +4,7 @@ import { dayLabel, openUrl } from '../../widgets/kit'
 import { clockLabel, conflicts, dayEvents, freeSegments, layout, moveBy, resizeEnd, STEP, wall, windowFor, type DayEv, type GEvent, type Span } from './calgrid'
 import { Tip } from '../../ui'
 import { t } from '../../../../shared/i18n'
+import { dayText } from '../../lib/timeFormat'
 
 const PX = 0.55 // pixels per minute: 33 px an hour, so a working day fits a card
 const MIN_H = 14
@@ -19,7 +20,7 @@ function useMinute(): number {
 }
 
 const span = (s: number, e: number) => `${clockLabel(s)} to ${clockLabel(e)}`
-const weekday = (date: string) => new Date(`${date}T12:00`).toLocaleDateString([], { weekday: 'short' })
+const weekday = (date: string) => dayText(new Date(`${date}T12:00`), { weekday: 'short' })
 const dom = (date: string) => new Date(`${date}T12:00`).getDate()
 
 /** Small segmented control (Day / Week): a SegmentedControl keeping the old `{ id, label, title }` options. */

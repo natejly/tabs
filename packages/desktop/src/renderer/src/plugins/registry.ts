@@ -21,24 +21,41 @@ export const collectToolIcons = (mods: PluginModule[]): Record<string, string> =
 export const collectDesktop = (mods: PluginModule[]): DesktopPlugin[] =>
   mods.flatMap((m, i) => (m.desktop ? [{ d: m.desktop, o: m.desktopOrder ?? Infinity, i }] : [])).sort((a, b) => (a.o === b.o ? a.i - b.i : a.o < b.o ? -1 : 1)).map((x) => x.d)
 
-// Eager: visibility checks are synchronous. import.meta.glob is vite-only, so node (tsx tests, server tsc) falls back to the pilot plugin.
+// Eager: visibility checks are synchronous. import.meta.glob is vite-only, so node (tsx tests, server tsc) falls back to this list, which has every plugins/*/index.ts in the glob's (alphabetical) order; registry.test.ts fails when one is missing.
+import acpEngine from './acp-engine'
+import avatar from './avatar'
+import botcomputer from './botcomputer'
+import chromeimport from './chromeimport'
+import claudeCode from './claude-code'
+import claudePlan from './claude-plan'
+import codexCli from './codex-cli'
+import coding from './coding'
+import commands from './commands'
 import computer from './computer'
+import cursorCli from './cursor-cli'
+import cursorEngine from './cursor-engine'
+import devicepanel from './devicepanel'
+import dictation from './dictation'
 import files from './files'
 import google from './google'
-import memory from './memory'
-import meetings from './meetings'
-import chromeimport from './chromeimport'
-import coding from './coding'
-import avatar from './avatar'
-import steerplan from './steerplan'
+import grokCli from './grok-cli'
+import handoff from './handoff'
+import insight from './insight'
+import issues from './issues'
 import library from './library'
-import botcomputer from './botcomputer'
-import watches from './watches'
-import devicepanel from './devicepanel'
+import meetings from './meetings'
+import memory from './memory'
+import missions from './missions'
 import pulls from './pulls'
+import steerplan from './steerplan'
+import voice from './voice'
+import waiting from './waiting'
+import watches from './watches'
+import workflows from './workflows'
+export const FALLBACK_MODULES: PluginModule[] = [acpEngine, avatar, botcomputer, chromeimport, claudeCode, claudePlan, codexCli, coding, commands, computer, cursorCli, cursorEngine, devicepanel, dictation, files, google, grokCli, handoff, insight, issues, library, meetings, memory, missions, pulls, steerplan, voice, waiting, watches, workflows]
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
-  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, meetings, chromeimport, coding, avatar, steerplan, library, botcomputer, watches, devicepanel, pulls] }
+  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return FALLBACK_MODULES }
 }
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())

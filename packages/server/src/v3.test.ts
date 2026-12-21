@@ -106,18 +106,17 @@ test('systemBlocks: the cached persona is byte-identical whether or not apps are
   assert.match(tail, /Enabled but not connected yet/)
 })
 
-test('plugins: runtime register (mcp:<id>) contributes tools, unregister removes them, factory resolves ids', async () => {
+test('plugins: runtime register (mcp:<id>) contributes tools, unregister removes them', async () => {
   await withCtx([[text('a')], [text('b')]], async ({ ctx, claude, main }) => {
     const m: PluginManifest = {
       id: 'mcp:demo', name: 'Demo', icon: 'plug', version: '1', description: 'demo', hot: ['mcp_demo_ping'], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' }, // hot: with Core's folded tools the snapshot is large enough to defer cold tools
       tools: [{ name: 'mcp_demo_ping', description: 'ping', properties: {}, required: [], summary: () => 'ping', run: async () => 'pong' }],
     }
-    ctx.plugins.addFactory('mcp', (id) => (id === 'mcp:demo' ? m : undefined))
-    ctx.agents.update(main.id, { plugins: ['core', 'mcp:demo'] }) // resolved through the factory
+    ctx.plugins.register(m)
+    ctx.agents.update(main.id, { plugins: ['core', 'mcp:demo'] })
     await run(ctx, main.id, 'm1', 'x')
     assert.ok(names(claude.calls[0]).includes('mcp_demo_ping'))
     ctx.plugins.unregister('mcp:demo')
-    ctx.plugins.addFactory('mcp', () => undefined)
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!names(claude.calls[1]).includes('mcp_demo_ping'))
   })

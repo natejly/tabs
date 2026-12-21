@@ -40,9 +40,9 @@ While a Bot works, a ~24 px copy sits left of the status text (the `chat-status`
 - Marks and the approval ring are hidden at 38 px, except the error mark.
 - `html.blurred` and offscreen (`.ava[data-off]`) pause animation; the system reduced-motion setting stops it entirely and the still pose remains.
 
-## Turning it off
+## Always on
 
-Settings > Appearance > Animated avatar. Stored per device in `localStorage` (`boathouse.avatarPresence`), defaults on, takes effect immediately. Off mounts no `Ava`.
+There is no toggle: the avatars are always on, and a stale `boathouse.avatarPresence` value in `localStorage` is ignored. Reduced motion still shows the still pose.
 
 Dev gallery: open the app at `#rowers` to see every mood (`data-mood` on each) without a live run.
 

@@ -2,13 +2,14 @@ import { useState, type FC } from 'react'
 import { formatRelative } from '../../lib/format'
 import { ActionButton, Avatar, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { t, localeTag, t as tl } from '../../../../shared/i18n'
+import { clock, dayText } from '../../lib/timeFormat'
 
 const MAX_TEXT = 600
 const COLLAPSED = 5
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : [])
 const str = (v: unknown): string => (typeof v === 'string' ? v : v == null || typeof v === 'object' ? '' : String(v))
 const when = (v: unknown): Date | null => { const d = new Date(Number(v)); return typeof v === 'number' && !Number.isNaN(d.getTime()) ? d : null }
-const dayOf = (d: Date) => d.toLocaleDateString(localeTag(), { weekday: 'long', month: 'short', day: 'numeric' })
+const dayOf = (d: Date) => dayText(d, { weekday: 'long', month: 'short', day: 'numeric' })
 
 export const Threads: FC<WidgetProps> = ({ data: d }) => {
   const threads = arr(d?.threads).slice(0, 50)
@@ -70,7 +71,7 @@ export const Thread: FC<WidgetProps> = ({ data: d }) => {
         <Avatar name={title} />
         <span className="grow wg-stack">
           <strong className="wg-title truncate" dir="auto">{title}</strong>
-          <Meta>{[handle, last && `last text ${last.toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' })}`].filter(Boolean).join(' · ')}</Meta>
+          <Meta>{[handle, last && `last text ${clock(last, { hour: 'numeric', minute: '2-digit' })}`].filter(Boolean).join(' · ')}</Meta>
         </span>
       </Row>
       {all.length === 0 && <Meta>{tl('No messages')}</Meta>}
