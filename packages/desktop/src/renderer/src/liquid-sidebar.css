@@ -39,5 +39,9 @@ html.glass .rail-tile.rail-bot.active:not([data-drop])::after, html.glass .rail-
 html.glass .rail-nav .rail-new { width: 44px; height: 44px; }
 html.glass .rail-nav .rail-new svg { width: 18px; height: 18px; }
 
+/* the load notice: one status tile in the severity colour (tokens, no opacity); its text opens in a popover */
+html.glass .rail .rail-tile.hp-tile.warn:not(.rail-bot):not(.rail-folder):not(.rail-site) { background-color: var(--warn-soft); color: var(--warn); }
+html.glass .rail .rail-tile.hp-tile.bad:not(.rail-bot):not(.rail-folder):not(.rail-site) { background-color: var(--bad-soft); color: var(--bad); }
+
 /* a keyboard-dragged or dropped tile keeps the classic drop marks */
 html.glass .rail-tile[data-drop] { border-radius: var(--gr-3); }
