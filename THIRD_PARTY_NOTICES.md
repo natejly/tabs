@@ -67,6 +67,8 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 (recognised agent co-author emails and the generated-by pattern). The colours of the T3 Chat, Grove, Ocean, Ember and Iris themes in
 `packages/protocol/src/themes.ts` are converted from T3 Code's `themePalettes.ts` (oklch to sRGB, then nudged for contrast); the rest is written for Tabs. The custom theme editor, theme-file import/export and the custom-CSS blocklist in `packages/protocol/src/customThemes.ts` follow T3 Code's `themeFile.ts`, `vscodeThemeImport.ts` and `themeCss.ts` (the CSS string and comment tokenizer expressions are adapted from `themeCss.ts`). The on-device Apple speech helper in `packages/desktop/native/apple-speech` and its three calls (available, prepare, transcribe) follow T3 Code's `native/apple-speech` helper and `AppleSpeech.ts` (the engine there is adapted from `@react-native-ai/apple`, MIT, Callstack); the code is written for Tabs.
 
+The interface translations for German, French, Japanese, Korean, Polish, Brazilian Portuguese, Russian, Swedish and Simplified Chinese in `packages/desktop/src/shared/locales/*.json` are seeded from T3 Code's web app catalogs (`apps/web/src/i18n/translations/`, commit 338f08bc9efa54238c9198f1d43aeb2794aa3940): 837 plain strings per language, used only where T3's English source text is identical to the Tabs text. The licence below applies to them.
+
 ```
 MIT License
 
