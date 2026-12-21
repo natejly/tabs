@@ -1,4 +1,4 @@
-# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag boathouse-box-display:2).
+# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag boathouse-box-display:3).
 # Superset of the default box (node 20, npm, git, curl, python3, build tools) so existing Bots keep working after a reset.
 FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
 
@@ -26,6 +26,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
+
+# Tag :3: the Bot's input, window and clipboard tools and the common command-line tools. xclip: the clipboard (computer tool). wmctrl: window list, focus, move,
+# close (computer_window). x11-utils: xwininfo, xprop. libgtk-3-bin: gtk-launch (starts an app from its .desktop entry). mousepad: a text editor. zathura (PDF)
+# and feh (images): light viewers. jq, ripgrep, less, unzip, zip: the usual shell tools. Packages only: no sudo, no setuid helper, no service, no port; no GUI LibreOffice.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    xclip \
+    wmctrl \
+    x11-utils \
+    libgtk-3-bin \
+    mousepad \
+    jq \
+    ripgrep \
+    less \
+    unzip \
+    zip \
+    zathura \
+    feh \
+ && rm -rf /var/lib/apt/lists/*
 
 # Decks: the Bot builds .pptx with python-pptx (not packaged in bookworm, so pip; pinned), renders them with LibreOffice + poppler and looks at the PNGs.
 # Word and Excel files: python-docx and openpyxl (pip, pinned), checked through LibreOffice Writer and Calc headless -> PDF -> PNG. Components only, never the libreoffice meta-package.

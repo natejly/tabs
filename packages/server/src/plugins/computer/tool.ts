@@ -1,5 +1,6 @@
 import type { Thumb } from '@boathouse/protocol'
 import { cap } from '../../util.js'
+import { redactSecrets } from '../../redact.js'
 import { log } from '../../log.js'
 import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import { controlFor } from './control.js'
@@ -56,14 +57,28 @@ function autoApproved(c: ToolCtx): boolean {
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
 
-export const ACTIONS = ['screenshot', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'cursor_position', 'click_element', 'type_element', 'done'] as const
+export const ACTIONS = ['screenshot', 'zoom', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'mouse_down', 'mouse_up', 'type', 'key', 'key_down', 'key_up', 'hold_key', 'scroll', 'wait', 'cursor_position', 'click_element', 'type_element', 'clipboard_read', 'clipboard_write', 'done'] as const
 type Action = (typeof ACTIONS)[number]
-const SILENT = new Set<string>(['screenshot', 'wait', 'cursor_position', 'mouse_move', 'done'])
+const SILENT = new Set<string>(['screenshot', 'zoom', 'wait', 'cursor_position', 'mouse_move', 'clipboard_read', 'done'])
 const DIRS = ['up', 'down', 'left', 'right'] as const
+const MODS = ['ctrl', 'shift', 'alt', 'super'] as const
+const BUTTONS = ['left', 'middle', 'right'] as const
+/** Clipboard text over this is refused on write and cut on read. */
+export const MAX_CLIPBOARD_CHARS = 100_000
+const CLIPBOARD_NA = 'The clipboard is not available on this computer.'
+const NO_XCLIP = 'The clipboard tool did not run (the computer image may need a rebuild: ask the owner to run pnpm box:build and press Update for your computer in Settings > Computer; Update keeps your files).'
 
 /** Timing seams for tests. */
 export const timing = { settleMs: 400, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }
 const counts = new WeakMap<TurnState, number>()
+/** Count one acting action against the turn's cap (shared with computer_window). False when the cap is spent. */
+export function takeAction(turn: TurnState): boolean {
+  const n = (counts.get(turn) ?? 0) + 1
+  if (n > MAX_ACTIONS_PER_TURN) return false
+  counts.set(turn, n)
+  return true
+}
+export const ACTION_LIMIT = 'Action limit reached for this turn; tell the owner what you did and what is left.'
 
 const coord = (v: unknown, name: string): [number, number] => {
   if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isInteger(n))) throw new Error(`"${name}" must be [x, y] in screen pixels`)
@@ -71,30 +86,70 @@ const coord = (v: unknown, name: string): [number, number] => {
 }
 const rawCoord = (i: Record<string, unknown>): [number, number] | undefined => (Array.isArray(i.coordinate) && i.coordinate.length === 2 ? (i.coordinate as [number, number]) : undefined)
 
+/** Region [x, y, width, height] for zoom, in screen pixels. */
+export function zoomRegion(i: Record<string, unknown>, scale = 1): { x: number; y: number; width: number; height: number } {
+  const r = i.region
+  if (!Array.isArray(r) || r.length !== 4 || !r.every((n) => typeof n === 'number' && Number.isInteger(n))) throw new Error('"region" must be [x, y, width, height] in screen pixels')
+  const [x, y, w, h] = r.map((n) => Math.round(n * scale))
+  return { x, y, width: w, height: h }
+}
+/** The small-frame request: a whole number from 16 to the screen width, or undefined. */
+export function maxWidthOf(i: Record<string, unknown>): number | undefined {
+  if (i.max_width === undefined) return undefined
+  const w = i.max_width
+  if (typeof w !== 'number' || !Number.isInteger(w) || w < 16 || w > SCREEN.width) throw new Error(`"max_width" must be a whole number from 16 to ${SCREEN.width}`)
+  return w
+}
+
 /** The model's action as the sandbox's DisplayAction (or undefined for the read-only ones). Coordinates are mapped back by `scale`. */
 export function toDisplayAction(i: Record<string, unknown>, scale = 1): DisplayAction | undefined {
   const a = i.action as Action
-  const at = (name = 'coordinate'): { x: number; y: number } => {
-    const [x, y] = coord(i[name], name)
+  const pt = (v: unknown, name: string): { x: number; y: number } => {
+    const [x, y] = coord(v, name)
     return { x: Math.round(x * scale), y: Math.round(y * scale) }
   }
+  const at = (name = 'coordinate'): { x: number; y: number } => pt(i[name], name)
+  const mods = (): { modifiers?: string[] } => {
+    const m = i.modifiers
+    if (m === undefined) return {}
+    if (!Array.isArray(m) || !m.every((k) => (MODS as readonly string[]).includes(k as string))) throw new Error(`"modifiers" must be a list of ${MODS.join(', ')}`)
+    return m.length ? { modifiers: m as string[] } : {}
+  }
+  const btn = (): { button?: (typeof BUTTONS)[number] } => {
+    if (i.button === undefined) return {}
+    if (!BUTTONS.includes(i.button as never)) throw new Error('"button" must be left, middle or right')
+    return { button: i.button as (typeof BUTTONS)[number] }
+  }
   switch (a) {
-    case 'left_click': return { type: 'click', ...at() }
-    case 'right_click': return { type: 'click', ...at(), button: 'right' }
-    case 'middle_click': return { type: 'click', ...at(), button: 'middle' }
-    case 'double_click': return { type: 'click', ...at(), count: 2 }
-    case 'triple_click': return { type: 'click', ...at(), count: 3 }
+    case 'left_click': return { type: 'click', ...at(), ...mods() }
+    case 'right_click': return { type: 'click', ...at(), button: 'right', ...mods() }
+    case 'middle_click': return { type: 'click', ...at(), button: 'middle', ...mods() }
+    case 'double_click': return { type: 'click', ...at(), count: 2, ...mods() }
+    case 'triple_click': return { type: 'click', ...at(), count: 3, ...mods() }
     case 'mouse_move': return { type: 'move', ...at() }
     case 'left_click_drag': {
-      const from = at('start_coordinate'), to = at()
-      return { type: 'drag', ...from, toX: to.x, toY: to.y }
+      const from = at('start_coordinate')
+      const path = i.path === undefined ? undefined : (() => {
+        if (!Array.isArray(i.path) || i.path.length < 1 || i.path.length > 20) throw new Error('"path" must be 1 to 20 [x, y] points')
+        return i.path.map((p, n) => pt(p, `path[${n}]`))
+      })()
+      if (path && i.coordinate === undefined) return { type: 'drag', ...from, path, ...btn() }
+      const to = at()
+      return { type: 'drag', ...from, toX: to.x, toY: to.y, ...(path ? { path } : {}), ...btn() }
     }
+    case 'mouse_down': return { type: 'mousedown', ...(i.coordinate === undefined ? {} : at()), ...btn() }
+    case 'mouse_up': return { type: 'mouseup', ...(i.coordinate === undefined ? {} : at()), ...btn() }
     case 'type': return { type: 'type', text: str(i.text, 'text') }
     case 'key': return { type: 'key', keys: str(i.text, 'text') }
+    case 'key_down': return { type: 'keydown', key: str(i.text, 'text') }
+    case 'key_up': return { type: 'keyup', key: str(i.text, 'text') }
+    case 'hold_key': return { type: 'hold', key: str(i.text, 'text'), seconds: optNum(i.duration) ?? 1 }
     case 'scroll': {
       const dir = i.scroll_direction
       if (!DIRS.includes(dir as never)) throw new Error('"scroll_direction" must be up, down, left or right')
-      return { type: 'scroll', ...at(), dir: dir as (typeof DIRS)[number], amount: optNum(i.scroll_amount) ?? 3 }
+      const amount = i.scroll_amount === undefined ? 3 : i.scroll_amount
+      if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1 || amount > 50) throw new Error('"scroll_amount" must be a whole number from 1 to 50')
+      return { type: 'scroll', ...at(), dir: dir as (typeof DIRS)[number], amount, ...mods() }
     }
     default: return undefined
   }
@@ -114,18 +169,26 @@ const label = (i: Record<string, unknown>): string => {
     case 'click_element': return `Click element [${String(i.element)}]${at}`
     case 'type_element': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}" into element [${String(i.element)}]${at}` }
     case 'key': return `Press ${String(i.text ?? '')}`
-    case 'scroll': return `Scroll ${String(i.scroll_direction ?? '')}${at}`
+    case 'key_down': return `Hold down ${String(i.text ?? '')}`
+    case 'key_up': return `Release ${String(i.text ?? '')}`
+    case 'hold_key': return `Hold ${String(i.text ?? '')} for ${String(i.duration ?? 1)}s`
+    case 'mouse_down': return `Press the ${String(i.button ?? 'left')} button${at}`
+    case 'mouse_up': return `Release the ${String(i.button ?? 'left')} button${at}`
+    case 'clipboard_write': return `Copy ${String(i.text ?? '').length} characters to the clipboard`
+    case 'clipboard_read': return 'Read the clipboard'
+    case 'zoom': return `Zoom into ${Array.isArray(i.region) ? `[${i.region.join(', ')}]` : 'a region'}`
+    case 'scroll': return `Scroll ${String(i.scroll_direction ?? '')}${at}${Array.isArray(i.modifiers) && i.modifiers.length ? ` with ${i.modifiers.join('+')}` : ''}`
     default: return String(i.action)
   }
 }
 
 /** A still taken while the owner held the screen is not attached, so it never lands in the transcript. */
-async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; height: number; kept: boolean; sig?: string }> {
+async function shot(c: ToolCtx, d: SandboxDisplay, maxWidth = SCREEN.width): Promise<{ width: number; height: number; kept: boolean; sig?: string }> {
   const id = c.t.agent.id
   const control = controlFor(c.ctx)
   const epoch = control.epoch(id)
   if (control.active(id) || control.blocksBot(id)) return { width: 0, height: 0, kept: false }
-  const full = await d.screenshot(id, { maxWidth: SCREEN.width })
+  const full = await d.screenshot(id, { maxWidth })
   if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
   let thumb: Thumb | undefined
   try {
@@ -178,16 +241,21 @@ export const computerTool: ToolDef = {
   name: 'computer',
   description:
     `See and operate your computer's screen (${SCREEN.width}x${SCREEN.height} pixels, origin top left). Start with action "screenshot". Every action that changes something returns a fresh screenshot. ` +
-    'Every acting action also returns what changed (URL, title, new or gone elements). Put the result you expect in "expect" and check it against the new screenshot; on a mismatch retry or try another way, and never repeat an action that changed nothing. Before you tell the owner a screen task is finished, call action "done" with "evidence": text visible on screen that proves the goal (a confirmation message, the target page title or URL); if it is refused, keep going or name the blocker. A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map is attached, elements are numbered [n]: click_element and type_element use that number. The owner may be watching, and may take control: if you are told they did, stop and wait.',
+    'Every acting action also returns what changed (URL, title, new or gone elements). Put the result you expect in "expect" and check it against the new screenshot; on a mismatch retry or try another way, and never repeat an action that changed nothing. Before you tell the owner a screen task is finished, call action "done" with "evidence": text visible on screen that proves the goal (a confirmation message, the target page title or URL); if it is refused, keep going or name the blocker. A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. To select a range, hold shift or ctrl through "modifiers"; key_down/key_up, hold_key and mouse_down/mouse_up give finer control, and "zoom" shows a region at full detail. clipboard_read and clipboard_write use your computer\'s clipboard, which the browser shares, so what the owner copied there can be read: to enter long text, clipboard_write it and press ctrl+v (type is capped at 2000 characters). Windows and launching apps: use the computer_window tool. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map is attached, elements are numbered [n]: click_element and type_element use that number. The owner may be watching, and may take control: if you are told they did, stop and wait.',
   properties: {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
     start_coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] where a left_click_drag starts' },
-    text: S('Text to type (action "type" or "type_element"), or key names such as "Return" or "ctrl+l" (action "key")'),
+    text: S('Text to type (action "type" or "type_element"), key names such as "Return" or "ctrl+l" (action "key"), one key name such as "shift" (key_down, key_up, hold_key), or the text to copy (clipboard_write)'),
     element: { type: 'integer', description: 'The [n] from the page map, for click_element and type_element' },
     scroll_direction: { type: 'string', enum: [...DIRS], description: 'For action "scroll"' },
-    scroll_amount: { type: 'number', description: 'Wheel clicks for "scroll" (default 3)' },
-    duration: { type: 'number', description: `Seconds for "wait" (max ${MAX_WAIT_S})` },
+    scroll_amount: { type: 'integer', minimum: 1, maximum: 50, description: 'Wheel clicks for "scroll" (a whole number, default 3)' },
+    duration: { type: 'number', description: `Seconds for "wait" (max ${MAX_WAIT_S}) or for "hold_key" (0.1 to 10)` },
+    modifiers: { type: 'array', items: { type: 'string', enum: [...MODS] }, maxItems: 4, description: 'Keys held during a click or scroll, e.g. ["ctrl"] for ctrl+scroll or ["shift"] to extend a selection' },
+    button: { type: 'string', enum: [...BUTTONS], description: 'Mouse button for left_click_drag, mouse_down and mouse_up (default left)' },
+    path: { type: 'array', items: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2 }, minItems: 1, maxItems: 20, description: 'left_click_drag: [x, y] points to pass through on the way (at most 20); with a path, coordinate may be left out and the last point is the end' },
+    region: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: 'For "zoom": [x, y, width, height] in screen pixels (width and height at least 16). Returns that part of the screen at full detail, to read small text' },
+    max_width: { type: 'integer', minimum: 16, maximum: SCREEN.width, description: `Widest picture to return for "screenshot" and "zoom" (default ${SCREEN.width}); smaller costs fewer tokens` },
     expect: S('What you expect this action to change (checked against the next screenshot)'),
     evidence: S('For action "done": text on screen that proves the goal was reached'),
   },
@@ -242,11 +310,7 @@ export const computerTool: ToolDef = {
     }
 
     const acting = !SILENT.has(action)
-    if (acting) {
-      const n = (counts.get(c.turn) ?? 0) + 1
-      if (n > MAX_ACTIONS_PER_TURN) return 'Action limit reached for this turn; tell the owner what you did and what is left.'
-      counts.set(c.turn, n)
-    }
+    if (acting && !takeAction(c.turn)) return ACTION_LIMIT
     // The awaits above can outlast the owner reaching for the mouse: ask again right before acting.
     if (control.blocksBot(id)) return held(c, action)
     const raw = rawCoord(i)
@@ -270,10 +334,41 @@ export const computerTool: ToolDef = {
       if (!m) throw new Error('Could not read the cursor position')
       return `Cursor at [${m[1]}, ${m[2]}]`
     }
+    if (action === 'zoom') {
+      if (!d.zoom) throw new Error('Zoom is not available on this computer.')
+      const epoch = control.epoch(id)
+      const z = await d.zoom(id, zoomRegion(i), { maxWidth: maxWidthOf(i), signal: c.signal })
+      // Same rule as a screenshot: nothing taken while the owner held the screen is kept.
+      if (control.epoch(id) !== epoch || control.active(id) || control.blocksBot(id)) return OWNER_HAS_IT
+      c.attach?.([{ mediaType: 'image/jpeg', dataBase64: z.jpegBase64 }])
+      return `Zoomed picture attached (${z.width}x${z.height}) of region [${(i.region as number[]).join(', ')}].`
+    }
+    if (action === 'clipboard_read') {
+      if (!sb.execArgv) return CLIPBOARD_NA
+      const r = await sb.execArgv(id, ['xclip', '-selection', 'clipboard', '-o'], { as: 'bot', timeoutSec: 10, signal: c.signal })
+      if (r.exitCode !== 0) return /not found|no such file|executable file/i.test(r.output) ? NO_XCLIP : 'The clipboard is empty (or holds something that is not text).'
+      const text = redactSecrets(r.output)
+      // A cut can split a secret that no longer matches its shape, so the cut also drops the word it lands in.
+      return text.length > MAX_CLIPBOARD_CHARS ? `${text.slice(0, MAX_CLIPBOARD_CHARS).replace(/\S*$/, '')}\n[cut: the clipboard holds more than ${MAX_CLIPBOARD_CHARS} characters]` : (text || 'The clipboard is empty.')
+    }
+    if (action === 'clipboard_write') {
+      const text = str(i.text, 'text')
+      if (!text) throw new Error('"text" must not be empty')
+      if (text.length > MAX_CLIPBOARD_CHARS) return `That is too long for the clipboard (${text.length} characters; the limit is ${MAX_CLIPBOARD_CHARS}). Split it.`
+      // The paste that follows is the leak, so a password field (or an unknown one) is refused before the text goes in. Same rule as typing.
+      if ((await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
+      if (!sb.execArgv) return CLIPBOARD_NA
+      // The text goes on stdin only. xclip forks to keep the selection, which can keep this exec open until its timeout, so success is judged by reading the clipboard back.
+      const w = await sb.execArgv(id, ['xclip', '-selection', 'clipboard', '-i'], { as: 'bot', input: text, timeoutSec: 10, signal: c.signal })
+      if (/not found|no such file|executable file/i.test(w.output)) return NO_XCLIP
+      const back = await sb.execArgv(id, ['xclip', '-selection', 'clipboard', '-o'], { as: 'bot', timeoutSec: 10, signal: c.signal })
+      if (back.exitCode !== 0 || back.output !== text) return 'The clipboard did not take the text. Try again.'
+      return `Copied ${text.length} characters to the clipboard. Paste with ctrl+v where the cursor is.`
+    }
     if (action === 'screenshot') {
       // The browser belongs to its own user, so the Bot cannot start it from its shell: the first look starts it.
       if (sb.isolated && sb.pipe) await browserFor(ctx, c.t.agent).ensure(id).catch(() => undefined)
-      const s = await shot(c, d)
+      const s = await shot(c, d, maxWidthOf(i))
       if (!s.kept) return OWNER_HAS_IT
       const { map, obs } = await look(c, sb, s.sig)
       observe(c.turn, obs)
@@ -298,7 +393,9 @@ export const computerTool: ToolDef = {
     }
     const da = toDisplayAction(i)!
     if (da.type === 'type' && control.active(id)) return held(c, action)
-    if ((da.type === 'type' || (da.type === 'key' && keyTypesText(da.keys))) && (await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
+    // A held printable key types into the focused field like `key` does; releasing one types nothing.
+    const typesText = da.type === 'type' || (da.type === 'key' && keyTypesText(da.keys)) || ((da.type === 'keydown' || da.type === 'hold') && keyTypesText(da.key))
+    if (typesText && (await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
     if (action === 'mouse_move') {
       await d.input(id, da, { signal: c.signal })
       return `Moved the pointer to [${raw![0]}, ${raw![1]}].`
