@@ -7,7 +7,7 @@ import { SCREEN } from './docker-display.js'
 import { boxBrowserFor as browserFor } from './browser.js'
 import { elementCenter, pageMapText, rememberElements } from './pagemap.js'
 import { checkDone, elementLines, observe, sig, stepFeedback, type Observation } from './feedback.js'
-import { clickTarget, focusKind, gestureOf, passwordFocused, type Sensitive } from './password.js'
+import { clickTarget, focusKind, gestureOf, passwordFocused, passwordGuard, type Sensitive } from './password.js'
 import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
 
 /** Acting actions per turn before the tool stops. */
@@ -15,12 +15,35 @@ export const MAX_ACTIONS_PER_TURN = 60
 export const MAX_WAIT_S = 10
 const OWNER_HAS_IT = 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
 const PASSWORD_FIELD = 'A password field is focused and the owner has the screen. Do not type; wait until they hand it back.'
+const PASSWORD_REFUSED = 'A password field is focused. Ask the owner to type it: use request_handoff.'
+const LOGIN_REFUSED = 'This click would log in or enter a password, and nobody is approving your actions. Ask the owner to do it: use request_handoff.'
 
 /** Swappable in tests. Defaults ask the browser: undefined off a web page, 'send' when a live browser can't answer. */
 export const probes = {
   password: (ctx: ToolCtx['ctx'], id: string) => passwordFocused(ctx, id),
   targetKind: (ctx: ToolCtx['ctx'], id: string, input: Record<string, unknown>): Promise<Sensitive | undefined> => clickTarget(ctx, id, input),
   focusKind: (ctx: ToolCtx['ctx'], id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> => focusKind(ctx, id, gesture),
+  /** Before the Bot types: 'unknown' (a live browser could not answer) is treated as a password field. */
+  passwordGuard: (ctx: ToolCtx['ctx'], id: string): Promise<'password' | 'clear' | 'unknown'> => passwordGuard(ctx, id),
+}
+
+/** Does this key press put text in the focused field (a printable key, or a paste)? Tab, Escape, arrows and the like do not. */
+export function keyTypesText(keys: string): boolean {
+  const toks = keys.trim().split(/[\s+]+/).filter(Boolean).map((k) => k.toLowerCase())
+  const mod = (k: string) => ['ctrl', 'control', 'alt', 'super', 'meta'].includes(k)
+  const paste = toks.includes('insert') && toks.includes('shift')
+  if (paste) return true
+  const ctrl = toks.includes('ctrl') || toks.includes('control')
+  if (ctrl && toks.includes('v')) return true
+  if (toks.some((k) => ['alt', 'super', 'meta'].includes(k)) || ctrl) return false
+  return toks.some((k) => !mod(k) && (k.length === 1 || k === 'space' || /^kp_\d$/.test(k)))
+}
+
+/** Skip is on for this chat (the Bot's own switch, or a plugin's per-chat grant): nobody approves its actions. Same test as the loop's. */
+function autoApproved(c: ToolCtx): boolean {
+  const { ctx, t } = c
+  if ((ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions) return true
+  return ctx.plugins.list().some((m) => { try { return !!m.sessionSkip?.(ctx, t) } catch { return false } })
 }
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
@@ -194,6 +217,8 @@ export const computerTool: ToolDef = {
     if (!ACTIONS.includes(action)) throw new Error(`Unknown action "${String(i.action)}"`)
     const { ctx } = c
     const id = c.t.agent.id
+    // Skip waives the card, and a login click is not one of the kernel's floors: the owner types their own passwords.
+    if (i._sensitive === 'login' && autoApproved(c)) return LOGIN_REFUSED
     const sb = sandboxFor(ctx, c.t.agent)
     const d = sb.display
     if (!d) throw new Error('This computer has no screen.')
@@ -249,8 +274,13 @@ export const computerTool: ToolDef = {
     if (action === 'click_element' || action === 'type_element') {
       const [x, y] = raw!
       if (action === 'type_element' && control.active(id)) return held(c, 'type')
-      await d.input(id, { type: 'click', x, y })
-      if (action === 'type_element') await d.input(id, { type: 'type', text: str(i.text, 'text') })
+      const text = action === 'type_element' ? str(i.text, 'text') : ''
+      await d.input(id, { type: 'click', x, y }, { signal: c.signal })
+      // The click is what focuses the field, so judge after it.
+      if (action === 'type_element') {
+        if ((await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
+        await d.input(id, { type: 'type', text }, { signal: c.signal })
+      }
       await timing.sleep(timing.settleMs)
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT
@@ -260,11 +290,12 @@ export const computerTool: ToolDef = {
     }
     const da = toDisplayAction(i)!
     if (da.type === 'type' && control.active(id)) return held(c, action)
+    if ((da.type === 'type' || (da.type === 'key' && keyTypesText(da.keys))) && (await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
     if (action === 'mouse_move') {
-      await d.input(id, da)
+      await d.input(id, da, { signal: c.signal })
       return `Moved the pointer to [${raw![0]}, ${raw![1]}].`
     }
-    await d.input(id, da)
+    await d.input(id, da, { signal: c.signal })
     await timing.sleep(timing.settleMs)
     const s = await shot(c, d)
     if (!s.kept) return OWNER_HAS_IT
