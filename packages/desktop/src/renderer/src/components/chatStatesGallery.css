@@ -1,12 +1,12 @@
 /* `#chat-states` dev gallery chrome. Chat styling itself comes from the real components and styles.css. */
 .cs-page { height: 100vh; overflow-y: auto; background: var(--bg); color: var(--text); font-family: var(--font); }
-.cs-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-6); background: var(--surface); border-bottom: 1px solid var(--border); }
-.cs-bar h1 { font-size: 15px; margin: 0; font-weight: 600; }
+.cs-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-6); background: var(--surface); border-bottom: var(--hairline) solid var(--border); }
+.cs-bar h1 { font-size: var(--t-15); margin: 0; font-weight: 600; }
 .cs-bar .grow { flex: 1; }
-.cs-note { color: var(--text-2); font-size: 12px; margin: 0; }
+.cs-note { color: var(--text-2); font-size: var(--t-12); margin: 0; }
 .cs-main { display: flex; flex-direction: column; gap: var(--s-6); padding: var(--s-6); }
 .cs-section { padding: var(--s-4); max-width: calc(var(--col-w) + 48px); }
-.cs-section > h2 { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 0 0 var(--s-2); }
-.cs-section > .cs-t.transcript { flex: none; overflow: visible; padding: var(--s-4); border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.cs-section > h2 { font-size: var(--t-12); font-weight: 600; color: var(--text-2); margin: 0 0 var(--s-2); }
+.cs-section > .cs-t.transcript { flex: none; overflow: visible; padding: var(--s-4); border: var(--hairline) dashed var(--border); border-radius: var(--radius-md); }
 .cs-section .cs-replay { margin-top: var(--s-2); }
 .cs-dock { max-width: var(--col-w); }

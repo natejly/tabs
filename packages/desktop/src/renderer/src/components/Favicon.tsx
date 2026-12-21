@@ -11,7 +11,7 @@ function LetterTile({ url, size }: { url: string; size: number }) {
   if (/^[\d.:]+$/.test(host) || host === 'localhost') return <Icon name="globe" size={size} /> // an address with no name has no letter
   const letter = siteName(host).charAt(0).toUpperCase() || '?'
   const h = hue(host.replace(/^www\./, ''))
-  return <span className="favicon-tile" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.62), background: `hsl(${h} 45% 38%)`, color: '#fff' }}>{letter}</span>
+  return <span className="favicon-tile" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.62), background: `hsl(${h} 45% 38%)`, color: 'var(--white)' }}>{letter}</span>
 }
 
 /** A page's icon at `size`px, else `fallback`, else the site's letter tile (a globe only when there is no address). The image is a data: URL main fetched or Chrome had (the CSP blocks remote images). */
