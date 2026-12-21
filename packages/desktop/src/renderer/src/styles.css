@@ -2825,7 +2825,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 /* Preview (components/Preview.tsx): chrome bar, status line, stage with device-width frame. */
 .preview { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; height: 100%; }
 .preview-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: var(--hairline) solid var(--border); flex-wrap: wrap; }
-.preview-addr { flex: 1; min-width: 80px; padding: 4px 10px; border-radius: 8px; background: var(--surface-2, var(--surface)); border: var(--hairline) solid var(--border); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-dim, inherit); user-select: text; }
+.preview-addr { flex: 1; min-width: 80px; padding: 4px 10px; border-radius: 8px; background: var(--surface-2, var(--surface)); border: var(--hairline) solid var(--border); font: var(--t-12) ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-dim, inherit); user-select: text; }
 .preview-widths { display: flex; gap: 2px; }
 .preview-widths .btn.on, .preview-widths .ui-btn.on { background: var(--surface-2, var(--surface)); }
 .preview-ask { display: flex; gap: 6px; padding: 6px 8px; border-bottom: var(--hairline) solid var(--border); }
