@@ -31,11 +31,14 @@ export interface ExecResult { output: string; exitCode: number | null }
 /** Server code only. `as`: 'screen' is the screen-and-browser user, 'bot' the Bot's own unprivileged one (the default). There is no root. */
 export interface ExecArgvOpts { as?: 'screen' | 'bot'; input?: string; timeoutSec?: number; signal?: AbortSignal; detach?: boolean }
 export type DisplayAction =
-  | { type: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: 1 | 2 | 3 }
-  | { type: 'move' | 'drag'; x: number; y: number; toX?: number; toY?: number }
+  | { type: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: 1 | 2 | 3; /** Held for the click: ctrl, shift, alt, super. */ modifiers?: string[] }
+  | { type: 'move' | 'drag'; x: number; y: number; toX?: number; toY?: number; /** Drag only. */ button?: 'left' | 'right' | 'middle'; /** Drag only: points to pass through (at most 20); the last one is the end. */ path?: { x: number; y: number }[] }
   | { type: 'type'; text: string }
   | { type: 'key'; keys: string }
-  | { type: 'scroll'; x: number; y: number; dir: 'up' | 'down' | 'left' | 'right'; amount: number }
+  | { type: 'keydown' | 'keyup'; key: string }
+  | { type: 'hold'; key: string; /** 0.1 to 10. */ seconds: number }
+  | { type: 'mousedown' | 'mouseup'; button?: 'left' | 'right' | 'middle'; x?: number; y?: number }
+  | { type: 'scroll'; x: number; y: number; dir: 'up' | 'down' | 'left' | 'right'; amount: number; modifiers?: string[] }
 export interface DisplayStream { send(b: Buffer): void; onData(cb: (b: Buffer) => void): void; onClose(cb: () => void): void; close(): void }
 export type DisplayView =
   | { kind: 'rfb'; open(): Promise<DisplayStream> }
@@ -46,6 +49,8 @@ export interface SandboxDisplay {
   status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
   screenshot(agentId: string, o?: { maxWidth?: number }): Promise<{ jpegBase64: string; width: number; height: number }>
+  /** A region of the screen at native resolution, scaled down only past `maxWidth`. Optional: a screen without it has no zoom. */
+  zoom?(agentId: string, region: { x: number; y: number; width: number; height: number }, o?: { maxWidth?: number; signal?: AbortSignal }): Promise<{ jpegBase64: string; width: number; height: number }>
   input(agentId: string, a: DisplayAction, o?: { signal?: AbortSignal }): Promise<void>
   view(agentId: string): Promise<DisplayView>
 }

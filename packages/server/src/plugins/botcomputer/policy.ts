@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { ASSIGN, dropKeywords, envRuns, EXPORTERS, execRuns, gFold, gitSub, hasScript, inlineCodeDeletes, isInterpreter, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
+import { ASSIGN, builtinSetRuns, dropKeywords, envRuns, EXPORTERS, execRuns, gFold, gitSub, hasScript, inlineCodeDeletes, isInterpreter, peel, progRisk, runnerInner, SHELL_NAMES, shellScript, WRAPPERS, writeVars, WRITER_NAMES } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -60,7 +60,7 @@ const sedWrites = (s: string): boolean => {
     .replace(/s(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1([a-zA-Z0-9]*)/gs, (_m, _d, fl: string) => (/[we]/i.test(fl) ? ' W ' : ' s '))
     .replace(/y(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1/gs, ' y ')
     .replace(/\/(?:\\.|[^/])*\/[IM]*/g, ' ')
-  return /[weW]/.test(rest.replace(/\b(?:[sy])\b/g, ''))
+  return /[weWrR]/.test(rest.replace(/\b(?:[sy])\b/g, ''))
 }
 const NETWORK =/^(curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|nmap|dig|nslookup|ping|http|httpie|aria2c)$/
 const MAIL = /^(sendmail|mail|mailx|msmtp|mutt|swaks|osascript|imsg|ssmtp|postfix|slackcat|telegram-send)$/
@@ -77,7 +77,7 @@ export function segments(cmd: string): string[][] {
   const end = () => { push(); if (cur.length) out.push(cur); cur = [] }
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i]!
-    if (q) { if (c === q) q = ''; else if (c === '\\' && q === '"' && i + 1 < cmd.length) tok += cmd[++i]; else tok += c; continue }
+    if (q) { if (c === q) q = ''; else if (c === '\\' && q === '"' && i + 1 < cmd.length && '"\\$`'.includes(cmd[i + 1]!)) tok += cmd[++i]; else tok += c; continue } // inside double quotes a backslash only escapes " \ $ and `: `"\!"` keeps it
     if (c === '"' || c === "'") { q = c; has = true; continue }
     if (c === '\\' && i + 1 < cmd.length) { tok += cmd[++i]; has = true; continue }
     if (c === '&' && ((has && /[<>]$/.test(tok)) || cmd[i + 1] === '>') && cmd[i + 1] !== '&') { tok += c; has = true; continue } // `2>&1`, `>&2`, `&>f` are redirect words, not a background `&`
@@ -95,7 +95,7 @@ const REDIR = /^(?:\d*|&)[<>]/
 const REDIR_OP = /^(?:\d*|&)[<>]+[&|]?$/
 /** The files a redirect names in a segment, in every spelling (`>f`, `> f`, `2>f`, `&>f`, `>>f`, `>|f`, `>&f`, `n>&f`, `<>f`, `a>f`): the word after the operator, with a leading `&` or `|` dropped. */
 const redirTargets = (ts: string[]): string[] => ts.flatMap((t, k) => [...t.split(/[<>]+[&|]?/).slice(1), ...(REDIR_OP.test(t) && k + 1 < ts.length ? [ts[k + 1]!] : [])]).filter(Boolean)
-const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=.*/, ''))
+const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*(?:\[[\s\S]*?\])?\+?=.*/, ''))
 const PATHISH = /^(~|\/|\.\.?\/|\.\.$)/
 /** Every path a word can carry: the word, what follows an `=` (`if=/p`, `of=/p`, `--dir=/p`), and what is attached to a short option (`-C/p`, `-o/p`, `-t/p`), twice over (`-o=/p`). */
 const pathValues = (a: string): string[] => {
@@ -140,12 +140,16 @@ export function classify(i: PolicyInput): Verdict {
     }
   }
   const unreadable = (what: string): Verdict => i.autonomy === 'report' ? { v: 'deny', why: `${what}; not allowed while you only report.` } : { v: 'queue', kind: 'untrusted_code', why: `${what}, which cannot be checked first` }
+  const wv = writeVars(command) // A2-4: a write target that is not a literal path (`cat f > $1`, `touch $F`, `cd $X; touch y`) cannot be checked; a variable set to a literal on the same line is checked as that literal
+  if (wv.dyn) set(unreadable('A write whose target is a variable, a glob or built at run time'))
+  checkPaths(wv.lits, 'cp')
   for (const seg of segments(command)) {
     const toks = [...seg], lead: string[] = [] // lead: redirect words dropped from the front, still checked as paths below
     for (let n = -1; n !== toks.length;) { // leading redirects (`2>&1 sudo ls`, `>f sudo ls`, `> f sudo ls`) are not the program
       n = toks.length; dropKeywords(toks)
       while (toks.length && (ASSIGN.test(toks[0]!) || REDIR.test(toks[0]!))) { const r = REDIR.test(toks[0]!) && REDIR_OP.test(toks[0]!); lead.push(toks.shift()!); if (r && toks.length) lead.push(toks.shift()!) }
     } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
+    if (toks[0] && /^git-[a-z]/i.test(path.basename(toks[0]))) toks.splice(0, 1, 'git', path.basename(toks[0]).slice(4)) // `git-merge-index`, `git-upload-pack`: the dashed binary is `git <sub>` (A2-6e)
     const head = toks[0] ? gFold(word(toks[0]).toLowerCase()) : '' // grm is rm, gsudo is sudo
     if (lead.some(envRuns) || (EXPORTERS.test(head) && toks.slice(1).some(envRuns))) set(unreadable('An environment assignment (GIT_*, PAGER, EDITOR, LD_*, BASH_ENV, NODE_OPTIONS, ...) that makes a program run'))
     checkPaths(redirTargets(seg), head) // a redirect target is a path whatever program, or none (`>/etc/x`, `exec 3>/etc/x`), it belongs to
@@ -160,9 +164,19 @@ export function classify(i: PolicyInput): Verdict {
       const p = peel(toks, new Set([head])) // one wrapper at a time: what is left is judged again, so `env sudo ls` still meets the sudo rule
       if (p.unsure) { set(i.autonomy === 'report' ? { v: 'deny', why: `Cannot tell what "${head}" runs (${p.unsure}); not allowed while you only report.` } : { v: 'queue', kind: 'untrusted_code', why: `Cannot tell what "${head}" runs (${p.unsure})` }); continue }
       if (p.envs.some(envRuns)) set(unreadable('An environment assignment that makes a program run'))
+      if (/^g?xargs$/.test(head) && p.rest.length && WRITER_NAMES.has(gFold(word(p.rest[0]!).toLowerCase()))) set(unreadable('xargs handing a writer program (touch, cp, mv, rm, ...) paths read at run time')) // A2-4
       if (p.rest.length && !p.noExec) set(classify({ ...i, fed: i.fed || /\|/.test(command), command: p.rest.map(shq).join(' ') })) // fed: the wrapped program may read its code from the pipe (`curl x | env python3`)
       continue
     }
+    if (head === '.') set(unreadable('Runs a script file (`.` is `source`)')) // A2-6c
+    if (builtinSetRuns(head, args)) set(unreadable('A builtin that sets a variable naming a program or its options (printf -v, read, mapfile, let, ${V:=x}, ...)'))
+    const ri = runnerInner(head, args) // npx, uv run, bundle exec, direnv exec, ...: the program after the runner is judged as if it stood alone (A2-3)
+    if (ri) {
+      if (ri.unsure) set(unreadable(`Cannot tell what "${head}" runs (${ri.unsure})`))
+      for (const c of ri.cmds) set(classify({ ...i, fed: i.fed || /\|/.test(command), command: c.map(shq).join(' ') }))
+    }
+    const risk = progRisk(head, args, !!i.fed || /\|/.test(command) || toks.some((t) => /^\d*<(?!\()/.test(t) || /^\d*<<</.test(t)))
+    if (risk) set(unreadable(risk)) // A2-1, A2-2: an option that runs another program or a script
     const ex = execRuns(head, args) // find -exec / fd -x run a command of their own: judged as one more command
     if (ex) {
       if (ex.open) set(unreadable('find -exec without its terminator'))
@@ -207,7 +221,7 @@ export function classify(i: PolicyInput): Verdict {
       if (sub === 'push') {
         const refs = subArgs.filter((a) => !a.startsWith('-'))
         const remote = refs[0], specs = refs.slice(1)
-        const force = subArgs.some((a) => /^(-f|--force.*|--mirror|--all|--delete|-d|--prune|--tags)$/.test(a) || a.startsWith('+'))
+        const force = subArgs.some((a) => /^(-f|--force.*|--mirror|--all|--delete|-d|--prune|--tags)$/.test(a) || a.startsWith('+') || (a.startsWith('--') && a.replace(/=[\s\S]*$/, '').length >= 4 && ['--force', '--force-with-lease', '--force-if-includes', '--mirror', '--all', '--delete', '--prune', '--tags'].some((f) => f.startsWith(a.replace(/=[\s\S]*$/, ''))))) // abbreviations too (`--forc`)
         const targets = specs.map((s) => s.split(':').pop() ?? s)
         const cur = i.gitBranch?.(i.cwd)
         const hitsProtected = targets.length ? targets.some((t) => t === 'HEAD' ? (cur ? isProtectedBranch(cur, i.extraProtected) : true) : isProtectedBranch(t, i.extraProtected)) : cur ? isProtectedBranch(cur, i.extraProtected) : true

@@ -3,6 +3,7 @@ import type { ImageInput } from '@boathouse/protocol'
 import { type Mark, type MarkColor, type Pt, MARK_COLORS, MARK_HEX, markWidth, paintMarks, textSize } from '../../../shared/imageMarks'
 import { Button, Dialog, SegmentedControl, Tooltip } from '../ui'
 import { prepareImage } from '../lib/image'
+import { WHITE } from '../lib/artColors'
 import { t } from '../../../shared/i18n'
 
 type Tool = 'pen' | 'arrow' | 'text'
@@ -31,7 +32,7 @@ export function ImageAnnotator({ src, mediaType, onDone, onCancel }: { src: stri
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const ink = useMemo(() => (color === 'theme' ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ffffff' : MARK_HEX[color]), [color])
+  const ink = useMemo(() => (color === 'theme' ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || WHITE : MARK_HEX[color]), [color])
   useEffect(() => { const i = new Image(); i.onload = () => setImg(i); i.onerror = () => setErr('This picture could not be opened.'); i.src = src }, [src])
   useEffect(() => {
     const c = canvas.current, g = c?.getContext('2d')

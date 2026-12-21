@@ -452,6 +452,9 @@ test('approval card: the whole command is shown, a command too long for the card
     const item = s.ctx.inbox.get(`botaction:${rec.id}`)! // the published card, after the inbox's own cut
     assert.ok(item.summary.includes('zzz-tail-marker'), 'the tail the old 300-character cut hid is on the card')
     assert.match(item.summary, /outside the sandbox/)
+    const multi = q(`echo start\n${'echo line\n'.repeat(120)}echo end-marker`)
+    const mi = s.ctx.inbox.get(`botaction:${multi.id}`)!
+    assert.ok(mi.summary.length > 1000 && mi.summary.includes('\n') && mi.summary.includes('end-marker'), 'a long multi-line approval keeps its lines past 300')
     const big = s.ctx.inbox.get(`botaction:${q(`echo ${'c'.repeat(CARD_MAX - 15)}; echo end`).id}`)!
     assert.match(big.summary, /outside the sandbox/, 'a command at the cap keeps the where-it-runs note')
     const max = q(`echo ${'b'.repeat(CARD_MAX - 5)}`)

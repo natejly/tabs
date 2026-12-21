@@ -1,0 +1,14 @@
+/* Art and literal colours (NM-007, HIG 2.1): the only stylesheet where a colour may be a literal. Document paper, spreadsheet and terminal themes, brand marks,
+   annotation ink and the two absolutes (white, black) are named here and referenced everywhere else. UI chrome uses the semantic colours in styles.css.
+   The G-04 guard allows literals in this file only; scripts/nm-s1-sweep.mjs maps new literals onto these names. */
+:root, [data-theme='dark'], [data-theme='light'] {
+  --white: #ffffff; --black: #000000;
+  --paper: #ffffff; /* a document page: white in both themes */
+  --paper-warm: #fbf9f4; --paper-muted: #7a766b; --paper-ink: #15121c; /* the Quick Look text card */
+  --ink-0: #0b0b10; --ink-1: #1a1a22; /* near-black ink on bright brand and bot colours; the pointer caption */
+  --amber-pin: #f4c64e; /* the pinned-tab star */
+  --brand-claude: #d97757; /* Claude's mark */
+  --annot-red: #ff3b30; /* image annotation and the pick-hit box: a fixed red on any screenshot */
+  --sheet-accent: #1a73e8; --sheet-grid: #d4d4d4; --sheet-neg: #cc0000; /* spreadsheet selection, grid lines and negative numbers: Sheets' own */
+  --term-bg: #0d1117; --term-fg: #d0d7de; --term-green: #7ee787; --term-dim: #8b949e; --term-red: #ff7b72; --term-blue: #79c0ff; --term-line: #30363d; --term-placeholder: #6e7681; /* the in-app terminal and tool-output block */
+}
