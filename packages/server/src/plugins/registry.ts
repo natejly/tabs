@@ -64,7 +64,7 @@ const WAS_READY_KEY = 'plugins.wasReady'
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
 /** Whether the Apps page says a new Bot gets this by default: exactly what defaultIds() gives it. A package is on for every Bot once the owner switches the app on (it starts off for the whole app after install); that switch is the owner's step, not a per-Bot one. */
-export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || !!m.defaultEnabled || installable(m)
+export const defaultOn = (m: PluginManifest): boolean => !m.optIn && (!!m.alwaysOn || !!m.defaultEnabled || installable(m))
 
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
@@ -162,7 +162,10 @@ export class Plugins {
     // (computer was a built-in default until it went off by default, so the pre-flip list still counts as "never customized".)
     // First boot: a Bot whose list is exactly the old built-in defaults was never customized, so it gets installed apps; others are left alone.
     const old = new Set(this.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && m.id !== CORE_PLUGIN).map((m) => m.id))
-    const isOld = (a: Agent) => !!a.plugins && a.plugins.filter((i) => i !== CORE_PLUGIN).length === old.size && a.plugins.every((i) => i === CORE_PLUGIN || old.has(i))
+    // A Bot made since opt-in plugins left the starting list holds the same set minus them; it is just as untouched.
+    const oldGeneral = new Set([...old].filter((i) => !this.get(i)?.optIn))
+    const same = (a: Agent, set: Set<string>) => !!a.plugins && a.plugins.filter((i) => i !== CORE_PLUGIN).length === set.size && a.plugins.every((i) => i === CORE_PLUGIN || set.has(i))
+    const isOld = (a: Agent) => same(a, old) || same(a, oldGeneral)
     const untouched = new Set(raw ? [] : this.ctx.agents.list().filter(isOld).map((a) => a.id)) // decided before any list changes
     for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
     this.saveSeen()
@@ -263,7 +266,7 @@ export class Plugins {
   /** Test seam (createCtx): ids a new Bot gets on top of the manifests' defaults. */
   extraDefaults: string[] = []
   defaultIds(): string[] {
-    return this.list().filter((m) => m.defaultEnabled || installable(m) || this.extraDefaults.includes(m.id)).map((m) => m.id)
+    return this.list().filter((m) => (!m.optIn && (m.defaultEnabled || installable(m))) || this.extraDefaults.includes(m.id)).map((m) => m.id)
   }
 
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */

@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { PluginManifest } from './types.js'
+import { FakeClaude, makeCtx } from '../testutil.js'
+import { appRows } from '../apps.js'
+import './codex-cli/index.js'
+import './grok-cli/index.js'
+import './cursor-cli/index.js'
+import './acp-engine/index.js'
+import { registeredEngine } from './claude-code/engines.js'
+
+const SIX = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
+const GENERAL = ['memory', 'web', 'files', 'docs', 'canvas', 'routines', 'retrieval', 'code']
+const app = (id: string, extra: Partial<PluginManifest> = {}): PluginManifest => ({ id, name: id, icon: 'plug', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' }, ...extra })
+
+test('a new Bot starts general: none of the six coding plugins, the general set stays', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
+    for (const id of SIX) assert.ok(!bot.plugins!.includes(id), `${id} must not be on for a new Bot`)
+    for (const id of GENERAL) assert.ok(bot.plugins!.includes(id), `${id} must stay on`)
+    assert.ok(!ctx.plugins.defaultIds().some((i) => SIX.includes(i)))
+  } finally { cleanup() }
+})
+
+test('the six manifests keep defaultEnabled true and are the only optIn plugins', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    for (const id of SIX) { const m = ctx.plugins.get(id)!; assert.deepEqual([m.defaultEnabled, m.optIn], [true, true], id) }
+    assert.deepEqual(ctx.plugins.list().filter((m) => m.optIn).map((m) => m.id).sort(), [...SIX].sort())
+  } finally { cleanup() }
+})
+
+test('a Bot given the coding list keeps it, and stored Bots are untouched by a reboot sync', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const coding = ctx.agents.create({ name: 'C', instructions: 'x', plugins: ['memory', 'web', 'files', 'code', 'claude-code'] })
+    assert.ok(coding.plugins!.includes('claude-code'))
+    const stored = ctx.agents.create({ name: 'S', instructions: 'x' })
+    ctx.agents.update(stored.id, { plugins: [...stored.plugins!, ...SIX] })
+    ctx.plugins.syncInstalled()
+    ctx.plugins.syncInstalled()
+    for (const id of SIX) assert.ok(ctx.agents.get(stored.id)!.plugins!.includes(id), id)
+    assert.ok(ctx.agents.get(coding.id)!.plugins!.includes('claude-code'))
+  } finally { cleanup() }
+})
+
+test('defaultIds still adds installed servers, and extraDefaults can ask for an optIn id', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.plugins.register(app('mcp:srv'))
+    assert.ok(ctx.plugins.defaultIds().includes('mcp:srv'))
+    assert.ok(!ctx.plugins.defaultIds().includes('claude-code'))
+    ctx.plugins.extraDefaults = ['claude-code']
+    assert.ok(ctx.plugins.defaultIds().includes('claude-code'))
+  } finally { cleanup() }
+})
+
+test('first boot: a Bot holding exactly the general set counts as untouched; a customized one does not', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const general = ctx.agents.create({ name: 'G', instructions: 'x' })
+    ctx.agents.update(general.id, { plugins: ctx.plugins.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && !m.optIn).map((m) => m.id) }) // exactly the general starting set
+    const custom = ctx.agents.create({ name: 'U', instructions: 'x' })
+    ctx.agents.update(custom.id, { plugins: ctx.agents.get(custom.id)!.plugins!.filter((i) => i !== 'web') })
+    ctx.plugins.register(app('mcp:old'))
+    ctx.plugins.syncInstalled() // first boot: no plugins.installedSeen row yet
+    assert.ok(ctx.plugins.idsFor(ctx.agents.get(general.id)!).includes('mcp:old'))
+    assert.ok(!ctx.plugins.idsFor(ctx.agents.get(custom.id)!).includes('mcp:old'))
+  } finally { cleanup() }
+})
+
+test('defaultEnabled stays true, so a stored Bot with an unconnected coding plugin gets no new needs-connecting line', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const stored = ctx.agents.create({ name: 'S', instructions: 'x' })
+    ctx.agents.update(stored.id, { plugins: [...stored.plugins!, 'claude-code'] })
+    const before = ctx.plugins.idsFor(ctx.agents.get(stored.id)!)
+    ctx.plugins.syncInstalled()
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(stored.id)!), before)
+    assert.ok(before.includes('claude-code'))
+  } finally { cleanup() }
+})
+
+test('Apps rows say the six are off for new Bots', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const rows = appRows(ctx)
+    for (const id of SIX) { const r = rows.find((x) => x.id === id); if (r) assert.equal(r.defaultOn, false, id) }
+    assert.equal(rows.find((x) => x.id === 'claude-code')!.defaultOn, false)
+  } finally { cleanup() }
+})
+
+test('engines admit a Bot that lacks their plugin; only the app-wide switch refuses', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
+    const engines: [string, string][] = [['codex', 'codex-cli'], ['grok', 'grok-cli'], ['cursor-cli', 'cursor-cli'], ['acp', 'acp-engine']]
+    for (const [eid, pid] of engines) {
+      assert.ok(!bot.plugins!.includes(pid), pid)
+      const e = registeredEngine(eid as never)!
+      assert.ok(e, eid)
+      try { e.admit(ctx, { remote: true }) } catch (err) { assert.doesNotMatch(String(err), / is off|are off/, eid) }
+      const was = ctx.plugins.isOff
+      ctx.plugins.isOff = ((id: string) => id === pid) as never
+      try { assert.throws(() => e.admit(ctx, { remote: true }), /off/i, eid) } finally { ctx.plugins.isOff = was }
+    }
+  } finally { cleanup() }
+})
