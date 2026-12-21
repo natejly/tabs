@@ -151,7 +151,8 @@ html.glass .g-round {
   box-shadow: 0 0 0 var(--hairline) var(--glass-keyline);
   transition: background-color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy);
 }
-html.glass .g-round:hover:not(:disabled) { background-color: var(--material-control-hover); }html.glass .g-round.lg { width: var(--g-round-lg); height: var(--g-round-lg); }
+html.glass .g-round:hover:not(:disabled) { background-color: var(--material-control-hover); }
+html.glass .g-round.lg { width: var(--g-round-lg); height: var(--g-round-lg); }
 html.glass .g-round.bar { width: var(--g-round-bar); height: var(--g-round-bar); }
 html.glass .g-round.accent { background-color: var(--glass-accent); background-image: var(--glass-sheen); color: var(--glass-on-accent); }
 html.glass .g-round svg { width: 16px; height: 16px; }

@@ -100,7 +100,8 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-combo input.ui-field:not(#ui)[aria-invalid='true'] { border-color: var(--bad); }
 .ui-combo input.ui-field:not(#ui):focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; box-shadow: none; border-color: var(--control-border); }
 .ui-combo input.ui-field:not(#ui)::placeholder { color: var(--text-3); }
-.ui-listbox { min-width: 0; max-width: 360px; } .ui-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); line-height: 20px; }
+.ui-listbox { min-width: 0; max-width: 360px; } /* the inline min-width (the trigger's) still wins for a wide trigger; a long option label truncates instead of widening the list across the window */
+.ui-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); line-height: 20px; }
 .ui-option[data-active] { background: var(--ui-hv); }
 .ui-option[aria-selected='true'] { font-weight: 500; }
 .ui-option[aria-disabled='true'] { color: var(--text-3); }
@@ -126,6 +127,8 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-tab:disabled { color: var(--text-3); }
 .ui-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 
+/* Checkbox, Switch, RadioGroup: 24px hit area (switch 32 x 24) around a 16px box; the native input stretches over it */
+/* styles.css turns every bare label into a column (0,3,1) and paints every checkbox and radio: :not(#ui) outranks both without !important */
 label.ui-row:not(#ui) { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); min-height: 32px; font-size: var(--t-13); line-height: 20px; font-weight: 400; color: var(--text); }
 label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); }
 .ui-radios { display: flex; flex-direction: column; }

@@ -68,6 +68,7 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-stat-v.good { color: var(--ok); } .gu-stat-v.warn { color: var(--warn); } .gu-stat-v.bad { color: var(--bad); } .gu-stat-v.info { color: var(--info); } .gu-stat-v.muted { color: var(--text-3); }
 .gu-math { display: block; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
 
+/* links and images */
 .gu-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-text); text-decoration: underline; text-align: left; }
 .gu-host { color: var(--text-3); font-size: var(--t-13); margin-left: var(--s-1); overflow-wrap: anywhere; }
 .gu-link:focus-visible { border-radius: var(--radius-sm); }
