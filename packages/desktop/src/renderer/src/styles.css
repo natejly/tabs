@@ -257,6 +257,9 @@ html.inactive :is(:focus-visible, input:focus, textarea:focus, select:focus) { o
 @media (min-resolution: 2dppx) { :root { --hairline: 0.5px; } }
 html.hi-contrast { --control-border: var(--control-border-hc, #727272) !important; }
 hr { border: 0; border-top: var(--hairline) solid var(--border); margin: 0; }
+/* Owner call (overrides NM-012): no scrollbars in the app UI, even with "always show" or a mouse attached. Web pages keep theirs. */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

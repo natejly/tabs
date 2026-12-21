@@ -70,9 +70,9 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
   { id: 'G-01', what: 'cursor: pointer outside links', hint: 'NM-010: arrow everywhere except links', measure: () => merge(
     countBy(decls((p, v) => p === 'cursor' && /^pointer/.test(v), (r) => sels(r).every((s) => LINK.test(s)))),
     tsCount(TS.filter((f) => f.endsWith('.tsx')), /cursor:\s*['"]pointer['"]/g)) },
-  { id: 'G-02', what: '::-webkit-scrollbar rules and scrollbar-width: none outside the strip allowlist', hint: 'NM-012: leave the native overlay scrollers', measure: () => merge(
-    countBy(RULES.filter((r) => sels(r).some((s) => s.includes('::-webkit-scrollbar'))).map((r) => ({ r }))),
-    countBy(decls((p, v) => p === 'scrollbar-width' && v === 'none', (r) => sels(r).every((s) => /\.bs-list|\.bs-bot-list|\.top-rail \.bs-scroll|\.rail-sites-dock|\.lib-pane-actions \.lib-chips/.test(s))), (x) => x.r.f + '#none'),
+  { id: 'G-02', what: '::-webkit-scrollbar rules and scrollbar-width: none outside the one global rule in styles.css and the strip allowlist', hint: 'scrollbars are hidden app-wide by the two rules after hr in styles.css; add no others', measure: () => merge(
+    countBy(RULES.filter((r) => sels(r).some((s) => s.includes('::-webkit-scrollbar')) && !(r.f === 'styles.css' && r.sel.trim() === '::-webkit-scrollbar')).map((r) => ({ r }))),
+    countBy(decls((p, v) => p === 'scrollbar-width' && v === 'none', (r) => (r.f === 'styles.css' && r.sel.trim() === '*') || sels(r).every((s) => /\.bs-list|\.bs-bot-list|\.top-rail \.bs-scroll|\.rail-sites-dock|\.lib-pane-actions \.lib-chips/.test(s))), (x) => x.r.f + '#none'),
     tsCount([...TS, ...MAIN_TS], /::-webkit-scrollbar/g, '#ts')) },
   { id: 'G-03', what: 'font-family not from --font/--mono; bundled fonts; Inter, Space Grotesk, Segoe UI', hint: 'NM-001: system-ui only', measure: () => merge(
     countBy(decls((p, v) => p === 'font-family' && !/^(var\(--font(-user)?\)|var\(--mono\)|inherit)$/.test(v)), (x) => x.r.f + '#css'),
