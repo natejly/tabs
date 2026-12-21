@@ -25,7 +25,7 @@ export function chordText(id: string, mac: boolean): string | null {
 export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} New tab (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it · ${mac ? '⌘⇧T' : 'Ctrl+Shift+T'} reopen the last closed tab`
 
 /** The Settings > Shortcuts line for hiding the sidebar. */
-export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘B (or ⌘\\)' : 'Ctrl+B (or Ctrl+\\)'} hides or shows the sidebar (also View menu, ⌘K > Toggle sidebar, and the button beside the window controls)`
+export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘B (or ⌘\\ or ⌃⌘S)' : 'Ctrl+B (or Ctrl+\\)'} hides or shows the sidebar (also View menu, ⌘K > Toggle sidebar, and the button beside the window controls)`
 
 /** The agent ⌘<digit> opens, in sidebar order. */
 export function agentForDigit(key: string, ids: string[]): string | undefined {

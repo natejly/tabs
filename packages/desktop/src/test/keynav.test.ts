@@ -57,6 +57,14 @@ test('Opt-Up/Down jump between turns', () => {
   assert.equal(act('ArrowDown', el('textarea'), { altKey: true }), null)
 })
 
+test('KB-1: ⌘B, ⌘\\ and (Mac only) ⌃⌘S each hide the sidebar', () => {
+  assert.equal(act('b', body, { metaKey: true }), 'hide-rail')
+  assert.equal(act('\\', body, { metaKey: true }), 'hide-rail')
+  assert.equal(act('s', body, { metaKey: true, ctrlKey: true }), 'hide-rail')
+  assert.equal(act('s', body, { metaKey: true, ctrlKey: true }, false), null, 'no ⌃⌘S off the Mac')
+  assert.equal(act('b', body, { ctrlKey: true }, false), 'hide-rail')
+})
+
 test('Cmd combos map; Ctrl is not Cmd on the Mac', () => {
   assert.equal(act('f', body, { metaKey: true }), null, '⌘F is find-in-page on a web tab, nothing here')
   assert.equal(act('l', body, { metaKey: true }), 'focus-composer')
