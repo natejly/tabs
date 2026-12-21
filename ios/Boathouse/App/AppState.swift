@@ -94,7 +94,7 @@ final class AppState {
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
-    var locked = false { didSet { if oldValue && !locked { openPendingTalk() } } }
+    var locked = false { didSet { if oldValue && !locked { openPendingTalk(); runPendingWidgetPress(); Task { await drainShares() } } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
@@ -209,6 +209,7 @@ final class AppState {
         }
         if TalkIntent.pending { TalkIntent.pending = false; pendingTalk = true }  // cold launch from the Action button
         watchOutbox()
+        if Keychain.unreadable { toast = Self.keychainSaveFailure }
     }
 
     // MARK: lifecycle
@@ -567,7 +568,7 @@ final class AppState {
         next.servers.append(c)
         let becomeActive = makeActive || saved.activeCreds == nil || creds?.url == url
         if becomeActive { next.active = url }
-        guard Keychain.save(next) else { throw APIError.transport("Could not save the pairing to the Keychain.") }
+        guard Keychain.save(next) else { throw APIError.transport(Self.keychainSaveFailure) }
         if becomeActive { activate(c, next, keepData: creds?.url == url); showPairing = false } else { saved = next }
         Task { await syncMesh() }
     }
@@ -592,7 +593,7 @@ final class AppState {
             next.servers.removeAll { $0.url == c.url }; next.servers.append(c)
         }
         next.active = first.url
-        guard Keychain.save(next) else { return outcomes.map { $0.error == nil ? JoinOutcome(name: $0.name, error: "Could not save the pairing to the Keychain.") : $0 } }
+        guard Keychain.save(next) else { return outcomes.map { $0.error == nil ? JoinOutcome(name: $0.name, error: Self.keychainSaveFailure) : $0 } }
         activate(first, next, keepData: creds?.url == first.url) // showPairing stays up: the sheet shows the per-node results
         return outcomes
     }
@@ -755,7 +756,7 @@ final class AppState {
     }
 
     func handle(_ url: URL) {
-        guard let link = DeepLink.parse(url) else { return }
+        guard let parsed = DeepLink.parse(url), let link = linkGate.receive(parsed) else { return } // pair and join links wait for the owner's yes
         switch link {
         case .chat(let id, let entry): open(agentId: id, entry: entry)
         case .screen(let id):
@@ -763,16 +764,46 @@ final class AppState {
             screen = ScreenRoute(id: id)
         case .talk(let id): talkAskAgent = id; askTalk = true
         case .newBot: showNewBot = true
-        case .widgetPress(let id, let el, let idx): Task { await pressHomeWidget(id: id, element: el, index: idx) }
+        case .widgetPress(let id, let el, let idx):
+            // Fires a server action as the owner: never while the app is locked (it waits for the unlock).
+            guard !locked else { pendingWidgetPress = (id, el, idx); return }
+            Task { await pressHomeWidget(id: id, element: el, index: idx) }
+        case .connect: open(.settings)
+        case .code(let agentId, _): open(.coding(agentId))
         case .mainChat:
             if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
-        case .pair(let u, let code):
-            pendingPair = (u, code)
-            showPairing = true
-        case .join(let nodes):
-            pendingJoin = nodes
-            showPairing = true
+        case .pair, .join: break // held by the gate
         }
+    }
+    /// A pair or join link anyone can send or show: nothing is stored or sent until the owner says yes (the alert in RootView and PairingView names the server and host).
+    var linkGate = LinkGate()
+    var pendingLink: DeepLink? { linkGate.pending }
+    func cancelPendingLink() { linkGate.cancel() }
+    func confirmPendingLink() {
+        switch linkGate.confirm() {
+        case .pair(let u, let code)?: pendingPair = (u, code); showPairing = true
+        case .join(let nodes)?: pendingJoin = nodes; showPairing = true
+        default: break
+        }
+    }
+    @ObservationIgnored private var pendingWidgetPress: (String, Int, Int?)?
+    func dropPendingWidgetPress() { pendingWidgetPress = nil }
+    private func runPendingWidgetPress() {
+        guard let p = pendingWidgetPress else { return }
+        pendingWidgetPress = nil
+        Task { await pressHomeWidget(id: p.0, element: p.1, index: p.2) }
+    }
+
+    /// The saved list was unreadable at launch (phone locked, Keychain denied); try again, and never write over it meanwhile.
+    func retryKeychain() {
+        guard Keychain.unreadable else { return }
+        var l = Keychain.load()
+        guard !Keychain.unreadable else { return }
+        l.active = ServerBook.launchURL(active: l.active, defaultURL: l.defaultURL, saved: l.servers.map(\.url))
+        if let c = l.activeCreds { activate(c, l, keepData: false); locked = lockEnabled } else { saved = l }
+    }
+    static var keychainSaveFailure: String {
+        Keychain.unreadable ? "Could not read the saved servers from the Keychain. Unlock the phone and try again." : "Could not save the pairing to the Keychain."
     }
     /// A pairing QR/link received while unpaired; PairingView picks it up.
     var pendingPair: (URL, String)?
@@ -957,7 +988,7 @@ final class AppState {
             switch en.body {
             case .approval(let a):
                 Task { await refreshApprovals() }
-                if a.status == .pending { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
+                if a.status == .pending, a.folded != true { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
             case .taskEvent(let t) where t.event == "finished": Notify.finished(t, botId: en.agentId, botName: name(of: en.agentId))
             case .routineReport(let r) where r.done == true && r.name.localizedCaseInsensitiveContains("brief"): Notify.dailyBrief(r, botId: en.agentId, botName: name(of: en.agentId))
             case .widget(let w) where w.type == "core.notice" && w.state == "active" && !Visibility.isHiddenNotice(w):
@@ -1136,6 +1167,8 @@ final class AppState {
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
         guard let api, let h = a.actionHash else { return }
+        // Every grant path ends here: a card with part of the action hidden can only be declined.
+        if r != .deny, !ApprovalDetail.canApprove(a) { show(ApprovalDetail.cutNote); return }
         do { try await resolveWithRetry(api, a.approvalId, r, h); Haptics.nudge() }
         catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
@@ -1157,6 +1190,8 @@ final class AppState {
     /// Approve or decline a pending approval from Home without opening its chat. False when it could not be answered here (no action hash, offline, out of date).
     func resolvePending(_ p: PendingApproval, _ r: ApprovalResolution) async -> Bool {
         guard let api, let h = p.actionHash else { open(agentId: p.botId); return false }
+        // A card the list cut is Deny-only here, whatever button or notification action asked.
+        if r != .deny && !p.canApprove { show(ApprovalDetail.cutNote); open(agentId: p.botId); return false }
         do { try await resolveWithRetry(api, p.approvalId, r, h); Haptics.nudge(); await refreshApprovals(); return true }
         catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await refreshApprovals() }
@@ -1167,7 +1202,7 @@ final class AppState {
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {
-        guard let api, let h = a.actionHash else { return }
+        guard let api, let h = a.actionHash, ApprovalDetail.canApprove(a) else { return }
         do { _ = try await api.makeRule(approvalId: a.approvalId, actionHash: h); show("Rule saved."); await loadTranscript(agentId) }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
         catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }

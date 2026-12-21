@@ -184,7 +184,7 @@ struct CodeSessionView: View {
         VStack(spacing: 0) {
             if let s = row { header(s) }
             transcript
-            if let a = approval, a.status == .pending, let s = row {
+            if let a = approval, a.status == .pending, a.folded != true, let s = row {
                 if let peer = s.peer?.id { PeerApprovalCard(approval: a, peer: peer, answered: { Task { await load() } }).padding(.horizontal, 12).padding(.bottom, 8) }
                 else { ApprovalCardView(approval: a, agentId: s.agentId).padding(.horizontal, 12).padding(.bottom, 8) }
             }
@@ -386,19 +386,21 @@ struct PeerApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(approval.title).font(.subheadline.weight(.semibold))
-            let d = approval.detail ?? approval.summary
+            let shown = ApprovalDetail.shown(approval)
+            let d = shown?.text ?? approval.summary
             if !d.isEmpty { Text(d).font(.footnote.monospaced()).foregroundStyle(Theme.text2).lineLimit(8) }
+            if !ApprovalDetail.canApprove(approval) { Text(ApprovalDetail.cutNote).font(.footnote).foregroundStyle(Theme.warn) }
             HStack {
                 Button("Deny", role: .destructive) { answer(.deny) }
                 Spacer()
-                Button("Approve") { answer(.allowOnce) }.buttonStyle(.borderedProminent)
+                Button("Approve") { answer(.allowOnce) }.buttonStyle(.borderedProminent).disabled(!ApprovalDetail.canApprove(approval))
             }.disabled(busy || approval.actionHash == nil || !state.canWrite)
         }
         .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func answer(_ r: ApprovalResolution) {
-        guard let h = approval.actionHash else { return }
+        guard let h = approval.actionHash, r == .deny || ApprovalDetail.canApprove(approval) else { return }
         busy = true
         Task {
             defer { busy = false }
