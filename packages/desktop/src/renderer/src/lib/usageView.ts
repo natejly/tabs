@@ -16,7 +16,7 @@ export function daysFor(range: UsageRange, now: number, tz?: string): number {
   if (range !== 'month') return RANGE_DAYS[range]
   try {
     const d = dayText(now, { timeZone: resolveTimezone(tz), day: 'numeric', numberingSystem: 'latn' })
-    const n = Number(d)
+    const n = Number(/\d+/.exec(d)?.[0]) // ja, ko and zh-Hans add a unit suffix ("5日"), so take the digits
     return n >= 1 && n <= 31 ? n : RANGE_DAYS.month
   } catch { return RANGE_DAYS.month }
 }
