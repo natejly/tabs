@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { dropKeywords, envRuns, EXPORTERS, execRuns, gFold, gitSub, hasScript, inlineCodeDeletes, isInterpreter, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
+import { ASSIGN, dropKeywords, envRuns, EXPORTERS, execRuns, gFold, gitSub, hasScript, inlineCodeDeletes, isInterpreter, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -95,7 +95,7 @@ const REDIR = /^(?:\d*|&)[<>]/
 const REDIR_OP = /^(?:\d*|&)[<>]+[&|]?$/
 /** The files a redirect names in a segment, in every spelling (`>f`, `> f`, `2>f`, `&>f`, `>>f`, `>|f`, `>&f`, `n>&f`, `<>f`, `a>f`): the word after the operator, with a leading `&` or `|` dropped. */
 const redirTargets = (ts: string[]): string[] => ts.flatMap((t, k) => [...t.split(/[<>]+[&|]?/).slice(1), ...(REDIR_OP.test(t) && k + 1 < ts.length ? [ts[k + 1]!] : [])]).filter(Boolean)
-const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*\+?=.*/, ''))
+const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=.*/, ''))
 const PATHISH = /^(~|\/|\.\.?\/|\.\.$)/
 /** Every path a word can carry: the word, what follows an `=` (`if=/p`, `of=/p`, `--dir=/p`), and what is attached to a short option (`-C/p`, `-o/p`, `-t/p`), twice over (`-o=/p`). */
 const pathValues = (a: string): string[] => {
@@ -144,7 +144,7 @@ export function classify(i: PolicyInput): Verdict {
     const toks = [...seg], lead: string[] = [] // lead: redirect words dropped from the front, still checked as paths below
     for (let n = -1; n !== toks.length;) { // leading redirects (`2>&1 sudo ls`, `>f sudo ls`, `> f sudo ls`) are not the program
       n = toks.length; dropKeywords(toks)
-      while (toks.length && (/^[A-Za-z_]\w*\+?=/.test(toks[0]!) || REDIR.test(toks[0]!))) { const r = REDIR.test(toks[0]!) && REDIR_OP.test(toks[0]!); lead.push(toks.shift()!); if (r && toks.length) lead.push(toks.shift()!) }
+      while (toks.length && (ASSIGN.test(toks[0]!) || REDIR.test(toks[0]!))) { const r = REDIR.test(toks[0]!) && REDIR_OP.test(toks[0]!); lead.push(toks.shift()!); if (r && toks.length) lead.push(toks.shift()!) }
     } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
     const head = toks[0] ? gFold(word(toks[0]).toLowerCase()) : '' // grm is rm, gsudo is sudo
     if (lead.some(envRuns) || (EXPORTERS.test(head) && toks.slice(1).some(envRuns))) set(unreadable('An environment assignment (GIT_*, PAGER, EDITOR, LD_*, BASH_ENV, NODE_OPTIONS, ...) that makes a program run'))
