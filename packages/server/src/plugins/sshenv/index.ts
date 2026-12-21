@@ -61,6 +61,12 @@ function track(ctx: Ctx, e: Env, interactive = false): void {
 
 const waitFor = async (ok: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) if (await ok()) return true; return false }
 
+/** The remote command that joins the tunnelled server. The code is read from stdin into the daemon's environment, never into a command line: another user of the host reads `ps`, and the code is all that stands between them and a device token here. */
+export const joinCommand = (remotePort: number, label: string): string => {
+  const join = `join http://127.0.0.1:${remotePort} --label ${shq(label)}`
+  return `IFS= read -r BH_JOIN_CODE; export BH_JOIN_CODE; ${remoteDaemon(`${join} --service`)} || ${remoteDaemon(`${join} --start`)}`
+}
+
 async function provision(ctx: Ctx, e: Env): Promise<void> {
   const s = st(ctx), set = (stage: Stage, error?: string) => s.status.set(e.id, { stage, busy: stage !== 'ready' && stage !== 'error', host: e.host, label: e.label, ...(error ? { error } : {}), tunnel: s.status.get(e.id)?.tunnel })
   const t = target(e), run = runner(ctx), o = ro(ctx, e)
@@ -76,8 +82,8 @@ async function provision(ctx: Ctx, e: Env): Promise<void> {
     set('pairing')
     const started = Date.now()
     const code = mintPairCode(ctx, `http://127.0.0.1:${e.remotePort}`, e.label)
-    const join = `join http://127.0.0.1:${e.remotePort} ${code} --label ${shq(e.label)}`
-    const r = await exec(run, CONTROL_DIR, t, `${remoteDaemon(`${join} --service`)} || ${remoteDaemon(`${join} --start`)}`, { ...o, timeoutMs: 90_000 })
+    // The code goes over ssh's stdin into the daemon's environment, never into a command line another user of the host could read with `ps`.
+    const r = await exec(run, CONTROL_DIR, t, joinCommand(e.remotePort, e.label), { ...o, input: `${code}\n`, timeoutMs: 90_000 })
     if (r.code !== 0) throw new Error(`The host could not join this server: ${sshError(r)}`)
     set('verifying')
     let id: string | undefined

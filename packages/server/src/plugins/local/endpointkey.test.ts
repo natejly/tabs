@@ -37,9 +37,11 @@ test('the key is sent to the saved server only, never to the other local runtime
     await makeRuntime(ctx, 'openai-compat').chat!({ model: 'm', messages: [{ role: 'user', content: 'hi' }] })
     const other = seen.slice(0, 5)
     assert.ok(other.every((s) => s.auth === 'Bearer local' && s.url.includes('127.0.0.1')), JSON.stringify(other))
-    assert.deepEqual(seen[5], { url: 'http://remote.example:9000/v1/chat/completions', auth: 'Bearer secret-key-A' })
+    // MA-2: the base is used as typed (no forced /v1)
+    assert.deepEqual(seen[5], { url: 'http://remote.example:9000/chat/completions', auth: 'Bearer secret-key-A' })
     // The chat router asks by the base it is about to call.
-    assert.equal(keyForBase(ctx, 'http://remote.example:9000/v1'), 'secret-key-A')
+    assert.equal(keyForBase(ctx, 'http://remote.example:9000'), 'secret-key-A')
+    assert.equal(keyForBase(ctx, 'http://remote.example:9000/v1'), undefined)
     assert.equal(keyForBase(ctx, 'http://127.0.0.1:11434/v1'), undefined)
     assert.equal(keyForBase(ctx, 'http://remote.example:9000.evil.test/v1'), undefined)
     assert.equal(keyForBase(ctx, ''), undefined)
