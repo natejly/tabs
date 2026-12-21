@@ -8,7 +8,7 @@ import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './c
 import { checkForUpdates, downloadUpdate, installUpdate, updateStatus } from './updater'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
-import { startLoopback } from './loopback'
+import { checkPorts, startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
@@ -259,9 +259,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     return r.canceled || !r.filePaths[0] ? null : readPackage(r.filePaths[0])
   })
   let pending: Awaited<ReturnType<typeof startLoopback>> | null = null
-  handle('desktop:oauthListen', async () => {
+  handle('desktop:oauthListen', async (ports?: unknown) => {
     pending?.close() // a restarted sign-in must not leave the previous listener open
-    pending = await startLoopback()
+    pending = await startLoopback(undefined, undefined, checkPorts(ports)) // a bad `ports` from the renderer is ignored, not trusted
     return { redirectUri: pending.redirectUri }
   })
   handle('desktop:oauthResult', async (url) => {

@@ -41,7 +41,10 @@ test('shipped URLs are the design table, stubs have no server, slack is bring-yo
   assert.equal(by.context7!.server!.url, 'https://mcp.context7.com/mcp')
   assert.equal(by.deepwiki!.server!.url, 'https://mcp.deepwiki.com/mcp')
   assert.equal(by.slack!.server!.url, 'https://mcp.slack.com/mcp')
-  assert.deepEqual([by.slack!.needs, by.slack!.auth], ['vendor-app', { kind: 'oauth', client: 'byo' }])
+  assert.equal(by.slack!.needs, 'vendor-app')
+  const sa = by.slack!.auth as { kind: string; client: string; redirectPorts?: number[]; byo?: unknown }
+  assert.deepEqual([sa.kind, sa.client, sa.redirectPorts], ['oauth', 'byo', [48721, 48722, 48723]]) // INT-4: fixed ports and the app manifest
+  assert.ok(sa.byo)
   for (const id of ['atlassian', 'figma', 'microsoft-365', 'asana', 'hubspot']) assert.ok(by[id]!.needs && by[id]!.blocker && !by[id]!.server && !by[id]!.auth, id)
   for (const id of ['notion', 'linear', 'sentry', 'airtable']) assert.deepEqual(by[id]!.auth, { kind: 'oauth', client: 'dcr' })
   for (const id of ['context7', 'deepwiki']) assert.deepEqual(by[id]!.auth, { kind: 'none' })
