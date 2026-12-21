@@ -133,7 +133,7 @@ test('placeholder: one per connectable entry, none for needs stubs, needs_connec
   assert.equal(s.ctx.plugins.idsFor(s.main).includes('mcp:kit1'), false)
 })
 
-test('connecting replaces the placeholder under the same id; the Bot gets nothing; not a default', async () => {
+test('connecting replaces the placeholder under the same id; the stored Bot gets nothing; a new Bot gets it', async () => {
   netGuard.publicOnly = false
   const k = await kit()
   const s = mk()
@@ -146,21 +146,25 @@ test('connecting replaces the placeholder under the same id; the Bot gets nothin
   assert.equal(rows[0]!.integration, 'kit1')
   assert.equal(s.ctx.plugins.idsFor(s.main).includes('mcp:kit1'), false)
   assert.equal(s.ctx.agents.ensureMain().plugins?.includes('mcp:kit1') ?? false, false)
-  assert.equal(s.ctx.plugins.defaultIds().includes('mcp:kit1'), false)
+  assert.equal(s.ctx.plugins.defaultIds().includes('mcp:kit1'), true)
   assert.equal(s.ctx.plugins.get('mcp:kit1')!.autoEnable, false)
   assert.equal(JSON.stringify(rows).includes('?'), false)
 })
 
-test('the New Bots setting makes a connection a default for new Bots after re-register', async () => {
+test('a connection is a default for new Bots until its New Bots setting says no (after re-register)', async () => {
   netGuard.publicOnly = false
   const k = await kit()
   const s = mk()
   servers(s.ctx).put(stored('kit1', k.url, { integration: { id: 'kit1', v: 1 } }))
   s.ctx.plugins.register(manifestFor(s.ctx, servers(s.ctx).get('kit1')!))
-  assert.equal(s.ctx.plugins.defaultIds().includes('mcp:kit1'), false)
-  kvSet(s.ctx.db, 'settings', JSON.stringify({ ...s.ctx.settings.get(), plugins: { integrations: { 'newBots.kit1': true } } })) // INT-6 adds the Select and its write path; 3b only reads the key
-  reregister(s.ctx, 'kit1')
   assert.equal(s.ctx.plugins.defaultIds().includes('mcp:kit1'), true)
+  for (const on of [false, true]) {
+    kvSet(s.ctx.db, 'settings', JSON.stringify({ ...s.ctx.settings.get(), plugins: { integrations: { 'newBots.kit1': on } } })) // INT-6 adds the Select and its write path; 3b only reads the key
+    reregister(s.ctx, 'kit1')
+    assert.equal(s.ctx.plugins.defaultIds().includes('mcp:kit1'), on)
+    s.ctx.plugins.defaultRule = undefined // the product rule agrees with the suite's
+    assert.equal(s.ctx.plugins.defaultIds().includes('mcp:kit1'), on)
+  }
 })
 
 test('disconnect (forget) restores the placeholder and the Bot toggle goes with the record', async () => {

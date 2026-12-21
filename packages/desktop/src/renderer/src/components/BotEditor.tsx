@@ -10,7 +10,7 @@ import { roleFields } from '../lib/botIdForm'
 import { contrastOn } from '../lib/botColor'
 import { botDeleteCopy } from '../lib/undoDelete'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
-import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
+import { ALL_TOOLS, TOOL_CHOICES, applyToolChoices } from '../lib/recommendTools'
 import './editor-fidelity.css'
 import { OverlapDialog } from './OverlapDialog'
 import { useApp } from '../context'
@@ -203,9 +203,8 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   const [ctxOn, setCtxOn] = useState(Object.keys(existing?.context ?? {}).length > 0)
   const [ctxVal, setCtxVal] = useState<ResolvedContext>({ ...global, ...existing?.context })
   const [busy, setBusy] = useState(false)
-  // New Bots: recommended tools, pre-checked for review. Recomputed from the text until the user touches one.
+  // New Bots: every tool, checked for review; null until the user unchecks one.
   const [tools, setTools] = useState<string[] | null>(null)
-  const [tplTools, setTplTools] = useState<string[]>([])
   const [err, setErr] = useState<string | null>(null)
   // Identity: look, role line, badge. New Bots start from the least-used look.
   const [step, setStep] = useState<'describe' | 'form'>(!existing && ed ? 'describe' : 'form')
@@ -234,11 +233,10 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
     setInstructions(t.input.instructions ?? '')
     if (t.input.color) setColor(t.input.color)
     if (t.input.badge && t.input.badge !== 'auto') setBadge(t.input.badge)
-    setTplTools(t.input.plugins ?? [])
     setTools(null)
     setStep('form')
   }
-  const shownTools = tools ?? recommendTools(`${name}\n${instructions}`, tplTools)
+  const shownTools = tools ?? ALL_TOOLS
   const toggleTool = (id: string, on: boolean) => setTools(on ? [...new Set([...shownTools, id])] : shownTools.filter((x) => x !== id))
   const intervals = INTERVALS.includes(hbMin) ? INTERVALS : [...INTERVALS, hbMin].sort((a, b) => a - b)
 

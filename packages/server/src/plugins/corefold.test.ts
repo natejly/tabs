@@ -112,9 +112,9 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
   const { ctx, app, cleanup } = mk()
   try {
     for (const m of ctx.plugins.list()) await m.migrate?.(ctx) // the first boot sets the one-time flags (code re-adds itself to Bots until then)
-    ctx.plugins.extraDefaults = [] // production defaults, not the suite's
+    ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults, not the suite's
     const a = ctx.agents.create({ name: 'N', instructions: 'x' })
-    assert.ok(a.plugins!.includes('mac')); assert.ok(ctx.plugins.idsFor(a).includes('code')); assert.ok(!a.plugins!.includes('computer')) // Bot computers are off by default
+    assert.ok(a.plugins!.includes('mac')); assert.ok(ctx.plugins.idsFor(a).includes('code')); assert.ok(a.plugins!.includes('computer')) // a new Bot gets everything
     ctx.agents.update(a.id, { plugins: a.plugins!.filter((i) => !['mac', 'computer', 'code'].includes(i)) })
     migrateFold(ctx)
     ctx.plugins.syncInstalled()
@@ -125,7 +125,7 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
     const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
     assert.equal(rows.find((r) => r.id === 'mac')!.defaultOn, true)
     assert.deepEqual([rows.find((r) => r.id === 'code')!.alwaysOn, rows.find((r) => r.id === 'code')!.defaultOn], [true, undefined])
-    assert.equal(rows.find((r) => r.id === 'computer')!.defaultOn, false)
+    assert.equal(rows.find((r) => r.id === 'computer')!.defaultOn, true)
     const core = rows.find((r) => r.id === 'core')!
     assert.deepEqual(core.includes!.map((i) => i.id).sort(), [...FOLDED, 'genui', 'computer', 'mac', 'code', 'python', 'selfimprove'].sort())
     assert.equal(core.defaultOn, undefined)
@@ -140,7 +140,7 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
 test('invariant: a row (not always on) is defaultOn exactly when a new Bot has it', () => {
   const { ctx, cleanup } = mk()
   try {
-    ctx.plugins.extraDefaults = [] // production defaults
+    ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
     const mismatch = ctx.plugins.list().filter((m) => !m.alwaysOn && !m.partOfCore && m.id !== 'core' && (m.listed || !(m.hidden || m.suggestable === false || (!!m.provides?.length && !m.tools.length && !m.consumes?.length))))
       .filter((m) => defaultOn(m) !== bot.plugins!.includes(m.id)).map((m) => m.id)
@@ -149,17 +149,18 @@ test('invariant: a row (not always on) is defaultOn exactly when a new Bot has i
 })
 
 const OFF = ['meetings']
-test('meetings is off for a new Bot but stays installable; genui (with decks) is part of Core', async () => {
+test('meetings is on for a new Bot though it still needs connecting; genui (with decks) is part of Core', async () => {
   const { ctx, app, cleanup } = mk()
   try {
+    ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults, not the suite's
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
-    for (const id of OFF) assert.ok(!bot.plugins!.includes(id) && !ctx.plugins.idsFor(bot).includes(id), id)
+    for (const id of OFF) assert.ok(bot.plugins!.includes(id) && ctx.plugins.idsFor(bot).includes(id), id)
     assert.ok(ctx.plugins.get('genui')!.partOfCore && ctx.plugins.get('genui')!.coreSection === 'Generative UI' && !ctx.plugins.get('deck'))
     assert.ok(ctx.plugins.idsFor(bot).includes('genui'), 'always on, whatever the stored list says')
-    // the Apps catalog still lists it as available, and it does not claim "default on"
+    // on is not connected: the catalog still says what it needs, and the row says new Bots get it
     const cat = ctx.plugins.catalog(bot)
     for (const id of OFF) assert.equal(cat.find((p) => p.id === id)?.state, 'needs_connection', id) // meetings needs a transcriber key
     const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
-    for (const id of OFF) { const r = rows.find((x) => x.id === id); assert.ok(r, id); assert.equal(r!.defaultOn, false, id) }
+    for (const id of OFF) { const r = rows.find((x) => x.id === id); assert.ok(r, id); assert.equal(r!.defaultOn, true, id) }
   } finally { cleanup() }
 })

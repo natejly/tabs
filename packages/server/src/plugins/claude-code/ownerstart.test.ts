@@ -103,7 +103,7 @@ test('Claude Code on its own login is not ready until that sign-in says so', opt
 
 // GP-2: production Bots start general (no claude-code in their list). The suite's Bots keep the six (testutil extraDefaults), so this pins owner start on a production-default Bot.
 test('a start works when no Bot, the main Bot included, has claude-code in its list', opts, () => world(async (w) => {
-  w.ctx.plugins.extraDefaults = []
+  w.ctx.plugins.extraDefaults = []; w.ctx.plugins.defaultRule = undefined
   const six = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
   const main = w.ctx.agents.ensureMain()
   for (const a of [main, ...w.ctx.agents.list()]) w.ctx.agents.update(a.id, { plugins: (w.ctx.agents.get(a.id)!.plugins ?? w.ctx.plugins.defaultIds()).filter((i) => !six.includes(i)) })
