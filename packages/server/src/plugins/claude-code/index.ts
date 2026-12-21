@@ -41,6 +41,7 @@ import { startRemoteTasks } from './delegatemachine.js'
 import { watchPeers } from './peers.js'
 import { cleanupTick } from './wtcleanup.js'
 import { sweepLifecycle } from './lifesweep.js'
+import { sweepSecretFiles } from './secrettool.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
@@ -136,6 +137,8 @@ const plugin: PluginManifest = {
     extraDirs.of = (id) => sessions(ctx).get(id)?.taskRepos?.map((r) => ({ name: r.name, cwd: r.cwd })) ?? [] // turn checkpoints follow every repository of a task folder
     void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
+    sweepSecretFiles() // typed secrets older than 24 h: the in-process timer does not survive a restart
+    setInterval(() => sweepSecretFiles(), 3600_000).unref()
     setTimeout(() => void cleanupTick(ctx, true).catch(() => {}), 90_000).unref() // once soon after start
     const t = setInterval(() => {
       tick(ctx)
