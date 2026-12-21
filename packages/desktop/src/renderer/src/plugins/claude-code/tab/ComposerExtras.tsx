@@ -1,4 +1,4 @@
-import { attachRefusal, CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef, type CodeGoal, type CodeSession } from '@boathouse/protocol'
+import { attachRefusal, CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef, type CodeSession } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
@@ -93,19 +93,6 @@ export function Picker({ rows, active, onPick, label, testid }: { rows: Row[]; a
 export function mentionAt(text: string, caret: number): { start: number; query: string } | undefined {
   const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret))
   return m ? { start: caret - m[2]!.length - 1, query: m[2]! } : undefined
-}
-
-/** The goal in the header: one line, truncated (the full text is the tooltip, and Details has the rest), with a way to clear it. */
-export function GoalLine({ goal, busy, onClear }: { goal: CodeGoal; busy: boolean; onClear(): void }) {
-  const note = goal.status === 'pending' ? 'Setting…' : goal.native ? (goal.iterations ? `checked ${goal.iterations}×` : '') : 'sent with every message'
-  return (
-    <div className="ct-row ct-goal" data-testid="ct-goal" data-native={goal.native} data-status={goal.status ?? 'active'} title={goal.text}>
-      <span className="ct-goal-k">{t('Goal')}</span>
-      <span className="ct-goal-text truncate">{goal.text}</span>
-      {note && <span className="ct-goal-note">{note}</span>}
-      <Button size="sm" variant="ghost" icon="x" aria-label={t('Clear the goal')} disabled={busy} onClick={onClear} />
-    </div>
-  )
 }
 
 /** A sent file in the transcript: the picture as a thumbnail (fetched with the session's own sign-in), anything else as a named chip. */

@@ -1,4 +1,3 @@
-import { OpenInEditor } from './OpenInEditor'
 import { engineLabel } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
@@ -40,7 +39,6 @@ export function CodeTab({ tab }: TabViewProps) {
   if (!bare && !run.data) return <div className="stage-panel">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Spinner label={t('Loading…')} />}</div>
   if (bare && terms.data && !entry) return <div className="stage-panel"><EmptyState title={t('This session is gone')} /></div>
   const state = bare ? (live ? 'running' : 'ended') : run.data!.state
-  const cwd = run.data?.cwd
   const stop = () => { setErr(null); void codeApi.stop(id).then(() => run.reload()).catch((e) => setErr(errText(e))) }
   return (
     <div className="code-tab" data-testid="code-tab" data-taken={taken || undefined}>
@@ -52,7 +50,6 @@ export function CodeTab({ tab }: TabViewProps) {
           ? <Button size="sm" onClick={() => setTaken(false)}>{t('Done')}</Button>
           : <Button size="sm" variant="primary" onClick={() => setTaken(true)}>{t('Take over')}</Button>)}
         {!bare && live && <Button size="sm" onClick={stop}>{t('Stop')}</Button>}
-        {cwd && typeof window.desktop?.openInEditor === 'function' && <OpenInEditor file={cwd} />}
       </div>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="code-tab-term">

@@ -20,7 +20,7 @@ const ROWS: { id: Route; title: string; body: string }[] = [
 /** Step 2: the same actions as Settings, Models (Claude plan sign-in, Sign in with ChatGPT), in plain rows. */
 export function Connect({ onNext, onLater, onOpenSettings }: { onNext(): void; onLater(): void; /** Leave the wizard for Settings, Models (the existing local server setup). */ onOpenSettings?(): void }) {
   const [providers, setProviders] = useState<ProviderInfo[]>([])
-  const [chatgpt, setChatgpt] = useState<{ status: string; sharing: boolean } | null>(null)
+  const [chatgpt, setChatgpt] = useState<{ status: string; viaCodex?: boolean; sharing: boolean } | null>(null)
   const [claude, setClaude] = useState<ClaudePlanStatus | null>(null)
   const [busy, setBusy] = useState<Route | ''>('')
   const [fail, setFail] = useState<{ route: Route; text: string } | null>(null)
@@ -66,7 +66,7 @@ export function Connect({ onNext, onLater, onOpenSettings }: { onNext(): void; o
     setBusy('claude'); setFail(null)
     try { const on = await api.setClaudePlan({ enabled: true }); setClaude(on); if (claudeOn(on)) { setOpen(''); providersChanged() } else bad('claude') } catch { bad('claude') } finally { setBusy('') }
   }
-  const status = (r: Route): string => (done(r) ? (r === 'key' && keys[0]?.last4 ? `${OK.key} (…${keys[0].last4})` : r === 'claude' ? 'Connected to your Claude plan' : r === 'chatgpt' ? 'Connected to your ChatGPT plan' : r === 'local' ? 'Connected to a local model server' : 'Using your API key') : r === 'claude' && claudeFound(claude).ok ? claudeFound(claude).text : ROWS.find((x) => x.id === r)!.body)
+  const status = (r: Route): string => (done(r) ? (r === 'key' && keys[0]?.last4 ? `${OK.key} (…${keys[0].last4})` : r === 'claude' ? 'Connected to your Claude plan' : r === 'chatgpt' ? (chatgpt?.viaCodex ? 'Connected through Codex' : 'Connected to your ChatGPT plan') : r === 'local' ? 'Connected to a local model server' : 'Using your API key') : r === 'claude' && claudeFound(claude).ok ? claudeFound(claude).text : ROWS.find((x) => x.id === r)!.body)
   return (
     <div className="setup-col" style={{ width: 520 }}>
       <div className="setup-title"><h1>{t('Connect a model')}</h1><p>{t('Bots think with a model. Sign in with a plan you already pay for.')}</p></div>

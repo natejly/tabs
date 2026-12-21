@@ -38,6 +38,7 @@ export function createRouter(key: (p: AnyProviderId, model?: string) => string |
     /** Only the ChatGPT login and local models complete; the Claude plan (one CLI spawn per call), Cursor and Grok never do, and a missing client cannot throw here. */
     canComplete(model) {
       const p = splitModel(model).provider
+      if (p === 'openai' && plan?.()?.attendedOnly?.()) return 'no'
       return p === 'openai' ? openai.canComplete!(model) : completerOf(p)?.canComplete(model) ?? 'no'
     },
     async complete(req) {
@@ -48,6 +49,10 @@ export function createRouter(key: (p: AnyProviderId, model?: string) => string |
       throw new ConfigError('This model cannot do inline completions.')
     },
     async stream(req, h) {
+      if (splitModel(req.model).provider === 'openai') {
+        const native = await plan?.()?.nativeChat?.()
+        if (native) return native(req, h)
+      }
       return pick(req.model).client.stream(req, h)
     },
     async review(req) {
@@ -57,6 +62,7 @@ export function createRouter(key: (p: AnyProviderId, model?: string) => string |
     runsUnattended(model, source) {
       const p = splitModel(model).provider
       if (isCliChat(p)) { const c = chat(p); return ATTENDED.has(source) && !!c && c.runsUnattended?.(model, source) !== false } // the owner's own CLI sign-in: only chats they are in
+      if (p === 'openai' && plan?.()?.attendedOnly?.()) return ATTENDED.has(source)
       if (p !== 'claude-cli') return true
       const c = cli?.()
       return !!c && c.runsUnattended?.(model, source) !== false

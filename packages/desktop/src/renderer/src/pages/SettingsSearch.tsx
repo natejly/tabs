@@ -25,7 +25,7 @@ export function SettingsSearch() {
   const [active, setActive] = useState(0)
   const list = useId()
   const box = useRef<HTMLDivElement>(null)
-  const onApps = page === 'connections'
+  const onApps = page === 'connections' || page === 'integrations'
   useEffect(() => { setAppsFilter(onApps ? q : ''); return () => setAppsFilter('') }, [q, onApps])
   const hits = useMemo(() => searchSettings(q).filter((x) => x.tier !== 'dev' || devMode).slice(0, 12), [q, devMode])
   const gone = useMemo(() => searchRemoved(q), [q])

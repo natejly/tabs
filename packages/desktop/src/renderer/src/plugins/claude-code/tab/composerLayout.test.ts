@@ -8,8 +8,8 @@ test('the footer folds below 620 px and never before it is measured', () => {
   assert.equal(compactComposer(null), false)
   assert.equal(compactComposer(0), false)
 })
-test('the context strip shows before the first message, or always when kept; never for a plain folder', () => {
-  assert.equal(contextStripShows({ turns: 0 }, false), true)
+test('the context strip shows only when enabled; never for a plain folder', () => {
+  assert.equal(contextStripShows({ turns: 0 }, false), false)
   assert.equal(contextStripShows({ turns: 3 }, false), false)
   assert.equal(contextStripShows({ turns: 3 }, true), true)
   assert.equal(contextStripShows({ turns: 0, vcs: 'none' }, true), false)

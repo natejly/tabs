@@ -38,7 +38,12 @@ describe('a Bot whose computer lives on a linked computer', { timeout: 240_000 }
     }))
     const [pa, pb] = [await free(), await free()]
     const B = await boot('B', { port: pb, root: roots[1]! })
-    const A = await boot('A', { port: pa, root: roots[0]! }, { BOATHOUSE_FAKE_SCRIPT: script })
+    // Exercise a symlinked data root even where the temporary directory has no alias.
+    const origin = path.join(roots[0]!, 'data')
+    const alias = path.join(roots[0]!, 'alias')
+    fs.mkdirSync(origin)
+    fs.symlinkSync(origin, alias, 'junction')
+    const A = await boot('A', { port: pa, root: alias }, { BOATHOUSE_FAKE_SCRIPT: script })
 
     const code = (await api(B, 'POST', '/api/devices/pair/start', { url: B.url, grant: 'owner', scope: 'code' })).body.code as string
     assert.equal((await api(A, 'POST', '/api/claude-code/peers', { code, url: B.url, name: 'Linux box' })).status, 200)
@@ -60,7 +65,7 @@ describe('a Bot whose computer lives on a linked computer', { timeout: 240_000 }
     const hostHome = path.join(roots[1]!, 'bots', `remote-${bot.id}`, 'home')
     await until(async () => fs.existsSync(path.join(hostHome, 'proof.txt')))
     assert.equal(fs.readFileSync(path.join(hostHome, 'proof.txt'), 'utf8').trim(), 'hello-from-host')
-    assert.ok(!fs.existsSync(path.join(roots[0]!, 'bots', bot.id, 'home', 'proof.txt')), 'nothing ran on the computer that owns the Bot')
+    assert.ok(!fs.existsSync(path.join(origin, 'bots', bot.id, 'home', 'proof.txt')), 'nothing ran on the computer that owns the Bot')
 
     // 3. A shows the host's folder and the process; Stop all on A stops it on B.
     const info = await until(async () => { const i = (await api(A, 'GET', `/api/botcomputer/${bot.id}`)).body; return i.status.processes.some((p: any) => p.bg) ? i : undefined })

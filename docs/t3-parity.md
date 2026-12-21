@@ -1,5 +1,15 @@
 # T3 Code parity: coding orchestration for Boathouse
 
+## Handoff on 2026-12-21
+
+Build `49c6c2cfd` includes all eleven parity cleanup branches C1 through C11. The numbered proposals below are the original design. Use [the orchestration handoff](t3-orchestration.md) for the implementation map and [the integration handoff](integrations-handoff.md) for connection checks.
+
+The coding tab now keeps just the terminal dock and Session details toggles above the transcript. Session details on the right holds the title, switcher, Finder shortcut, machine, file and diff views, branch, changes, scripts in developer mode and detected servers. On narrow windows the panel overlays the conversation. Approval cards and errors stay in the conversation. The optional workspace strip starts off.
+
+Bot and coding composers share the same two rows. Add is on the left. Permissions, model, context and Send or Stop are on the right. The coding context ring appears when the engine reports usage. The [Codex account path](codex-engine.md) also serves attended Bot chats.
+
+## Original proposal
+
 Researched 2026-11-18. Owner ask: "all the functionalities of T3 Code for coding purposes, in terms of agentic orchestration", plus whether to use ACP. Scope addition: Boathouse becomes an agentic coding orchestrator with two ways in on the same sessions: a Bot driving sessions from chat, and the owner driving any of them from a Stage coding tab.
 
 No product code in this PR. Sources: T3 Code repo `github.com/pingdotgg/t3code` at `ad77fd88` (main, 2026-11-18; read from a scratch clone, nothing run or installed), its `docs/` tree, and the installed app's `Info.plist` and `Contents/Resources` listing only (app.asar was not opened, the app was not launched). Caveat: the installed app is 0.1.10 and the repo is already shipping `0.1.11-nightly` builds; the user docs describe main, so a few features below may be newer than the binary on this Mac. Boathouse state is read from `origin/build` at `5ef175605` plus `docs/acp-engine.md` on `spike/acp-engine` (#1036, draft).

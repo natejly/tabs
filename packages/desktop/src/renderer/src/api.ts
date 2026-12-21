@@ -1,5 +1,5 @@
 import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
-import type { HostPressure } from '@boathouse/protocol'
+import type { HostPressure, IntegrationsResponse } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
 import { redact } from '@boathouse/protocol/redact'
@@ -491,6 +491,10 @@ export const api = {
   dismissRecommended: (id: string) => req<RecommendedResponse>('POST', '/api/recommended/dismiss', { id }),
   restoreRecommended: () => req<RecommendedResponse>('POST', '/api/recommended/restore'),
   managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),
+  integrations: () => req<IntegrationsResponse>('GET', '/api/integrations'),
+  integrationManifest: (id: string) => req<{ manifest: unknown; consoleUrl: string; redirectUrls: string[] }>('GET', `/api/integrations/${encodeURIComponent(id)}/manifest`),
+  integrationRetry: (id: string) => req<{ ok: boolean; state: string; reachable: boolean; reachClass?: string }>('POST', `/api/integrations/${encodeURIComponent(id)}/retry`),
+  integrationDisconnect: (id: string) => req<{ ok: boolean; revoked: boolean; why?: string; wording: 'revoked' | 'removed'; docs?: string }>('POST', `/api/integrations/${encodeURIComponent(id)}/disconnect`, { confirm: true }),
   setPluginEnabled: async (id: string, enabled: boolean) => {
     const r = await req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled })
     emit('plugins:changed', { id, enabled })
@@ -616,7 +620,7 @@ export const api = {
   defaultCodingEngine: () => req<{ engine: CodeEngineId }>('GET', '/api/claude-code/default-engine'),
   setCodingEngine: (engine: CodeEngineId) => req<{ engine: CodeEngineId }>('PUT', '/api/claude-code/default-engine', { engine }),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
-  chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
+  chatgpt: () => req<{ status: string; viaCodex?: boolean; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; models?: string[]; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string, models?: string[]) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}), ...(models ? { models } : {}) }),
   // owner-defined OpenAI-compatible providers

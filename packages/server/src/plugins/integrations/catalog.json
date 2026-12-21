@@ -50,7 +50,7 @@
   {
     "id": "slack", "name": "Slack", "description": "Search and read your Slack messages, with your own Slack app.", "category": "comms", "icon": "chat",
     "homepage": "https://slack.com", "docs": "https://docs.slack.dev/ai/mcp-server", "status": "unverified",
-    "needs": "vendor-app", "blocker": "Slack only lets apps it has listed connect, so you create your own Slack app and sign in with it.",
+    "needs": "vendor-app", "blocker": "Create an internal Slack app in your workspace to connect Tabs. Slack also supports Marketplace apps.",
     "server": { "url": "https://mcp.slack.com/mcp" },
     "auth": {
       "kind": "oauth", "client": "byo", "scopes": ["search:read", "channels:history", "channels:read", "users:read"], "redirectPorts": [48721, 48722, 48723],
