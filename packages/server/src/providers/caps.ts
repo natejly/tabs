@@ -120,7 +120,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'];
   const pick = <K extends 'tools' | 'documents' | 'parallelTools' | 'imageResults' | 'structuredOutput'>(k: K, listed: boolean | undefined, dflt: boolean): { v: boolean; src: 'override' | 'provider' | 'built-in' } =>
     o?.[k] !== undefined ? { v: o[k]!, src: 'override' } : listed !== undefined ? { v: listed, src: 'provider' } : { v: dflt, src: 'built-in' }
   const tools = pick('tools', l?.tools, b.tools), documents = pick('documents', undefined, b.documents), parallel = pick('parallelTools', undefined, b.parallelTools)
-  const imageResults = pick('imageResults', undefined,b.imageResults ?? !!vision)
+  const imageResults = pick('imageResults', undefined, (b.imageResults ?? true) && !!vision) // a base of false (Cursor, Grok) stays false; otherwise images in results need a model that reads images
   const structured = pick('structuredOutput', undefined, b.structuredOutput)
   const from: ModelCapsInfo['from'] = {
     contextWindow: o?.contextWindow ? 'override' : l?.contextWindow ? 'provider' : table ? 'built-in' : 'default',
