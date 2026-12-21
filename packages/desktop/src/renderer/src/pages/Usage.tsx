@@ -6,7 +6,7 @@ import { UsageLimits } from './UsageLimits'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { isMock, mockUsage, mockUsageRange } from '../lib/mock'
-import { METRIC_OPTIONS, RANGE_DAYS, RANGE_HEAD, RANGE_OPTIONS, rangeFromKey, type UsageMetric, FEATURE_NAMES, bucketLabel, chartSummary, deltaText, niceTop, routeName, share } from '../lib/usageView'
+import { METRIC_OPTIONS, daysFor, RANGE_HEAD, RANGE_OPTIONS, rangeFromKey, type UsageMetric, FEATURE_NAMES, bucketLabel, chartSummary, deltaText, niceTop, routeName, share } from '../lib/usageView'
 import { botColorOf } from '../lib/botColor'
 import { ProviderLogo } from '../components/ProviderLogo'
 import { Icon } from '../components/icons'
@@ -22,7 +22,6 @@ const GROUPS: { value: UsageGroup; label: string }[] = [
   { value: 'day', get label() { return t('Day') } }, { value: 'model', get label() { return t('Model') } }, { value: 'payer', get label() { return t('Paid with') } },
   { value: 'bot', get label() { return t('Bot') } }, { value: 'feature', get label() { return t('Feature') } }, { value: 'chat', get label() { return t('Chat') } },
 ]
-const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', claude_plan: 'Claude plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local', opencode_key: 'OpenCode' }
 const REASONS: Record<string, string> = { image: 'Image in message', not_on_plan: 'Model not on plan', plan_limit: 'Plan limit reached', plan_signed_out: 'Plan signed out', no_plan: 'No plan signed in' }
 
 function Details({ data }: { data: UsageResponse }) {
@@ -30,7 +29,7 @@ function Details({ data }: { data: UsageResponse }) {
   const [group, setGroup] = useState<UsageGroup>('payer')
   const rows = data.breakdown?.[group] ?? []
   const name = (key: string, reason?: string) => {
-    if (group === 'payer') { const [p] = key.split(':'); return `${PAYERS[p] ?? p}${reason ? ` (${REASONS[reason] ?? reason})` : ''}` }
+    if (group === 'payer') { const [p] = key.split(':'); return `${routeName(p)}${reason ? ` (${REASONS[reason] ?? reason})` : ''}` }
     if (group === 'bot') return key ? agents.find((a) => a.id === key)?.name ?? key.slice(0, 8) : 'No Bot'
     if (group === 'feature') return FEATURE_LABELS[key as keyof typeof FEATURE_LABELS] ?? key
     if (group === 'chat') return key ? key.slice(0, 8) : 'No chat'
@@ -92,7 +91,7 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
     setError(null)
     try {
       if (isMock()) { setRep(mockUsageRange(ids, range)); setData(mockUsage(ids)); return }
-      const [r, d] = await Promise.all([api.usageRange(range, hourly ? 'hour' : 'day'), api.usage(RANGE_DAYS[range])])
+      const [r, d] = await Promise.all([api.usageRange(range, hourly ? 'hour' : 'day'), api.usage(daysFor(range, Date.now(), settings.timezone))])
       setRep(r); setData(d)
     } catch (e) { setError(e) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,7 +236,7 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
                 </div>
               ))}
               {rep.routes.length === 0 && <EmptyState title={t('Nothing yet')} />}
-              {rep.unpriced && <p className="hint desc">{t('Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.')}</p>}
+              {rep.unpriced && <p className="hint desc">{t('Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.')}</p>}
             </section>
           </div>
         </>

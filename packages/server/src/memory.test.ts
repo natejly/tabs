@@ -278,14 +278,15 @@ test('split: export then import round-trips scope, text, createdAt and source on
   const x = makeCtx(new FakeClaude([]), undefined, [fakeMem(src)], { memory: 'fake' })
   const y = makeCtx(new FakeClaude([]), undefined, [fakeMem(dst)], { memory: 'fake' })
   try {
-    await src.note('a1', 'likes tea', { scope: 'owner', at: 1234, source: 'owner' })
-    await src.note('a1', 'ran the build', { at: 5678 })
+    const a1 = y.ctx.agents.ensureMain().id // an import only takes lines for a Bot that exists here
+    await src.note(a1, 'likes tea', { scope: 'owner', at: 1234, source: 'owner' })
+    await src.note(a1, 'ran the build', { at: 5678 })
     const ex = await authed(x.ctx).app.request('/api/memories/export', { headers: authed(x.ctx).h })
     assert.match(ex.headers.get('content-type')!, /text\/plain/)
     const body = await ex.text()
     const { app, h } = authed(y.ctx)
     const r = await app.request('/api/memories/import', { method: 'POST', headers: h, body })
-    assert.deepEqual(await r.json(), { imported: 2 })
+    assert.deepEqual(await r.json(), { imported: 2, skipped: 0 })
     const pick = (l: MemoryLine) => [l.scope, l.agentId, l.text, l.createdAt, l.source]
     assert.deepEqual(dst.lines.map(pick), src.lines.map(pick))
     assert.equal((await app.request('/api/memories/import', { method: 'POST', headers: h, body: 'not json' })).status, 400)
