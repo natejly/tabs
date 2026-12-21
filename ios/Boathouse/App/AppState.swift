@@ -118,6 +118,9 @@ final class AppState {
     var talk: TalkRoute?
     /// The call shrunk to its top pill; the full call screen is the default.
     var talkMinimized = false
+    /// A `boathouse://talk` link (from Safari or any app) asks first: it must never open the microphone by itself. Siri, the Action button and Control Center are the owner's own gestures and start at once.
+    var askTalk = false
+    @ObservationIgnored var talkAskAgent: String?
     @ObservationIgnored private var pendingTalk = false
     @ObservationIgnored private var pendingTalkAgent: String?
     /// Open the screen already holding control (the handoff card's Take control).
@@ -758,7 +761,7 @@ final class AppState {
         case .screen(let id):
             open(agentId: id)
             screen = ScreenRoute(id: id)
-        case .talk(let id): beginTalk(agentId: id)
+        case .talk(let id): talkAskAgent = id; askTalk = true
         case .newBot: showNewBot = true
         case .widgetPress(let id, let el, let idx): Task { await pressHomeWidget(id: id, element: el, index: idx) }
         case .mainChat:
@@ -799,7 +802,14 @@ final class AppState {
     }
 
     /// A stale request must not fire on a later open.
-    func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil }
+    func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil; askTalk = false; talkAskAgent = nil }
+
+    /// The owner tapped Start on the "Start a call?" question.
+    func confirmTalk() {
+        let id = talkAskAgent
+        askTalk = false; talkAskAgent = nil
+        beginTalk(agentId: id)
+    }
 
     // MARK: data
 

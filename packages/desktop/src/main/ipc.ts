@@ -56,7 +56,7 @@ import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import type { PopOuts } from './popout'
 import { relocalizeMenu } from './appKeys'
-import { LOCALES, setLocale } from '../shared/i18n'
+import { LOCALES, loadLocale, setLocale } from '../shared/i18n'
 
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'quick:hide', 'quick:openMain', 'quick:resize'])
@@ -125,9 +125,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
   })
-  handle('desktop:setLocale', (id) => { // the interface language: native menus follow it (renderer: context.tsx)
+  handle('desktop:setLocale', async (id) => { // the interface language: native menus follow it (renderer: context.tsx)
     const l = LOCALES.find((x) => x.id === id)
     if (!l) throw new Error('Invalid language')
+    await loadLocale(l.id)
     setLocale(l.id)
     relocalizeMenu()
   })
