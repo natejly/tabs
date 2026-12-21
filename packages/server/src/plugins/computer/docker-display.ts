@@ -89,6 +89,21 @@ export function xdotoolArgs(a: DisplayAction): string[] {
   }
 }
 
+/** The same action as separate xdotool calls, one per key command: `keydown`, `key` and `keyup` read key names up to the end of their call, so a chain such as `keydown ctrl mousemove ...` is not safe to rely on. Mouse commands have fixed argument counts and stay chained. Run in order; `xdotoolSteps(a).flat()` equals `xdotoolArgs(a)`. */
+export function xdotoolSteps(a: DisplayAction): string[][] {
+  const args = xdotoolArgs(a)
+  switch (a.type) {
+    case 'hold': return [args.slice(0, 2), args.slice(2, 4), args.slice(4)]
+    case 'click':
+    case 'scroll': {
+      const n = modifiers(a.modifiers).length
+      if (!n) return [args]
+      return [args.slice(0, 1 + n), args.slice(1 + n, args.length - 1 - n), args.slice(args.length - 1 - n)]
+    }
+    default: return [args]
+  }
+}
+
 /** What undoes a failed action's held state (a key or button left down), as xdotool argv; undefined when nothing can stay down. */
 export function releaseArgs(a: DisplayAction): string[] | undefined {
   switch (a.type) {
@@ -202,7 +217,7 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       return { jpegBase64: b64, width, height: Math.round((Number(h) * width) / Number(w)) }
     },
     async input(id, a, io) {
-      const args = xdotoolArgs(a)
+      const steps = xdotoolSteps(a)
       io?.signal?.throwIfAborted()
       await awake(id)
       io?.signal?.throwIfAborted() // Stop can land while the box wakes
@@ -210,7 +225,10 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       // A held key or button must never stay down: when the call fails (or is stopped), release it with a second call that ignores the stop signal.
       const release = releaseArgs(a)
       let r: Awaited<ReturnType<typeof xd>>
-      try { r = await xd(args, io?.signal) } catch (e) { if (release) await xd(release).catch(() => undefined); throw e }
+      r = { code: 0, stdout: '', stderr: '' } as Awaited<ReturnType<typeof xd>>
+      try {
+        for (const step of steps) { r = await xd(step, io?.signal); if (r.code !== 0) break }
+      } catch (e) { if (release) await xd(release).catch(() => undefined); throw e }
       if (r.code !== 0 && release) await xd(release).catch(() => undefined)
       if (r.code !== 0) { const err = new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
     },
