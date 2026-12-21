@@ -70,7 +70,7 @@ test('a provider plugin joins only while a consumer of its slot is enabled, and 
   const extra = plug('pa', { provides: [prov('transcriber', 'a')] })
   const other = plug('pb', { provides: [prov('transcriber', 'b')] })
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['transcriber'] }), extra, other], { transcriber: 'a' })
-  assert.deepEqual(ids(ctx, []), ['core']) // the bookmarks plugin is a Core consumer (P94)
+  assert.deepEqual(ids(ctx, []), ['core']) // always-on plugins (bookmarks, workflows) are filtered out by ids()
   assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pa'])
   ctx.settings.put({ capabilities: { transcriber: 'b' } }, 'owner')
   assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pb'])
