@@ -282,6 +282,26 @@ test('password guard: a printable key held or pressed down, and clipboard_write,
   } finally { s.cleanup() }
 })
 
+test('password guard: a held shift or ctrl makes the next key a chord (shift+Insert, ctrl+v paste), so it is refused', async () => {
+  const f = fake({}, () => ({ output: '', exitCode: 0 }))
+  const s = setup(f.sb)
+  try {
+    await withGuard('password', async () => {
+      assert.match(await tool.run({ action: 'key_down', text: 'shift' }, s.c), /Done/)
+      for (const input of [{ action: 'hold_key', text: 'Insert', duration: 0.2 }, { action: 'key_down', text: 'Insert' }, { action: 'key', text: 'Insert' }]) {
+        assert.match(await tool.run(input, s.c), /request_handoff/, JSON.stringify(input))
+      }
+      assert.match(await tool.run({ action: 'key_up', text: 'shift' }, s.c), /Done/)
+      assert.match(await tool.run({ action: 'key_down', text: 'ctrl' }, s.c), /Done/)
+      assert.match(await tool.run({ action: 'hold_key', text: 'v', duration: 0.2 }, s.c), /request_handoff/)
+      assert.match(await tool.run({ action: 'key_up', text: 'ctrl' }, s.c), /Done/)
+      // released: Insert alone is not a paste, and is allowed again
+      assert.match(await tool.run({ action: 'hold_key', text: 'Insert', duration: 0.2 }, s.c), /Done/)
+    })
+    assert.deepEqual(f.inputs.map((x) => x.type), ['keydown', 'keyup', 'keydown', 'keyup', 'hold'])
+  } finally { s.cleanup() }
+})
+
 test('clipboard_read: redacted, capped, and a taint source (the tool is untrusted)', async () => {
   const token = `sk-${'a1B2c3D4e5'.repeat(4)}`
   const f = fake({}, () => ({ output: `note ${token} end`, exitCode: 0 }))
