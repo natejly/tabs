@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS, REACTION_EMOJI, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS, REACTION_EMOJI, isCodeScope, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -20,7 +20,6 @@ import type { PluginManifest } from './plugins/types.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
-import { hookRoutes } from './hooks.js'
 import { SlotError, slotRoutes } from './slots.js'
 import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
@@ -180,8 +179,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
     return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
   })
-  hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
-  for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // each authenticates itself (pairing code)
+  for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // unauthenticated besides /health; each authenticates itself (pairing code, the /hooks/:id secret)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
   // H6: failures are audited with path only, never the presented token.
@@ -451,7 +449,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ ok: true, ...(action === 'edit' && text?.kind === 'user_message' ? { text: text.text } : {}) })
   })
   // A coding-scoped token (pairing scope `code`) reaches only the Claude Code cards: not other Bots' approvals, and not the bulk or rule routes.
-  const codeOnly = (c: { get(k: string): unknown }) => (c.get('principal') as Principal | undefined)?.scope === 'code'
+  const codeOnly = (c: { get(k: string): unknown }) => isCodeScope((c.get('principal') as Principal | undefined)?.scope)
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending().filter((a) => !codeOnly(c) || a.toolName.startsWith('claude_code.'))))
   app.post('/api/approvals/deny-all', (c) => {
     if (codeOnly(c)) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)

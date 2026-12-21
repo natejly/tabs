@@ -7,7 +7,7 @@ const GUIDE = 'Devices: device_list, device_open, device_screenshot, device_tap,
 /** The device panel beside a coding thread (owner) and the agent device tools. Off by default: enable it on a Bot to give it the tools. Mac only; simctl for the screen, idb for input. */
 const devicepanel: PluginManifest = {
   id: 'devicepanel', name: 'Simulator', icon: 'phone', version: '1.0.0',
-  description: 'Watch and drive an iOS Simulator in a panel beside your coding session, and let a Bot open, screenshot and tap it',
+  description: 'Watch and drive an iOS Simulator in a panel beside your coding session; a Bot can tap it too',
   tools: deviceTools, hot: ['device_open'], outbound: [], defaultEnabled: false, guide: GUIDE, routes: deviceRoutes, collections: ['device_sources'],
   settings: { fields: [
     { key: 'useDevices', kind: 'toggle', label: 'Use devices', desc: 'Lets the device panel list, open and drive iOS Simulators on this Mac. Off: nothing is started and the panel stays empty.', default: false },

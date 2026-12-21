@@ -6,7 +6,7 @@
  * Colour is the accent (controls, selection, links), the selected row (--accent-soft) and status.
  */
 
-body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their own size */
+body { font-size: var(--t-13); line-height: var(--lh-13); } /* the 13 pt body (NM-002); chat text sets 13/20, controls and rows set their own size */
 
 /* ---------- three surfaces: frame, inset page panel, cards ---------- */
 .app { position: relative; background: var(--glass-rail-bg); }
@@ -20,7 +20,7 @@ html.vibrant .main { background: var(--bg); }
 .rail-tile:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 
 /* Cards are the lightest surface. Light mode strokes them; dark mode separates by tint alone. */
-.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: 1px solid var(--border); border-radius: var(--radius-md); }
+.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: var(--hairline) solid var(--border); border-radius: var(--radius-md); }
 :root:not([data-theme='light']) :is(.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card, .settings-page > .sec > :not(.sec-title)) { border-color: transparent; }
 .card, .list, .digest { background: var(--surface); }
 
@@ -40,16 +40,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .page > * { max-width: 768px; }
 .page > * + * { margin-top: var(--s-12); }
 .page > .page-head + * { margin-top: var(--s-6); }
-.page-title, h1 { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: 600; letter-spacing: 0; }
+.page-title, h1 { font-size: var(--t-22); line-height: var(--lh-5); font-weight: 600; letter-spacing: 0; }
 .page-head { align-items: baseline; }
 .page-actions { align-self: center; }
-.page-desc { color: var(--text-3); font-size: var(--fs-1); margin-top: var(--s-1); }
-.section-title { font-size: var(--fs-1); font-weight: 600; color: var(--text); }
+.page-desc { color: var(--text-3); font-size: var(--t-13); margin-top: var(--s-1); }
+.section-title { font-size: var(--t-13); font-weight: 600; color: var(--text); }
 
 /* ---------- row grammar: settings and lists ---------- */
 .settings-page > .sec > :not(.sec-title) { position: relative; border-bottom-width: 0; border-radius: 0; }
 .settings-page > .sec > :is(.sec-title, .sec-head) + * { border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.settings-page > .sec > :last-child { border-bottom-width: 1px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.settings-page > .sec > :last-child { border-bottom-width: var(--hairline); border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .settings-page > .sec > :is(.sec-title, .sec-head) + :last-child { border-radius: var(--radius-md); }
 .settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--border); } /* hairline full-bleed inside the card */
 :root:not([data-theme='light']) .settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -61,50 +61,50 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 
 /* ---------- chat: Bot prose is unbubbled, only the owner's message is a bubble ---------- */
 .transcript-col { gap: var(--s-5); }
-.bubble.user { background: var(--surface-2); border: 0; border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); max-width: 80%; font-size: var(--fs-3); line-height: 1.6; }
-.assistant { font-size: var(--fs-3); line-height: 1.6; }
+.bubble.user { background: var(--surface-2); border: 0; border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); max-width: 80%; font-size: var(--t-13); line-height: var(--lh-2); }
+.assistant { font-size: var(--t-13); line-height: var(--lh-2); }
 
 /* One-line tool rows between the prose: icon, label, detail at 70%. */
 .tool-row { margin: 0; }
-.tool-head, .tool-group-head { min-height: 26px; padding: 2px var(--s-1); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--fs-1); }
+.tool-head, .tool-group-head { min-height: 26px; padding: 2px var(--s-1); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--t-13); }
 .tool-head:hover, .tool-group-head:hover { background: none; color: var(--text-2); }
 .tool-label { font-weight: 400; color: var(--text-3); }
-.tool-preview { color: var(--text-3); font-size: var(--fs-1); }
+.tool-preview { color: var(--text-3); font-size: var(--t-13); }
 .tool-row.status-running .tool-head { animation: dot-pulse 1.4s ease-in-out infinite; }
 .tool-row.status-pending_approval .tool-head, .tool-row.status-denied .tool-head { color: var(--bad); }
 .tool-row.status-error .tool-head { color: var(--warn); }
 .tool-row.status-pending_approval .tool-label, .tool-row.status-denied .tool-label { color: var(--bad); }
 .tool-row.status-error .tool-label { color: var(--warn); }
-.tool-body, .tool-group-body { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-3); border: 0; border-left: 1px solid var(--border); font-size: 12px; max-height: 280px; overflow-y: auto; }
+.tool-body, .tool-group-body { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-3); border: 0; border-left: var(--hairline) solid var(--border); font-size: var(--t-12); max-height: 280px; overflow-y: auto; }
 .tool-group-head .chev.open, .tool-head .chev.open { transform: rotate(90deg); }
 .tool-body pre { background: color-mix(in srgb, var(--text) 4%, transparent); border: 0; }
 
 /* ---------- decision and approval cards ---------- */
-.approval, .approval.pending { max-width: 672px; padding: var(--s-4); gap: var(--s-3); border-left-width: 1px; border-radius: var(--radius-md); background: var(--surface); }
+.approval, .approval.pending { max-width: 672px; padding: var(--s-4); gap: var(--s-3); border-left-width: var(--hairline); border-radius: var(--radius-md); background: var(--surface); }
 .approval.pending { border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); }
 :root:not([data-theme='light']) .approval.pending { border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
 .approval.ok, .approval.bad, .approval.muted { border-left-color: var(--border); }
-.approval-title { font-size: 14px; font-weight: 500; }
-.approval-sub, .approval-hint { color: var(--text-3); font-size: var(--fs-0); }
-.approval-intent { font-size: var(--fs-1); }
+.approval-title { font-size: var(--t-13); font-weight: 500; }
+.approval-sub, .approval-hint { color: var(--text-3); font-size: var(--t-12); }
+.approval-intent { font-size: var(--t-13); }
 .approval.pending .badge.pending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
-.approval-actions { justify-content: flex-end; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.approval-actions { justify-content: flex-end; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding-top: var(--s-3); border-top: var(--hairline) solid var(--border); }
 .approval-actions .btn, .approval-actions .ui-btn { border-radius: var(--radius-sm); }
 .approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; }
 .approval-actions .btn:not(.primary):not(.ghost), .approval-actions .ui-btn:not(.primary):not(.ghost) { order: 2; }
 .approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 1; }
 .approval-more { order: 0; margin-left: 0; margin-right: auto; }
-.approval-actions .kbd { font-family: var(--mono); font-size: 11px; }
+.approval-actions .kbd { font-family: var(--mono); font-size: var(--t-11); }
 .approval.resolved { animation: fade 0.22s var(--ease-out); max-width: 672px; }
-.approval-line { color: var(--text-3); font-size: var(--fs-1); }
+.approval-line { color: var(--text-3); font-size: var(--t-13); }
 .approval.ok .approval-line { color: var(--text-2); }
 
 /* ---------- empty states: plain, no texture ---------- */
-.empty-state { position: relative; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
+.empty-state { position: relative; border: var(--hairline) dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
 .transcript-col > .empty-state { border: 0; }
-.empty-icon { width: 32px; height: 32px; font-size: 16px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
+.empty-icon { width: 32px; height: 32px; font-size: var(--t-17); border-radius: var(--radius-sm); background: var(--surface); border: var(--hairline) solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
 .empty-title { font-size: var(--t-13); font-weight: 500; }
-.empty-desc { font-size: var(--fs-1); color: var(--text-3); }
+.empty-desc { font-size: var(--t-13); color: var(--text-3); }
 
 /* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
 @keyframes dialog-in { from { opacity: 0; scale: 0.98; } }
