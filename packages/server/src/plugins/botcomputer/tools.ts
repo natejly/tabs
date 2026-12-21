@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { S, str, optNum, type ToolDef } from '../../tools/types.js'
-import { cloneForBot, execForBot, gitBranch, limitHit, msUsedToday, prCommand, procView, protectedCheck, queueAction } from './exec.js'
+import { CARD_MAX, cloneForBot, execForBot, gitBranch, limitHit, msUsedToday, prCommand, procView, protectedCheck, queueAction } from './exec.js'
 import { diskUsage, ensureHome, homeOf, resolveIn } from './home.js'
 import { remoteInfoOf, syncRemote } from './remote.js'
 import { sandboxAvailable, procsOf, running, stopProc, tailOf, logFile } from './procs.js'
@@ -62,7 +62,10 @@ export const botComputerTools: ToolDef[] = [
       if (!branch) throw new Error('That folder is not a git clone on a branch.')
       if (protectedCheck(branch, s)) throw new Error(`You are on ${branch}, a protected branch. Make a branch (git switch -c bot/<topic>) and commit there first.`)
       const title = str(i.title, 'title').slice(0, 200)
-      const q = queueAction(c.ctx, { agentId: id, kind: 'pr_open', command: prCommand(branch, typeof i.base === 'string' && i.base ? i.base : 'main', title, str(i.body, 'body').slice(0, 6000)), cwd, risk: 'credentials', why: `Pushes ${branch} and opens a PR with your GitHub sign-in`, title: `Open PR: ${title.slice(0, 80)}`, tainted: c.turn.tainted || c.source === 'routine' })
+      const base = typeof i.base === 'string' && i.base ? i.base : 'main'
+      let body = str(i.body, 'body').slice(0, 6000), raw = body
+      while (prCommand(branch, base, title, body).length > CARD_MAX && raw.length > 0) { raw = raw.slice(0, Math.floor(raw.length * 0.9)); body = `${raw}\n\n[Description cut to fit the approval card.]` } // the card holds the whole command: a long description is cut visibly here, not refused
+      const q = queueAction(c.ctx, { agentId: id, kind: 'pr_open', command: prCommand(branch, base, title, body), cwd, risk: 'credentials', why: `Pushes ${branch} and opens a PR with your GitHub sign-in`, title: `Open PR: ${title.slice(0, 80)}`, tainted: c.turn.tainted || c.source === 'routine' })
       return `Queued as request ${q.id.slice(0, 8)}: the owner approves it (it does not expire). I will not push anything myself.`
     },
   },

@@ -11,7 +11,7 @@ const homewidgets: PluginManifest = {
   name: 'Home Screen widgets',
   icon: 'layout',
   version: '1.0.0',
-  description: 'Bots make small phone widgets (text, gauges, checklists, counters, buttons) you can put on your iPhone Home Screen. Preview: needs a signed phone build.',
+  description: 'Bots make small iPhone Home Screen widgets. Preview: needs a signed phone build.',
   tools: widgetTools,
   hot: [],
   outbound: [],
