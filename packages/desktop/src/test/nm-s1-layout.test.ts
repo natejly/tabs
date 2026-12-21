@@ -11,6 +11,11 @@ test('the host pressure notice stretches inside the centring rail instead of ove
   assert.match(rule, /min-width:\s*0/)
 })
 
+test('the full-bleed settings sheet starts below the traffic lights', () => {
+  const styles = css('styles.css')
+  assert.match(styles, /html\[data-mac\]:not\(\[data-fs\]\) \.settings-scrim\s*\{\s*padding-top:\s*calc\(var\(--traffic-cy\) \* 2\)/)
+})
+
 test('the session header keeps controls whole, wraps when narrow, and gives the title a floor', () => {
   const tab = css('plugins/claude-code/tab/tab.css')
   assert.match(tab, /\.ct-head \.open-in-editor\s*\{[^}]*flex:\s*none[^}]*white-space:\s*nowrap/)
