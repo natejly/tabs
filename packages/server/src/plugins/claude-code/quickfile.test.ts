@@ -39,5 +39,5 @@ test('the code tool sends "Copy HW3 team spec from Downloads" to shell, still st
 
 test('system prompt carries the direct file-ops rule', () => {
   assert.match(PRODUCT_PROMPT, /File operations \(copy, move, rename, read, list, find, unzip, mkdir/)
-  assert.match(PRODUCT_PROMPT, /only for real multi-file coding/)
+  assert.doesNotMatch(PRODUCT_PROMPT, /multi-file coding/) // the rule lives in the claude-code guide now (gate.test.ts)
 })

@@ -5,6 +5,12 @@ import { EXTRA_CHORDS, bindable, chordOf } from '../shared/keybindings'
 
 const k = (key: string, o: Partial<KeyInput> = {}): KeyInput => ({ key, code: '', shift: false, meta: false, control: false, alt: false, ...o })
 
+test('KB-1: the sidebar keys all live in appChords.ts', () => {
+  assert.equal(APP_CHORDS.sidebar, 'Mod+B')
+  assert.equal(APP_CHORDS.sidebar2, 'Ctrl+Mod+S')
+  assert.equal(APP_CHORDS.hidesidebar, 'Mod+\\')
+})
+
 test('Ctrl+Mod+S is ⌃⌘S: both modifiers, nothing else (NM-016)', () => {
   assert.equal(isAppChord(k('s', { control: true, meta: true }), true), true)
   assert.equal(isAppChord(k('s', { meta: true }), true), false) // ⌘S alone is not the sidebar

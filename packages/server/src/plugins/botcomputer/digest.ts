@@ -1,4 +1,5 @@
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { push } from '../notify/push.js'
 import { actionsOf, logActivity, logOf, saveSettings, settingsOf, type LogRow } from './state.js'
 
@@ -10,7 +11,8 @@ const fmt = (r: LogRow[]): string => r.slice(-8).map((x) => `- ${clean(x.text)}`
 export function buildDigest(ctx: Ctx, agentId: string, since: number): { text: string; needs: number; count: number } | undefined {
   const rows = logOf(ctx).list(agentId).filter((r) => r.at > since && r.kind !== 'digest')
   // Core tool approvals an unattended run is waiting on (they never expire) are the owner's to answer too.
-  const core = ctx.approvals.pending().filter((a) => a.botId === agentId).map((a) => ({ title: a.title, why: a.summary || 'Waiting for your OK' }))
+  // ctx.approvals is kernel-only: the job and the route run with the plugin's scoped ctx, which throws on it, so read it raw (a read-only list).
+  const core = rawCtx(ctx).approvals.pending().filter((a) => a.botId === agentId).map((a) => ({ title: a.title, why: a.summary || 'Waiting for your OK' }))
   const pending = [...actionsOf(ctx).list(agentId).filter((a) => a.status === 'pending'), ...core]
   const notable = rows.filter((r) => r.notable)
   if (!notable.length && !pending.length) return undefined

@@ -1,12 +1,14 @@
 import { t, tn } from '../shared/i18n'
-import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron'
+import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import { join } from 'node:path'
 import { externalAllowed, externalAppName, externalDetail, externalRemembers, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
+import { fileLinkPrompt, linkCooledDown } from '../shared/htmlPage'
 import { isGuestHanded } from './handedGuests'
 import { authTitle, dialogHeading, makeDialogGuard } from '../shared/pageDialogs'
 import { botAuth } from './botAuth'
-import { wantVibrancy } from './window'
+import { wantVibrancy, windowBg } from './window'
 import { isBotSession, isWebSession } from './web'
 import { isPrivateSession } from './privateSession'
 import { activeDownloads } from './downloads'
@@ -68,6 +70,24 @@ export function confirmExternal(wc: WebContents, url: string): void {
   })
 }
 
+/** A file page (a Library or Finder-opened HTML file) wants a Browser tab at `url`: asked first with the whole address, so a script cannot hand data out in a URL unseen. One prompt at a time; a click is no consent to what a script chose. */
+let askingLink = false
+const cancelHooked = new Set<number>()
+const cancelled = new Map<number, number>() // guest id -> when the owner last cancelled its prompt
+/** The only writer of `cancelled`: sets the entry and makes sure it is pruned when the guest is destroyed. */
+export function noteCancelled(wc: WebContents): void {
+  cancelled.set(wc.id, Date.now())
+  if (!cancelHooked.has(wc.id)) { cancelHooked.add(wc.id); wc.once('destroyed', () => { cancelled.delete(wc.id); cancelHooked.delete(wc.id) }) }
+}
+export function confirmFileLink(wc: WebContents, url: string, open: () => void): void {
+  const p = fileLinkPrompt(url)
+  if (!p || askingLink || !linkCooledDown(cancelled.get(wc.id), Date.now())) return // a page the owner just said no to stays quiet
+  askingLink = true
+  const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', ...p }
+  const w = winOf(wc)
+  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { askingLink = false }).then((r) => { if (r.response === 0) open(); else if (!wc.isDestroyed()) noteCancelled(wc) })
+}
+
 /** Quit while a download is running: ask once. True means go ahead. Not asked on a signal (the process must end) or with nothing running. */
 export function confirmQuit(): boolean {
   const n = activeDownloads()
@@ -85,7 +105,7 @@ function sheet(wc: WebContents, height: number, title: string, body: string, scr
   return new Promise((resolve) => {
     const parent = winOf(wc), vibrant = wantVibrancy()
     const win = new BrowserWindow({ width: 380, height, resizable: false, minimizable: false, maximizable: false, modal: !!parent, ...(parent ? { parent } : {}), title, show: false,
-      backgroundColor: vibrant ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#2b2b2b' : '#f2f2f2', ...(vibrant && { vibrancy: 'popover' as const, visualEffectState: 'active' as const }),
+      backgroundColor: vibrant ? '#00000000' : windowBg(), ...(vibrant && { vibrancy: 'popover' as const, visualEffectState: 'active' as const }),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, javascript: true } })
     let done = false
     const finish = (v: unknown): void => { if (done) return; done = true; resolve(v); if (!win.isDestroyed()) win.destroy() }
@@ -98,7 +118,7 @@ function sheet(wc: WebContents, height: number, title: string, body: string, scr
       void win.webContents.executeJavaScript('window.__r').then((v: unknown) => finish(v ?? null), () => finish(null))
     })
     const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>:root{color-scheme:light dark}body{font:13px -apple-system,system-ui,sans-serif;margin:16px;color:CanvasText;background:${vibrant ? 'transparent' : 'Canvas'}}h1{font-size:13px;font-weight:600;margin:0 0 4px}p{margin:0 0 10px;opacity:.75;word-break:break-word;white-space:pre-wrap;max-height:90px;overflow:auto}
+<style>:root{color-scheme:light dark}body{font:13px system-ui;margin:16px;color:CanvasText;background:${vibrant ? 'transparent' : 'Canvas'}}h1{font-size:13px;font-weight:600;margin:0 0 4px}p{margin:0 0 10px;opacity:.75;word-break:break-word;white-space:pre-wrap;max-height:90px;overflow:auto}
 label{display:block;margin:8px 0 2px}input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:5px 7px;font:inherit;border-radius:6px;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);background:color-mix(in srgb,Canvas 70%,transparent);color:inherit}
 .chk{display:flex;gap:6px;align-items:center;margin-top:10px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}button{font:inherit;padding:4px 14px;border-radius:6px}button[type=submit]{background:AccentColor;color:AccentColorText;border:0}</style>
 ${body}<script>window.__r=null;const done=v=>{window.__r=v;document.title='DONE'};addEventListener('keydown',e=>{if(e.key==='Escape')done(null)});${script}</script>`
@@ -126,7 +146,7 @@ export function installAuthPrompt(): void {
     void sheet(wc, 230, t('Sign in'),
       `<h1 id=t></h1><form id=f><label>${t('Username')}<input type=text id=u autofocus autocomplete=off></label><label>${t('Password')}<input id=p type=password autocomplete=off></label>
 <div class=row><button type=button id=c>${t('Cancel')}</button><button type=submit>${t('Sign in')}</button></div></form>`,
-      `t.textContent=${JSON.stringify(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
+      `t.textContent=${jsonForScript(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
       if (Array.isArray(v) && v.length === 2) cb(String(v[0]), String(v[1])); else cb()
     })
   })
@@ -167,7 +187,7 @@ export function installJsDialogs(wc: WebContents, bot: boolean): void {
       void sheet(wc, g.offer ? 270 : 240, heading,
         `<h1 id=t></h1><p id=m></p><input type=text id=v autofocus autocomplete=off>${g.offer ? `<label class=chk><input type=checkbox id=k>${label}</label>` : ''}
 <div class=row><button type=button id=c>${t('Cancel')}</button><button type=button id=o>${t('OK')}</button></div>`,
-        `t.textContent=${JSON.stringify(heading)};m.textContent=${JSON.stringify(text)};v.value=${JSON.stringify(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
+        `t.textContent=${jsonForScript(heading)};m.textContent=${jsonForScript(text)};v.value=${jsonForScript(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
 const r=ok=>done([ok,v.value,${g.offer ? 'k.checked' : 'false'}]);o.onclick=()=>r(true);c.onclick=()=>r(false);v.onkeydown=e=>{if(e.key==='Enter')r(true)}`).then((v) => {
         const [ok, val, stop] = Array.isArray(v) ? (v as [boolean, string, boolean]) : [false, '', false]
         if (stop) guard.suppress()

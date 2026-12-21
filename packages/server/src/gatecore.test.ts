@@ -138,7 +138,7 @@ test('Mac set to never: host_shell fails before the bridge with the setting name
     await ctx.loop.idle(main.id)
     assert.equal(frames.length, 0)
     assert.equal(cards(ctx, main.id).length, 0)
-    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /local commands setting on Mac is Never/)
+    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Commands on Mac is set to Never/)
   } finally { cleanup() }
 })
 

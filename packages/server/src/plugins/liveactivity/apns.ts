@@ -28,7 +28,9 @@ export function providerToken(c: ApnsConfig, pem: string, nowS = Math.floor(Date
 }
 
 /** The `aps` body of a Live Activity update (or end). The content state must match ios AgentRunAttributes.ContentState. */
-export function activityBody(o: { name: string; phase: Phase; headline: string; nowS?: number }): Record<string, unknown> {
+export function activityBody(o: { name: string; phase: Phase; headline: string; nowS?: number; hide?: boolean }): Record<string, unknown> {
+  // Hidden (the default): Apple's push carries no Bot name and no phase beyond busy or done, like the phone ping.
+  if (o.hide) o = { ...o, name: 'Tabs', phase: isBusy(o.phase) ? 'running' : 'completed', headline: isBusy(o.phase) ? 'Working' : 'Done' }
   const now = o.nowS ?? Math.floor(Date.now() / 1000)
   const done = !isBusy(o.phase)
   return { aps: { timestamp: now, event: done ? 'end' : 'update', 'content-state': { name: o.name, phase: o.phase, headline: o.headline, updatedAt: now }, 'stale-date': now + STALE_AFTER_S, ...(done ? { 'dismissal-date': now + FINISHED_STAY_S } : {}) } }

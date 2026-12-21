@@ -8,6 +8,7 @@ import { actionPrompt } from './lib/liveSay'
 import { clock } from './lib/text'
 import { Button } from '../../ui'
 import { t, localeTag } from '../../../../shared/i18n'
+import { dayText } from '../../lib/timeFormat'
 
 const empty = (v: MeetingNotesView) => !v.summary && !v.decisions.length && !v.actions.length && !v.questions.length
 
@@ -29,7 +30,7 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
     try { setSaved(await api.meetingBrief(m.id)) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const openFile = (id: string, title: string) => openBeside({ type: 'file', id, title, kind: 'md' }, m.agentId)
-  const when = new Date(m.startedAt).toLocaleDateString(localeTag(), { weekday: 'long', month: 'long', day: 'numeric' })
+  const when = dayText(m.startedAt, { weekday: 'long', month: 'long', day: 'numeric' })
   return (
     <div className="mt-page lm-notes-view bot-scope" style={botStyleOf(bot)}>
       <header className="lm-head">

@@ -178,7 +178,7 @@ export interface ChatPrefs { model?: string; effort?: Effort }
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface KeyRule { command: string; key: string; when?: string }
 /** Interface languages: `system` follows the computer; `en-XA` is the pseudo-locale (accented, 30% longer) for spotting untranslated and clipped text. Add a real catalog id here and in desktop shared/i18n/locales.ts. */
-export const UI_LANGUAGES = ['system', 'en', 'es', 'en-XA'] as const
+export const UI_LANGUAGES = ['system', 'en', 'es', 'de', 'fr', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'sv', 'zh-Hans', 'en-XA'] as const
 export type UiLanguage = (typeof UI_LANGUAGES)[number]
 
 export interface Settings {
@@ -286,7 +286,7 @@ export interface Settings {
   providerUpdateChecks: boolean
   /** Update an outdated coding CLI by itself once its release is a day old and no Bot or session is working. */
   autoUpdateProviders: boolean
-  /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
+  /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). Off by default: a Mac app quits on Cmd+Q. */
   warnBeforeQuit: boolean
   /** With the switch above on: `hold` = hold Cmd+Q or press it twice (today's behaviour), `double` = press it twice only. */
   quitMode: 'hold' | 'double'
@@ -738,7 +738,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateChannel: 'stable',
   providerUpdateChecks: true,
   autoUpdateProviders: false,
-  warnBeforeQuit: true,
+  warnBeforeQuit: false,
   quitMode: 'hold',
   powerCheckSeconds: 60,
   powerProfile: 'balanced',
@@ -930,6 +930,12 @@ export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer'
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
+export const isRunOn = (v: unknown): v is RunOn => (RUN_ON as readonly unknown[]).includes(v)
+export const isCodeRunsOn = (v: unknown): v is CodeRunsOn => (CODE_RUNS_ON as readonly unknown[]).includes(v)
+/** Enum values that spell a plugin id. Server core asks these instead of comparing to the literal (the core-imports ratchet counts a literal as plugin knowledge). */
+export const isLocalRun = (v: unknown): boolean => v === 'local' // a run placement (`RunOn`, `RunMode`) or a model provider
+export const isMacWhere = (v: unknown): boolean => v === 'mac' // a turn's `whereOverride`: the owner's own computer
+export const isCodeScope = (v: unknown): boolean => v === 'code' // a pairing scope
 /** What a Bot that has not chosen gets: the macOS sandbox on a Mac server, the Bot's computer anywhere else. */
 export const defaultCodeRunsOn = (serverPlatform: string): CodeRunsOn => (serverPlatform === 'darwin' ? 'mac' : 'box')
 export const MIN_ROUTINE_INTERVAL_MIN = 15
@@ -1369,7 +1375,7 @@ export interface JoinResult { name: string; url: string; ok: boolean; error?: st
 export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
 /** What each pairing scope reaches, as Settings > Devices words it. */
 export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings' }
-export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
+export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean; /** Set when the code was minted from the `tabs` command line: it works only after the owner approves it in the app. */ pendingApproval?: boolean; /** Names that approval request (never the code). */ requestId?: string; /** Three digits shown in the app's approval dialog too; they are not part of the code. */ tag?: string }
 /** The `via` of the principal behind the `tabs` command's own token: an owner who cannot approve cards, change trust settings, or mint a working pairing code. */
 export const CLI_VIA = 'cli'
@@ -1714,7 +1720,7 @@ export type ApprovalResolution = 'allow-once' | 'deny' | 'always' | 'always-chat
 /** `GET /api/agents/:id/chat-rules`: something the owner chose to always approve in this chat (`DELETE .../:ruleId` revokes it). In memory on the server. */
 export interface ChatRule { id: string; botId: string; toolName: string; pattern?: string; label: string; createdAt: number }
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; /** The page tab (relay id `t<webContentsId>`) the call acts on, when it acts on one. */ tabKey?: string; createdAt: number; href: string; inline: boolean; /** Echo this when resolving. */ actionHash: string; expiresAt?: number }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** The card text (capped at 1000 characters each), so a client can show the action it approves. */ detail?: string; command?: string; /** The list cut summary, detail or command (or the card was cut): a client offers Deny only. */ detailCut?: true; /** Plain-English what/why, shown above the raw command. */ intent?: string; /** The page tab (relay id `t<webContentsId>`) the call acts on, when it acts on one. */ tabKey?: string; createdAt: number; href: string; inline: boolean; /** Echo this when resolving. */ actionHash: string; expiresAt?: number }
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; /** The `actionHash` of the card the owner saw: a stale or tampered card is refused (409). */ actionHash: string; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 
@@ -2222,6 +2228,8 @@ export interface LocalSettings {
   halted?: boolean
   /** Desktop only: show Tasks, Routines, models and approval controls; absent = off. */
   devMode?: boolean
+  /** Desktop only: the app theme setting main last heard (a built-in id or 'system'); the next launch paints its window background from it before the page loads. */
+  theme?: string
   /** Desktop only: with a remote server active, never fall back to this Mac's own server (the app runs as a thin client). */
   remoteOnly?: boolean
   /** Pre-rename name of `devMode`; read as a fallback only. */
@@ -2507,8 +2515,10 @@ export interface DesktopApi {
   onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
   /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
   onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
+  /** NM-005: the window's key state from main (BrowserWindow focus and blur, which also see a focused <webview> guest). */
+  onWindowKey?(cb: (key: boolean) => void): () => void
   /** NM-003/NM-004: the macOS colours (`--sys-*`, `#rrggbb[aa]`) and accent, on load, on focus and when the system changes them. */
-  onSystemLook?(cb: (l: { colors: Record<string, string>; accent: { accent: string; fg: string; graphite: boolean; multicolor: boolean }; dark: boolean }) => void): () => void
+  onSystemLook?(cb: (l: { colors: Record<string, string>; accent: { accent: string; fg: string; graphite: boolean; multicolor: boolean }; dark: boolean; hour12?: boolean; locale?: string }) => void): () => void
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
@@ -2535,7 +2545,11 @@ export interface DesktopApi {
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>
   /** HTML files as web pages (main/htmlPages.ts): `open` registers a file or Library file and answers the address its webview loads; `served` lists the Library file ids a page has read (for live reload); `source` is a folder page's own html text (View source). */
   htmlPage?: {
-    open(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }): Promise<{ ok: true; url: string; name: string } | { ok: false; error: string }>
+    open(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }): Promise<{ ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }>
+    /** The owner's "Allow internet for this page" switch: the page's new address (it moves to its own origin when on), remembered by the page's content hash. */
+    net(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }, on: boolean): Promise<{ ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }>
+    /** Whether the page showing at this address may use the internet now (an edited page loses it). */
+    netState(token: string): Promise<boolean>
     served(token: string): Promise<string[]>
     source(token: string): Promise<string | null>
     /** A folder page's file (or one it loaded) changed on disk. */
@@ -2746,6 +2760,8 @@ export interface DesktopApi {
   exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string, assets?: { path: string; data: ArrayBuffer }[]): Promise<boolean>
   /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
   canvasPage(js: string): Promise<string | null>
+  /** An ```html preview block's page address in the sandboxed canvas scheme (scripts run, nothing goes out), or null when it cannot be shown that way. */
+  canvasSnippet(html: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Native file drag out (P25, T3 fileDrag): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
@@ -2824,6 +2840,8 @@ export interface DesktopApi {
   taskManager?: { list(): Promise<{ pid: number; name: string; kind: 'page' | 'app' | 'process'; memoryMB: number; cpu: number; canEnd: boolean }[]>; end(pid: number): Promise<boolean> }
   /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
   onQuitHint?(cb: () => void): () => void
+  /** The traffic lights' real place (macOS): origin x, centre y and cluster width in CSS px, sent after the window shows and after each reload. */
+  onChromeMetrics?(cb: (m: { x: number; cy: number; w: number }) => void): () => void
   /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
   onCodeToast?(cb: (t: { target: string; text: string }) => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
@@ -2991,7 +3009,7 @@ export interface PluginInfo extends PluginManifestDto {
 export const CORE_PLUGIN = 'core'
 
 /** `GET /api/apps`: one row per plugin, for the Apps page. */
-export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string }
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string; /** What the tool does, for grouping: read, write, send, or delete (Ask or Block only). Derived by the server. */ class?: 'read' | 'write' | 'send' | 'delete' }
 export interface AppRow {
   id: string
   name: string
@@ -3823,3 +3841,4 @@ export * from './browsersources.js'
 export * from './browsershim.js'
 export * from './voice/prose.js'
 export * from './workflows.js'
+export * from './ownerKeys.js'

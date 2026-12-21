@@ -1,5 +1,5 @@
 import type { Catalog } from './i18n'
-import es from './locales/es.json'
+import es from './locales/es.json' with { type: 'json' }
 
 /**
  * Spanish (neutral Latin American): every message in i18n/en.json, translated (locales/es.json, generated from the extracted catalog).

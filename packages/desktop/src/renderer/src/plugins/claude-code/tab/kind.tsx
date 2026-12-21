@@ -38,7 +38,7 @@ const termRef = (t: StageItem): boolean => t.ref.startsWith('term:')
 
 /** Secondary views (Diff, Terminal, Files) as their own Stage item, so they open through the Stage split beside the transcript. */
 export const codeKinds: TabKind[] = [
-  { kind: 'code', icon: 'terminal', Icon: SessionIcon, title: (t) => (termRef(t) ? t.title || 'Terminal' : sessionTabName(infoOf(t))), tip: (t) => (termRef(t) ? undefined : [sessionTabTip(infoOf(t)), t.hint].filter(Boolean).join('\n')), component: CodeKind },
+  { kind: 'code', scope: 'coding', icon: 'terminal', Icon: SessionIcon, title: (t) => (termRef(t) ? t.title || 'Terminal' : sessionTabName(infoOf(t))), tip: (t) => (termRef(t) ? undefined : [sessionTabTip(infoOf(t)), t.hint].filter(Boolean).join('\n')), component: CodeKind },
   { kind: 'terminal', icon: 'terminal', title: (t) => t.title || 'Terminal', component: (p: TabViewProps) => <Suspense fallback={fb}><TerminalTab {...p} /></Suspense>, onClose: (t) => closeHomeShell(t.ref) },
-  { kind: 'codeview', icon: 'file', title: viewTitle, tip: (t) => t.title, component: (p: TabViewProps) => <Suspense fallback={fb}><ViewTab {...p} /></Suspense> },
+  { kind: 'codeview', scope: 'coding', icon: 'file', title: viewTitle, tip: (t) => t.title, component: (p: TabViewProps) => <Suspense fallback={fb}><ViewTab {...p} /></Suspense> },
 ]
