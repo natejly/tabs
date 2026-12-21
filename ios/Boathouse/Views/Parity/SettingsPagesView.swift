@@ -357,7 +357,8 @@ struct AutonomySettingsView: View {
                         // Non-inline cards (Touch ID, vault) are answered in chat or on the Mac.
                         if r.inline {
                             HStack {
-                                Button("Approve") { answer(r, .allowOnce) }.buttonStyle(.borderedProminent)
+                                if r.canApprove { Button("Approve") { answer(r, .allowOnce) }.buttonStyle(.borderedProminent) }
+                                else { Text(ApprovalDetail.cutNote).font(.caption).foregroundStyle(Theme.text3) }
                                 Button("Deny") { answer(r, .deny) }.buttonStyle(.bordered)
                             }
                         } else { Text("Open this in its chat or on your Mac.").font(.caption).foregroundStyle(Theme.text3) }
@@ -427,6 +428,7 @@ struct AutonomySettingsView: View {
 
     private func answer(_ r: PendingApproval, _ res: ApprovalResolution) {
         guard let h = r.actionHash else { state.toast = "Can't approve this here. Open it in its chat or on your Mac."; return }
+        if res != .deny && !r.canApprove { state.toast = ApprovalDetail.cutNote; return }
         act { try await state.api?.resolveApproval(r.approvalId, res, actionHash: h) }
     }
 
