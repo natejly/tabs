@@ -12,13 +12,14 @@ export const NO_OPENAI_KEY = 'Sign in with ChatGPT in Settings → Models to use
 const BASE = 'https://api.openai.com/v1'
 const REVIEW_TIMEOUT_MS = 120_000
 
-export const openaiCaps = (): Caps => ({
-  promptCache: true, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
+export const openaiCaps = (model = ''): Caps => ({
+  promptCache: true, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: capsOf(`openai:${model}`).vision, documents: false,
 })
 
 /** Responses API request. Everything Anthropic-only is dropped (see wire.parts / fnTools); web_search maps to the built-in tool. */
 export function toResponsesRequest(req: TurnRequest, model: string): Record<string, unknown> {
   const input: unknown[] = []
+  const caps = capsOf(`openai:${model}`) // images: the owner can mark a model as unable to read them; imageResults gates screenshots in tool results
   for (const m of req.messages) {
     let pend: unknown[] = []
     const rimg: unknown[] = [] // result images: one user item after the last output, so function_call_outputs stay adjacent
@@ -31,7 +32,7 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
       }
     }
     const asImage = (i: { mediaType: string; data: string }) => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}` })
-    for (const p of parts(m, true)) {
+    for (const p of parts(m, caps.vision, caps.imageResults)) {
       if (m.role === 'user') {
         if (p.k === 'text') pend.push({ type: 'input_text', text: p.text })
         else if (p.k === 'image') pend.push(asImage(p))
@@ -51,7 +52,7 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     model, instructions: sysText(req.system), input, store: false, prompt_cache_key: (req.sessionId ?? 'boathouse').slice(-64), // per conversation: one shared key piles every Bot into one cache bucket. Tail kept: thread ids run past 64 chars and end in the unique part
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
-    ...(capsOf(`openai:${model}`).reasoning ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content'] } : {}),
+    ...(caps.reasoning ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content'] } : {}),
   }
 }
 

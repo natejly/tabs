@@ -91,7 +91,7 @@ export interface CustomProvider {
   models?: string[]
 }
 /** Owner corrections to what Boathouse knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
-export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number }
+export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number; tools?: boolean; documents?: boolean; parallelTools?: boolean; /** Tool results that carry an image reach the model. */ imageResults?: boolean; structuredOutput?: boolean }
 export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
@@ -133,20 +133,29 @@ export interface CodexLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
-export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** Tool-call support, when the model list says. */ tools?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
 /** `GET /api/providers/caps?model=`: what Boathouse believes about one model, after the owner's overrides. `from` says where each value came from. */
+export type CapSource = 'override' | 'provider' | 'built-in'
 export interface ModelCapsInfo {
   model: string
   contextWindow: number
   vision: boolean
+  /** False when nothing (owner, model list, known family) says whether the model reads images: `vision` is then false and the picker says "unknown". */
+  visionKnown: boolean
   documents: boolean
   tools: boolean
   parallelTools: boolean
+  /** Tool results that carry an image reach the model. */
+  imageResults: boolean
+  structuredOutput: boolean
   reasoning: boolean
   promptCache: boolean
   priceIn?: number
   priceOut?: number
-  from: { contextWindow: 'override' | 'provider' | 'built-in' | 'default'; vision: 'override' | 'provider' | 'built-in'; reasoning: 'override' | 'built-in'; price: 'override' | 'provider' | 'built-in' | 'none' }
+  from: {
+    contextWindow: 'override' | 'provider' | 'built-in' | 'default'; vision: 'override' | 'provider' | 'built-in' | 'unknown'; reasoning: 'override' | 'built-in'; price: 'override' | 'provider' | 'built-in' | 'none'
+    tools: CapSource; documents: CapSource; parallelTools: CapSource; imageResults: CapSource; structuredOutput: CapSource
+  }
 }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {

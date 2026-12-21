@@ -12,6 +12,7 @@ import { ProviderLogo } from './ProviderLogo'
 import { RouteMeter } from './PluginSurfaces'
 import { groupModels, hostName, modelName, routeOf, useProviders } from './ModelSelect'
 import { t } from '../../../shared/i18n'
+import { capChips, effortSupported } from '../lib/capChips'
 import './modelpicker.css'
 
 /** Neutral monochrome glyphs on the 16px grid (drawn here, not vendor logos). */
@@ -64,17 +65,15 @@ function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; r
   return { rows, routes: [...fixed, ...custom] }
 }
 
-/** Does this model take a reasoning effort? Anthropic and the Claude plan always send it; the rest follow the capability data. */
+/** Does this model take a reasoning effort? The capability data says, for every model (Claude rows resolve to true from the table). While a fetch is in flight the previous answer stays, so the control does not flicker. */
 export function useEffortSupport(model: string): boolean {
   const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
-  const always = model.startsWith('anthropic:') || model.startsWith('claude-cli:')
   useEffect(() => {
-    if (always) { setCaps(null); return }
     let live = true
     api.modelCaps(model).then((c) => live && setCaps(c)).catch(() => live && setCaps(null))
     return () => { live = false }
-  }, [model, always])
-  return always || !!caps?.reasoning
+  }, [model])
+  return effortSupported(caps)
 }
 
 /** The model this chat runs on: its own pick (unless that provider is gone), else the Bot's, else Settings. */
@@ -115,6 +114,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const [err, setErr] = useState('')
   const [olderOpen, setOlderOpen] = useState(false)
   const [favs, setFavs] = useState<string[]>(readFavs)
+  const [caps, setCaps] = useState<Record<string, ModelCapsInfo>>({}) // one batch per picker open
   const [lift, setLift] = useState(4) // gap between the trigger and the popover: clears the whole composer, so it never sits on the text field
   const root = useRef<HTMLSpanElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -150,6 +150,12 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   }, [needle, rows, shown, favs, current, olderOpen])
   const visible = sections.flatMap((s) => s.rows.map((r) => ({ r, sec: s.key })))
 
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    api.providerCaps().then((all) => live && setCaps(Object.fromEntries(all.map((c) => [c.model, c])))).catch(() => {})
+    return () => { live = false }
+  }, [open])
   useEffect(() => { document.getElementById(`${uid}-o${active}`)?.scrollIntoView({ block: 'nearest' }) }, [active, uid, open])
 
   const toggle = () => {
@@ -252,6 +258,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
                       <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
                       <span className="mp-opt-name">{short(r)}</span>
                       {r.id === defaultId && <span className="mp-def">{t('Default')}</span>}
+                      {caps[r.id] && <span className="mp-chips">{capChips(caps[r.id]!, devMode).map((c) => <span key={c.key} className={`mp-chip ${c.state}`} title={c.tip}>{c.text}</span>)}</span>}
                       {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
                       <button type="button" className={`mp-star${fav ? ' on' : ''}`} aria-label={`${fav ? 'Remove from' : 'Add to'} favorites: ${short(r)}`} aria-hidden="true" tabIndex={-1} onClick={(e) => { e.stopPropagation(); toggleFav(r.id) }}><Star on={fav} /></button>
                     </div>
