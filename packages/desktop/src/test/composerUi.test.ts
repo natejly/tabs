@@ -7,8 +7,8 @@ const editor = readFileSync(new URL('../renderer/src/components/BotEditor.tsx', 
 
 test('composer: "+" Attach files button, no mic button, no talk mode, no read-aloud control, no attach caps', () => {
   // With no open Browser tab the "+" is the plain file picker; with one it becomes the Attach menu (Attach files, Open pages).
-  assert.match(src, /aria-label=\{pages\.length \? 'Attach' : 'Attach files'\}[\s\S]*?if \(!pages\.length\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)
-  assert.match(src, /<Tip label=\{pages\.length \? 'Attach' : 'Attach files'\}/)
+  assert.match(src, /aria-label=\{pages\.length \? t\('Attach'\) : t\('Attach files'\)\}[\s\S]*?if \(!pages\.length\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)
+  assert.match(src, /<Tip label=\{pages\.length \? t\('Attach'\) : t\('Attach files'\)\}/)
   assert.doesNotMatch(src, /MicButton|SpeakerToggle|Read replies aloud|insertDictation|stopSpeaking/)
   assert.doesNotMatch(src, /Hands-free voice|voice-mic|talk\.hold|talk:toggle|usePttRecording|useTalk|boat-live|name="mic"|name="wave"/i)
   assert.doesNotMatch(src, /mic-hint|prominent/)
