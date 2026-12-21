@@ -48,6 +48,8 @@ Target use: 8 controls (`--radius-sm`), 12 cards (`--radius-md`), 16 panels, mod
 ### Control sizes (HIG 5.2)
 | Token | Value |
 |---|---|
+| `--ctl-accent` | `var(--accent)` |
+| `--ctl-accent-off` | `#6c6c70` |
 | `--ctl-h-mini` | `16px` |
 | `--ctl-h-small` | `20px` |
 | `--ctl-h-medium` | `24px` |

@@ -12,9 +12,9 @@ test.afterEach(async ({ env }) => {
   for (const c of crews.filter((x: { name: string }) => x.name === 'Pier')) await call(e, 'DELETE', `/api/crews/${c.id}`)
 })
 
-test('rail names: Library and Search, never Files or More', async ({ page }) => {
+test('rail names: the foot is New Bot, Library and Settings, never Files, Search or More', async ({ page }) => {
   const labels = await page.locator('.rail-nav button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
-  expect(labels).toEqual(['Library', 'Search', 'Settings'])
+  expect(labels).toEqual(['New Bot', 'Library', 'Settings'])
   await expect(page.locator('.rail').getByRole('button', { name: 'Files', exact: true })).toHaveCount(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'More', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Library', exact: true }).click()

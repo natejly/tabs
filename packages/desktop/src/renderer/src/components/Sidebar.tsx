@@ -2,13 +2,10 @@ import { isFileRef } from '../lib/htmlPage'
 import { HostPressureNotice } from './HostPressure'
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { RailResizer } from './RailResizer'
 import { hasFiles } from '../lib/drop'
 import { hasFolder, stashDrop } from '../lib/railDrop'
-import { FOOTER_LINKS, useFooterHidden, setFooterHidden, type FooterLinkId } from '../lib/railFooter'
-import { tabKindOf } from '../lib/tabKinds'
-import { openItem } from '../lib/stage'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
@@ -25,7 +22,7 @@ import './rail-sites.css'
 import './rail-fidelity.css'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { popOutApp } from '../lib/popout'
-import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, MenuTrigger, Popover, Tip, type MenuEntry, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
 import { uiPrefs } from '../lib/uiPrefs'
 import { t } from '../../../shared/i18n'
@@ -34,10 +31,10 @@ import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { DuoIcon, Icon } from './icons'
 import { UpdateEverything } from './UpdateEverything'
-import { remoteBehind, summarize, useDesktopUpdate, useProviderUpdates, useRemoteServers } from '../lib/updates'
+import { useRemoteServers } from '../lib/updates'
+import { useUpdateReady } from '../lib/useUpdateReady'
 import { NewCrew } from './NewCrew'
-import { PluginPanels, usePanelCount } from './PluginSurfaces'
-import { DOCK_MIN, FOOT_PAD, LIST_MIN, fitFoot, footSlots } from '../lib/railFoot'
+import { PluginPanels } from './PluginSurfaces'
 import { appKey } from '../lib/inEditor'
 import { sidebarFolderDrop } from '../lib/sidebarFolderDrop'
 import { movePin, pinItemId, pinLabel, removePin, renamePin, siteHue, titleCount, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
@@ -53,13 +50,11 @@ import { railPicked } from '../lib/railHidden'
 import { useEnterIds } from '../lib/useEnterIds'
 import { useGlass } from '../lib/glass'
 
-/** The bell ("Waiting for you") never moves into the foot's More tile; every other plugin foot item may. */
-const isBell = (s: { pluginId: string; id: string }): boolean => s.pluginId === 'waiting' && s.id === 'bell'
-const notBell = (s: { pluginId: string; id: string }): boolean => !isBell(s)
-const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
-  { view: 'library', get label() { return t('Library') }, icon: 'library' },
-  { view: 'settings', get label() { return t('Settings') }, icon: 'gear' },
-]
+/** The foot's Library and Settings buttons (with the New Bot + above them, the foot is exactly these three). */
+const FOOT = [
+  { get label() { return t('Library') } },
+  { get label() { return t('Settings') } },
+] as const
 
 type TileProps = {
   label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail' | 'sites'; main?: boolean; shortcut?: string; /** Show Bot names: the name under the icon, inside the tile so the selected tint wraps both. */ caption?: string;
@@ -97,7 +92,6 @@ type Menu =
   | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean; del?: boolean }
   | { kind: 'crew'; crew: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
   | { kind: 'site'; pin: PinnedSite; x: number; y: number }
-  | { kind: 'footer'; id: FooterLinkId; x: number; y: number }
 
 /** Small inline popover to rename a crew, anchored to a rail tile. Saves on blur. */
 function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
@@ -453,7 +447,6 @@ export function Sidebar() {
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
-  const kbd = /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
   // Main Bot stays out of the layout (the server rejects it there) and renders with the other ungrouped Bots.
   const recentIds = home ? [home.id, ...model.recent] : model.recent
   // ⌘1-9 open Bots in the order the rail renders them, then the pinned sites; badges come from data-shortcut={slot(id)}.
@@ -477,59 +470,18 @@ export function Sidebar() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [select])
-  const navBtn = (n: (typeof FOOT)[number]) => (
-    <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} label={n.label} active={view === n.view} onClick={() => setView(n.view)}><DuoIcon name={n.icon} /></Tile>
-  )
-  const footerHidden = useFooterHidden()
+  // The foot is exactly + / Library / Settings. Search, the PR and Issue links, Usage, Update and the plugin foot slot moved out (see the LG-RAIL spec); the Update dialog opens from Settings or Check for Updates…
   const [updating, setUpdating] = useState(false)
   const remote = useRemoteServers(settings?.plugins?.sshenv?.enabled === true)
-  const upd = summarize(useDesktopUpdate(), useProviderUpdates().state, remoteBehind(remote.state))
-  const footerAll: { id: FooterLinkId; label: string; icon: 'pr' | 'issue' | 'usage'; open(): void }[] = [
-    { id: 'prs', label: t('Pull requests'), icon: 'pr', open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'pulls', ref: 'all', botId: id, title: t('Pull requests') }, { beside: true }), 60) } },
-    // Issues is its own package (P79): the link shows once that page registers its tab kind.
-    ...(tabKindOf('issues') ? [{ id: 'issues' as const, label: t('Issues'), icon: 'issue' as const, open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'issues', ref: 'all', botId: id, title: t('Issues') }, { beside: true }), 60) } }] : []),
-    { id: 'usage', label: t('Usage'), icon: 'usage', open: () => navigate('usage') },
-  ]
-  const footer = footerAll.filter((l) => !footerHidden.includes(l.id))
+  const upd = useUpdateReady()
+  useEffect(() => on('open-update', () => setUpdating(true)), [])
   const shownPins = model.pinned.length > 0 || !!dragId
-
-  // ---- the foot: on a short window the lowest-priority buttons move into one More tile (lib/railFoot.ts); Search, Settings and the bell never do ----
   const railRef = useRef<HTMLElement>(null)
-  const extraPanels = usePanelCount('rail-nav', notBell)
-  const [slots, setSlots] = useState(Infinity)
-  const footIds = [...(glass ? ['new'] : []), 'library', 'search', 'settings', ...footer.map((l) => `link:${l.id}`), ...(upd.show ? ['update'] : []), ...(extraPanels > 0 ? ['plugins'] : [])]
-  const fit = fitFoot(footIds, ['plugins', 'update', ...footer.map((l) => `link:${l.id}`).reverse(), 'library', 'new'], slots, 1)
-  const show = (id: string) => fit.shown.includes(id)
-  useLayoutEffect(() => {
-    const rail = railRef.current
-    if (!rail) return
-    const measure = () => {
-      const cs = getComputedStyle(rail)
-      const dock = rail.querySelector('.rail-sites-dock')
-      const note = rail.querySelector('.hp-rail')
-      const used = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + LIST_MIN + (dock && dock.childElementCount ? DOCK_MIN : 0) + (note ? note.getBoundingClientRect().height : 0) + FOOT_PAD
-      const next = footSlots(rail.clientHeight - used)
-      setSlots((p) => (p === next ? p : next))
-    }
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(rail)
-    rail.querySelectorAll('.rail-scroll, .rail-sites-dock').forEach((el) => ro.observe(el))
-    return () => ro.disconnect()
-  })
   // The active Bot stays in view: on load, and whenever the selection changes.
   useEffect(() => {
     if (view !== 'chat' || !selectedId) return
     railRef.current?.querySelector<HTMLElement>(`.rail-scroll [data-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView?.({ block: 'nearest' })
-  }, [selectedId, view, agents.length, slots])
-  const moreEntries: MenuEntry[] = fit.more.flatMap((id): MenuEntry[] => {
-    if (id === 'new') return [{ label: t('New Bot'), icon: 'plus', onSelect: () => setEditor({}) }]
-    if (id === 'library') return [{ label: FOOT[0]!.label, icon: 'library', onSelect: () => setView('library') }]
-    if (id === 'update') return [{ label: t('Update'), onSelect: () => setUpdating(true) }]
-    if (id === 'plugins') return [{ label: t('Plugins'), node: <div className="rail-more-plugins"><PluginPanels slot="rail-nav" pick={notBell} /></div> }]
-    const l = footer.find((x) => `link:${x.id}` === id)
-    return l ? [{ label: l.label, onSelect: l.open }] : []
-  })
+  }, [selectedId, view, agents.length])
   return (
     <nav ref={railRef} className="rail" aria-label={t('Main')} {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
       <RailResizer />
@@ -569,23 +521,14 @@ export function Sidebar() {
       </div>
       <HostPressureNotice />
       <div className="rail-nav">
-        {glass && show('new') && <Tip label={t('New Bot')} side="right"><button className="g-round lg rail-new" aria-label={t('New Bot')} onClick={() => setEditor({})}><Icon name="plus" size={16} /></button></Tip>}
-        {show('library') && navBtn(FOOT[0]!)}
-        <Tile id="more" shortcut="new" label={t('Search')} tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>
-        {navBtn(FOOT[1]!)}
-        {footer.map((l) => show(`link:${l.id}`) && (
-          <Tile key={l.id} label={l.label} active={false} onClick={l.open} onContextMenu={(e) => { e.preventDefault(); setMenu({ kind: 'footer', id: l.id, x: e.clientX, y: e.clientY }) }}><DuoIcon name={l.icon} /></Tile>
-        ))}
-        {upd.show && show('update') && <Tile label={t('Update')} tip="Update Tabs, your coding CLIs and your remote servers" active={false} onClick={() => setUpdating(true)}><DuoIcon name="update" /></Tile>}
-        {show('plugins') && <PluginPanels slot="rail-nav" pick={notBell} />}
-        <PluginPanels slot="rail-nav" pick={isBell} />
-        {moreEntries.length > 0 && (
-          <MenuTrigger label={t('More')} side="right" align="end" items={moreEntries}>
-            {(p) => <Tip label={t('More')} side="right"><button {...p} type="button" className="rail-tile rail-more" data-nav-item="" data-id="foot-more" aria-label={t('More')}><Icon name="moreH" size={20} /></button></Tip>}
-          </MenuTrigger>
-        )}
+        <Tile id="new" label={t('New Bot')} className="rail-new" active={false} onClick={() => setEditor({})}><Icon name="plus" size={20} /></Tile>
+        <Tile key="library" shortcut="files" label={FOOT[0].label} active={view === 'library'} onClick={() => setView('library')}><DuoIcon name="library" /></Tile>
+        <Tile key="settings" shortcut="settings" label={FOOT[1].label} description={upd.show ? t('An update is ready') : undefined} active={view === 'settings'} onClick={() => setView('settings')}>
+          <DuoIcon name="gear" />
+          {upd.show && <span className="rail-update-dot" data-testid="update-dot" aria-hidden="true" />}
+        </Tile>
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : menu.kind === 'footer' ? [{ label: `Hide ${FOOTER_LINKS.find((l) => l.id === menu.id)?.label ?? 'link'}`, icon: 'x', onSelect: () => setFooterHidden(menu.id, true) }] : crewMenu(menu)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : crewMenu(menu)} />}
       {renamingCrew && (
         <NamePop anchor={renamingCrew.id} label={t('Crew name')} initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
           onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(notifyError) }} />
