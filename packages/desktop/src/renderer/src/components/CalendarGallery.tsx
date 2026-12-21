@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { calRenderers } from '../plugins/google/cal'
 import { loadWidgets, reviews, widgetsReady } from '../widgets/registry'
 import { ApprovalCardView } from './entries/ApprovalCardView'
+import { localZone } from '../lib/timeFormat'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -15,7 +16,7 @@ export function CalendarGallery() {
   useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
   if (!on) return null
   const now = new Date()
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const tz = localZone()
   const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
   const ME = '#4a8cf7', WORK = '#e8623c', FAM = '#27a56b'
   const today = (base: Date) => [

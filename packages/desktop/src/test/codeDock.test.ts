@@ -26,7 +26,10 @@ test('cwd is never sent by the client: the shell start body carries no folder, s
   const seen: { url: string; body: unknown }[] = []
   const g = globalThis as unknown as { fetch: unknown; window?: unknown }
   const keep = g.fetch
+  const keepWin = g.window
+  g.window = { desktop: { getServerConnection: async () => ({ url: 'http://127.0.0.1:1', token: 't' }), environment: { platform: 'darwin' } } }
   g.fetch = async (u: string, init?: { body?: string }) => { seen.push({ url: String(u), body: init?.body ? JSON.parse(init.body) : undefined }); return new Response('{}', { headers: { 'content-type': 'application/json' } }) }
-  try { await viewApi.startShell('s1').catch(() => {}) } finally { g.fetch = keep }
+  try { await viewApi.startShell('s1').catch(() => {}) } finally { g.fetch = keep; g.window = keepWin }
+  assert.ok(seen.length > 0, 'the start request was made')
   for (const s of seen) assert.ok(!('cwd' in ((s.body as object) ?? {})), 'no cwd in the request')
 })

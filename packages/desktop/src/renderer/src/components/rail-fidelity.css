@@ -7,7 +7,7 @@
 /* Tile: 52px, radius 16 (size comes from rail-bots.css). Selected = a soft Bot-tinted rounded square (the light look the owner likes), same in dark; no outline, no glow, no bar. */
 .rail-tile.rail-bot, .rail-tile.rail-folder { border-radius: 16px; }
 .rail-tile.rail-bot.active:not([data-drop]) {
-  --halo: var(--tile-bot, var(--bot, var(--accent)));
+  --halo: var(--tile-bot, var(--bot, var(--sel-bg)));
   background: color-mix(in srgb, var(--halo) 14%, transparent);
   box-shadow: none;
 }
