@@ -25,6 +25,7 @@ import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE, entrySender, SSE_HEADERS } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 import { redact } from './redact.js'
+import { isStreamedUploadPath } from './uploads/multipart.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
@@ -147,7 +148,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
   // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
   app.use('/api/*', async (c, next) => {
-    if (/^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
+    // Only the routes that stream with readUpload are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped.
+    if (isStreamedUploadPath(new URL(c.req.url).pathname) && /^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
     const len = c.req.header('content-length')
     if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
     const raw = c.req.raw.body
