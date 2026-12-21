@@ -37,7 +37,7 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
     }) } : {}),
     ...(m.id === CORE_PLUGIN || m.partOfCore ? { alwaysOn: true } : {}),
     ...(m.partOfCore ? { partOfCore: true } : {}),
-    ...(m.id === CORE_PLUGIN || m.alwaysOn || m.partOfCore ? {} : { defaultOn: defaultOn(m) }),
+    ...(m.id === CORE_PLUGIN || m.alwaysOn || m.partOfCore ? {} : { defaultOn: defaultOn(m), ...(m.optIn ? { optIn: true } : {}) }),
     ...(m.coreSection ? { coreSection: m.coreSection } : {}),
     ...(m.id === CORE_PLUGIN ? { includes: coreIncludes(ctx) } : {}),
   }

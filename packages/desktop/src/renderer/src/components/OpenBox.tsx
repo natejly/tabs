@@ -9,7 +9,8 @@ import { boxModel, groupJump, modeOf, pagesOf, type BoxAct, type BoxComputer, ty
 import { boxExists } from '../lib/stagePanes'
 import { computerItem, openItem, stageDispatch, useStage } from '../lib/stage'
 import { useCommands } from '../lib/useCommands'
-import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { botHas } from '../lib/botPlugins'
+import { useCodingRows } from '../lib/codingRows'
 import { terminalsApi } from '../plugins/coding/api'
 import { navigateWeb, newWebTab, webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
@@ -66,7 +67,7 @@ export function OpenBox() {
     void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
     // The Bot's computer (screen, when it has a box) and its coding terminals: read the way the Stage's Computer segment does.
     setBoxState(''); setTerms([])
-    if (owner && !selectedCrew && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(owner.id).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
+    if (owner && !selectedCrew && owner.kind === 'bot' && botHas(owner, 'computer', true)) api.box(owner.id).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
     if (owner && !selectedCrew) terminalsApi.list(owner.id).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
     api.library({ limit: 200 }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId: i.agentId ?? owner?.id ?? '', updatedAt: i.updatedAt ?? 0 }] : [] }))
@@ -93,8 +94,7 @@ export function OpenBox() {
     ]
     return { screens: boxExists(boxState) ? [{ botId: owner.id, name: owner.name, state: boxState === 'running' ? 'running' : 'stopped' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxState])
-  const codingOn = useDesktopPlugins().enabled.includes('coding') // coding is on: the Sessions panel exists
-  const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
+  const coding = useCodingRows(owner, selectedCrew) // coding is on and in use: the Sessions panel exists and has something
   const cmds = useCommands(open && text.startsWith('>'), text.slice(1).trim())
   const model = useMemo(() => boxModel(text, { commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, coding, engine: settings.searchEngine, fileMode }), [text, sites, home, pages, files, computer, coding, settings.searchEngine, fileMode, cmds.commands])
   const { all } = model

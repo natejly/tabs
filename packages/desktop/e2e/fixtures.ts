@@ -79,7 +79,8 @@ async function seed(url: string, token: string, theme: string) {
   // Bot computers are off by default since #637 (Code mode is on again since #640), and most specs script box_* tools to raise an approval card: seed every Bot with them on, as an owner would from Settings > Connections. The server here is offline (fake provider), so no runtime or image build starts.
   const mk = async (name: string): Promise<string> => {
     const a = await call('POST', '/api/agents', { name })
-    await call('PATCH', `/api/agents/${a.id}`, { plugins: [...new Set([...(a.plugins ?? []), 'computer'])] })
+    // 'claude-code' too: a new Bot is general (GP-2) and the New tab's coding rows stay hidden until coding is in use (GP-6a); the roster of specs that start coding sessions is a coding owner's. The quiet-state spec removes it.
+    await call('PATCH', `/api/agents/${a.id}`, { plugins: [...new Set([...(a.plugins ?? []), 'computer', 'claude-code'])] })
     return a.id
   }
   const ids: string[] = []

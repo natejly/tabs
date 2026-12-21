@@ -269,6 +269,16 @@ test('slash shortcuts: prefix filters, exact alias beats prefix, rows show their
   assert.equal(tabModel('/L', s).all[0]!.label, 'Library') // case-insensitive
 })
 
+test('quiet coding: with coding false no coding row anywhere, and /c, /code, /coding fall through to a search row', () => {
+  for (const q of ['', '/c', '/code', '/coding']) {
+    const m = tabModel(q, src({ coding: false, terminal: true, computer }))
+    assert.equal(m.all.some((r) => r.id === 'startcode' || r.id === 'newcode'), false, q) // (an existing session row is kind 'code' and stays)
+  }
+  assert.equal(boxModel('', src({ coding: false })).actions.some((r) => r.id === 'newcode'), false)
+  for (const q of ['/c', '/code', '/coding']) assert.equal(tabModel(q, src({ coding: false })).all.some((r) => r.group === 'Shortcuts'), false, q)
+  assert.equal(tabModel('/code', src({ coding: true, computer })).all.some((r) => r.id === 'startcode'), true) // in use: as before
+})
+
 test('slash shortcuts: only destinations that exist; paths and unknown text fall back to Go', () => {
   assert.equal(tabModel('/c', src({ coding: false })).all.some((r) => r.id === 'startcode'), false)
   assert.equal(tabModel('/term', src({ terminal: false })).all.some((r) => r.id === 'newterm'), false)

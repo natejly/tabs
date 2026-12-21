@@ -151,6 +151,21 @@ test('Apps rows say the six are off for new Bots', () => {
   } finally { cleanup() }
 })
 
+test('Apps rows carry optIn: true for the six and for no other row (every optIn row has an optIn manifest)', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
+  try {
+    const rows = appRows(ctx)
+    for (const id of SIX) { const r = rows.find((x) => x.id === id); if (r) assert.equal(r.optIn, true, id) }
+    assert.equal(rows.find((x) => x.id === 'claude-code')!.optIn, true)
+    for (const r of rows) {
+      if (r.optIn !== undefined) assert.equal(ctx.plugins.get(r.id)?.optIn, true, `${r.id} has optIn without a manifest optIn`)
+      else assert.ok(!ctx.plugins.get(r.id)?.optIn || r.alwaysOn || r.partOfCore, `${r.id} is optIn in its manifest but its row has no flag`)
+    }
+    assert.ok(!('optIn' in rows.find((x) => x.id === 'memory')!))
+  } finally { cleanup() }
+})
+
 test('engines admit a Bot that lacks their plugin; only the app-wide switch refuses', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   ctx.plugins.extraDefaults = [] // production defaults, not the suite's

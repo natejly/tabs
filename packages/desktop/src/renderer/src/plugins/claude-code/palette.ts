@@ -12,11 +12,11 @@ const SCRATCH = 'scratch' // the server's SCRATCH_REPO
 const PR_URL = /^https?:\/\/\S+\/(pull|pulls|merge_requests|pullrequest|pull-requests)\/\d+/i
 const copy = (text: string, done: string, env: PaletteEnv) => navigator.clipboard.writeText(text).then(() => env.toast(done)).catch(() => env.toast('Could not copy'))
 
-/** Start the new-session box on `repoId` for the Bot that is open (else the first one). */
-const startIn = (repoId: string) => (env: PaletteEnv) => {
+/** Start the new-session box (on `repoId` when given) for the Bot that is open (else the first one). */
+const startIn = (repoId?: string) => (env: PaletteEnv) => {
   const bot = env.agentId ?? env.homeBotId
   if (!bot) return env.toast('Add a Bot first')
-  pickStartRepo(repoId)
+  if (repoId) pickStartRepo(repoId)
   env.select(bot); env.navigate('chat')
   requestCodeComposer(bot)
 }
@@ -29,7 +29,8 @@ export async function paletteActions(): Promise<PaletteAction[]> {
   const picked = window.getSelection()?.toString().trim().slice(0, 4000) ?? '' // read now: opening the palette moves the selection into its box
   const cfg = await codeApi.config().catch(() => null)
   if (!cfg) return [] // no coding here (not the owner, or the plugin is off)
-  const out: PaletteAction[] = []
+  // Always on: the New tab hides its coding rows until coding is in use, so this is the way in on a fresh install.
+  const out: PaletteAction[] = [{ id: 'cc-start', label: 'Start a coding session…', keywords: 'coding code session start task new', run: startIn() }]
   const repos = cfg.repos ?? []
   if (repos.length) out.push({ id: 'cc-new-in', label: 'New session in…', drill: 'New session in ', keywords: 'coding project start folder repo', run: () => undefined })
   for (const r of repos) out.push({ id: `cc-new-${r.id}`, label: `New session in ${r.label}`, detail: 'Project', keywords: 'coding start project folder repo', run: startIn(r.id) })

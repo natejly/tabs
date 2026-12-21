@@ -3024,6 +3024,8 @@ export interface AppRow {
   partOfCore?: boolean
   /** On for a newly created Bot (absent on always-on rows). */
   defaultOn?: boolean
+  /** Never on for a new Bot unless the owner adds it (the manifest's `optIn`). Consumers that list "apps to connect" can leave these out. */
+  optIn?: boolean
   /** Listed under this section of the Core card instead of having a card of its own (always-on `partOfCore` rows and rows that keep a per-Bot switch). */
   coreSection?: string
   /** Core row only: everything Core includes, grouped by `section` in display order. `optional` ones keep a per-Bot switch (`usedBy`, `defaultOn`); the rest are always on. */

@@ -1,0 +1,80 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test } from '../fixtures'
+import { openNewTab } from '../stage'
+import type { Page } from '@playwright/test'
+
+// GP-6a: the New tab and `/c` show coding rows only when coding is in use (a project, a session, or a Bot with the coding plugin); ⌘K always has one row.
+// The seeded roster holds the coding plugin (fixtures.ts), so each test removes it first; the baseline reset puts it back after the file.
+type Env = { url: string; token: string; throwaway: string }
+const call = async (env: Env, method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+const quiet = async (env: Env) => {
+  for (const a of (await call(env, 'GET', '/api/agents')) as { id: string; plugins?: string[] }[]) {
+    if (a.plugins?.includes('claude-code')) await call(env, 'PATCH', `/api/agents/${a.id}`, { plugins: a.plugins.filter((p) => p !== 'claude-code') })
+  }
+}
+const box = (page: Page) => page.getByTestId('newtab').getByRole('combobox')
+async function fresh(page: Page, bot: string) {
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${bot}"]`).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await openNewTab(page)
+  await box(page).fill('')
+}
+
+test('quiet root: no coding rows on the New tab, /c is a search, ⌘K and ⌘⇧C reach coding', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  await quiet(env)
+  const sessions = (await call(env, 'GET', '/api/claude-code/sessions')) as unknown[]
+  const cfg = (await call(env, 'GET', '/api/claude-code/config')) as { repos?: unknown[] }
+  test.skip(sessions.length > 0 || (cfg.repos?.length ?? 0) > 0, 'an earlier spec of this worker left a project or a session: coding is in use')
+  await fresh(page, env.throwaway)
+  await page.waitForTimeout(1500) // the in-use read answers; the rows must stay away
+  await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
+  await box(page).fill('/c')
+  await expect(page.getByTestId('newtab').getByRole('option').first()).not.toContainText('Start coding session')
+  await expect(page.getByTestId('ntp-start-coding')).toHaveCount(0)
+  await box(page).fill('')
+  await page.keyboard.press('Escape')
+
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette-list').waitFor()
+  await page.keyboard.type('Start a coding session')
+  await expect(page.locator('.palette-list li[role=option]').first()).toContainText('Start a coding session')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('sessions-panel')).toBeVisible()
+  await expect(page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })).toBeFocused()
+
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ControlOrMeta+Shift+c')
+  await expect(page.getByTestId('sessions-panel')).toBeVisible()
+})
+
+test('a project brings the rows back; so does a Bot made from the Coding template', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  await quiet(env)
+  const sessions = (await call(env, 'GET', '/api/claude-code/sessions')) as unknown[]
+  const cfg = (await call(env, 'GET', '/api/claude-code/config')) as { repos?: unknown[] }
+  if (sessions.length === 0 && (cfg.repos?.length ?? 0) === 0) {
+    // The Coding template holds the plugin: its Bot alone makes coding "in use".
+    const coder = await call(env, 'POST', '/api/agents', { name: 'Coder', instructions: 'x', plugins: ['memory', 'web', 'files', 'code', 'claude-code'] })
+    await fresh(page, env.throwaway)
+    await expect(page.getByTestId('ntp-start-coding')).toBeVisible({ timeout: 15_000 })
+    await call(env, 'PATCH', `/api/agents/${coder.id}`, { plugins: ['memory'] })
+    await call(env, 'PATCH', `/api/agents/${coder.id}`, { archived: true }).catch(() => undefined)
+  }
+  await quiet(env)
+  const d = join(mkdtempSync(join(tmpdir(), 'gp6a-')), 'proj'); mkdirSync(d)
+  for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '-q', '--allow-empty', '-m', 'init']]) execFileSync('git', a, { cwd: d })
+  await call(env, 'POST', '/api/claude-code/repos', { path: d })
+  await fresh(page, env.throwaway)
+  await expect(page.getByTestId('ntp-start-coding')).toBeVisible({ timeout: 15_000 })
+  await box(page).fill('/c')
+  await expect(page.getByTestId('newtab').getByRole('option').first()).toContainText('Start coding session')
+})

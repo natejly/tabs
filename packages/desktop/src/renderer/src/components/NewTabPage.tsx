@@ -11,6 +11,8 @@ import { useCommands } from '../lib/useCommands'
 import { useBookmarks } from '../lib/bookmarks'
 import { sameKey } from '../../../shared/bookmarks'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { botHas } from '../lib/botPlugins'
+import { useCodingRows } from '../lib/codingRows'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
@@ -78,7 +80,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     api.library({ limit: 200, agentId: botId }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
-    if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
+    if (owner && owner.kind === 'bot' && botHas(owner, 'computer', true)) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
     codeApi.sessions().then((l) => { if (!dead) setPinnedSessions(l.filter((x) => x.pinnedAt && !x.settledAt).map((x) => ({ id: x.id, botId, title: x.title, status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt, pinnedAt: x.pinnedAt! }))) }).catch(() => {})
     // The scan runs while the page is open: lsof is cheap and the route answers [] when discovery is off.
     const scan = () => {
@@ -115,8 +117,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     ]
     return { screens: boxExists(boxState) ? [{ botId, name: owner.name, state: boxState === 'running' ? 'running' : 'stopped' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxState, botId])
-  const codingOn = useDesktopPlugins().enabled.includes('coding') // the Start coding session button: coding is on, and the owner is a Bot (not a crew)
-  const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
+  const coding = useCodingRows(owner, selectedCrew) // the coding rows: coding is on and in use, and the owner is a Bot (not a crew)
   const terminalOn = useDesktopPlugins().enabled.includes('claude-code') // owner shells come from that plugin
   const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
   const stars = useMemo((): BoxStars => ({
