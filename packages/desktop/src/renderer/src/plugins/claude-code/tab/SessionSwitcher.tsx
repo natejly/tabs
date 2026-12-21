@@ -6,6 +6,7 @@ import { Button, MenuTrigger, type MenuEntry } from '../../../ui'
 import { codeApi } from '../api'
 import { at, stateLabel } from '../sessions/model'
 import { useViewActive } from '../../../components/KeepAlive'
+import { t } from '../../../../../shared/i18n'
 
 const LABEL = 'Sessions'
 
@@ -27,11 +28,11 @@ export function SessionSwitcher({ tab }: { tab: StageItem }) {
       onSelect: () => { if (s.id !== tab.ref) replaceItem(tab.id, itemFor({ type: 'code', id: s.id, title: s.title }, tab.botId)) },
     })),
     ...(list.length ? ['sep' as const] : []),
-    { label: 'New session', icon: 'plus', onSelect: () => replaceItem(tab.id, { kind: 'pane', ref: 'Sessions', botId: tab.botId, title: 'Coding' }) },
+    { label: t('New session'), icon: 'plus', onSelect: () => replaceItem(tab.id, { kind: 'pane', ref: 'Sessions', botId: tab.botId, title: t('Coding') }) },
   ]
   return (
     <MenuTrigger label={LABEL} items={items} side="bottom" align="start">
-      {(p) => <Button {...p} size="sm" variant="ghost" icon="chevronDown" className="ct-switch" data-testid="ct-switcher" aria-label="Switch session" tip="Switch session" />}
+      {(p) => <Button {...p} size="sm" variant="ghost" icon="chevronDown" className="ct-switch" data-testid="ct-switcher" aria-label={t('Switch session')} tip="Switch session" />}
     </MenuTrigger>
   )
 }

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
@@ -41,9 +41,9 @@ test('the coding tab shows a pages chip that fronts the session\'s page; page ti
   await page.reload()
   await page.locator('.rail').getByRole('button', { name: botName, exact: true }).click()
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('zz-ctp'); await box.press('Enter')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Preview check') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Preview check')

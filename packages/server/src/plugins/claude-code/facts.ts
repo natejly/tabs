@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import type { CodeResult, CodeShip } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
-import { claimedPr, forgeOf, viewPr } from './forge/index.js'
+import { claimedPr, forgeOf, prInRepo, viewPr } from './forge/index.js'
 import { untrackedLines } from './details.js'
 import { git } from './git.js'
 
@@ -96,6 +96,7 @@ async function verifyPr(r: CodeResult, cwd: string, i: FactsIn): Promise<void> {
   const got = await viewPr(claim ?? b!, cwd, i.ship?.forge)
   if (got.ok) {
     if (b && got.pr.head && got.pr.head !== b) { r.prNote = `The pull request ${got.pr.url} is for branch ${got.pr.head}, not this task's branch ${b}.`; return }
+    if (!(await prInRepo(got.pr.url, cwd))) { r.prNote = `The pull request ${got.pr.url} is in another repository than this task's origin, so it is not counted as this task's.`; return }
     r.pr = { url: got.pr.url, number: got.pr.number, state: got.pr.state, draft: got.pr.draft, checks: got.pr.checks, verifiedAt: i.now }
     return
   }

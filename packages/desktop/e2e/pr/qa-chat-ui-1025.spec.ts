@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 const LONG = Array.from({ length: 90 }, (_, i) => `word${i + 1}`).join(' ')
 
@@ -15,7 +15,7 @@ test('shimmer status: no ellipsis, 15px (same size as the reply), left edge as t
       if (el?.textContent) w.__sh = { text: el.textContent, size: getComputedStyle(el).fontSize, x: el.getBoundingClientRect().left } // the status text itself: the mini Bot sits before it in the row, so the text lines up with the reply text
     }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
   })
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(`shimmer check ${LONG}`)
   await box.press('Enter')
   const reply = page.getByRole('log', { name: 'Conversation' }).locator('.assistant .md p').filter({ hasText: 'shimmer check' }).first()
@@ -34,23 +34,23 @@ test('shimmer status: no ellipsis, 15px (same size as the reply), left edge as t
 
 test('composer while busy: no stop button, steer label, "stop!" ends the turn early', async ({ page }) => {
   await openBot(page, 'Bot 10')
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(`busy check ${LONG}`)
   await box.press('Enter')
   const log = page.getByRole('log', { name: 'Conversation' })
   await box.fill('hmm')
-  await expect(page.locator('.composer button.send')).toHaveAttribute('aria-label', 'Send to the running turn', { timeout: 15_000 })
-  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .composer button.send`)).toHaveAttribute('aria-label', 'Send to the running turn', { timeout: 15_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .composer`).getByRole('button', { name: /stop/i })).toHaveCount(0)
   await box.fill('stop!')
   await box.press('Enter')
-  await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 10_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0, { timeout: 10_000 })
   await page.waitForTimeout(1500)
   await expect(log.locator('.assistant .md').filter({ hasText: 'word90' })).toHaveCount(0) // the turn stopped before its last word (a stopped turn may leave no reply at all)
 })
 
 test('citation markers are stripped from the rendered reply', async ({ page }) => {
   await openBot(page, 'Bot 05')
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('see citeturn0search1turn0search3 and citeturn1news2 done')
   await box.press('Enter')
   const reply = page.getByRole('log', { name: 'Conversation' }).locator('.assistant .md').filter({ hasText: 'Mock reply' }).filter({ hasText: 'done' }).last() // our reply, not an older one that happens to say "done" (HL-MAIN-DONE in a shared Bot)

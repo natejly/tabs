@@ -79,11 +79,17 @@ test('resume options carry resumeSessionAt only when a rewind set it; codex rewi
   assert.deepEqual(resumeAtOptions({ resumeAt: 'u-1' }), { resumeSessionAt: 'u-1' })
   assert.deepEqual(resumeAtOptions({}), {})
   const base = { id: 's', sdkSessionId: 'x', rewindPts: [{ turn: 1, seq: 3, uuid: 'u-1' }] } as unknown as Rec
-  assert.match(conversationProblem({} as Ctx, { ...base, engine: 'codex' } as Rec, 1) ?? '', /only the files are rewound/)
+  assert.match(conversationProblem({} as Ctx, { ...base, engine: 'codex' } as Rec, 1) ?? '', /only the files are rewound/) // no turn count kept: Codex cannot roll back
+  const counted = { ...base, engine: 'codex', codexTurns: 3, rewindPts: [{ turn: 1, seq: 3, ct: 2 }] } as unknown as Rec
+  assert.equal(conversationProblem({} as Ctx, counted, 1), undefined) // Codex with a count: thread/rollback drops the turns after
+  assert.equal(conversationProblem({} as Ctx, { ...base, engine: 'codex' } as Rec, 0), undefined) // before the first message: a fresh conversation, whatever the turn counts
+  assert.match(conversationProblem({} as Ctx, { id: 's', engine: 'codex' } as Rec, 0) ?? '', /no conversation to cut/)
 })
 
 test('the owner reads a plain rewind note, not the worker brief', () => {
   assert.equal(ownerNote(3, 2, 0, true), 'Rewound to turn 3 · restored 2 files. A backup of the files was saved.')
   assert.equal(ownerNote(1, 1, 2, false), 'Rewound to turn 1 · restored 1 file, removed 2 files · the conversation was not cut. A backup of the files was saved.')
+  assert.equal(ownerNote(2, 0, 0, true, true), 'Went back to turn 2 · the files were kept.')
+  assert.equal(ownerNote(0, 0, 0, true, true), 'Went back to the start · the files were kept.')
   assert.doesNotMatch(ownerNote(1, 1, 1, true), /[\[\]{}"]/)
 })

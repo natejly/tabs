@@ -7,6 +7,7 @@ import { useGoogleAccounts } from '../../plugins/google/accounts'
 import { BodyEditor } from './BodyEditor'
 import { contactPool, rememberContacts } from './contacts'
 import { RecipientField } from './RecipientField'
+import { t } from '../../../../shared/i18n'
 
 export const AUTOSAVE_MS = 1500
 
@@ -56,7 +57,7 @@ export function EmailComposer(p: EmailComposerProps) {
     return m ? { ...p.initial, account: m.email } : p.initial
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
-  if (!ready) return <div className="cmp" aria-busy="true"><div className="cmp-row"><span className="cmp-label">Loading</span></div></div>
+  if (!ready) return <div className="cmp" aria-busy="true"><div className="cmp-row"><span className="cmp-label">{t('Loading')}</span></div></div>
   return <Inner {...p} initial={initial} />
 }
 
@@ -128,51 +129,51 @@ function Inner({ initial, quoted, attachments, primary, autosave, onDiscard, onC
     return (
       <div className="cmp collapsed">
         <button type="button" className="cmp-summary" aria-expanded="false" onClick={() => setCollapsed(false)}>
-          <span className="cmp-label">To</span>
-          <span className="truncate">{s.to.join(', ') || 'No recipients'}</span>
-          <span className="cmp-sep" aria-hidden="true">&middot;</span>
-          <span className="truncate cmp-sum-subject">{s.subject || '(no subject)'}</span>
-          <span className="cmp-sum-edit">Edit</span>
+          <span className="cmp-label">{t('To')}</span>
+          <span className="truncate">{s.to.join(', ') || t('No recipients')}</span>
+          <span className="cmp-sep" aria-hidden="true">·</span>
+          <span className="truncate cmp-sum-subject">{s.subject || t('(no subject)')}</span>
+          <span className="cmp-sum-edit">{t('Edit')}</span>
         </button>
       </div>
     )
   }
 
   return (
-    <div className="cmp" role="group" aria-label="Email composer" onKeyDown={onKeyDown}>
+    <div className="cmp" role="group" aria-label={t('Email composer')} onKeyDown={onKeyDown}>
       <div className="cmp-row">
-        <label className="cmp-label" htmlFor={`${id}-from`}>From</label>
+        <label className="cmp-label" htmlFor={`${id}-from`}>{t('From')}</label>
         <span className="acc-dot" style={{ background: dot }} aria-hidden="true" />
         <select id={`${id}-from`} className="cmp-select" value={current?.email ?? s.account} onChange={(e) => set({ account: e.target.value })} disabled={!accounts}>
-          {!current && <option value={s.account}>{s.account || 'Default account'}</option>}
-          {options.map((a) => <option key={a.id} value={a.email}>{a.email}{a.label ? ` (${a.label})` : ''}{a.invalid ? ' - needs sign-in' : ''}</option>)}
+          {!current && <option value={s.account}>{s.account || t('Default account')}</option>}
+          {options.map((a) => <option key={a.id} value={a.email}>{a.email}{a.label ? ` (${a.label})` : ''}{a.invalid ? t(' - needs sign-in') : ''}</option>)}
         </select>
       </div>
       <RecipientField
-        label="To" chips={s.to} onChange={(to) => set({ to })} pool={pool} autoFocus={autoFocusTo}
+        label={t('To')} chips={s.to} onChange={(to) => set({ to })} pool={pool} autoFocus={autoFocusTo}
         trailing={(!showCc || !showBcc) && (
           <span className="cmp-toggles">
-            {!showCc && <button type="button" className="cmp-toggle" onClick={() => setShowCc(true)}>Cc</button>}
-            {!showBcc && <button type="button" className="cmp-toggle" onClick={() => setShowBcc(true)}>Bcc</button>}
+            {!showCc && <button type="button" className="cmp-toggle" onClick={() => setShowCc(true)}>{t('Cc')}</button>}
+            {!showBcc && <button type="button" className="cmp-toggle" onClick={() => setShowBcc(true)}>{t('Bcc')}</button>}
           </span>
         )}
       />
-      {(showCc || s.cc.length > 0) && <RecipientField label="Cc" chips={s.cc} onChange={(cc) => set({ cc })} pool={pool} />}
-      {(showBcc || s.bcc.length > 0) && <RecipientField label="Bcc" chips={s.bcc} onChange={(bcc) => set({ bcc })} pool={pool} />}
+      {(showCc || s.cc.length > 0) && <RecipientField label={t('Cc')} chips={s.cc} onChange={(cc) => set({ cc })} pool={pool} />}
+      {(showBcc || s.bcc.length > 0) && <RecipientField label={t('Bcc')} chips={s.bcc} onChange={(bcc) => set({ bcc })} pool={pool} />}
       <div className="cmp-row">
-        <label className="cmp-label" htmlFor={`${id}-subject`}>Subject</label>
+        <label className="cmp-label" htmlFor={`${id}-subject`}>{t('Subject')}</label>
         <input id={`${id}-subject`} className="cmp-input" value={s.subject} maxLength={300} onChange={(e) => set({ subject: e.target.value })} />
       </div>
       <BodyEditor value={s.body} onChange={(body) => set({ body })} />
       {quoted ? (
         <div className="cmp-quote">
-          <button type="button" className="cmp-toggle" aria-expanded={showQuoted} aria-controls={`${id}-q`} onClick={() => setShowQuoted((x) => !x)}>{showQuoted ? 'Hide quoted' : '… show quoted'}</button>
+          <button type="button" className="cmp-toggle" aria-expanded={showQuoted} aria-controls={`${id}-q`} onClick={() => setShowQuoted((x) => !x)}>{showQuoted ? t('Hide quoted') : t('… show quoted')}</button>
           {showQuoted && <pre id={`${id}-q`} className="cmp-quoted">{quoted}</pre>}
         </div>
       ) : null}
       {attachments && attachments.length > 0 && (
-        <div className="cmp-attach" role="group" aria-label="Original attachments (not included)">
-          <span className="cmp-label">Original attachments (not included)</span>
+        <div className="cmp-attach" role="group" aria-label={t('Original attachments (not included)')}>
+          <span className="cmp-label">{t('Original attachments (not included)')}</span>
           {attachments.map((a, i) => <span key={`${a.name}${i}`} className="cmp-chip ro"><span className="cmp-chip-text">{a.name}</span><span className="cmp-size">{formatSize(a.size)}</span></span>)}
         </div>
       )}
@@ -180,10 +181,10 @@ function Inner({ initial, quoted, attachments, primary, autosave, onDiscard, onC
         {primary && (primary.confirm
           ? <ConfirmButton btnRef={sending} className="btn primary" label={primary.label} disabled={!canSend} onConfirm={go} />
           : <button type="button" ref={sending} className="btn primary" disabled={!canSend} onClick={go}>{primary.label}</button>)}
-        {autosave && <button type="button" className="btn" disabled={!dirty || save === 'saving'} onClick={() => void runSave()}>Save draft</button>}
-        {onDiscard && <ConfirmButton className="btn ghost" label="Discard" onConfirm={onDiscard} />}
+        {autosave && <button type="button" className="btn" disabled={!dirty || save === 'saving'} onClick={() => void runSave()}>{t('Save draft')}</button>}
+        {onDiscard && <ConfirmButton className="btn ghost" label={t('Discard')} onConfirm={onDiscard} />}
         <span className="spacer" />
-        {autosave && <span className="cmp-status" role="status">{save === 'saving' ? 'Saving...' : save === 'failed' ? `Not saved${saveErr ? `: ${saveErr}` : ''}` : save === 'saved' && !dirty ? 'Saved' : ''}</span>}
+        {autosave && <span className="cmp-status" role="status">{save === 'saving' ? t('Saving...') : save === 'failed' ? `Not saved${saveErr ? `: ${saveErr}` : ''}` : save === 'saved' && !dirty ? t('Saved') : ''}</span>}
       </div>}
       {problem && <div className="cmp-hint" role="status">{problem}</div>}
       {error && <div className="error-text" role="alert">{error}</div>}

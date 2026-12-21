@@ -8,6 +8,7 @@ import { Questions } from '../core/widgets'
 import { ActionButton, Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { cardModel, type ActionId, type MenuId } from './cardModel'
 import { usd } from './text'
+import { t } from '../../../../shared/i18n'
 
 const MESSAGE_CAP = 1500
  // the server sends the first 1,500 characters of the worker's message
@@ -55,27 +56,27 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
       {m.clock && <Status since={d.startedAt} step={m.step} />}
       {m.wait && <div className="cc-wait"><strong>{m.wait.title}</strong>{m.wait.detail && <span className="cc-detail">{m.wait.detail}</span>}{m.wait.note && <span className="cc-note" role="note">{m.wait.note}</span>}</div>}
       {m.error && <div className="cc-error" role="alert">{m.error}</div>}
-      {m.facts && <div className="cc-facts"><span className="cc-label">Measured</span> {m.facts}</div>}
+      {m.facts && <div className="cc-facts"><span className="cc-label">{t('Measured')}</span> {m.facts}</div>}
       {m.pr && (
         <Row>
-          <button type="button" className="cc-link" onClick={run.open_pr}>PR #{m.pr.number}</button>
-          <Meta>{m.pr.state}{m.pr.draft ? ' · draft' : ''}</Meta>
-          {m.pr.checks !== 'none' && <Chip tone={m.pr.checks === 'passed' ? 'ok' : m.pr.checks === 'failed' ? 'bad' : 'warn'}>{m.pr.checks === 'unknown' ? 'checks not read' : `checks ${m.pr.checks}`}</Chip>}
+          <button type="button" className="cc-link" onClick={run.open_pr}>{t('PR #{number}', { number: m.pr.number })}</button>
+          <Meta>{m.pr.state}{m.pr.draft ? t(' · draft') : ''}</Meta>
+          {m.pr.checks !== 'none' && <Chip tone={m.pr.checks === 'passed' ? 'ok' : m.pr.checks === 'failed' ? 'bad' : 'warn'}>{m.pr.checks === 'unknown' ? t('checks not read') : `checks ${m.pr.checks}`}</Chip>}
         </Row>
       )}
       {m.prNote && <div className="cc-note">{m.prNote}</div>}
       {m.summary && (
         <div className="cc-summary">
-          <span className="cc-label">Worker's summary</span>
+          <span className="cc-label">{t('Worker\'s summary')}</span>
           {full ? <div className="cc-md"><Markdown text={d.message ?? ''} /></div> : <p className="cc-text">{m.summary.text}</p>}
-          {(m.summary.more || full) && <button type="button" className="cc-link" aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Show less' : 'Show more'}</button>}
-          {full && (d.message?.length ?? 0) >= MESSAGE_CAP && <span className="cc-note">The rest is in the chat notice.</span>}
+          {(m.summary.more || full) && <button type="button" className="cc-link" aria-expanded={full} onClick={() => setFull(!full)}>{full ? t('Show less') : t('Show more')}</button>}
+          {full && (d.message?.length ?? 0) >= MESSAGE_CAP && <span className="cc-note">{t('The rest is in the chat notice.')}</span>}
         </div>
       )}
       {m.doneLine && <Row><Meta>{m.doneLine}</Meta></Row>}
       {m.dev && <Row><Meta>{usd(m.dev.costUsd)} · {m.dev.turns} {m.dev.turns === 1 ? 'turn' : 'turns'}</Meta></Row>}
       {m.steer && (
-        <input className="cc-steer" aria-label="Tell it something" placeholder="Tell it something" value={text} maxLength={4000}
+        <input className="cc-steer" aria-label={t('Tell it something')} placeholder={t('Tell it something')} value={text} maxLength={4000}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); steer() } }} />
       )}
       {(m.actions.length > 0 || m.menu.length > 0) && (
@@ -83,8 +84,8 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
           {m.actions.map((a) => <Button key={a.id} type="button" onClick={run[a.id]} size="sm" variant={a.primary ? 'primary' : undefined}>{a.label}</Button>)}
           {m.menu.length > 0 && (
             <details className="cc-more" ref={menuRef}>
-              <summary aria-label="More">⋯</summary>
-              <div className="cc-menu">
+              <summary aria-label={t('More')}>⋯</summary>
+              <div className="cc-menu g-surface">
                 {m.menu.map((i) => (
                   <div key={i.id} className="cc-menu-row">
                     {i.id === 'discard' ? <ActionButton label={i.label} confirm onClick={() => menu(i.id)} /> : <Button type="button" onClick={() => menu(i.id)} variant="ghost" size="sm">{i.label}</Button>}
@@ -111,13 +112,13 @@ const AllowRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
     <Card>
       <Row><strong className="wg-title truncate">{d.question}</strong></Row>
       <Row><Meta><span className="truncate" title={d.path}>{d.shown ?? d.path}</span></Meta></Row>
-      <Row><Meta>Task: {d.brief.title || d.brief.prompt.split('\n')[0]}</Meta></Row>
-      {d.result && <Row><Meta>Started in {d.result.repo}</Meta></Row>}
-      {d.declined && <Row><Meta>Not now</Meta></Row>}
+      <Row><Meta>{t('Task: {v0}', { v0: d.brief.title || d.brief.prompt.split('\n')[0] })}</Meta></Row>
+      {d.result && <Row><Meta>{t('Started in {repo}', { repo: d.result.repo })}</Meta></Row>}
+      {d.declined && <Row><Meta>{t('Not now')}</Meta></Row>}
       {state === 'active' && (
         <Actions>
-          <Button type="button" onClick={() => void act('allow')} variant="primary" size="sm">Allow</Button>
-          <Button type="button" onClick={() => void act('decline')} size="sm">Not now</Button>
+          <Button type="button" onClick={() => void act('allow')} variant="primary" size="sm">{t('Allow')}</Button>
+          <Button type="button" onClick={() => void act('decline')} size="sm">{t('Not now')}</Button>
         </Actions>
       )}
     </Card>
@@ -132,21 +133,38 @@ const ImportCard: FC<WidgetProps> = ({ data, state, act }) => {
   const d = data as ImportCardData
   return (
     <Card>
-      <Row><strong className="wg-title truncate">Earlier sessions in {d.repoLabel}</strong></Row>
+      <Row><strong className="wg-title truncate">{t('Earlier sessions in {repoLabel}', { repoLabel: d.repoLabel })}</strong></Row>
       {d.items.map((x) => {
         const done = d.adopted[`${x.engine}:${x.id}`]
         return (
           <Row key={`${x.engine}:${x.id}`}>
             <span className="grow truncate" title={x.title}>{x.title}</span>
-            <Meta>{x.engine === 'codex' ? 'Codex' : 'Claude Code'}{x.branch ? ` · ${x.branch}` : ''} · {x.messages} msgs</Meta>
-            {done ? <Meta>Imported</Meta> : state === 'active' && <Button type="button" size="sm" onClick={() => void act('adopt', { engine: x.engine, id: x.id })}>Import</Button>}
+            <Meta>{t('{v0}{v1} · {messages} msgs', { v0: x.engine === 'codex' ? 'Codex' : 'Claude Code', v1: x.branch ? ` · ${x.branch}` : '', messages: x.messages })}</Meta>
+            {done ? <Meta>{t('Imported')}</Meta> : state === 'active' && <Button type="button" size="sm" onClick={() => void act('adopt', { engine: x.engine, id: x.id })}>{t('Import')}</Button>}
           </Row>
         )
       })}
-      {state === 'active' && <Actions><Button type="button" size="sm" onClick={() => void act('dismiss')}>Not now</Button></Actions>}
+      {state === 'active' && <Actions><Button type="button" size="sm" onClick={() => void act('dismiss')}>{t('Not now')}</Button></Actions>}
     </Card>
   )
 }
 ;(ImportCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.import': ImportCard, 'claude-code.session': CodingCard, 'claude-code.allow_repo': AllowRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card
+interface LinkMachineData { machineId: string; label: string; platform: string; reason: string; state: 'asked' | 'linking' | 'dismissed' }
+
+/** A Bot asks the owner to link another computer. Link is the owner's click (the server refuses a Bot or a paired phone); it gives the same one-time yes as Settings > Connections. */
+const LinkMachineCard: FC<WidgetProps> = ({ data, state, act }) => {
+  const d = data as LinkMachineData
+  const { navigate } = useApp()
+  return (
+    <Card>
+      <Row><strong className="wg-title truncate">{t('Link {label}?', { label: d.label })}</strong>{d.platform && <Meta>{d.platform}</Meta>}</Row>
+      <Row><Meta>{t('A Bot would like to run coding sessions on this computer. It cannot link it itself.{v0}', { v0: d.reason ? ` Why: ${d.reason}` : '' })}</Meta></Row>
+      {state === 'active' && <Actions><Button type="button" size="sm" variant="primary" onClick={() => void act('link')}>{t('Link')}</Button><Button type="button" size="sm" onClick={() => navigate('settings:connections')}>{t('Open Connections')}</Button><Button type="button" size="sm" variant="ghost" onClick={() => void act('dismiss')}>{t('Not now')}</Button></Actions>}
+      {state !== 'active' && <Row><Meta>{d.state === 'linking' ? t('Linking in the background') : t('Not now')}</Meta></Row>}
+    </Card>
+  )
+}
+;(LinkMachineCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.link-machine': LinkMachineCard, 'claude-code.import': ImportCard, 'claude-code.session': CodingCard, 'claude-code.allow_repo': AllowRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card

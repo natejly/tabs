@@ -38,6 +38,9 @@ struct WorkView: View {
             }
             Section {
                 Button { quick = true } label: { Label("Send a task to a Bot", systemImage: "paperplane") }
+                NavigationLink { PullRequestsView() } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
+                NavigationLink { WorkflowsView() } label: { Label("Workflows", systemImage: "list.bullet.rectangle") }
+                NavigationLink { BrowserWatchListView() } label: { Label("Bot browsers", systemImage: "safari") }
             }
             Section {
                 Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
@@ -159,56 +162,249 @@ private struct MissionRowView: View {
     }
 }
 
-/// Watch one session and send follow-ups.
+/// Watch one session: transcript with tool rows, the per-call approval card, and a composer (P05a).
+/// Live over the events stream (`events/stream`, reconnecting); the session row and the waiting card are polled. The Mac stays the owner of the session.
 struct CodeSessionView: View {
     @Environment(AppState.self) private var state
     let id: String
     var onChange: () -> Void = {}
     @State private var row: CodeSessionRow?
+    @State private var events: [CodeEvent] = []
+    @State private var approval: ApprovalBody?
     @State private var text = ""
     @State private var busy = false
+    @State private var queuedNote = false
+    @State private var partial: String?
+    @State private var models: [CodeEngineModels] = []
+    @State private var stream: EventStream?
+    @State private var live = false
+    @State private var seqBox = SeqBox()
 
     var body: some View {
-        List {
-            if let s = row {
-                Section {
-                    LabeledContent("Status", value: s.stateLabel)
-                    let w = nameOr(s.machineLabel, state.machineName(s.machineId))
-                    if !w.isEmpty { LabeledContent("Running on", value: w) }
-                    if let b = s.branch { LabeledContent("Branch", value: b) }
-                    if let step = s.step { Text(step).font(.footnote).foregroundStyle(Theme.text2) }
-                    Button { state.terminals = ScreenRoute(id: s.agentId) } label: { Label("Open terminal", systemImage: "terminal") }
-                }
-                Section("Follow-up") {
-                    TextField(s.canSend ? "Tell it what to do next" : "Session is not running", text: $text, axis: .vertical).lineLimit(1...5)
-                    Button("Send") { send() }.disabled(busy || !s.canSend || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.canWrite)
-                }
-                if s.isActive {
-                    Section {
-                        Button("Interrupt (keep session)") { run { try await $0.codeInterrupt(id) } }
-                        Button("Stop session", role: .destructive) { run { try await $0.codeStop(id) } }
-                    }
-                }
-            } else { ProgressView().frame(maxWidth: .infinity) }
+        VStack(spacing: 0) {
+            if let s = row { header(s) }
+            transcript
+            if let a = approval, a.status == .pending, let s = row {
+                if let peer = s.peer?.id { PeerApprovalCard(approval: a, peer: peer, answered: { Task { await load() } }).padding(.horizontal, 12).padding(.bottom, 8) }
+                else { ApprovalCardView(approval: a, agentId: s.agentId).padding(.horizontal, 12).padding(.bottom, 8) }
+            }
+            composer
         }
-        .parityChrome(row?.title ?? "Session")
-        .task { while !Task.isCancelled { await load(); try? await Task.sleep(for: .seconds(4)) } }
+        .background(Theme.bg).navigationTitle(row?.title ?? "Session").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let s = row {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        if s.peer == nil { // a linked server's files, diffs and terminal are its own computer's: the phone does not reach them through this server
+                            NavigationLink { CodeReviewView(id: id, canSend: s.canSend) } label: { Label("Review changes", systemImage: "plus.forwardslash.minus") }
+                            NavigationLink { CodeFilesView(id: id) } label: { Label("Files", systemImage: "folder") }
+                            Button { state.terminals = ScreenRoute(id: s.agentId) } label: { Label("Open terminal", systemImage: "terminal") }
+                        }
+                        if s.isActive {
+                            Button("Interrupt (keep session)") { run { try await $0.codeInterrupt(id) } }
+                            if s.peer == nil { Button("Stop session", role: .destructive) { run { try await $0.codeStop(id) } } }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+            }
+        }
+        .task { startStream(); while !Task.isCancelled { await load(); try? await Task.sleep(for: .seconds(live ? 4 : 2)) } }
+        .onDisappear { stream?.stop(); stream = nil; live = false }
     }
 
-    private func load() async { if let l = try? await state.api?.codeSessions() { row = l.first { $0.id == id } } }
+    private var rows: [CodeRow] { CodeTranscript.rows(events) }
+
+    private func header(_ s: CodeSessionRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(s.stateLabel).font(.footnote.weight(.semibold)).foregroundStyle(s.state == "waiting" ? Theme.warn : s.state == "failed" ? Theme.bad : Theme.text2)
+                let w = nameOr(s.peer?.label ?? s.machineLabel, state.machineName(s.machineId))
+                if !w.isEmpty { Text(w).font(.footnote).foregroundStyle(Theme.text3) }
+                if let b = s.branch { Text(b).font(.footnote.monospaced()).foregroundStyle(Theme.text3).lineLimit(1) }
+                Spacer()
+                modelChip(s)
+            }
+            if let step = s.step, s.state == "running" { Text(step).font(.footnote).foregroundStyle(Theme.text2).lineLimit(1) }
+            let waiting = rows.filter(\.queued).count
+            if waiting > 0 {
+                HStack(spacing: 8) {
+                    Text("\(waiting) queued").font(.footnote).foregroundStyle(Theme.text3)
+                    Button("Send now") { run { try await $0.codeSendHeld(id) } }.font(.footnote.weight(.semibold))
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The model chip is a switcher for Claude Code and Codex sessions (the server refuses the others with its own words); the effort rides along.
+    @ViewBuilder private func modelChip(_ s: CodeSessionRow) -> some View {
+        let label = Text(s.model ?? "Model").font(.caption2.weight(.medium)).padding(.horizontal, 8).padding(.vertical, 3).background(Theme.surface2, in: Capsule()).foregroundStyle(Theme.text2)
+        let engine = s.engine ?? "claude-code"
+        let list = models.first { $0.id == engine }?.models ?? []
+        if s.isActive && s.state != "queued" && (engine == "claude-code" || engine == "codex") && !list.isEmpty {
+            Menu {
+                Section("Model") {
+                    Button("Default") { switchModel(model: "default", effort: nil) }
+                    ForEach(list) { m in Button { switchModel(model: m.id, effort: nil) } label: { if s.model == m.id { Label(m.label, systemImage: "checkmark") } else { Text(m.label) } } }
+                }
+                Section("Effort") { ForEach(codeEfforts, id: \.self) { e in Button(e.capitalized) { switchModel(model: nil, effort: e) } } }
+            } label: { label }
+        } else if s.model != nil { label }
+    }
+
+    private var transcript: some View {
+        let rows = self.rows
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if rows.isEmpty && partial == nil { Text(row == nil ? "" : "Nothing yet.").font(.footnote).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).padding(.top, 40) }
+                    ForEach(rows) { r in
+                        CodeRowView(row: r, sessionId: id, onEdit: { edit($0) }, onRemove: { remove($0) }).id(r.id)
+                    }
+                    if let p = partial, !p.isEmpty { Text(p).font(.body).foregroundStyle(Theme.text2).frame(maxWidth: .infinity, alignment: .leading).id("partial") }
+                }.padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            .onChange(of: rows.last?.id) { _, last in if let last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) } } }
+            .onChange(of: partial) { _, p in if p != nil { proxy.scrollTo("partial", anchor: .bottom) } }
+        }
+    }
+
+    private var composer: some View {
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let off = busy || row?.canSend != true || empty || !state.canWrite
+        return VStack(alignment: .leading, spacing: 4) {
+            if queuedNote { Text("Queued: it goes in when the current step ends.").font(.caption).foregroundStyle(Theme.text3) }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(row?.canSend == true ? "Tell it what to do next" : "Session is not running", text: $text, axis: .vertical).lineLimit(1...5)
+                    .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                if row?.state == "running" {
+                    // Tap queues behind the turn; the menu steers: "now" cuts the step in flight, "next" goes in when the turn ends.
+                    Menu {
+                        Button { steer(now: true) } label: { Label("Steer now (cut the step)", systemImage: "arrow.turn.up.right") }
+                        Button { steer(now: false) } label: { Label("Steer next (after this turn)", systemImage: "arrow.right.to.line") }
+                    } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)) } primaryAction: { send() }
+                    .disabled(off).accessibilityLabel("Send")
+                } else {
+                    Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)) }.disabled(off).accessibilityLabel("Send")
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private func startStream() {
+        guard stream == nil, let api = state.api else { return }
+        let s = api.codeEventStream(id, since: { [box = seqBox] in box.seq }, onFrame: { f in
+            Task { @MainActor in apply(f) }
+        }, onState: { st in Task { @MainActor in live = st == .connected } })
+        stream = s; s.start()
+    }
+
+    @MainActor private func apply(_ f: CodeStreamFrame) {
+        switch f {
+        case .event(let e):
+            events = CodeTranscript.merge(events, [e]); seqBox.seq = events.last?.seq ?? 0
+            if e.kind == "text" || e.kind == "result" { partial = nil }
+        case .partial(let t): partial = t
+        case .snapshot: Task { await load(force: true) }
+        }
+    }
+
+    private func load(force: Bool = false) async {
+        guard let api = state.api else { return }
+        if let l = try? await api.codeSessions() { row = l.first { $0.id == id } }
+        if models.isEmpty, let m = try? await api.codeEngineModels() { models = m }
+        if force || !live, let page = try? await api.codeEvents(id, after: events.last?.seq ?? 0), !page.isEmpty { events = CodeTranscript.merge(events, page); seqBox.seq = events.last?.seq ?? 0 }
+        approval = row?.state == "waiting" ? ((try? await api.codeApproval(id)) ?? nil) : nil
+    }
 
     private func send() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
         Task {
             defer { busy = false }
-            do { try await state.api?.codeSend(id, text: t); text = ""; Haptics.nudge(); await load() } catch { state.fail(error, doing: "message coding sessions") }
+            do { queuedNote = try await state.api?.codeSendQueued(id, text: t) ?? false; text = ""; Haptics.nudge(); await load() } catch { state.fail(error, doing: "message coding sessions") }
+        }
+    }
+
+    private func steer(now: Bool) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await state.api?.codeSteer(id, text: t, now: now); text = ""; Haptics.nudge(); await load() } catch { state.fail(error, doing: "steer coding sessions") }
+        }
+    }
+
+    private func switchModel(model: String?, effort: String?) {
+        Task {
+            do {
+                let r = try await state.api?.codeSetModel(id, model: model, effort: effort)
+                state.show(r?.applied == "next-turn" ? "Applies from the next turn." : "Switched.")
+                await load()
+            } catch { state.fail(error, doing: "switch models") }
+        }
+    }
+
+    /// Take a waiting message back into the composer. 409 = the session read it meanwhile: nothing changes.
+    private func edit(_ r: CodeRow) {
+        Task {
+            do { let back = try await state.api?.codeWithdraw(id, seq: r.id) ?? ""; text = text.isEmpty ? back : text + "\n" + back; await load(force: true) }
+            catch { state.show("Already sent: the session read that message.") }
+        }
+    }
+
+    private func remove(_ r: CodeRow) {
+        Task {
+            do { _ = try await state.api?.codeWithdraw(id, seq: r.id); await load(force: true) }
+            catch { state.show("Already sent: the session read that message.") }
         }
     }
 
     private func run(_ f: @escaping (BoathouseAPI) async throws -> Void) {
         Task {
             do { if let api = state.api { try await f(api) }; await load(); onChange() } catch { state.fail(error, doing: "control coding sessions") }
+        }
+    }
+}
+
+/// The last seq held, read from the stream's thread-safe `since` closure.
+final class SeqBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v = 0
+    var seq: Int { get { lock.lock(); defer { lock.unlock() }; return v } set { lock.lock(); v = newValue; lock.unlock() } }
+}
+
+/// A linked server's pending approval: answered through this server's relay to the server that owns the session.
+struct PeerApprovalCard: View {
+    @Environment(AppState.self) private var state
+    let approval: ApprovalBody
+    let peer: String
+    var answered: () -> Void = {}
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(approval.title).font(.subheadline.weight(.semibold))
+            let d = approval.detail ?? approval.summary
+            if !d.isEmpty { Text(d).font(.footnote.monospaced()).foregroundStyle(Theme.text2).lineLimit(8) }
+            HStack {
+                Button("Deny", role: .destructive) { answer(.deny) }
+                Spacer()
+                Button("Approve") { answer(.allowOnce) }.buttonStyle(.borderedProminent)
+            }.disabled(busy || approval.actionHash == nil || !state.canWrite)
+        }
+        .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func answer(_ r: ApprovalResolution) {
+        guard let h = approval.actionHash else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await state.api?.resolveApproval(approval.approvalId, r, actionHash: h, peer: peer); Haptics.nudge(); answered() }
+            catch APIError.notFound { state.show("Already answered."); answered() }
+            catch { state.fail(error, doing: "answer this") }
         }
     }
 }

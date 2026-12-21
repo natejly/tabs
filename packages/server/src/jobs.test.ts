@@ -404,3 +404,7 @@ test('a sweep that waits on a box probe does not write an old row over a job tha
     assert.ok(ctx.tasks.get(sub.id)!.endedAt)
   } finally { cleanup() }
 })
+
+test('box probe reads the state from the first line only', () => {
+  assert.equal(parseBoxProbe('DEAD\nBYTES:3\nCODE:1\nTAIL\nALIVE soon\n')?.alive, false)
+})

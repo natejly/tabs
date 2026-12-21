@@ -8,7 +8,7 @@ import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { PLAN_POLICY } from '../util.js'
 import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
-export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Models'
+export const NO_OPENAI_KEY = 'Sign in with ChatGPT in Settings → Models to use OpenAI models'
 const BASE = 'https://api.openai.com/v1'
 const REVIEW_TIMEOUT_MS = 120_000
 
@@ -23,6 +23,13 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     let pend: unknown[] = []
     const rimg: unknown[] = [] // result images: one user item after the last output, so function_call_outputs stay adjacent
     const flush = () => { if (pend.length) input.push({ role: 'user', content: pend }); pend = [] }
+    // Encrypted reasoning from the same model goes back before its calls, so the model does not re-derive its plan each tool round.
+    if (m.role === 'assistant' && typeof m.content !== 'string') {
+      for (const b of m.content as { type: string; data?: string }[]) {
+        if (b.type !== 'redacted_thinking' || !b.data) continue
+        try { const r = JSON.parse(b.data) as { m?: string; item?: unknown }; if (r.m === model && r.item) input.push(r.item) } catch { /* not ours (another provider's block) */ }
+      }
+    }
     const asImage = (i: { mediaType: string; data: string }) => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}` })
     for (const p of parts(m, true)) {
       if (m.role === 'user') {
@@ -44,12 +51,12 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     model, instructions: sysText(req.system), input, store: false, prompt_cache_key: (req.sessionId ?? 'boathouse').slice(-64), // per conversation: one shared key piles every Bot into one cache bucket. Tail kept: thread ids run past 64 chars and end in the unique part
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
-    ...(capsOf(`openai:${model}`).reasoning ? { reasoning: { effort: req.effort } } : {}),
+    ...(capsOf(`openai:${model}`).reasoning ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content'] } : {}),
   }
 }
 
 /** Responses `response` object -> the BetaMessage the loop expects. One text block per message item (matches streaming `start`). */
-export function fromResponse(r: any): BetaMessage {
+export function fromResponse(r: any, model?: string): BetaMessage {
   const content: any[] = []
   let refusal = false
   let searches = 0
@@ -57,6 +64,8 @@ export function fromResponse(r: any): BetaMessage {
     if (it.type === 'message') {
       const text = (it.content ?? []).map((c: any) => (c.type === 'refusal' ? ((refusal = true), c.refusal) : c.text ?? '')).join('')
       content.push({ type: 'text', text, citations: null })
+    } else if (it.type === 'reasoning' && it.encrypted_content && model) {
+      content.push({ type: 'redacted_thinking', data: JSON.stringify({ m: model, item: { type: 'reasoning', id: it.id, summary: it.summary ?? [], encrypted_content: it.encrypted_content } }) })
     } else if (it.type === 'function_call') content.push({ type: 'tool_use', id: it.call_id, name: it.name, input: safeJson(it.arguments) })
     else if (it.type === 'web_search_call') {
       searches++
@@ -92,7 +101,7 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
     async stream(req, h) {
       const modelId = splitModel(req.model).id
       const t0 = Date.now()
-      return fromResponse(await authed(req, async (token) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })))
+      return fromResponse(await authed(req, async (token) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })), modelId)
     },
     async review(req: ReviewRequest) {
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {

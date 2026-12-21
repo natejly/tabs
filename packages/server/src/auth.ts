@@ -1,11 +1,18 @@
 import { log } from './log.js';
 import crypto from 'node:crypto'
+import { isIP } from 'node:net'
 import type { MiddlewareHandler } from 'hono'
-import { isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@boathouse/protocol'
+import { CLI_VIA, isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { CtxWeakMap } from './rawctx.js'
 
 export type { Principal }
+
+/** The real owner (the app's own token, or an owner-grant device), not the `tabs` command's token. What decides approvals and trust settings. */
+export const appOwner = (p: Principal | undefined): boolean => p?.kind === 'owner' && !isCli(p)
+
+/** The `tabs` command's principal (its own token, cli.json): the owner for everything except what can raise a Bot's powers or let someone else in. */
+export const isCli = (p: Principal | undefined): boolean => p?.kind === 'owner' && p.via === CLI_VIA
 
 const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
@@ -13,6 +20,24 @@ const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 
 const socketAddr = (c: { env?: unknown }): string | undefined =>
   (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
+
+/** The port this request arrived on (the server's own listening port). Bound into the `tabs` identity proof so a relay on another port cannot pass it on. */
+export const localPort = (c: { env?: unknown }): number | undefined =>
+  (c.env as { incoming?: { socket?: { localPort?: number } } } | undefined)?.incoming?.socket?.localPort
+
+/** The TCP peer is this machine (any header ignored). A browser page on the owner's Mac reaches the server this way too, so this alone proves nothing about who is asking. */
+export const loopbackSocket = (c: { env?: unknown }): boolean => LOOPBACK.includes(socketAddr(c) ?? '')
+
+/** Browser guard for loopback peers: a Host that is not this machine's own (DNS rebinding) or a foreign Origin on a state-changing request that carries no bearer (blind cross-site POST) is refused. Undefined = go on. */
+const SAFE_HOST = /^(127\.0\.0\.1|localhost|\[::1\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net)(:\d+)?$/i // *.ts.net: `tailscale serve` proxies from loopback with the tailnet name as Host
+export function browserGuard(c: { req: { method: string; path: string; header(n: string): string | undefined }; env?: unknown }, allowedOrigins: ReadonlySet<string>): { error: string } | undefined {
+  if (!loopbackSocket(c)) return undefined
+  const host = c.req.header('host')
+  if (host !== undefined && !c.req.path.startsWith('/hooks/') && !SAFE_HOST.test(host)) return { error: 'Unexpected Host' } // /hooks/ can sit behind a tunnel; it is secret-gated and never answers with data
+  const origin = c.req.header('origin')
+  if (origin !== undefined && !allowedOrigins.has(origin) && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !c.req.header('authorization')) return { error: 'Unexpected Origin' }
+  return undefined
+}
 
 /** Only the owner's own Mac, directly: not through a proxy (Tailscale serve and friends add forwarding headers). */
 export function isLoopback(c: { req: { header(n: string): string | undefined }; env?: unknown }): boolean {
@@ -39,11 +64,21 @@ export function isTailnet(c: { env?: unknown }): boolean {
   return !!addr && isTailnetIpv4(addr)
 }
 
-/** Rate-limit key per client. Headers are trusted only from the local tailscale proxy, the only thing that can reach a 127.0.0.1-bound server over loopback with them. */
+/** Proxies whose X-Forwarded-For is believed: the local tailscaled by default, or BOATHOUSE_TRUSTED_PROXIES (comma-separated addresses; empty = none). */
+const trustedProxies = (): string[] => { const e = process.env.BOATHOUSE_TRUSTED_PROXIES; return e === undefined ? LOOPBACK : e.split(',').map((x) => x.trim()).filter(Boolean) }
+const bareIp = (s: string): string => s.trim().replace(/^\[(.*)\]$/, '$1').replace(/^::ffff:/i, '')
+
+/** Rate-limit key per client. X-Forwarded-For is read only when the TCP peer is a configured proxy, and then from the right: the entries the proxy itself added, never the client-sent front of the list, and only if they are real addresses. */
 export function clientKey(c: { req: { header(n: string): string | undefined }; env?: unknown }): string {
   const addr = socketAddr(c)
-  if (!addr || !LOOPBACK.includes(addr)) return addr ?? 'unknown'
-  return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('tailscale-user-login') || 'loopback'
+  const trusted = trustedProxies().map(bareIp)
+  if (!addr || !trusted.includes(bareIp(addr))) return addr ?? 'unknown'
+  const hops = (c.req.header('x-forwarded-for') ?? '').split(',').map(bareIp).filter(Boolean)
+  for (let i = hops.length - 1; i >= 0; i--) {
+    if (!isIP(hops[i]!)) break // junk from a client or a broken proxy: do not key on it
+    if (!trusted.includes(hops[i]!)) return hops[i]!
+  }
+  return (LOOPBACK.includes(addr) && c.req.header('tailscale-user-login')) || (LOOPBACK.includes(addr) ? 'loopback' : addr)
 }
 
 /** The first plugin that recognises `token` as a paired device's (expired, revoked or rotated-out tokens are not). */
@@ -82,11 +117,13 @@ export function recheckToken(ctx: Ctx, token: string): Recheck {
 }
 
 /** Owner token (constant time), else a paired device's. */
-export function makeAuthenticate(ctx: Ctx, ownerToken: string, opts: { scoped?: boolean } = {}): (token?: string) => Principal | null {
-  const want = digest(ownerToken)
+export function makeAuthenticate(ctx: Ctx, ownerToken: string, opts: { scoped?: boolean; cliToken?: string } = {}): (token?: string) => Principal | null {
+  const want = digest(ownerToken), wantCli = opts.cliToken ? digest(opts.cliToken) : undefined
   return (token) => {
     if (!token) return null
-    if (crypto.timingSafeEqual(digest(token), want)) return { kind: 'owner' }
+    const d0 = digest(token)
+    if (crypto.timingSafeEqual(d0, want)) return { kind: 'owner' }
+    if (wantCli && crypto.timingSafeEqual(d0, wantCli)) return { kind: 'owner', via: CLI_VIA }
     const d = devicePrincipal(ctx, token)
     if (d?.scope && !opts.scoped) return null // a scoped token is for the HTTP routes that check its paths (http.ts); sockets and anything else that authenticates itself refuse it
     return d ?? null
@@ -99,6 +136,27 @@ export const bearerOf = (c: { req: { header(n: string): string | undefined } }):
  * The same check for a single handler (a route-level `ownerOnly` would count as a second declaration of the route): `const no = denyNonOwner(c); if (no) return no`. */
 export const denyNonOwner = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the home device can do that'): Response | undefined =>
   (c.get('principal') as Principal | undefined)?.kind === 'owner' ? undefined : c.json({ error: msg }, 403)
+
+/** The `tabs` command's token may not raise a Bot's or session's powers (Skip, autonomy, grants, a new trusted folder): a Bot's shell can run the command. Same call shape as `denyNonOwner`. */
+export const denyCli = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'The tabs command cannot do that. Do it in the app.'): Response | undefined =>
+  isCli(c.get('principal') as Principal | undefined) ? c.json({ error: msg }, 403) : undefined
+
+/** Default deny for the `tabs` command's token (a Bot's shell can run the command): besides reads, only what the command itself calls. Anything else owner-only (resume, bind off-switch, installs, MCP approvals, secrets, apps, mesh...) is refused at one root, so a route nobody named is still closed. Per-route `denyCli` stays for the allowed routes that carry trust fields. */
+const CLI_ALLOWED = [
+  'POST /api/devices/pair/start', 'POST /api/approvals/:id/resolve', // Approvals.resolve itself refuses any approve from this token; a deny is harmless
+  'POST /api/claude-code/sessions', 'PATCH /api/claude-code/sessions/:id(/mode)?',
+  'POST /api/claude-code/sessions/:id/(send|interrupt|question|model)',
+  'POST /api/claude-code/repos', 'PUT /api/claude-code/config', // refused again per route unless the folder is already approved
+  'POST /api/workflows/(store|signal|signal-all|runs)', 'POST /api/workflows/runs/:id/(cancel|signal)', // answering a run's question or resuming it is a person's call: not here
+  'DELETE /api/workflows/store',
+  'POST /api/boathouse-browser/(setup|:id/open)', 'POST /api/tabscli/(db/reclaim|feedback)',
+  '(PUT|DELETE) /api/themes/environment', 'POST /api/themes/environment/publish',
+  // Reads are on the list too (fail closed): a GET can carry a secret (a webhook URL with its key, delivery bodies, the phone's ntfy topic), so only what `tabs` itself reads is open. HEAD is judged as GET.
+  'GET /api/tabscli/(info|db|trace|feedback|usage)', 'GET /api/health/summary', 'GET /api/bind', 'GET /api/agents', 'GET /api/themes/environment', 'GET /api/boathouse-browser/setup',
+  'GET /api/usage/(limits|range)', 'GET /api/claude-code/(summary|default-engine|config|sessions)', 'GET /api/claude-code/sessions/:id(/question)?',
+  'GET /api/workflows(/store|/runs)?', 'GET /api/workflows/runs/:id',
+].map((r) => { const [m, pth] = r.split(' ') as [string, string]; return new RegExp(`^${m} ${pth!.replace(/:\w+/g, '[^/]+')}$`) })
+export const cliMayCall = (method: string, path: string): boolean => CLI_ALLOWED.some((re) => re.test(`${method === 'HEAD' ? 'GET' : method} ${path}`))
 
 const APP_PLATFORMS = ['ios', 'darwin', 'win32', 'linux']
 /** Owner or a full app client's device token; a device without a known app platform (web side panel, telegram) is refused. Same call shape as `denyNonOwner`. */

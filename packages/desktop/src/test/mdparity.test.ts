@@ -41,7 +41,7 @@ test('display and bracket delimiters render as maths with no raw delimiters left
   assert.ok(inl.includes('class="katex"') && !plain(inl).includes('\\(') && !/\$/.test(plain(inl).replace(/annotation/g, '')) , inl)
   assert.ok(pipe('\\[ y^2 \\]').includes('katex-display'))
   const li = pipe('- item\n  \\[ z^2 \\]')
-  assert.match(li, /<li>[\s\S]*katex-display[\s\S]*<\/li>/)
+  assert.match(li, /<li[^>]*>[\s\S]*katex-display[\s\S]*<\/li>/)
   assert.ok(pipe('``$x``').includes('<code>$x</code>'))
 })
 
@@ -84,7 +84,7 @@ test('Markdown renders blocks whole when raw html is on, and split otherwise, wi
   const doc = '# T\n\npara one\n\n```js\nlet a = 1\n```\n\nlast'
   const h = md(doc)
   for (const t of ['T', 'para one', 'last']) assert.ok(plain(h).includes(t), t)
-  assert.equal((h.match(/class="md/g) ?? []).length, 1, 'blocks add no wrapper')
+  assert.equal((h.match(/class="md"/g) ?? []).length, 1, 'blocks add no wrapper')
   assert.ok(h.indexOf('<h1') < h.indexOf('codeblock') && h.indexOf('codeblock') < h.indexOf('>last<'))
 })
 

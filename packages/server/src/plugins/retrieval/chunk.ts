@@ -19,12 +19,21 @@ export function chunkKindOf(name: string, fileKind?: string): ChunkKind {
 }
 
 interface Unit { text: string; line: number }
-/** Cut `s` into pieces of at most `max` chars, preferring a break at whitespace. */
+/** llama-server runs -c 2048: leave room for its special tokens. A non-ASCII character can be a whole token (CJK), ASCII about a quarter of one. */
+const TOKEN_CAP = 1800
+/** Length of the longest prefix of `s` (at most `max` chars) whose token estimate fits TOKEN_CAP. */
+function fit(s: string, max: number): number {
+  let t = 0
+  for (let i = 0; i < Math.min(s.length, max); i++) { t += s.charCodeAt(i) > 0x7f ? 1 : 0.25; if (t > TOKEN_CAP) return i }
+  return Math.min(s.length, max)
+}
+/** Cut `s` into pieces of at most `max` chars (and TOKEN_CAP estimated tokens), preferring a break at whitespace. */
 function hardSplit(s: string, max: number): string[] {
   const out: string[] = []
-  while (s.length > max) {
-    const sp = s.lastIndexOf(' ', max)
-    const at = sp > max * 0.6 ? sp : max
+  while (s.length > max || fit(s, max) < s.length) {
+    const lim = fit(s, max)
+    const sp = s.lastIndexOf(' ', lim)
+    const at = sp > lim * 0.6 ? sp : lim
     out.push(s.slice(0, at))
     s = s.slice(at).trimStart()
   }
@@ -171,5 +180,6 @@ export function chunk(kind: ChunkKind, title: string, text: string): Chunk[] {
   else out = pack(paras(text.split('\n'), 1)).map((c) => ({ text: c.text, meta: { line: c.line } }))
   out = out.filter((c) => c.text.trim())
   if (!out.length && text.trim()) out = [{ text: text.trim().slice(0, CAP), meta: kind === 'memory' ? {} : { line: 1 } }]
-  return out
+  // Whatever the chunker, no piece may outgrow the embedder's token window (dense CJK is about a token a character).
+  return out.flatMap((c) => (fit(c.text, Infinity) < c.text.length ? hardSplit(c.text, CAP).map((t) => ({ ...c, text: t })) : [c]))
 }

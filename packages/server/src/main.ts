@@ -8,14 +8,14 @@ import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
 import { startDbBackups } from './db.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
-import { activeBase, localKey } from './plugins/local/index.js'
+import { keyForBase, localBaseFor } from './plugins/local/index.js'
 import { planFor } from './plugins/chatgpt/session.js'
 import { cliClient } from './providers/cliclient.js'
 import { createRouter } from './providers/router.js'
 import { createApp } from './http.js'
 import { upgradeListener } from './upgrade.js'
 import { createFakeClaude } from './providers/fake.js'
-import { attachBind, busyPortText, configureServer, LOCAL_HOST, closeExtra, listenExtra, readExtraBind } from './bind.js'
+import { attachBind, busyPortText, configureServer, LOCAL_HOST, closeExtra, listenExtra, readExtraBind, bindHosts } from './bind.js'
 
 resolveLoginPath(process.env, { cacheFile: join(resolveDataRoot(), 'login-path.json') }) // GUI-launched app has a bare PATH; every child shell inherits this one
 installProcessHandlers()
@@ -28,7 +28,7 @@ rememberEnvSecrets()
 const cfg = loadConfig()
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
-ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => (p === 'local' ? localKey(ctx) : undefined), undefined, () => activeBase(ctx), () => planFor(ctx), cliClient) })
+ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p, m) => (p === 'local' ? keyForBase(ctx, localBaseFor(ctx, m)) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) })
 await recover(ctx)
 const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.db, cfg.dataRoot)
 const token = ensureToken(cfg.dataRoot)
@@ -37,12 +37,17 @@ const onUp = upgradeListener(ctx)
 const server = serve({ fetch: app.fetch, port: cfg.port, hostname: LOCAL_HOST }, (info) => {
   log.info('server', `[server] listening on http://127.0.0.1:${info.port} (data: ${cfg.dataRoot})`)
   attachBind(info.port, app.fetch, onUp)
-  const host = readExtraBind(ctx)
-  if (!host) return
-  void listenExtra(host).then((r) => {
-    if (r.restartRequired) log.error('server', `[server] extra bind ${host} failed; restart required`)
-    else log.info('server', `[server] also listening on http://${host}:${info.port}`)
-  })
+  // The tailnet address may not be assigned yet at boot (Tailscale still starting): retry on a backoff while the saved host stays unbound.
+  const bindExtra = (delay: number): void => {
+    const host = readExtraBind(ctx)
+    if (!host || bindHosts().includes(host)) return
+    void listenExtra(host).then((r) => {
+      if (!r.restartRequired) return log.info('server', `[server] also listening on http://${host}:${info.port}`)
+      log.error('server', `[server] extra bind ${host} failed; retrying in ${delay / 1000} s`)
+      setTimeout(() => bindExtra(Math.min(delay * 2, 300_000)), delay).unref()
+    })
+  }
+  bindExtra(5000)
 })
 server.on('upgrade', onUp)
 // A second server on a taken port (pnpm dev while the installed app holds 4000) died as a bare uncaughtException that was retried 8 times.

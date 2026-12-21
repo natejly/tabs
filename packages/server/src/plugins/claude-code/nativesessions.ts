@@ -68,7 +68,7 @@ const oneLine = (s: string, max: number): string => clean(s, max * 2).replace(/\
 
 // ---- the allowlist -------------------------------------------------------------
 
-const CLAUDE_FILE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}\.jsonl$/
+export const CLAUDE_FILE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}\.jsonl$/
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 const CODEX_FILE = new RegExp(`^rollout-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-(${UUID})\\.jsonl$`)
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/
@@ -242,8 +242,8 @@ const inside = (cwd: string, bases: string[]): boolean => { const c = real(cwd) 
 const sorted = (xs: fs.Dirent[]): fs.Dirent[] => xs.sort((a, b) => (a.name < b.name ? 1 : -1))
 
 /** Real directories directly under `dir` (links are never followed), names newest-first. */
-const subdirs = (dir: string): fs.Dirent[] => { try { return sorted(fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory())) } catch { return [] } }
-const regFiles = (dir: string): fs.Dirent[] => { try { return sorted(fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile())) } catch { return [] } }
+export const subdirs = (dir: string): fs.Dirent[] => { try { return sorted(fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory())) } catch { return [] } }
+export const regFiles = (dir: string): fs.Dirent[] => { try { return sorted(fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile())) } catch { return [] } }
 
 async function mapLimit<T, R>(xs: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(xs.length)
@@ -288,7 +288,7 @@ export async function listAllClaude(limit = 200): Promise<NativeSession[]> {
   return found.filter((s): s is NativeSession => !!s)
 }
 
-const codexFiles = function* (): Generator<{ file: string; id: string }> {
+export const codexFiles = function* (): Generator<{ file: string; id: string }> {
   let seen = 0
   for (const root of roots().codex) {
     const walk = function* (dir: string, depth: number): Generator<{ file: string; id: string }> {

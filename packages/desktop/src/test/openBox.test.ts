@@ -279,3 +279,14 @@ test('slash shortcuts: only destinations that exist; paths and unknown text fall
   }
   assert.equal(tabModel('/Users/x', src()).all[0]!.id, 'go')
 })
+
+test('forward <port> on the New tab offers the typed port on linked servers that allow any port', async () => {
+  const { typedPort, typedRemote } = await import('../renderer/src/lib/openBox')
+  assert.equal(typedPort('forward 8080'), 8080)
+  assert.equal(typedPort('fwd 80'), null)
+  assert.equal(typedPort('forward 99999'), null)
+  const peers = [{ id: 'a', name: 'Studio', any: true }, { id: 'b', name: 'Lab' }]
+  assert.deepEqual(typedRemote('forward 8080', peers).map((r) => `${r.peer}:${r.port}`), ['a:8080'])
+  const have = [{ peer: 'a', peerName: 'Studio', port: 8080, name: 'x', localPort: 50000, forwardId: 'f' }]
+  assert.equal(typedRemote('forward 8080', peers, have)[0]!.localPort, 50000)
+})

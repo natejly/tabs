@@ -27,7 +27,7 @@ function measure() {
     if (o) outside[f] = o
   }
   const popClasses = new Set<string>()
-  for (const f of files('.css')) for (const m of read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-z][a-z0-9]*(?:-[a-z0-9]+)*-(?:pop|menu))(?![\w-])/g)) popClasses.add(m[1]!)
+  for (const f of files('.css')) for (const m of read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-z][a-z0-9]*(?:-[a-z0-9]+)*-(?:pop|menu))(?![\w-])/g)) if (!m[1]!.startsWith('ui-')) popClasses.add(m[1]!) // `ui-pop` is the Popover primitive's own class (motion.css animates it)
   return { buttons, outside, popClasses: [...popClasses].sort() }
 }
 
@@ -52,4 +52,10 @@ test('no new -pop or -menu popover classes: use Popover / Menu (class names endi
   assert.deepEqual(added, [], `new popover-like CSS classes ${added.join(', ')}: build it with Popover or Menu instead (docs/ui/REFERENCE.md)`)
   const gone = base.popClasses.filter((c) => !now.popClasses.includes(c))
   if (gone.length) console.log(`ui ratchet: -pop/-menu classes gone, tighten with UPDATE_UI_RATCHET=1: ${gone.join(', ')}`)
+})
+
+test('icon-only <Button ... /> (no children) carries an aria-label or a tip', () => {
+  const bad: string[] = []
+  for (const f of files('.tsx')) for (const m of read(f).matchAll(/<Button\b((?:[^<>]|=>)*?)\/>/g)) if (!/aria-label|tip=/.test(m[1]!)) bad.push(`${f}: ${m[1]!.trim().slice(0, 60)}`)
+  assert.deepEqual(bad, [], 'icon-only buttons need an accessible name')
 })

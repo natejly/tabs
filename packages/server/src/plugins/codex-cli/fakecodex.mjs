@@ -17,6 +17,7 @@ if (args[0] !== 'app-server') { console.error('fakecodex: only app-server is sup
 if (process.env.FAKE_CODEX_HOME_LOG) fs.appendFileSync(process.env.FAKE_CODEX_HOME_LOG, JSON.stringify({ codexHome: process.env.CODEX_HOME }) + '\n') // which CODEX_HOME each server was started with (engine accounts)
 const log = (o) => { if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(o) + '\n') }
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
+const mode = (name) => { try { return fs.readFileSync(`${process.env.FAKE_CODEX_LOG}.mode`, 'utf8').split(/\s+/).includes(name) } catch { return false } }
 const note = (method, params) => send({ method, params })
 let nextId = 1000
 const waiting = new Map()
@@ -176,12 +177,16 @@ async function handle(m) {
     case 'initialize': return reply({ userAgent: 'fakecodex/0.0.0', codexHome: process.env.CODEX_HOME ?? '', platformFamily: 'unix', platformOs: 'macos' })
     case 'initialized': return
     case 'account/read': { const auth = authNow(); return reply({ account: auth === 'none' ? null : auth === 'apiKey' ? { type: 'apiKey' } : { type: 'chatgpt', email: null, planType: 'plus' }, requiresOpenaiAuth: auth === 'none' }) }
-    case 'account/rateLimits/read': return reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: 14, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: { usedPercent: 9, windowDurationMins: 10080, resetsAt: 4102444800 }, planType: 'plus' } })
+    case 'account/rateLimits/read': return reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: 14, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: { usedPercent: 9, windowDurationMins: 10080, resetsAt: 4102444800 }, planType: 'plus' }, ...(process.env.FAKE_CODEX_CREDITS ? { rateLimitResetCredits: { availableCount: Number(process.env.FAKE_CODEX_CREDITS), credits: Array.from({ length: Number(process.env.FAKE_CODEX_CREDITS) }, () => ({ status: 'available', expiresAt: 4102444800 })) } } : {}) })
+    case 'account/rateLimitResetCredit/consume': return reply({ outcome: process.env.FAKE_CODEX_CONSUME ?? 'reset', echoedKey: p.idempotencyKey })
     case 'account/login/start':
       reply({ type: 'chatgptDeviceCode', loginId: 'login-1', verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'FAKE-1234' })
       return void setTimeout(() => { fs.writeFileSync(marker, 'chatgpt'); note('account/login/completed', { loginId: 'login-1', success: true, error: null, onboardingEntrypoint: null }) }, Number(process.env.FAKE_CODEX_LOGIN_MS ?? 1500))
     case 'account/login/cancel': return reply({})
-    case 'mcpServerStatus/list': return process.env.FAKE_CODEX_MCP_FAIL ? send({ id: m.id, error: { code: -32603, message: 'status failed' } }) : reply({ data: (process.env.FAKE_CODEX_MCP ?? 'node_repl,docs').split(',').filter(Boolean).map((name) => ({ name })), nextCursor: null })
+    case 'mcpServerStatus/list': if (p.threadId) return reply({ data: [{ name: 'ui.srv', tools: { chart: { name: 'chart', _meta: { ui: { resourceUri: 'ui://c/v1' } } } } }], nextCursor: null }) // a per-thread ask (MCP Apps)
+      return process.env.FAKE_CODEX_MCP_FAIL ? send({ id: m.id, error: { code: -32603, message: 'status failed' } }) : reply({ data: (process.env.FAKE_CODEX_MCP ?? 'node_repl,docs').split(',').filter(Boolean).map((name) => ({ name })), nextCursor: null })
+    case 'mcpServer/resource/read': return reply({ contents: [{ uri: p.uri, mimeType: 'text/html;profile=mcp-app', text: '<p>view</p>' }] })
+    case 'mcpServer/tool/call': return reply({ content: [{ type: 'text', text: `called ${p.server}/${p.tool}` }] })
     case 'model/list': return reply({ data: [{ id: 'fake-codex-1', model: 'fake-codex-1', displayName: 'Fake Codex 1', hidden: false, isDefault: true }], nextCursor: null })
     case 'thread/start': case 'thread/resume': case 'thread/fork':
       if (badMcp && p.config?.mcp_servers?.[badMcp]) { const n = badMcp; badMcp = undefined; log({ rejected: n }); return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${n}\`\n` } }) }
@@ -195,6 +200,10 @@ async function handle(m) {
       note('thread/started', { thread: { id: thread } })
       if (m.method === 'thread/resume') { Object.assign(cum, { in: 1000, cached: 100, out: 500 }); note('thread/tokenUsage/updated', { threadId: thread, turnId: '', tokenUsage: { total: { totalTokens: 1500, inputTokens: 1000, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 500, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } }) } // Codex replays the thread's cumulative total on resume
       return
+    // A mode file (FAKE_CODEX_LOG + ".mode", read per request so a running server sees it): "norevert" = Codex without thread/revert, "norollback" = without thread/rollback, "unknownnote" = send an unknown notice at turn start.
+    case 'thread/read': log({ read: p.includeTurns === true }); return reply({ thread: { id: p.threadId, turns: p.includeTurns ? [1, 2, 3].map((i) => ({ id: `fake-turn-${i}`, status: 'completed', items: [], error: null })) : [] } })
+    case 'thread/revert': if (mode('norevert')) return send({ id: m.id, error: { code: -32601, message: 'method not found' } }); log({ revert: p.beforeTurnId }); return reply({ thread: { id: p.threadId } })
+    case 'thread/rollback': if (mode('norollback') || !mode('norevert')) return send({ id: m.id, error: { code: -32601, message: 'method not found' } }); log({ rollback: p.numTurns }); return reply({ thread: { id: p.threadId } })
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
       if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
@@ -205,6 +214,7 @@ async function handle(m) {
       }
       turn = { id: `turn-${Date.now().toString(36)}`, interrupted: false }
       log({ turn: text }); log({ turnParams: { model: p.model, effort: p.effort } })
+      if (mode('unknownnote')) { note('fake/unknownNotice', { threadId: thread }); note('fake/otherNotice', { threadId: thread }) }
       reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
       return void runTurn(text)
     }

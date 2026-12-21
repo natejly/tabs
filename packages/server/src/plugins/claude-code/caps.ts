@@ -58,7 +58,7 @@ const probes = new Map<string, { at: number; p: Promise<CodeCaps>; value?: CodeC
 export const forgetProbes = (): void => probes.clear()
 
 /** The setup a session of that kind loads, so the answer names what it would see: an owner's session reads the owner's own ~/.claude; a Bot's reads the project's unless global setup is on. */
-const probeSetup = (ctx: Ctx, owner: boolean): Partial<Options> => (owner ? { settingSources: ['user', 'project', 'local'], strictMcpConfig: true, mcpServers: userMcpServers() } : isolation(useGlobalSetup(ctx)))
+const probeSetup = (ctx: Ctx, owner: boolean, folder?: string, configDir?: string): Partial<Options> => (owner ? { settingSources: ['user', 'project', 'local'], strictMcpConfig: true, mcpServers: userMcpServers(undefined, configDir ?? process.env.CLAUDE_CONFIG_DIR, folder) } : isolation(useGlobalSetup(ctx)))
 
 /** What Claude Code offers in a folder: an idle query's initialize answer and MCP status. Cached 10 minutes per folder, kind and account. */
 export function probe(ctx: Ctx, o: { cwd: string; owner: boolean; env?: Record<string, string> }): Promise<CodeCaps> {
@@ -70,7 +70,7 @@ export function probe(ctx: Ctx, o: { cwd: string; owner: boolean; env?: Record<s
   const abort = new AbortController()
   const p = (async (): Promise<CodeCaps> => {
     const cli = runnerEnv.resolveCli(config(ctx).cliPath)
-    const options: Options = { cwd: o.cwd, permissionMode: 'default', canUseTool: async () => ({ behavior: 'deny', message: 'Capability probe' }), abortController: abort, ...probeSetup(ctx, o.owner), env: { ...buildEnv(ctx), ...o.env }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}) }
+    const options: Options = { cwd: o.cwd, permissionMode: 'default', canUseTool: async () => ({ behavior: 'deny', message: 'Capability probe' }), abortController: abort, ...probeSetup(ctx, o.owner, o.cwd, o.env?.CLAUDE_CONFIG_DIR), env: { ...buildEnv(ctx), ...o.env }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}) }
     assertSafe(options)
     const q = runnerEnv.query({ prompt: input, options })
     let timer: NodeJS.Timeout | undefined

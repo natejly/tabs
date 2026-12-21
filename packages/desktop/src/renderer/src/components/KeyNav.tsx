@@ -10,12 +10,13 @@ import { ShortcutGroups } from './ShortcutList'
 import { VIEWS } from '../lib/nav'
 import { untitledNote } from '../lib/library'
 import { Modal } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const canScroll = (el: Element) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)
 /** The scroller of the current view: an open full-screen viewer, else the chat / page (transcript and .page first). */
 function scrollTarget(turns = false): HTMLElement | null {
   const fv = document.querySelector('.fullview')
-  const root = fv ?? document.querySelector('.cs-chat') ?? document.querySelector('.main')
+  const root = fv ?? document.querySelector('.cs-chat .chat:not([hidden] *)') ?? document.querySelector('.cs-chat') ?? document.querySelector('.main') // the chat shown, not a kept-alive hidden one (they come first in the DOM)
   if (!root) return null
   const pref = fv ? [] : [...root.querySelectorAll<HTMLElement>('.transcript, .page')]
   return [...pref, ...root.querySelectorAll<HTMLElement>('*')].find(canScroll) ?? (turns ? root.querySelector<HTMLElement>('.transcript') : null) // short chat: no scroller, still flash/step messages
@@ -171,7 +172,7 @@ export function KeyNav() {
   }, [])
   if (!sheet) return null
   return (
-    <Modal title="Keyboard shortcuts" size="lg" onClose={() => setSheet(false)}>
+    <Modal title={t('Keyboard shortcuts')} size="lg" onClose={() => setSheet(false)}>
       <ShortcutGroups />
     </Modal>
   )

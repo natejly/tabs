@@ -5,6 +5,7 @@ import { useAppOptional } from '../context'
 import { fixMode, initialChoice } from '../lib/backgroundModel'
 import { emit } from '../lib/bus'
 import { Button } from '../ui'
+import { t } from '../../../shared/i18n'
 
 /**
  * Background work (routines, heartbeats, wakes) cannot run on a plan model. This is the fix inline: a select of the
@@ -34,7 +35,7 @@ export function BackgroundModelFix({ lead = 'Plan models only run chats you are 
     return (
       <p className="hint row gap wrap" role="status" data-testid="background-fix">
         <span>{[lead, 'No other model can run background work yet. Turn on the Claude plan or sign in with ChatGPT.'].filter(Boolean).join(' ')}</span>
-        <Button type="button" size="sm" variant="secondary" onClick={() => (app?.navigate ?? ((to: string) => emit('navigate', to)))('settings:models')}>Open Settings › Models</Button>
+        <Button type="button" size="sm" variant="secondary" onClick={() => (app?.navigate ?? ((to: string) => emit('navigate', to)))('settings:models')}>{t('Open Settings › Models')}</Button>
       </p>
     )
   }
@@ -57,8 +58,8 @@ export function BackgroundModelFix({ lead = 'Plan models only run chats you are 
           {info!.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
         {retry
-          ? <Button type="button" size="sm" variant="primary" loading={busy || again === 'running'} disabled={busy || again !== 'idle'} onClick={() => void useAndRun()}>{again === 'sent' ? 'Started' : 'Use and run now'}</Button>
-          : <Button type="button" size="sm" variant={saved ? 'secondary' : 'primary'} loading={busy} disabled={busy || saved === pick} onClick={() => void use()}>{saved === pick ? 'Saved' : 'Use this model'}</Button>}
+          ? <Button type="button" size="sm" variant="primary" loading={busy || again === 'running'} disabled={busy || again !== 'idle'} onClick={() => void useAndRun()}>{again === 'sent' ? t('Started') : t('Use and run now')}</Button>
+          : <Button type="button" size="sm" variant={saved ? 'secondary' : 'primary'} loading={busy} disabled={busy || saved === pick} onClick={() => void use()}>{saved === pick ? t('Saved') : t('Use this model')}</Button>}
       </div>
       {err && <p className="hint" role="alert">{err}</p>}
     </div>

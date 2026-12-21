@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // One event, one notification: every notifying event type is raised against a real throwaway server (fake provider) and counted twice over:
@@ -103,7 +103,7 @@ test('an approval card is one banner when away or in another Bot, one more never
     await openBotChat(page, 'Bot 13')
     await present(page, env, false)
     await send(page, 'dup approve write')
-    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 20_000 })
     await expect.poll(async () => (await banners(env)).length, { timeout: 15_000 }).toBeGreaterThan(0)
     await reconnect(page, env); await reconnect(page, env)
     expect.soft(await banners(env), 'banners for one approval (away, two reconnects)').toHaveLength(1)

@@ -1,6 +1,7 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
+import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
 import { offline } from '../../offline.js'
 import { childEnv } from '../claude-code/term.js'
@@ -102,10 +103,10 @@ export function codexVersion(bin: string, env: Record<string, string | undefined
   })
 }
 
-/** Codex 0.164 feature switches (`--disable`): the plugin-provided tools (computer use among them), the connector apps and hook scripts of the owner's setup. */
-export const ISOLATE = ['--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks']
+/** Codex 0.172 feature switches (computer_use is separate from plugins: checked live) (`--disable`): the plugin-provided tools (computer use among them), the connector apps and hook scripts of the owner's setup. */
+export const ISOLATE = ['--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks', '--disable', 'computer_use']
 /** The app-server command line, here and on another computer. */
-export const appServerArgs = (isolate?: boolean): string[] => [...(isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false']
+export const appServerArgs = (isolate?: boolean, extra: string[] = []): string[] => [...(isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false', ...extra]
 
 export interface Server { pid: number; proc: ChildProcess; /** Resolves when the process has exited. */ exited: Promise<number | null>; kill(): void; write(line: string): void; onLine(f: (l: string) => void): void }
 const live = new Set<Server>()
@@ -115,23 +116,25 @@ process.on('exit', () => { for (const s of live) killGroup(s.pid) })
  * `codex app-server` on stdio (newline-delimited JSON-RPC), in its own process group. Analytics and the update check are off; the repo's and the owner's approval and sandbox
  * settings are overridden per thread (query.ts), never by a flag here. There is no `--dangerously-bypass-approvals-and-sandbox` anywhere.
  */
-export function startServer(bin: string, cwd: string, env: Record<string, string | undefined>, o: { onStderr?: (d: string) => void; isolate?: boolean; tmpdir?: string; /** An engine account's folder: the CLI's own config and sign-in home for this server. Set last, so nothing else (the test seam included) can replace it. */ home?: string } = {}): Server {
+export function startServer(bin: string, cwd: string, env: Record<string, string | undefined>, o: { /** The owner's variables from Settings (enginelaunch.ts). */ env?: Record<string, string>; onStderr?: (d: string) => void; isolate?: boolean; /** More `-c key=value` flags (hidden skills). */ args?: string[]; tmpdir?: string; /** An engine account's folder: the CLI's own config and sign-in home for this server. Set last, so nothing else (the test seam included) can replace it. */ home?: string } = {}): Server {
   // isolate: none of the owner's Codex plugins, apps (connectors) or hooks load. Their MCP servers are switched off per thread (query.ts), by name.
   const e = codexEnv(env)
   if (o.tmpdir) e.TMPDIR = o.tmpdir
+  if (o.env) Object.assign(e, o.env) // the owner's own variables (an API key, an endpoint) pass the scrub; the account folder below still wins
   if (o.home) e.CODEX_HOME = o.home
-  const proc = spawn(bin, appServerArgs(o.isolate), { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const proc = spawn(bin, appServerArgs(o.isolate, o.args), { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   proc.on('error', (e) => o.onStderr?.(`Codex: ${e.message}\n`)) // a spawn failure (missing binary or folder, out of file handles) is an `error` event, not a throw: unhandled, it takes the whole server down
   const pid = proc.pid
   if (!pid) throw new Error(`Codex could not be started. Check that ${bin} runs and that the folder ${cwd} exists.`)
   const exited = new Promise<number | null>((r) => proc.once('exit', (code) => r(code)))
   const listeners: ((l: string) => void)[] = []
   let buf = ''
+  const dec = new StringDecoder('utf8'), decErr = new StringDecoder('utf8') // a character split across two chunks stays whole
   proc.stdout!.on('data', (b: Buffer) => {
-    buf += b.toString()
+    buf += dec.write(b)
     for (let i; (i = buf.indexOf('\n')) >= 0;) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) for (const f of listeners) f(line) }
   })
-  proc.stderr!.on('data', (b: Buffer) => o.onStderr?.(b.toString()))
+  proc.stderr!.on('data', (b: Buffer) => o.onStderr?.(decErr.write(b)))
   proc.stdin!.on('error', () => undefined) // a dead server: the exit handler reports it
   const server: Server = { pid, proc, exited, kill: () => killGroup(pid), write: (l) => void proc.stdin!.write(l + '\n'), onLine: (f) => void listeners.push(f) }
   live.add(server)

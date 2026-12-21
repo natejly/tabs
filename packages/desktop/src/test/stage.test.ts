@@ -202,7 +202,7 @@ test('Focus page: full toggles, shows the Stage, and ends when the Stage hides o
   assert.equal(s.shown, false)
   const alone = run([{ t: 'full', on: true }]) // from nothing: the Stage opens (empty), the chat strips
   assert.equal(alone.shown, true)
-  assert.equal(saveAndLoadFull(alone), false) // never persisted
+  assert.equal(saveAndLoadFull(alone), true) // a maximized panel comes back after a restart (T3 saves it per thread; P102)
 })
 
 function saveAndLoadFull(s: StageState): boolean {
@@ -372,4 +372,15 @@ test('deleting a Bot closes its web tabs too; move re-files a tab to another Bot
   assert.deepEqual(run([{ t: 'keep', keep: (i) => i.botId === 'b' }], s).items.map((i) => i.id), ['web:w2'])
   s = run([{ t: 'move', id: 'web:w1', botId: 'b' }], s)
   assert.deepEqual(s.items.map((i) => i.botId), ['b', 'b'])
+})
+
+test('a preview tab is replaced by the next preview until it is kept', () => {
+  const p = (ref: string): OpenItem => ({ ...f(ref), preview: true })
+  const s = run([open(p('1')), open(p('2'))])
+  assert.deepEqual(ids(s), ['file:2'])
+  const kept = run([{ t: 'pin', id: 'file:2' }, open(p('3'))], s)
+  assert.deepEqual(ids(kept), ['file:2', 'file:3'])
+  assert.deepEqual(ids(run([open(p('4'))], kept)), ['file:2', 'file:4']) // only the preview one is replaced
+  assert.equal(run([open(f('3'))], kept).items.find((i) => i.id === 'file:3')?.preview, undefined) // opening it for real keeps it
+  assert.equal(run([{ t: 'patch', id: 'file:3', patch: { dirty: true } }], kept).items.find((i) => i.id === 'file:3')?.preview, undefined) // unsaved edits keep it
 })

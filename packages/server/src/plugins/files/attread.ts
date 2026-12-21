@@ -84,9 +84,11 @@ async function showImage(c: ToolCtx, a: Attachment, range: [number, number] | un
   return `"${a.name}" (pdf, ${pages ?? '?'} pages): ${n === 1 ? `page ${from}` : `pages ${from}-${to}`} as ${n === 1 ? 'an image' : 'images'} (attached below)${more}`
 }
 
+/** A page must stay under the spill threshold, or the loop cuts it to a 6,000-char view. */
+const pageChars = (c: ToolCtx) => Math.max(1000, Math.min(READ_CHARS, c.ctx.settings.contextFor(c.t.agent).spillChars - 1000))
 interface Want { from?: number; to?: number; page?: number; query?: string }
-/** One pass over `lines`, keeping what `want` asks for (a line range, a PDF page, matches of a search, or the first READ_CHARS). Never holds more than the output. */
-async function scan(lines: Iterable<string> | AsyncIterable<string>, w: Want, signal: AbortSignal): Promise<{ body: string; note: string }> {
+/** One pass over `lines`, keeping what `want` asks for (a line range, a PDF page, matches of a search, or the first `budget` chars). Never holds more than the output. */
+async function scan(lines: Iterable<string> | AsyncIterable<string>, w: Want, signal: AbortSignal, budget = READ_CHARS): Promise<{ body: string; note: string }> {
   const q = w.query?.toLowerCase()
   const out: string[] = []
   let n = 0, page = 0, chars = 0, first = 0, last = 0, hits = 0, more = false
@@ -105,8 +107,8 @@ async function scan(lines: Iterable<string> | AsyncIterable<string>, w: Want, si
       if (out.length < MATCHES) out.push(`${n}${page ? ` (page ${page})` : ''}: ${text.length > LINE_CHARS ? `${text.slice(0, LINE_CHARS)}...` : text}`)
       continue
     }
-    if (chars >= READ_CHARS) { more = true; break }
-    const t = text.slice(0, READ_CHARS - chars)
+    if (chars >= budget) { more = true; break }
+    const t = text.slice(0, budget - chars)
     out.push(t)
     chars += t.length + 1
     first ||= n
@@ -165,7 +167,7 @@ export const attachmentTool: ToolDef = {
       if (!src) throw new Error('The original file is gone')
       let g
       try { g = await gridFile('xlsx', src, typeof i.sheet === 'string' ? i.sheet : undefined) } catch (e) { throw new Error(e instanceof ExtractError && e.code !== 'timeout' ? e.message : `"${a.name}" is too big or slow to read here`) }
-      const r = await scan(g.rows.map((row, k) => `row ${k + 1}: ${row.join(' | ')}`), w, c.signal)
+      const r = await scan(g.rows.map((row, k) => `row ${k + 1}: ${row.join(' | ')}`), w, c.signal, pageChars(c))
       return `${head(`sheets: ${g.sheets.join(', ')}; ${r.note}${g.truncated ? ' (only the first 50,000 rows are read)' : ''}`)}\n${r.body}`
     }
     let lines: Iterable<string> | AsyncIterable<string>
@@ -173,7 +175,7 @@ export const attachmentTool: ToolDef = {
     if (textual && a.blobId) lines = fileLines(blobPath(root, a.blobId) ?? '') // too big for the row: stream the original
     else if (stub(a) && (a.kind === 'pdf' || a.kind === 'docx' || a.kind === 'pptx')) lines = fileLines(await wholeText(c, a)) // preview only: read the whole thing, once
     else lines = a.text.split('\n')
-    const r = await scan(lines, w, c.signal)
+    const r = await scan(lines, w, c.signal, pageChars(c))
     return `${head(`${r.note}${a.kind === 'xlsx' ? '; this is a 200-row preview of each sheet: pass sheet and from/to (rows) for the rest' : ''}`)}\n${r.body}`
   },
 }

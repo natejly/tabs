@@ -89,7 +89,7 @@ export interface SnapshotOpts {
 /** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
 const STRICT_UNSUPPORTED = new Set(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'maxItems', 'uniqueItems', 'oneOf', 'allOf', 'not'])
 
-const DESC_MAX = 200
+export const DESC_MAX = 200
 function clipDesc(s: string): string {
   if (s.length <= DESC_MAX) return s
   const cut = s.slice(0, DESC_MAX)
@@ -159,7 +159,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
     if (o.child && m.childExcluded && !o.only) continue
-    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent)
+    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent, readOnly)
     const granted = !!o.only && !!o.child && (v?.tools ?? m.tools).some((d) => o.only!.includes(d.name)) // a worker naming one of a plugin's tools also gets its reads (heartbeat allowlists stay exact)
     const take = (name: string, ro = false) => {
       if (ctx.plugins.policy(m.id, name) === 'block') return false
@@ -281,7 +281,7 @@ export async function contextParts(ctx: Ctx, agent: Agent, snap: Snapshot, threa
 /** The persona system blocks for a Bot: instructions, skills index, not-connected index. */
 export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string) {
   // Context index on: skills are listed in the index block, not the persona.
-  const skills = ctx.settings.contextFor(agent).contextIndex ? [] : (agent.skills ?? []).flatMap((n) => {
+  const skills = ctx.settings.contextFor(agent).contextIndex ? [] : (agent.skills ?? []).filter((n) => !ctx.settings.get().disabledSkills.includes(n)).flatMap((n) => {
     const s = ctx.skills.verified(n)
     return s && ctx.plugins.skillOk(s) ? [{ name: s.name, description: s.description }] : []
   })

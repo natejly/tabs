@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { reviewRange, type VersionLite } from '../../lib/fileReview'
 import { diffLines, diffStats, pairUp, withContext, type DiffOp, type Row } from '../../lib/lineDiff'
 import { askConfirm, Segmented, Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 export type ReviewRange = NonNullable<ReturnType<typeof reviewRange>>
 
@@ -31,7 +32,7 @@ export function useFileReview(file: BotFile | null, onChanged: () => void) {
     keep: () => range && run(() => api.markFileReviewed(file!.id, range.to)),
     /** Restore the version from before the Bot's change (a new version of its own; the history keeps both). */
     async revert() {
-      if (!range || !await askConfirm({ title: `Revert to v${range.from}?`, body: 'The file goes back to how it was before the Bot changed it. The Bot\'s version stays in the history.', confirmLabel: 'Revert', danger: true })) return
+      if (!range || !await askConfirm({ title: `Revert to v${range.from}?`, body: 'The file goes back to how it was before the Bot changed it. The Bot\'s version stays in the history.', confirmLabel: t('Revert'), danger: true })) return
       await run(() => api.restoreFile(file!.id, range.from))
     },
   }
@@ -74,23 +75,23 @@ export function ReviewChanges({ file, range, botName, busy, err, onKeep, onRever
     <div className="fr-changes" ref={root}>
       <div className="fr-bar row gap">
         <div className="grow">
-          <strong>{who} changed this file</strong>
-          <span className="hint tnum fr-sub">v{range.from} to v{range.to}{range.changes > 1 ? ` (${range.changes} changes)` : ''}{before !== null && ` · +${stats.added} −${stats.removed}`}</span>
+          <strong>{t('{who} changed this file', { who })}</strong>
+          <span className="hint tnum fr-sub">{t('v{from} to v{to}{v2}{v3}', { from: range.from, to: range.to, v2: range.changes > 1 ? ` (${range.changes} changes)` : '', v3: before !== null ? ` · +${stats.added} −${stats.removed}` : '' })}</span>
         </div>
-        <Button type="button" disabled={busy} onClick={onKeep} tip="Keep the Bot's version and mark it Reviewed" variant="primary" size="sm">Keep</Button>
-        <Button type="button" disabled={busy} onClick={onRevert} tip={`Go back to v${range.from}`} size="sm">Revert</Button>
+        <Button type="button" disabled={busy} onClick={onKeep} tip="Keep the Bot's version and mark it Reviewed" variant="primary" size="sm">{t('Keep')}</Button>
+        <Button type="button" disabled={busy} onClick={onRevert} tip={`Go back to v${range.from}`} size="sm">{t('Revert')}</Button>
         <span className="grow" />
-        {wide && <Segmented label="Diff layout" value={layout} options={[{ value: 'unified', label: 'Unified' }, { value: 'side', label: 'Side by side' }]} onChange={setLayout} />}
-        <Button type="button" aria-pressed={full} tip={full ? 'Show only the changes' : 'Show every line of the file'} onClick={() => setFull((f) => !f)} variant="ghost" size="sm">{full ? 'Changes' : 'All lines'}</Button>
-        <Button type="button" onClick={onShowFile} tip="Leave the diff and read the file" variant="ghost" size="sm">File</Button>
+        {wide && <Segmented label={t('Diff layout')} value={layout} options={[{ value: 'unified', label: t('Unified') }, { value: 'side', label: t('Side by side') }]} onChange={setLayout} />}
+        <Button type="button" aria-pressed={full} tip={full ? 'Show only the changes' : 'Show every line of the file'} onClick={() => setFull((f) => !f)} variant="ghost" size="sm">{full ? t('Changes') : t('All lines')}</Button>
+        <Button type="button" onClick={onShowFile} tip="Leave the diff and read the file" variant="ghost" size="sm">{t('File')}</Button>
       </div>
       {(err || loadErr) && <p className="error-text pad" role="alert">{err ?? loadErr}</p>}
-      {before === null && !loadErr ? <p className="hint pad">Loading changes…</p>
-        : before !== null && stats.added + stats.removed === 0 ? <p className="hint pad">No text changes. Keep marks it Reviewed.</p>
+      {before === null && !loadErr ? <p className="hint pad">{t('Loading changes…')}</p>
+        : before !== null && stats.added + stats.removed === 0 ? <p className="hint pad">{t('No text changes. Keep marks it Reviewed.')}</p>
         : before !== null && (
           <div className={`fr-diff${side ? ' side' : ''}`} role="group" aria-label={`Changes from v${range.from} to v${range.to}`}>
             {side ? <Side rows={shown} /> : shown.map((r, i) => <Line key={i} r={r} />)}
-            {rows.length > MAX_ROWS && <p className="hint pad">Showing the first {MAX_ROWS} lines of the diff.</p>}
+            {rows.length > MAX_ROWS && <p className="hint pad">{t('Showing the first {MAX_ROWS} lines of the diff.', { MAX_ROWS })}</p>}
           </div>
         )}
     </div>
@@ -101,7 +102,7 @@ const MARK: Record<string, string> = { '+': '+', '-': '−', ' ': '' }
 const cls = (o: DiffOp) => (o.t === '+' ? 'add' : o.t === '-' ? 'del' : '')
 
 function Line({ r }: { r: Row }) {
-  if (r.t === 'skip') return <div className="fr-row skip">⋯ {r.n} unchanged line{r.n === 1 ? '' : 's'}</div>
+  if (r.t === 'skip') return <div className="fr-row skip">{t('⋯ {n} unchanged line{v1}', { n: r.n, v1: r.n === 1 ? '' : 's' })}</div>
   return (
     <div className={`fr-row ${cls(r)}`}>
       <span className="fr-n">{r.a ?? ''}</span><span className="fr-n">{r.b ?? ''}</span>
@@ -113,7 +114,7 @@ function Line({ r }: { r: Row }) {
 
 function Side({ rows }: { rows: Row[] }) {
   return <>{pairUp(rows).map((p, i) => 'skip' in p
-    ? <div key={i} className="fr-row skip span2">⋯ {p.skip} unchanged line{p.skip === 1 ? '' : 's'}</div>
+    ? <div key={i} className="fr-row skip span2">{t('⋯ {skip} unchanged line{v1}', { skip: p.skip, v1: p.skip === 1 ? '' : 's' })}</div>
     : (
       <div key={i} className="fr-pair">
         <div className={`fr-row ${p.l ? cls(p.l) : 'blank'}`}><span className="fr-n">{p.l?.a ?? ''}</span><span className="fr-mark" aria-label={p.l?.t === '-' ? 'removed' : undefined}>{p.l ? MARK[p.l.t] : ''}</span><span className="fr-t">{p.l?.text}</span></div>
@@ -126,8 +127,8 @@ function Side({ rows }: { rows: Row[] }) {
 export function MergeDiff({ theirs, mine }: { theirs: string; mine: string }) {
   const rows = useMemo(() => withContext(diffLines(theirs, mine), 2).slice(0, MAX_ROWS), [theirs, mine])
   return (
-    <div className="fr-diff fr-merge" role="group" aria-label="The Bot's version compared with yours">
-      {rows.length === 1 && rows[0]!.t === 'skip' ? <p className="hint pad">Your text matches the Bot's.</p> : rows.map((r, i) => <Line key={i} r={r} />)}
+    <div className="fr-diff fr-merge" role="group" aria-label={t('The Bot\'s version compared with yours')}>
+      {rows.length === 1 && rows[0]!.t === 'skip' ? <p className="hint pad">{t('Your text matches the Bot\'s.')}</p> : rows.map((r, i) => <Line key={i} r={r} />)}
     </div>
   )
 }

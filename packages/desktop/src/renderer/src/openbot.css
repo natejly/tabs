@@ -3,7 +3,7 @@
  * Split: glass.css keeps the chrome and floating controls (sidebar vibrancy, composer, popovers, dialogs, toasts, palette).
  * This file is structure and content: three tinted surfaces (frame < page < card), unbubbled Bot prose, quiet tool rows,
  * row-grammar lists and settings, decision cards, plain empty states, one strong ease, near-ink primary buttons.
- * Colour is reserved for the focus ring (--info), the selected row (--accent-soft) and status.
+ * Colour is the accent (controls, selection, links), the selected row (--accent-soft) and status.
  */
 
 body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their own size */
@@ -12,7 +12,7 @@ body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their o
 .app { position: relative; background: var(--glass-rail-bg); }
 .rail { border-right: 0; background: transparent; }
 .main {
-  margin: 0 var(--s-2) var(--s-2); border-radius: var(--radius-panel); /* the window row is above it */
+  margin: -1px var(--s-2) var(--s-2); /* the toolbar is drawn 1px up into the strip (Chrome's kTabstripToolbarOverlap; the active tab covers that pixel) */ border-radius: var(--radius-panel); /* the window row is above it */
   background: var(--bg); overflow: hidden; box-shadow: none;
 }
 html.vibrant .main { background: var(--bg); }
@@ -24,13 +24,13 @@ html.vibrant .main { background: var(--bg); }
 :root:not([data-theme='light']) :is(.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card, .settings-page > .sec > :not(.sec-title)) { border-color: transparent; }
 .card, .list, .digest { background: var(--surface); }
 
-/* Links are ink, underlined, not coloured. */
-a:not([class]) { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
-a:not([class]):hover { text-decoration-color: currentColor; }
-:focus-visible { outline-color: var(--info); }
-input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; outline: 2px solid var(--info); outline-offset: -1px; border-color: var(--info); } /* 2px outline, -1px offset on inputs: no ring glow */
+/* Links are linkColor (styles.css `a`); they underline only inside prose (NM-004). */
+.md a, .bubble a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+.md a:hover, .bubble a:hover { text-decoration-color: currentColor; }
+/* focus: the one global ring in styles.css (NM-006); fields only drop the old shadow so it does not double up */
+input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; }
 
-/* ---------- buttons: ink primary, flat ---------- */
+/* ---------- buttons: accent primary, flat ---------- */
 .btn.primary, .btn.primary:hover:not(:disabled) { background-image: none; box-shadow: none; border-color: var(--accent); }
 .btn.primary { background-color: var(--accent); }
 .btn.primary:hover:not(:disabled) { background-color: var(--accent-hover); }
@@ -128,18 +128,23 @@ button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-ra
 /* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
 /* The layout change is instant (the rail keeps its box but gives its width back with a negative margin); the slide and fade live in motion.css on transform/opacity only, so a collapse never reflows per frame. */
 html[data-rail-hidden] .rail { margin-right: calc(-1 * var(--rail-w)); pointer-events: none; visibility: hidden; }
-html { --traffic-inset: 14px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 20px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
+html { --traffic-inset: 20px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 19px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
 html[data-mac] { --rail-btn-x: calc(var(--traffic-inset) + 54px + var(--s-3)); } /* right of the 54px traffic-light cluster, one normal gap, on the same row */
 html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
 html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
-.window-row { flex: none; position: relative; z-index: 6; height: 40px; box-sizing: border-box; padding: 0 var(--s-2) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
+.window-row { flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--s-2) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }
 #top-rail-slot > .top-rail { flex: 1; min-width: 0; }
 .app-body { flex: 1; min-height: 0; display: flex; }
+/* Windows/Linux: the system buttons sit over the right end of the row (titleBarOverlay). */
+html:not(.darwin) .window-row { padding-right: max(var(--s-2), calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%) + var(--s-2))); }
 .rail-reveal { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
 .rail-reveal svg { transform: scaleX(-1); } /* the icon's bar sits on the sidebar's side (left) */
 .rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
 
 /* A drag holding pointer capture (lib/dragShield.ts): guests would swallow the moves once the cursor crosses them. */
 html[data-dragging] webview, html[data-dragging] iframe { pointer-events: none !important; }
+
+/* a chat, session or tab window (lib/popScope.ts): the way back to the main window sits where the sidebar toggle does */
+.pop-dock { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); -webkit-app-region: no-drag; }

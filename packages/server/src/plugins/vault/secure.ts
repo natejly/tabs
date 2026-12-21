@@ -7,15 +7,18 @@ import { open, seal } from '../../secrets.js'
 const underTest = (): boolean => !!process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))
 
 const SERVICE = 'boathouse.vault'
-const sh = (cmd: string, args: string[], timeout: number): Promise<string> =>
-  new Promise((ok, no) => execFile(cmd, args, { timeout, encoding: 'utf8' }, (e, out) => (e ? no(e) : ok(out))))
+const sh = (cmd: string, args: string[], timeout: number, env?: Record<string, string>): Promise<string> =>
+  new Promise((ok, no) => execFile(cmd, args, { timeout, encoding: 'utf8', ...(env ? { env: { ...process.env, ...env } } : {}) }, (e, out) => (e ? no(e) : ok(out))))
+
+/** How one `op read` signs in: the desktop session (optionally one account), or credentials in the child's environment only. */
+export interface OpOptions { account?: string; env?: Record<string, string> }
 
 /** Test seam: the `security` and `op` CLIs. Real calls only on macOS outside tests. */
 export const deps = {
   enabled: (): boolean => process.platform === 'darwin' && !underTest(),
   /** Runs `security`; throws with `status` set on a non-zero exit (44 = item not found). */
   sec: (args: string[]): string => execFileSync('security', args, { timeout: 5_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
-  op: async (ref: string): Promise<string> => (await sh('op', ['read', '--no-newline', ref], 15_000)),
+  op: async (ref: string, o: OpOptions = {}): Promise<string> => (await sh('op', ['read', '--no-newline', ...(o.account ? ['--account', o.account] : []), ref], o.env || o.account ? 45_000 : 15_000, o.env)),
   opInstalled: (): Promise<boolean> => sh('op', ['--version'], 3_000).then(() => true, () => false),
 }
 

@@ -13,7 +13,9 @@
 .ct-model > svg { flex: none; }
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
-.ct-model:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.ct-model:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
+.ct-pr { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
+.ct-pr a { color: inherit; text-decoration: none; }
 .ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex: none; flex-wrap: nowrap; justify-content: flex-end; }
 .ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
 
@@ -38,7 +40,7 @@
 .ct-owner { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .ct-bubble { max-width: 80%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--radius-bubble); background: var(--surface-2); color: var(--text); font-size: var(--fs-3); line-height: var(--lh-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ct-bubble.queued { opacity: .55; }
-.ct-bubble.cmd { font-family: var(--mono, ui-monospace, monospace); font-size: var(--t-12); }
+.ct-bubble.cmd { font-family: var(--mono); font-size: var(--t-12); }
 .ct-owner-meta.failed { color: var(--bad); }
 .ct-imported .ct-bubble { opacity: .8; }
 .ct-owner-meta { font-size: var(--t-11); color: var(--text-3); padding-right: var(--s-1); }
@@ -53,7 +55,7 @@
 .ct-tool > summary, .ct-group > summary { cursor: pointer; }
 .ct-tool > summary::-webkit-details-marker, .ct-group > summary::-webkit-details-marker { display: none; }
 .ct-tool > summary:hover, .ct-group > summary:hover { background: var(--surface-hover); }
-.ct-tool > summary:focus-visible, .ct-group > summary:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.ct-tool > summary:focus-visible, .ct-group > summary:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .ct-tool > summary > svg:last-child, .ct-group > summary > svg:last-child { flex: none; margin-left: auto; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
 .ct-tool[open] > summary > svg:last-child, .ct-group[open] > summary > svg:last-child { transform: rotate(90deg); }
 .ct-ico { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-3); }
@@ -66,6 +68,12 @@
 .ct-group { min-width: 0; border-bottom: 1px solid var(--border); padding-bottom: var(--s-1); }
 .ct-group-rows { display: flex; flex-direction: column; padding-left: var(--s-3); }
 .ct-turnend { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; padding: 0 var(--s-1); font-size: var(--t-12); color: var(--text-3); }
+.ct-divider { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) 0; font-size: var(--t-12); color: var(--text-3); }
+.ct-divider::before, .ct-divider::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+.ct-divider-detail { opacity: 0.8; }
+.ct-turnnav { position: absolute; top: var(--s-2); right: var(--s-2); display: flex; flex-direction: column; z-index: 1; }
+.ct-turnnav-prev svg { transform: rotate(-90deg); }
+.ct-turnnav-next svg { transform: rotate(90deg); }
 .ct-turnend.failed { color: var(--bad); }
 .ct-rewind.ui-btn { opacity: 0; color: var(--text-3); } /* hover or keyboard focus reveals it */
 .ct-turnend:hover .ct-rewind.ui-btn, .ct-turnend:focus-within .ct-rewind.ui-btn, .ct-rewind.ui-btn:focus-visible { opacity: 1; }
@@ -116,7 +124,7 @@
 .ct-pick { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: var(--s-1); max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop, 0 4px 16px rgba(0, 0, 0, 0.18)); }
 .ct-pick-row { display: flex; align-items: baseline; gap: var(--s-3); padding: 5px var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); color: var(--text); cursor: pointer; min-width: 0; }
 .ct-pick-row[aria-selected='true'], .ct-pick-row:hover { background: var(--surface-2); }
-.ct-pick-label { min-width: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--t-12); }
+.ct-pick-label { min-width: 0; font-family: var(--mono); font-size: var(--t-12); }
 .ct-pick-desc { margin-left: auto; min-width: 0; font-size: var(--t-12); color: var(--text-3); }
 .ct-pick-group { padding: var(--s-2) var(--s-2) 2px; font-size: var(--t-11, 11px); color: var(--text-3); }
 .ct-pick-group:not(:first-child) { margin-top: var(--s-1); border-top: 1px solid var(--border); }
@@ -130,7 +138,7 @@
 .ct-botsent .ct-sent { justify-content: flex-start; max-width: 100%; margin-top: var(--s-1); }
 
 /* Text that reached the TUI some way Boathouse did not send it: neutral, never an owner bubble. */
-.ct-typed { margin: 0; padding: 2px var(--s-1); font-size: var(--t-12); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, monospace); }
+.ct-typed { margin: 0; padding: 2px var(--s-1); font-size: var(--t-12); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; font-family: var(--mono); }
 .ct-typed-meta { margin-right: var(--s-2); color: var(--text-3); font-family: inherit; }
 
 /* The card that a key answers: its focus is the border, not a ring */
@@ -150,11 +158,11 @@
 .gx-lead strong { color: var(--text); font-weight: 500; }
 .gx-label { align-self: stretch; text-align: left; font-size: var(--t-12); color: var(--text-2); display: flex; gap: var(--s-2); align-items: center; justify-content: space-between; margin-top: var(--s-1); }
 .gx-field { width: 100%; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); padding: var(--s-2) var(--s-3); resize: vertical; }
-.gx-field:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
+.gx-field:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; }
 .gx-err { margin: 0; font-size: var(--t-12); color: var(--bad); }
 .gx-warn { margin: 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--warn); border-radius: var(--radius-sm); font-size: var(--t-12); color: var(--text-2); display: flex; flex-direction: column; gap: var(--s-1); }
 .gx-pick { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.gx-path { min-width: 0; flex: 1; font-family: var(--mono, ui-monospace, monospace); font-size: var(--t-12); color: var(--text-2); }
+.gx-path { min-width: 0; flex: 1; font-family: var(--mono); font-size: var(--t-12); color: var(--text-2); }
 .gx-hint { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; }
 /* Button primitive under the model chip skin (see timeline.css). */
 .ct-model.ui-btn { font-weight: inherit; white-space: nowrap; }
@@ -183,7 +191,7 @@
 /* bypassPermissions: no approval cards, so it must be visible at a glance */
 .ct-bypass { flex: none; padding: 0 var(--s-1); border-radius: 4px; border: 1px solid var(--bad); color: var(--bad); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; }
 .ct-cc.bypass.ui-btn { color: var(--bad); }
-.ct-chip[tabindex]:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; border-radius: var(--radius-sm); }
+.ct-chip[tabindex]:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; border-radius: var(--radius-sm); }
 .ct-usage { flex: none; }
 .ct-usage.warn { color: var(--warn); }
 .ct-suggest-row { display: flex; min-width: 0; padding: var(--s-2) var(--s-3) 0; }
@@ -216,3 +224,74 @@
 .cm-audio { width: 320px; max-width: 100%; }
 .cm-meta { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: var(--fs-2); color: var(--text-2); }
 .cm-file { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; }
+/* Streaming reply (CcParts PartialRow): settled blocks keep their DOM, each new block's elements fade in (T3's streaming fade, shorter). */
+.ct-partial > .md + .md { margin-top: var(--s-3); }
+.ct-partial .md > * { animation: fade var(--dur-reveal, 240ms) var(--ease-out, ease-out); }
+@media (prefers-reduced-motion: reduce) { .ct-partial .md > * { animation: fade var(--dur-reveal) var(--ease-out) !important; } }
+/* Jump to latest fades in rather than popping (its centring uses `translate`, so opacity only). */
+.ct-scroll-wrap > .jump-latest { animation: fade var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.ct-todos-list .ct-task-sub { padding-left: var(--s-3); }
+
+/* Review selection: a Quote / Comment pair over selected lines, and the chips it leaves above the composer. */
+.rc-bar { display: flex; background: var(--surface); border: 1px solid var(--border); gap: var(--s-1); padding: var(--s-1); border-radius: var(--radius-md); }
+.rc-edit { display: flex; flex-direction: column; gap: var(--s-2); width: 280px; }
+.rc-note { resize: none; font: inherit; }
+.rc-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
+.rc-chip { max-width: 320px; }
+.rc-ref { font-family: var(--mono); }
+.ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-sha:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
+.ct-picker { width: 340px; display: flex; flex-direction: column; gap: var(--s-2); }
+.ct-picker-wide { width: 520px; max-width: calc(100vw - 32px); flex-direction: row; align-items: stretch; }
+.ct-picker-rail { display: flex; flex-direction: column; gap: 2px; width: 150px; flex: none; padding-right: var(--s-2); border-right: 1px solid var(--border); }
+.ct-picker-prov { justify-content: flex-start; gap: var(--s-2); width: 100%; }
+.ct-picker-prov.on { background: var(--ui-hv); }
+.ct-picker-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: none; }
+.ct-picker-dot.ok { background: var(--ok, var(--accent)); }
+.ct-picker-main { display: flex; flex-direction: column; gap: var(--s-2); flex: 1; min-width: 0; }
+.ct-picker-note { margin: 0; color: var(--text-3); font-size: var(--t-12); }
+.ct-picker-fold { justify-content: flex-start; color: var(--text-3); }
+.ct-picker-row[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.ct-picker-q { width: 100%; height: 32px; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); }
+.ct-picker-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
+.ct-picker-row[data-active] { background: var(--ui-hv); }
+.ct-picker-row .ct-picker-acts { display: none; gap: 2px; }
+.ct-picker-row:hover .ct-picker-acts, .ct-picker-row[data-active] .ct-picker-acts, .ct-picker-row:focus-within .ct-picker-acts { display: inline-flex; }
+.ct-picker-id, .ct-picker-now { color: var(--text-3); font-size: var(--t-12); }
+.ct-picker-none { padding: var(--s-2); color: var(--text-3); font-size: var(--t-13); }
+.ct-fallback { font-size: var(--t-12); color: var(--text-3); margin-left: var(--s-2); }
+.ct-fallback-use { border: 0; background: none; padding: 0; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; }
+.skill-body { white-space: pre-wrap; max-height: 60vh; overflow: auto; margin: 0; }
+.rc-open { min-width: 0; text-align: left; }
+.rc-inline { width: 100%; min-height: 0; }
+.rc-chip { position: relative; }
+.rc-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rc-flash { animation: rc-flash 1.4s var(--ease-out, ease-out); }
+@keyframes rc-flash { from { background: var(--accent-soft, var(--surface-hover)); } to { background: transparent; } }
+/* "Reply to this response": shows under a reply on hover or focus. */
+.ct-text { position: relative; }
+.rc-reply { position: absolute; right: 0; bottom: 0; opacity: 0; transition: opacity var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.ct-text:hover .rc-reply, .ct-text:focus-within .rc-reply { opacity: 1; }
+/* A comment waiting for its send: a bar in the gutter beside the line. */
+.cd-line.rc-mark .cd-no, .cd-cell.rc-mark .cd-no { box-shadow: inset 3px 0 0 var(--accent); }
+.ct-rail { position: absolute; top: 72px; bottom: var(--s-3); right: 0; width: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: var(--s-1) 0; z-index: 1; cursor: pointer; touch-action: none; outline: none; }
+.ct-rail:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
+.ct-rail-mark { flex: none; width: 8px; height: 3px; border-radius: var(--r-tick); background: var(--border); }
+.ct-rail-mark.on { width: 12px; background: var(--text-2); }
+.ct-rail:hover .ct-rail-mark:not(.on) { background: var(--text-3); }
+.ct-rail-card { display: flex; flex-direction: column; gap: var(--s-1); max-width: 280px; }
+.ct-rail-card span { color: var(--text-3); }
+.ct-divider-act.ui-btn { flex: none; }
+.ct-text { content-visibility: auto; contain-intrinsic-size: auto 80px; } /* long replies far off screen are not laid out (T3 virtualises its rows) */
+.ct-mcpapp { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
+.ct-mcpapp > .ui-btn { align-self: flex-start; }
+
+/* T3's branch toolbar under the composer (ComposerContext.tsx): host, workspace and branch chips in one quiet row. */
+.ct-context { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); padding: var(--s-1) var(--s-3) 0; color: var(--text-3); font-size: var(--t-12); min-width: 0; }
+.ct-ctx-chip { max-width: 180px; gap: var(--s-1); color: var(--text-3); }
+.ct-ctx-branch { min-width: 140px; max-width: 240px; }
+/* A request or progress card in the transcript (T3's worktree setup card): a dot, what it is, its state, and the log behind Details. */
+.ct-reqcard { display: flex; flex-direction: column; gap: var(--s-1); margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--t-12); }
+.ct-reqcard-head { display: flex; align-items: center; gap: var(--s-2); margin: 0; min-width: 0; }
+.ct-reqcard-head .ct-divider-detail { flex: 1; min-width: 0; }
+.ct-reqcard-log summary { cursor: pointer; color: var(--text-3); }

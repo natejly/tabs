@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { getQuickShortcut } from './local-settings'
 import { createQuickShortcut } from './shortcuts'
 import { clampQuickHeight } from '../renderer/src/lib/quickEntry'
-import { secureWindow, webPreferences } from './window'
+import { secureWindow, webPreferences, wantVibrancy } from './window'
 
 const W = 560
 const H = 86 // one row + the card's shadow margin; the renderer reports the real height via resize()
@@ -14,15 +14,20 @@ export function createQuickEntry() {
   let win: BrowserWindow | null = null
   let shownAt = 0
   let pending = 0
+  let glass = true // Liquid Glass default; the main window reports the real switch (setGlass)
   const shortcut = createQuickShortcut(globalShortcut, () => toggle())
 
   function ensure(): BrowserWindow {
     if (win && !win.isDestroyed()) return win
+    const vibrant = glass && wantVibrancy()
     const w = new BrowserWindow({
       width: W, height: H, show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-      skipTaskbar: true, alwaysOnTop: true, hasShadow: false, transparent: true, backgroundColor: '#00000000', // the card draws its own radius + shadow; vibrancy would fill the whole rectangle
+      skipTaskbar: true, alwaysOnTop: true,
       icon: join(__dirname, '../../build/icon.png'),
-      webPreferences: webPreferences(),
+      ...(vibrant
+        // Liquid Glass: a rounded native-vibrancy panel; the OS draws the corners and shadow
+        ? { hasShadow: true, transparent: false, roundedCorners: true, backgroundColor: '#00000000', vibrancy: 'popover' as const, visualEffectState: 'active' as const, webPreferences: { ...webPreferences(), additionalArguments: ['--boathouse-vibrancy'] } }
+        : { hasShadow: false, transparent: true, backgroundColor: '#00000000', webPreferences: webPreferences() }), // the card draws its own radius + shadow; vibrancy would fill the whole rectangle
     })
     w.setAlwaysOnTop(true, 'floating')
     w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }) // without skip, Electron turns the whole app into a UIElement (no menu bar name, no Cmd+Tab)
@@ -55,6 +60,15 @@ export function createQuickEntry() {
   }
 
   return {
+    /** The Liquid Glass switch changed: drop the cached window so the next ensure() builds the matching variant. */
+    setGlass: (on: boolean) => {
+      if (on === glass) return
+      glass = on
+      if (!win || win.isDestroyed()) return
+      const w = win; win = null; pending++ // a show waiting on the old window's load must not fire
+      w.destroy()
+      if (app.isReady()) ensure() // rebuild now (hidden), so the next shortcut press is as instant as the first; the new window reads the look the renderer cached before it reported the switch
+    },
     window: () => (win && !win.isDestroyed() ? win : null),
     hide: () => { pending++; win?.hide() },
     /** The renderer reports its content height; keeps x, top and width. */

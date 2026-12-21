@@ -15,7 +15,7 @@ import { embedDownload, embedServer, MODEL, llamaInfo, llamaRerank, setModelsDir
 import path from 'node:path'
 import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
-import { PowerWatch } from './power.js'
+import { PowerWatch, readPower, type PauseOpts } from './power.js'
 import { IndexQueue } from './queue.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -63,20 +63,22 @@ const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
   }, 'local:embeddinggemma')
 }
 
+const pauseOpts = (s: { powerProfile: string; pauseWhenLocked: boolean; pauseWhenLowPower: boolean }): PauseOpts => ({ performance: s.powerProfile === 'performance', pauseLocked: s.pauseWhenLocked, pauseLowPower: s.pauseWhenLowPower })
+
 function state(ctx: Ctx): State {
   let s = states.get(ctx)
   if (s) return s
-  const watch = new PowerWatch()
+  const watch = new PowerWatch(readPower, () => ctx.settings.get().powerCheckSeconds * 1000)
   const queue: IndexQueue = new IndexQueue({
     work: (n) => store(ctx, chosen(ctx)).embedPending(n),
     queued: () => store(ctx, chosen(ctx)).stats().queued,
     // Not ready (no llama-server, no key): leave docs queued, searchable by keyword, instead of burning their retries.
     // Stop all: the loop exits between batches (a batch in flight finishes); nothing here reads queue.state() for display.
-    power: () => { if (ctx.settings.get().halted) return 'paused'; const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0) },
+    power: () => { if (ctx.settings.get().halted) return 'paused'; const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0, ctx.settings.get().powerProfile === 'battery', pauseOpts(ctx.settings.get())) },
   })
   s = { watch, queue, stores: new Map(), lastEmbed: 0 }
   states.set(ctx, s)
-  watch.onChange((p) => { if (p.ac) queue.kick() })
+  watch.onChange(() => queue.kick())
   return s
 }
 

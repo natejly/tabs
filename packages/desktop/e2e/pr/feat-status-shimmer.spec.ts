@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // STATUS_SHIMMER_SHOTS=<dir> saves screenshots of the status line mid-sweep.
@@ -14,7 +14,7 @@ test('the in-chat status text shimmers with a neutral band, and is static text u
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('shimmer hold'); await box.press('Enter')
-  const line = page.locator('.typing-row .activity-line.shimmer')
+  const line = page.locator(`${SHOWN_CHAT} .typing-row .activity-line.shimmer`)
   await expect(line).toBeVisible({ timeout: 20_000 })
   const info = await line.evaluate((el) => ({ anims: el.getAnimations().map((a) => (a as CSSAnimation).animationName), img: getComputedStyle(el).backgroundImage, fill: getComputedStyle(el).webkitTextFillColor }))
   expect(info.anims).toContain('shimmer-text')

@@ -5,6 +5,7 @@ import { emit } from '../../../lib/bus'
 import { Button, Dialog } from '../../../ui'
 import { codeApi } from '../api'
 import { activeKind, endConfirm } from './active'
+import { t } from '../../../../../shared/i18n'
 
 /**
  * Ending a session = stopping its process, same as the tab's End/Force stop. History stays. A session in the middle of a turn asks first:
@@ -28,8 +29,8 @@ export function useEndSessions(onDone?: (ids: string[]) => void): { end: (ss: Co
     if (text) setAsk({ ss, text }); else await run(ss)
   }, [run])
   const dialog = ask && (
-    <Dialog role="alertdialog" size="sm" title={ask.text} onClose={() => setAsk(null)} footer={<><Button variant="ghost" data-testid="end-cancel" onClick={() => setAsk(null)}>Cancel</Button><Button variant="danger" data-autofocus loading={busy} data-testid="end-confirm" onClick={() => void run(ask.ss)}>End</Button></>}>
-      <p>Its process stops cleanly. The session and its history stay, and you can pick it up again later.</p>
+    <Dialog role="alertdialog" size="sm" title={ask.text} onClose={() => setAsk(null)} footer={<><Button variant="ghost" data-testid="end-cancel" onClick={() => setAsk(null)}>{t('Cancel')}</Button><Button variant="danger" data-autofocus loading={busy} data-testid="end-confirm" onClick={() => void run(ask.ss)}>{t('End')}</Button></>}>
+      <p>{t('Its process stops cleanly. The session and its history stay, and you can pick it up again later.')}</p>
     </Dialog>
   )
   return { end, dialog }

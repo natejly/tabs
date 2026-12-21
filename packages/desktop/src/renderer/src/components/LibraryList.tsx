@@ -1,4 +1,5 @@
 import type { LibraryItem } from '@boathouse/protocol'
+import { canDragOut, prepareDragOut, startDragOut } from '../lib/fileDragOut'
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { FILE_MIME, packDrag, unpackDrag } from '../lib/filetree'
 import { crumbs, kindLabel, type ListEntry, type ListFile, type ListFolder } from '../lib/libraryView'
@@ -12,12 +13,14 @@ import { FileMenu } from './FileMenu'
 import { Icon } from './icons'
 import { InlineName } from './InlineName'
 import { ExternalMenu } from './LibraryCard'
+import { clock } from '../lib/timeFormat'
+import { t, tn, localeTag } from '../../../shared/i18n'
 
 const when = (ms: number): string => {
   if (!ms) return ''
   const d = new Date(ms), now = new Date()
-  const day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
-  return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : day
+  const day = d.toLocaleDateString(localeTag(), { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+  return d.toDateString() === now.toDateString() ? clock(d) : day
 }
 
 interface Props {
@@ -78,8 +81,8 @@ export function LibraryList(p: Props) {
   return (
     <div className="lib-list" {...(p.flat ? {} : dropProps(p.dir))}>
       {!p.flat && p.dir && (
-        <nav className="lib-crumbs" aria-label="Folder path">
-          <button type="button" className={`lib-crumb${over === '' ? ' drop-over' : ''}`} onClick={() => p.setDir('')} {...dropProps('')}>Files</button>
+        <nav className="lib-crumbs" aria-label={t('Folder path')}>
+          <button type="button" className={`lib-crumb${over === '' ? ' drop-over' : ''}`} onClick={() => p.setDir('')} {...dropProps('')}>{t('Files')}</button>
           {crumbs(p.dir).map((c, n, all) => (
             <span key={c.path} className="row">
               <span className="lib-crumb-sep" aria-hidden="true"><Icon name="chevron" size={11} /></span>
@@ -88,12 +91,12 @@ export function LibraryList(p: Props) {
           ))}
         </nav>
       )}
-      <div className="lib-lhead" aria-hidden="true"><span>Name</span><span className="lib-lkind">Kind</span><span className="lib-lwhen">Modified</span><span className="lib-lsize">Size</span></div>
-      <ul className="lib-lrows" role="listbox" aria-label={p.dir ? `Files in ${p.dir}` : 'Files and folders'} onKeyDown={onKeyDown}>
+      <div className="lib-lhead" aria-hidden="true"><span>{t('Name')}</span><span className="lib-lkind">{t('Kind')}</span><span className="lib-lwhen">{t('Modified')}</span><span className="lib-lsize">{t('Size')}</span></div>
+      <ul className="lib-lrows" role="listbox" aria-label={p.dir ? `Files in ${p.dir}` : t('Files and folders')} onKeyDown={onKeyDown}>
         {p.naming === 'new-folder' && (
           <li className="lib-lrow-li" role="presentation"><div className="lib-lrow"><div className="lib-lmain editing">
-            <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><InlineName value="New folder" label="New folder name" onCommit={p.onNameCommit} onCancel={p.onNameCancel} /></span>
-            <span className="lib-lkind">Folder</span><span className="lib-lwhen" /><span className="lib-lsize" />
+            <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><InlineName value="New folder" label={t('New folder name')} onCommit={p.onNameCommit} onCancel={p.onNameCancel} /></span>
+            <span className="lib-lkind">{t('Folder')}</span><span className="lib-lwhen" /><span className="lib-lsize" />
           </div></div></li>
         )}
         {p.entries.map((e, n) => e.type === 'folder'
@@ -107,10 +110,10 @@ export function LibraryList(p: Props) {
 function FolderRow({ f, on, over, setSel, setDir, onTrashFolder, drop, naming, onStartRename, onNameCommit, onNameCancel }: { f: ListFolder; on: boolean; over: boolean; setSel(): void; drop: object } & Pick<Props, 'setDir' | 'onTrashFolder' | 'naming' | 'onStartRename' | 'onNameCommit' | 'onNameCancel'>) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const items = [
-    { label: 'Open', icon: 'folder' as const, onSelect: () => setDir(f.path) },
-    { label: 'Rename', icon: 'edit' as const, onSelect: () => onStartRename(`dir:${f.path}`) },
+    { label: t('Open'), icon: 'folder' as const, onSelect: () => setDir(f.path) },
+    { label: t('Rename'), icon: 'edit' as const, onSelect: () => onStartRename(`dir:${f.path}`) },
     'sep' as const,
-    { label: 'Move to Trash', icon: 'trash' as const, danger: true, onSelect: () => onTrashFolder(f) },
+    { label: t('Move to Trash'), icon: 'trash' as const, danger: true, onSelect: () => onTrashFolder(f) },
   ]
   return (
     <li className="lib-lrow-li" role="presentation">
@@ -118,17 +121,17 @@ function FolderRow({ f, on, over, setSel, setDir, onTrashFolder, drop, naming, o
         {naming === `dir:${f.path}` ? (
           <div className="lib-lmain editing">
             <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><InlineName value={f.name} label={`Rename ${f.name}`} onCommit={onNameCommit} onCancel={onNameCancel} /></span>
-            <span className="lib-lkind">Folder</span><span className="lib-lwhen tnum">{when(f.updatedAt)}</span><span className="lib-lsize tnum">{f.count} item{f.count === 1 ? '' : 's'}</span>
+            <span className="lib-lkind">{t('Folder')}</span><span className="lib-lwhen tnum">{when(f.updatedAt)}</span><span className="lib-lsize tnum">{tn(f.count, '{n} item', '{n} items')}</span>
           </div>
         ) : <button type="button" className="lib-lmain" role="option" aria-selected={on} tabIndex={on ? 0 : -1} data-lib-key={`dir:${f.path}`} data-nav-item="" onFocus={setSel}
           onClick={() => setDir(f.path)}
           onKeyDown={(e) => { if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey) { e.preventDefault(); onTrashFolder(f) } else if (e.key === 'F2') { e.preventDefault(); onStartRename(`dir:${f.path}`) } }}>
           <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><span className="lib-ltext">{f.name}</span></span>
-          <span className="lib-lkind">Folder</span>
+          <span className="lib-lkind">{t('Folder')}</span>
           <span className="lib-lwhen tnum">{when(f.updatedAt)}</span>
-          <span className="lib-lsize tnum">{f.count} item{f.count === 1 ? '' : 's'}</span>
+          <span className="lib-lsize tnum">{tn(f.count, '{n} item', '{n} items')}</span>
         </button>}
-        <Tip label="More"><Button type="button" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} variant="ghost" size="sm" className="icon" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></Button></Tip>
+        <Tip label={t('More')}><Button type="button" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} variant="ghost" size="sm" className="icon" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></Button></Tip>
         {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => setAt(null)} />}
       </div>
     </li>
@@ -140,7 +143,7 @@ function FileRow({ e, on, setSel, ...p }: { e: ListFile; on: boolean; sel: boole
   const isFresh = !!i.open && p.fresh.includes(i.open.id)
   const bot = p.bot(i)
   const src = p.flat ? sourceLine(i, bot) : ''
-  const draggable = p.canMove && i.open?.type === 'file'
+  const draggable = (p.canMove || canDragOut()) && i.open?.type === 'file'
   const editing = p.naming === i.open?.id
   const icon = <span className="lib-lico" aria-hidden="true"><span className={`lib-licon t-${badgeOf(i).tint}`}><Icon name={i.kind === 'canvas' ? 'canvas' : fileIconOf(i.title)} size={16} /></span></span>
   const cells = <><span className="lib-lkind">{kindLabel(i)}</span><span className="lib-lwhen tnum">{when(i.updatedAt)}</span><span className="lib-lsize tnum">{i.size ? fmtSize(i.size) : '--'}</span></>
@@ -164,7 +167,7 @@ function FileRow({ e, on, setSel, ...p }: { e: ListFile; on: boolean; sel: boole
         {icon}
         <span className="lib-ltext">{e.name}</span>
         {src && <span className="lib-lsrc">{src}</span>}
-        {i.pinned && <span className="pin-badge" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
+        {i.pinned && <span className="pin-badge" title={t('Pinned')} role="img" aria-label={t('Pinned')}><Icon name="pin" size={12} /></span>}
       </span>
       {cells}
     </button>
@@ -172,7 +175,8 @@ function FileRow({ e, on, setSel, ...p }: { e: ListFile; on: boolean; sel: boole
   return (
     <li className="lib-lrow-li" role="presentation">
       <div className="lib-lrow" data-fresh={isFresh || undefined} draggable={draggable || undefined}
-        onDragStart={draggable ? (ev) => { ev.dataTransfer.setData(FILE_MIME, packDrag({ id: i.open!.id, agentId: p.agentId })); ev.dataTransfer.effectAllowed = 'move' } : undefined}>
+        onPointerEnter={draggable ? () => prepareDragOut(i.open!.id) : undefined}
+        onDragStart={draggable ? (ev) => { if (startDragOut(ev, i.open!.id)) return; if (!p.canMove) { ev.preventDefault(); return } ev.dataTransfer.setData(FILE_MIME, packDrag({ id: i.open!.id, agentId: p.agentId })); ev.dataTransfer.effectAllowed = 'move' } : undefined}>
         {i.open
           ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind, pinned: i.pinned }} onChanged={p.onChanged} onTrashing={(pr) => p.onTrashing(i, pr)}>{main}</FileMenu>
           : i.external ? <ExternalMenu url={i.external.url}>{main}</ExternalMenu> : main}

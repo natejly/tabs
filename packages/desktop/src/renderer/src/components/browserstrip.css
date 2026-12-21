@@ -11,11 +11,13 @@
 .bs-ft.t-blue { --tint: var(--gc-blue); } .bs-ft.t-orange { --tint: var(--gc-orange); } .bs-ft.t-amber { --tint: var(--gc-amber); } .bs-ft.t-green { --tint: var(--gc-green); } .bs-ft.t-purple { --tint: var(--gc-purple); } .bs-ft.t-red { --tint: var(--gc-red); } .bs-ft.t-gray { --tint: var(--text-2); }
 .bs-ico { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .bs-title { flex: 1; min-width: 0; }
+.bs-prof { flex: none; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--bg-hover); color: var(--text-2); font-size: var(--t-12); line-height: 16px; }
+.bs-prof[data-private] { background: var(--text); color: var(--surface); }
 .bs-lock { flex: none; display: inline-flex; color: var(--text-3); }
 .bs-x { position: absolute; right: var(--s-1); top: 6px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; opacity: 0; }
 .bs-tab:hover .bs-x, .bs-tab.on .bs-x, .bs-x:focus-visible { opacity: 1; }
 .bs-x:hover { background: var(--glass-fill-hover); color: var(--text); }
-.bs-under { position: absolute; left: var(--s-2); right: var(--s-2); bottom: 0; height: 2px; border-radius: 1px; background: var(--bot); animation: bs-pulse 1.6s ease-in-out infinite; }
+.bs-under { position: absolute; left: var(--s-2); right: var(--s-2); bottom: 0; height: 2px; border-radius: var(--r-tick); background: var(--bot); animation: bs-pulse 1.6s ease-in-out infinite; }
 @keyframes bs-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 .bs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .bs-under { animation: none; } }
@@ -64,6 +66,9 @@
 /* Drop indicator while a tab is dragged along the strip */
 .bs-tab[data-drop="before"] { box-shadow: inset 2px 0 0 var(--accent, currentColor); }
 .bs-tab[data-drop="after"] { box-shadow: inset -2px 0 0 var(--accent, currentColor); }
+/* Live displacement (stripMotion.previewShift): the neighbours slide aside, so the drop line is not drawn. */
+.bs[data-live-drag] .bs-tab { transition: transform var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.bs[data-live-drag] .bs-tab[data-drop] { box-shadow: none; }
 
 /* The Bot's own browser: a group after yours that never scrolls off. Yours compress (then scroll) first; the group only gives up a little, never below its chips' minimum. */
 .bs-bot { flex: 0 8 auto; display: flex; align-items: flex-end; min-width: 0; }
@@ -73,3 +78,65 @@
 html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .bs-tab { transition: background var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
 @media (prefers-reduced-motion: reduce) { .bs-tab[data-fresh] { animation: none; } }
+
+/* Live page state: spinner in place of the favicon while loading, sad icon when the page crashed, speaker (click to mute) while it plays sound. */
+.bs-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: var(--radius-full); border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: bs-rot .8s linear infinite; }
+@keyframes bs-rot { to { transform: rotate(360deg); } }
+.bs-sad { display: inline-flex; color: var(--warn); }
+.bs-alerts { position: absolute; right: 26px; top: 8px; display: flex; align-items: center; gap: 2px; }
+.bs-aud { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.bs-aud:hover { background: var(--glass-fill-hover); color: var(--text); }
+.bs-aud[data-muted] { color: var(--text-3); text-decoration: line-through; opacity: .7; }
+.bs-aud[data-muted]::after { content: ''; position: absolute; width: 14px; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
+.bs-rec { width: 8px; height: 8px; margin: 0 4px; border-radius: var(--radius-full); background: var(--danger, #b3261e); }
+/* Chrome's alert timing: fade in 200 ms, a recording dot pulses twice then stays, fade out 1 s (ease-in) after the 5 s hold (lib/tabLive.ts useAlert). */
+:is(.bs-aud, .bs-rec) { animation: bs-alert-in 200ms ease-out; transition: opacity 1s ease-in; }
+.bs-rec { animation: bs-alert-in 200ms ease-out, bs-pulse 1s ease-in-out 200ms 2; }
+:is(.bs-aud, .bs-rec)[data-phase='fade'] { opacity: 0; }
+@keyframes bs-alert-in { from { opacity: 0; } }
+@keyframes bs-pulse { 50% { opacity: .25; } }
+/* The favicon grows in when a load ends (Chrome's 250 ms): the spinner gives way to the icon. */
+.bs-ico :is(.favicon, .favicon-tile) { animation: bs-grow 250ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+@keyframes bs-grow { from { transform: scale(.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :is(.bs-aud, .bs-rec, .bs-ico .favicon, .bs-ico .favicon-tile) { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bs-spin { animation-duration: 2s; } }
+
+/* User tab groups (lib/tabGroups.ts, GroupBubble.tsx). Chrome's nine colours (light and dark); chip 20 tall radius 6, a 2px underline in the colour, the front tab outlined in it. */
+:root, [data-theme='dark'] { --tg-grey: #dadce0; --tg-blue: #8ab4f8; --tg-red: #f28b82; --tg-yellow: #fdd663; --tg-green: #81c995; --tg-pink: #ff8bcb; --tg-purple: #c58af9; --tg-cyan: #78d9ec; --tg-orange: #fcad70; --tg-ink: #1f1f1f; }
+[data-theme='light'] { --tg-grey: #5f6368; --tg-blue: #1a73e8; --tg-red: #d93025; --tg-yellow: #e37400; --tg-green: #188038; --tg-pink: #d01884; --tg-purple: #a142f4; --tg-cyan: #007b83; --tg-orange: #fa903e; --tg-ink: #ffffff; }
+:is(.bs-ug, .bs-gsw)[data-c='grey'] { --tg: var(--tg-grey); } :is(.bs-ug, .bs-gsw)[data-c='blue'] { --tg: var(--tg-blue); } :is(.bs-ug, .bs-gsw)[data-c='red'] { --tg: var(--tg-red); }
+:is(.bs-ug, .bs-gsw)[data-c='yellow'] { --tg: var(--tg-yellow); } :is(.bs-ug, .bs-gsw)[data-c='green'] { --tg: var(--tg-green); } :is(.bs-ug, .bs-gsw)[data-c='pink'] { --tg: var(--tg-pink); }
+:is(.bs-ug, .bs-gsw)[data-c='purple'] { --tg: var(--tg-purple); } :is(.bs-ug, .bs-gsw)[data-c='cyan'] { --tg: var(--tg-cyan); } :is(.bs-ug, .bs-gsw)[data-c='orange'] { --tg: var(--tg-orange); }
+.bs-ug { position: relative; flex: none; display: flex; align-items: flex-end; margin: 0 16px; }
+.bs-ug::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: var(--r-tick); background: var(--tg); pointer-events: none; }
+.bs-ug .bs-tab.on { box-shadow: inset 0 0 0 2px var(--tg); }
+.bs-gh { flex: none; align-self: center; height: 20px; max-width: 160px; box-sizing: border-box; padding: 0 6px; margin: 0 var(--s-1) 0 0; border: 0; border-radius: 6px; background: var(--tg); color: var(--tg-ink); font: inherit; font-size: var(--t-12); font-weight: 500; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.bs-gh[data-untitled] { width: 20px; padding: 0; }
+.bs-ug[data-collapsed] { margin-right: 14px; }
+.bs-ug[data-collapsed] .bs-gh { margin-right: 0; }
+/* Collapse: the group's other tabs shrink to nothing over the motion duration (the tab in front stays), then leave the focus order. */
+.bs-ug .bs-tab { transition: background var(--dur-reveal, 240ms) var(--ease-out, ease-out), flex-basis var(--dur-reveal, 200ms) var(--ease-out, ease-out), min-width var(--dur-reveal, 200ms) var(--ease-out, ease-out), width var(--dur-reveal, 200ms) var(--ease-out, ease-out), opacity var(--dur-reveal, 200ms) var(--ease-out, ease-out); }
+.bs-ug[data-collapsed] .bs-tab:not(.on) { flex-basis: 0; min-width: 0; width: 0; opacity: 0; overflow: hidden; pointer-events: none; visibility: hidden; transition-property: background, flex-basis, min-width, width, opacity, visibility; transition-delay: 0s, 0s, 0s, 0s, 0s, var(--dur-reveal, 200ms); }
+.bs-ug[data-collapsed] .bs-group:not(:has(.bs-tab.on)) { display: none; }
+@media (prefers-reduced-motion: reduce) { .bs-ug .bs-tab { transition: none; } }
+.bs-gbubble { width: 240px; }
+.bs-gname { width: 100%; height: 32px; box-sizing: border-box; margin-bottom: var(--s-2); padding: 0 var(--s-3); border: 1px solid var(--border-strong, var(--border)); border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); }
+.bs-gname:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.bs-gcolors { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: 0 var(--s-1) var(--s-1); }
+.bs-gsw { flex: none; width: 20px; height: 20px; box-sizing: border-box; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--tg); display: inline-block; }
+.bs-gcolors .bs-gsw { cursor: pointer; }
+.bs-gsw[aria-checked='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--tg); }
+.bs-menu-item .bs-gsw { width: 12px; height: 12px; }
+
+/* Pinned tab (Chrome's "Pin tab"): favicon only, 64 px, no close button. */
+.top-rail .bs-tab[data-pinned], .bs-tab[data-pinned] { flex: 0 0 64px; width: 64px; min-width: 64px; }
+.bs-tab[data-pinned] .bs-title { display: none; }
+.bs-tab[data-pinned] .bs-body { justify-content: center; padding: 0; }
+/* Multi-selected tabs (shift or cmd-click): a ring in the accent colour over the hover fill. */
+.bs-tab[data-sel] { background: var(--tab-hover-bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.bs-tab[data-sel].on { background: var(--tab-raised-bg); }
+
+/* Memory Saver: a freed tab shows its icon smaller inside a dotted ring (Chrome's discard ring) until it is opened again */
+.bs-ico[data-discarded] { position: relative; }
+.bs-ico[data-discarded] > :first-child { transform: scale(.75); opacity: .8; }
+.bs-ico[data-discarded]::after { content: ''; position: absolute; inset: -1px; border: 1.5px dotted var(--text-3); border-radius: var(--radius-full); pointer-events: none; }

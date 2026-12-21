@@ -46,3 +46,105 @@ test('keyEvent never carries a clipboard command: paste reads the owner\'s syste
   for (const c of ['ctrl+v', 'meta+v', 'cmd+v', 'command+v', 'ctrl+shift+v', 'ctrl+c', 'meta+c', 'ctrl+x', 'cmd+x', 'alt+meta+v']) assert.equal(B.keyEvent(c).commands, undefined, c)
   for (const c of ['ctrl+a', 'meta+a', 'ctrl+z', 'ctrl+shift+z', 'meta+shift+z']) assert.ok(B.keyEvent(c).commands!.every((x) => ['selectAll', 'undo', 'redo'].includes(x)), c)
 })
+
+test('click refuses when another element covers the target at the click point (audit A04 browser-agent-08)', async () => {
+  const mk = (hit: number | undefined, contains: boolean) => {
+    const sent: string[] = []
+    const s = { sids: new Map([['t1', 'sid']]), cdp: { send: async (m: string, p: any) => {
+      sent.push(m)
+      if (m === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
+      if (m === 'DOM.getNodeForLocation') return hit === undefined ? {} : { backendNodeId: hit }
+      if (m === 'DOM.resolveNode') return { object: { objectId: 'o' + p.backendNodeId } }
+      if (m === 'Runtime.callFunctionOn') return { result: { value: contains } }
+      return {}
+    } } } as unknown as B.Session
+    return { s, sent }
+  }
+  const covered = mk(99, false)
+  await assert.rejects(B.click(covered.s, 't1', 7), /covers that one/)
+  assert.ok(!covered.sent.includes('Input.dispatchMouseEvent'), 'nothing was clicked')
+  for (const ok of [mk(7, false), mk(99, true), mk(undefined, false)]) { await B.click(ok.s, 't1', 7); assert.ok(ok.sent.includes('Input.dispatchMouseEvent')) }
+})
+
+test('go stops polling readyState once the tab is blocked on a dialog (audit A04 browser-agent-07)', async () => {
+  let evals = 0
+  const s = { sids: new Map([['t1', 'sid']]), l: { desktop: true }, cdp: { send: async (m: string) => {
+    if (m === 'Page.navigate') return {}
+    if (m === 'Boathouse.status') return { loading: true, dialog: { type: 'alert', message: 'x' } }
+    if (m === 'Runtime.evaluate') { evals++; return { result: { value: 'loading' } } }
+    return {}
+  } } } as unknown as B.Session
+  assert.equal(await B.go(s, 't1', 'https://example.com/'), undefined)
+  assert.equal(evals, 0)
+})
+
+import { keyEvent as _ke, pointerOf as _po, shortHref as _sh } from './session.js'
+test('a21: keys, pointer options and link paths', () => {
+  assert.equal(_ke('F5').windowsVirtualKeyCode, 116)
+  assert.equal(_ke('F12').key, 'F12')
+  const plus = _ke('ctrl++')
+  assert.equal(plus.key, '+'); assert.equal(plus.modifiers, 2)
+  assert.deepEqual(_po({ button: 'right', clickCount: 2, modifiers: ['shift', 'ctrl'] }), { button: 'right', clickCount: 2, modifiers: 10 })
+  assert.throws(() => _po({ clickCount: 4 }), /clickCount/)
+  assert.throws(() => _po({ modifiers: ['hyper'] }), /modifiers/)
+  assert.equal(_sh('https://a.example/x/y?token=secret#f', 'https://a.example/'), '/x/y')
+  assert.equal(_sh('https://b.example/p?q=1', 'https://a.example/'), 'b.example/p')
+})
+
+// ---- iframes (audit A21 browser-agent-04): measured with Chromium 1243, getFullAXTree on the page session with a frameId answers for that frame, same-process or not ----
+const ax = (id: number, name: string) => ({ nodeId: String(id), role: { value: 'button' }, name: { value: name }, backendDOMNodeId: id })
+function framed(opts: { hit?: number; failFrame?: string } = {}) {
+  const sent: string[] = []
+  const tree = { frame: { id: 'top', url: 'https://shop.example/' }, childFrames: [
+    { frame: { id: 'pay', parentId: 'top', url: 'https://js.stripe.example/elements' } },
+    { frame: { id: 'ad', parentId: 'top', url: 'https://ads.example/x' } },
+  ] }
+  const s = { agentId: 'a', l: { desktop: true }, sids: new Map([['t1', 'sid']]), current: 't1', cdp: { send: async (m: string, p: any) => {
+    sent.push(m)
+    if (m === 'Target.getTargets') return { targetInfos: [{ targetId: 't1', type: 'page', url: 'https://shop.example/', title: 'Shop' }] }
+    if (m === 'Page.getFrameTree') return { frameTree: tree }
+    if (m === 'Accessibility.getFullAXTree') {
+      if (p.frameId !== undefined && p.frameId === opts.failFrame) throw new Error('no such frame')
+      return { nodes: p.frameId === 'pay' ? [ax(20, 'Pay now')] : p.frameId === 'ad' ? [ax(30, 'Win a prize')] : [ax(10, 'Top')] }
+    }
+    if (m === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
+    if (m === 'DOM.getNodeForLocation') return opts.hit === undefined ? {} : { backendNodeId: opts.hit }
+    if (m === 'DOM.getFrameOwner') return { backendNodeId: p.frameId === 'pay' ? 500 : 600 }
+    if (m === 'DOM.resolveNode') return { object: { objectId: 'o' + p.backendNodeId } }
+    if (m === 'Runtime.callFunctionOn') return { result: { value: false } }
+    return {}
+  } } } as unknown as B.Session
+  return { s, sent }
+}
+
+test('read_page lists the controls inside iframes, says which frame, and keeps refs usable', async () => {
+  const f = framed()
+  const r = await B.snapshot(f.s, 0)
+  assert.match(r.text, /\[e1\] button "Top"\n/)
+  assert.match(r.text, /\[e2\] button "Pay now" \(in iframe js\.stripe\.example\)/)
+  assert.match(r.text, /\[e3\] button "Win a prize" \(in iframe ads\.example\)/)
+  assert.equal(f.s.snap!.refs.get('e2')!.backend, 20)
+  assert.equal(f.s.snap!.frames!.get(20), 'pay')
+})
+
+test('an iframe that cannot be read is said so instead of vanishing', async () => {
+  const r = await B.snapshot(framed({ failFrame: 'ad' }).s, 0)
+  assert.match(r.text, /1 iframe on this page could not be read/)
+  assert.ok(!/Win a prize/.test(r.text))
+})
+
+test('a click into an iframe passes when the hit is its own iframe element, and still refuses a page element or another iframe laid over it', async () => {
+  const ok = framed({ hit: 500 })
+  await B.snapshot(ok.s, 0)
+  await B.click(ok.s, 't1', 20)
+  assert.ok(ok.sent.includes('Input.dispatchMouseEvent'), 'the pay iframe itself is on top: clicked')
+  for (const over of [999, 600]) { // 999: a cookie bar or transparent overlay on the page, 600: the other (ad) iframe stacked on top
+    const bad = framed({ hit: over })
+    await B.snapshot(bad.s, 0)
+    await assert.rejects(B.click(bad.s, 't1', 20), /covers that one/, String(over))
+    assert.ok(!bad.sent.includes('Input.dispatchMouseEvent'), `nothing clicked under ${over}`)
+  }
+  const top = framed({ hit: 500 })
+  await B.snapshot(top.s, 0)
+  await assert.rejects(B.click(top.s, 't1', 10), /covers that one/, 'a top-document element is not excused by an iframe on top of it')
+})

@@ -12,9 +12,9 @@ import { done, init, installFake, say, setup } from './fakesdk.js'
 import { env as gitEnv } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, redetect, resolveBotRepo, vcsOf } from './repos.js'
-import { NO_CHECKPOINTS_PLAIN, canCheckpoint } from './checkpoint.js'
+import { NO_CHECKPOINTS, canCheckpoint } from './checkpoint.js'
 import { remote } from './remotespawn.js'
-import { create, measure, noticeText, stop } from './runner.js'
+import { create, measure, noticeText, settled, stop } from './runner.js'
 import { CAP, diffSnaps, parseRemote, remoteCmd, snapLocal } from './snapshot.js'
 import { config, sessions, type Rec } from './store.js'
 
@@ -149,14 +149,15 @@ test('a plain folder always starts in place, with no git call, and measures file
     assert.equal(fake.fakes[0]!.options.cwd, d)
     // the turn-start listing was taken when the turn began; edits after it show at the end-of-turn measure
     const live = sessions(ctx).get(rec.id)!
+    await settled(rec.id); await measure(ctx, live) // since P09 the end-of-turn measure can land after idle and move the baseline; take our own, then edit
     put(d, 'new.txt'); put(d, 'keep.txt', 'kkkk'); fs.rmSync(path.join(d, 'gone.txt'))
     const m = await measure(ctx, live)
     assert.deepEqual(m.result?.plain, { added: 1, changed: 1, deleted: 1 })
     assert.deepEqual(m.result?.files?.map((f) => `${f.status}:${f.path}`), ['A:new.txt', 'M:keep.txt', 'D:gone.txt'])
     assert.equal(m.result?.dirty, true)
     assert.deepEqual(calls, [], 'no git process was started for a plain folder')
-    assert.equal(canCheckpoint(ctx, m), false)
-    assert.match(NO_CHECKPOINTS_PLAIN, /Not a git folder/)
+    assert.equal(canCheckpoint(ctx, m), true) // turns are kept in a shadow repo outside the folder
+    assert.match(NO_CHECKPOINTS, /not recorded/)
   } finally { await stop(ctx, [...sessions(ctx).list()][0]?.id ?? '').catch(() => {}); gitEnv.execFile = orig; fake.restore(); mem.level = origLevel; fs.rmSync(d, { recursive: true, force: true }); cleanup() }
 })
 
