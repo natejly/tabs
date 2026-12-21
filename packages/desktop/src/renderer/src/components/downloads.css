@@ -4,7 +4,7 @@
 .dl-dot { position: absolute; top: -2px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent, var(--info)); box-shadow: 0 0 0 2px var(--bg); }
 @keyframes dl-spin { to { transform: rotate(270deg); } }
 .dl-panel.dl-panel { width: 380px; padding: 0; }
-.dl-head { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); }
+.dl-head { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border-bottom: var(--hairline) solid var(--border); }
 .dl-title { flex: 1; font-weight: 600; }
 .dl-empty { margin: 0; padding: var(--s-5) var(--s-3); text-align: center; }
 .dl-list { list-style: none; margin: 0; padding: var(--s-1); max-height: 380px; overflow-y: auto; }
@@ -14,7 +14,7 @@
 .dl-ico { flex: none; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface); color: var(--text-dim, var(--text)); }
 .dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dl-name { font-weight: 500; }
-.dl-sub { font-size: var(--t-12, 12px); }
+.dl-sub { font-size: var(--t-12); }
 .dl-act { flex: none; display: flex; align-items: center; }
 .dl-bar { display: block; height: 3px; margin-top: 2px; border-radius: var(--r-tick); background: var(--border); overflow: hidden; }
 .dl-bar > span { display: block; height: 100%; background: var(--accent, var(--info)); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform .2s linear; }
@@ -31,15 +31,15 @@
 .dl-act .ui-btn { min-width: 24px; min-height: 24px; }
 .dl-row.paused .dl-bar > span { background: var(--text-dim, var(--text)); }
 .dl-row.paused .dl-bar > span.spin { animation-play-state: paused; }
-.dl-foot { display: flex; padding: var(--s-1) var(--s-2); border-top: 1px solid var(--border); }
+.dl-foot { display: flex; padding: var(--s-1) var(--s-2); border-top: var(--hairline) solid var(--border); }
 .wtb-dl.pop .dl-glyph { animation: dl-pop .5s ease-out; }
 @keyframes dl-pop { 0% { transform: translateY(-6px) scale(.8); } 55% { transform: translateY(2px) scale(1.15); } 100% { transform: none; } }
 /* The Downloads page */
 .dl-page { display: flex; flex-direction: column; overflow: auto; padding: var(--s-4) var(--s-5); gap: var(--s-3); }
 .dl-page-head { display: flex; align-items: center; gap: var(--s-2); }
-.dl-page-title { flex: none; margin: 0 var(--s-3) 0 0; font-size: var(--t-18, 18px); font-weight: 600; }
+.dl-page-title { flex: none; margin: 0 var(--s-3) 0 0; font-size: var(--t-17); font-weight: 600; }
 .dl-search { flex: 1; max-width: 420px; margin-right: auto; }
 .dl-page-list { display: flex; flex-direction: column; gap: var(--s-4); max-width: 720px; }
-.dl-day-label { margin: 0 0 var(--s-1); font-size: var(--t-13, 13px); font-weight: 600; color: var(--text-dim, var(--text)); }
-.dl-page .dl-list { max-height: none; overflow: visible; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.dl-day-label { margin: 0 0 var(--s-1); font-size: var(--t-13); font-weight: 600; color: var(--text-dim, var(--text)); }
+.dl-page .dl-list { max-height: none; overflow: visible; border: var(--hairline) solid var(--border); border-radius: var(--radius-md); }
 @media (prefers-reduced-motion: reduce) { .wtb-dl.pop .dl-glyph { animation: none; } }

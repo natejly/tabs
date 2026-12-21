@@ -1,3 +1,4 @@
+import { isLocalRun } from '@boathouse/protocol'
 import type { Machine } from '@boathouse/protocol'
 
 export type PlaceWhy = 'explicit' | 'preference' | 'auto' | 'local' | 'fallback'
@@ -58,7 +59,7 @@ export function resolvePlacement(i: PlaceIn): PlaceOut | undefined {
     if (connected(m)) return { machine: m, why: 'preference' }
     return fallback(m ?? ({ machineId: i.pinned, label: 'an unpaired computer' } as Machine))
   }
-  if (i.mode === 'local') {
+  if (isLocalRun(i.mode)) {
     const m = local ?? (connected(i.lastApp) ? i.lastApp : undefined)
     if (m) return { machine: m, why: 'preference', wanted: 'Local' }
     return fallback({ machineId: '', label: 'The local computer' } as Machine, 'The local computer')

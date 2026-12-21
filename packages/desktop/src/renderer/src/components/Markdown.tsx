@@ -25,6 +25,7 @@ import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
 import { dragFileOut } from '../lib/chipDrag'
 import { openIn } from '../lib/editorPref'
 import { PR_LINK, PrLink } from '../plugins/pulls/PrLink'
+import { WHITE } from '../lib/artColors'
 import { t as tl } from '../../../shared/i18n'
 
 // KaTeX and its plugins load the first time a reply has math in it.
@@ -394,7 +395,7 @@ export function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: st
       const t = ref.current
       if (!t) return
       const cs = getComputedStyle(t), bg = getComputedStyle(t.closest('.md') ?? t).backgroundColor
-      void gridPng(grid(), { bg: bg === 'rgba(0, 0, 0, 0)' ? '#ffffff' : bg, fg: cs.color, line: 'rgba(128,128,128,0.4)', head: 'rgba(128,128,128,0.15)', font: cs.fontFamily })
+      void gridPng(grid(), { bg: bg === 'rgba(0, 0, 0, 0)' ? WHITE : bg, fg: cs.color, line: 'rgba(128,128,128,0.4)', head: 'rgba(128,128,128,0.15)', font: cs.fontFamily })
         .then((b) => b && navigator.clipboard.write([new ClipboardItem({ 'image/png': b })])).catch(() => {})
     } },
   ]
