@@ -364,6 +364,9 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="appearance.code-tool-calls" label={t('Show tool calls')} desc={t('Show the commands and edits a Claude Code or Codex session runs. Off keeps just the messages, files and approvals.')}>
         <Switch checked={settings.showCodeToolCalls !== false} label={t('Show tool calls in coding sessions')} onChange={(v) => void save({ showCodeToolCalls: v })} />
       </SettingRow>
+      <SettingRow setting="appearance.code-theme" label={t('Coding session theme')} desc={t('Give coding sessions their own theme, whatever the rest of the app uses. Menus and dialogs keep the app theme.')}>
+        <Select label={t('Coding session theme')} value={settings.codeTheme && themeById(settings.codeTheme).id === settings.codeTheme ? settings.codeTheme : ''} options={[{ value: '', label: t('Same as the app') }, ...[...THEMES, ...customThemeDefs()].map((d) => ({ value: d.id, label: d.label }))]} onChange={(v) => void save({ codeTheme: v })} />
+      </SettingRow>
     </Sec>
     </>
   )

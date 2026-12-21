@@ -147,6 +147,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('chat.large-paste', 'Attach large pastes', 'chat', { key: 'largePasteAttach', kw: ['paste', 'attachment', 'long text', 'composer', '32 KiB'] }),
   e('chat.secret-paste', 'Protect pasted API keys', 'chat', { key: 'secretPasteGuard', kw: ['paste', 'api key', 'secret', 'vault', 'token', 'composer', 'chip'] }),
   e('appearance.code-tool-calls', 'Show tool calls in coding sessions', 'chat', { key: 'showCodeToolCalls', kw: ['tools', 'hide', 'coding', 'claude code', 'codex', 'commands', 'work rows', 'transcript', 'compact'] }),
+  e('appearance.code-theme', 'Coding session theme', 'chat', { key: 'codeTheme', kw: ['theme', 'coding', 'claude code', 'codex', 'colors', 'colours', 'dark', 'light', 'session', 'appearance'] }),
   e('appearance.bot-names', 'Show Bot names', 'appearance', { key: 'showBotNames', kw: ['name', 'label', 'sidebar', 'rail', 'bot', 'icon', 'site', 'pinned'] }),
   e('appearance.accent', 'Accent', 'appearance', { key: 'accent', kw: ['color', 'highlight'] }),
   e('appearance.font', 'Font', 'appearance', { key: 'fontFamily', kw: ['typeface', 'serif', 'mono'] }),

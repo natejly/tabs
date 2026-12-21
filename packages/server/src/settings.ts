@@ -160,6 +160,7 @@ const patchSchema = z
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
     showCodeToolCalls: z.boolean(),
+    codeTheme: z.string().refine((id) => id === '' || isCustomThemeId(id) || themeById(id).id === id, 'Unknown theme'), // a custom id passes; the tab follows the app when that theme is gone
     toolCallFilter: z.enum(['all', 'failures', 'zen']),
     sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
     followUpDefault: z.enum(['steer', 'queue']),
@@ -471,6 +472,7 @@ export class SettingsStore {
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) === true, // off unless turned on; one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
+      codeTheme: typeof s.codeTheme === 'string' && (isCustomThemeId(s.codeTheme) || themeById(s.codeTheme).id === s.codeTheme) ? s.codeTheme : '',
       showBotNames: s.showBotNames === true,
       docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,
@@ -570,6 +572,7 @@ export class SettingsStore {
       assistant: { ...cur.assistant, ...lvl?.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
       showBotToolCalls: p.showBotToolCalls ?? cur.showBotToolCalls,
       showCodeToolCalls: p.showCodeToolCalls ?? cur.showCodeToolCalls,
+      codeTheme: p.codeTheme ?? cur.codeTheme,
       showBotNames: p.showBotNames ?? cur.showBotNames,
       docDiffs: p.docDiffs ?? cur.docDiffs,
       planFallback: p.planFallback ?? cur.planFallback,
