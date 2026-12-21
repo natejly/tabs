@@ -43,6 +43,8 @@ export function watched(ctx: Ctx): Set<string> {
 }
 
 type Added = { message?: { id: string; labelIds?: string[] } }
+/** The bare address of a From header (`Name <addr>` or `addr`), lower-cased. */
+export const senderAddr = (from: string): string => (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase()
 const hdr = (m: { payload?: { headers?: { name: string; value: string }[] } }, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
 
 /**
@@ -91,7 +93,7 @@ async function pollAccount(ctx: Ctx, a: Account): Promise<number> {
     })
     if (!full) continue
     const from = hdr(full, 'from')
-    if (from.toLowerCase().includes(a.email.toLowerCase())) continue // the owner's own mail
+    if (senderAddr(from) === a.email.toLowerCase()) continue // the owner's own mail
     const ls: string[] = full.labelIds ?? m.labelIds ?? []
     ls.forEach((l) => labels.add(l))
     messages.push({ account: a.email, id: m.id, threadId: full.threadId, from, subject: hdr(full, 'subject'), snippet: String(full.snippet ?? '').slice(0, 300), labels: ls })
