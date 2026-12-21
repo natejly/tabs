@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { backupsToPrune, isLegacyBackupApp } from './install-backups.mjs'
+import { cleanupAfterInstall, linuxRestorePlan, macRestorePlan, smokeHealthMismatch } from './install-backups.mjs'
 import { APPARMOR_FILE, ICON_SIZES, apparmorProfile, desktopEntry, linuxPaths, sandboxFix, sandboxReady } from './install-linux.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -60,6 +60,15 @@ const killTree = (c) => { for (const sig of ['SIGTERM', 'SIGKILL']) { try { proc
 // 1. Node 22
 if (process.versions.node.split('.')[0] !== '22') { console.error(`install-local needs Node 22 (.nvmrc says ${readFileSync(resolve(root, '.nvmrc'), 'utf8').trim()}), running ${process.versions.node}. Switch with nvm and retry.`); process.exit(1) }
 
+/** Runs the steps of a restore plan from install-backups.mjs. */
+const runPlan = (plan) => {
+  for (const s of plan) {
+    if (s.op === 'remove') rmSync(s.path, { recursive: true, force: true })
+    else if (s.op === 'move') { mkdirSync(dirname(s.to), { recursive: true }); renameSync(s.from, s.to) }
+    else if (s.op === 'unzip') sh('ditto', ['-x', '-k', s.zip, s.into])
+  }
+}
+let rollback = null // set once the old app has been moved aside; cleared when the new one is healthy
 let ok = false
 try {
   // 2. fresh detached worktree at origin/build
@@ -77,22 +86,19 @@ try {
   const bin = mac ? `${built}/Contents/MacOS/Tabs` : `${built}/tabs`
   existsSync(bin) || fail(`packaged binary missing: ${bin}`)
 
-  // 4. sealed smoke test: source server + packaged app, temp HOME/data, fake provider, E2E mode
+  // 4. sealed smoke test: the packaged app (it starts its own packaged server), temp HOME/data, fake provider, E2E mode
   console.log('\n== smoke test')
   const tmp = mkdtempSync(resolve(tmpdir(), 'boathouse-smoke-'))
   const [port, dbg] = [await freePort(), await freePort()]
   const env = { ...process.env, HOME: tmp, BOATHOUSE_DATA_ROOT: tmp, PORT: String(port) }
   const kids = []
   try {
-    const server = spawn('npx', ['tsx', 'src/main.ts'], { cwd: resolve(wt, 'packages/server'), env: { ...env, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1' }, stdio: 'inherit', detached: true })
-    kids.push(server)
-    await until('server /health', 60_000, async () => (await getJson(`http://127.0.0.1:${port}/health`))?.ok)
-    console.log(`server healthy on :${port}`)
+    // No source server: BOATHOUSE_E2E_SPAWN_SERVER=1 (temp data folder only, see spawnGuard.ts) makes the packaged app start its OWN packaged server on PORT.
     // never launch without BOATHOUSE_E2E=1 and the temp HOME: production mode can start colima in HOME
     // Linux: the build folder has no AppArmor profile or setuid helper, so the smoke run (temp data, the app's own page only) may need the sandbox off. The installed app never gets this flag.
     const noSandbox = !mac && !linuxSandboxReady(built) ? ['--no-sandbox'] : []
     if (noSandbox.length) console.log('smoke test runs with --no-sandbox (no sandbox available for the build folder)')
-    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`, ...noSandbox], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
+    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`, ...noSandbox], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_E2E_SPAWN_SERVER: '1', BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
     kids.push(app)
     let exited = null, err = ''
     app.on('exit', (code, sig) => { exited = `code ${code} signal ${sig}` })
@@ -103,6 +109,16 @@ try {
       return (await getJson(`http://127.0.0.1:${dbg}/json/list`))?.find((p) => /out\/renderer\/index\.html(\?|#|$)/.test(p.url ?? ''))
     })
     console.log(`renderer loaded in ${((Date.now() - t0) / 1000).toFixed(1)}s: ${page.url}`)
+    // The packaged server must be the one answering: /health carries the version and commit it was bundled with.
+    const want = JSON.parse(readFileSync(resolve(wt, 'packages/desktop/package.json'), 'utf8')).version
+    const health = await until('packaged server /health', 60_000, async () => {
+      if (exited) throw Object.assign(new Error(`app exited ${exited}\n${err}`), { fatal: true })
+      return (await getJson(`http://127.0.0.1:${port}/health`))?.ok ? getJson(`http://127.0.0.1:${port}/health`) : null
+    })
+    const bad = smokeHealthMismatch(health, want)
+    if (bad) fail(`smoke test: ${bad}`)
+    if (health.commit !== sha1) fail(`smoke test: server commit ${health.commit} is not the packaged commit ${sha1}`)
+    console.log(`packaged server healthy on :${port} (${health.version} @ ${health.commit.slice(0, 9)})`)
   } finally {
     kids.reverse().forEach(killTree)
     await sleep(1000)
@@ -116,7 +132,13 @@ try {
   const lp = linuxPaths(homedir())
   for (const pid of linuxMainPids(lp.exe)) { try { process.kill(pid, 'SIGTERM') } catch {} }
   await until('Tabs to quit', 15_000, () => linuxMainPids(lp.exe).length === 0)
-  if (existsSync(lp.dest)) { rmSync(lp.prev, { recursive: true, force: true }); renameSync(lp.dest, lp.prev); console.log(`old app -> ${lp.prev}`) }
+  const hadPrev = existsSync(lp.dest)
+  if (hadPrev) { rmSync(lp.prev, { recursive: true, force: true }); renameSync(lp.dest, lp.prev); console.log(`old app -> ${lp.prev}`) }
+  rollback = async () => { // a failed copy, asar check or health check puts the previous app back
+    for (const pid of linuxMainPids(lp.exe)) { try { process.kill(pid, 'SIGTERM') } catch {} }
+    await sleep(1500)
+    runPlan(linuxRestorePlan(lp, hadPrev))
+  }
   mkdirSync(dirname(lp.dest), { recursive: true })
   sh('cp', ['-a', built, lp.dest])
   const asar = 'resources/app.asar'
@@ -132,12 +154,14 @@ try {
   if (!linuxSandboxReady(lp.dest)) {
     // Never started with --no-sandbox: the app opens web pages. One sudo step lets its sandbox start; it survives reinstalls (the profile names the path).
     console.log(`\nInstalled, not started: this system blocks Chromium's sandbox for ${lp.exe} until it has an AppArmor profile. Run once, then open Tabs from the app launcher:\n  ${sandboxFix(lp.exe, profileSrc).join('\n  ')}`)
+    rollback = null
     ok = true
   } else {
     // 7L. launch + health
     spawn(lp.exe, [], { detached: true, stdio: 'ignore' }).unref()
     const h = await waitActiveHealth()
     console.log(`installed app health: ${JSON.stringify(h.health)} (${h.name})`)
+    rollback = null
     ok = true
   }
   } else {
@@ -155,31 +179,41 @@ try {
   // Restore: `ditto -x -k <parent>/Tabs-backup-<stamp>.zip /Applications` (then `lsregister -f /Applications/Tabs.app`).
   const lsregister = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
   const unreg = (p) => { try { sh(lsregister, ['-u', p]) } catch {} }
-  for (const l of lives) if (existsSync(l.app)) {
-    const bak = resolve(parent, `${l.name}-backup-${stamp}.zip`)
-    unreg(l.app)
-    sh('ditto', ['-c', '-k', '--keepParent', l.app, bak])
-    sh('mv', [l.app, resolve(homedir(), '.Trash', `${l.name}-${stamp}.app`)]) // recoverable, and not a second registered app
-    console.log(`old app -> ${bak}`)
+  const moved = lives.map((l) => ({ app: l.app, zip: resolve(parent, `${l.name}-backup-${stamp}.zip`), trash: resolve(homedir(), '.Trash', `${l.name}-${stamp}.app`), moved: false }))
+  rollback = async () => { // a failed copy, asar check or health check puts the previous apps back
+    try { sh('osascript', ['-e', 'tell application "Tabs" to quit']) } catch {}
+    await sleep(1500)
+    unreg(dest)
+    runPlan(macRestorePlan(moved, dest, existsSync))
+    for (const m of moved) if (m.moved) sh(lsregister, ['-f', m.app])
+  }
+  for (const m of moved) if (existsSync(m.app)) {
+    unreg(m.app)
+    sh('ditto', ['-c', '-k', '--keepParent', m.app, m.zip])
+    sh('mv', [m.app, m.trash]) // recoverable, and not a second registered app
+    m.moved = true
+    console.log(`old app -> ${m.zip}`)
   }
   sh('ditto', [built, dest])
   const asar = 'Contents/Resources/app.asar'
   sha(`${dest}/${asar}`) === sha(`${built}/${asar}`) || fail('installed app.asar sha256 differs from the built one')
   console.log('app.asar sha256 verified')
-
-  // 6. keep the newest zip backup; move legacy *-backup-*.app bundles to the Trash (unregistered first)
-  for (const n of readdirSync(parent)) if (isLegacyBackupApp(n)) { unreg(resolve(parent, n)); sh('mv', [resolve(parent, n), resolve(homedir(), '.Trash', n)]); console.log(`legacy backup ${n} -> Trash`) }
-  for (const n of backupsToPrune(readdirSync(parent))) { rmSync(resolve(parent, n), { force: true }); console.log(`deleted old backup ${n}`) }
   unreg(dest); sh(lsregister, ['-f', dest])
 
-  // 7. launch + health
+  // 6. launch + health: only a healthy new app lets old backups go
   sh('open', ['-a', dest])
   const h = await waitActiveHealth()
   console.log(`installed app health: ${JSON.stringify(h.health)} (${h.name})`)
+  rollback = null
+  // 7. keep the newest zip backup; move legacy *-backup-*.app bundles to the Trash (unregistered first)
+  const clean = cleanupAfterInstall(readdirSync(parent), true)
+  for (const n of clean.legacy) { unreg(resolve(parent, n)); sh('mv', [resolve(parent, n), resolve(homedir(), '.Trash', n)]); console.log(`legacy backup ${n} -> Trash`) }
+  for (const n of clean.prune) { rmSync(resolve(parent, n), { force: true }); console.log(`deleted old backup ${n}`) }
   ok = true
   }
 } catch (e) {
   console.error(`\ninstall-local FAILED: ${e.message}`)
+  if (rollback) { try { await rollback(); console.error('the previous app was put back') } catch (re) { console.error(`restoring the previous app failed: ${re.message}. Backups are kept next to the repo (Tabs-backup-*.zip) and in the Trash.`) } }
 } finally {
   // 8. remove the build worktree
   try { sh('git', ['worktree', 'remove', '--force', wt], { cwd: root }) } catch {}
