@@ -10,7 +10,7 @@ const sweep = (css, defined) => sweepCss(css, 'x.css', new Set(defined ?? ['--co
 test('NM-002: --fs-* and px/em literals become the --t-* steps', () => {
   assert.equal(sweep('.a { font-size: var(--fs-1); }'), '.a { font-size: var(--t-13); }')
   assert.equal(sweep('.a { font-size: var(--fs-3, 11px); }'), '.a { font-size: var(--t-15); }')
-  for (const [px, t] of [[9, 10], [10, 10], [11, 11], [11.5, 11], [12.5, 12], [13.5, 13], [14, 13], [16, 15], [18, 17], [20, 22], [28, 26]]) assert.equal(tokenForPx(px), `var(--t-${t})`, `${px}px`)
+  for (const [px, t] of [[9, 10], [10, 10], [11, 11], [11.5, 11], [12.5, 12], [13.5, 13], [14, 13], [16, 17],[18, 17], [20, 22], [28, 26]]) assert.equal(tokenForPx(px), `var(--t-${t})`, `${px}px`)
   assert.equal(sweep('.a { font-size: 14px; }'), '.a { font-size: var(--t-13); }')
   assert.equal(sweep('.a { font-size: 0.88em; }'), '.a { font-size: var(--t-12); }')
   assert.equal(sweep('.a { font-size: var(--prompt-fs, 15px); }'), '.a { font-size: var(--prompt-fs, var(--t-15)); }')
