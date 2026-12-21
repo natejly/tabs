@@ -245,7 +245,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   function ledger(): void {
     const spent = meter.take()
     if (!any(spent)) return
-    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel && curModel !== 'codex' ? `openai:${curModel}` : curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id, tier: curTier }) } catch { /* the ledger never fails a turn */ }
+    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: `openai:${curModel || 'codex'}`, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id, tier: curTier }) } catch { /* the ledger never fails a turn */ }
   }
   /** `turn/start` with whatever model or effort switch is waiting; it stays on the thread for the turns after. */
   const turnParams = (input: unknown): Record<string, unknown> => {
