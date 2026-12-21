@@ -2,7 +2,7 @@ import type { ModelCapsInfo, ModelOverride } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
 
 /** Where a value came from, in words (Dev mode tooltips and Model details). */
-export const FROM_LABEL = { override: 'your value', provider: "from the provider's list", 'built-in': 'built in', default: 'default', none: 'unknown', unknown: 'unknown' } as const
+export const FROM_LABEL = { override: 'your value', provider: "from the provider's list", 'built-in': 'built in', learned: 'learned this session', default: 'default', none: 'unknown', unknown: 'unknown' } as const
 
 const windowText = (n: number): string => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${n % 1024 === 0 ? n / 1024 : Math.round(n / 1000)}K` : String(n)) // 131072 and 128000 both read 128K
 

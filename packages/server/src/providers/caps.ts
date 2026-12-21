@@ -18,7 +18,7 @@ export interface ModelCaps {
   parallelTools: boolean
   /** A tool result that carries an image reaches the model (the computer tool's screenshots). Cursor and Grok: false until a live round trip passes. */
   imageResults: boolean
-  /** Can be held to a JSON schema. Data only here; the consumers come with MA-5. */
+  /** Can be held to a JSON schema. `review()` on the Chat Completions and OpenAI wires sends the schema only when true, else asks for text JSON. */
   structuredOutput: boolean
   /** Takes a reasoning-effort parameter. Sent only when true. */
   reasoning: boolean
@@ -104,6 +104,12 @@ export const providerCaps = (provider: AnyProviderId): ModelCaps => {
   return { contextWindow: DEFAULT_WINDOW, ...b, vision: b.vision ?? false, imageResults: b.imageResults ?? b.vision ?? false }
 }
 
+/** Models whose host refused `response_format` this process: they get text JSON from then on. Never written to settings. */
+const textOnly = new Set<string>()
+export function learnTextJson(model: string): void { const { provider, id } = splitModel(model); textOnly.add(`${provider}:${id}`) }
+/** Test hook. */
+export const resetLearnedForTest = (): void => textOnly.clear()
+
 export function capsOf(model: string): ModelCaps {
   return resolve(model).caps
 }
@@ -122,7 +128,9 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'];
     o?.[k] !== undefined ? { v: o[k]!, src: 'override' } : listed !== undefined ? { v: listed, src: 'provider' } : { v: dflt, src: 'built-in' }
   const tools = pick('tools', l?.tools, b.tools), documents = pick('documents', undefined, b.documents), parallel = pick('parallelTools', undefined, b.parallelTools)
   const imageResults = pick('imageResults', undefined, (b.imageResults ?? true) && !!vision) // a base of false (Cursor, Grok) stays false; otherwise images in results need a model that reads images
-  const structured = pick('structuredOutput', undefined, b.structuredOutput)
+  const structuredPicked = pick('structuredOutput', undefined, b.structuredOutput)
+  // the owner's override wins; a refusal this process saw beats the table (session only, never stored)
+  const structured: { v: boolean; src: 'override' | 'provider' | 'built-in' | 'learned' } = structuredPicked.src !== 'override' && textOnly.has(full) ? { v: false, src: 'learned' } : structuredPicked
   const from: ModelCapsInfo['from'] = {
     contextWindow: o?.contextWindow ? 'override' : l?.contextWindow ? 'provider' : table ? 'built-in' : 'default',
     vision: o?.vision !== undefined ? 'override' : l?.vision !== undefined ? 'provider' : visionKnown ? 'built-in' : 'unknown',

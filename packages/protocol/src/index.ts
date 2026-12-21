@@ -154,7 +154,7 @@ export interface ModelCapsInfo {
   priceOut?: number
   from: {
     contextWindow: 'override' | 'provider' | 'built-in' | 'default'; vision: 'override' | 'provider' | 'built-in' | 'unknown'; reasoning: 'override' | 'built-in'; price: 'override' | 'provider' | 'built-in' | 'none'
-    tools: CapSource; documents: CapSource; parallelTools: CapSource; imageResults: CapSource; structuredOutput: CapSource
+    tools: CapSource; documents: CapSource; parallelTools: CapSource; imageResults: CapSource; /** 'learned': the host refused the schema once, so this process sends text JSON (never stored). */ structuredOutput: CapSource | 'learned'
   }
 }
 /** `id` of a model here is the full '<provider>:<id>'. */

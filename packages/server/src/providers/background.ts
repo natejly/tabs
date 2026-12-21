@@ -4,7 +4,7 @@ import { allProviders } from './keys.js'
 import { priceOf, tierModel } from './models.js'
 
 /**
- * The Bot as a background run sees it. A Bot on a model that only runs attended chats (Claude plan) does its routines,
+ * The Bot as a background run sees it. A Bot on a model that only runs when the owner is in the chat (Cursor, Grok; the Claude plan runs unattended while it is on) does its routines,
  * heartbeats and wakes on the Background model instead, when the owner has picked one that can run unattended; otherwise it stays put and the client
  * throws NeedsUnattendedModel, which the UI answers with a picker that sets the Background model. The Bot's own model is never changed.
  */
@@ -21,10 +21,10 @@ export function unattendedAgent(ctx: Ctx, agent: Agent, source: string): Agent {
 
 const cost = (id: string): number => { const p = priceOf(id); return p ? p.in + p.out : Infinity }
 
-/** Connected models that can run unattended (the Claude plan cannot; Cursor and Grok chats are never a background pick), the cheapest suitable one first. */
+/** Connected models that can run unattended (Cursor and Grok chats cannot: the router refuses them off-chat; the Claude plan can while it is on), the cheapest suitable one first. */
 export async function backgroundChoices(ctx: Ctx): Promise<BackgroundModelInfo> {
   const list = await allProviders(ctx)
-  const rows = list.filter((p) => p.connected || p.custom).flatMap((p) => p.models.filter((m) => !/^(cursor|grok):/.test(m.id) && ctx.claude?.runsUnattended?.(m.id, 'routine') !== false).map((m) => ({ id: m.id, label: `${p.name}: ${m.label}`, provider: p.id })))
+  const rows = list.filter((p) => p.connected || p.custom).flatMap((p) => p.models.filter((m) => ctx.claude?.runsUnattended?.(m.id, 'routine') !== false).map((m) => ({ id: m.id, label: `${p.name}: ${m.label}`, provider: p.id })))
   const seen = new Set<string>()
   const options = rows.filter((r) => !seen.has(r.id) && !!seen.add(r.id))
   // The low tier of each provider is what Automatic picks for it; of those, the cheapest. Unpriced models sort last.

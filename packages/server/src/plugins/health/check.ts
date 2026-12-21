@@ -9,6 +9,7 @@ import { sessions as codeSessions } from '../claude-code/store.js'
 import { accounts, invalidId, needsGrant, permsOf } from '../google/client.js'
 import { backupStale } from '../backup/index.js'
 import { hasModelRoute } from '../onboarding/models.js'
+import { isCliChat, providerOf } from '../../providers/models.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.js'
@@ -72,6 +73,9 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     const names = jobs.slice(0, 3).map((j) => j.label).join(', ') + (jobs.length > 3 ? ', ...' : '')
     out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: turn on the Claude plan in ${SETTINGS_PATHS.connect}, move the Bot to a ChatGPT or local model, or turn the job off.`, go: { label: 'Open Models', navigate: 'settings:models' } })
   }
+  // A Cursor or Grok CLI Bot runs only when the owner is in the chat; its helper work (titles, notes, Auto mode) runs on the Background model. Say which.
+  const bg = backgroundFinding(ctx)
+  if (bg) out.push(bg)
   // Resume leaves Stop-all pauses in place on purpose (E29); this only reminds, it never resumes. While halted the owner knows.
   const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => !r.internal && r.paused && r.pausedBy === 'halt')
   if (stopped.length) {
@@ -80,6 +84,16 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in ${SETTINGS_PATHS.stopAll}.`, go: { label: 'Open Safety', navigate: 'settings:safety' } })
   }
   return out
+}
+
+/** Informational: which model a Cursor or Grok CLI Bot's background work runs on. Only for those Bots (policy: their CLI sign-in answers chats the owner is in); everyone else's helpers follow the Bot's own provider, so there is nothing to say. */
+function backgroundFinding(ctx: Ctx): Finding | undefined {
+  if (!hasModelRoute(ctx)) return undefined
+  const bot = ctx.agents.list().find((a) => a.kind === 'bot')
+  if (!bot || !isCliChat(providerOf(ctx.settings.modelFor(bot)))) return undefined
+  const low = ctx.settings.lowModel(bot)
+  const label = low.slice(low.indexOf(':') + 1)
+  return { id: 'background', parts: [low], title: `Background work runs on ${label}`, summary: `${providerOf(ctx.settings.modelFor(bot)) === 'grok' ? 'Grok' : 'Cursor'} runs only when you are in the chat, so summaries, notes and routines use ${label} instead. Fix: pick another Background model in ${SETTINGS_PATHS.connect} if you want a different one.`, go: { label: 'Open Models', navigate: 'settings:models' } }
 }
 
 /** Armed heartbeats and active routines whose Bot's model refuses unattended turns. Reminders never call the model. Cheap: no probing. */

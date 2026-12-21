@@ -6,7 +6,7 @@ import type { Tokens } from '../usage.js'
 import { capsOf } from './caps.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { PLAN_POLICY } from '../util.js'
-import { cutAtStop, failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
+import { cutAtStop, failure, GUARDED, fnTools, parts, postJson, ProviderError, reviewViaWire, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_OPENAI_KEY = 'Sign in with ChatGPT in Settings → Models to use OpenAI models'
 const BASE = 'https://api.openai.com/v1'
@@ -106,15 +106,17 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
       return fromResponse(await authed(req, async (token) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })), modelId)
     },
     async review(req: ReviewRequest) {
-      const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
-        model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
-        text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
-        ...(capsOf(req.model).reasoning ? { reasoning: { effort: 'low' } } : {}), // yes/no helpers must not run at the model's default effort
-      }, AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]), viaPlan ? PLAN_POLICY : undefined))))
-      req.onUsage?.(tokensFrom(m))
-      const text = m.content.find((b) => b.type === 'text')
-      if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
-      return JSON.parse(text.text)
+      return reviewViaWire('OpenAI', req, async (structured, user) => {
+        const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
+          model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: user }] }], store: false, stream: true,
+          ...(structured ? { text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } } } : {}),
+          ...(capsOf(req.model).reasoning ? { reasoning: { effort: 'low' } } : {}), // yes/no helpers must not run at the model's default effort
+        }, AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]), viaPlan ? PLAN_POLICY : undefined))))
+        req.onUsage?.(tokensFrom(m))
+        const text = m.content.find((b) => b.type === 'text')
+        if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
+        return text.text
+      })
     },
     /** The ChatGPT login is unmeasured: `slow` until real use says otherwise. */
     canComplete: () => 'slow',

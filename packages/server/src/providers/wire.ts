@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { log, logRoot } from '../log.js'
 import { redact } from '../redact.js'
+import { capsOf, learnTextJson } from './caps.js'
 
 /** Non-Anthropic HTTP failure; `describeApiError` turns it into the transcript message. */
 export class ProviderError extends Error {
@@ -252,4 +253,51 @@ export async function failure(provider: string, res: Response): Promise<Provider
     code: typeof code === 'string' ? code : undefined, requestId: requestIdOf(res),
     resetsInSeconds: typeof rs === 'number' ? rs : undefined, resetsAt: typeof ra === 'number' ? ra : undefined, retryAfter: Number.isFinite(hdr) && res.headers?.get('retry-after') ? hdr : undefined,
   })
+}
+
+/** Every top-level JSON object in free text, in order (a reply may wrap one in prose or a code fence). */
+export function* jsonObjects(text: string): Generator<unknown> {
+  for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) {
+    let depth = 0, inStr = false, esc = false
+    for (let j = i; j < text.length; j++) {
+      const c = text[j]!
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue }
+      if (c === '"') inStr = true
+      else if (c === '{') depth++
+      else if (c === '}' && --depth === 0) {
+        try { const v: unknown = JSON.parse(text.slice(i, j + 1)); if (v && typeof v === 'object' && !Array.isArray(v)) yield v } catch { /* not this one: try the next `{` */ }
+        break
+      }
+    }
+  }
+}
+export const firstJson = (text: string): unknown => jsonObjects(text).next().value
+/** A review answer: the reply when it is exactly one JSON object (a code fence aside), else the last object in it (a quoted example earlier in the text, or text an attacker put in the prompt, must not win). */
+export function reviewJson(text: string): unknown {
+  const bare = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  try { const v: unknown = JSON.parse(bare); if (v && typeof v === 'object' && !Array.isArray(v)) return v } catch { /* prose around it */ }
+  let last: unknown
+  for (const v of jsonObjects(text)) last = v
+  return last
+}
+
+/** The prompt tail for a host or model that cannot be held to a schema. */
+export const textSchemaPrompt = (user: string, schema: unknown): string => `${user}\n\nAnswer with one JSON object that matches this JSON schema, and nothing else:\n${JSON.stringify(schema)}`
+/** A 400 that blames the schema parameter (hosts word it differently), as opposed to a bad key or an overlong prompt. */
+const SCHEMA_REFUSED = /response_format|json_schema|schema/i
+/**
+ * `review()` for the HTTP wires. `ask(structured, user)` posts one request and returns the reply text.
+ * Structured when the model's caps say so; text JSON (schema in the prompt, `reviewJson` to parse) otherwise. A structured request that
+ * a 400 blames on the schema is retried once as text, and the model is remembered as text-only for this process (never stored).
+ */
+export async function reviewViaWire(provider: string, req: { model: string; user: string; schema: unknown }, ask: (structured: boolean, user: string) => Promise<string>): Promise<unknown> {
+  if (capsOf(req.model).structuredOutput) {
+    try { return JSON.parse(await ask(true, req.user)) } catch (e) {
+      if (!(e instanceof ProviderError && e.status === 400 && SCHEMA_REFUSED.test(e.message))) throw e
+      learnTextJson(req.model)
+    }
+  }
+  const out = reviewJson(await ask(false, textSchemaPrompt(req.user, req.schema)))
+  if (out === undefined) throw new ProviderError(provider, undefined, `${provider} did not answer with JSON.`, { code: 'no_json' })
+  return out
 }

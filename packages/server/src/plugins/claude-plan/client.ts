@@ -767,6 +767,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       return true
     },
     runsUnattended: () => deps.enabled(), // must agree with gate()
+    slowReview: () => true, // one CLI spawn per review
     limitedUntil: (_m, source) => (ATTENDED.has(source) ? 0 : planLimitedUntil()),
     stopAll() {
       let n = 0

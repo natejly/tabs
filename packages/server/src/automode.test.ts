@@ -172,6 +172,20 @@ test('blocked / always-allow surfaces, heartbeats and non-Auto Bots are not clas
   } finally { s.done() }
 })
 
+test('MA-5-8: a slow Background model (a CLI process per review) asks with a reason and never calls review; a normal client is unchanged', async () => {
+  const s = setup({ verdict: 'allow' })
+  try {
+    const run = () => classify(s.ctx, { toolName: 'box_shell', surface: 'box_shell', input: { command: 'ls' }, ownerMessages: ['hi'] })
+    assert.equal((await run()).verdict, 'allow')
+    assert.equal(s.calls.length, 1)
+    ;(s.fake as unknown as { slowReview: (m: string) => boolean }).slowReview = () => true
+    clearAutoCache() // the first allow was remembered
+    const v = await run()
+    assert.deepEqual([v.verdict, v.reason], ['ask', 'The Background model is too slow for Auto mode'])
+    assert.equal(s.calls.length, 1, 'review was not called again')
+  } finally { s.done() }
+})
+
 test('classify: one call on the Background model, untrusted-data instructions, secrets redacted, deny bar, fail-closed on junk and timeout', async () => {
   const s = setup({ verdict: 'deny', p: 0.5 })
   try {

@@ -1,5 +1,5 @@
-import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
-import { customProvider, listedModel, overrideOf } from './registry.js'
+import { isLocalRun, CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
+import { customProvider, listedFor, listedModel, overrideOf } from './registry.js'
 
 /** True for a built-in provider id. */
 export const isBuiltin = (p: string): p is ProviderId => (PROVIDER_IDS as string[]).includes(p)
@@ -91,8 +91,37 @@ const TIERS: Record<ProviderId, { medium: string; low: string }> = {
 }
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
-/** A custom provider has no known tiers: its own models stay on themselves (no cheaper sibling to guess). */
-export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) ? TIERS[provider][tier] : own)
+const SIZE_WORD = /(?:^|[^a-z])(nano|tiny|mini|flash|haiku|small|lite)(?![a-z])/i
+const BIG_WORD = /(?:^|[^a-z])(large|pro|max|opus|ultra|xl)(?![a-z])/i
+const SIZE_B = /(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])/i
+/** Smaller is cheaper: a size word counts as 0.5, else the parameter count in the id or label; undefined = no hint. */
+const sizeHint = (m: ModelInfo): number | undefined => {
+  const s = `${m.id.slice(m.id.indexOf(':') + 1)} ${m.label}`
+  if (SIZE_WORD.test(s)) return 0.5
+  const n = SIZE_B.exec(s)?.[1]
+  return n ? Number(n) : undefined
+}
+/** The cheapest model a provider last listed: cheapest priced, else the smallest size hint, else the first that is not a bigger sibling. undefined = no list cached. */
+function listedLow(provider: AnyProviderId): string | undefined {
+  const rows = listedFor(provider).filter((m) => isChatModel(m.id.slice(m.id.indexOf(':') + 1)))
+  if (!rows.length) return undefined
+  const cost = (m: ModelInfo): number => { const p = priceOf(m.id); return p ? p.in + p.out : Infinity }
+  const priced = rows.filter((m) => cost(m) < Infinity).sort((a, b) => cost(a) - cost(b))
+  if (priced.length) return priced[0]!.id
+  const hinted = rows.filter((m) => sizeHint(m) !== undefined).sort((a, b) => sizeHint(a)! - sizeHint(b)!)
+  if (hinted.length) return hinted[0]!.id
+  return (rows.find((m) => !BIG_WORD.test(m.label) && !BIG_WORD.test(m.id)) ?? rows[0]!).id
+}
+/**
+ * low = the cheapest model the provider last listed (Claude providers keep their table rows, which are their list); no list yet: the table.
+ * medium = the table row of a built-in with one; a local or custom provider keeps its own model (no cheaper or pricier sibling to guess).
+ */
+export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => {
+  if (!isBuiltin(provider)) return tier === 'low' ? listedLow(provider) ?? own : own
+  if (tier === 'medium' && own && isLocalRun(provider)) return own // a local server has no medium row to move to: the Bot's own model
+  if (tier === 'low' && provider !== 'anthropic' && provider !== 'claude-cli') return listedLow(provider) ?? TIERS[provider].low
+  return TIERS[provider][tier]
+}
 /** Fireworks ids drop `accounts/<org>/(models|routers)/` for labels and the price table. */
 const fwShort = (id: string) => id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '')
 /** Fireworks serverless, USD per 1M (fireworks.ai/pricing + two aggregators, checked 2026-11-09). Exact ids only: a new model stays unpriced until added. No cache-write charge, so cw = 1. */
@@ -160,7 +189,8 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
 }
 
 /**
- * Boot-time, idempotent: an unlisted OpenAI id from a generation whose catalog is complete (gpt-3/4/5, o-series, chatgpt) becomes the
+ * Boot-time, idempotent, and only when OpenAI's own list was fetched: an id that list still returns is kept; with no list cached nothing is rewritten.
+ * Otherwise an unlisted OpenAI id from a generation whose catalog is complete (gpt-3/4/5, o-series, chatgpt) becomes the
  * OpenAI default; `cheap` slots (reviewer, activity line) holding an old small-model id become the OpenAI background model.
  * Newer unlisted ids (the ChatGPT plan serves models the catalog lacks) and other providers pass through.
  */
@@ -168,6 +198,8 @@ const OLD_CHEAP = /^(gpt-5(\.\d)?-(nano|mini)|gpt-4\.1-(nano|mini)|gpt-4o-mini|o
 export function migrateOpenAi(m: string, cheap = false): string {
   const { provider, id } = splitModel(m)
   if (provider !== 'openai') return m
+  const list = listedFor('openai')
+  if (!list.length || list.some((x) => x.id === `openai:${id}`)) return m // offline at boot, or the provider still lists it: never rewrite by name
   if (cheap && OLD_CHEAP.test(id)) return OPENAI_CHEAP
   return openAiModel(id) || !/^(gpt-[345]|o\d|chatgpt)/.test(id) ? m : OPENAI_DEFAULT
 }

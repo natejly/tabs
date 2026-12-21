@@ -5,6 +5,8 @@ import local, { localEmbedCold, setListedForTest, setRuntimeForTest } from './in
 import { setLlamaPath } from '../retrieval/llama.js'
 import { classify8080, detectRuntime, embedAt, listAt, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
 import type { LocalRuntime } from '../../slots.js'
+import { setPlanConfig } from '../claude-plan/status.js'
+import { REVIEWER_MODEL } from '@boathouse/protocol'
 
 const row = (id: string, p: Partial<RuntimeRow> = {}): RuntimeRow => ({ id, installed: false, running: false, logprobs: true, embeddings: true, ...p })
 
@@ -81,11 +83,33 @@ test('sign-in providers keep their own low tier when a local server runs; a sign
     assert.equal(ctx.settings.lowModel(ctx.agents.update(ctx.agents.ensureMain().id, { model: 'openai:gpt-5' })), 'openai:gpt-6.1-terra') // nothing listed: no invented id
     setListedForTest(ctx, [{ id: 'local:llama3', label: 'llama3' }])
     const a = ctx.agents.ensureMain()
+    setPlanConfig(ctx, { enabled: true }) // plan on: the Claude Bot keeps its own tier (MA-5-7 covers plan off)
     const on = (model: string) => ctx.agents.update(a.id, { model })
     assert.equal(ctx.settings.lowModel(on('claude-cli:claude-opus-5-5')), 'claude-cli:claude-sonnet-5-5')
     assert.notEqual(ctx.settings.lowModel(on('opencode:x/y')), 'local:llama3')
     assert.notEqual(ctx.settings.lowModel(on('grok:grok-5')), 'local:llama3')
     assert.equal(ctx.settings.lowModel(on('openai:gpt-5')), 'local:llama3')
+    ;(stop as (() => void) | void)?.()
+  } finally { setRuntimeForTest(ctx, undefined); cleanup() }
+})
+
+test('MA-5-7: a claude-cli Bot with the plan off and a local server running gets a local Background model; plan on, no server, or an owner pick change nothing', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    setRuntimeForTest(ctx, { id: 'ollama', model: 'm' } as unknown as LocalRuntime)
+    const stop = await local.start!(ctx)
+    await new Promise((r) => setTimeout(r, 50))
+    setListedForTest(ctx, [{ id: 'local:llama3', label: 'llama3' }])
+    const a = ctx.agents.update(ctx.agents.ensureMain().id, { model: 'claude-cli:claude-opus-5-5' })
+    setPlanConfig(ctx, { enabled: true })
+    assert.equal(ctx.settings.lowModel(a), 'claude-cli:claude-sonnet-5-5', 'plan on: its own tier')
+    setPlanConfig(ctx, { enabled: false })
+    assert.equal(ctx.settings.lowModel(a), 'local:llama3')
+    assert.equal(ctx.settings.modelFor(a), 'claude-cli:claude-opus-5-5', 'the Bot model never changes')
+    ctx.settings.put({ reviewerModel: 'openai:gpt-5' }, 'owner')
+    assert.equal(ctx.settings.lowModel(a), 'openai:gpt-5', 'the owner pick comes first')
+    ctx.settings.put({ reviewerModel: REVIEWER_MODEL }, 'owner')
+    assert.notEqual(ctx.settings.lowModel(ctx.agents.update(a.id, { model: 'cursor:auto' })), 'local:llama3')
     ;(stop as (() => void) | void)?.()
   } finally { setRuntimeForTest(ctx, undefined); cleanup() }
 })

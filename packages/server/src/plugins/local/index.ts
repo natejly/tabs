@@ -15,6 +15,7 @@ import {
 import { CtxWeakMap } from '../../rawctx.js'
 import { rememberSecret } from '../../redact.js'
 import { noteModels } from '../../providers/registry.js'
+import { planConfig } from '../claude-plan/status.js'
 
 interface Saved { url: string; enc?: string; last4?: string; models?: string[] }
 const saved = (ctx: Ctx): Saved => {
@@ -206,7 +207,7 @@ const local: PluginManifest = {
     status: (ctx: Ctx) => statusFor(ctx, id),
   })),
   // no usable key or plan sign-in for a provider, but a local server runs: the low tier falls back to it.
-  // claude-cli and opencode sign in through their CLI (never a key), so they keep their own low tier.
+  // opencode, Cursor and Grok sign in through their CLI, so they keep their own low tier; the Claude plan does too while it is on (only a plan that is off leaves the Bot's provider unable to run).
   // session.js is imported lazily: it registers itself with providers/keys at load, which imports this file.
   start: (ctx) => {
     let dead = false
@@ -216,7 +217,7 @@ const local: PluginManifest = {
     const timer = setInterval(poll, 30_000); timer.unref()
     void import('../chatgpt/session.js').then(({ readFlag }) => {
       if (dead) return
-      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || isCliChat(p) || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : firstListedLocal(ctx))
+      ctx.settings.lowFallback = (p) => (p === 'opencode' || isCliChat(p) || (p === 'claude-cli' && planConfig(ctx).enabled) || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : firstListedLocal(ctx))
     })
     return () => { dead = true; clearInterval(timer); ctx.settings.lowFallback = undefined }
   },
