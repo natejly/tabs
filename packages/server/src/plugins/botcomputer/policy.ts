@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { dropKeywords, execRuns, gFold, gitSub, hasScript, inlineCodeDeletes, isInterpreter, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
+import { dropKeywords, envRuns, EXPORTERS, execRuns, gFold, gitSub, hasScript, inlineCodeDeletes, isInterpreter, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -43,6 +43,7 @@ const reportWrites = (head: string, a: string[]): boolean => {
   if (head === 'uniq') return ops.length >= 2
   if (head === 'rg') return flags.some((x) => /^--(pre|hostname-bin)(=|$)/.test(x))
   if (head === 'date') return flags.some((x) => /^(-s|--set)/.test(x))
+  if ((head === 'awk' || head === 'sed') && inlineCodeDeletes(head, a)) return true // the shared reader: unknown options and unreadable programs fail closed
   if (head === 'awk') return flags.some((x) => /^(-f|--file|-i|--include|--load)/.test(x)) || a.some((x) => /\bsystem\b|\||\bgetline\b|\bprintf?\b[^;}]*>|\bclose\b/.test(x) && !x.startsWith('-'))
   if (head === 'sed') {
     if (flags.some((x) => /^-[a-zA-Z]*[if]|^--(in-place|file)/.test(x))) return true
@@ -146,6 +147,7 @@ export function classify(i: PolicyInput): Verdict {
       while (toks.length && (/^[A-Za-z_]\w*=/.test(toks[0]!) || REDIR.test(toks[0]!))) { const r = REDIR.test(toks[0]!) && REDIR_OP.test(toks[0]!); lead.push(toks.shift()!); if (r && toks.length) lead.push(toks.shift()!) }
     } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
     const head = toks[0] ? gFold(word(toks[0]).toLowerCase()) : '' // grm is rm, gsudo is sudo
+    if (lead.some(envRuns) || (EXPORTERS.test(head) && toks.slice(1).some(envRuns))) set(unreadable('An environment assignment (GIT_*, PAGER, EDITOR, LD_*, BASH_ENV, NODE_OPTIONS, ...) that makes a program run'))
     checkPaths(redirTargets(seg), head) // a redirect target is a path whatever program, or none (`>/etc/x`, `exec 3>/etc/x`), it belongs to
     if (!head) continue
     const args = toks.slice(1)
@@ -157,6 +159,7 @@ export function classify(i: PolicyInput): Verdict {
     if (Object.hasOwn(WRAPPERS, head)) { // judge the real command the wrapper runs (its own flags and values removed, the command's kept whole), as one more command
       const p = peel(toks, new Set([head])) // one wrapper at a time: what is left is judged again, so `env sudo ls` still meets the sudo rule
       if (p.unsure) { set(i.autonomy === 'report' ? { v: 'deny', why: `Cannot tell what "${head}" runs (${p.unsure}); not allowed while you only report.` } : { v: 'queue', kind: 'untrusted_code', why: `Cannot tell what "${head}" runs (${p.unsure})` }); continue }
+      if (p.envs.some(envRuns)) set(unreadable('An environment assignment that makes a program run'))
       if (p.rest.length && !p.noExec) set(classify({ ...i, fed: i.fed || /\|/.test(command), command: p.rest.map(shq).join(' ') })) // fed: the wrapped program may read its code from the pipe (`curl x | env python3`)
       continue
     }
