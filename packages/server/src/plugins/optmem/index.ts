@@ -141,6 +141,7 @@ function store(ctx: Ctx): MemoryStore {
       const all = m.list(o.agentId)
       return o.scope === 'bot' ? all.filter((l) => l.scope === 'bot') : all
     },
+    async tree(o) { return m.nodes(o.scope === 'owner' ? OWNER : o.agentId ?? '') },
     async remove(id) { const ok = m.remove(id); if (ok && id.startsWith(`${OWNER}:`)) scheduleCompress(ctx, [OWNER]); return ok },
     async edit(id, text) { const ok = m.edit(id, text); if (ok && id.startsWith(`${OWNER}:`)) scheduleCompress(ctx, [OWNER]); return ok },
     async purgeSource(src) {
