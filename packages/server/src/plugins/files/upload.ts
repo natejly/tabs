@@ -2,7 +2,7 @@ import { libraryUploadError, type UploadKind } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { assertRoom, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'
-import { readUpload } from '../../uploads/multipart.js'
+import { allowStreamedUpload, readUpload } from '../../uploads/multipart.js'
 import { byExt, cleanName } from '../../uploads/detect.js'
 import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
@@ -58,6 +58,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   }
   const blobUrl = (blobId: string | undefined, name: string) => (blobId ? `/api/blobs/${blobId}?name=${encodeURIComponent(name)}` : undefined)
 
+  allowStreamedUpload('/api/files/upload')
+  allowStreamedUpload('/api/attachments')
   app.post('/api/files/upload', async (c) => {
     const { agentId, ownerKind, folder, name, staged } = await form(c, true)
     try {

@@ -106,6 +106,35 @@ test('isPaused: a daily-cap pause lifts when the cap is raised or Stop at the li
   assert.equal(u.isPaused('x'), true)
 })
 
+test('isPaused: a daily pause and a plain pause on one key never drop each other, in either order, per Bot and global', () => {
+  const cfg = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0.01, dailyUsdPerBot: 0.01 } }
+  const db = new Database(':memory:')
+  db.exec('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)')
+  const u = new Usage(db as never, () => cfg)
+  let now = Date.parse('2026-10-26T12:00:00Z')
+  u.now = () => now
+  u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
+  const lift = () => { cfg.budget = { ...cfg.budget, dailyUsdPerBot: 1_000_000, dailyUsdTotal: 1_000_000 } }
+  const raise = () => { cfg.budget = { ...cfg.budget, dailyUsdPerBot: 0.01, dailyUsdTotal: 0.01 } }
+  for (const key of ['x', '']) {
+    for (const order of ['plain-daily', 'daily-plain']) {
+      raise(); u.clearPauses(); now = Date.parse('2026-10-26T12:00:00Z')
+      if (order === 'plain-daily') { u.pause(key); u.pause(key, { daily: true }) } else { u.pause(key, { daily: true }); u.pause(key) }
+      assert.equal(u.isPaused('x'), true)
+      lift()
+      assert.equal(u.isPaused('x'), true, `${order} ${key || 'global'}: lifting the daily cap keeps the plain pause`)
+      raise()
+      assert.equal(u.isPaused('x'), true, 'the plain pause is not re-armed as a daily one: still paused')
+      now = Date.parse('2026-10-27T12:00:00Z')
+      assert.equal(u.isPaused('x'), false, 'next day both are clear')
+    }
+  }
+  raise(); u.clearPauses(); now = Date.parse('2026-10-26T12:00:00Z')
+  u.pause('x', { daily: true })
+  lift()
+  assert.equal(u.isPaused('x'), false, 'a daily pause alone lifts at once')
+})
+
 test('OpenAI-table pricing: openai:gpt-5.4 is priced from the OpenAI table; the bare id would be Opus', () => {
   const u = make()
   u.record({ agentId: 'a', source: 'codex', model: 'openai:gpt-5.4', tokens: t(1_000_000), billing: 'api_key' })

@@ -10,8 +10,9 @@ import { readStatus, serverStatus } from './status.js'
 
 export interface Target { url: string; code: string; name?: string }
 
-/** `<url> <code>` or one boathouse://join link. */
-export function parseTargets(pos: readonly string[]): Target[] | { error: string } {
+/** `<url> <code>` or one boathouse://join link. The code may instead come from BH_JOIN_CODE with just `<url>`: the SSH setup sends it that way so it never sits in a command line another user of the host can read with `ps`. */
+export function parseTargets(pos: readonly string[], env: NodeJS.ProcessEnv = process.env): Target[] | { error: string } {
+  if (pos.length === 1 && !pos[0]!.startsWith('boathouse://') && env.BH_JOIN_CODE) pos = [pos[0]!, env.BH_JOIN_CODE]
   if (pos[0]?.startsWith('boathouse://')) {
     if (pos.length !== 1) return { error: 'Give the boathouse://join link alone.' }
     const nodes = parseJoin(pos[0])

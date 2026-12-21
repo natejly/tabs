@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { setMachineLoad } from './machineload.js'
 import { Hono } from 'hono'
+import { clientKey } from './auth.js'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
 import type { Agent, AuthorizedBy, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcSubmitRequest, UcWatchEvent } from '@boathouse/protocol'
@@ -567,19 +568,24 @@ export class Bridge {
   }
 }
 
+const ADDR_AUDITS = 5
 /** Routes under /uc, authenticated with the machine credential (not the owner token). */
 export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record<string, unknown>) => void): Hono<{ Variables: { machineId: string } }> {
   const app = new Hono<{ Variables: { machineId: string } }>()
   const lastAudit = new Map<string, number>() // a revoked computer retries forever: one auth_failure line per machine per minute
+  const byAddr = new Map<string, number[]>() // the machine id is the caller's own word: a fresh id per request must not get a line each, so each address also gets at most ADDR_AUDITS a minute
 
   app.use('*', async (c, next) => {
     const machineId = c.req.header('x-machine-id')
     const cred = c.req.header('authorization')?.replace(/^Bearer /, '')
     if (!machineId || !cred || !bridge.verify(cred, machineId)) {
-      const key = machineId?.slice(0, 200) ?? '', now = Date.now()
-      if (now - (lastAudit.get(key) ?? 0) > 60_000) {
+      const key = machineId?.slice(0, 200) ?? '', now = Date.now(), addr = clientKey(c)
+      const recent = (byAddr.get(addr) ?? []).filter((t) => now - t < 60_000)
+      if (byAddr.size > 1000) byAddr.clear()
+      if (now - (lastAudit.get(key) ?? 0) > 60_000 && recent.length < ADDR_AUDITS) {
         if (lastAudit.size > 1000) lastAudit.clear()
         lastAudit.set(key, now)
+        byAddr.set(addr, [...recent, now])
         audit?.('auth_failure', { scope: 'machine', machineId: machineId?.slice(0, 200), path: new URL(c.req.url).pathname }) // H6: never the credential
       }
       return c.json({ error: 'unauthorized' }, 401)

@@ -30,7 +30,12 @@ export const backgroundPaused = (ctx: Ctx): string | undefined => (ctx.settings.
 export const LEASE_TTL_MS = 45_000
 const leases = new Map<string, number>()
 let anyLease = false
-export function touchLease(scope: string, now = Date.now(), ttl = LEASE_TTL_MS): void { anyLease = true; leases.set(scope, now + ttl); for (const [k, v] of leases) if (v < now) leases.delete(k) }
+const MAX_LEASES = 500
+export function touchLease(scope: string, now = Date.now(), ttl = LEASE_TTL_MS): void {
+  for (const [k, v] of leases) if (v < now) leases.delete(k)
+  if (leases.size >= MAX_LEASES && !leases.has(scope)) return // a flood of scope names cannot grow the map; real scopes are a few sessions
+  anyLease = true; leases.set(scope, now + ttl)
+}
 export function leased(scope: string, now = Date.now()): boolean { return (leases.get(scope) ?? 0) > now }
 /** Work for `scope` may run: always on Balanced and Performance; on Battery saver only while a client looks at it. A server nobody ever reported to (no app attached since boot) is not starved. */
 export function lookedAt(ctx: Ctx, scope: string, now = Date.now()): boolean {
