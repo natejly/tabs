@@ -78,3 +78,19 @@ test('blur budget: the glass files declare at most 3 blur layers', () => {
   for (const c of all) for (const r of rules(c)) if (/backdrop-filter\s*:\s*blur/.test(r.body)) for (const s of r.sel.split(',')) selectors.add(s.trim().replace(/^html\.glass\s*/, ''))
   for (const s of selectors) assert.match(s, /g-(surface|edge)|settings-scrim/, s)
 })
+
+// LGR-6 classic parity: the Tile markup (the only thing every classic rail item goes through) is the build markup.
+test('classic parity: Tile renders the same button and Tip as origin/build with glass off', () => {
+  const norm = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
+  const fx = readFileSync(new URL('./fixtures/build-rail-tile-classic.txt', import.meta.url), 'utf8').split('\n').filter((l) => !l.startsWith('//')).join('\n')
+  const tile = tsx.slice(tsx.indexOf('function Tile('), tsx.indexOf('type Menu ='))
+  const btn = tile.slice(tile.indexOf('<button'), tile.indexOf('</button>') + '</button>'.length)
+  const ret = tile.match(/ {2}return <Tip[^\n]*/)![0]
+  assert.equal(norm(`${btn}\n${ret}`), norm(fx))
+})
+
+test('classic parity: glass-only markup in Sidebar.tsx is just the foot New Bot button', () => {
+  const uses = tsx.split('\n').filter((l) => /\bglass\b/.test(l) && !/useGlass/.test(l))
+  assert.equal(uses.length, 1)
+  assert.match(uses[0]!, /rail-new/)
+})
