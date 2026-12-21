@@ -16,7 +16,7 @@ struct WorkflowsView: View {
         List {
             if servers.count > 1 {
                 Section { Picker("Server", selection: $server) {
-                    ForEach(servers) { s in Text(s.self == true ? "This server" : s.label + (s.online ? "" : " (offline)")).tag(s.id) }
+                    ForEach(servers) { s in Text(s.`self` == true ? "This server" : s.label + (s.online ? "" : " (offline)")).tag(s.id) }
                     Text("All servers").tag("all")
                 } }
             }

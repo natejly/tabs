@@ -17,11 +17,12 @@ const ran: string[] = []
 const mk = (script: ConstructorParameters<typeof FakeClaude>[0]) => {
   const m = makeCtx(new FakeClaude(script))
   m.ctx.plugins.register({
-    id: 'mcp:mailer', name: 'Mailer', icon: 'mail', version: '1', description: 'sends', hot: ['send_thing', 'drop_thing', 'save_thing'], outbound: ['send_thing'], defaultEnabled: false,
+    id: 'mcp:mailer', name: 'Mailer', icon: 'mail', version: '1', description: 'sends', hot: ['send_thing', 'drop_thing', 'save_thing', 'long_thing'], outbound: ['send_thing'], defaultEnabled: false,
     tools: [
       { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send thing', run: async () => (ran.push('sent'), 'sent') },
       { name: 'save_thing', description: 'save', write: true, properties: {}, required: [], summary: () => 'Save thing', run: async () => (ran.push('sent'), 'saved') },
       { name: 'drop_thing', description: 'drop', write: true, properties: {}, required: [], destructive: () => true, summary: () => 'Drop thing', run: async () => (ran.push('dropped'), 'dropped') },
+      { name: 'long_thing', description: 'long', write: true, properties: {}, required: [], destructive: () => true, summary: () => 'L'.repeat(400), run: async () => 'long' },
     ],
   })
   const main = m.ctx.agents.ensureMain()
@@ -175,6 +176,24 @@ test('allowTools: deduped and sorted; empty clears; GET /api/approvals and deny-
     await ctx.loop.idle(main.id)
     assert.deepEqual(await (await app.request('/api/approvals', { headers: H })).json(), [])
   } finally { cleanup() }
+})
+
+test('GET /api/approvals carries the card text and flags a cut one (detailCut), so a phone offers Deny only', async () => {
+  const { ctx, main, cleanup } = mk([[toolUse('t1', 'drop_thing', {})], [text('ok')]])
+  const { ctx: ctx2, main: main2, cleanup: cleanup2 } = mk([[toolUse('t1', 'long_thing', {})], [text('ok')]])
+  try {
+    const H = { authorization: 'Bearer tok' }
+    await go(ctx, main.id, 'a')
+    await waitFor(() => cards(ctx, main.id).some((c) => c.status === 'pending'))
+    const short = (await (await createApp(ctx, 'tok').request('/api/approvals', { headers: H })).json()) as { detail?: string; detailCut?: true }[]
+    assert.equal(short[0]!.detailCut, undefined)
+    assert.equal(typeof short[0]!.detail, 'string')
+    await go(ctx2, main2.id, 'a')
+    await waitFor(() => cards(ctx2, main2.id).some((c) => c.status === 'pending'))
+    const long = (await (await createApp(ctx2, 'tok').request('/api/approvals', { headers: H })).json()) as { summary: string; detailCut?: true }[]
+    assert.equal(long[0]!.summary.length, 300)
+    assert.equal(long[0]!.detailCut, true)
+  } finally { cleanup(); cleanup2() }
 })
 
 test('normDomain / domainTrusted: wildcard, subdomains, junk and bare suffixes', () => {
