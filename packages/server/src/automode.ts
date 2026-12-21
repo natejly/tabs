@@ -106,7 +106,6 @@ export async function classify(ctx: Ctx, a: { toolName: string; surface: string;
     const low = ctx.settings.lowModel(agent)
     // A local Bot, or a provider with no medium tier, keeps its own model (tierModel falls back to it).
     const model = profile.tier === 'low' || !agent ? low : tierModel(profile.tier, ctx.settings.modelFor(agent), low) || ctx.settings.modelFor(agent)
-    if (ctx.claude.slowReview?.(model)) return ask('The Background model is too slow for Auto mode') // would only time out after spawning a process
     const signal = AbortSignal.timeout(a.timeoutMs ?? profile.timeoutMs)
     const r = (await raceAbort(ctx.claude.review({
       model,

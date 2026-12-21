@@ -115,8 +115,6 @@ export interface ClaudeClient {
   prewarm?(req: TurnRequest): Promise<BetaMessage>
   /** False when this client would refuse a turn of this source on this model. Optional so fakes can omit it. */
   runsUnattended?(model: string, source: string): boolean
-  /** True when `review` on this model takes longer than a prompt's wait allows (a CLI process per call). Auto mode asks instead of waiting on it. Optional: absent reads as not slow. */
-  slowReview?(model: string): boolean
   /** When a background turn on this model could run again (ms), or 0 when it can run now: the Claude plan ran out and named its reset. */
   limitedUntil?(model: string, source: string): number
   /** Stop only the model step now in flight for this chat, keeping its session and history, so the loop can deliver an owner steer next. False when nothing is in flight or the client cannot. Optional. */
@@ -529,7 +527,6 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     ...(inner.canComplete && { canComplete: (m: string) => inner.canComplete!(m) }),
     ...(inner.limitedUntil && { limitedUntil: (m: string, s: string) => inner.limitedUntil!(m, s) }),
     ...(inner.runsUnattended && { runsUnattended: (m: string, s: string) => inner.runsUnattended!(m, s) }),
-    slowReview: (m: string) => inner.slowReview?.(m) ?? false, // read at call time: the inner client may gain it later
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
         before(req.agentId, 'prewarm', req.model)

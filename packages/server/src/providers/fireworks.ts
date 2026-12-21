@@ -3,7 +3,7 @@ import type { BetaMessage, ClaudeClient, Completion, CompletionRequest, ReviewRe
 import { capsOf } from './caps.js'
 import { describeModel, isBuiltin, isCliChat, splitModel } from './models.js'
 import { customProvider } from './registry.js'
-import { failure, GUARDED, fnTools, parts, postJson, ProviderError, reviewViaWire, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
+import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_FIREWORKS_KEY = 'No Fireworks API key: add one in Settings → Models'
 const BASE = 'https://api.fireworks.ai/inference/v1'
@@ -148,19 +148,17 @@ export function createFireworks(o: { key(model?: string): string | undefined; fe
       return fromChat(acc)
     },
     async review(req: ReviewRequest) {
-      return reviewViaWire(name, req, async (structured, user) => {
-        const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(req.model), {
-          model: splitModel(req.model).id,
-          messages: [{ role: 'system', content: req.system }, { role: 'user', content: user }],
-          ...(structured ? { response_format: { type: 'json_schema', json_schema: { name: 'review', schema: req.schema } } } : {}), // a host that rejects it gets text JSON instead
-        }, req.signal, { retries: 0, timeoutMs: REVIEW_TIMEOUT_MS }) // non-streamed: headers arrive only when generation is done
-        const j = (await res.json()) as any
-        const cached = j.usage?.prompt_tokens_details?.cached_tokens ?? 0
-        req.onUsage?.({ input: (j.usage?.prompt_tokens ?? 0) - cached, output: j.usage?.completion_tokens ?? 0, cacheRead: cached, cacheWrite: 0, serverTools: 0 })
-        const text = j.choices?.[0]?.message?.content
-        if (typeof text !== 'string') throw new Error('Reviewer returned no text')
-        return text
-      })
+      const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(req.model), {
+        model: splitModel(req.model).id,
+        messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
+        response_format: { type: 'json_schema', json_schema: { name: 'review', schema: req.schema } },
+      }, req.signal, { retries: 0, timeoutMs: REVIEW_TIMEOUT_MS }) // non-streamed: headers arrive only when generation is done
+      const j = (await res.json()) as any
+      const cached = j.usage?.prompt_tokens_details?.cached_tokens ?? 0
+      req.onUsage?.({ input: (j.usage?.prompt_tokens ?? 0) - cached, output: j.usage?.completion_tokens ?? 0, cacheRead: cached, cacheWrite: 0, serverTools: 0 })
+      const text = j.choices?.[0]?.message?.content
+      if (typeof text !== 'string') throw new Error('Reviewer returned no text')
+      return JSON.parse(text)
     },
   }
 }
