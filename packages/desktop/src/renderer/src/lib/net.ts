@@ -67,10 +67,10 @@ export function errorFrom(status: number, text: string, statusText: string): Api
 }
 
 /** One authenticated JSON call: timeout over the whole exchange (headers and body), one refresh + retry on 401. */
-export async function request<T>(env: ReqEnv, method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+export async function request<T>(env: ReqEnv, method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS, opts?: RequestOpts): Promise<T> {
   const once = async (): Promise<T> => {
     const conn = await env.getConnection()
-    return withTimeout(timeoutMs, undefined, async (signal) => {
+    return withTimeout(timeoutMs, opts?.signal, async (signal) => {
       const res = await env.fetch(conn.url + path, {
         method,
         signal,
@@ -82,30 +82,39 @@ export async function request<T>(env: ReqEnv, method: string, path: string, body
       return (asText ? text : text ? JSON.parse(text) : undefined) as T
     })
   }
-  return withAuthRetry(env, once)
+  return withAuthRetry(env, once, opts)
 }
 
-/** Run `once`; on a 401 refresh the token and try again once. A 401 that survives marks the sign-in expired. */
-export async function withAuthRetry<T>(env: Pick<ReqEnv, 'refresh' | 'onAuthExpired' | 'onAuthOk'>, once: () => Promise<T>): Promise<T> {
+export interface RequestOpts {
+  /** Cancels the call (and any retry). */
+  signal?: AbortSignal
+  /** A 401 is rethrown but does not mark the sign-in expired: for background calls the owner did not ask for. */
+  quiet?: boolean
+}
+
+/** Run `once`; on a 401 refresh the token and try again once. A 401 that survives marks the sign-in expired (unless `quiet`). An aborted `signal` skips the refresh and the retry. */
+export async function withAuthRetry<T>(env: Pick<ReqEnv, 'refresh' | 'onAuthExpired' | 'onAuthOk'>, once: () => Promise<T>, opts?: RequestOpts): Promise<T> {
   const is401 = (e: unknown) => e instanceof ApiError && e.status === 401
+  const expired = () => { if (!opts?.quiet) env.onAuthExpired?.() }
   try {
     const r = await once()
     env.onAuthOk?.()
     return r
   } catch (e) {
-    if (!is401(e)) throw e
+    if (!is401(e) || opts?.signal?.aborted) throw e
     const ok = env.refresh ? await env.refresh().catch(() => false) : false
+    if (opts?.signal?.aborted) throw opts.signal.reason ?? e
     if (ok) {
       try {
         const r = await once()
         env.onAuthOk?.()
         return r
       } catch (e2) {
-        if (is401(e2)) env.onAuthExpired?.()
+        if (is401(e2)) expired()
         throw e2
       }
     }
-    env.onAuthExpired?.()
+    expired()
     throw e
   }
 }
