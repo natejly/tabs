@@ -24,7 +24,12 @@ const providers: PluginManifest = {
   routes: (app, ctx) => {
     app.get('/api/providers', async (c) => c.json(await allProviders(ctx)))
     app.get('/api/providers/background-model', async (c) => c.json(await backgroundChoices(ctx)))
-    app.get('/api/providers/caps', (c) => c.json(capsInfo(c.req.query('model') || ctx.settings.get().model)))
+    // With `model`: that model's caps. Without: one row per usable model in the connected lists (the picker's chips, one call per open). Read only.
+    app.get('/api/providers/caps', async (c) => {
+      const model = c.req.query('model')
+      if (model) return c.json(capsInfo(model))
+      return c.json((await allProviders(ctx)).flatMap((p) => p.models.map((m) => capsInfo(m.id))))
+    })
   },
 }
 export default providers

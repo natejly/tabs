@@ -169,6 +169,24 @@ test('provider: computer follows the model vision flag; Claude always, cursor an
   } finally { cleanup() }
 })
 
+test('MA-3 9: the computer tool follows capability data (vision and imageResults), never a provider name', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const has = (model: string) => buildSnapshot(ctx, main, { provider: model.split(':')[0] as any, model }).defs.some((d) => d.name === 'computer')
+    const ids = ['openai:gpt-5', 'local:llava-1.6', 'local:llama-3-8b', 'cursor:auto', 'grok:default']
+    const none = [true, true, false, false, false]
+    ids.forEach((m, i) => assert.equal(has(m), none[i], `${m} with no override`))
+    const run = (over: Record<string, any>, want: boolean[], label: string) => {
+      ctx.settings.put({ modelOverrides: Object.fromEntries(ids.map((m) => [m, over])) }, 'owner')
+      ids.forEach((m, i) => assert.equal(has(m), want[i], `${m} ${label}`))
+    }
+    run({ vision: true }, [true, true, true, false, false], 'vision only')
+    run({ vision: true, imageResults: true }, [true, true, true, true, true], 'vision and imageResults (the owner took responsibility)')
+    run({ imageResults: false }, [false, false, false, false, false], 'imageResults false')
+  } finally { cleanup() }
+})
+
 test('loop: an approved click runs; the tool_call audit row has no typed text', async () => {
   const f = fake()
   const claude = new FakeClaude([[toolUse('t1', 'computer', { action: 'type', text: 'topsecret' })], [text('done')]])
