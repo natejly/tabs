@@ -42,6 +42,8 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Stays out of a new Bot's starting list (and out of "On for new Bots") even when `defaultEnabled`; the owner adds it per Bot. Stored Bots are never touched. */
+  optIn?: boolean
   /** Slot implementations this plugin offers (built-in plugins only). */
   provides?: Provision[]
   /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */
