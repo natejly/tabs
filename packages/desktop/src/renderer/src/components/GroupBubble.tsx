@@ -1,13 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { editGroup, GROUP_COLORS, ungroup, type TabGroup } from '../lib/tabGroups'
 import { LayerPortal } from './BotWebHost'
-import { useDismiss } from '../ui/hooks'
 import { t } from '../../../shared/i18n'
+import { useDismiss } from '../ui/hooks'
 
 /** Chrome's group editor bubble: a name field, the nine colours, then new tab in group, ungroup and close group. It sits in the webview layer, above the page (like the tab menu). */
 export function GroupBubble({ group, anchor, onClose, onNewTab, onMoveWindow, onCloseGroup }: { group: TabGroup; anchor: HTMLElement; onClose(): void; onNewTab(): void; /** Absent without the desktop bridge. */ onMoveWindow?(): void; onCloseGroup(): void }) {
   const ref = useRef<HTMLDivElement>(null)
-  useDismiss({ active: true, onDismiss: onClose, inside: [ref] }) // outside press and Escape, innermost layer only
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('input')?.focus()
     const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.stopPropagation(); onClose() } }
