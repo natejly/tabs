@@ -19,6 +19,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 }
 
 test('PR and Issues pages open from the Coding pane; the PR view opens without Dev mode', async ({ page, env }) => {
+  test.skip(test.info().project.name.startsWith('small'), 'in a small window the chat covers the Stage the New tab opens in; the large runs cover this flow')
   test.setTimeout(180_000)
   const wsmode = () => env.app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('chord.wsmode')?.enabled)
 
