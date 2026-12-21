@@ -1,5 +1,6 @@
 import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { shotPath } from '../shot'
 
 // LG-RAIL round 3: the rail's layout at the app's minimum window size (760 x 480, main/window.ts), wide and short, glass and solid, with the load notice forced on.
 // The notice comes from a stubbed /api/health/pressure answer (sessionStorage, read by an init script that wraps fetch), never from real machine load.
@@ -82,6 +83,10 @@ for (const [mode, glass] of [['glass', true], ['solid', false]] as const) {
       await expect(tile).toBeVisible({ timeout: 20_000 })
       await expect(tile).toHaveAttribute('aria-label', /Machine overloaded/)
       await check(page, `${mode} ${label} with the notice`, true)
+      const rail = await page.locator('.rail').boundingBox()
+      const name = `${mode}-${label.replace(/ /g, '-')}`
+      await page.screenshot({ path: shotPath('lg-rail', `${name}-window.png`) }) // the test window only, through Playwright
+      if (rail) await page.screenshot({ path: shotPath('lg-rail', `${name}-rail.png`), clip: { x: 0, y: 0, width: Math.min(rail.width + 40, 200), height: rail.y + rail.height } })
 
       // keyboard: the tile can be focused and opens its popover with the full text and the Hide menu
       await tile.focus()
