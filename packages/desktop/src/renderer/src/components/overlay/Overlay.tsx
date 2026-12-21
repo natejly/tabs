@@ -5,6 +5,7 @@ import { firstLine, newOthers, newQuestions, parseSse, questionText, rateLimiter
 import { Spinner, Button } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
+import { t } from '../../../../shared/i18n'
 
 interface Card { id: number; title: string; answer: string; sources: { title: string; fileId?: string }[]; model?: string; error?: string; streaming: boolean }
 type AskBody = { kind: MeetingAssistKind; q?: string; segId?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }
@@ -162,36 +163,36 @@ export function Overlay() {
   return (
     <div className="ov">
       <div className="ov-head">
-        <span className="ov-title">{meeting?.title || 'Meetings'}</span>
-        <Button aria-label={compact ? 'Expand' : 'Compact'} onClick={() => void toggleCompact()} variant="ghost" size="sm"><Icon name="chevron" size={14} /></Button>
-        <Button aria-label="Hide" onClick={() => void ow().hide()} variant="ghost" size="sm"><Icon name="x" size={14} /></Button>
+        <span className="ov-title">{meeting?.title || t('Meetings')}</span>
+        <Button aria-label={compact ? t('Expand') : t('Compact')} onClick={() => void toggleCompact()} variant="ghost" size="sm"><Icon name="chevron" size={14} /></Button>
+        <Button aria-label={t('Hide')} onClick={() => void ow().hide()} variant="ghost" size="sm"><Icon name="x" size={14} /></Button>
       </div>
       {compact ? (
-        <div className="ov-line">{newest ? (newest.answer ? firstLine(newest.answer) : newest.error ?? '...') : meeting ? 'Listening' : 'No meeting'}</div>
+        <div className="ov-line">{newest ? (newest.answer ? firstLine(newest.answer) : newest.error ?? '...') : meeting ? t('Listening') : t('No meeting')}</div>
       ) : !meeting ? (
         <div className="ov-cards">
-          <p className="hint">No meeting.</p>
-          <Button onClick={() => void ow().openMain()} size="sm">Open Tabs</Button>
+          <p className="hint">{t('No meeting.')}</p>
+          <Button onClick={() => void ow().openMain()} size="sm">{t('Open Tabs')}</Button>
         </div>
       ) : (
         <>
           <div className="ov-cards">
             {screenErr && (
-              <p className="error-text">{errText(screenErr.message)} {screenErr.denied && <Button onClick={() => void ow().openScreenSettings()} size="sm">Open Settings</Button>}</p>
+              <p className="error-text">{errText(screenErr.message)} {screenErr.denied && <Button onClick={() => void ow().openScreenSettings()} size="sm">{t('Open Settings')}</Button>}</p>
             )}
-            {!newest && !screenErr && <p className="hint">Listening.</p>}
+            {!newest && !screenErr && <p className="hint">{t('Listening.')}</p>}
             {newest && <CardView c={newest} />}
             {older.length > 0 && (
               <details className="ov-history">
-                <summary>History ({older.length})</summary>
+                <summary>{t('History ({length})', { length: older.length })}</summary>
                 {older.map((c) => <CardView key={c.id} c={c} />)}
               </details>
             )}
           </div>
           <div className="ov-ask">
-            <input aria-label="Ask" placeholder="Ask anything" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit() }} />
-            <Button onClick={() => void ask({ kind: 'say' }, 'What should I say')} size="sm">What should I say</Button>
-            <Button onClick={screen} size="sm">My screen</Button>
+            <input aria-label={t('Ask')} placeholder={t('Ask anything')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit() }} />
+            <Button onClick={() => void ask({ kind: 'say' }, 'What should I say')} size="sm">{t('What should I say')}</Button>
+            <Button onClick={screen} size="sm">{t('My screen')}</Button>
           </div>
         </>
       )}
@@ -204,9 +205,9 @@ function CardView({ c }: { c: Card }) {
   return (
     <div className="ov-card">
       <b>{c.title}</b>
-      {c.streaming && !c.answer && <Spinner label="Answering" />}
+      {c.streaming && !c.answer && <Spinner label={t('Answering')} />}
       <Markdown text={c.answer} streaming={c.streaming} />
-      {c.sources.length > 0 && <div className="hint">From: {c.sources.map((s) => s.title).join(', ')}</div>}
+      {c.sources.length > 0 && <div className="hint">{t('From: {v0}', { v0: c.sources.map((s) => s.title).join(', ') })}</div>}
       {c.error && <div className="error-text">{c.error}</div>}
     </div>
   )

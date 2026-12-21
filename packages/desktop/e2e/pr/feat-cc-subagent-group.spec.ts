@@ -82,7 +82,7 @@ test('settled: three parallel subagents are one collapsed card, then a row each,
   await expect(group.getByTestId('tl-agent')).toHaveCount(3)
   await expect(group.getByTestId('tl-agent').first()).toContainText('Research transcript rows')
   await expect(group.getByTestId('tl-agent').first()).toContainText('Stacked avatars') // the result line
-  await group.getByTestId('tl-agent').first().locator('.tl-agent-head').click() // a child opens its own steps
+  await group.getByTestId('tl-agent').first().locator('.tl-agent-head').click({ modifiers: ['ControlOrMeta'] }) // a child opens its own steps
   await expect(group.locator('.tl-agent-body').first()).toContainText('Read 1 file and searched code 1 time')
   await shot(page, 'group-expanded', info)
 })

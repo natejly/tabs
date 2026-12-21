@@ -7,6 +7,8 @@ import { buildCron, FREQUENCIES, localInput, pluginEvents, routineBlocker, WEEKD
 import { ErrorBanner } from '../pages/common'
 import { Field, Button, Checkbox, Select, Dialog } from '../ui'
 import { triggerFields } from './triggerFields'
+import { CodeTargetFields, codeBlocker, codeOf, EMPTY_CODE, type CodeForm } from '../plugins/routines/CodeTarget'
+import { t } from '../../../shared/i18n'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
 
@@ -15,7 +17,7 @@ export function AddRoutine({ agentId, setting, variant, size = 'sm', className }
   const [open, setOpen] = useState(false)
   return (
     <>
-      <div className={`row add-routine-btn${className ? ` ${className}` : ''}`} data-setting={setting}><Button onClick={() => setOpen(true)} variant={variant} size={size}>Add routine</Button></div>
+      <div className={`row add-routine-btn${className ? ` ${className}` : ''}`} data-setting={setting}><Button onClick={() => setOpen(true)} variant={variant} size={size}>{t('Add routine')}</Button></div>
       {open && <AddRoutineDialog agentId={agentId} onClose={() => setOpen(false)} />}
     </>
   )
@@ -38,6 +40,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
   const [key, setKey] = useState('')
   const [acct, setAcct] = useState('')
   const [until, setUntil] = useState(false)
+  const [code, setCode] = useState<CodeForm>(EMPTY_CODE)
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<unknown>(null)
@@ -59,35 +62,35 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
     try {
       await api.createRoutine(reminderMode
         ? { agentId: bot, name: name.trim(), reminder: reminder.trim(), trigger: trigger() }
-        : { agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until })
+        : { agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until, ...(codeOf(code) ? { code: codeOf(code)! } : {}), ...(code.gate.trim() ? { gate: code.gate.trim() } : {}) })
       onSaved?.()
       onClose()
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  const blocker = routineBlocker({ name, text: reminderMode ? reminder : prompt, reminderMode, hasBot: !!bot, onceAt: kind === 'once' ? new Date(at).getTime() : undefined })
+  const blocker = (!reminderMode && codeBlocker(code)) || routineBlocker({ name, text: reminderMode ? reminder : prompt, reminderMode, hasBot: !!bot, onceAt: kind === 'once' ? new Date(at).getTime() : undefined })
   const ready = !blocker
   const promptOver = !reminderMode && !!prompt.trim() && !!blocker && blocker.includes('over the')
   return (
     <Dialog
-      title="Add routine" size="md" onClose={onClose}
+      title={t('Add routine')} size="md" onClose={onClose}
       footer={<>
         {blocker && <span className="hint grow" id="add-routine-why" role="status">{blocker}</span>}
-        <Button type="button" onClick={onClose}>Cancel</Button>
-        <Button type="submit" form="add-routine-form" disabled={busy || !ready} aria-describedby={blocker ? 'add-routine-why' : undefined} loading={busy} variant="primary">Save</Button>
+        <Button type="button" onClick={onClose}>{t('Cancel')}</Button>
+        <Button type="submit" form="add-routine-form" disabled={busy || !ready} aria-describedby={blocker ? 'add-routine-why' : undefined} loading={busy} variant="primary">{t('Save')}</Button>
       </>}
     >
-    <form id="add-routine-form" className="stack add-routine" aria-label="Add routine" onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
+    <form id="add-routine-form" className="stack add-routine" aria-label={t('Add routine')} onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!agentId && (
-        <Field label="Bot or crew">{(id) => (
-          <Select id={id} label="Bot or crew" value={bot} onChange={setBot} options={[...bots.map((a) => ({ value: a.id, label: a.name, group: 'Bots' })), ...crews.crews.map((c) => ({ value: c.id, label: c.name, group: 'Crews' }))]} />
+        <Field label={t('Bot or crew')}>{(id) => (
+          <Select id={id} label={t('Bot or crew')} value={bot} onChange={setBot} options={[...bots.map((a) => ({ value: a.id, label: a.name, group: 'Bots' })), ...crews.crews.map((c) => ({ value: c.id, label: c.name, group: 'Crews' }))]} />
         )}</Field>
       )}
-      <Field label="Name">{(id) => <input id={id} className="input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />}</Field>
-      <Field label="Type">
+      <Field label={t('Name')}>{(id) => <input id={id} className="input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />}</Field>
+      <Field label={t('Type')}>
         {(id) => (
-          <Select id={id} label="Type" value={reminderMode ? 'reminder' : 'work'} options={[{ value: 'work', label: 'Work' }, { value: 'reminder', label: 'Reminder' }]} onChange={(v) => {
+          <Select id={id} label={t('Type')} value={reminderMode ? 'reminder' : 'work'} options={[{ value: 'work', label: t('Work') }, { value: 'reminder', label: t('Reminder') }]} onChange={(v) => {
             const r = v === 'reminder'
             setReminderMode(r)
             if (r && kind !== 'schedule' && kind !== 'once') { setKind('schedule'); setKey(''); setAcct('') }
@@ -95,34 +98,35 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
         )}
       </Field>
       {reminderMode
-        ? <Field label="Reminder message">{(id) => <input id={id} className="input" value={reminder} maxLength={500} required onChange={(e) => setReminder(e.target.value)} />}</Field>
-        : <Field label="What should the Bot do?">{(id) => <><textarea id={id} className="textarea" rows={3} value={prompt} aria-invalid={promptOver || undefined} onChange={(e) => setPrompt(e.target.value)} />{promptOver && <p className="error-text" role="alert">{blocker}</p>}</>}</Field>}
-      <Field label="When">
+        ? <Field label={t('Reminder message')}>{(id) => <input id={id} className="input" value={reminder} maxLength={500} required onChange={(e) => setReminder(e.target.value)} />}</Field>
+        : <Field label={t('What should the Bot do?')}>{(id) => <><textarea id={id} className="textarea" rows={3} value={prompt} aria-invalid={promptOver || undefined} onChange={(e) => setPrompt(e.target.value)} />{promptOver && <p className="error-text" role="alert">{blocker}</p>}</>}</Field>}
+      <Field label={t('When')}>
         {(id) => (
-          <Select id={id} label="When" value={kind} onChange={(v) => { setKind(v); setKey(''); setAcct('') }} options={[
-            { value: 'schedule', label: 'On a schedule' }, { value: 'once', label: 'Once, at a set time' },
-            ...(reminderMode ? [] : [{ value: 'webhook', label: 'When a web link is called (webhook)' }, ...events.map((e) => ({ value: e.value, label: e.label }))]),
+          <Select id={id} label={t('When')} value={kind} onChange={(v) => { setKind(v); setKey(''); setAcct('') }} options={[
+            { value: 'schedule', label: t('On a schedule') }, { value: 'once', label: t('Once, at a set time') },
+            ...(reminderMode ? [] : [{ value: 'webhook', label: t('When a web link is called (webhook)') }, ...events.map((e) => ({ value: e.value, label: e.label }))]),
           ]} />
         )}
       </Field>
       {kind === 'schedule' && (
         <div className="row gap wrap">
-          <Field label="Repeat">{(id) => <Select id={id} label="Repeat" value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
-          {freq === 'weekly' && <Field label="Day">{(id) => <Select id={id} label="Day" value={dow} onChange={setDow} options={WEEKDAYS} />}</Field>}
-          <Field label={freq === 'hourly' ? 'Minute past the hour' : 'Time'}>{(id) => <input id={id} className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>
+          <Field label={t('Repeat')}>{(id) => <Select id={id} label={t('Repeat')} value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
+          {freq === 'weekly' && <Field label={t('Day')}>{(id) => <Select id={id} label={t('Day')} value={dow} onChange={setDow} options={WEEKDAYS} />}</Field>}
+          <Field label={freq === 'hourly' ? t('Minute past the hour') : t('Time')}>{(id) => <input id={id} className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>
         </div>
       )}
-      {kind === 'once' && <Field label="Date and time">{(id) => <input id={id} className="input" type="datetime-local" min={localInput(Date.now())} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>}
-      {kind === 'webhook' && <p className="hint">You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in {SETTINGS_PATHS.advanced} for it to work.</p>}
+      {kind === 'once' && <Field label={t('Date and time')}>{(id) => <input id={id} className="input" type="datetime-local" min={localInput(Date.now())} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>}
+      {kind === 'webhook' && <p className="hint">{t('You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in {advanced} for it to work.', { advanced: SETTINGS_PATHS.advanced })}</p>}
       {ev && ev.keys.length > 0 && (
-        <Field label="Only for">{(id) => <Select id={id} label="Only for" value={key} onChange={setKey} options={[{ value: '', label: 'Anything' }, ...ev.keys.map((k) => ({ value: k.value, label: k.label }))]} />}</Field>
+        <Field label={t('Only for')}>{(id) => <Select id={id} label={t('Only for')} value={key} onChange={setKey} options={[{ value: '', label: t('Anything') }, ...ev.keys.map((k) => ({ value: k.value, label: k.label }))]} />}</Field>
       )}
       {TriggerField && <TriggerField value={acct} onChange={setAcct} />}
       {reminderMode
-        ? <p className="hint">The Bot sends this exact message at that time. No model run.</p>
+        ? <p className="hint">{t('The Bot sends this exact message at that time. No model run.')}</p>
         : <>
-            <Checkbox checked={until} onChange={(v) => setUntil(v)} label="Keep watching until done" />
-            <p className="hint">Runs are silent unless the Bot decides you should know.</p>
+            <CodeTargetFields value={code} onChange={setCode} bot={bots.some((a) => a.id === bot)} />
+            <Checkbox checked={until} onChange={(v) => setUntil(v)} label={t('Keep watching until done')} />
+            <p className="hint">{t('Runs are silent unless the Bot decides you should know.')}</p>
           </>}
     </form>
     </Dialog>

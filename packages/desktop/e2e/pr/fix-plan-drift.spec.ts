@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -28,11 +28,11 @@ const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { m
 
 test('a steered run: the dock count follows the plan, one plan card, and a running step is never "Not finished"', async ({ page, theme }) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) { // a message typed right after switching Bots can be dropped by the composer's draft reset: resend until it shows
     await box.fill('plan drift demo'); await box.press('Enter')
-    if (await page.locator('.bubble.user', { hasText: 'plan drift demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+    if (await page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'plan drift demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
   }
   await expect(dock(page)).toBeVisible({ timeout: 20_000 })
   await expect(bar(page)).toContainText('0 of 3')
@@ -40,7 +40,7 @@ test('a steered run: the dock count follows the plan, one plan card, and a runni
   await shot(page, theme, 'plan-drift-start')
   // the owner steers while the Bot is mid-run
   await box.fill('the problem set is in the pdf link I sent you'); await box.press('Enter')
-  await expect(page.locator('.bubble.user', { hasText: 'the problem set is in the pdf link' }).first()).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'the problem set is in the pdf link' }).first()).toBeVisible({ timeout: 10_000 })
   await expect(bar(page)).toContainText(/[123] of 3/, { timeout: 20_000 }) // the steer cuts the Bot's wait short, so the count may skip ahead
   await shot(page, theme, 'plan-drift-steered')
   await expect(dock(page)).toHaveAttribute('data-state', 'done', { timeout: 25_000 })

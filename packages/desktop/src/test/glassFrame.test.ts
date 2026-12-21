@@ -22,3 +22,10 @@ test('the native material is lighter-touch in light mode than the sidebar wash',
   assert.equal(vibrancyMaterial(true), 'sidebar')
   assert.notEqual(vibrancyMaterial(false), 'sidebar')
 })
+
+test('main reads Reduce Transparency from nativeTheme and re-syncs vibrancy live', () => {
+  const w = readFileSync(new URL('../main/window.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(w, /accessibilityDisplayShouldReduceTransparency/)
+  assert.match(w, /nativeTheme\.prefersReducedTransparency/)
+  assert.match(w, /setVibrancy\(vibrant \?/)
+})

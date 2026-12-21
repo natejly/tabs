@@ -8,6 +8,7 @@ import { OfficeToolbar } from './OfficeToolbar'
 import { LibreOfficeHint } from './OfficeHint'
 import { DocxPages } from './DocxPages'
 import { useSlidePdf } from './SlidePdf'
+import { t } from '../../../../shared/i18n'
 
 const BIG = 40 * 1024 * 1024
 const ZOOM_KEY = 'boathouse.office.docxZoom'
@@ -43,16 +44,16 @@ const SHADOW_CSS = `
 function ParaRow({ p, ids, onText, onFlag, onStyle }: { p: DocPara; ids: { h1?: string; h2?: string }; onText(i: number, t: string): void; onFlag(i: number, f: Flag, on: boolean): void; onStyle(i: number, c: StyleChoice): void }) {
   const [v, setV] = useState(p.text)
   useEffect(() => setV(p.text), [p.text])
-  if (p.readOnly) return <div className="docx-prow locked" data-locked="1"><span className="hint" title={`This paragraph ${p.readOnly}`}>Locked: {p.readOnly}</span><div className="docx-prow-text pre-wrap">{p.text || ' '}</div></div>
+  if (p.readOnly) return <div className="docx-prow locked" data-locked="1"><span className="hint" title={`This paragraph ${p.readOnly}`}>{t('Locked: {readOnly}', { readOnly: p.readOnly })}</span><div className="docx-prow-text pre-wrap">{p.text || ' '}</div></div>
   const commit = () => { if (v !== p.text) onText(p.index, v) }
   return (
     <div className={`docx-prow${p.heading ? ' heading' : ''}`}>
       <div className="docx-ptools" role="toolbar" aria-label={`Format paragraph ${p.index + 1}`}>
-        <Button type="button" size="sm" variant={p.bold ? 'primary' : 'ghost'} aria-pressed={p.bold} aria-label="Bold" onMouseDown={(e) => e.preventDefault()} onClick={() => onFlag(p.index, 'b', !p.bold)}><b>B</b></Button>
-        <Button type="button" size="sm" variant={p.italic ? 'primary' : 'ghost'} aria-pressed={p.italic} aria-label="Italic" onMouseDown={(e) => e.preventDefault()} onClick={() => onFlag(p.index, 'i', !p.italic)}><i>I</i></Button>
-        <Button type="button" size="sm" variant={p.heading === 1 ? 'primary' : 'ghost'} disabled={!ids.h1} aria-label="Heading 1" onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, p.heading === 1 ? 'normal' : 'h1')}>H1</Button>
-        <Button type="button" size="sm" variant={p.heading === 2 ? 'primary' : 'ghost'} disabled={!ids.h2} aria-label="Heading 2" onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, p.heading === 2 ? 'normal' : 'h2')}>H2</Button>
-        <Button type="button" size="sm" variant="ghost" aria-label="Normal" onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, 'normal')}>Normal</Button>
+        <Button type="button" size="sm" variant={p.bold ? 'primary' : 'ghost'} aria-pressed={p.bold} aria-label={t('Bold')} onMouseDown={(e) => e.preventDefault()} onClick={() => onFlag(p.index, 'b', !p.bold)}><b>B</b></Button>
+        <Button type="button" size="sm" variant={p.italic ? 'primary' : 'ghost'} aria-pressed={p.italic} aria-label={t('Italic')} onMouseDown={(e) => e.preventDefault()} onClick={() => onFlag(p.index, 'i', !p.italic)}><i>I</i></Button>
+        <Button type="button" size="sm" variant={p.heading === 1 ? 'primary' : 'ghost'} disabled={!ids.h1} aria-label={t('Heading 1')} onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, p.heading === 1 ? 'normal' : 'h1')}>H1</Button>
+        <Button type="button" size="sm" variant={p.heading === 2 ? 'primary' : 'ghost'} disabled={!ids.h2} aria-label={t('Heading 2')} onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, p.heading === 2 ? 'normal' : 'h2')}>H2</Button>
+        <Button type="button" size="sm" variant="ghost" aria-label={t('Normal')} onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, 'normal')}>{t('Normal')}</Button>
       </div>
       <textarea className="docx-pin" aria-label={`Paragraph ${p.index + 1}`} rows={Math.max(1, Math.min(8, Math.ceil(v.length / 48) + v.split('\n').length - 1))} value={v} spellCheck onChange={(e) => setV(e.target.value)} onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); e.currentTarget.blur() } }} />
@@ -257,34 +258,34 @@ export default function DocxViewer({ load, name, editable, session, pdf, exact, 
 
   const showPages = state === 'ok' || exactOn
   const left = <>
-    {rendering && <span className="hint office-rendering" role="status"><Spinner label="Rendering exact pages" /> Rendering exact pages…</span>}
-    {!!pdf && sp.status === 'failed' && !edited && <span className="hint" role="status">Exact pages unavailable; showing a preview</span>}
+    {rendering && <span className="hint office-rendering" role="status"><Spinner label={t('Rendering exact pages')} /> {t('Rendering exact pages…')}</span>}
+    {!!pdf && sp.status === 'failed' && !edited && <span className="hint" role="status">{t('Exact pages unavailable; showing a preview')}</span>}
   </>
   const indicator = pages > 0 && (
     <span className="hint tnum office-pager" role="group" aria-label={`Page ${cur + 1} of ${pages}`}>
-      Page <input className="office-page-input" type="text" inputMode="numeric" aria-label="Go to page" value={typed ?? String(cur + 1)}
+      {t('Page')} <input className="office-page-input" type="text" inputMode="numeric" aria-label={t('Go to page')} value={typed ?? String(cur + 1)}
         onChange={(e) => setTyped(e.target.value.replace(/\D/g, ''))} onBlur={() => setTyped(null)}
-        onKeyDown={(e) => { if (e.key === 'Enter') { const n = Number(typed); if (n >= 1) goTo(n); setTyped(null); e.currentTarget.blur() } else if (e.key === 'Escape') { setTyped(null); e.currentTarget.blur() } }} /> of {pages}
+        onKeyDown={(e) => { if (e.key === 'Enter') { const n = Number(typed); if (n >= 1) goTo(n); setTyped(null); e.currentTarget.blur() } else if (e.key === 'Escape') { setTyped(null); e.currentTarget.blur() } }} /> {t('of {pages}', { pages })}
     </span>
   )
-  const editSlot = editable && showPages && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit text'}</Button>
+  const editSlot = editable && showPages && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? t('Done editing') : t('Edit text')}</Button>
 
   return (
     <div className="office-docx" ref={root} tabIndex={-1} onKeyDown={onKey} data-office="docx" data-page-count={pages || undefined} data-page-cur={pages ? cur + 1 : undefined} data-render={live ? 'exact' : 'approx'} data-state={state} data-zoom={scale.toFixed(2)} aria-label={`Document ${name}`}>
-      {showPages && <OfficeToolbar label="Page tools" left={left}
+      {showPages && <OfficeToolbar label={t('Page tools')} left={left}
         zoom={{ value: scale, fit: zoomMode === 'fit', onChange: (v) => setZoom(v), onFit: () => setZoom('fit'), min: ZMIN, max: ZMAX }}
         indicator={indicator} edit={editSlot} />}
       {exact === 'none' && <LibreOfficeHint what="pages" pkg="libreoffice-writer" />}
       {notice.map((n) => <div key={n} className="sheet-banner hint" role="status">{n[0]!.toUpperCase() + n.slice(1)}</div>)}
-      {edited && !!pdf && <div className="sheet-banner hint" role="status">Showing a preview of your unsaved edits. Save to see the exact pages.</div>}
-      {edit && <div className="sheet-banner hint" role="note">Text, bold, italic and headings can be edited here, in place; layout, tables, pictures, links and fields are not changed. Every save is a new version. Use Open in default app for anything else.</div>}
+      {edited && !!pdf && <div className="sheet-banner hint" role="status">{t('Showing a preview of your unsaved edits. Save to see the exact pages.')}</div>}
+      {edit && <div className="sheet-banner hint" role="note">{t('Text, bold, italic and headings can be edited here, in place; layout, tables, pictures, links and fields are not changed. Every save is a new version. Use Open in default app for anything else.')}</div>}
       {editErr && <div className="viewer-err error-text" role="alert">{editErr}</div>}
       {state === 'loading' && !exactOn && (
         <div className="docx-skel" aria-hidden="true"><div className="docx-skel-page" style={{ width: Math.round(baseW * scale) }}><Skeleton lines={10} /></div></div>
       )}
       {state === 'text' && !exactOn && <div className="docx-scroll"><article className="docx-page">{text.map((l, i) => <p key={i} className="pre-wrap">{l}</p>)}</article></div>}
       <div className={`office-docx-split${edit ? ' editing' : ''}`}>
-        <div className="docx-scroll office-docx-scroll" ref={scroll} tabIndex={0} aria-label="Document pages" hidden={!showPages}>
+        <div className="docx-scroll office-docx-scroll" ref={scroll} tabIndex={0} aria-label={t('Document pages')} hidden={!showPages}>
           <div ref={host} className="docx-host" hidden={live || state !== 'ok'} />
           {exactOn && sp.doc && (
             <div className={`docx-pdf${painted ? ' on' : ''}${live ? ' live' : ''}`} data-pdf="1">
@@ -293,7 +294,7 @@ export default function DocxViewer({ load, name, editable, session, pdf, exact, 
           )}
         </div>
         {edit && state === 'ok' && (
-          <aside className="docx-edit-panel" aria-label="Edit text">
+          <aside className="docx-edit-panel" aria-label={t('Edit text')}>
             {paras.map((p) => (p.text || p.readOnly ? <ParaRow key={`${p.index}`} p={p} ids={ids}
               onText={(i, t) => apply((d) => d.setText(i, t))} onFlag={(i, f, on) => apply((d) => d.setFlag(i, f, on))} onStyle={(i, c) => apply((d) => d.setStyle(i, c))} /> : null))}
           </aside>

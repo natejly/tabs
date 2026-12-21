@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent/9369f616-31b3-44c2-a558-a3bfed1ad9d0/scratchpad/audit2/shots/b1'
 mkdirSync(SHOTS, { recursive: true })
@@ -36,10 +36,10 @@ test('dark chat bubble is a dark surface; text, link, code and table stay readab
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBot(page, 'Bot 07')
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('bubble-sample')
     await box.press('Enter')
-    const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
+    const bub = page.locator(`${SHOWN_CHAT} .transcript.bubbles .bub-agent .assistant`).filter({ has: page.locator('.md h1') }).first()
     await expect(bub.locator('.hljs-keyword').first()).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
     const md = bub.locator('.md').first()

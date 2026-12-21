@@ -26,7 +26,13 @@ import { claimGoal, commandRefusal, goalDelivered, goalLine, markGoal, pinnedGoa
 import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
-import { NO_EXEC, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { runAutomatic } from './projectactions.js'
+import { fastOpt } from './fastcheckout.js'
+import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
+import { NO_EXEC, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { readProjectFile } from './projectfile.js'
+import { createTaskFolder, removeTaskRepos, type MadeTask } from './taskfolder.js'
+import { beginSetup, cancelled, nestedRefusal, prepareWorktree, queueSetupActions, type Setup } from './wtsetup.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
 import { HELPER_RESTARTED, isMachineOfflineText } from '../../bridge.js'
@@ -34,11 +40,16 @@ import { clearNotice, endProblem, outageOver, sayLog, setNotice } from './notice
 import { capMessage, gather, measuredLine, plainSummary, prLine } from './facts.js'
 import { measurePlain, snapStart } from './snapshot.js'
 import { outputTail } from './outputtail.js'
-import { save, saveWith } from './save.js'
+import { save } from './save.js'
+import { saveWith } from './savehooks.js'
 import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
+import { balanced } from './balance.js'
 import { mem } from './memory.js'
+import { claudeExtraArgs, launchOf, RefsNeeded, warmLaunch, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
+import { sessionGhToken } from './ghacct.js'
+import { remoteServers } from './remotebrowser.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
 import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
@@ -46,9 +57,10 @@ import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
+import { branchPlan } from './branchname.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
-import { addEvent, codeBus, config, env as clock, staleMs, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
+import { addEvent, codeBus, config, env as clock, staleMs, events, originOf, reactivate, refuseArchived, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, CLI_MODE, claudeArgs, continuesFolder } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
@@ -58,11 +70,16 @@ import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
 import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './checkpoint.js'
 import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, MAX_RESTARTS, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
+import { BEFORE_EXPIRY_MS, compactBeforeExpiry } from './idlecompact.js'
+import { clearLimited, markLimited, refusedDelay, startModel } from './limitpolicy.js'
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { cachedPct, ctxOf, partsOf, usageTokens, windowFor } from './ctxcalc.js'
+import { applyProjectMcp, effective, engineProblem, skillDenyRules } from './projectdefaults.js'
+import { agentOff, codeMcpRefsCold, forSession, warmCodeMcpRefs } from '../code-mcp/model.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { routeSlash, knownCommands } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
+import { noteUse, onResult, takeContext } from './mcpapps.js'
 import { otherMessage, runningTasks, settleTasks, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
@@ -137,8 +154,14 @@ interface Live {
   retries?: number
   retryTimer?: NodeJS.Timeout
   limitTimer?: NodeJS.Timeout
+  compactTimer?: NodeJS.Timeout
   /** Ends the usage-limit wait now (the timer calls it too). */
   liftLimit?: (early: boolean) => void
+  /** Turns the provider refused again right after a limit lifted (retry.ts refusedDelay), and whether the turn now running is such a resumed one. */
+  limitTries?: number
+  afterLimit?: boolean
+  /** The current limit wait is a snooze: nothing is sent at the reset time; the owner resumes. */
+  snoozed?: boolean
   /** A crash restart is waiting out its backoff: messages are queued for the new process. */
   respawn?: () => void
   /** Waiting for a computer that is offline: drops the subscription to its next hello. */
@@ -169,6 +192,8 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
+  /** WebFetch/WebSearch calls in flight: their results are a stranger's words, so the session is tainted when one answers. */
+  webTools?: Set<string>
   /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
   mainDone?: Set<string>
   /** Task ids of the latest `background_tasks_changed` of THIS process (REPLACE list): what the CLI itself holds in the background. Undefined until one arrives (older CLI); a restart is a new Live, so it starts empty. */
@@ -290,16 +315,34 @@ export function briefFor(s: Rec, eng?: { hint: string }): { hint: string; contra
   const withContract = !co && !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
   return { hint: `${eng?.hint ?? CARD_HINT}${co ? `\n${WORKTREE_HINT}` : ''}`, ...(withContract ? { contract: contractFor(s.ship!, s.branch!, s.engine) } : {}) }
 }
+const objOf = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
+const serversOf = (m: unknown): Record<string, unknown> => Object.fromEntries(Object.entries(objOf(m)).filter(([, v]) => v && typeof v === 'object'))
+const readJson = (f: string): Record<string, unknown> => { try { return objOf(JSON.parse(fs.readFileSync(f, 'utf8'))) } catch { return {} } }
+/** The MCP servers of the plugins the user settings enable, named like the CLI does (`plugin:<plugin>:<server>`), `${CLAUDE_PLUGIN_ROOT}` expanded. */
+function pluginMcpServers(settingsDir: string): Record<string, unknown> {
+  const enabled = objOf(readJson(path.join(settingsDir, 'settings.json')).enabledPlugins)
+  const installed = objOf(readJson(path.join(settingsDir, 'plugins', 'installed_plugins.json')).plugins)
+  const out: Record<string, unknown> = {}
+  for (const [id, on] of Object.entries(enabled)) {
+    if (on !== true) continue
+    const first = objOf(Array.isArray(installed[id]) ? (installed[id] as unknown[])[0] : undefined)
+    const root = typeof first.installPath === 'string' ? first.installPath : undefined
+    if (!root) continue
+    const manifest = readJson(path.join(root, '.claude-plugin', 'plugin.json'))
+    const file = readJson(path.join(root, '.mcp.json'))
+    const declared = typeof manifest.mcpServers === 'object' ? manifest.mcpServers : file.mcpServers ?? file // .mcp.json is either `{ mcpServers: {...} }` or the bare map
+    for (const [name, v] of Object.entries(serversOf(declared))) out[`plugin:${id.split('@')[0]}:${name}`] = JSON.parse(JSON.stringify(v).split('${CLAUDE_PLUGIN_ROOT}').join(JSON.stringify(root).slice(1, -1)))
+  }
+  return out
+}
 /**
- * The owner's USER-level MCP servers (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, top-level `mcpServers`), passed explicitly so `strictMcpConfig` can stay on:
- * a repo's own `.mcp.json` (+ enableAllProjectMcpServers) never auto-starts a process. Plugin- and project-scoped servers are not carried over.
+ * The owner's MCP servers, passed explicitly so `strictMcpConfig` can stay on (a repo's own `.mcp.json` + enableAllProjectMcpServers never auto-starts a process): the user-level ones
+ * (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, top-level `mcpServers`), the local-scope ones of this folder (`projects[folder].mcpServers`) and those of the enabled plugins.
+ * `configDir` is the session's own config folder (an engine account's profile), not the server's.
  */
-export function userMcpServers(home: string = os.homedir(), configDir: string | undefined = process.env.CLAUDE_CONFIG_DIR): NonNullable<Options['mcpServers']> {
-  try {
-    const j = JSON.parse(fs.readFileSync(configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json'), 'utf8')) as { mcpServers?: unknown }
-    const m = j.mcpServers
-    return m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).filter(([, v]) => v && typeof v === 'object')) as NonNullable<Options['mcpServers']> : {}
-  } catch { return {} }
+export function userMcpServers(home: string = os.homedir(), configDir: string | undefined = process.env.CLAUDE_CONFIG_DIR, folder?: string): NonNullable<Options['mcpServers']> {
+  const j = readJson(configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json'))
+  return { ...pluginMcpServers(configDir ?? path.join(home, '.claude')), ...serversOf(j.mcpServers), ...(folder ? serversOf(objOf(objOf(j.projects)[folder]).mcpServers) : {}) } as NonNullable<Options['mcpServers']>
 }
 /**
  * Owner sessions: Claude Code's own system prompt with nothing appended. An UNTAINTED owner session also gets the owner's own ~/.claude (CLAUDE.md, skills, commands, hooks, settings) and user-level MCP servers as in the terminal;
@@ -313,7 +356,7 @@ export const sdkCwd = (s: Pick<Rec, 'cwd' | 'launchCwd'>): string => s.launchCwd
 const inCheckout = (s: Rec): boolean => !s.scratch && !s.engine && s.madeWt === '' && !s.sdkSessionId
 /** A session on another computer: that computer's own Claude Code setup applies (it never sees this server's config, MCP servers or settings paths). */
 const remoteClaude = (ctx: Ctx, s: Rec): Pick<Options, 'systemPrompt'> & ReturnType<typeof isolation> => ({ ...(originOf(s) === 'user' ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const } } : {}), ...isolation(useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted)) })
-export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
+export const plainClaude = (s: Rec, configDir?: string): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers(os.homedir(), configDir ?? process.env.CLAUDE_CONFIG_DIR, s.cwd) }) } : isolation(false))
 /** Anti-goals, enforced in code: the runner never auto-approves anything, except bypassPermissions on a session the owner's switch allowed (`bypass`, decided by spawn from bypass.ts). */
 export function assertSafe(o: Options, bypass = false): void {
   if (bypass) { if (o.permissionMode !== BYPASS || o.allowDangerouslySkipPermissions !== true) throw new Error('bypass needs permissionMode bypassPermissions with allowDangerouslySkipPermissions') }
@@ -324,7 +367,8 @@ export function assertSafe(o: Options, bypass = false): void {
   if (o.settings && typeof o.settings === 'object' && settingsGrantBypass(o.settings)) throw new Error('settings may not turn on bypassPermissions or auto mode')
 }
 /** Tabs's fixed deny list plus the owner's own (Settings), on both paths. */
-export const denyRules = (ctx: Ctx): string[] => [...DENY_RULES, ...(config(ctx).denyRules ?? [])]
+/** `disabledSkills` (Settings > Chat) also hides each skill from the agent: Claude Code's own `Skill(name)` deny rule; a project's hidden skills ride the same way. */
+export const denyRules = (ctx: Ctx, s?: Pick<Rec, 'repoId'>): string[] => [...DENY_RULES, ...(config(ctx).denyRules ?? []), ...(ctx.settings.get().disabledSkills ?? []).map((n) => `Skill(${n})`), ...skillDenyRules(ctx, s)]
 /** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named. Claude Code uses the CLI login only. */
 /** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
 export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
@@ -418,6 +462,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         if (t.trim()) { const sub = trackSub(s, parent, {}); addEvent(ctx, s.id, { kind: 'text', text: t.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) }); if (!parent) (s.lastText = redactSecrets(t.slice(0, LAST)), lastFull.set(s.id, t)) }
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
+        noteUse(l.query, b.id, b.name, input)
+        if (b.name === 'WebFetch' || b.name === 'WebSearch') (l.webTools ??= new Set()).add(b.id)
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) })
@@ -434,6 +480,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     let between = false // the last main-thread tool call just answered: only the model's next step is in flight
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
       if (b.type === 'tool_result' && b.tool_use_id) {
+        if (l.webTools?.delete(b.tool_use_id)) { s.tainted = true; s.taintSources = [...new Set([...(s.taintSources ?? []), 'web'])] } // saved with the event below
+        if (!m.parent_tool_use_id) void onResult(ctx, s.id, l.query, b.tool_use_id, b.content, !!b.is_error)
         const images = s.engine ? [] : keepImages(ctx, s.id, b.content) // a screenshot or an image Read: shown on its row
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error, ...(images.length ? { images } : {}) })
         if (!m.parent_tool_use_id) { const d = (l.mainDone ??= new Set()); d.add(b.tool_use_id); if (d.size > 200) d.delete(d.values().next().value!) }
@@ -523,7 +571,7 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
     const p = prev[model]
     const d = (a: number, b?: number) => Math.max(0, a - (b ?? 0))
     const tokens = { input: d(u.inputTokens, p?.inputTokens), output: d(u.outputTokens, p?.outputTokens), cacheRead: d(u.cacheReadInputTokens, p?.cacheReadInputTokens), cacheWrite: d(u.cacheCreationInputTokens, p?.cacheCreationInputTokens), serverTools: d(u.webSearchRequests, p?.webSearchRequests) }
-    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens, ...(l.plan ? { billing: 'subscription' as const } : {}) })
+    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens, sessionId: s.id, ...(s.fast ? { tier: 'fast' } : {}), ...(l.plan ? { billing: 'subscription' as const } : {}) })
   }
   seen.set(s.id, mu)
   if (Object.keys(mu).length) s.tokens = tot
@@ -613,7 +661,12 @@ async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Prom
 /** A turn ended, failed or was cut: measure, then tell the owner (a wait for the owner is not an end: its card and push exist). */
 export async function conclude(ctx: Ctx, s: Rec, what: string): Promise<void> {
   if (waitingOn(what)) return
-  deliver(ctx, await measure(ctx, s), what)
+  const m = await measure(ctx, s)
+  if (m.settleQuiet && !/^(failed|was interrupted)/.test(what)) { // a quiet scheduled run leaves no session behind
+    const { wantsSettle } = await import('./routinerun.js')
+    if (wantsSettle(m)) return void (await import('./finish.js')).discard(ctx, m.id).catch(() => undefined)
+  }
+  deliver(ctx, m, what)
 }
 
 /** Every line quoted: a quote block cannot be closed from inside, so the worker's text cannot pose as the measured block or the delimiter above it. */
@@ -693,8 +746,14 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
 }
 function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
   const s = l.rec
-  const at = err && !byOwner && !l.pty && isUsageLimit(err) ? resetAt(err, clock.now()) : undefined
-  if (at) return pauseUntilReset(ctx, l, at)
+  const limited = !!err && !byOwner && !l.pty && isUsageLimit(err)
+  const mode = ctx.settings.get().codeLimitRecovery
+  let at = limited && mode !== 'off' ? resetAt(err!, clock.now()) : undefined
+  if (limited && mode !== 'off' && !at && l.afterLimit) { // a turn sent right after the limit lifted was refused again: 2, 5, 15 minutes
+    const d = refusedDelay(l.limitTries ?? 0)
+    if (d !== undefined) { l.limitTries = (l.limitTries ?? 0) + 1; at = clock.now() + d }
+  }
+  if (at) { markLimited(s.engine ?? 'claude-code', at); return pauseUntilReset(ctx, l, at, mode === 'snooze') }
   clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
   l.steerEnd = undefined
   if (!byOwner) dropInCli(ctx, l, false) // an owner Stop leaves them: the CLI runs its queue as the next turn, and the echo clears each bubble
@@ -849,7 +908,7 @@ export async function sendHeldNow(ctx: Ctx, id: string): Promise<{ sent: boolean
  */
 function sealThen(ctx: Ctx, l: Live, then: () => void, skipped?: () => void): void {
   const s = l.rec
-  if ((s.state !== 'running' && s.state !== 'waiting') || !canCheckpoint(ctx, s)) return then()
+  if ((s.state !== 'running' && s.state !== 'waiting') || timing.sealMs < 0 || !canCheckpoint(ctx, s)) return then() // sealMs < 0: tests that do not look at checkpoints turn the seal off, so idle is immediate
   const turn = s.turnId, seq = l.seq
   let timer: NodeJS.Timeout | undefined
   const cap = new Promise<void>((r) => { timer = setTimeout(r, timing.sealMs); timer.unref?.() }) // a hung git call never holds idle (or an interrupt) for long
@@ -871,8 +930,10 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete s.step
   delete l.toolSince
   l.retries = 0
+  l.limitTries = 0; l.afterLimit = false; clearLimited(s.engine ?? 'claude-code')
   endProblem(ctx, s) // a turn that ended cleanly closes a restart or a provider error
   l.idleAt = clock.now()
+  armIdleCompact(ctx, l)
   delete l.bgWait; clearTimeout(l.bgTimer); l.bgTimer = undefined
   settleForeground(ctx, l)
   const bg = heldTasks(l).length
@@ -886,6 +947,21 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
     return shut(l)
   }
   sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!flushQueued(ctx, l)) env.report(ctx, s, 'finished its turn') })
+}
+
+/** "Before the cache expires" compaction: a minute before the idle session's prompt cache lapses, a long one is compacted so the next message does not re-read it all. */
+function armIdleCompact(ctx: Ctx, l: Live): void {
+  clearTimeout(l.compactTimer)
+  const s = l.rec
+  if (ctx.settings.get().codeIdleCompaction !== 'before-expiry') return
+  l.compactTimer = setTimeout(() => {
+    l.compactTimer = undefined
+    if (l.done || !compactBeforeExpiry({ mode: ctx.settings.get().codeIdleCompaction, engine: s.engine, tokens: s.context?.tokens, idle: s.state === 'idle' && s.live })) return
+    sayLog(ctx, s, 'Compacting the long context before its cache expires')
+    note(ctx, s, 'Compacting the context before its cache expires')
+    void steer(ctx, s.id, '/compact', 'next').catch(() => undefined)
+  }, Math.round(BEFORE_EXPIRY_MS * timing.retryScale))
+  l.compactTimer.unref?.()
 }
 
 /** Running tasks the CLI itself holds in the background. A foreground subagent also sends task_started, and one that never gets its notification (aborted, interrupted) must not hold a session open. With no level yet, every running task counts. */
@@ -1048,28 +1124,41 @@ function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
 }
 
 /** The turn hit a usage or rate limit that says when it lifts: hold the live session as `waiting` and send it on at that time. The owner stopping or messaging it cancels the wait. */
-function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
+function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   const s = l.rec
-  const when = hhmm(at)
+  const day = new Date(at).toDateString() === new Date(clock.now()).toDateString() ? '' : `${new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ` // a weekly limit resets days away: say which day
+  const when = `${day}${hhmm(at)}`
   clearTimeout(l.steerEnd); l.steerEnd = undefined
   delete s.error; delete s.waiting; delete l.base
-  setNotice(ctx, s, { kind: 'info', text: `Usage limit reached. Resumes at ${when}` })
+  l.snoozed = snooze
+  setNotice(ctx, s, { kind: 'info', text: snooze ? `Usage limit reached. Snoozed until ${when}` : `Usage limit reached. Resumes at ${when}` })
+  note(ctx, s, `Usage limit reached. ${snooze ? 'Snoozed until' : 'Retry after'} ${when}`) // the timeline's lifecycle row (Resume now while it waits)
   ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
-  s.step = `Resumes at ${when}`
+  s.step = snooze ? `Snoozed until ${when}` : `Resumes at ${when}`
   l.liftLimit = (early) => {
     clearTimeout(l.limitTimer)
     l.limitTimer = undefined
     l.liftLimit = undefined
     if (l.done || l.interrupted || ctx.settings.get().halted) return // stopped, or Stop all, while it waited
     clearNotice(s)
-    sayLog(ctx, s, early ? 'Resumed by the owner before the limit lifted' : 'Usage limit lifted: continuing')
+    l.snoozed = false
+    l.afterLimit = true
+    sayLog(ctx, s, early && clock.now() < at ? 'Resumed by the owner before the limit lifted' : early ? 'Resumed by the owner' : 'Usage limit lifted: continuing')
     s.step = 'Thinking'
     l.activeAt = clock.now()
     l.seq = (l.seq ?? 0) + 1
     setState(ctx, s, 'running')
     l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
   }
-  l.limitTimer = setTimeout(() => l.liftLimit?.(false), Math.round((at - clock.now()) * timing.retryScale))
+  l.limitTimer = setTimeout(() => {
+    if (!l.snoozed) return l.liftLimit?.(false)
+    clearLimited(s.engine ?? 'claude-code')
+    setNotice(ctx, s, { kind: 'info', text: 'Usage limit lifted. Resume when you are ready' })
+    s.step = 'Limit lifted'
+    save(ctx, s, true)
+    l.limitTimer = setTimeout(() => undefined, 7 * 86_400_000) // still held: Resume now or a message ends it
+    l.limitTimer.unref?.()
+  }, Math.round((at - clock.now()) * timing.retryScale))
   l.limitTimer.unref?.()
   setState(ctx, s, 'waiting')
 }
@@ -1098,7 +1187,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (s.elicit) delete s.elicit
   if (l.partial !== undefined) { delete l.partial; codeBus.emit('partial', s.id, null) }
   clearTimeout(l.steerEnd); clearTimeout(l.bgTimer); l.bgWait = false
-  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); clearTimeout(l.healthyTimer); l.respawn = undefined; l.unwait?.(); l.unwait = undefined
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); clearTimeout(l.compactTimer); clearTimeout(l.healthyTimer); l.respawn = undefined; l.unwait?.(); l.unwait = undefined
   if (state === 'stopped') (delete s.error, forgetRestarts(s.id))
   if (state !== 'failed') endProblem(ctx, s) // a stop or a clean end closes the problem (a failure keeps its own line) // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
@@ -1207,8 +1296,15 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
+  try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) {
+    if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
+    return failNow(ctx, s, errMsg(e))
+  }
+  if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) { void warmCodeMcpRefs(ctx).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a shared MCP server's secret-provider reference: read it, then start again
+  if (!remote) { const gt = sessionGhToken(ctx, s.repoId); if (gt) sdkEnv.GH_TOKEN = gt } // the repo's chosen GitHub login (ghacct.ts), when the owner set one
   let cli: string | undefined
-  if (!eng && !remote) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)
   const slashFirst = !!goal || by?.from === 'owner' && !eng && !extra && !taken && routeSlash(first, knownCommands(s), false) === 'run' // an owner's command wakes the session whole: no note, goal line, hint or contract in front of it
   let text = taken ? '' : beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first, slashFirst) // a taken-over process is mid-work already: no turn begins; a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
@@ -1230,20 +1326,25 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
     if (!taken) { const m = userMsg((s.sdkSessionId || !brief || slashFirst ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks); input.push(goal ? markGoal(m, goal.text) : m) } // new session only: no systemPrompt option, so the hint rides the first message
-    const owned = !eng && !remote && originOf(s) === 'user' ? { ...plainClaude(s).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) } : undefined // the session's own MCP config (owner-only option) rides the same 0600 file
-    const servers = remote ? {} : { ...owned, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
-    const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
+    const off = agentOff(ctx)
+    const owned = !eng && !remote && originOf(s) === 'user' ? applyProjectMcp(ctx, s, Object.fromEntries(Object.entries({ ...plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) }).filter(([n]) => !off.has(n)))) : undefined // the session's own MCP config (owner-only option) rides the same 0600 file; an agent server the owner switched off stays out
+    const shared0 = remote || (eng && s.engine !== 'codex') ? { servers: {}, deny: [] } : forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t))
+    const shared = { ...shared0, servers: applyProjectMcp(ctx, s, shared0.servers) ?? shared0.servers } // a project's switched-off servers go from the shared ones too // the servers the owner approved in Settings > Tools (Claude Code and Codex; off unless sharing is on)
+    const servers = remote ? remoteServers(ctx, s.id) : { ...owned, ...shared.servers, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only), the shared ones, plus this session's own browser host
+    const mcpFile = !eng && (owned && Object.keys(owned).length || Object.keys(shared.servers).length) ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
-      permissionMode: 'default', disallowedTools: denyRules(ctx), canUseTool: canUseToolFor(ctx, s), includePartialMessages: !eng, ...(!eng ? { includeHookEvents: true, onElicitation: elicitFor(ctx, s) } : {}), ...(budgetLeft !== undefined ? { maxBudgetUsd: budgetLeft } : {}),
+      permissionMode: 'default', disallowedTools: denyRules(ctx, s), canUseTool: canUseToolFor(ctx, s), includePartialMessages: !eng, ...(!eng ? { includeHookEvents: true, onElicitation: elicitFor(ctx, s) } : {}), ...(budgetLeft !== undefined ? { maxBudgetUsd: budgetLeft } : {}),
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
-      ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile || !eng ? { extraArgs: { ...(mcpFile ? { 'mcp-config': mcpFile } : {}), ...(eng ? {} : { 'replay-user-messages': null }) } } : {}), ...(!mcpFile && Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR) : isolation(useGlobalSetup(ctx))), ...(mcpFile || !eng ? { extraArgs: { ...(mcpFile ? { 'mcp-config': mcpFile } : {}), ...(eng ? {} : { 'replay-user-messages': null }) } } : {}), ...(!mcpFile && Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { ...remoteHooks(ctx, s), ...(taken ? { taken } : {}), onSpawn: (p) => { holder.p = p; if (!taken) trackRemote(ctx, s, p) } }) } : {}),
     }
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))
+    if (!eng && shared.deny.length) options.disallowedTools = [...(options.disallowedTools ?? []), ...shared.deny] // this thread's skill switches
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
     if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
     assertSafe(options, !!s.bypassPermissions)
+    if (!eng && !remote && launch.args.length) options.extraArgs = { ...options.extraArgs, ...claudeExtraArgs(launch.args) } // after assertSafe: the owner's own flags, already screened for bypass and permission flags (cleanArgs)
     let q: Query
     const holder: { p?: RemoteProcess } = {}
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
@@ -1278,7 +1379,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     // A relaunch while a row is still open (resume, engine fallback) must not add a second one: finishHandle closes only one, so extras read Running forever.
     for (const t of ctx.tasks.list(s.agentId)) if (t.handle === `claude-code:${s.id}` && t.status === 'running') ctx.tasks.finish(t.id, 'done', undefined, false)
     ctx.tasks.start(s.agentId, 'cli', s.title, undefined, {
-      handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
+      handle: `claude-code:${s.id}`, sessionId: (s.parent?.agentId === s.agentId ? s.parent.sessionId : undefined) || ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
       logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false, quietEnd: true, // the session's own card and notice say how it ended
     })
   } catch (e) { log.error('claude-code', '[claude-code] job register failed:', { extra: errMsg(e) }) }
@@ -1430,11 +1531,11 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     const ownPerm = (own.permissions && typeof own.permissions === 'object' ? own.permissions : {}) as Record<string, unknown>
     const ownHooks = (own.hooks && typeof own.hooks === 'object' ? own.hooks : {}) as Record<string, unknown[]>
     const hooks = { ...ownHooks, ...Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [...(Array.isArray(ownHooks[ev]) ? ownHooks[ev] : []), { hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }
-    fs.writeFileSync(settings, JSON.stringify({ ...own, permissions: { ...ownPerm, deny: [...(Array.isArray(ownPerm.deny) ? ownPerm.deny : []), ...denyRules(ctx), ...(s.cc?.disallowedTools ?? [])] }, statusLine: { type: 'command', command: statusCmd }, hooks }), { mode: 0o600 }) // carries the hook secret
+    fs.writeFileSync(settings, JSON.stringify({ ...own, permissions: { ...ownPerm, deny: [...(Array.isArray(ownPerm.deny) ? ownPerm.deny : []), ...denyRules(ctx, s), ...(s.cc?.disallowedTools ?? [])] }, statusLine: { type: 'command', command: statusCmd }, hooks }), { mode: 0o600 }) // carries the hook secret
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id, forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t)).servers), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -1555,12 +1656,13 @@ export const defaultBranch = (title: string, prefix = ''): string => {
 /** Where a session starts when nobody said: the repo checkout ('current') only when the agent makes its own worktree and Boathouse follows it (the SDK path, which sees EnterWorktree);
  *  otherwise Boathouse makes one ('new') so the work is isolated and checkpointed. The pty path has no EnterWorktree hint or follower, so it counts as unable. An explicit choice never reaches here. */
 export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'current' {
-  if (engine !== 'claude-code') return registeredEngine(engine)?.makesOwnWorktree ? 'current' : 'new'
   const c = config(ctx)
+  if (c.workspace) return c.workspace
+  if (engine !== 'claude-code') return registeredEngine(engine)?.makesOwnWorktree ? 'current' : 'new'
   return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
 }
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean }, /** Keep this id (a session moved here from another server). */ forceId?: string): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** The branch or ref a new worktree starts from instead of the repo's base (New tab). */ base?: string; /** Staged progress and cancel for a new worktree (wtsetup.ts). */ setup?: Setup; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean; /** Multi-repository worktree (taskfolder.ts): the project repositories (their folders) to give a worktree each. */ repos?: string[] }, /** Keep this id (a session moved here from another server). */ forceId?: string): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -1588,12 +1690,19 @@ function startsAway(ctx: Ctx, o: { machineId?: string; repoId: string; scratch?:
   } catch { return false } // the real resolution below says why
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
+  { const r0 = !o.machineId && !o.resume && !o.scratch && !o.delegatedBy ? repoOf(ctx, o.repoId) : undefined; const pick = r0 ? balanced(ctx, r0) : undefined; if (pick) { o = { ...o, repoId: pick.repo.id, machineId: pick.machineId }; ctx.audit.log('claude_code_load_balanced', o.agentId, { repo: pick.repo.label, machine: pick.machineId }) } } // Settings > Devices > Load balancing (balance.ts)
   const engine = o.engine ?? pickEngine(ctx, o.agentId, { remote: startsAway(ctx, o) }) // throws when the chosen engine is not available (on another computer: when its plugin is off)
+  const autoCompactAt = ctx.settings.get().codeAutoCompact || undefined // the owner's auto-compact threshold, unless the start named its own
+  let start: ReturnType<typeof startModel>
   const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
   if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
   let repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
   if (!repo && !o.scratch) throw new HttpError(404, `No such repo "${o.repoId}"`)
   if (repo) repo = await redetect(ctx, repo) // a folder that gained or lost its .git since it was approved
+  const why0 = engineProblem(repo, engine, CODE_ENGINE_LABELS[engine])
+  if (why0) throw new HttpError(409, why0) // this project switched the engine off: a new session never starts on it
+  const pModel = o.model ?? (engine === 'claude-code' && repo ? String(effective(ctx, repo.id, 'model')) || undefined : undefined) // the project's (else all projects') default model, for a start that names none
+  start = startModel({ model: pModel, engine, fallback: repo ? String(effective(ctx, repo.id, 'fallbackModel')) : ctx.settings.get().codeFallbackModel, now: clock.now() }) // the fallback model while the plan is out of usage
   const plain = !!repo && vcsOf(repo) === 'none'
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   const idle = !o.prompt.trim() && !o.resume // no brief: the folder opens (files, diff, terminal) and nothing is sent until someone types
@@ -1606,10 +1715,13 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (remote && o.scratch) throw new HttpError(400, `A scratch folder lives on the server, so it cannot run on ${machine.label}. Pick a project there, or run on the server.`)
   if (remote && engine !== 'claude-code') await admitRemoteEngine(ctx, engine, machine, o.profile)
   if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
-  const wt = plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
+  const setup = o.setup ?? beginSetup(ctx, undefined)
+  const multi = !!o.repos?.length && !remote && !o.scratch && !o.resume && (o.worktree === undefined || o.worktree === 'new')
+  const wt = multi ? 'new' : plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && (repo?.defaults?.workspace ?? defaultWorkspace(ctx, engine)) === 'current') ? 'none' : 'new') // a resume names its own folder
   let cwd = repo?.path ?? ''
   let branch: string | undefined
   let madeWt: string | undefined
+  let task: MadeTask | undefined
   let ship: CodeShip
   try {
     if (o.scratch) {
@@ -1617,6 +1729,26 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       const made = await makeScratch(ctx, id)
       cwd = made.cwd; branch = SCRATCH_BRANCH; madeWt = made.cwd
       ship = { mode: 'branch', why: SCRATCH_WHY, baseSha: made.baseSha }
+    } else if (repo && multi) { // a task folder: one worktree per chosen repository (taskfolder.ts)
+      setup.stage('check')
+      if (o.base && !REF_OK.test(o.base)) throw new HttpError(400, 'That base branch name is not usable')
+      if (!plain) { const nested = await nestedRefusal(repo.path); if (nested) throw new HttpError(400, nested) }
+      if (o.tainted && layoutRefusal(repo)) throw new HttpError(403, 'This project builds its worktrees with its own layout command, which a session that read untrusted content cannot start.')
+      const rb = plain ? undefined : (setup.stage('fetch', `git fetch origin ${o.base ?? repo.base}`), await resolveBase(repo.path, o.base ?? repo.base, setup.signal))
+      const branchPlanned = o.branch?.trim() ? undefined : await branchPlan(ctx, o.agentId, o.prompt, title, config(ctx))
+      const name = o.branch?.trim() || defaultBranch(branchPlanned!.title, branchPlanned!.prefix)
+      setup.stage('checkout', `git worktree add: ${o.repos!.length + (plain ? 0 : 1)} repositories`)
+      if (!plain && layoutRefusal(repo)) { // the project's own approved layout command makes every checkout: it is told which repositories were chosen
+        const made = await makeLayoutWorktree(repo, { branch: name, base: o.startRef ?? rb!.ref, parent: worktreeParent(repo, config(ctx)), signal: setup.signal, lockFor: id, repositories: [repo.path, ...o.repos!] })
+        task = { root: path.dirname(made!.path), projectPath: made!.path, primary: made!, repos: [], extraDirs: [] }
+      } else task = await createTaskFolder(repo, { branch: name, ...(o.base ? { base: o.base } : {}), ...(rb ? { primaryBase: o.startRef ?? rb.ref } : {}), parent: worktreeParent(repo, config(ctx)), selected: o.repos!, signal: setup.signal, sid: id })
+      cwd = task.primary?.path ?? task.projectPath
+      if (task.primary) {
+        branch = task.primary.branch; madeWt = task.primary.path
+        await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', cwd, setup)
+        ship = await resolveShip({ freshBranch: true, hasOrigin: rb!.hasOrigin, base: rb!.base, baseSha: rb!.sha, baseStale: rb!.stale, authorised: o.authorised, cwd, forge: repo.forge })
+      } else ship = { mode: 'branch', why: 'This task folder holds several repositories; each is committed, pushed and opened as a pull request on its own from the Git view' }
+      setup.stage('start')
     } else if (repo && plain) { // no git here: no worktree, branch, base or push; the folder itself is the workspace
       const here = remote ? (await remoteExec(ctx, machine.id, `test -d ${shq(repo.path)}`).catch((e) => { throw new HttpError(409, errMsg(e)) })).exitCode === 0 : fs.existsSync(repo.path)
       if (!here) throw new HttpError(400, `Folder not found${remote ? ` on ${machine.label}` : ''}: ${repo.path}`)
@@ -1626,11 +1758,23 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       ship = await resolveShip({ freshBranch: false, hasOrigin: false })
     } else if (repo && wt === 'new') {
       // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
-      const rb = await resolveBase(repo.path, repo.base)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false, id)
+      setup.stage('check')
+      const nested = await nestedRefusal(repo.path)
+      if (nested) throw new HttpError(400, nested)
+      if (o.base && !REF_OK.test(o.base)) throw new HttpError(400, 'That base branch name is not usable')
+      setup.stage('fetch', `git fetch origin ${o.base ?? repo.base}`)
+      const rb = await resolveBase(repo.path, o.base ?? repo.base, setup.signal)
+      const plan = o.branch?.trim() ? undefined : await branchPlan(ctx, o.agentId, o.prompt, title, config(ctx))
+      setup.stage('checkout', `git worktree add ${rb.ref}`)
+      const name = o.branch?.trim() || defaultBranch(plan!.title, plan!.prefix)
+      if (o.tainted && layoutRefusal(repo)) throw new HttpError(403, 'This project builds its worktrees with its own layout command, which a session that read untrusted content cannot start.')
+      const made = (await makeLayoutWorktree(repo, { branch: name, base: o.startRef ?? rb.ref, parent: worktreeParent(repo, config(ctx)), signal: setup.signal, lockFor: id })) ?? await addWorktree(repo.path, name, o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal, ...fastOpt(ctx, repo) }, false, id)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
+      await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', made.path, setup)
+      queueSetupActions(o.origin === 'user' && repo.projectScripts ? readProjectFile(repo.path).filter((a) => a.runOnWorktreeCreate).map((a) => a.name) : [], setup)
+      setup.stage('start')
       ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
     } else if (repo) {
       const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
@@ -1641,14 +1785,18 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       ship = await resolveShip({ freshBranch: false, hasOrigin: false })
     } else throw new HttpError(400, 'No repo')
   } catch (e) {
-    throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
+    // A cancelled or failed setup leaves no record, so nothing would list the worktree it made: take it back (unforced, git keeps anything it could lose).
+    if (task) await removeTaskRepos({ id, taskFolder: task.root, taskRepos: task.repos }).catch(() => [])
+    if (repo && madeWt && !o.scratch) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {})
+    throw e instanceof HttpError ? e : setup.signal.aborted ? cancelled() : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(start.model ? { model: start.model } : {}), ...(start.usingFallback ? { usingFallback: start.usingFallback } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(engine === 'claude-code' && (o.cc || autoCompactAt) ? { cc: { ...o.cc, ...(autoCompactAt && o.cc?.autocompact === undefined ? { autocompact: autoCompactAt } : {}) } } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
+  if (task) { rec.taskFolder = task.root; rec.taskRepos = task.repos; if (task.extraDirs.length && engine === 'claude-code') rec.cc = { ...rec.cc, addDirs: [...(rec.cc?.addDirs ?? []), ...task.extraDirs] } } // folders outside the project folder are the agent's extra folders
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
-  const undoWt = async (): Promise<void> => { if (repo && madeWt && !o.scratch && !sessions(ctx).get(id)) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {}) }
+  const undoWt = async (): Promise<void> => { if (task && !sessions(ctx).get(id)) await removeTaskRepos({ id, taskFolder: task.root, taskRepos: task.repos }).catch(() => []); if (repo && madeWt && !o.scratch && !sessions(ctx).get(id)) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {}) }
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
   if (why) { await undoWt(); throw new HttpError(409, `Not started: ${why}.`) }
   if (o.origin === 'user') setLastMachine(ctx, machine.id) // only the owner's own choice moves the picker's default
@@ -1657,6 +1805,10 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     if (idle) { rec.state = 'idle'; rec.phase = phaseOf(rec); sessions(ctx).put(rec); syncCard(ctx, rec) } // the same record a closed session leaves: the first message resumes it
     else await startSession(ctx, rec, undefined, undefined, o.extra)
   } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
+  setup.done()
+  if (task) note(ctx, rec, `Task folder ready: ${task.repos.length + (task.primary ? 1 : 0)} repositories on ${task.primary?.branch ?? task.repos[0]?.branch ?? 'the session branch'} in ${task.root}`)
+  if (wt === 'new' && madeWt && !o.scratch) note(ctx, rec, `Worktree ready: ${rec.branch ?? 'detached'} in ${rec.cwd}`)
+  if (wt === 'new' && madeWt && !o.scratch) void runAutomatic(ctx, rec, 'worktree-create').catch(() => {}) // project file setup actions (off unless the repo switched them on)
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   if (!o.title?.trim() && o.prompt.trim()) env.name(ctx, rec.id, o.prompt, title)
@@ -1708,6 +1860,8 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
+  refuseArchived(s)
+  if (text.trim()) reactivate(s)
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   const held = startBuf.get(id)
@@ -1735,7 +1889,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
-  const shown = text, tail = extra?.tail ?? '' // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
+  const shown = text, tail = (extra?.tail ?? '') + (by.from === 'owner' && !text.startsWith('/') ? takeContext(id) : '') // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
   if (l.pty) {
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
@@ -1760,7 +1914,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, { ...by, cmd: true })
   }
   if ((!l.ready || extra?.goal) && !wake) priority = 'next' // a goal change never rides a running turn (the CLI would read `/goal` as words): it waits for the turn's end. // no turn exists to interrupt before the engine's init: queue it behind the first
-  const codex = s.engine === 'codex' // its app-server folds the words in with `turn/steer` (query.ts) and echoes the uuid like the CLI; priority 'now' keeps the interrupt path there, so it never goes through sendNowQueued
+  const codex = s.engine === 'codex' || s.engine === 'cursor' // Codex's app-server (and Cursor's Run.steer) fold the words in natively; Cursor's worker echoes the uuid too. // its app-server folds the words in with `turn/steer` (query.ts) and echoes the uuid like the CLI; priority 'now' keeps the interrupt path there, so it never goes through sendNowQueued
   const direct = !wake && by.from === 'owner' && (!s.engine || codex) && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
   if (priority === 'now' && direct && !codex && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {
@@ -1805,6 +1959,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
 /** The owner types into a session (POST /sessions/:id/send), any time: the starting Bot may be sending too. `steer` interrupts the running turn; otherwise it queues behind it, after whatever either side already queued. A session whose process closed is resumed with the text. */
 export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean, extra?: Extra): Promise<{ queued: boolean }> {
   const s = need(ctx, id)
+  refuseArchived(s)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
   s.ownerInputAt = clock.now()
   if (!livesOf(ctx).has(id) && !startBuf.has(id)) {
@@ -1844,6 +1999,9 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   l.idleAt = clock.now()
   await new Promise<void>((done) => sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!ctx.settings.get().halted) flushQueued(ctx, l); done() }, done)) // messages the owner queued still go out as the next turn (not after Stop all)
 }
+
+/** When the live session last went idle, if it is idle. */
+export const idleSinceOf = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.idleAt
 
 /** The owner ends a usage-limit wait early ("Resume now"): the held turn goes out at once. */
 export function resumeNow(ctx: Ctx, id: string): void {
@@ -1933,6 +2091,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
+  refuseArchived(s)
+  if (prompt?.trim()) reactivate(s)
   if (!prompt?.trim() && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
   if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')

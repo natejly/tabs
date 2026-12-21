@@ -177,7 +177,7 @@ test('start-engines for another computer: its own server\'s list when linked, th
     startEnginesRoutes(app, w.ctx)
     const get = async (q: string) => (await (await app.request(`/api/claude-code/start-engines${q}`)).json()) as StartEnginesRes
     const probed = await get('?machineId=mac')
-    assert.deepEqual(probed.engines.map((e) => [e.id, e.ready]), [['claude-code', true], ['codex', true], ['cursor-cli', true], ['grok', true]])
+    assert.deepEqual(probed.engines.map((e) => [e.id, e.ready]), [['claude-code', true], ['codex', true], ['cursor-cli', true], ['grok', true], ['acp', false], ['cursor', false]])
     assert.ok(w.cmds.some((c) => /command -v codex/.test(c)))
     // linked: the peer's own list is what a start will run
     w.ctx.store<PeerRow>('claude_code_peers').put({ id: 'p1', name: 'mac-server', url: 'http://127.0.0.1:1', tokenSealed: seal(w.ctx.cfg.dataRoot, 'tok'), pairedAt: 1, machine: { id: 'mac', label: MAC, platform: 'darwin' }, bound: true })
@@ -346,7 +346,7 @@ test('Cursor over the bridge: the tripwire still asks the policy and kills the R
     let last: Record<string, any> = {}
     for (;;) { const r = await q.next(); if (r.done) break; last = r.value as Record<string, any>; if (last.type === 'result') break }
     assert.equal(last.subtype, 'error_during_execution')
-    assert.match(String(last.errors[0]), /may already have run/)
+    assert.match(String(last.errors[0]), /^Cursor stopped this turn: a force push or hard reset\.$/) // the long "may already have run" text goes to stderr; the result keeps one short line (the Mac app hides errors over 160 characters)
     assert.deepEqual(asked, [['Bash', { command: 'git push --force origin main' }]])
     assert.deepEqual(w.procs[0]!.killed.slice(0, 1), ['SIGKILL'], 'killed over the bridge')
     assert.equal(rec.pid, undefined)

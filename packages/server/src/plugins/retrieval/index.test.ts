@@ -38,7 +38,7 @@ test('a document whose embedding fails is backed off, then parked as failed; the
 const setup = () => {
   const m = makeCtx(new FakeClaude([[text('ok')]]), undefined, undefined, { retrieval: 'keyword' })
   const main = m.ctx.agents.ensureMain()
-  m.ctx.agents.update(main.id, { plugins: m.ctx.plugins.defaultIds() })
+  m.ctx.agents.update(main.id, { plugins: m.ctx.plugins.defaultIds(), context: { filesInlineTokens: 0 } }) // a file pasted into the prompt is not quoted again as an excerpt
   return { ...m, main, stop: retrieval.start!(m.ctx), rag: () => m.ctx.slots.get('retrieval') }
 }
 const find = async (m: ReturnType<typeof setup>, q: string) => (await m.rag().search(q, { owners: [m.main.id], k: 5 })).map((h) => h.ref)
@@ -105,7 +105,7 @@ test('notes: against a hybrid store an unrelated message gets no excerpts, a par
   const m = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
   try {
     const main = m.ctx.agents.ensureMain()
-    m.ctx.agents.update(main.id, { plugins: m.ctx.plugins.defaultIds() })
+    m.ctx.agents.update(main.id, { plugins: m.ctx.plugins.defaultIds(), context: { filesInlineTokens: 0 } }) // a file pasted into the prompt is not quoted again as an excerpt
     const f = createFile(m.ctx, main.id, 'plan.md', 'The owner wants to buy a car in spring, preferably a cheap one.', 'owner')
     const rag = m.ctx.slots.get('retrieval')
     rag.upsert({ id: `file:${f.id}`, owner: main.id, kind: 'file', ref: f.id, title: 'plan.md', text: f.text, updatedAt: 1 })
@@ -146,6 +146,7 @@ test('Stop all: indexing pauses while halted (queue paused, sweep inert), resume
   let embeds = 0
   const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'local' })
   const { ctx, cleanup } = m
+  ctx.settings.put({ pauseWhenLocked: false, pauseWhenLowPower: false }, 'owner') // this host's lock screen or Low Power Mode must not decide the test (P01)
   // A running local embedding server (the OpenAI engine this used to drive is gone).
   setRuntimeForTest(ctx, {
     detect: async () => ({ installed: true, running: true }), listModels: async () => [], chat: async () => ({ text: '' }), complete: async () => ({ text: '' }),

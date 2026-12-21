@@ -11,15 +11,18 @@ import { cap, errMsg, uid } from '../../util.js'
 import { errResult, park, startMcpHost, type McpHost, type McpResult } from '../claude-plan/mcphost.js'
 import { ownerCtx } from '../scope.js'
 import { getSites } from '../web/gate.js'
-import { callOrch, canOrchestrate, ORCH, ORCH_READS, orchTools } from './delegate.js'
+import { callOrch, canOrchestrate, ORCH_ALL, ORCH_READS, orchTools } from './delegate.js'
 import { engineFor } from './engines.js'
 import { callRename, RENAME_NAME, RENAME_TOOL, renameTool } from './renametool.js'
+import { callSecret, SECRET_NAME, SECRET_TOOL, secretTool } from './secrettool.js'
 import { callMedia, dropTemp, ensureTemp, mediaTool, SEND_NAME, SEND_TOOL } from './sendmedia.js'
 import { targetFor } from './perms.js'
 import { policyInput, webLeak } from './policy.js'
 import { ask, trackSessionCard } from './prompts.js'
 import { HALTED, liveRec, save } from './runner.js'
 import type { Rec } from './store.js'
+import { AGENT_MCP_READ, AGENT_MCP_TOOLS, agentAddOn, agentMcpTools, callAgentRead, callAgentWrite } from '../code-mcp/agentadd.js'
+import { callHandoff, callWtRead, WT_READS, WT_TOOLS, WT_WRITE, wtTools } from './wttools.js'
 
 /**
  * The Boathouse browser inside a Claude Code session (SDK and TUI): one loopback MCP host per live session, one tool, `boathouse_browser`, restricted to ALLOWED.
@@ -50,6 +53,14 @@ export const isOrchWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): b
 export const isMediaCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SEND_NAME && !!hosts(ctx).get(rec.id)?.media
 /** rename_session: no card, only while this session's own host serves it (every session with a host); the handler is scoped to that session and validates the title. */
 export const isRenameCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === RENAME_NAME && !!hosts(ctx).get(rec.id)
+/** worktree_list and worktree_status: read-only, no card, only while this session's own host is up. */
+export const isWtRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => (WT_READS as readonly string[]).some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)
+/** worktree_handoff: handed to its handler, which asks the owner through the session's own gate (one card). */
+export const isWtWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === `mcp__${SERVER}__${WT_WRITE}` && !!hosts(ctx).get(rec.id)
+/** request_secret: no engine card, only while this session's own host serves it; the handler asks the owner in a private card. */
+export const isSecretCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SECRET_NAME && !!hosts(ctx).get(rec.id)
+/** mcp_servers_read and mcp_server_update (Labs): handed to their handlers, which show the owner a card for every change. Only while the switch is on and this session's own host is up. */
+export const isAgentMcpCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => (AGENT_MCP_TOOLS as readonly string[]).some((n) => toolName === `mcp__${SERVER}__${n}`) && agentAddOn(ctx) && !!hosts(ctx).get(rec.id)
 /** The two read-only orchestration tools (list_engines, task_status): no card, only while this session's own host serves them. The mutating ones go through the session's own mode like any MCP tool. */
 export const isOrchRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => ORCH_READS.some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)?.orch
 
@@ -83,7 +94,7 @@ const DESCRIPTION = "A browser tab of your own inside the owner's Tabs app: the 
 
 /** Sessions of a live host: an engine that is not wired to hand the server over (see each engine's query.ts) gets none. The browser only for a Bot that has the browser tool on, the orchestration tools for any session that may delegate (delegate.ts); an outside agent's session gets neither. */
 export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
-  if ((engineFor(s) && s.engine !== 'codex') || hosts(ctx).has(s.id)) return
+  if ((engineFor(s) && s.engine !== 'codex' && s.engine !== 'acp') || hosts(ctx).has(s.id)) return
   if (s.parent?.agentId?.startsWith('outside:') || s.taintSources?.includes('outside-agent')) return // an outside agent's session is untrusted from its first word: no browser
   const browser = !!botOf(ctx, s), orch = canOrchestrate(s), media = !s.remote
   if (!browser && !orch && !media) return
@@ -94,9 +105,12 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
   const sig = (extra: { signal: AbortSignal }) => AbortSignal.any([extra.signal, h.ac!.signal])
   try {
     host = await startMcpHost({
-      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools() : []), ...(media ? [mediaTool(s.id)] : []), renameTool()],
+      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools(ctx) : []), ...(media ? [mediaTool(s.id)] : []), renameTool(), ...(!s.remote && !s.scratch ? wtTools().filter((t) => s.engine !== undefined && s.engine !== 'claude-code' ? true : t.name !== WT_WRITE) : []), ...(!s.remote ? [secretTool()] : []), ...(!s.remote && agentAddOn(ctx) ? agentMcpTools() : [])],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
-        : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : orch && ORCH_ALL.includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : !s.remote && p.name === SECRET_TOOL ? park(p, extra, (done) => void callSecret(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : !s.remote && (AGENT_MCP_TOOLS as readonly string[]).includes(p.name) ? (p.name === AGENT_MCP_READ ? Promise.resolve(callAgentRead(ctx)) : park(p, extra, (done) => void callAgentWrite(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e))))))
+        : !s.remote && (WT_TOOLS as readonly string[]).includes(p.name) ? park(p, extra, (done) => void wtIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : p.name === RENAME_TOOL ? Promise.resolve(callRename(ctx, s.id, p.arguments ?? {}))
         : media && p.name === SEND_TOOL ? Promise.resolve(callMedia(ctx, s.id, p.arguments ?? {}))
         : Promise.resolve(errResult(`Unknown tool "${p.name}"`))),
@@ -111,6 +125,18 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
  * the decision the same call would get from the session's own gate (mode, Skip, taint, floors, Stop all), here, where every caller passes. prompts.ask hands such a call to this
  * handler, so there is one card. The reads need no decision.
  */
+/** A worktree tool call: the reads need no decision; the move gets the decision the same call would get from the session's own gate (mode, Skip, Stop), asked once here. */
+async function wtIn(ctx: Ctx, sid: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
+  if (name !== WT_WRITE) return callWtRead(ctx, sid, name)
+  const rec = liveRec(ctx, sid)
+  if (rec) {
+    const v = await ask(ctx, rec, `mcp__${SERVER}__${name}`, args, signal, { host: true, displayName: 'Move this thread to a new worktree', title: 'Move this thread to a worktree' })
+    if (v.behavior !== 'allow') return errResult(`Not done: ${v.message}`)
+    args = v.updatedInput ?? args
+  }
+  return callHandoff(ctx, sid, args)
+}
+
 async function orchIn(ctx: Ctx, sid: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
   const rec = liveRec(ctx, sid)
   if (rec && !(ORCH_READS as readonly string[]).includes(name)) {
@@ -125,18 +151,20 @@ const serversOf = (h: Host, token: string): NonNullable<Options['mcpServers']> =
 /** Claude Code expands this in MCP headers, so the SDK's `--mcp-config <json>` on the claude process's argv never holds the bearer. */
 const TOKEN_VAR = 'BOATHOUSE_MCP_TOKEN'
 /** The SDK options for a live session's host (empty when it has none). Only this server: the owner's own MCP config is never read (strictMcpConfig stays). */
+/** The loopback host of a live session (port and bearer): the remote route proxies to it. */
+export const hostOf = (ctx: Ctx, id: string): McpHost | undefined => hosts(ctx).get(id)?.host
 export const sdkServers = (ctx: Ctx, id: string): Pick<Options, 'mcpServers'> => { const h = hosts(ctx).get(id); return h ? { mcpServers: serversOf(h, '${' + TOKEN_VAR + '}') } : {} }
 /** The bearer goes to the claude process through its environment, named in the header above. */
 export const sdkEnv = (ctx: Ctx, id: string): Record<string, string> => { const h = hosts(ctx).get(id); return h ? { [TOKEN_VAR]: h.host.token } : {} }
 
 const mcpFile = (ctx: Ctx, id: string): string => path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.mcp.json`)
 /** The TUI's `--mcp-config` file (mode 0600, next to the hooks settings file, deleted when the session ends): the bearer never rides in argv (the TUI's `env -i` pairs are argv too, so no env route there). */
-export function writeMcpConfig(ctx: Ctx, id: string): string | undefined {
+export function writeMcpConfig(ctx: Ctx, id: string, extra: Record<string, unknown> = {}): string | undefined {
   const h = hosts(ctx).get(id)
-  if (!h) return undefined
+  if (!h && !Object.keys(extra).length) return undefined
   const f = mcpFile(ctx, id)
   fs.mkdirSync(path.dirname(f), { recursive: true })
-  fs.writeFileSync(f, JSON.stringify({ mcpServers: serversOf(h, h.host.token) }), { mode: 0o600 })
+  fs.writeFileSync(f, JSON.stringify({ mcpServers: { ...extra, ...(h ? serversOf(h, h.host.token) : {}) } }), { mode: 0o600 }) // extra: the servers the owner approved in Settings > Tools (code-mcp)
   fs.chmodSync(f, 0o600)
   return f
 }
@@ -155,10 +183,10 @@ export function writeSdkMcpConfig(ctx: Ctx, id: string, servers: unknown): strin
 export function closeBrowserMcp(ctx: Ctx, id: string): void {
   fs.rmSync(mcpFile(ctx, id), { force: true })
   fs.rmSync(sdkMcpFile(ctx, id), { force: true })
+  dropTemp(id) // also for a session whose host is gone (a restart): its temp folder holds the owner's typed secrets
   const h = hosts(ctx).get(id)
   if (!h) return
   hosts(ctx).delete(id)
-  dropTemp(id)
   h.ac.abort()
   h.host.close()
   const sess = mods?.B.browsersOf(ctx).sessions.get(h.botId)
@@ -200,6 +228,9 @@ async function callIn(ctx: Ctx, sid: string, args: Record<string, unknown>, sign
   const { B } = await load()
   return B.keepingCurrent(() => run(ctx, sid, args, signal)) // no tabOf in prepare or run moves the Bot's active tab
 }
+
+/** Tab opens in flight per Bot (after their approval, before the tab exists): counted against the cap with the open tabs. */
+const opening = new Map<string, number>()
 
 async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
   const { B, browserTool } = await load()
@@ -244,7 +275,9 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
     else input.tabId = on
   }
   if (act === 'preview_open') { if (h.preview && h.tabs.has(h.preview)) input.tabId = h.preview; else delete input.tabId } // one preview tab per session: its own, never the Bot's current tab or another session's
-  if ((input.action === 'tab_new' || (act === 'preview_open' && !input.tabId)) && (!live || live.length >= B.MAX_TABS)) return fail(!live ? 'The browser could not list its tabs just now, so no tab was opened (opening one could close a tab that is not yours). Try again.' : `The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`) // tab_new would close the least recently used tab, which may be another session's or the Bot's
+  const opens = input.action === 'tab_new' || (act === 'preview_open' && !input.tabId)
+  const tooMany = `The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`
+  if (opens && (!live || live.length >= B.MAX_TABS)) return fail(!live ? 'The browser could not list its tabs just now, so no tab was opened (opening one could close a tab that is not yours). Try again.' : tooMany) // tab_new would close the least recently used tab, which may be another session's or the Bot's
 
   // ---- the gate: prepare, classify, ask, approved, run ----
   if (h.turnId !== rec.turnId) { h.turn = { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: rec.source }; h.turnId = rec.turnId } // a new prompt or resume starts with no site grants (taint stays on the record)
@@ -313,6 +346,14 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   }
   if (ctx.settings.get().halted) return fail(HALTED) // Stop all hit while the card waited
   if (signal.aborted) return fail('Call cancelled')
+  // The card may have waited minutes, and other calls open tabs meanwhile: count again now, and hold a slot until this open is done.
+  if (opens) {
+    const s1 = b.sessions.get(agent.id)
+    const n = s1 ? await B.pages(s1).then((p) => p.filter((x) => !x.owner).length, () => undefined) : 0
+    if (n === undefined) return fail('The browser could not list its tabs just now, so no tab was opened (opening one could close a tab that is not yours). Try again.')
+    if (n + (opening.get(agent.id) ?? 0) >= B.MAX_TABS) return fail(tooMany)
+    opening.set(agent.id, (opening.get(agent.id) ?? 0) + 1) // no await between the check and this
+  }
   const images: { mediaType: string; dataBase64: string }[] = []
   let out: string
   try {
@@ -323,7 +364,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   } catch (e) {
     ctx.audit.log('code_browser_call', agent.id, { session: rec.id, action: act, outcome: 'error', ...where(prepared) })
     return fail(errMsg(e))
-  }
+  } finally { if (opens) { const k = (opening.get(agent.id) ?? 1) - 1; if (k > 0) opening.set(agent.id, k); else opening.delete(agent.id) } }
   out = scrub(out)
   // The session's own tab: the id this session's own tab_new call returned on its first line, never a list diff (another session or the Bot may open tabs meanwhile).
   if (prepared.action === 'tab_new' || prepared.action === 'preview_open') { const id = /^(?:Opened )?tabId (\S+?)\.?$/.exec(out.split('\n', 1)[0]!)?.[1]; if (id) { h.tabs.add(id); h.current = id; if (prepared.action === 'preview_open') h.preview = id } }

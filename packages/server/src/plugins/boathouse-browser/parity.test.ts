@@ -19,7 +19,7 @@ function setup(o: { owner?: boolean; url?: string } = {}) {
   const ctx = m.ctx
   ctx.settings.put({ trustedDomains: ['allowed.example'] }, 'owner')
   const calls: Calls = []
-  const st = { dialog: undefined as undefined | { type: string; message: string }, loading: false, logs: [] as string[], text: 'Hello', url: o.url ?? 'https://allowed.example/', dropText: 'Drop here' }
+  const st = { dialog: undefined as undefined | { type: string; message: string }, loading: false, logs: [] as string[], text: 'Hello', url: o.url ?? 'https://allowed.example/', dropText: 'Drop here', downloads: [] as { name: string; path: string; size: number; host: string }[] }
   const cdp = {
     async send(method: string, params: any, sid?: string) {
       calls.push({ method, params, sid })
@@ -34,6 +34,7 @@ function setup(o: { owner?: boolean; url?: string } = {}) {
         case 'Runtime.evaluate': return { result: { value: st.text } }
         case 'DOM.getContentQuads': return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
         case 'Boathouse.status': return { loading: st.loading, ...(st.dialog ? { dialog: st.dialog } : {}) }
+        case 'Boathouse.downloads': return { items: st.downloads }
         case 'Boathouse.console': return { entries: st.logs.splice(0), dropped: 0 }
         case 'Page.getLayoutMetrics': return { cssVisualViewport: { clientWidth: 800, clientHeight: 600 } }
         case 'Accessibility.getFullAXTree': return { nodes: [{ role: { value: 'button' }, name: { value: 'Later button' }, backendDOMNodeId: 9 }] }
@@ -226,10 +227,10 @@ test('status: url, title, loading, dialog, size and who holds the tab; works whi
   const { ctx, act, st } = setup()
   controlFor(ctx).now = () => 1_000
   const out = await act({ action: 'status' })
-  assert.deepEqual(out.split('\n'), ['url: https://allowed.example/', 'title: Page A', 'loading: no', 'dialog: none', 'size: 800x600', 'held by: nobody'])
+  assert.deepEqual(out.split('\n'), ['url: https://allowed.example/', 'title: Page A', 'loading: no', 'dialog: none', 'file chooser: none', 'size: 800x600', 'held by: nobody'])
   ownerInput(ctx, bot, 'tA'); st.loading = true; st.dialog = { type: 'confirm', message: 'Delete everything?' }
   const d = (await act({ action: 'status' })).split('\n')
-  assert.deepEqual(d.slice(2), ['loading: yes', 'dialog: confirm "Delete everything?" (answer it with dialog)', 'size: not read while a dialog is open', 'held by: the owner (using it right now)'])
+  assert.deepEqual(d.slice(2), ['loading: yes', 'dialog: confirm "Delete everything?" (answer it with dialog)', 'file chooser: none', 'size: not read while a dialog is open', 'held by: the owner (using it right now)'])
 })
 
 test('dialog: accept or dismiss what is open; a leave-page prompt is never accepted; no dialog is said plainly; accept classifies like a click', async () => {
@@ -380,4 +381,14 @@ test('drag judges the drop target as well as the source: dropping on a pay or se
   assert.equal(buy._sensitive, 'payment'); assert.equal(buy._allowed, true)
   st.dropText = 'Send message'
   assert.equal((await prepareBrowser(c, { action: 'drag', ...ref, toRef: 'e2' }))._sensitive, 'send')
+})
+
+test('upload takes an absolute path only when it is one of the Bot\'s own listed downloads, with no staged copy', async () => {
+  const { c, calls, act, st } = setup()
+  st.downloads.push({ name: 'report.pdf', path: '/data/bot-downloads/bot1/report.pdf', size: 10, host: 'files.example' })
+  const p = await prepareBrowser(c, { action: 'upload', ...ref, text: '/data/bot-downloads/bot1/report.pdf' })
+  assert.equal(p._file, 'report.pdf'); assert.equal(p._sensitive, 'takeover')
+  await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text: '/data/bot-downloads/bot1/other.pdf' }), /absolute path only works for a file in your downloads/)
+  await act({ action: 'upload', ...ref, text: '/data/bot-downloads/bot1/report.pdf' })
+  assert.deepEqual(calls.find((x) => x.method === 'DOM.setFileInputFiles')!.params.files, ['/data/bot-downloads/bot1/report.pdf'])
 })

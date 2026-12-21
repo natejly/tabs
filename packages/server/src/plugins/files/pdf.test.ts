@@ -128,3 +128,11 @@ test('export_pdf real browser: file://, meta refresh, script and remote image ne
   } finally { srv.close(); srv.closeAllConnections() }
 }))
 void extractNow
+
+test('export_pdf: the local page server answers only Host 127.0.0.1:<port> (DNS rebinding)', () => withCtx(async ({ ctx, a }) => {
+  createFile(ctx, a, 'a.md', '# hi', 'agent')
+  const mark = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'host-')), 'codes')
+  const chrome = script(`${FAKE}\nfor a in "$@"; do case "$a" in http*) curl -s -o /dev/null -w '%{http_code} ' -H 'Host: evil.test' "$a" >> '${mark}'; curl -s -o /dev/null -w '%{http_code}' "$a" >> '${mark}';; esac; done`)
+  await env('BOATHOUSE_CHROME', chrome, async () => { await call(ctx, a, { path: 'a.md' }) })
+  assert.equal(fs.readFileSync(mark, 'utf8'), '421 200')
+}))

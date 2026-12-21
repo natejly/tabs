@@ -2,10 +2,13 @@
 // APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID, or an App Store Connect API key: APPLE_API_KEY (path to the .p8), APPLE_API_KEY_ID, APPLE_API_ISSUER. scripts/package.mjs sets CSC_IDENTITY_AUTO_DISCOVERY=false when none is given.
 import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { CURSOR_NATIVE } from '../../scripts/cursor-stage.mjs'
 
 // Extra Mach-O files under Resources, signed explicitly (with the same identity + inherit entitlements) when signing is on.
 // osx-sign also walks Resources for binaries; listing them makes the intent explicit and fails loudly if one goes missing.
 const bin = resolve(import.meta.dirname, '../../.stage/bin')
+const sttBin = 'boathouse-stt.app/Contents/MacOS/boathouse-stt'
+const actBin = 'boathouse-act.app/Contents/MacOS/boathouse-act'
 // The Computer Use helper: its main executable and the two bundled agent-desktop Mach-Os are signed individually, then the bundle seals them (the daemon pins its designated requirement: docs/shipping.md).
 const cuaApp = 'Boathouse Computer Use.app'
 const cuaBins = [`${cuaApp}/Contents/MacOS/boathouse-computeruse`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-darwin-arm64`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-macos-helper-darwin-arm64`]
@@ -14,7 +17,9 @@ const binaries = [
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/pty.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
   'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
-  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== cuaApp).map((f) => `Contents/Resources/bin/${f}`) : []),
+  ...CURSOR_NATIVE.map((f) => `Contents/Resources/server/node_modules/@cursor/sdk-darwin-arm64/${f}`),
+  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== 'boathouse-stt.app' && f !== 'boathouse-act.app' && f !== cuaApp).map((f) => `Contents/Resources/bin/${f}`) : []),
+  ...[sttBin, actBin].filter((f) => existsSync(resolve(bin, f))).map((f) => `Contents/Resources/bin/${f}`),
   ...cuaBins.filter((f) => existsSync(resolve(bin, f))).map((f) => `Contents/Resources/bin/${f}`),
 ]
 
@@ -33,7 +38,9 @@ export default {
   // (Swift meetings) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
   extraResources: [{ from: '../../.stage', to: '.', filter: ['**/*'] }],
   asar: true,
-  protocols: [{ name: 'Tabs', schemes: ['boathouse', 'grokbot-clone'] }],
+  // http and https make Tabs selectable as the default browser (Settings > Browser); html files open as a page tab. Nothing registers until the owner asks.
+  protocols: [{ name: 'Tabs', schemes: ['boathouse', 'grokbot-clone'] }, { name: 'Web site URL', schemes: ['http', 'https'] }],
+  fileAssociations: [{ ext: ['html', 'htm'], name: 'HTML document', role: 'Viewer', rank: 'Alternate' }],
   afterPack: 'build/afterPack.mjs',
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'zip', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
@@ -43,7 +50,7 @@ export default {
     hardenedRuntime: !localSelfSigned,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
-    sign: 'build/sign.mjs', // only narrows the Computer Use helper's entitlements; otherwise electron-builder's default signer
+    sign: 'build/sign.mjs', // narrows the Computer Use helper's entitlements and ad-hoc signs when package.mjs chose an unsigned build; otherwise electron-builder's default signer
     binaries,
     notarize,
     extendInfo: {

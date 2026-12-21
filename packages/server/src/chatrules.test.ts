@@ -53,3 +53,7 @@ test('forget drops a deleted Bot rules in its own chats and in shared chats', ()
   r.forget('a')
   assert.deepEqual([r.list('a:s1').length, r.list('crew:s').map((x) => x.botId), r.list('b:s').length], [0, ['b'], 1])
 })
+
+test('scopeFor: wrapper programs and script runners are never rememberable', () => {
+  for (const c of ['time python3 x.py', 'timeout 5 curl x', 'nohup ls', 'caffeinate ls', 'stdbuf -o0 ls', 'watch ls', 'php x.php', 'lua x.lua', 'Rscript x.R']) assert.equal(sh(c), undefined, c)
+})

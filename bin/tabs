@@ -1,0 +1,22 @@
+#!/bin/sh
+# tabs: drive Tabs from a terminal (open folders, run a server, start coding sessions, usage, doctor). Works from any directory and needs only Node 22:
+# no pnpm. `bin/tabs install` links it into ~/.local/bin. The packaged app ships its own copy (Settings > About > tabs command).
+set -e
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
+repo=$(cd "$here/.." && pwd)
+cli="$repo/packages/daemon/src/tabs/main.ts"
+loader="$repo/packages/daemon/node_modules/tsx/dist/loader.mjs"
+if ! command -v node >/dev/null 2>&1; then
+  echo "tabs: Node 22 is needed and 'node' is not on PATH (https://nodejs.org, or: nvm install 22)." >&2
+  exit 1
+fi
+if [ ! -f "$loader" ]; then
+  echo "tabs: this checkout's dependencies are not installed. Run once: cd \"$repo\" && pnpm install" >&2
+  exit 1
+fi
+TABS_LAUNCHER="$here/tabs" exec node --import "$loader" "$cli" "$@"

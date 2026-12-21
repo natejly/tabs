@@ -6,6 +6,7 @@ import { showError } from '../../lib/toast'
 import { Icon } from '../../components/icons'
 import { Button, PopoverTrigger, useNow } from '../../ui'
 import { waitingItems } from './waiting'
+import { t } from '../../../../shared/i18n'
 import './waiting.css'
 
 /** In-place answer, same endpoint and action hash as the card. Only asks the server marked `inline` (not Touch ID, not forced) get the buttons; the rest need the card. */
@@ -35,8 +36,8 @@ function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitin
   }, [items])
   return (
     <div ref={panel} onFocusCapture={(e) => { const r = (e.target as HTMLElement).closest('.waiting-row'); if (r) last.current = [...r.parentElement!.children].indexOf(r) }}>
-      <h3 className="waiting-head">Waiting for you</h3>
-      {items.length === 0 ? <p className="hint">Nothing is waiting for you.</p> : (
+      <h3 className="waiting-head">{t('Waiting for you')}</h3>
+      {items.length === 0 ? <p className="hint">{t('Nothing is waiting for you.')}</p> : (
         <ul className="waiting-list">
           {items.map((i) => (
             <li key={i.id} className="waiting-row">
@@ -47,10 +48,10 @@ function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitin
               </div>
               <div className="waiting-actions">
                 {i.inline && <>
-                  <Button size="sm" variant="primary" aria-label={`Approve for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'allow-once')}>Approve</Button>
-                  <Button size="sm" aria-label={`Not now for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'deny')}>Not now</Button>
+                  <Button size="sm" variant="primary" aria-label={`Approve for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'allow-once')}>{t('Approve')}</Button>
+                  <Button size="sm" aria-label={`Not now for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'deny')}>{t('Not now')}</Button>
                 </>}
-                <Button size="sm" variant={i.inline ? 'ghost' : 'secondary'} aria-label={`Open ${i.botName}`} onClick={() => { close(); onOpen(i.botId) }}>Open</Button>
+                <Button size="sm" variant={i.inline ? 'ghost' : 'secondary'} aria-label={`Open ${i.botName}`} onClick={() => { close(); onOpen(i.botId) }}>{t('Open')}</Button>
               </div>
             </li>
           ))}
@@ -69,14 +70,14 @@ function WaitingBell() {
   const [held, setHeld] = useState(false) // the list is open: the bell stays after the last answer, so focus has somewhere to go
   if (!items.length && !held) return null
   return (
-    <PopoverTrigger label="Waiting for you" side="right" align="end" className="waiting-panel" content={(close) => (
+    <PopoverTrigger label={t('Waiting for you')} side="right" align="end" className="waiting-panel" content={(close) => (
       <Held on={setHeld}><WaitingList items={items} close={close} onOpen={select} /></Held>
     )}>
       {(p) => (
         <Button {...p} variant="ghost" tip="Waiting for you" data-nav-item="" data-id="waiting" className="rail-waiting" aria-label={`Waiting for you, ${items.length}`}>
           <Icon name="bell" size={20} />
           <span className="rail-count" aria-hidden="true">{items.length}</span>
-          <span className="rail-waiting-label">Waiting for you</span>
+          <span className="rail-waiting-label">{t('Waiting for you')}</span>
         </Button>
       )}
     </PopoverTrigger>

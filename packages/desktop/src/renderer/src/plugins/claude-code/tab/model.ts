@@ -16,7 +16,7 @@ export function phaseOf(s: Pick<CodeSession, 'phase' | 'state' | 'live' | 'files
 }
 
 /** Claude Code and Codex enforce Ask first; Cursor's print mode and Grok's headless mode have no approval hook, so the agent decides. Mirrors the server's `enforcesAsk` capability. */
-export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'cursor-cli' && s.engine !== 'grok'
+export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'cursor-cli' && s.engine !== 'grok' && s.engine !== 'acp'
 
 /** A session is needs-you when it waits on an approval, a question or a post-restart resume. */
 export const needsYou = (s: Pick<CodeSession, 'waiting' | 'state'>): boolean => s.state === 'waiting' && !!s.waiting
@@ -45,21 +45,56 @@ export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: s
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
 export type Row =
-  | { kind: 'text'; seq: number; text: string }
+  | { kind: 'text'; seq: number; text: string; /** When the engine said it (the hover time under a reply). */ at?: number }
   | ToolRow
   | PlanRow
   | ThoughtRow
-  | { kind: 'owner'; seq: number; text: string; queued: boolean; /** A slash command the engine runs, not words to it. */ cmd?: boolean; /** The session ended before the server could deliver it (a `queue` event said so); the bubble offers to send it again. */ undelivered?: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string; /** The step it was sent during finished normally: the words were read after it, nothing was interrupted. */ after?: string; /** Still waiting for the running step to end. */ waiting?: true }
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; at?: number; /** A slash command the engine runs, not words to it. */ cmd?: boolean; /** The session ended before the server could deliver it (a `queue` event said so); the bubble offers to send it again. */ undelivered?: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string; /** The step it was sent during finished normally: the words were read after it, nothing was interrupted. */ after?: string; /** Still waiting for the running step to end. */ waiting?: true }
   | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
   | { kind: 'note'; seq: number; text: string }
+  /** A Claude Code workflow started: its block groups the agents the script runs and offers the script and Stop entire workflow (WorkflowBlock). */
+  | { kind: 'workflow'; seq: number; taskId: string; name: string; description: string }
   /** Files the agent deliberately sent the owner (its send_to_owner tool). */
   | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
+  /** An MCP App view the session's server linked to a call. */
+  | { kind: 'mcpapp'; seq: number; ref: string; title: string }
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
-  | { kind: 'turn'; seq: number; text: string; failed?: boolean }
+  | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
+  /** A system divider: context compacted, a fresh session after /clear, a handoff (timeline dividers). */
+  | ({ kind: 'divider'; seq: number } & Divider)
 
+const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
+/** A break or lifecycle event in the conversation drawn as a divider: `open` = a session to Open chat, `limit` = a usage-limit wait (Resume now while it holds), `pending` = still going (folds into the result that follows). */
+export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
+/** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts, handoff.ts, delegate.ts and runner.ts write). */
+export function dividerOf(text: string): Divider | undefined {
+  let m = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
+  if (m) return { text: 'Context compacted', detail: `${tokens(m[2]!)} \u2192 ${tokens(m[3]!)} tokens${m[1] === 'auto' || m[1] === 'manual' ? '' : ` (${m[1]})`}` }
+  if (/^Context cleared\./.test(text)) return { text: 'New session' }
+  if (/^Continued from .* with a handoff digest/.test(text)) return { text: 'Context handoff', detail: text.replace(/^Continued from /, 'From ').replace(/ with a handoff digest.*$/, '') }
+  if (text === 'Compacting the conversation') return { text: 'Compacting\u2026', pending: true }
+  if ((m = /^Compacting the context (before its cache expires|after .+ idle)$/.exec(text))) return { text: 'Compacting\u2026', detail: m[1]!, pending: true }
+  if ((m = /^Compaction failed(?:: ([\s\S]*))?$/.exec(text))) return { text: 'Compaction failed', ...(m[1] ? { detail: short(m[1], 120) } : {}) }
+  if ((m = /^Usage limit reached\. (Retry after|Snoozed until) (.+)$/.exec(text))) return { text: 'Usage limit reached', detail: `${m[1]} ${m[2]}`, limit: true }
+  if ((m = /^Forked from "([\s\S]*)" \(session (\S+)\)/.exec(text))) return { text: 'Forked from conversation', detail: m[1]!, open: m[2]! }
+  if ((m = /^Forked into session (\S+) \((.*)\)\.$/.exec(text))) return { text: 'Conversation fork', detail: m[2]!, open: m[1]! }
+  if ((m = /^Started by session "([\s\S]*)"$/.exec(text))) return { text: 'Created thread', detail: m[1]!, openParent: true } // a helper's first row: the session that started it
+  if ((m = /^Worktree ready: (\S+) in (.+)$/.exec(text))) return { text: 'Worktree created', detail: m[1]! }
+  if ((m = /^Worktree setup \u00b7 ([^\n]*)(?:\n([\s\S]*))?$/.exec(text))) return { text: 'Worktree setup', detail: m[1]!, setup: { state: /: running/.test(m[1]!) ? 'running' : /: done/.test(m[1]!) ? 'done' : 'failed', ...(m[2]?.trim() ? { log: m[2].trim() } : {}) } }
+}
+/** A result divider takes the "Compacting" one right before it (and its reason): one row says what happened. */
+export function pushDivider(rows: Row[], seq: number, d: Divider): void {
+  const prev = rows.at(-1)
+  if (prev?.kind === 'divider' && prev.pending) {
+    rows.pop()
+    d = { ...d, ...(d.pending ? { detail: d.detail ?? prev.detail } : { detail: [d.detail, prev.detail].filter(Boolean).join(' \u00b7 ') || undefined }) }
+    if (!d.detail) delete d.detail
+  }
+  rows.push({ kind: 'divider', seq, ...d })
+}
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
 
@@ -125,7 +160,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
     switch (e.kind) {
       case 'text': {
         if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
-        rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
+        rows.push({ kind: 'text', seq: e.seq, text: e.text, at: e.at }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
       case 'thinking': rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break
@@ -135,8 +170,9 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
           plans.set(e.id, row); rows.push(row)
           break
         }
-        if (e.name === 'TodoWrite') { // the checklist above the composer shows it 
+        if (e.name === 'TodoWrite') { // the checklist above the composer shows it; ACP's first one per turn is also its plan
           const todos = todosFrom(e.input)
+          if (o.engine === 'acp' && !e.agent && !shown && todos.length) { shown = true; rows.push({ kind: 'plan', seq: e.seq, id: e.id, text: todos.map((t) => `- [${t.status === 'completed' ? 'x' : ' '}] ${t.content}`).join('\n'), status: 'shown' }) }
           break
         }
         const input = e.name === 'Agent' || e.name === 'Task' ? salvage(e.input) : e.input
@@ -164,6 +200,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'note': {
+        if (e.workflow) { rows.push({ kind: 'workflow', seq: e.seq, taskId: e.workflow.taskId, name: e.workflow.name, description: e.workflow.description }); break }
         if (isStatusNote(e)) break // status is a notice and a notification, not chat (older logs still carry the rows)
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
         const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
@@ -171,7 +208,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else if (e.from === 'owner' && m) {
           const steer = !m[1] && !e.first && busy
           const cut = steer ? [...byId.values()].findLast((r) => r.status === 'running') : undefined
-          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.cmd ? { cmd: true } : {}), ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
+          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], at: e.at, ...(e.cmd ? { cmd: true } : {}), ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
           const dup = !row.queued && !e.first && held.find((h) => h.queued && h.text === row.text) // the same words, logged again when they went in: one bubble, updated in place
           if (dup) { dup.queued = false; toEnd(rows, dup); break }
           if (row.queued) held.push(row)
@@ -181,13 +218,14 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else if (!e.from && TASK_NOTE.test(e.text)) taskRow(rows, e.seq, e.text) // the server logs the whole command or result; the tab shows a line
-        else rows.push({ kind: 'note', seq: e.seq, text: e.text })
+        else { const d = e.from === 'owner' || e.from === 'bot' ? undefined : dividerOf(e.text); if (d) pushDivider(rows, e.seq, d); else rows.push({ kind: 'note', seq: e.seq, text: e.text }) }
         break
       }
+      case 'mcp_app': rows.push({ kind: 'mcpapp', seq: e.seq, ref: e.ref, title: e.title }); break
       case 'media': rows.push({ kind: 'media', seq: e.seq, items: e.items, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'result': {
         shown = false
-        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : '', ...(e.failed ? { failed: true } : {}) }
+        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : '', ...(e.failed ? { failed: true } : {}), ...(e.stopped ? (() => { const o = rows.findLast((r) => r.kind === 'owner' && !r.queued); return o ? { retry: (o as Extract<Row, { kind: 'owner' }>).text } : {} })() : {}) }
         const prev = rows.at(-1)
         if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one row, the one that says why
         rows.push(row)

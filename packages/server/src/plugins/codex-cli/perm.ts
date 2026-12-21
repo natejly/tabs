@@ -41,6 +41,7 @@ export function outsideSandbox(p: Params, raw: RawTurn): Outside | undefined {
 export function commandCall(cwd: string, p: Params, item?: Item, outside?: Outside): GateCall {
   const net = p.networkApprovalContext as { host?: string; protocol?: string } | null | undefined
   if (net?.host) return { toolName: 'WebFetch', input: { url: `${/^https?/.test(net.protocol ?? '') ? net.protocol : 'https'}://${net.host}` } } // a network request the sandbox blocked
+  if (p.kind === 'writeStdin') return { toolName: 'Bash', input: { command: `# writes input to a running process: ${str(p.command) || str(item?.command)}`, description: 'Codex asks to type into an already running command (stdin)', _outsideSandbox: 'asked' } } // its own floor card, never auto-allowed by a command allow rule
   const command = str(p.command) || str(item?.command)
   const wd = str(p.cwd) || str(item?.cwd)
   return { toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${abs(cwd, wd)} && ${command}` : command, ...(str(p.reason) ? { description: sanitizeText(p.reason, 300) } : {}), ...(outside ? { _outsideSandbox: outside } : {}) } }

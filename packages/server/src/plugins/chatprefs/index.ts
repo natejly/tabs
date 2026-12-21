@@ -1,3 +1,4 @@
+import { msgOf } from '@boathouse/protocol'
 import { z } from 'zod'
 import { emitNotice } from '../../notices.js'
 import type { Agent, ChatPrefs, ChatPrefsView } from '@boathouse/protocol'
@@ -81,7 +82,7 @@ const notifyDead = (ctx: Ctx, agentId: string, session: string): void => {
   if (seen.has(key)) return
   seen.add(key)
   const name = ctx.agents.get(agentId)?.name ?? 'The Bot'
-  try { emitNotice(ctx, agentId, session, `This chat's model (${p.model.slice(p.model.indexOf(':') + 1)}) is no longer connected, so ${name} is using its own model. Pick another from the model chip.`) } catch { /* a notice must never fail a turn */ }
+  try { emitNotice(ctx, agentId, session, msgOf("This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.", { model: p.model.slice(p.model.indexOf(':') + 1), name })) } catch { /* a notice must never fail a turn */ }
 }
 
 /** Per-chat model and effort picks from the composer's model chip. Stored per chat session; a cleared pick follows the Bot again. Owner-only to write: a phone can read it. */
@@ -108,6 +109,8 @@ const plugin: PluginManifest = {
   },
   halt: () => 0, // no runs of its own
   onAgentDelete: (ctx, id) => { rows(ctx).delByAgent(id) },
+  // Start fresh cuts the chat like the other per-chat modes: its pick goes with the history it was for (only this Bot's row; picks are stored for the current chat alone).
+  onChatCut: (ctx, agentId, sessionId) => { if (rows(ctx).get(sessionId)?.agentId === agentId) rows(ctx).del(sessionId) },
   routes(app, ctx) {
     app.get('/api/agents/:id/chatprefs', async (c) => c.json(await view(ctx, bot(ctx, c.req.param('id')))))
     app.put('/api/agents/:id/chatprefs', async (c) => {

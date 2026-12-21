@@ -8,6 +8,7 @@ import { Avatar, SkeletonList, Switch, Button } from '../../ui'
 import { Markdown } from '../Markdown'
 import { AppIcon } from './AppIcon'
 import { Back } from './AppDetail'
+import { t } from '../../../../shared/i18n'
 
 /** The full SKILL.md (read-only), its files, which Bots use it, review-after-change and remove. */
 export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(): void; onChanged(): void }) {
@@ -45,23 +46,23 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
         <AppIcon icon="sparkle" name={name} size={52} />
         <div className="grow"><h1 className="page-title">{name}</h1><p className="hint">{s?.description}</p></div>
         <div className="page-actions">
-          {s?.source.startsWith('pkg:') ? <Button disabled tip="Remove the package in Settings" variant="danger">Remove</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">Confirm remove</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
-            : <Button disabled={busy} onClick={remove} variant="danger">Remove</Button>}
+          {s?.source.startsWith('pkg:') ? <Button disabled tip="Remove the package in Settings" variant="danger">{t('Remove')}</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">{t('Confirm remove')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
+            : <Button disabled={busy} onClick={remove} variant="danger">{t('Remove')}</Button>}
         </div>
       </div>
-      {s?.source.startsWith('pkg:') && <p className="hint">From the package {s.source.slice(4)}. Remove the package in {SETTINGS_PATHS.builtIn}.</p>}
-      {confirming && <p className="hint" role="status">Removes the skill and turns it off for every Bot.</p>}
+      {s?.source.startsWith('pkg:') && <p className="hint">{t('From the package {v0}. Remove the package in {builtIn}.', { v0: s.source.slice(4), builtIn: SETTINGS_PATHS.builtIn })}</p>}
+      {confirming && <p className="hint" role="status">{t('Removes the skill and turns it off for every Bot.')}</p>}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!s ? <SkeletonList rows={3} /> : (
         <>
           {s.status === 'changed' && (
-            <div className="card app-review" role="group" aria-label="Review changes">
-              <strong>This skill changed since you installed it</strong>
-              <p className="hint">It is turned off until you read it below and accept the changes.</p>
-              <div><Button disabled={busy} onClick={() => act(async () => { await api.acceptSkillChanges(name); await load() })} variant="primary">Accept changes</Button></div>
+            <div className="card app-review" role="group" aria-label={t('Review changes')}>
+              <strong>{t('This skill changed since you installed it')}</strong>
+              <p className="hint">{t('It is turned off until you read it below and accept the changes.')}</p>
+              <div><Button disabled={busy} onClick={() => act(async () => { await api.acceptSkillChanges(name); await load() })} variant="primary">{t('Accept changes')}</Button></div>
             </div>
           )}
-          <Sec title="Used by">
+          <Sec title={t('Used by')}>
             <ul className="list">
               {bots.map((a) => (
                 <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
@@ -69,11 +70,11 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
               ))}
             </ul>
           </Sec>
-          <section className="sec" aria-label="Instructions">
-            <h2 className="sec-title">SKILL.md</h2>
+          <section className="sec" aria-label={t('Instructions')}>
+            <h2 className="sec-title">{t('SKILL.md')}</h2>
             <div className="card"><Markdown text={s.body} /></div>
           </section>
-          <Sec title="Files">
+          <Sec title={t('Files')}>
             <ul className="list">{s.files.map((f) => <li key={f}><span className="mono truncate">{f}</span></li>)}</ul>
           </Sec>
         </>

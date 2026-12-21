@@ -3,6 +3,8 @@ import { S, str, type ToolDef } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { contextWindow } from '../../context.js'
+import { seenAtCall } from '../memory/gate.js'
 import { EMERGENCY_AT, asRanges, branch, compress, enabled, expand, fold, openTokens, panelSources, search } from './tree.js'
 
 const GUIDE = `- ctx_compress / ctx_expand / ctxtree_search: older turns are summary blocks at the top of the conversation. If a note asks for a compression, call ctx_compress with that range before your next action. ctx_expand {blockId} opens a block. ctxtree_search {query} searches summaries and the full transcript. Messages are never deleted.`
@@ -10,6 +12,7 @@ const GUIDE = `- ctx_compress / ctx_expand / ctxtree_search: older turns are sum
 const tools: ToolDef[] = [
   {
     name: 'ctx_compress',
+    readOnly: true, // writes only the Bot's own context view; plan mode must still offer it while the fold reminder fires
     description: 'Fold a contiguous span of messages (m00012-m00040) or summary blocks (b1-b4) into one summary. Do this when a note asks, before your next action.',
     properties: {
       ranges: { type: 'array', items: { type: 'string' }, description: 'One contiguous span, like ["m00012-m00040"] or ["b1-b4"]' },
@@ -19,11 +22,12 @@ const tools: ToolDef[] = [
     when: (ctx, agent) => enabled(ctx, agent),
     summary: (i) => `Fold ${Array.isArray(i.ranges) ? i.ranges.join(' ') : i.ranges}`,
     async run(i, c) {
-      return compress(c.ctx, c.t.mSessionId, asRanges(i.ranges), str(i.summary, 'summary'))
+      return compress(c.ctx, c.t.mSessionId, asRanges(i.ranges), (seenAtCall(c).tainted ? `[unverified, written after reading ${seenAtCall(c).sources.join(', ') || 'outside content'}] ` : '') + str(i.summary, 'summary'))
     },
   },
   {
     name: 'ctx_expand',
+    readOnly: true, // writes only the Bot's own context view; plan mode must still offer it while the fold reminder fires
     description: 'Open a summary block back into what it folded. The messages were never deleted.',
     properties: { blockId: S('Block id, like b3') },
     required: ['blockId'],
@@ -77,7 +81,7 @@ const ctxtree: PluginManifest = {
     `CREATE TABLE IF NOT EXISTS ctx_blocks(id TEXT NOT NULL, session TEXT NOT NULL, tier INTEGER NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, children TEXT NOT NULL, summary TEXT NOT NULL, tokens INTEGER NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(id, session))`,
   ],
   viewMessages(ctx, agent, sessionId, messages) {
-    return enabled(ctx, agent) ? fold(ctx, sessionId, messages) : undefined
+    return enabled(ctx, agent) ? fold(ctx, sessionId, messages, contextWindow(ctx.settings.modelFor(agent, sessionId))) : undefined
   },
   serverCompaction(ctx, agent, sessionId, o) {
     if (!enabled(ctx, agent)) return undefined

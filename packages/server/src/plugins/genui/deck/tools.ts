@@ -72,8 +72,9 @@ const build: ToolDef = {
     const file = path.join(outDir, js ? 'build.cjs' : 'build.py')
     const before = snapshotDir(outDir)
     atomicWrite(file, script, files)
-    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: js ? lock.node.bin : python(rt), args: [file] })
-    const made = fs.readdirSync(outDir).filter((n) => /\.pptx$/i.test(n)).sort()
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: js ? lock.node.bin : python(rt), args: [file], signal: c.signal })
+    const made = changedSince(before, snapshotDir(outDir)).filter((n) => !n.includes('/') && /\.pptx$/i.test(n)) // a .pptx left by an earlier build does not count
+    if (r.killedFor === 'abort') { for (const rel of changedSince(before, snapshotDir(outDir))) if (!before.has(rel) && rel !== path.basename(file)) fs.rmSync(path.join(outDir, rel), { force: true }); throw new Error('The build was stopped') }
     if (r.code !== 0 || r.killedFor || !made.length) {
       // A failed build leaves nothing new for the files scanner to adopt later as a clean file (the script itself stays).
       for (const rel of changedSince(before, snapshotDir(outDir))) if (!before.has(rel) && rel !== path.basename(file)) fs.rmSync(path.join(outDir, rel), { force: true })

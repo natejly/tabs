@@ -1,4 +1,6 @@
 import type { DaemonServer, RequestFrame, UcHelloRequest } from '@boathouse/protocol'
+import { hostLoad } from './load.js'
+import { livePids } from './spawn.js'
 import type { AuditFn } from './audit.js'
 import { describeError } from './errors.js'
 import { createExecutor, type DaemonSettings } from './executor.js'
@@ -105,6 +107,7 @@ export function createMesh(o: MeshOpts) {
     const t = createTransport({
       serverUrl: spec.url, credential, machineId: o.machineId, signal: sig, onConfig, onUnauthorized,
       hello: () => ({ ...o.hello(), liveSpawns: c.executor?.liveSpawns() ?? [] }), // per server: its own spawns, so it can reconcile
+      load: () => hostLoad(livePids),
       onContact: () => { c.lastContact = Date.now(); c.executor?.setLink(true) },
       onStatus: (st) => (st.connected ? status('connected') : status('error', st.error)),
       log: tag, debug: (m) => o.debug?.(`[${spec.url}] ${m}`), ...o.transport,

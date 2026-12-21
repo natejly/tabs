@@ -1,11 +1,21 @@
+import { msg } from '../../../shared/i18n'
 import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
 /** 'site' is a pinned site's own workspace (not a navigate target: only a pinned tile opens it). */
 export type View = (typeof VIEWS)[number] | 'site'
 
-/** Five everyday pages and one Advanced page, then three Dev-only pages (design-review-1115/settings-simplify.md). */
-export const SETTINGS_PAGES = ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+/** The Settings nav groups, in order and grouping, over the pages Tabs has. `heading` false: the heading is left out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
+export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
+  { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice', 'snapshots'] },
+  { label: msg('Agents'), heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
+  { label: msg('Connections'), heading: true, pages: ['backends', 'connections'] },
+  { label: msg('More'), heading: false, pages: ['advanced', 'labs', 'about'] },
+  { label: msg('Dev mode'), heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
+]
+
+/** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
+export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
@@ -34,9 +44,9 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
   return vals.every((v) => v === vals[0]) ? vals[0]! : 'mixed'
 }
 
-/** Retired page ids that something outside this repo's current code can still send or hold: `voice` (Voice & shortcuts, now Shortcuts; phones and stored selections still name it), `health` (the server's old digest link, stored in notification rows) and `activity` (the retired top-level target old links use). Every other legacy id was removed once nothing produced it; a stale stored page falls back to General. */
+/** Retired page ids that something outside this repo's current code can still send or hold: `health` (the server's old digest link, stored in notification rows) and `activity` (the retired top-level target old links use). Every other legacy id was removed once nothing produced it; a stale stored page falls back to General. */
 export const ALIASES: Record<string, SettingsPage> = {
-  activity: 'safety', health: 'advanced/server', voice: 'shortcuts', // voice was archived: its page became Shortcuts
+  activity: 'safety', health: 'advanced/server', keybindings: 'shortcuts',
   // pages from before the five-page Settings; stored page ids and old links still land somewhere
   privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server',
 }
@@ -53,11 +63,13 @@ export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : 
 
 const isPage = (p: string): p is SettingsPage => (SETTINGS_PAGES as readonly string[]).includes(p)
 
-/** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>' (bare 'settings' keeps the current page). */
+/** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>[#<row id>]' (bare 'settings' keeps the current page). */
 export const settingsPage = (target: string): SettingsPage | null => {
-  const p = target === 'usage' || target === 'activity' ? target : target.startsWith('settings:') ? target.slice(9) : ''
+  const p = target === 'usage' || target === 'activity' ? target : target.startsWith('settings:') ? target.slice(9).split('#')[0]! : ''
   return resolvePage(p)
 }
+/** The registry row a `settings:<page>#<row id>` target points at, or null. */
+export const settingsRow = (target: string): string | null => (target.startsWith('settings:') && target.includes('#') ? target.slice(target.indexOf('#') + 1) || null : null)
 
 /** Retired top-level views now open a Settings page (or the chat). */
 export const viewTarget = (target: string): string =>

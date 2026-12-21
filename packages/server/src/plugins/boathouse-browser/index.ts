@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { ownerOnly } from '../../auth.js'
+import { phonePeekRoutes } from './phonepeek.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { clearGrants } from './policy.js'
 import { findBrowser } from './binary.js'
+import { setupState, startSetup } from './setup.js'
 import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, ownerInput, release, releaseAll, take } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
@@ -12,12 +14,14 @@ import { disposeView, pokeAll, viewUpgrades } from './view.js'
 import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 import { askPermission, PermissionBody } from './permission.js'
+import { askDownload, DownloadBody } from './download.js'
 import { tabContext } from './tabcontext.js'
 import { useLogin, OFFER_ACTION } from './loginoffer.js'
 import { answer, ASK_PREFIX, shareable, shareSite } from './loginask.js'
 import { pruneUploads, sweepUploads } from './upload.js'
 import { CopyBody, copiedLogins, copyLogins, signOutEverywhere, signOutSite } from './copy.js'
 import { fillSignIn } from './autofill.js'
+import { listServers, stopServer, withCwd } from './servers.js'
 import { dropAllPasswords, scrubPasswords } from './vault.js'
 import { backendOf, dropBotPrefs, globalBackend, isBackend, overrideOf, preferredDevice, setOverride, setPreferredDevice } from './prefs.js'
 
@@ -38,6 +42,12 @@ const boathouseBrowser: PluginManifest = {
   settings: { fields: [
     { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
     { key: 'backend', kind: 'select', label: 'Where it runs', desc: "The default for every Bot; a Bot can override it in its Browser tab. The server (cloud) runs on the server computer, keeps going when your laptop is closed, and still shows in the Browser tab. Automatic uses this app while one is connected, and the server otherwise.", options: [{ value: 'auto', label: 'Automatic' }, { value: 'app', label: "This computer's app (watch and take over)" }, { value: 'cloud', label: 'The server (cloud): runs on the server computer, keeps going when your laptop is closed' }], default: 'auto' },
+    { key: 'serverDiscovery', kind: 'select', label: 'List local dev servers', desc: 'Lists the servers listening on this computer on the New tab, with a Stop button. Turn off to stop scanning.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'on' },
+    { key: 'portForwarding', kind: 'select', label: 'Let linked servers forward this computer\'s dev-server ports (unverified)', desc: 'Off (default): no. Dev servers only: a server you linked may list the dev servers listening here and open them on its own localhost, through the link. Any port: it may also forward a port it types (127.0.0.1 only, 1024 and up). Needs a linked server (Devices); built against fakes. The tunnel itself is in the Devices plugin (devices/ports.ts).', options: [{ value: 'on', label: 'Dev servers only' }, { value: 'any', label: 'Any port' }, { value: 'off', label: 'Off' }], default: 'off' },
+    { key: 'terminalBrowserShim', kind: 'select', label: 'Pages a terminal command opens become tabs (unverified)', desc: 'Off (default): a command that opens a page does what it did before. On: terminals on a Linux server or on a linked computer get a BROWSER command that opens the page as a tab here. New terminals only; macOS terminals keep their own open.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'off' },
+    { key: 'phoneWatch', kind: 'toggle', label: 'Let a paired phone watch Bot browsers', desc: 'Off (default): only this computer sees a Bot\'s browser. On: a paired iPhone may watch it, one picture a second, read only (it can show a page you are signed in to). Not verified on a device yet.', default: false },
+    { key: 'phoneControl', kind: 'toggle', label: 'Let a paired phone take control of Bot browsers', desc: 'Off (default): a watching phone cannot click, type, answer dialogs or send files. On: it can, after it takes control of the browser (the Bot stops while it holds). Needs the setting above. Not verified on a device yet.', default: false },
+    { key: 'remoteSessionUrl', kind: 'text', label: 'Address other computers use to reach this server', desc: "Empty (default): a coding session that runs on another computer has no browser tool. Set it (a Tailscale or https address of this server, like http://100.99.2.50:4000) and that session's claude gets this Bot's browser through the server, with every call still asking you as usual. Not verified on a second computer yet.", default: '' },
     { key: 'idleMinutes', kind: 'select', label: 'Close after idle (minutes)', options: opt('5', '15', '60', '240'), default: '15' },
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
@@ -93,13 +103,27 @@ const boathouseBrowser: PluginManifest = {
   },
   upgrades: (ctx) => [...viewUpgrades(ctx), ...peekUpgrades(ctx), ...relayUpgrades(ctx)],
   routes(app, ctx) {
+    phonePeekRoutes(app, ctx) // registered first: a paired phone's read-only watch; the rest of the prefix stays owner only
     app.use('/api/boathouse-browser/*', ownerOnly)
     const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
     const live = (id: string) => { const s = B.browsersOf(ctx).sessions.get(id); if (!s) throw new HttpError(404, "That Bot's browser is not running"); return s }
+    const scan = () => ctx.settings.pluginSetting(B.ID, 'serverDiscovery') === 'off' ? [] : listServers({ ownPort: ctx.cfg.port })
+    // One-time Chromium download for a server computer with no Chrome (`tabs browser setup`).
+    app.get('/api/boathouse-browser/setup', (c) => c.json(setupState(ctx)))
+    app.post('/api/boathouse-browser/setup', (c) => c.json(startSetup(ctx)))
+    app.get('/api/boathouse-browser/servers', (c) => c.json({ servers: withCwd(scan()) }))
+    app.post('/api/boathouse-browser/servers/stop', async (c) => {
+      const b = z.object({ pid: z.number().int().positive(), port: z.number().int().positive() }).parse(await c.req.json())
+      const r = stopServer(b.pid, b.port, { servers: scan() })
+      if (!r.ok) throw new HttpError(409, r.reason)
+      return c.json({ ok: true })
+    })
     app.get('/api/boathouse-browser/status', async (c) => c.json({ browsers: await Promise.all([...B.browsersOf(ctx).sessions.values()].map(async (s) => ({
       agentId: s.agentId, name: ctx.agents.get(s.agentId)?.name ?? '', held: controlFor(ctx).active(s.agentId) || heldTabs(ctx, s.agentId).length > 0, url: (await B.pages(s).catch(() => []))[0]?.url ?? '', startedAt: s.startedAt }))) }))
     // A Bot's tab asked for the camera, microphone or location (desktop main holds the request): an approval card in that Bot's chat, allow-once or deny. Anything else is a deny.
     app.post('/api/boathouse-browser/permission', async (c) => c.json({ allow: await askPermission(ctx, bot, PermissionBody.parse(await c.req.json().catch(() => ({}))), c.req.raw.signal) }))
+    // A Bot's page offered a file (desktop main holds the download): an approval card in that Bot's chat, save or deny. Anything else is a deny.
+    app.post('/api/boathouse-browser/download', async (c) => c.json({ allow: await askDownload(ctx, bot, DownloadBody.parse(await c.req.json().catch(() => ({}))), c.req.raw.signal) }))
     app.post('/api/boathouse-browser/:id/control', async (c) => {
       const id = bot(c.req.param('id')).id
       const { on, note, tab } = z.object({ on: z.boolean(), note: z.string().max(500).optional(), tab: z.string().max(64).optional() }).parse(await c.req.json())

@@ -98,7 +98,11 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   // A plain worker (not ask_bot, which is another Bot) runs on the Background model: workers were 47% of spend. A local Bot keeps its own model. An explicit model beats all of it, for this run only (the Bot's own setting is never written).
   const dflt = pick ?? (asked || i.route ? undefined : ctx.settings.lowModel(persona))
   const shown = dflt ?? (i.route ? routeJob({ job: i.route.job, validated: !!i.route.check, botModel: ctx.settings.modelFor(persona), low: ctx.settings.lowModel(persona) })[0]!.model : ctx.settings.modelFor(persona))
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id, model: shown })
+  if (!workerId) { // the awaits above let parallel calls of one round all pass the first count: look again with nothing in between
+    const now = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id))
+    if (now.size >= max) throw new Error(`At most ${max} workers can run at once. Wait for one to finish, or send a follow-up to a running one with task {worker: id}.`)
+  }
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id, model: shown, ...(c.turn.chain ? { chain: c.turn.chain } : {}) })
   if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
@@ -261,7 +265,7 @@ export const taskTools: ToolDef[] = [
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
       model: S('Optional model id from the enabled models; omit to use the default for this job'),
-      tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit or ["*"] for all default tools (no shell); [] for no tools. Unknown names are an error. task cannot be granted.' },
+      tools: { type: 'array', items: { type: 'string' }, description: 'Tool names the subagent may use. "terminal" grants the shell tools; box_shell also grants computer. Omit or ["*"]: all default tools (no shell); []: none. Unknown names error. task cannot be granted.' },
     },
     required: [],
     surface: 'subagent',

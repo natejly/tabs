@@ -3,6 +3,7 @@ import { redact } from '@boathouse/protocol/redact'
 import { api } from '../api'
 import { devModeOn } from './devMode'
 import { Button } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const seen = new Map<string, number>()
 
@@ -32,9 +33,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode; /** Quiet re
     if (this.props.fallback) return this.props.fallback(error)
     return (
       <div className="empty-state" role="alert">
-        <div className="empty-title">Something went wrong</div>
+        <div className="empty-title">{t('Something went wrong')}</div>
         {devModeOn() && <div className="empty-desc">{redact(error.message)}</div>}
-        <Button onClick={() => location.reload()} variant="primary">Reload</Button>
+        <Button onClick={() => location.reload()} variant="primary">{t('Reload')}</Button>
       </div>
     )
   }

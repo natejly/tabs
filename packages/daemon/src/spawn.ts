@@ -3,6 +3,8 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { deprioritize } from './memprotect.js'
+import { applyBrowserShim } from './browsershim.js'
 import { ptyModule, PtyChild, scriptArgv } from './pty.js'
 import type { SpawnGuard } from './spawnreg.js'
 import type { SupChild } from './supervisor.js'
@@ -15,6 +17,8 @@ const FLUSH_MS = 25
 const DRAIN_MS = 1000
 const KILL_GRACE_MS = 2000
 const live = new Set<number>() // pgids of running spawns
+/** Process ids of the running spawns the daemon itself owns (a supervised one is not tracked). */
+export const livePids = (): number[] => [...live]
 process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
 
 const SCRIPT_BINS = ['/usr/bin/script', '/bin/script', '/usr/local/bin/script']
@@ -56,6 +60,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
   const id = f.requestId
   const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env, BOATHOUSE_SPAWN_ID: id } // the marker is how a boot scan finds a child exec'd before its pid was recorded
   if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
+  applyBrowserShim(env)
   const plain = (cmd: string, args: string[]): ChildProcess => spawn(cmd, args, { cwd: f.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   let mode: SpawnMode = 'pipe'
   let child!: ChildProcess
@@ -70,7 +75,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
       else { child = plain(command, f.args); mode = 'line'; note = 'No terminal is available on this computer (no node-pty, no script): line mode. Full-screen programs and colors will not work.' }
     }
   } else child = plain(command, f.args)
-  if (child.pid && !sup) { live.add(child.pid); guard?.spawned(id, child.pid) } // a supervised child is never tracked: nothing may kill it when this daemon dies
+  if (child.pid && !sup) { deprioritize(child.pid); live.add(child.pid); guard?.spawned(id, child.pid) } // a supervised child is never tracked: nothing may kill it when this daemon dies
   const replay = f.replay === true
   const base0 = sup?.base ?? 0
   let unacked = 0 // stdout bytes the server has not acknowledged
