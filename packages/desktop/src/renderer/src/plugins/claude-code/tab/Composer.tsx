@@ -355,7 +355,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       </>}
     >
       <ComposerField
-        ref={area} rich={useApp().settings.richComposer === true} ariaLabel="Message to the session" editing={editing !== null} value={text} maxLength={50_000}
+        ref={area} rich={useApp().settings.richComposer === true} surface="coding-composer" pickerOpen={open} dictating={() => dictOn && getDictation().target === dictId} agentId={s.agentId} ariaLabel="Message to the session" editing={editing !== null} value={text} maxLength={50_000}
         placeholder={limit ? t('Queue a message for when the limit lifts') : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
         onCaret={setCaret}

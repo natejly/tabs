@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
-import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, SETTINGS_PATHS, type CodeEngineId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError } from '../../util.js'
 import { quiet } from './automove.js'
@@ -115,7 +115,7 @@ export async function acceptContinue(ctx: Ctx, h: ContinueBody): Promise<{ id: s
     write(dest, p.files)
     repo = (await addRepo(ctx, dest, h.label)).repo
   } else if (!repo) {
-    if (!h.clone || !p.remoteUrl) throw new HttpError(409, `This computer does not have the project "${h.label}". Add its folder in Settings > Coding here, or move it again with "Clone the project there" on.`)
+    if (!h.clone || !p.remoteUrl) throw new HttpError(409, `This computer does not have the project "${h.label}". Add its folder in ${SETTINGS_PATHS.codingAgents} here, or move it again with "Clone the project there" on.`)
     const dest = path.join(ctx.cfg.dataRoot, 'clones', `${slug(h.label)}-${h.id.slice(0, 8)}`)
     fs.mkdirSync(path.dirname(dest), { recursive: true })
     await git(os.tmpdir(), ['clone', '--', p.remoteUrl, dest], { timeout: 600_000 }).catch((e) => { throw new HttpError(409, `Cloning "${h.label}" failed: ${errMsg(e).slice(0, 200)}`) })
