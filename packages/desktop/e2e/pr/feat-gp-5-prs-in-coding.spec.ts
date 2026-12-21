@@ -58,6 +58,7 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
     const r = await route.fetch(); const j = await r.json()
     j.linkedPrs = [{ url: 'https://github.com/x/y/pull/1234', number: 1234, state: 'open', checks: 'failed' }]
     j.pages = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, title: `Preview ${i}`, url: `http://127.0.0.1:1/${i}` }))
+    j.machineLabel = 'Nates-MacBook-Pro-645-with-a-very-long-machine-label.local'
     j.title = 'Make the greeting friendlier and add a long unit test for the Pull request view'
     await route.fulfill({ response: r, json: j })
   })
@@ -80,9 +81,25 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
       overlap: btns.some((a) => others.some((b) => hit(a, b))) || others.some((a, i) => others.some((b, j) => i < j && hit(a, b))),
       titleCut: title ? title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow !== 'ellipsis' : false, // a long title may be cut, but only with an ellipsis
       inside: btns.every((r) => r.right <= box(row).right + 1),
+      // the machine label shrinks with an ellipsis and stays inside the row
+      envCut: (() => {
+        const env = row.querySelector('.env-picker') as HTMLElement | null, name = row.querySelector('.env-picker .env-name') as HTMLElement | null
+        if (!env || !name) return 'missing'
+        return box(env).right > box(row).right + 1 || (name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow !== 'ellipsis')
+      })(),
     }
   })
-  expect(geo).toEqual({ oneLine: true, overlap: false, titleCut: false, inside: true })
+  expect(geo).toEqual({ oneLine: true, overlap: false, titleCut: false, inside: true, envCut: false })
+  // the Details panel's Pull requests row grows with a linked PR instead of overlapping the Link field below it
+  if (!(await page.getByTestId('code-details').isVisible())) await tab.getByTestId('ct-details-toggle').click()
+  const prs = page.getByTestId('dp-prs')
+  await expect(prs.getByTestId('dp-pr')).toBeVisible({ timeout: 15_000 })
+  const dp = await prs.evaluate((el) => {
+    const r = (e: Element) => e.getBoundingClientRect()
+    const row = el.querySelector('[data-testid="dp-pr"]')!, link = el.querySelector('input.gx-field')!
+    return { overlap: r(row).bottom > r(link).top + 1, rowFitsKids: [...row.children].every((c) => r(c).bottom <= r(row).bottom + 1) }
+  })
+  expect(dp).toEqual({ overlap: false, rowFitsKids: true })
   await tab.getByTestId('ct-view-pr').click()
   await expect(page.locator('.stage-panel').last()).toBeVisible()
 })

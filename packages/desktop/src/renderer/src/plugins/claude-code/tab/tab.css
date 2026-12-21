@@ -297,6 +297,8 @@
 .ct-reqcard-log summary { cursor: pointer; color: var(--text-3); }
 /* Header controls keep their own size and never stack over each other; below a pane width where they all fit with a readable title, the row wraps instead of squeezing the title to a glyph or clipping the last icon. */
 .ct-head .open-in-editor { display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
-.ct-head .env-picker { flex: none; white-space: nowrap; max-width: none; }
+.ct-head .env-picker { flex: 0 1 auto; min-width: 0; white-space: nowrap; max-width: 100%; }
+.ct-head .env-picker .env-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* GP-5: a long machine label shrinks with an ellipsis instead of being cut at the pane edge */
+.ct-head .env-picker > svg, .ct-head .env-picker > .hint { flex: none; }
 .ct-head .ct-title { min-width: min(12ch, 100%); }
 @container (max-width: 760px) { .ct-head > .ct-row:first-child { flex-wrap: wrap; } .ct-head > .ct-row:first-child > .grow { display: none; } }
