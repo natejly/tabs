@@ -34,6 +34,8 @@ const modeIn = z.object({ mode: z.enum(['ask', 'auto_accept_edits', 'full_access
 
 /** Full app clients only: a Bot has no route to these, so only the owner starts, answers or cancels runs. */
 const own = (fn: (c: Context) => unknown) => async (c: Context) => denyNonApp(c) ?? c.json((await fn(c)) as object)
+/** Definition files are code that runs (a check runs the top level): the home device only, not a phone and not the tabs command. */
+const ownOnly = (fn: (c: Context) => unknown) => async (c: Context) => denyNonOwner(c) ?? c.json((await fn(c)) as object)
 const id = (c: Context): string => c.req.param('id') ?? ''
 const body = async (c: Context): Promise<unknown> => c.req.json().catch(() => ({}))
 
@@ -125,11 +127,11 @@ const plugin: PluginManifest = {
     app.delete('/api/workflows/store', own((c) => ({ deleted: makeStore(ctx).delete(c.req.query('key') ?? '') })))
     // The Definitions editor (P84). Checking runs the file's top level, so every one of these needs the Labs flag on.
     const files = (c: Context) => { if (!on(ctx)) throw new HttpError(409, 'Workflows are off. Turn them on in Settings > Labs.'); return { loader: st(ctx).loader, file: c.req.param('file') ?? '' } }
-    app.get('/api/workflows/files', own((c) => { files(c); return { folder: st(ctx).loader.dir, files: st(ctx).loader.list() } }))
-    app.get('/api/workflows/files/:file', own((c) => { const f = files(c); return { file: f.file, source: f.loader.read(f.file) } }))
-    app.post('/api/workflows/files/:file/check', own(async (c) => { const f = files(c); return f.loader.validate(f.file, sourceIn.parse(await body(c)).source) }))
-    app.put('/api/workflows/files/:file', own(async (c) => { const f = files(c); return f.loader.save(f.file, sourceIn.parse(await body(c)).source) }))
-    app.delete('/api/workflows/files/:file', own(async (c) => { const f = files(c); await f.loader.remove(f.file); return { ok: true } }))
+    app.get('/api/workflows/files', ownOnly((c) => { files(c); return { folder: st(ctx).loader.dir, files: st(ctx).loader.list() } }))
+    app.get('/api/workflows/files/:file', ownOnly((c) => { const f = files(c); return { file: f.file, source: f.loader.read(f.file) } }))
+    app.post('/api/workflows/files/:file/check', ownOnly(async (c) => { const f = files(c); return f.loader.validate(f.file, sourceIn.parse(await body(c)).source) }))
+    app.put('/api/workflows/files/:file', ownOnly(async (c) => { const f = files(c); return f.loader.save(f.file, sourceIn.parse(await body(c)).source) }))
+    app.delete('/api/workflows/files/:file', ownOnly(async (c) => { const f = files(c); await f.loader.remove(f.file); return { ok: true } }))
     app.post('/api/workflows/runs/:id/answer', own(async (c) => { guardLinked(c); const b = answerIn.parse(await body(c)); const p = peerOf(c); return p ? relayRun(ctx, p, 'POST', `/api/workflows/runs/${encodeURIComponent(id(c))}/answer`, b) : st(ctx).engine.answer(id(c), b.name, b.choice, b.reason) }))
     // What agent steps may do without asking (C9): set in the app, per workflow, by the owner. A linked server and a Bot have no way here.
     app.put('/api/workflows/modes/:workflow', async (c) => { const no = denyNonOwner(c, 'Only this computer\'s owner sets a step mode.'); if (no) return no; setModeGrant(ctx, c.req.param('workflow') ?? '', modeIn.parse(await body(c)).mode); return c.json({ modes: modeGrants(ctx) }) })
