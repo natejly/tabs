@@ -1,6 +1,6 @@
 import { bodyLimit } from 'hono/body-limit'
 import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, SETTINGS_PATHS, type VoiceInfo } from '@boathouse/protocol'
-import { denyNonOwner } from '../../auth.js'
+import { denyNonApp, denyNonOwner } from '../../auth.js'
 import type { PluginManifest } from '../types.js'
 import { SlotError } from '../../slots.js'
 import { TranscriptionError } from '../transcription/errors.js'
@@ -127,6 +127,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
       app.use('/api/voice/speak', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413) }))
       // Talk mode's spoken replies in the cloud voice: one clause-sized chunk per request, the audio streamed back as WAV.
       app.post('/api/voice/speak', async (c) => {
+        const no = denyNonApp(c); if (no) return no // spends the owner's key: not a web side panel or bridge token
         const b = (await c.req.json().catch(() => ({}))) as { text?: unknown; voice?: unknown; speed?: unknown }
         if (typeof b.text !== 'string' || !b.text.trim()) return c.json({ error: 'empty', message: 'Nothing to say.' }, 400)
         if (b.text.length > MAX_SPEAK_CHARS) return c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413)
@@ -164,6 +165,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
 
       app.use('/api/voice/transcribe', bodyLimit({ maxSize: MAX_BYTES, onError: (c) => c.json({ error: 'too_large', message: 'That recording is too long.' }, 413) }))
       app.post('/api/voice/transcribe', async (c) => {
+        const no = denyNonApp(c); if (no) return no
         if (process.env.BOATHOUSE_VOICE_MOCK === '1') { ctx.audit.log('voice.transcribe', undefined, { bytes: 1, ms: 0, ok: true }); return c.json({ text: 'mocked transcript' }) }
         const mime = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         if (!TYPES.includes(mime)) return c.json({ error: 'unsupported', message: 'Unsupported audio type.' }, 415)
