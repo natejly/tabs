@@ -47,6 +47,7 @@ import { useViewActive } from '../components/KeepAlive'
 import { SnapShotsPage } from './SettingsSnapShots'
 import { ArchivedSessions } from '../plugins/claude-code/ArchivedSessions'
 import { t } from '../../../shared/i18n'
+import { localZone } from '../lib/timeFormat'
 
 // plugins/<id>/settings.tsx exports `settingsPages`: blocks that join a core page. No edit here to add a plugin's.
 const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: Record<string, SettingsBlock> }>('../plugins/*/settings.tsx', { eager: true })).flatMap((m) => Object.values(m.settingsPages))
@@ -394,7 +395,7 @@ function PhoneAlertsSwitch({ save }: { save: Save }) {
   )
 }
 
-const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const LOCAL_ZONE = localZone()
 const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
 

@@ -56,7 +56,7 @@ import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import type { PopOuts } from './popout'
 import { relocalizeMenu } from './appKeys'
-import { LOCALES, setLocale } from '../shared/i18n'
+import { LOCALES, loadLocale, setLocale } from '../shared/i18n'
 
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'quick:hide', 'quick:openMain', 'quick:resize'])
@@ -125,9 +125,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
   })
-  handle('desktop:setLocale', (id) => { // the interface language: native menus follow it (renderer: context.tsx)
+  handle('desktop:setLocale', async (id) => { // the interface language: native menus follow it (renderer: context.tsx)
     const l = LOCALES.find((x) => x.id === id)
     if (!l) throw new Error('Invalid language')
+    await loadLocale(l.id)
     setLocale(l.id)
     relocalizeMenu()
   })
@@ -268,6 +269,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!l) throw new Error('Start sign-in first')
     pending = null
     if (typeof url !== 'string' || !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
+    try { const s = new URL(url).searchParams.get('state'); if (s) l.expectState(s) } catch { /* not a URL: refused above */ }
     return l.result
   })
   const delivered = createDelivered({
