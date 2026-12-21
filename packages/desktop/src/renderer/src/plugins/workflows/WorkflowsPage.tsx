@@ -6,6 +6,7 @@ import { openItem } from '../../lib/stage'
 import { ErrorBanner } from '../../pages/common'
 import { Banner, Button, Select, SegmentedControl, Switch } from '../../ui'
 import { useEvents } from '../../useEvents'
+import { useStreamActive } from '../../components/KeepAlive'
 import { Chip, Meta, Row } from '../../widgets/kit'
 import { FreeAnswer } from './FreeAnswer'
 import { Definitions } from './Definitions'
@@ -46,6 +47,7 @@ export function WorkflowsPage({ onBack }: { onBack(): void }) {
   const loadDetail = useCallback((id: string) => { req<WorkflowRunView>('GET', `/api/workflows/runs/${id}${serverQuery(serverOf(id))}`).then((d) => setDetail({ ...d, server: runs?.find((r) => r.id === id)?.server })).catch(setErr) }, [serverOf, runs])
   useEffect(() => { if (openId) loadDetail(openId); else setDetail(null) }, [openId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEvents({
+    enabled: useStreamActive(),
     onOpen: load,
     onMessage: (m) => {
       if (m.channel !== 'workflows') return

@@ -11,15 +11,15 @@ export function savedBounds() {
   return restorableBounds(readJsonObject<SavedWindow>(file()), screen.getAllDisplays().map((d) => d.workArea))
 }
 
-/** Saves size, position and maximized shortly after each change (normal bounds while maximized or full screen). */
+/** Saves size, position, maximized and full screen shortly after each change (normal bounds while maximized or full screen). */
 export function trackWindowState(win: BrowserWindow): void {
   let t: NodeJS.Timeout | undefined
   const save = () => {
     if (win.isDestroyed() || win.isMinimized()) return
-    try { writeFileAtomic(file(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })) } catch { /* disk full: restore falls back to the default size */ }
+    try { writeFileAtomic(file(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), fullScreen: win.isFullScreen() })) } catch { /* disk full: restore falls back to the default size */ }
   }
   const later = () => { clearTimeout(t); t = setTimeout(save, 400) }
-  win.on('resize', later); win.on('move', later); win.on('maximize', later); win.on('unmaximize', later)
+  win.on('resize', later); win.on('move', later); win.on('maximize', later); win.on('unmaximize', later); win.on('enter-full-screen', later); win.on('leave-full-screen', later)
   win.on('close', () => { clearTimeout(t); save() })
 }
 

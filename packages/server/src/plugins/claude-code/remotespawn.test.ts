@@ -104,15 +104,15 @@ test('server-disk session routes answer a remote session plainly instead of fail
   try {
     const app = new Hono()
     machineRoutes(app, ctx)
-    app.get('/api/claude-code/sessions/:id/diff', (c) => c.json({ files: [] }))
+    app.get('/api/claude-code/sessions/:id/git', (c) => c.json({ files: [] }))
     app.get('/api/claude-code/sessions/:id/events', (c) => c.json({ events: [] }))
     const me = ctx.agents.ensureMain().id
     sessions(ctx).put(newRec(me, '/Users/nate/proj', { id: 'far', machineId: 'mac', remote: true }))
     sessions(ctx).put(newRec(me, '/tmp', { id: 'near' }))
-    const far = await app.request('/api/claude-code/sessions/far/diff')
+    const far = await app.request('/api/claude-code/sessions/far/git')
     assert.equal(far.status, 409)
     assert.match(((await far.json()) as { message: string }).message, /another computer/)
-    assert.equal((await app.request('/api/claude-code/sessions/near/diff')).status, 200)
+    assert.equal((await app.request('/api/claude-code/sessions/near/git')).status, 200)
     assert.equal((await app.request('/api/claude-code/sessions/far/events')).status, 200) // the log is the server's own
   } finally { cleanup() }
 })

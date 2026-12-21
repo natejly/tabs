@@ -1,6 +1,6 @@
 import type { CodeSession } from '@boathouse/protocol'
 import { t, tn } from '../../../../../shared/i18n'
-import { currentItem, stageGet } from '../../../lib/stage'
+import { frontSessionId } from './front'
 import { showToast } from '../../../lib/toast'
 import { pushUndo } from '../../../lib/undoStack'
 import { uiPrefs } from '../../../lib/uiPrefs'
@@ -13,7 +13,7 @@ type Load = () => unknown
 const names = (l: readonly CodeSession[]): string => (l.length === 1 ? `"${l[0]!.title}"` : tn(l.length, '{n} session', '{n} sessions'))
 
 /** The coding session whose tab is in front, if one is. */
-export const currentSessionId = (): string | null => { const it = currentItem(stageGet()); return it?.kind === 'code' ? it.ref : null }
+export const currentSessionId = frontSessionId
 
 /** Pin or unpin (a settled session cannot be pinned). One Undo for the whole batch. */
 export async function pinMany(list: readonly CodeSession[], on: boolean, load: Load): Promise<void> {
