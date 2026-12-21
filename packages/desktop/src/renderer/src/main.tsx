@@ -20,6 +20,7 @@ import './liquid-tabs.css'
 import './widgets/widgets.css'
 import './plugins/genui/genui.css'
 import './plugins/genui/register'
+import { setSystemHour12, setSystemLocale } from './lib/timeFormat'
 
 const ApprovalGallery = lazy(() => import('./components/ApprovalGallery').then((m) => ({ default: m.ApprovalGallery })))
 const CalendarGallery = lazy(() => import('./components/CalendarGallery').then((m) => ({ default: m.CalendarGallery })))
@@ -46,7 +47,7 @@ if (window.desktop?.environment.vibrancy) document.documentElement.classList.add
   window.desktop?.onGlassAccent?.((a) => { root.style.setProperty('--glass-sys-accent', a.fill); root.style.setProperty('--glass-sys-on-accent', a.fg) })
   // NM-004: the macOS accent becomes --accent-sys on <html>; the system-accent branch of themeVars reads it.
   // Only the accent is live. getColor lags a themeSource flip (a light Tabs theme got white labels in a dark process), so labels, fills and separators stay the stylesheet's HIG table, which matches the measured getColor values (spike in the PR).
-  window.desktop?.onSystemLook?.((l) => { root.style.setProperty('--accent-sys', l.accent.accent); root.style.setProperty('--accent-sys-fg', l.accent.fg); root.classList.toggle('accent-graphite', l.accent.graphite) })
+  window.desktop?.onSystemLook?.((l) => { root.style.setProperty('--accent-sys', l.accent.accent); root.style.setProperty('--accent-sys-fg', l.accent.fg); root.classList.toggle('accent-graphite', l.accent.graphite); setSystemHour12(l.hour12); setSystemLocale(l.locale) })
   if (window.desktop?.a11yChanged) for (const q of ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)']) window.matchMedia(q).addEventListener('change', () => window.desktop.a11yChanged?.())
 }
 

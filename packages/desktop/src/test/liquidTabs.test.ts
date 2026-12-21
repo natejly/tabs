@@ -46,6 +46,19 @@ test('Reduce Transparency gives the selected tab a visible keyline (strong borde
   assert.match(mq, /\.bs-tab\.on[^}]*\{[^}]*outline:\s*1px solid var\(--border-strong\)/)
 })
 
+test('Reduce Transparency class: the focus ring comes after the keyline, so it wins the specificity tie', () => {
+  const idx = (pred: (sel: string) => boolean) => rules.findIndex((r) => r.sel.split(',').some((s) => pred(s.trim())))
+  const keyline = idx((s) => s === 'html.glass.glass-solid .top-rail .bs-tab.on')
+  assert.ok(keyline >= 0)
+  for (const f of ['html.glass.glass-solid .top-rail .bs-tab.on:focus-within:has(:focus-visible)', "html.glass.glass-solid .ui-tab[aria-selected='true']:focus-visible", 'html.glass.glass-solid .xl-tab.on:focus-visible']) {
+    const i = idx((s) => s === f)
+    assert.ok(i > keyline, `${f} is after the keyline`)
+    assert.match(rules[i]!.body, /outline:\s*3px solid var\(--focus-ring-color\)/)
+  }
+  const kx = idx((s) => s === 'html.glass.glass-solid .xl-tab.on' || s.endsWith('.xl-tab.on') && s.startsWith('html.glass.glass-solid') && !s.includes(':focus'))
+  assert.ok(kx >= 0)
+})
+
 test('a focused selected tab shows the focus ring, not the contrast outline', () => {
   for (const sel of ['hi-contrast .top-rail .bs-tab.on:focus-within:has(:focus-visible)', "hi-contrast .ui-tab[aria-selected='true']:focus-visible", 'hi-contrast .xl-tab.on:focus-visible']) assert.ok(rulesFor(sel).some((r) => /--focus-ring-color/.test(r.body)), sel)
   assert.ok(rulesFor('.xl-tab.on:focus-visible').filter((r) => /--focus-ring-color/.test(r.body)).length >= 2, 'also under prefers-contrast: more')
