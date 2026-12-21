@@ -5,20 +5,12 @@ import { test } from 'node:test'
 
 const css = (p: string) => readFileSync(new URL(`../renderer/src/${p}`, import.meta.url), 'utf8')
 
-test('the host pressure notice stretches inside the centring rail instead of overflowing it', () => {
-  const rule = css('components/hostpressure.css').split('\n').find((l) => l.startsWith('.hp {')) ?? ''
-  assert.match(rule, /align-self:\s*stretch/)
-  assert.match(rule, /min-width:\s*0/)
-})
-
-test('on the 76 px icon rail the notice shrinks to a pill so none of its text leaves the sidebar', () => {
+// LG-RAIL: the rail notice is one 44 px tile (the 76 px icon rail has no room for text) and the cards open in a popover beside it.
+test('the host pressure notice is a fixed-size tile inside the rail and its cards open in a bounded popover', () => {
   const hp = css('components/hostpressure.css')
-  assert.match(hp, /\.hp\s*\{\s*container-type:\s*inline-size/)
-  const pill = hp.match(/@container \(max-width: (\d+)px\)\s*\{([^@]*?)\n\}/)
-  assert.ok(pill, 'a container rule for the narrow rail')
-  assert.ok(Number(pill![1]) >= 76 && Number(pill![1]) < 200, 'it applies to the 76 px rail and not to the 264 px one')
-  assert.match(pill![2], /\.hp-card > :not\(\.hp-head\)\s*\{\s*display:\s*none/)
-  assert.match(pill![2], /\.hp-title\s*\{\s*display:\s*none/)
+  assert.match(hp, /\.hp-rail\s*\{[^}]*width:\s*100%/)
+  assert.match(hp, /\.hp-tile\s*\{\s*width:\s*44px;\s*height:\s*44px/)
+  assert.match(hp, /\.hp-panel\s*\{[^}]*max-width:\s*calc\(100vw/)
 })
 
 test('the full-bleed settings sheet starts below the traffic lights', () => {
