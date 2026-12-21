@@ -106,6 +106,25 @@ test('css: escaped and commented spellings of url(), @import, image-set, express
   assert.ok(hostile.blocked > 0 && !/e\.com/.test(hostile.css))
 })
 
+test('css: quoted url() holding a paren or an escaped quote is tokenized, not skipped', () => {
+  const bad = [
+    'a{background:url("https://e.com/a)b")}',
+    "a{background:url('https://e.com/a)b')}",
+    'a{background:url("https://e.com/a\\"b")}',
+    'a{background:u\\72l("https://e.com/a)b")}',
+    'a{background:url( "https://e.com/a" )}',
+    'a{background:url("https://e.com/a" x)}',
+    'a{background:url("https://e.com/a'
+  ]
+  for (const css of bad) {
+    const r = cleanCss(css)
+    assert.ok(r.blocked > 0, css)
+    assert.doesNotMatch(r.css, /e\.com/, css)
+  }
+  const keep = cleanCss('a{background:url("data:image/png;base64,AA")} b{background:url( \'#g\' )} c{background:url("blob:x)y")}')
+  assert.equal(keep.blocked, 0)
+})
+
 test('css: src(), paint(), element() and cross-fade() are stripped too', () => {
   for (const c of ['a{background:src("https://e.com/x")}', 'a{background:SRC(https://e.com/x)}', 'a{background:paint(x)}', 'a{background:element(#y)}', 'a{background:cross-fade(url(https://e.com/x), red)}', 'a{background:-webkit-cross-fade(red, blue)}']) {
     const r = cleanCss(c)
