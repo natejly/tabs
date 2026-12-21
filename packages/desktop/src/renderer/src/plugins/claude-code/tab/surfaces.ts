@@ -15,7 +15,8 @@ export const surfaceRows = (env: SurfaceEnv): { id: string; label: string; icon:
 const noGit = (c: SurfaceEnv): string | null => (c.session.vcs === 'none' ? 'This folder is not a git repository' : null)
 /** A session shows the Pull request view (header button and "+" row alike) when it has git, a branch and a forge. A session with no `ship` yet still qualifies: the view lists linked PRs and has a Link box. */
 export const canPr = (s: Pick<CodeSession, 'vcs' | 'branch' | 'ship'>): boolean => s.vcs !== 'none' && !!s.branch && !s.ship?.noForge
-const prReason = (c: SurfaceEnv): string | null => noGit(c) ?? (c.session.ship?.noForge ? "This folder's origin has no pull requests" : null)
+/** Built from `canPr`, so the "+" row is open exactly when the header button shows. */
+const prReason = (c: SurfaceEnv): string | null => (canPr(c.session) ? null : (noGit(c) ?? (c.session.ship?.noForge ? "This folder's origin has no pull requests" : 'This session has no branch yet')))
 registerPanelSurface({ id: 'files', label: 'Files', icon: 'folder', order: 1, unavailable: () => null, open: (c) => c.openView('files') })
 registerPanelSurface({ id: 'diff', label: 'Diff', icon: 'filediff', order: 2, unavailable: noGit, open: (c) => c.openView('diff') })
 registerPanelSurface({ id: 'terminal', label: 'Terminal', icon: 'terminal', order: 3, unavailable: () => null, open: (c) => c.openView('terminal') })

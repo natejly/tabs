@@ -4,7 +4,7 @@ import type { CodeSession } from '@boathouse/protocol'
 import { canPr, panelSurfaces, surfaceRows, type SurfaceEnv } from '../renderer/src/plugins/claude-code/tab/surfaces'
 import { rememberScroll, scrollOf } from '../renderer/src/plugins/claude-code/tab/fileScroll'
 
-const env = (o: Partial<SurfaceEnv> & { vcs?: string; ship?: unknown } = {}): SurfaceEnv => ({ session: { id: 's', title: 'T', vcs: o.vcs ?? 'git', ...(o.ship ? { ship: o.ship } : {}) } as unknown as CodeSession, devMode: false, agents: [], hasKind: () => false, openView: () => {}, openSub: () => {}, openKind: () => {}, ...o })
+const env = (o: Partial<SurfaceEnv> & { vcs?: string; ship?: unknown; branch?: string | null } = {}): SurfaceEnv => ({ session: { id: 's', title: 'T', vcs: o.vcs ?? 'git', ...(o.branch === null ? {} : { branch: o.branch ?? 'b' }), ...(o.ship ? { ship: o.ship } : {}) } as unknown as CodeSession, devMode: false, agents: [], hasKind: () => false, openView: () => {}, openSub: () => {}, openKind: () => {}, ...o })
 const reason = (e: SurfaceEnv, id: string) => surfaceRows(e).find((r) => r.id === id)?.reason
 
 test('the panel "+" lists every surface and says why one cannot open', () => {
@@ -36,6 +36,15 @@ test('GP-5: canPr needs git, a branch and a forge', () => {
   assert.equal(canPr(s({ vcs: 'none' })), false)
   assert.equal(canPr(s({ branch: undefined })), false)
   assert.equal(canPr(s({ ship: { mode: 'branch', noForge: true } })), false)
+})
+
+test('GP-5: the "+" Pull request row is open iff canPr (the header button uses the same predicate)', () => {
+  const cases = [{}, { vcs: 'none' }, { branch: null }, { ship: { mode: 'branch', noForge: true } }, { ship: { mode: 'pr' } }, { vcs: 'none', branch: null }]
+  for (const c of cases) {
+    const e = env(c)
+    assert.equal(reason(e, 'pr') === null, canPr(e.session), JSON.stringify(c))
+  }
+  assert.match(reason(env({ branch: null }), 'pr')!, /no branch/)
 })
 
 test('a file remembers its scroll position per session', () => {
