@@ -18,7 +18,8 @@ test('cheat sheet: no Shift+Tab claim, every coding key is listed, Mod . says co
   const group = CHEAT_SHEET.find((g) => /^Coding session/.test(g.group))!
   const keys = group.rows.map(([k]) => k).join(' | ')
   for (const k of ['/', 'Mod Shift A', 'Mod Shift .', 'Mod Opt Left', 'Mod Shift D', 'Mod Shift O', 'Mod Shift J']) assert.ok(keys.includes(k), k)
-  assert.equal(group.rows.length, CODE_KEYS.length - 1) // next and prev share a row
+  // next and prev share a row; the sheet has since gained rows (pin, copy PR, provider keys, terminal copy/paste), so the group is at least that long
+  assert.ok(group.rows.length >= CODE_KEYS.length - 1, `${group.rows.length} rows for ${CODE_KEYS.length} keys`)
   assert.match(rows.find(([k]) => k === 'Mod .')![1], /coding sessions/)
 })
 
