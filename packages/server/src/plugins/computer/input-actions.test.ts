@@ -323,6 +323,18 @@ test('password guard: left/right modifier keysyms are the same modifiers (Shift_
   } finally { s.cleanup() }
 })
 
+test('password guard: a key_down that throws after the key went down still counts as held', async () => {
+  const f = fake({ input: async (_i: string, a: DisplayAction) => { f.inputs.push(a); if (a.type === 'keydown') throw new Error('stopped after xdotool ran') } }, () => ({ output: '', exitCode: 0 }))
+  const s = setup(f.sb)
+  try {
+    await withGuard('password', async () => {
+      await assert.rejects(tool.run({ action: 'key_down', text: 'shift' }, s.c))
+      assert.match(await tool.run({ action: 'hold_key', text: 'Insert', duration: 0.2 }, s.c), /request_handoff/)
+    })
+    assert.deepEqual(f.inputs.map((x) => x.type), ['keydown'])
+  } finally { s.cleanup() }
+})
+
 test('xdotoolSteps: key commands never share a call with other commands', async () => {
   assert.deepEqual(xdotoolSteps({ type: 'hold', key: 'w', seconds: 0.5 }), [['keydown', 'w'], ['sleep', '0.5'], ['keyup', 'w']])
   assert.deepEqual(xdotoolSteps({ type: 'click', x: 1, y: 2, modifiers: ['ctrl', 'shift'] }), [['keydown', 'ctrl', 'shift'], ['mousemove', '1', '2', 'click', '--repeat', '1', '--delay', '60', '1'], ['keyup', 'ctrl', 'shift']])

@@ -404,12 +404,18 @@ export const computerTool: ToolDef = {
     const typesText = da.type === 'type' || (da.type === 'key' && keyTypesText(downKeys?.size ? da.keys.trim().split(/\s+/).map(withHeld).join(' ') : da.keys)) || ((da.type === 'keydown' || da.type === 'hold') && keyTypesText(withHeld(da.key)))
     if (typesText && (await probes.passwordGuard(ctx, id)) !== 'clear') return PASSWORD_REFUSED
     if (da.type === 'keydown' || da.type === 'keyup') {
-      await d.input(id, da, { signal: c.signal })
+      // A keydown is recorded BEFORE the input runs: a stop or timeout after xdotool ran rejects the call, but the key is still down on the X server. A key is forgotten only after a keyup succeeds.
       const set = heldKeys.get(id) ?? new Set<string>()
-      if (da.type === 'keydown') set.add(da.key.toLowerCase())
-      else set.delete(da.key.toLowerCase())
-      if (set.size) heldKeys.set(id, set)
-      else heldKeys.delete(id)
+      if (da.type === 'keydown') {
+        set.add(da.key.toLowerCase())
+        heldKeys.set(id, set)
+      }
+      await d.input(id, da, { signal: c.signal })
+      if (da.type === 'keyup') {
+        set.delete(da.key.toLowerCase())
+        if (set.size) heldKeys.set(id, set)
+        else heldKeys.delete(id)
+      }
       await timing.sleep(timing.settleMs)
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT
