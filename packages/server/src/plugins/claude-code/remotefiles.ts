@@ -2,7 +2,7 @@ import { CODE_ATTACH_LIMITS as L } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { isSecretPath, rankFiles } from './attach.js'
-import { noExec, type GitRun } from './git.js'
+import { argvOf, noExec, type GitRun } from './git.js'
 import { isServerMachine, remoteExec, shq } from './machines.js'
 import type { Rec } from './store.js'
 import { FileRefused, MAX_ENTRIES, MAX_PREVIEW, MAX_RANGE, secretReason, utf8End, type FileEntry, type Preview } from './worktreefiles.js'
@@ -10,9 +10,9 @@ import { FileRefused, MAX_ENTRIES, MAX_PREVIEW, MAX_RANGE, secretReason, utf8End
 /** The session's folder is on a paired computer, not the server's disk (a daemon on the server's own machine counts as the server). */
 export const onOtherComputer = (ctx: Ctx, s: { remote?: boolean; machineId?: string }): boolean => !!s.remote && !!s.machineId && !isServerMachine(ctx, s.machineId)
 
-/** Git in `cwd` on that computer through its daemon (its own permission check applies). A nonzero exit throws with `code` and `stdout`, as execFile does (git diff --no-index exits 1 when files differ). ponytail: no GIT_ATTR_SOURCE hardening and a 15 s cap per call; the daemon's policy is the gate. */
+/** Git in `cwd` on that computer through its daemon (its own permission check applies). A nonzero exit throws with `code` and `stdout`, as execFile does (git diff --no-index exits 1 when files differ). The argv goes through `argvOf` (a diff gets --no-ext-diff: the pinned empty `diff.external` would otherwise make git try to run a program named "" and return no patch; a repo's own external diff or textconv never runs there either). ponytail: no GIT_ATTR_SOURCE hardening and a 15 s cap per call; the daemon's policy is the gate. */
 export const remoteGit = (ctx: Ctx, machineId: string, cwd: string): GitRun => async (args) => {
-  const r = await remoteExec(ctx, machineId, ['git', ...noExec(true), ...args].map(shq).join(' '), cwd)
+  const r = await remoteExec(ctx, machineId, ['git', ...noExec(true), ...argvOf(args)].map(shq).join(' '), cwd)
   if (r.exitCode) throw Object.assign(new Error(`git ${args[0]} exited ${r.exitCode}`), { code: r.exitCode, stdout: r.stdout })
   return r.stdout
 }
