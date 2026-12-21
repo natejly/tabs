@@ -2,7 +2,7 @@
 // `pnpm --filter @boathouse/desktop exec tsx scripts/crewmate-web.ts`. crewmateWeb.test.ts fails when this file is stale.
 // packages/desktop/src/renderer/src/components/crewmate/geometry.ts
 var MATE_SHAPE_IDS = ["squircle", "circle", "pebble", "triangle", "drop", "flower", "hex", "blob"];
-var MOOD_IDS = ["idle", "happy", "thinking", "working", "waiting", "surprised", "sad", "error", "sleepy", "done", "love"];
+var MOOD_IDS = ["idle", "happy", "thinking", "working", "waiting", "surprised", "sad", "error", "sleepy", "done", "love", "watching"];
 var APP_MOOD = {
   idle: "idle",
   listening: "thinking",
@@ -14,7 +14,8 @@ var APP_MOOD = {
   surprised: "surprised",
   sad: "sad",
   sleeping: "sleepy",
-  approval: "waiting"
+  approval: "waiting",
+  watching: "watching"
 };
 var TALK_MOODS = /* @__PURE__ */ new Set(["speaking"]);
 var TAU = Math.PI * 2;
@@ -224,7 +225,9 @@ var MOODS = {
   error: mk({ w: 21, h: 27, sl: 40, dr: 0.2, gap: 46, sac: 0.15, trk: 1, err: 1 }),
   sleepy: mk({ w: 24, h: 5, y: 7, sq: 0.05, by: 7, rot: 2.5, sac: 0, trk: 0.3, br: 2.2, brf: 0.1, wob: 0.5, zz: 1, bl: 0 }),
   done: mk({ w: 30, h: 9, gap: 48, y: -2, ar: 1, spark: 1, wob: 1.5, sac: 0.2, trk: 1 }),
-  love: mk({ w: 36, h: 33, gap: 52, he: 1, sac: 0.2, trk: 1, wob: 1.2 })
+  love: mk({ w: 36, h: 33, gap: 52, he: 1, sac: 0.2, trk: 1, wob: 1.2 }),
+  watching: mk({ w: 18, h: 30, y: -1, sac: 1.3, trk: 0.25, wob: 0.8, bl: 0.8 })
+  // eyes sweep side to side (gaze below); the body stays calm
 };
 var lodFor = (size) => size <= 24 ? 0 : size <= 64 ? 1 : 2;
 var LOD_N = [28, 40, 72];
@@ -390,17 +393,23 @@ function step(S, I, dt) {
   const wfS = sp(S, SI.wf, MD.wf, 8, 1, dt);
   const ringS = Math.max(0, sp(S, SI.ring, MD.ring, 8, 1, dt)) * M;
   const fxOk = lod > 0 && !reduced2;
-  const dotsS = clamp(sp(S, SI.dots, fxOk || I.dots && !reduced2 ? MD.dots : 0, 10, 1, dt), 0, 1);
+  const dotsS = clamp(sp(S, SI.dots, I.dots !== false && (fxOk || I.dots && !reduced2) ? MD.dots : 0, 10, 1, dt), 0, 1);
   const zzS = clamp(sp(S, SI.zz, fxOk ? MD.zz : 0, 10, 1, dt), 0, 1);
   const sparkS = clamp(sp(S, SI.spark, fxOk ? MD.spark : 0, 10, 1, dt), 0, 1);
   const errS = clamp(sp(S, SI.err, MD.err, 10, 1, dt), 0, 1);
   const gw = clamp(I.gw ?? 0, 0, 1), pgx = I.gx ?? 0, pgy = I.gy ?? 0;
   S.sacT -= dt;
   if (S.sacT <= 0) {
-    S.sacT = 0.8 + S.rand() * 1.7;
-    const ang = S.rand() * TAU, rr = Math.sqrt(S.rand());
-    S.sx = Math.cos(ang) * rr;
-    S.sy = Math.sin(ang) * rr * 0.8;
+    if (mood === "watching") {
+      S.sacT = 0.7 + S.rand() * 0.9;
+      S.sx = (S.sx > 0 ? -1 : 1) * (0.6 + 0.4 * S.rand());
+      S.sy = (S.rand() - 0.5) * 0.35;
+    } else {
+      S.sacT = 0.8 + S.rand() * 1.7;
+      const ang = S.rand() * TAU, rr = Math.sqrt(S.rand());
+      S.sx = Math.cos(ang) * rr;
+      S.sy = Math.sin(ang) * rr * 0.8;
+    }
   }
   const wp = clamp(MD.trk, 0, 1) * gw;
   const gx = sp(S, SI.gx, lerp(S.sx * MD.sac, pgx, wp), 26, 0.8, dt);
@@ -433,6 +442,9 @@ function step(S, I, dt) {
       dy -= 3 * Math.sin(TAU * q2);
       rot += 2.5 * Math.sin(TAU * q2 + 1.2);
       dx += 2 * Math.sin(TAU * q2 + 0.6);
+      break;
+    case "watching":
+      rot += 1 * Math.sin(TAU * 0.09 * tl + ph);
       break;
     case "waiting":
       break;
@@ -733,7 +745,10 @@ function tick(now) {
       }
     }
   }
-  raf = requestAnimationFrame(tick);
+  for (const i of insts) if (i.visible) {
+    raf = requestAnimationFrame(tick);
+    return;
+  }
 }
 function register(svg, sim, cfg) {
   const i = {
