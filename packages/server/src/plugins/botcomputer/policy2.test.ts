@@ -41,6 +41,7 @@ test('policy: a variable set to a literal on the line is path-checked as that li
     assert.notEqual(s.v('OUT_NAME=/etc/z; cp b $OUT_NAME').v, 'run')
     assert.notEqual(s.v('OUT_NAME=$X; cp b $OUT_NAME').v, 'run')
     for (const c of ['OUT_NAME=/Users/o/f; cat a >| $OUT_NAME', 'OUT_NAME=/Users/o/f; cat a >>| $OUT_NAME', 'OUT_NAME=/Users/o/f; cat a >& $OUT_NAME', 'OUT_NAME=/Users/o/f; git diff --output=$OUT_NAME', 'OUT_NAME=/Users/o/f; git bundle create $OUT_NAME HEAD']) for (const a of ['full', 'workspace'] as Autonomy[]) assert.notEqual(s.v(c, a).v, 'run', `${a}: ${c}`)
+    for (const c of ['cd $D; git bundle create b HEAD', 'cd $D; git diff --output=b', 'cd $D; git archive -o b.tar HEAD', 'pushd $D; git archive -o b HEAD', 'cd $D; git format-patch -o out HEAD~1', 'cd $OLDPWD; git diff --output=b']) for (const a of ['full', 'workspace'] as Autonomy[]) assert.notEqual(s.v(c, a).v, 'run', `${a}: ${c}`)
     assert.equal(s.v('OUT_NAME=out; cat a >| $OUT_NAME').v, 'run')
     assert.equal(s.v('OUT_NAME=out; git diff --output=$OUT_NAME').v, 'run')
     assert.equal(s.v('cat a >& 2').v, 'run')
