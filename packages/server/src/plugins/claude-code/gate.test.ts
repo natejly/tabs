@@ -43,14 +43,14 @@ test('an owner session with no participant, a discarded one and a settled one do
   put({ live: true, state: 'running', bots: [], origin: 'user' })
   put({ live: true, state: 'running', bots: [bot.id], discardedAt: 1 })
   put({ live: false, state: 'stopped', phase: 'stopped', bots: [bot.id] })
-  put({ live: false, state: 'done', phase: 'done', bots: [bot.id] })
+  put({ live: false, state: 'idle', phase: 'done', bots: [bot.id] })
   assert.deepEqual(names(agentForTurn(ctx, bot, 'chat-1')), [])
   cleanup()
 })
 
 test('a ready session (not live) still counts as open', () => {
   const { ctx, cleanup, bot, put, names } = setup()
-  put({ live: false, state: 'done', phase: 'ready', bots: [bot.id] })
+  put({ live: false, state: 'idle', phase: 'ready', bots: [bot.id] })
   assert.ok(names(agentForTurn(ctx, bot, 'chat-1')).includes('code_status'))
   cleanup()
 })
