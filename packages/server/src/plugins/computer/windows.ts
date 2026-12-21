@@ -40,6 +40,8 @@ export function parseWindows(out: string): Win[] {
 /** The last `list` per Bot: the only source of ids an action accepts. */
 const listed = new Map<string, Win[]>()
 export const lastListed = (agentId: string): Win[] | undefined => listed.get(agentId)
+/** The Bot is gone or its box restarted: window ids from before mean nothing now. */
+export const forgetWindows = (agentId: string): void => void listed.delete(agentId)
 
 const whole = (v: unknown, lo: number, hi: number, what: string): number => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new Error(`"${what}" must be a whole number from ${lo} to ${hi}`)

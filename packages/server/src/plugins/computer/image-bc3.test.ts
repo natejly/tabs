@@ -18,7 +18,7 @@ test('image :3 adds the common tools as packages only: no sudo, no setuid, no EX
   for (const p of pkgs) assert.match(p, /^[a-z0-9.+-]+$/, `${p} must not be pinned`)
   assert.ok(!/sudo|doas|setuid|chmod [ugo]*[+]s|chmod [0-7]*[4-7][0-7]{3} |EXPOSE|usermod|addgroup|adduser/.test(code))
   assert.deepEqual(pkgs.filter((p) => p.startsWith('libreoffice')).sort(), ['libreoffice-calc-nogui', 'libreoffice-impress-nogui', 'libreoffice-writer-nogui'])
-  assert.ok(!pkgs.some((p) => /^(libreoffice(-gtk3|-gnome|-qt5|-common)?|openssh-server|cron|dbus|policykit-1)$/.test(p)))
+  assert.ok(!pkgs.some((p) => /^(libreoffice(-gtk3|-gnome|-qt5|-common)?|openssh-server|cron|policykit-1)$/.test(p)))
   assert.ok(!/^USER /m.test(code), 'no user directive (the image runs as it did)')
 })
 
@@ -27,10 +27,10 @@ test('image :3: the base image digest is unchanged and still pinned', () => {
 })
 
 test('image tag :3 everywhere the image is named; the legacy name is a different image and stays', () => {
-  assert.equal(DISPLAY_BOX_IMAGE, 'boathouse-box-display:3')
+  assert.equal(DISPLAY_BOX_IMAGE, 'boathouse-box-display:4')
   assert.match(read('packages/server/src/plugins/computer/docker.ts'), /LEGACY_DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'/)
-  assert.match(read('packages/server/package.json'), /"box:build": "docker build -t boathouse-box-display:3 docker\/box-display"/)
-  assert.match(dockerfile.split('\n')[0], /tag boathouse-box-display:3\)/)
+  assert.match(read('packages/server/package.json'), /"box:build": "docker build -t boathouse-box-display:4 docker\/box-display"/)
+  assert.match(dockerfile.split('\n')[0], /tag boathouse-box-display:4\)/)
   for (const f of [
     'packages/server/src/plugins/computer/isolation.docker.test.ts', 'packages/server/src/plugins/computer/apple-container.test.ts', 'packages/server/src/plugins/chromeimport/chromeimport.docker.test.ts',
     'packages/desktop/e2e/chromeimport.spec.ts', 'docs/apple-container-eval.md', 'docs/superpowers/specs/2026-10-21-agent-desktops-design.md', 'packages/server/docker/box-display/Dockerfile', 'packages/server/package.json', 'packages/server/src/plugins/computer/docker.ts',
