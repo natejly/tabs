@@ -20,6 +20,7 @@ import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
+import { scrubByPlugins } from './plugins/scrubhooks.js'
 import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
@@ -1673,7 +1674,7 @@ export class Loop {
       }
       // Bookkeeping never sinks a finished reply: a failed SQLite write logs and the reply still closes below.
       if (injP) { await injP; injP = undefined; try { saveManifest(ctx, t.tSessionId, manifest) } catch (e) { log.error('loop', `[loop] manifest not saved: ${errMsg(e)}`) } }
-      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent, t.mSessionId), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
+      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
         const model = answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId) // the fallback model when it answered: its price, its billing
@@ -1941,8 +1942,7 @@ export class Loop {
     let used: string[] = []
     const scrub = (s: string) => {
       if (used.length && ctx.vault) s = ctx.vault.scrub(s, used)
-      for (const m of ctx.plugins.list()) if (m.scrubToolResult) try { s = m.scrubToolResult(ctx, t.agent, u.name, s) } catch { /* a plugin's scrub never fails a tool */ }
-      return s
+      return scrubByPlugins(ctx, t.agent, u.name, s) // fails closed: a scrub that throws withholds the result
     }
     let authorizedBy: AuthorizedBy | undefined
     const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string } }[] = []

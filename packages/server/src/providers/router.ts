@@ -1,6 +1,7 @@
 import type { AnyProviderId } from '@boathouse/protocol'
 import { ConfigError, type BetaMessage, type ClaudeClient } from '../claude.js'
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
+import { createLocalComplete } from '../plugins/local/complete.js'
 import { createFireworks } from './fireworks.js'
 import { ATTENDED, providerClient } from './cliclient.js'
 import { isCliChat, splitModel, type CliChatProvider } from './models.js'
@@ -13,9 +14,11 @@ const CLI_CHAT_MISSING: Record<CliChatProvider, string> = { cursor: 'Cursor is n
  * Picks the client by the model's `provider:` prefix. The Claude plan, the ChatGPT login (openai:), local models and the Cursor / Grok CLIs (`chat`, registered by their plugins) exist; old anthropic:/fireworks:/custom prefixes are mapped to the plan by splitModel.
  * A `cursor:` or `grok:` model is never handed to the Claude client.
  */
-export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: typeof fetch, localBase?: (model?: string) => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, chat: (p: CliChatProvider) => ClaudeClient | undefined = providerClient): ClaudeClient {
+export function createRouter(key: (p: AnyProviderId, model?: string) => string | undefined, f?: typeof fetch, localBase?: (model?: string) => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, chat: (p: CliChatProvider) => ClaudeClient | undefined = providerClient): ClaudeClient {
   const openai = createOpenAI({ key: () => undefined, fetch: f, plan })
-  const local = createFireworks({ name: 'Local', key: () => key('local') || 'local', fetch: f, base: (m) => localBase?.(m) || (() => { throw new Error('No local model server is running') })() })
+  const localBaseOf = (m?: string) => localBase?.(m) || (() => { throw new Error('No local model server is running') })()
+  const local = createFireworks({ name: 'Local', key: (m) => key('local', m) || 'local', fetch: f, base: localBaseOf })
+  const localComplete = createLocalComplete({ key: (m) => key('local', m) || 'local', fetch: f, base: localBaseOf })
   const pick = (m: string) => {
     const { provider } = splitModel(m)
     if (isCliChat(provider)) {
@@ -28,6 +31,17 @@ export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: 
     return { client, provider }
   }
   return {
+    /** Only the ChatGPT login and local models complete; the Claude plan (one CLI spawn per call), Cursor and Grok never do, and a missing client cannot throw here. */
+    canComplete(model) {
+      const p = splitModel(model).provider
+      return p === 'openai' ? openai.canComplete!(model) : p === 'local' ? localComplete.canComplete(model) : 'no'
+    },
+    async complete(req) {
+      const p = splitModel(req.model).provider
+      if (p === 'openai') return openai.complete!(req)
+      if (p === 'local') return localComplete.complete(req)
+      throw new ConfigError('This model cannot do inline completions.')
+    },
     async stream(req, h) {
       return pick(req.model).client.stream(req, h)
     },

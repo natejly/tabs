@@ -71,7 +71,7 @@ export async function redetect(ctx: Ctx, repo: CodeRepo): Promise<CodeRepo> {
 const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'repo'
 
 /** Add a folder to the approved list (idempotent): a git repo (branches, worktrees, PRs) or any other existing folder (works in place). Only owner paths call this: the panel, the folder browser, or a click on a card. */
-export async function addRepo(ctx: Ctx, p: string, label?: string, machineId?: string): Promise<{ cfg: CodeConfig; repo: CodeRepo }> {
+export async function addRepo(ctx: Ctx, p: string, label?: string, machineId?: string, existingOnly = false): Promise<{ cfg: CodeConfig; repo: CodeRepo }> {
   const local = isServerMachine(ctx, machineId)
   if (!isAbs(p)) throw new HttpError(400, 'Pick a folder: an absolute path.')
   if (!(await dirOn(ctx, machineId, p))) throw new HttpError(400, `That folder does not exist${local ? '' : ` on ${machineLabel(ctx, machineId)}`}.`)
@@ -92,6 +92,7 @@ export async function addRepo(ctx: Ctx, p: string, label?: string, machineId?: s
   const cfg = config(ctx)
   const have = cfg.repos.find((r) => (local ? isServerMachine(ctx, r.machineId) && fs.existsSync(r.path) && real(r.path) === top : r.machineId === machineId && r.path === top))
   if (have) return { cfg, repo: have }
+  if (existingOnly) throw new HttpError(403, 'The tabs command cannot add a new folder. Add it in the app first.')
   const name = top.split(/[\\/]/).filter(Boolean).pop() ?? 'repo'
   const slug = slugOf(name)
   let id = slug

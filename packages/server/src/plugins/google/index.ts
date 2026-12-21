@@ -80,7 +80,7 @@ const google: PluginManifest = {
     const { verifier, redirectUri } = takeAuth(ctx, input.state)
     const t = await tokenRequest(ctx, { grant_type: 'authorization_code', code: input.code, redirect_uri: redirectUri, code_verifier: verifier })
     if (!t.refresh_token || !t.access_token) throw new Error('Google did not return a refresh token: remove Tabs from your Google account permissions and sign in again')
-    const r = await net.fetch(USERINFO_URL, { headers: { authorization: `Bearer ${t.access_token}` } })
+    const r = await net.fetch(USERINFO_URL, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${t.access_token}` } })
     const info = (await r.json().catch(() => ({}))) as { email?: string; sub?: string }
     const email = info.email
     if (!r.ok || !email) throw new Error('Could not read the Google account address')

@@ -20,6 +20,8 @@ const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // en
 export const taps = {
   /** A coding session changed to a state worth a note (already gated by Settings → Coding on the server). */
   codenote: new Set<(n: CodeNote) => void>(),
+  /** A `tabs` command asked for a pairing code that needs the owner's yes (pairing.ts asks). */
+  pairrequest: new Set<(r: unknown) => void>(),
 }
 const each = <T extends unknown[]>(set: Set<(...a: T) => void>, ...a: T): void => { for (const f of set) { try { f(...a) } catch { /* a tap never breaks the stream */ } } }
 
@@ -64,6 +66,9 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
         state.busyTasks.clear()
         for (const t of (await (await fetch(`${serverUrl()}/api/tasks`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()) as Task[]) trackBusyTask(state.busyTasks, t)
       } catch { /* the live stream fills it in */ }
+      try { // a code asked for while the stream was down: the event is one-shot, so read what is waiting
+        for (const w of (await (await fetch(`${serverUrl()}/api/devices/pair/requests`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()) as unknown[]) each(taps.pairrequest, w)
+      } catch { /* the live event covers new ones */ }
       state.live = true
       emitState()
       const dec = new TextDecoder()
@@ -94,6 +99,8 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
             emitState()
           } else if (f.event === 'codenote') {
             each(taps.codenote, data as CodeNote)
+          } else if (f.event === 'pairrequest') {
+            each(taps.pairrequest, data)
           }
         }
       }
@@ -118,7 +125,7 @@ export function startHaltedPoll(): void {
         const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; quitMode?: string; showFullUrls?: boolean; budget?: { ntfy?: boolean } }
         halted = halted || body.halted === true
         state.notify = body.budget?.ntfy !== false
-        state.warnBeforeQuit = body.warnBeforeQuit !== false
+        state.warnBeforeQuit = body.warnBeforeQuit === true
         state.quitMode = body.quitMode === 'double' ? 'double' : 'hold'
         state.showFullUrls = body.showFullUrls === true
         syncMenuChecks()
