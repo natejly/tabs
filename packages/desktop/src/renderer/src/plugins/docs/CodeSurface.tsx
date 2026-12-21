@@ -1,5 +1,6 @@
 import type { BotFile } from '@boathouse/protocol'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { fieldInput, fieldKeyDown, useAttachControllers, useFieldExtensions } from '../../lib/fieldExtensions'
 import { createPortal } from 'react-dom'
 import { api, ApiError, fileErrText } from '../../api'
 import { loadHighlight } from '../../components/Markdown'
@@ -65,6 +66,8 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
   const hl = useRef<HTMLPreElement>(null)
   const gut = useRef<HTMLPreElement>(null)
   const dirty = text !== saved
+  const fx = useFieldExtensions({ surface: 'code', kind: 'textarea', path: file.name, agentId })
+  useAttachControllers(fx.textarea, ta, () => ({ underlay: hl.current, stage: ta.current?.parentElement }))
   // The workbench tab's unsaved dot (components/tabKinds.tsx listens).
   useEffect(() => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty } })) }, [dirty, file.id])
   useEffect(() => () => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty: false } })) }, [file.id])
@@ -110,6 +113,7 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); void save(); return }
+    if (e.target === ta.current && fieldKeyDown(fx.textarea, e)) return
     if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.target === ta.current) {
       e.preventDefault()
       if (!document.execCommand('insertText', false, '  ')) { // keeps the native undo stack where it works
@@ -155,7 +159,8 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
           <div className="fr-stage">
             <pre className="fr-hl" ref={hl} aria-hidden="true"><code>{body}{'\n'}</code></pre>
             <textarea ref={ta} className="fr-ta" value={text} spellCheck={false} wrap="off" aria-label={`Edit ${file.name}`} autoFocus
-              onChange={(e) => edit(e.target.value)} onScroll={onScroll} onSelect={onSelect} onKeyUp={onSelect} />
+              onChange={(e) => { fieldInput(fx.textarea, e); edit(e.target.value) }} onScroll={onScroll} onSelect={onSelect} onKeyUp={onSelect} />
+            {fx.textarea.map((c, i) => <Fragment key={i}>{c.overlay()}</Fragment>)}
           </div>
         </div>
         <AskChange range={range} file={{ id: file.id, name: file.name, version: base }} agentId={agentId} disabledWhy={dirty ? 'Save first, so the Bot reads the same lines you see' : undefined} />

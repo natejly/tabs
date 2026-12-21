@@ -1,3 +1,5 @@
+import type { FieldsContribution } from './fieldExtensions'
+
 export type Stop = () => void
 
 export interface ScreenContribution {
@@ -31,6 +33,8 @@ export interface DesktopPlugin {
   screens?: ScreenContribution[]
   settings?: SettingsContribution[]
   more?: MoreContribution
+  /** Behaviour added to text fields (see fieldExtensions.ts). */
+  fields?: FieldsContribution[]
   ipc?: () => Stop | void
   shortcuts?: () => Stop | void
   windows?: () => Stop | void
@@ -43,10 +47,11 @@ export interface PluginSnapshot {
   screens: (ScreenContribution & { pluginId: string })[]
   settings: (SettingsContribution & { pluginId: string })[]
   more: (MoreContribution & { pluginId: string })[]
+  fields: (FieldsContribution & { pluginId: string })[]
   main: { pluginId: string; ipc: boolean; shortcuts: boolean; windows: boolean }[]
 }
 
-const empty = (): PluginSnapshot => ({ enabled: [], screens: [], settings: [], more: [], main: [] })
+const empty = (): PluginSnapshot => ({ enabled: [], screens: [], settings: [], more: [], fields: [], main: [] })
 
 /** Slots the shell no longer draws, with what to use instead (the rail foot is three fixed buttons: LG-RAIL). */
 export const RETIRED_SLOTS: Record<string, string> = { 'rail-nav': 'The rail foot is only New Bot, Library and Settings. Use a Settings page, the More menu or the `shell` slot instead.' }
@@ -68,6 +73,7 @@ export function createPluginHost(opts: { dev?: () => boolean; warn?: (m: string)
     const screens: PluginSnapshot['screens'] = []
     const settings: PluginSnapshot['settings'] = []
     const more: PluginSnapshot['more'] = []
+    const fields: PluginSnapshot['fields'] = []
     const main: PluginSnapshot['main'] = []
     const on: string[] = []
     for (const [id, d] of defs) {
@@ -82,8 +88,9 @@ export function createPluginHost(opts: { dev?: () => boolean; warn?: (m: string)
       }
       for (const s of d.settings ?? []) settings.push({ ...s, pluginId: id })
       if (d.more) more.push({ ...d.more, pluginId: id })
+      for (const f of d.fields ?? []) fields.push({ ...f, pluginId: id })
     }
-    return { enabled: on, screens, settings, more, main }
+    return { enabled: on, screens, settings, more, fields, main }
   }
   function publish() {
     snap = build()
@@ -93,18 +100,23 @@ export function createPluginHost(opts: { dev?: () => boolean; warn?: (m: string)
     const d = defs.get(id)
     if (!d || on === enabled.has(id)) return
     if (on) {
+      // The plugin is recorded before its hooks run and each stop is kept as it arrives, so a hook that throws leaves nothing unstoppable and never aborts the sync of the others.
       const bag: Stop[] = []
-      for (const k of HOOKS) {
-        const stop = d[k]?.()
-        if (stop) bag.push(stop)
-      }
       stops.set(id, bag)
       enabled.add(id)
+      for (const k of HOOKS) {
+        try {
+          const stop = d[k]?.()
+          if (stop) bag.push(stop)
+        } catch (e) { console.error(`[plugin ${id}] ${k} failed:`, e) }
+      }
     } else {
       const bag = stops.get(id) ?? []
       stops.delete(id)
       enabled.delete(id)
-      for (let i = bag.length - 1; i >= 0; i--) bag[i]!()
+      for (let i = bag.length - 1; i >= 0; i--) {
+        try { bag[i]!() } catch (e) { console.error(`[plugin ${id}] stop failed:`, e) }
+      }
     }
     publish()
   }
