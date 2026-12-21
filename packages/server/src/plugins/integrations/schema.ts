@@ -11,7 +11,7 @@ import { isBlockedIp } from '../web/tools.js'
  */
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,31}$/
-const TOOL_NAME = /^[A-Za-z0-9_.:-]{1,80}$/
+const TOOL_NAME = /^(?!__proto__$)[A-Za-z0-9_.:-]{1,80}$/
 
 /** Text rule only (no DNS at boot): https, no credentials, query, fragment or odd port, and a public DNS name or public IP literal. The connect step resolves the host again (assertPublicHost). */
 export function publicHttpsReason(raw: string): string | undefined {
@@ -21,9 +21,11 @@ export function publicHttpsReason(raw: string): string | undefined {
   if (u.username || u.password) return 'must not carry credentials'
   if (u.search || u.hash) return 'must not carry a query or fragment'
   if (u.port && u.port !== '443') return 'must use port 443'
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  // One trailing dot is the same host (`foo.internal.`), so drop it before the checks; an empty label is never a public name.
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '')
   if (net.isIP(host)) return isBlockedIp(host) ? 'is a private or local address' : undefined
-  if (host === 'localhost' || /\.(localhost|local|internal)$/.test(host)) return 'is a local host name'
+  if (!host || host.split('.').some((l) => !l)) return 'must be a full DNS name'
+  if (host === 'localhost' || /\.(localhost|local|internal|lan|home\.arpa)$/.test(host)) return 'is a local host name'
   if (!host.includes('.')) return 'must be a full DNS name'
   return undefined
 }
