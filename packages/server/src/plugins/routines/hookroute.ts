@@ -1,11 +1,10 @@
-import type { Context, Hono } from 'hono'
-import { clientKey } from './auth.js'
-import type { Ctx } from './ctx.js'
-import { deliver, logDelivery } from './plugins/routines/hookrules.js'
-import { admit, hookClock, ipPrefix, MAX_BODY, refuse, type Refusal } from './plugins/routines/hookgate.js'
+import type { Hono } from 'hono'
+import { clientKey } from '../../auth.js'
+import type { Ctx } from '../../ctx.js'
+import { deliver, logDelivery } from './hookrules.js'
+import { admit, hookClock, MAX_BODY, refuse, type Refusal } from './hookgate.js'
 
-/** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. */
-export { hookClock, ipPrefix, MAX_BODY }
+/** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. Mounted through the manifest's `publicRoutes` (before auth). */
 
 async function readCapped(req: Request, max: number): Promise<string | null> {
   const reader = req.body?.getReader()

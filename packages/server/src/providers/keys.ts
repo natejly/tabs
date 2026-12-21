@@ -1,9 +1,7 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { AnyProviderId, ClaudePlanStatus, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
+import type { AnyProviderId, ClaudePlanStatus, CursorStatus, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
-import { cursorStatus } from '../plugins/cursor-cli/status.js'
-import { grokStatus } from '../plugins/grok-cli/status.js'
 import { listedLocal } from '../plugins/local/index.js'
 import { describeModel, type CliChatProvider } from './models.js'
 import { noteModels } from './registry.js'
@@ -25,15 +23,19 @@ export const setPlanModels = (fn: (ctx: Ctx) => Promise<ModelInfo[]>): void => {
  * The Cursor and Grok CLIs as chat models: no key, no model call. The rows come from the status the coding engines already keep (`cursor-agent models`, `grok models`, cached 60 s there),
  * so this adds no process of its own. `pays` stays unset on purpose: an older desktop dumps every `pays: 'plan'` row into the ChatGPT bucket, and unset gives it a rail named after the provider.
  */
-const CLI_CHAT: Record<CliChatProvider, { name: string; status: typeof cursorStatus; skip: string; sample: ModelInfo; off: string; missing: string; signedOut: string }> = {
-  cursor: { name: 'Cursor', status: cursorStatus, skip: 'auto', sample: { id: 'cursor:auto', label: 'Auto' }, off: 'Cursor is off: turn it on in Settings > Connections > Apps', missing: 'Cursor is not installed', signedOut: 'Cursor is not signed in: run cursor-agent login in Terminal' },
-  grok: { name: 'Grok', status: grokStatus, skip: 'default', sample: { id: 'grok:default', label: 'Default' }, off: 'Grok is off: turn it on in Settings > Connections > Apps', missing: 'The grok CLI is not installed', signedOut: 'Grok is not signed in: run grok login in Terminal' },
+export type CliChatStatus = Pick<CursorStatus, 'models' | 'enabled' | 'state' | 'hint'>
+/** Filled by the cursor-cli and grok-cli plugins when they load (the same pattern as setPlanModels). Unregistered reads as not installed. */
+const cliStatus: Partial<Record<CliChatProvider, (ctx: Ctx) => Promise<CliChatStatus>>> = {}
+export const setCliChatStatus = (p: CliChatProvider, fn: (ctx: Ctx) => Promise<CliChatStatus>): void => { cliStatus[p] = fn }
+const CLI_CHAT: Record<CliChatProvider, { name: string; skip: string; sample: ModelInfo; off: string; missing: string; signedOut: string }> = {
+  cursor: { name: 'Cursor', skip: 'auto', sample: { id: 'cursor:auto', label: 'Auto' }, off: 'Cursor is off: turn it on in Settings > Connections > Apps', missing: 'Cursor is not installed', signedOut: 'Cursor is not signed in: run cursor-agent login in Terminal' },
+  grok: { name: 'Grok', skip: 'default', sample: { id: 'grok:default', label: 'Default' }, off: 'Grok is off: turn it on in Settings > Connections > Apps', missing: 'The grok CLI is not installed', signedOut: 'Grok is not signed in: run grok login in Terminal' },
 }
 const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim().slice(0, 140)
 
 async function cliChatInfo(ctx: Ctx, p: CliChatProvider): Promise<ProviderInfo> {
   const c = CLI_CHAT[p]
-  const st = await c.status(ctx).catch(() => undefined)
+  const st = await cliStatus[p]?.(ctx).catch(() => undefined)
   const rows = (st?.models ?? []).filter((m) => m.id !== c.skip || p === 'cursor').map((m): ModelInfo => ({ id: `${p}:${m.id}`, label: m.label || m.id, ...(m.isDefault && p === 'grok' ? { hint: 'Default' } : {}) }))
   if (st?.enabled && st.state === 'ready') return { id: p, name: c.name, connected: true, source: null, models: rows }
   const why = !st ? c.missing : !st.enabled ? c.off : st.state === 'not_installed' ? c.missing : st.state === 'signed_out' ? c.signedOut : oneLine(st.hint ?? c.signedOut)
