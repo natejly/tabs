@@ -11,10 +11,12 @@ import { createEngine, ghostKeyDecision, realClock, type Clock, type Engine, typ
 import { createSettingsReader } from './settings'
 import { firstWord } from './words'
 import { accepted, blockWidgets, ghostField, setGhost } from './ghostState'
+import { clipGhost, type ClipEl } from './ghostClip'
 import './ghost.css'
 
 export { accepted, ghostField, setGhost }
 let LIVE = 0
+const clipKey = {}
 const settingsReader = createSettingsReader(() => api.settings(), realClock)
 
 export interface CmDeps { clock?: Clock; send?: Parameters<typeof createEngine>[0]['send']; settings?: Parameters<typeof createEngine>[0]['settings'] }
@@ -86,6 +88,18 @@ export function inlineCompleteExtension(info: FieldInfo, deps: CmDeps = {}): Ext
     void settingsReader.refresh()
     return {
       update(u) {
+        // Fit the drawn ghost into the editor's visible box (the composer's scroller is height-capped); the measure runs after layout, once per update.
+        if (u.state.field(ghostField) || u.startState.field(ghostField)) {
+          u.view.requestMeasure({
+            key: clipKey,
+            read: (v) => {
+              const els = Array.from(v.dom.querySelectorAll('.ig-ghost:not(.ig-ghost-block), .ig-ghost-block > div')) as unknown as ClipEl[]
+              if (els.length) clipGhost(els, Math.min(v.scrollDOM.getBoundingClientRect().bottom, window.innerHeight))
+              return null
+            },
+            write: () => {},
+          })
+        }
         if (!(u.docChanged || u.selectionSet)) return
         if (u.transactions.some((tr) => tr.annotation(accepted))) return
         slot.engine?.changed()

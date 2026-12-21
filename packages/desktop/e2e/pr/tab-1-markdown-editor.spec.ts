@@ -234,6 +234,13 @@ test('rich composer: ghost after 12 characters; Esc dismisses it and does not in
     await setMainSize(env.app, page, 760, 480)
     await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([760, 480])
     await expect(ghosts.first()).toBeVisible()
+    // no ghost row is cut at the composer's scroll box: every drawn ghost piece ends inside it
+    await expect.poll(() => page.evaluate((sel) => {
+      const scroller = document.querySelector(`${sel} .composer .cm-scroller`)!.getBoundingClientRect()
+      const pieces = [...document.querySelectorAll(`${sel} .composer .ig-ghost:not(.ig-ghost-block), ${sel} .composer .ig-ghost-block > div`)] as HTMLElement[]
+      const over = pieces.filter((p) => p.style.display !== 'none').map((p) => { const r = p.getClientRects(); return r.length ? r[r.length - 1].bottom - scroller.bottom : 0 }).filter((d) => d > 0.5)
+      return over.length
+    }, SHOWN_CHAT)).toBe(0)
     await page.screenshot({ path: shotPath('TAB-4', `composer-ghost3-running-${theme}-760x480.png`) })
     await setMainSize(env.app, page, 900, 600)
     await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([900, 600])
