@@ -145,6 +145,17 @@ test('sec-5-10: a body over the cap is refused whatever its Content-Type', async
   } finally { r.close() }
 })
 
+test('sec-5-10: a streamed body with no Content-Length is capped too (the no-buffering half is proved by meetings.test.ts)', async () => {
+  const r = await rig()
+  try {
+    let pulled = 0
+    const stream = new ReadableStream<Uint8Array>({ pull(c) { pulled += 1; c.enqueue(new Uint8Array(1024 * 1024)); if (pulled >= 200) c.close() } })
+    const res = await fetch(r.base + '/api/settings', { method: 'PUT', headers: { authorization: r.owner.authorization, 'content-type': 'text/plain' }, body: stream, duplex: 'half' } as RequestInit).catch(() => null)
+    if (res) assert.equal(res.status, 413)
+    assert.ok(pulled < 200, `read ${pulled} MB`)
+  } finally { r.close() }
+})
+
 const pairAs = async (r: Awaited<ReturnType<typeof rig>>, platform: string, id: string, phone = false) => {
   const j = (await (await r.redeem((await r.mint(phone ? { phone: true } : {})).code, { platform, machineId: id })).json()) as { deviceToken: string }
   return { authorization: `Bearer ${j.deviceToken}`, ...json }

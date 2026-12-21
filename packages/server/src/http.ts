@@ -11,7 +11,6 @@ import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
-import { bodyLimit } from 'hono/body-limit'
 import { relayedAsPhone, browserGuard, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
@@ -145,8 +144,29 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
 
   app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
-  const jsonLimit = bodyLimit({ maxSize: MAX_API_BODY, onError: (c) => c.json({ error: 'Request body too large' }, 413) })
-  app.use('/api/*', (c, next) => (/^multipart\/form-data/i.test(c.req.header('content-type') ?? '') ? next() : jsonLimit(c, next))) // every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload
+  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
+  // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
+  app.use('/api/*', async (c, next) => {
+    if (/^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
+    const len = c.req.header('content-length')
+    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
+    const raw = c.req.raw.body
+    if (!raw) return next()
+    const reader = raw.getReader()
+    let size = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(ctl) {
+        const { done, value } = await reader.read()
+        if (done) return ctl.close()
+        size += value.length
+        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
+        ctl.enqueue(value)
+      },
+      cancel: (why) => reader.cancel(why),
+    })
+    c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
+    return next()
+  })
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx) } : {}) }))
