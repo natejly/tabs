@@ -1,0 +1,21 @@
+/* Ghost text: --text-3 keeps 4.5:1 on --bg and --surface in dark and light (--label-2 is 3.95:1 in light). Never an opacity, never an animation. */
+.ig-ghost {
+  color: var(--text-3);
+  pointer-events: none;
+  user-select: none;
+  white-space: pre-wrap;
+}
+.ig-ghost-block { display: block; }
+@media (prefers-contrast: more) {
+  .ig-ghost { color: var(--text-2); }
+}
+/* Hidden live region: read by screen readers, never drawn. */
+.ig-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

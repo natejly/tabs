@@ -1,0 +1,174 @@
+// TAB-4: ghost text in the markdown editor (a CodeMirror field) and the rich composer, against a fake /api/complete.
+import { expect, test } from '../fixtures'
+import { fakeComplete } from '../fakeComplete'
+import { openLibraryFile } from '../library'
+import { shotPath } from '../shot'
+
+const call = (env: { url: string; token: string }) => async (method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+
+async function openEditor(page: import('@playwright/test').Page, name: string) {
+  const pane = await openLibraryFile(page, 'Bot 01', name)
+  await pane.getByRole('radio', { name: 'Edit' }).click()
+  const editor = page.getByLabel(`Edit ${name}`)
+  await expect(editor).toBeVisible()
+  await editor.click()
+  return { pane, editor }
+}
+
+const ghost = (page: import('@playwright/test').Page) => page.locator('.cm-content .ig-ghost').first()
+const SENT = 'The quick brown fox jumps'
+
+test('markdown editor: ghost appears, Tab accepts, a word accepts, Esc dismisses and the editor stays', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  const api = call(env)
+  const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+  await api('POST', '/api/files', { agentId: bot.id, name: 'ghost.md', text: '' })
+  const fake = await fakeComplete(page, { reply: () => ({ text: ' over the lazy dog' }) })
+  await page.reload(); await page.locator('.rail').waitFor()
+  const { editor } = await openEditor(page, 'ghost.md')
+
+  await page.keyboard.type(SENT)
+  await expect(ghost(page)).toHaveText(' over the lazy dog', { timeout: 5000 })
+  const body = fake.bodies[fake.count() - 1]!
+  expect(body.surface).toBe('editor'); expect(body.prefix).toBe(SENT); expect(body.path).toBe('ghost.md')
+
+  // typing the start of the ghost trims it with no new request
+  const n = fake.count()
+  await page.keyboard.type(' ov')
+  await expect(ghost(page)).toHaveText('er the lazy dog')
+  await page.waitForTimeout(600)
+  expect(fake.count()).toBe(n)
+
+  // content attributes
+  expect(await editor.getAttribute('writingsuggestions')).toBe('false')
+  expect(await editor.getAttribute('autocorrect')).toBe('off')
+
+  // word accept
+  await page.keyboard.press('Meta+ArrowRight')
+  await expect(editor).toContainText(`${SENT} over `)
+  await expect(ghost(page)).toHaveText('the lazy dog')
+
+  // Esc dismisses and the editor stays open
+  await page.keyboard.press('Escape')
+  await expect(ghost(page)).toHaveCount(0)
+  await expect(editor).toBeVisible()
+
+  // trigger, then Tab accepts the rest exactly
+  await page.keyboard.press('Alt+Backslash')
+  await expect(ghost(page)).toBeVisible({ timeout: 5000 })
+  const shown = await ghost(page).textContent()
+  await page.keyboard.press('Tab')
+  await expect(ghost(page)).toHaveCount(0)
+  expect(await editor.textContent()).toBe(`${SENT} over ${shown}`)
+})
+
+test('markdown editor: a list item takes Tab to accept with a ghost and to indent without one', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  const api = call(env)
+  const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+  await api('POST', '/api/files', { agentId: bot.id, name: 'list.md', text: '' })
+  let on = true
+  await fakeComplete(page, { reply: () => (on ? { text: ' and more' } : { status: 204 }) })
+  await page.reload(); await page.locator('.rail').waitFor()
+  const { editor } = await openEditor(page, 'list.md')
+  await page.keyboard.type('- first item here')
+  await expect(ghost(page)).toHaveText(' and more', { timeout: 5000 })
+  await page.keyboard.press('Tab')
+  await expect(editor).toContainText('- first item here and more')
+  expect(await editor.textContent()).not.toMatch(/^ {2}- /)
+  // no ghost: Tab still indents the list item
+  on = false
+  await page.keyboard.type('!')
+  await page.waitForTimeout(700)
+  await expect(ghost(page)).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect.poll(async () => (await editor.textContent())!.startsWith('  - ') || (await editor.textContent())!.startsWith('\t')).toBe(true)
+})
+
+test('markdown editor: a 429 shows no ghost and no error text', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  const api = call(env)
+  const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+  await api('POST', '/api/files', { agentId: bot.id, name: 'paused.md', text: '' })
+  const fake = await fakeComplete(page, { reply: () => ({ status: 429, paused: 'cap' }) })
+  await page.reload(); await page.locator('.rail').waitFor()
+  const { pane } = await openEditor(page, 'paused.md')
+  await page.keyboard.type(SENT)
+  await expect.poll(() => fake.count(), { timeout: 5000 }).toBe(1)
+  await page.waitForTimeout(400)
+  await expect(ghost(page)).toHaveCount(0)
+  await expect(pane.getByText(/error|failed|paused|limit/i)).toHaveCount(0)
+  await page.keyboard.type(' more words here'); await page.waitForTimeout(600)
+  expect(fake.count()).toBe(1) // the surface stays paused: no automatic request
+})
+
+test('markdown editor: the caret line and the lines above do not move while a 3-line ghost shows', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  const api = call(env)
+  const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+  const long = 'word '.repeat(60).trim()
+  await api('POST', '/api/files', { agentId: bot.id, name: 'move.md', text: `above line\n${long}\nbelow line\n` })
+  await fakeComplete(page, { reply: () => ({ text: ' tail one\nsecond ghost line\nthird ghost line' }) })
+  await page.reload(); await page.locator('.rail').waitFor()
+  const { editor } = await openEditor(page, 'move.md')
+  const tops = () => page.evaluate(() => [...document.querySelectorAll('.cm-line')].map((l) => Math.round(l.getBoundingClientRect().top)))
+  const lineIdx = 1
+  await page.keyboard.press('ControlOrMeta+Home')
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('End')
+  const before = await tops()
+  await page.keyboard.type('x'); await page.keyboard.press('Backspace') // a change makes the request
+  await expect(ghost(page)).toBeVisible({ timeout: 5000 })
+  const after = await tops()
+  expect(after[0]).toBe(before[0]) // above
+  expect(after[lineIdx]).toBe(before[lineIdx]) // the caret line's top
+  expect(after[lineIdx + 1]!).toBeGreaterThan(before[lineIdx + 1]!) // below is pushed down, not covered
+  await expect(editor).toBeVisible()
+})
+
+for (const theme of ['dark', 'light'] as const) {
+  test.describe(`ghost colour in ${theme}`, () => {
+    test.use({ theme })
+    test('uses the --text-3 token at full opacity; screenshot at 900x600', async ({ page, env }) => {
+      test.setTimeout(150_000)
+      const api = call(env)
+      const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+      await api('POST', '/api/files', { agentId: bot.id, name: `colour-${theme}.md`, text: '' })
+      await fakeComplete(page, { reply: () => ({ text: ' over the lazy dog' }) })
+      await page.reload(); await page.locator('.rail').waitFor()
+      await openEditor(page, `colour-${theme}.md`)
+      await page.keyboard.type(SENT)
+      await expect(ghost(page)).toBeVisible({ timeout: 5000 })
+      const r = await page.evaluate(() => {
+        const g = document.querySelector('.cm-content .ig-ghost') as HTMLElement
+        const probe = document.createElement('span'); probe.style.color = 'var(--text-3)'; document.body.appendChild(probe)
+        const want = getComputedStyle(probe).color; probe.remove()
+        return { color: getComputedStyle(g).color, want, opacity: getComputedStyle(g).opacity, hidden: g.getAttribute('aria-hidden') }
+      })
+      expect(r.color).toBe(r.want); expect(r.opacity).toBe('1'); expect(r.hidden).toBe('true')
+      await page.screenshot({ path: shotPath('TAB-4', `ghost-${theme}.png`) })
+    })
+  })
+}
+
+test('rich composer: ghost after 12 characters; Esc dismisses it and does not interrupt', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  const api = call(env)
+  await api('PUT', '/api/settings', { ...(await api('GET', '/api/settings')), richComposer: true })
+  const fake = await fakeComplete(page, { reply: () => ({ text: ' and then some' }) })
+  await page.reload(); await page.locator('.rail').waitFor()
+  const box = page.locator('.composer:visible .rich-field .cm-content').first()
+  if (!(await box.count())) test.skip(true, 'rich composer is not on in this build: nothing to assert')
+  await box.click()
+  await page.keyboard.type('short')
+  await page.waitForTimeout(600)
+  expect(fake.count()).toBe(0)
+  await page.keyboard.type(' text that is long enough')
+  await expect(page.locator('.composer:visible .cm-content .ig-ghost').first()).toBeVisible({ timeout: 5000 })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.composer:visible .cm-content .ig-ghost')).toHaveCount(0)
+  await expect(box).toBeFocused() // Esc went to the ghost, not to "leave the box"
+})
