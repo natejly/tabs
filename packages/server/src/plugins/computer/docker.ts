@@ -2,7 +2,7 @@ import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import path from 'node:path'
 import type { BoxState } from '@boathouse/protocol'
-import type { ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
+import type { ExecArgvOpts, ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { recordError } from '../../errors.js'
 import { Capture, errMsg } from '../../util.js'
 import { dockerBackend, spawnCli, wrapBackend, type ComputerBackend } from './backend.js'
@@ -234,7 +234,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   /** Per Bot: do the Bot's commands run as the unprivileged `box` user (display image 2 and later)? Unset until the box was prepared. */
   const iso = new Map<string, boolean>()
   /** `docker exec -u ...` for this Bot: the Bot's own commands as `box`, server-only screen work (`as: 'screen'`) as `chrome`; an older image has neither user. */
-  const who = (agentId: string, as?: 'screen'): string[] => (iso.get(agentId) ? ['-u', as === 'screen' ? 'chrome' : 'box'] : [])
+  const who = (agentId: string, as?: 'screen' | 'bot'): string[] => (iso.get(agentId) ? ['-u', as === 'screen' ? 'chrome' : 'box'] : [])
 
   /** Last use per Bot, for evicting the least recent box when too many run, and (re)arms the idle stop. */
   function touch(agentId: string): void {
@@ -459,6 +459,27 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     return { output: r.combined + notice, exitCode: r.code }
   }
 
+  /** One program, one argv: every element reaches the program as is (no shell). Server code only; there is no root. */
+  const execArgv = (agentId: string, argv: string[], o: ExecArgvOpts = {}): Promise<ExecResult> => busy(agentId, () => execArgv1(agentId, argv, o))
+
+  async function execArgv1(agentId: string, argv: string[], o: ExecArgvOpts): Promise<ExecResult> {
+    if (!Array.isArray(argv) || argv.length === 0 || argv.some((a) => typeof a !== 'string' || a.includes('\0'))) throw new Error('execArgv needs a non-empty list of strings without NUL')
+    if (!argv[0]) throw new Error('execArgv needs a program name first')
+    await ensure(agentId, o.signal)
+    const sec = Math.max(1, Math.min(Math.trunc(o.timeoutSec ?? 120) || 1, 600))
+    const r = await execRun(agentId, ['exec', ...(o.detach ? ['-d'] : []), ...(o.input !== undefined ? ['-i'] : []), ...who(agentId, o.as === 'screen' ? 'screen' : 'bot'), boxName(agentId), 'env', 'DISPLAY=:1', 'timeout', '-k', '5', String(sec), ...argv], {
+      input: o.input,
+      signal: o.signal,
+      killAfterMs: (sec + 15) * 1000,
+    })
+    if (o.detach) {
+      if (r.code !== 0) throw new Error(`Could not start it in the background: ${(r.stderr || r.stdout).trim().slice(-300) || `exit code ${r.code}`}`)
+      return { output: '', exitCode: 0 }
+    }
+    if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]`, exitCode: r.code }
+    return { output: r.combined, exitCode: r.code }
+  }
+
   const FILE_OP_SEC = 60
   const mustRun = (agentId: string, args: string[], input?: string, signal?: AbortSignal): Promise<string> =>
     busy(agentId, async () => {
@@ -525,6 +546,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     isolated: async (agentId) => (await ensure(agentId), iso.get(agentId) === true),
     label: boxName,
     exec,
+    execArgv,
     spawn: spawnProc,
     readFile: async (a, p, ro) => {
       const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', normBox(deny(a, 'readFile', p))], undefined, ro?.signal)
