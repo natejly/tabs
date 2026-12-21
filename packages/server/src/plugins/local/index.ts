@@ -27,11 +27,17 @@ export const localKey = (ctx: Ctx): string | undefined => {
   if (!s.enc) return undefined
   try { return open(ctx.cfg.dataRoot, s.enc) } catch { return undefined }
 }
+/** The key for a request about to go to `base`: the saved one only for the saved "Other server", never for Ollama, llama.cpp, LM Studio, MLX, LiteLLM or any other address. */
+export function keyForBase(ctx: Ctx, base: string): string | undefined {
+  const url = saved(ctx).url
+  if (!url || !base || baseFor('openai-compat', url) !== base.replace(/\/$/, '')) return undefined
+  return localKey(ctx)
+}
 export function saveEndpoint(ctx: Ctx, url: string, key?: string): void {
   const prev = saved(ctx)
   const next: Saved = { url: url.replace(/\/$/, '') }
   if (key) { next.enc = seal(ctx.cfg.dataRoot, key); next.last4 = key.slice(-4) }
-  else if (prev.enc) { next.enc = prev.enc; next.last4 = prev.last4 }
+  else if (prev.enc && prev.url && next.url === prev.url) { next.enc = prev.enc; next.last4 = prev.last4 } // a key belongs to the address it was typed for: a new or cleared address starts without one
   kvSet(ctx.db, 'local_endpoint', JSON.stringify(next))
 }
 
@@ -50,7 +56,7 @@ export function runtimeRows(ctx: Ctx): RuntimeRow[] {
 
 export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
   const base = () => baseFor(id, endpointOf(ctx))
-  const key = () => localKey(ctx) || 'local'
+  const key = () => (id === 'openai-compat' ? keyForBase(ctx, base()) : undefined) || 'local'
   const live = () => detectRuntime(id, { endpoint: endpointOf(ctx) }).then((s) => { setCachedStatus(id, s); return s })
   const rt: LocalRuntime = {
     detect: live,

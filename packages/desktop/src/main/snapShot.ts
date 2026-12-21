@@ -43,6 +43,7 @@ export function installSnapShot(o: { handle: (channel: string, fn: (...a: any[])
   async function capture(): Promise<SnapShotResult> {
     if (!mac) return { ok: false, error: 'SnapShots work on macOS.' }
     const s = getSnapShot()
+    if (!s.enabled) return { ok: false, error: 'SnapShots are off. Turn them on in Settings first.' } // the shortcut, the queue and the IPC all end here
     if (!perms().screen) { showPermissionHelper('screen'); return { ok: false, error: 'Allow Screen Recording for Tabs, then try again.' } }
     const win = pickWindow(await listWindows(), new Set([process.pid]))
     if (!win) return { ok: false, error: 'No other app window is open.' }

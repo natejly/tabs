@@ -304,6 +304,8 @@ test('vault_request: the value never passes through tool input; decline and coll
     await s.ctx.loop.sendPrompt({ agentId: s.agent.id, messageId: 'm1', text: 'need stripe' })
     const a = await s.asked()
     assert.equal(a.title, 'Bot wants to save a secret')
+    assert.doesNotMatch(String(a.detail), /never sees it/) // sec-8-03: the card says what the Bot gets and where the value goes
+    assert.match(String(a.detail), /placeholder.*tools and sites listed above/)
     assert.deepEqual(a.vault, { secret: 'stripe', request: { kind: 'api_key', note: 'billing', tools: ['vault_http'], sites: ['api.stripe.com'] } })
     const app = createApp(s.ctx, 'tok')
     const r = await app.request(`/api/vault/requests/${a.approvalId}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ value: 'sk_live_abcdefghijklmnop' }) })
