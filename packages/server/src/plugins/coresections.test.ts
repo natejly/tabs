@@ -73,7 +73,7 @@ test('Apps: Core lists its sections in order; always-on ones have no switch, the
     assert.deepEqual([by('code').section, by('code').optional], ['Code', undefined]) // no switch
     assert.ok(by('mac').usedBy!.includes(bot.id))
     assert.equal(by('mac').defaultOn, true)
-    assert.equal(by('computer').defaultOn, false)
+    assert.equal(by('computer').defaultOn, true)
     const mac = rows.find((r) => r.id === 'mac')!
     assert.deepEqual([mac.coreSection, mac.alwaysOn], ['Computers', undefined])
     assert.equal((await call(app, 'PUT', `/api/apps/genui/agents/${bot.id}`, { enabled: false })).status, 400)

@@ -14,7 +14,7 @@ import { S, str, type ToolCtx, type ToolDef } from './types.js'
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
 export const MAX_RUNNING_SUBAGENTS = 4 // H2
 
-interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Explicit model id for this run; checked against the usable models. */ model?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[]; /** The parent tool call, kept so the owner can Retry a config-error failure. */ retry?: { tool: string; input: Record<string, unknown> } }
+interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Explicit model id for this run; checked against the usable models. */ model?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[]; /** The names the caller wrote, before `tools` gained aliases (box_shell's screen): only these can be unknown-tool errors. */ typed?: string[]; /** The parent tool call, kept so the owner can Retry a config-error failure. */ retry?: { tool: string; input: Record<string, unknown> } }
 
 export function parseTools(v: unknown): string[] | undefined {
   if (v === undefined) return undefined
@@ -81,7 +81,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     const prev = subs.filter((x) => (x.worker ?? x.id) === workerId && x.model).at(-1)?.model
     if (prev) pick = (await usableModels(ctx)).find((m) => normModel(m) === normModel(prev))
   }
-  const tools = resolveChildTools(ctx, persona, i.tools) // validated against the Bot that runs it; before any task exists
+  const tools = resolveChildTools(ctx, persona, i.tools, i.typed) // validated against the Bot that runs it; before any task exists
   const asked = persona.id !== t.agent.id
   if (asked) {
     // The owner's pause and mute controls, the kill switch and the front-door rule cover a private ask as well as a posted message.
@@ -283,7 +283,7 @@ export const taskTools: ToolDef[] = [
         }
         return stopWorker(c, i.worker)
       }
-      return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, model: typeof i.model === 'string' && i.model ? i.model : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
+      return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, model: typeof i.model === 'string' && i.model ? i.model : undefined, background: i.background !== false, tools: parseTools(i.tools), ...(Array.isArray(i.tools) ? { typed: i.tools as string[] } : {}), retry: { tool: 'task', input: i } })
     },
   },
   {

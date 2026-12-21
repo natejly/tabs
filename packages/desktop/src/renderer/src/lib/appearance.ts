@@ -108,6 +108,18 @@ export function typographyVars(s: Partial<Look>): Record<string, string> {
   return v
 }
 
+/**
+ * A theme for one subtree (a coding session with its own theme): the attributes and token vars <html> gets for a theme, on that element instead, so rules keyed on
+ * `[data-theme]` and every `var(--token)` below it follow. Nothing when `id` is empty or names a theme that is gone: the subtree then follows the app.
+ * Glass materials and anything portalled to <body> (menus, dialogs) stay the app's.
+ */
+export function scopedTheme(id: string | undefined, s: Partial<Look>): { 'data-theme'?: 'dark' | 'light'; 'data-theme-id'?: string; style?: Record<string, string> } {
+  const def = id ? themeById(id) : undefined
+  if (!def || def.id !== id) return {}
+  const v = themeVars(def, s.accent)
+  return { 'data-theme': def.base, 'data-theme-id': def.id, style: { ...v, ...contrastVars(def, v, s.contrast), color: 'var(--text)' } }
+}
+
 /** What <html> gets for a theme setting: data-theme is the light/dark base (so every dark rule covers Midnight), id (data-theme-id) the exact theme. */
 export function themeAttrs(theme: Settings['theme'], osDark: boolean = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches, pair: Partial<Pick<Settings, 'themeLight' | 'themeDark'>> = {}): { theme: 'dark' | 'light'; id: string } {
   const def = themeById(resolveTheme({ theme, ...pair }, osDark)) // System follows the OS (main points prefers-color-scheme at nativeTheme) and picks the light or dark half

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { log } from '../../log.js'
 import { errMsg } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { migrateDefaultOn } from './defaulton.js'
 import { postDigest } from './digest.js'
 import { actionItem, decideAction, limitHit } from './exec.js'
 import { botRoot, ensureHome, homeOf } from './home.js'
@@ -27,7 +28,8 @@ const botcomputer: PluginManifest = {
   outbound: [],
   collections: ['botcomputer', 'botactions', 'botlog', 'botprocs'],
   capabilities: ['host_shell'], // the linked-computer list (hosts.ts); no host_* tool
-  defaultEnabled: false,
+  defaultEnabled: true, // every Bot has its own computer unless the owner turns it off (per Bot, or the whole plugin)
+  migrate: migrateDefaultOn,
   guide: GUIDE,
   // Stop all does not kill a Bot's processes: they are the Bot's own and end only with an explicit Stop or Wipe.
   halt: () => 0,

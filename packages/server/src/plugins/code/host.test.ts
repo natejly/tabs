@@ -210,8 +210,8 @@ test('targetOf uses the server name and the Bot computer on a Linux server', () 
 test('a Bot without a computer has Code mode and the execute tool', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.plugins.extraDefaults = [] // production defaults: no Bot computers
-    const a = ctx.agents.create({ name: 'N', instructions: 'x' })
+    ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined // production defaults
+    const a = ctx.agents.create({ name: 'N', instructions: 'x', plugins: ctx.plugins.defaultIds().filter((i) => i !== 'computer') }) // the owner turned Bot computers off for it
     assert.ok(a.plugins!.includes('code') && !a.plugins!.includes('computer'))
     assert.ok(buildSnapshot(ctx, a, { all: true }).defs.some((d) => d.name === 'execute'))
     assert.ok(!buildSnapshot(ctx, a, { all: true }).defs.some((d) => d.name === 'box_shell'))
@@ -226,7 +226,7 @@ test('end to end (fake provider): a Bot with no computer runs Code mode on This 
   const { ctx, root, cleanup } = makeCtx(claude)
   try {
     seeded(root)
-    ctx.plugins.extraDefaults = []
+    ctx.plugins.extraDefaults = []; ctx.plugins.defaultRule = undefined
     const a = ctx.agents.create({ name: 'NoBox', instructions: 'x', plugins: ['core', 'code', 'google'] })
     assert.ok(!ctx.plugins.idsFor(a).includes('computer'))
     await ctx.loop.sendPrompt({ agentId: a.id, messageId: 'm1', text: 'go' })
