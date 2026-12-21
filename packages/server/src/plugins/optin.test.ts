@@ -8,6 +8,7 @@ import './grok-cli/index.js'
 import './cursor-cli/index.js'
 import './acp-engine/index.js'
 import { registeredEngine } from './claude-code/engines.js'
+import { agentOff, forSession } from './code-mcp/model.js'
 
 const SIX = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
 const GENERAL = ['memory', 'web', 'files', 'docs', 'canvas', 'routines', 'retrieval', 'code']
@@ -85,6 +86,27 @@ test('defaultEnabled stays true, so a stored Bot with an unconnected coding plug
     ctx.plugins.syncInstalled()
     assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(stored.id)!), before)
     assert.ok(before.includes('claude-code'))
+    // A defaultEnabled flip would make an unconnected coding plugin "expected" (a needs-connecting line) or drop it from the fresh set.
+    assert.ok(!ctx.plugins.needsConnect(ctx.agents.get(stored.id)!).some((l) => SIX.some((id) => l.includes(`(${id})`))), 'no needs-connecting line for the six')
+    const lines = ctx.plugins.notEnabled(ctx.agents.get(stored.id)!)
+    assert.ok(!lines.some((l) => l.includes('(code-mcp)')), 'hidden code-mcp never listed')
+    // A new Bot lacks claude-code, so it is listed as not enabled (until GP-3 adds the coding-off hint).
+    const fresh = ctx.agents.create({ name: 'F', instructions: 'x' })
+    assert.ok(ctx.plugins.notEnabled(fresh).some((l) => l.includes('(claude-code)')), 'new Bot lists claude-code as not enabled')
+    assert.deepEqual(ctx.plugins.needsConnect(fresh), ctx.plugins.needsConnect(fresh).filter((l) => !SIX.some((id) => l.includes(`(${id})`))))
+  } finally { cleanup() }
+})
+
+test('code-mcp reads no Bot list: forSession and agentOff answer the same for a Bot with and without it', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
+  try {
+    const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
+    const ask = () => JSON.stringify([agentOff(ctx), forSession(ctx, { id: 's1', trusted: true }, () => {})])
+    ctx.agents.update(bot.id, { plugins: [...bot.plugins!, 'code-mcp'] })
+    const withIt = ask()
+    ctx.agents.update(bot.id, { plugins: bot.plugins!.filter((i) => i !== 'code-mcp') })
+    assert.equal(ask(), withIt)
   } finally { cleanup() }
 })
 
