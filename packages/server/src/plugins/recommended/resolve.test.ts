@@ -20,13 +20,15 @@ test('dismissed items are hidden and counted', () => {
 })
 
 test('local programs are unavailable with a reason where there is no sandbox, and sort last', () => {
-  const r = recommend(CATALOG, { ...base, sandbox: false }).items
-  const notion = r.find((i) => i.id === 'mcp-notion')!
-  assert.equal(notion.available, false)
-  assert.match(notion.reason!, /Mac/)
+  const local: Rec = { id: 'mcp-localrow', name: 'Local row', benefit: 'x', icon: 'file', how: { kind: 'local', command: 'npx', args: ['-y', 'some-pkg'], envNames: ['TOKEN'] } }
+  const cat = [...CATALOG, local]
+  const r = recommend(cat, { ...base, sandbox: false }).items
+  const row = r.find((i) => i.id === 'mcp-localrow')!
+  assert.equal(row.available, false)
+  assert.match(row.reason!, /Mac/)
   assert.equal(r.find((i) => i.id === 'mcp-github')!.available, true)
-  assert.deepEqual(r.slice(-2).map((i) => i.available), [false, false])
-  assert.ok(recommend(CATALOG, base).items.every((i) => i.available))
+  assert.deepEqual(r.slice(-1).map((i) => i.available), [false])
+  assert.ok(recommend(cat, base).items.every((i) => i.available))
 })
 
 test('a turned-off app is unavailable with its reason', () => {
@@ -44,11 +46,26 @@ test('Bots that mention a domain float its items up, order otherwise kept', () =
 
 test('hasMcp matches a stored server by URL or by package', () => {
   const gh = CATALOG.find((r) => r.id === 'mcp-github')!
-  const notion = CATALOG.find((r) => r.id === 'mcp-notion')!
+  const local: Rec = { id: 'mcp-localrow', name: 'Local row', benefit: 'x', icon: 'file', how: { kind: 'local', command: 'npx', args: ['-y', '@scope/some-pkg'], envNames: [] } }
   assert.ok(hasMcp([{ url: 'https://API.githubcopilot.com/mcp' }], gh))
   assert.ok(!hasMcp([{ url: 'https://example.com/mcp' }], gh))
-  assert.ok(hasMcp([{ url: '', stdio: { args: ['-y', '@notionhq/notion-mcp-server'] } }], notion))
-  assert.ok(!hasMcp([{ url: '', stdio: { args: ['-y', 'other'] } }], notion))
+  assert.ok(hasMcp([{ url: '', stdio: { args: ['-y', '@scope/some-pkg'] } }], local))
+  assert.ok(!hasMcp([{ url: '', stdio: { args: ['-y', 'other'] } }], local))
+})
+
+test('hasMcp also matches a stored server by integration id, with or without a matching URL', () => {
+  const c7 = CATALOG.find((r) => r.id === 'mcp-context7')!
+  assert.ok(hasMcp([{ url: 'https://elsewhere.example/mcp', integration: { id: 'context7' } }], c7))
+  assert.ok(hasMcp([{ url: '', integration: { id: 'context7' } }], c7))
+  assert.ok(!hasMcp([{ url: 'https://elsewhere.example/mcp', integration: { id: 'notion' } }], c7))
+  assert.ok(hasMcp([{ url: 'https://mcp.context7.com/mcp/' }], c7)) // an old record (no id) still matches by URL
+})
+
+test('Recommended no longer lists the rows the integrations catalog replaces or that cannot work', () => {
+  const ids = CATALOG.map((r) => r.id)
+  for (const gone of ['mcp-linear', 'mcp-notion', 'mcp-sentry', 'mcp-atlassian']) assert.ok(!ids.includes(gone), gone)
+  for (const kept of ['google', 'claude-plan', 'chatgpt', 'imessage', 'vault', 'mcp-github', 'mcp-context7', 'mcp-deepwiki']) assert.ok(ids.includes(kept), kept)
+  for (const r of CATALOG) if (r.how.kind === 'mcp') assert.ok(!/\/sse$/.test(r.how.url))
 })
 
 test('catalog ids are unique, MCP urls are https', () => {

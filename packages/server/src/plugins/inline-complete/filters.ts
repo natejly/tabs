@@ -31,7 +31,9 @@ export function secretReason(rel: string): string | undefined {
 const HOME_SEGMENTS = HOME_SECRET_DIRS.map((d) => `/${fold(d)}/`)
 /** True when a path is, or is under, a credential folder or file: the union of the coding plugin's SECRET, secretReason and home folder list. */
 export function isSecretPath(p: string): boolean {
-  const norm = p.replace(/\\/g, '/')
+  // Normalise first: NFC, drop NUL and zero-width characters, trim every segment, so `.env ` or `.e​nv` cannot slip past the name rules.
+  const norm = p.normalize('NFC').replace(/[\u0000​-‍⁠﻿]/g, '').replace(/\\/g, '/').split('/').map((s) => s.trim()).join('/')
+  if (norm.split('/').some((s) => s.toLowerCase() === '.env')) return true
   if (SECRET.test(norm) || secretReason(norm) !== undefined) return true
   const f = `/${fold(norm).replace(/^\/+/, '')}/`
   return HOME_SEGMENTS.some((d) => f.includes(d))

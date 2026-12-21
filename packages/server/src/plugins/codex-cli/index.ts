@@ -47,6 +47,7 @@ const codex: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
+  optIn: true,
   // Status stays ready: a needs-setup plugin would put a "connect Codex" note in every Bot's prompt. The app page shows the real state.
   routes: (app, ctx) => {
     app.get('/api/codex/status', async (c) => {

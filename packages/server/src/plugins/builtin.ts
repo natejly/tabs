@@ -36,7 +36,6 @@ import docs from './docs/index.js'
 import genui from './genui/index.js'
 import favicon from './favicon/index.js'
 import bookmarks from './bookmarks/index.js'
-import inlineComplete from './inline-complete/index.js'
 import files from './files/index.js'
 import chatgpt from './chatgpt/index.js'
 import google from './google/index.js'
@@ -59,6 +58,7 @@ import crew from './crew/index.js'
 import routines from './routines/index.js'
 import secrets from './secrets/index.js'
 import sourcecontrol from './sourcecontrol/index.js'
+import inlineComplete from './inline-complete/index.js'
 import vault from './vault/index.js'
 import selfimprove from './selfimprove/index.js'
 import recovery from './recovery/index.js'
@@ -70,6 +70,7 @@ import workflows from './workflows/index.js'
 import transcription from './transcription/index.js'
 import voice from './voice/index.js'
 import recommended from './recommended/index.js'
+import integrations from './integrations/index.js'
 import web from './web/index.js'
 import botcomputer from './botcomputer/index.js'
 import watches from './watches/index.js'
@@ -85,7 +86,7 @@ import { runtimeRows } from './local/index.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, bookmarks, code, google, chatgpt, imessage, notify, mcp, codeMcp, packages, transcription, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, acpEngine, cursorEngine, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, workflows, usage, tabscli, themes, providerupdates, botcomputer, watches, devicepanel, pulls, issues, homewidgets, liveactivity, sshenv, sourcecontrol, inlineComplete]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, bookmarks, code, google, chatgpt, imessage, notify, mcp, codeMcp, packages, transcription, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, acpEngine, cursorEngine, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, integrations, python, botthreads, chatprefs, missions, workflows, usage, tabscli, themes, providerupdates, botcomputer, watches, devicepanel, pulls, issues, homewidgets, liveactivity, sshenv, sourcecontrol, inlineComplete]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']

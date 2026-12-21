@@ -55,6 +55,7 @@ const acp: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: true,
+  optIn: true,
   // The list is in this plugin's own collection, written only by the owner-only /api/acp/agents route (not settings.plugins, which a paired device can PUT).
   collections: ['acp_agents', 'acp_pids'],
   start: (ctx) => { bindCtx(ctx); return () => undefined },
