@@ -4,8 +4,6 @@ import type { Ctx } from '../../ctx.js'
 import { deliver, logDelivery } from './hookrules.js'
 import { admit, hookClock, MAX_BODY, refuse, type Refusal } from './hookgate.js'
 
-/** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. Mounted through the manifest's `publicRoutes` (before auth). */
-
 async function readCapped(req: Request, max: number): Promise<string | null> {
   const reader = req.body?.getReader()
   if (!reader) return ''
@@ -24,6 +22,7 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+/** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. Mounted through the manifest's `publicRoutes` (before auth). */
 export function hookRoutes(app: Hono, ctx: Ctx): void {
   app.post('/hooks/:id', async (c) => {
     const src = clientKey(c) // the last hop, or the forwarded client when the peer is the local proxy (auth.ts)
