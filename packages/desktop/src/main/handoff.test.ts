@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Backend } from '@boathouse/protocol'
-import { claimDaemonState, exitReason, readDaemonState, standaloneOwner as daemonSideOwner } from '../../../daemon/src/state'
-import { loadServers, saveServer } from '../../../daemon/src/servers'
+import { claimDaemonState, exitReason, readDaemonState, standaloneOwner as daemonSideOwner } from '../../../daemon/src/state.js'
+import { loadServers, saveServer } from '../../../daemon/src/servers.js'
 import { desktopEntries, reusablePairing, standaloneOwner, writeHandoff } from './handoff'
 
 const B = (id: string, kind: 'local' | 'remote', url: string, token = ''): Backend => ({ id, name: id, url, token, kind, pairedAt: 0, lastUsedAt: 0 })
