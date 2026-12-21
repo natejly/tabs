@@ -63,7 +63,7 @@ test('devices: pairing, device-token scope, revoke, no secrets in audit', async 
     assert.notEqual((await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
     for (const p of ['/api/agents', '/events', '/api/devices']) assert.equal((await fetch(base + p)).status, 401, p)
 
-    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: j({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: j({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
     const complete = (headers: Record<string, string>, c = code) =>
       fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: j({ code: c, label: 'Work Mac', platform: 'darwin', machineId: 'm-work' }) })
 
@@ -95,7 +95,7 @@ test('devices: pairing, device-token scope, revoke, no secrets in audit', async 
     const hdr = new AbortController()
     assert.equal((await fetch(`${base}/events`, { headers: dev, signal: hdr.signal })).status, 200)
     hdr.abort()
-    assert.equal((await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: dev, body: j({ url: 'http://x.io' }) })).status, 403)
+    assert.equal((await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: dev, body: j({ phone: true, url: 'http://x.io' }) })).status, 403)
     // only a paired phone (or the owner) may list and revoke others; a paired computer may not (see 'a paired phone can revoke')
     assert.equal((await fetch(base + '/api/devices', { headers: dev })).status, 403)
     assert.equal((await fetch(base + '/api/devices/m-nope', { method: 'DELETE', headers: dev })).status, 403)
@@ -136,7 +136,7 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
   const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
   try {
     const pair = async () => {
-      const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+      const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
       return fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Work Mac', platform: 'darwin', machineId: 'm-dup' }) })
     }
     const hello = (id: string, home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
@@ -151,7 +151,7 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
 
     // never take over the home daemon
     hello('home', true)
-    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
     const homeTry = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'x', platform: 'darwin', machineId: 'home' }) })
     assert.equal(homeTry.status, 409)
 
@@ -185,7 +185,7 @@ test('devices: a machine known only from a hello or a credential gets 409 at red
   try {
     const hello = (id: string, home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
     const pair = async (id: string) => {
-      const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+      const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
       return fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Laptop', platform: 'darwin', machineId: id }) })
     }
     const list = async () => (await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]
@@ -270,7 +270,7 @@ test('devices: PUT /api/devices/:id/secrets is owner-only, audited, listed, and 
 
     // revoke, then pair the same machine id again: the flag is off until the owner turns it on again
     assert.equal((await fetch(base + '/api/devices/m-box', { method: 'DELETE', headers: owner })).status, 200)
-    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
     const again = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Box', platform: 'linux', machineId: 'm-box' }) })
     assert.equal(again.status, 200)
     assert.equal(hello('m-box').secrets, undefined)
@@ -303,7 +303,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     const dev = { authorization: 'Bearer nope' }
     assert.equal((await fetch(base + '/api/devices/phone', { headers: dev })).status, 401)
 
-    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
     const ok = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'My iPhone', platform: 'ios' }) })
     assert.equal(ok.status, 200)
     const { deviceId, deviceToken } = (await ok.json()) as { deviceId: string; deviceToken: string }
@@ -349,7 +349,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     pub(approval('e3'))
     await new Promise((r) => setTimeout(r, 20))
     // once the Mac has an https serve address, the click is the /open page; the words stay the generic ping
-    await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'https://mac.tailnet.ts.net' }) })
+    await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'https://mac.tailnet.ts.net' }) })
     pub(approval('e9'))
     await new Promise((r) => setTimeout(r, 20))
     assert.equal((calls.at(-1)!.init.headers as Record<string, string>).Click, 'https://mac.tailnet.ts.net/open?agent=a1&entry=e9')
@@ -385,7 +385,7 @@ test('devices: pairing attempts are rate limited per forwarded client, not per p
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
   try {
-    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
     const wrong = code === '000000' ? '111111' : '000000'
     const attempt = (ip: string) =>
       fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code: wrong, label: 'x', platform: 'darwin' }) })
@@ -404,7 +404,7 @@ test('pairing: expired and wrong codes get distinct reasons; a phone can revoke 
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const app = createApp(ctx, 'tok')
   const owner = { authorization: 'Bearer tok', 'content-type': 'application/json' }
-  const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home' }) })).json()) as { code: string }
+  const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home' }) })).json()) as { code: string }
   const complete = (code: string) => app.request('/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Phone', platform: 'ios' }) }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } }) // tailscaled's proxy: the header is trusted only from a loopback socket
   const realNow = Date.now
   let skew = 0
@@ -436,7 +436,7 @@ test('pairing: a tailnet socket still needs the code; other ranges stay closed',
   const app = createApp(ctx, 'tok')
   const owner = { authorization: 'Bearer tok', 'content-type': 'application/json' }
   try {
-    const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home' }) })).json()) as { code: string }
+    const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home' }) })).json()) as { code: string }
     const complete = (code: string, addr: string, extra: Record<string, string> = {}) =>
       app.request('/pair/complete', {
         method: 'POST', headers: { 'content-type': 'application/json', ...extra },
@@ -522,7 +522,7 @@ test('devices: idle expiry (explicit and legacy rows), audited once, pair respon
     assert.ok(s.rows.get('d-exp')!.expiresAt! > Date.now() + TOKEN_TTL_MS - 60_000)
     assert.equal((await fetch(`${s.base}/events?token=${ensureToken(s.root)}`)).status, 401) // owner token in a URL is no longer accepted
     // /pair/complete
-    const { code } = (await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const { code } = (await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }
     const done = await fetch(s.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'P', platform: 'ios' }) })
     assert.equal(done.status, 200)
     assert.ok(((await done.json()) as { expiresAt: number }).expiresAt > Date.now())
@@ -598,7 +598,7 @@ test('devices: refresh grace is long, and expiry kills the old token and the rep
 test('devices: pair/complete replays the same result for a retry within the window', async () => {
   const s = await liveServer()
   try {
-    const start = async () => ((await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }).code
+    const start = async () => ((await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }).code
     const complete = (code: string, over: object = {}) => fetch(s.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'My iPhone', platform: 'ios', ...over }) })
     const code = await start()
     const first = await complete(code)
@@ -684,7 +684,7 @@ test('devices: a paired phone can revoke other devices, never the host', async (
     assert.equal(s.ctx.bridge.machines.get('home')?.home, true)
     // owner-only routes stay closed to devices
     assert.equal((await fetch(s.base + '/api/devices/phone', { headers: s.dev(a) })).status, 403)
-    assert.equal((await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.dev(a), body: JSON.stringify({ url: 'http://x.io' }) })).status, 403)
+    assert.equal((await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.dev(a), body: JSON.stringify({ phone: true, url: 'http://x.io' }) })).status, 403)
     assert.equal((await fetch(s.base + '/api/bind', { method: 'PUT', headers: s.dev(a), body: JSON.stringify({ host: null }) })).status, 403)
 
     // expired caller cannot revoke
@@ -745,7 +745,7 @@ test('mintLocalDevice is gone: a device row only comes from pairing', async () =
 test('devices: a refused re-pair keeps the code; an expired row can be re-paired, a live one cannot', async () => {
   const s = await liveServer()
   try {
-    const start = async () => ((await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }).code
+    const start = async () => ((await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net' }) })).json()) as { code: string }).code
     const complete = (code: string, machineId: string) => fetch(s.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'Work Mac', platform: 'darwin', machineId }) })
     mintTestDevice(s.ctx, 'm-exp', 'Work Mac', 'darwin')
     const code = await start()
@@ -768,7 +768,7 @@ test('devices: a refused re-pair keeps the code; an expired row can be re-paired
 test('devices: /me says whether the computer is online (boathouse-daemon join confirms with it); leaving drops it from the list', async () => {
   const s = await liveServer()
   try {
-    const { code } = (await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ url: 'http://100.64.0.9:4000', grant: 'owner' }) })).json()) as { code: string }
+    const { code } = (await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ phone: true, url: 'http://100.64.0.9:4000', grant: 'owner' }) })).json()) as { code: string }
     const done = (await (await fetch(s.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'linux-box', platform: 'linux', machineId: 'm-box' }) })).json()) as { deviceToken: string }
     const me = async () => (await (await fetch(s.base + '/api/devices/me', { headers: s.dev(done.deviceToken) })).json()) as { deviceId: string; online: boolean }
     assert.deepEqual(await me(), { ...(await me()), deviceId: 'm-box', online: false })
