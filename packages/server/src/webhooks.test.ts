@@ -4,6 +4,7 @@ import type { Routine } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { hookClock, ipPrefix, MAX_BODY } from './hooks.js'
 import { createApp } from './http.js'
+import { flushRejects } from './plugins/routines/hookgate.js'
 import { open } from './secrets.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 
@@ -121,6 +122,7 @@ test('webhook audit and API never contain the secret or the payload', async () =
     await t.post(t.r.id, 'wrong-secret-xyz')
     await t.post(t.r.id, t.secret, 'PAYLOAD-MARKER-123')
     await waitFor(() => t.ctx.scheduler.get(t.r.id)!.lastResult !== null)
+    flushRejects(t.ctx)
     const a = auditText(t.ctx)
     assert.ok(!a.includes(t.secret) && !a.includes('wrong-secret-xyz') && !a.includes('PAYLOAD-MARKER-123'))
     assert.match(a, /webhook_fired/)
@@ -142,19 +144,60 @@ test('ipPrefix keeps /24 and /48 only', () => {
   assert.equal(ipPrefix('local'), 'local')
 })
 
-test('A36: limiter keys on the forwarded client behind the local proxy; disabled is not audited; rate_limited is audited once', async () => {
+test('A36: disabled is not audited; rejected requests are one audit row per source per window, with a count (sec-4-04)', async () => {
   const t = mk(Array.from({ length: 5 }, () => [text('q')]))
   t.ctx.triggers.admit = (() => Promise.resolve()) as never
   const realNow = hookClock.now
   hookClock.now = () => 1_000_000
   try {
-    // app.request has no socket, so clientKey is 'unknown' for all; the forwarded-header path is covered by auth.ts. Here: audit volume.
-    for (let i = 0; i < 40; i++) await t.post(t.r.id, 'wrong')
-    const n = () => (t.ctx.db.prepare("SELECT COUNT(*) c FROM audit WHERE json_extract(data,'$.reason')='rate_limited'").get() as { c: number }).c
-    assert.equal(n(), 1)
+    // app.request has no socket, so every caller is one source ('unknown'). 400 hostile requests: wrong secret, unknown id, oversize header, no secret.
+    const rows = () => (t.ctx.db.prepare("SELECT data FROM audit WHERE kind='webhook_rejected'").all() as { data: string }[]).map((r) => JSON.parse(r.data) as { count: number; reasons: Record<string, number> })
+    for (let i = 0; i < 100; i++) { await t.post(t.r.id, 'wrong'); await t.post('nope', 'x'); await t.post(t.r.id, null); await t.post(t.r.id, 'wrong', 'x', { 'content-length': String(MAX_BODY + 1) }) }
+    assert.equal(rows().length, 0, 'nothing is written per request')
+    flushRejects(t.ctx)
+    const r = rows()
+    assert.equal(r.length, 1)
+    assert.equal(r[0]!.count, 400)
+    assert.equal(r[0]!.reasons.not_found, 30) // the per-source limit takes the rest
+    assert.equal(r[0]!.reasons.rate_limited, 370)
     t.ctx.settings.put({ allowWebhooks: false }, 'owner')
     const before = (t.ctx.db.prepare('SELECT COUNT(*) c FROM audit').get() as { c: number }).c
     for (let i = 0; i < 20; i++) assert.equal((await t.post()).status, 503)
+    flushRejects(t.ctx)
     assert.equal((t.ctx.db.prepare('SELECT COUNT(*) c FROM audit').get() as { c: number }).c, before)
+  } finally { hookClock.now = realNow; t.cleanup() }
+})
+
+test('sec-4-03: a flood without the secret cannot use up the global ceiling the owner\'s real senders share', async () => {
+  const t = mk(Array.from({ length: 5 }, () => [text('q')]))
+  t.ctx.triggers.admit = (() => Promise.resolve()) as never
+  const realNow = hookClock.now
+  hookClock.now = () => 7_000_000
+  try {
+    // 20 hostile sources, each at its own limit (30), all with a wrong or no secret: 600 requests inside one window, twice the global ceiling.
+    const from = (ip: string, k: string | null) => t.app.request(`/hooks/${t.r.id}${k === null ? '' : `?k=${k}`}`, { method: 'POST', body: '{}', headers: { 'x-forwarded-for': ip } }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })
+    for (let s = 0; s < 20; s++) for (let i = 0; i < 30; i++) await from(`198.51.100.${s + 1}`, i % 2 ? 'wrong' : null)
+    // The owner's real sender, from its own address, still gets in: the flood never counted against the global window.
+    assert.equal((await from('203.0.113.5', t.secret)).status, 202)
+    // The global ceiling still holds for keyed traffic.
+    let last = 0
+    for (let s = 0; s < 12; s++) for (let i = 0; i < 28 && last !== 429; i++) last = (await from(`192.0.2.${s + 1}`, t.secret)).status
+    assert.equal(last, 429)
+  } finally { hookClock.now = realNow; t.cleanup() }
+})
+
+test('sec-4-09: a client cannot choose its own rate-limit bucket by prepending to X-Forwarded-For', async () => {
+  const t = mk(Array.from({ length: 5 }, () => [text('q')]))
+  t.ctx.triggers.admit = (() => Promise.resolve()) as never
+  const realNow = hookClock.now
+  hookClock.now = () => 9_000_000
+  try {
+    // The local proxy appends the real client (198.51.100.9) to whatever the client sent. Rotating the front must not mint fresh buckets.
+    const codes: number[] = []
+    for (let i = 0; i < 40; i++) codes.push((await t.app.request(`/hooks/${t.r.id}?k=wrong`, { method: 'POST', body: '{}', headers: { 'x-forwarded-for': `10.9.${i}.1, 198.51.100.9` } }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).status)
+    assert.equal(codes.filter((c) => c === 429).length, 10)
+    // A peer that is not the proxy cannot say who it is at all.
+    const direct = await t.app.request(`/hooks/${t.r.id}?k=wrong`, { method: 'POST', body: '{}', headers: { 'x-forwarded-for': '1.2.3.4' } }, { incoming: { socket: { remoteAddress: '100.64.0.7' } } })
+    assert.equal(direct.status, 404)
   } finally { hookClock.now = realNow; t.cleanup() }
 })

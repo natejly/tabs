@@ -20,6 +20,7 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'POST /api/devices/pair/requests/:id': 'owner', // the owner's yes or no to a pairing code the `tabs` command asked for; handler refuses the command's own token
   'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
   'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
   'POST /api/provider-updates/cancel': 'owner',
@@ -187,6 +188,13 @@ const CLASS: Record<string, Class> = {
   'PUT /api/local-endpoint': 'owner',
   'PUT /api/meetings/prefs': 'owner',
   'POST /api/missions': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'DELETE /api/workflows/files/:file': 'owner', // a definition file is code that runs (C9 #1772)
+  'PUT /api/workflows/files/:file': 'owner',
+  'POST /api/workflows/files/:file/check': 'owner', // a check runs the file's top level
+  'POST /api/claude-code/sessions/manual-order': 'owner', // C5 #1758, gated with denyNonOwner
+  'PUT /api/sourcecontrol/tokens/:kind': 'owner', // gated with denyNonOwner
+  'DELETE /api/sourcecontrol/tokens/:kind': 'owner',
+  'POST /api/sourcecontrol/check/:kind': 'owner',
   'PUT /api/workflows/modes/:workflow': 'owner', // what a workflow's agent steps may do without asking (C9): only the home device sets it
   'POST /api/workflows/reload': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/workflows/runs': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
