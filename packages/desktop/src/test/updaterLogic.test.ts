@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DesktopUpdateStatus } from '@boathouse/protocol'
-import { channelFrom, channelOptions, dialogFor, onWrongTrack, reduce } from '../main/updaterLogic'
+import { channelFrom, channelOptions, checkDue, dialogFor, onWrongTrack, reduce, UPDATE_CHECK_MS } from '../main/updaterLogic'
+
+test('periodic check: due at launch, every 6 h, and a wake from sleep inside the window does not recheck', () => {
+  assert.equal(UPDATE_CHECK_MS, 6 * 3_600_000)
+  assert.equal(checkDue(undefined, 1000), true)
+  assert.equal(checkDue(1000, 1000 + UPDATE_CHECK_MS - 1), false)
+  assert.equal(checkDue(1000, 1000 + UPDATE_CHECK_MS), true)
+})
 
 const s = (o: Partial<DesktopUpdateStatus>): DesktopUpdateStatus => ({ phase: 'idle', version: '1.2.0', channel: 'stable', ...o })
 
