@@ -61,7 +61,7 @@ test('control size tokens: 16 / 20 / 24 / 28 / 36 (NM-009)', () => {
 })
 
 test('markdown follows the theme; a pdf page stays white; exports are light', () => {
-  assert.match(css, /\.pdf-page\s*\{\s*background:\s*#fff\s*\}/)
+  assert.match(css, /\.pdf-page\s*\{\s*background:\s*var\(--white\)\s*\}/) // NM-007: the literal is the named token --white
   assert.match(css, /\.md,\s*\.viewer-doc\s*\{\s*background:\s*var\(--bg\)\s*\}/)
   assert.doesNotMatch(css, /:is\(\.md:not\(/) // markdown no longer borrows the light tokens in a dark app
   const doc = readFileSync(new URL('../renderer/src/lib/exportDoc.ts', import.meta.url), 'utf8'), md = readFileSync(new URL('../renderer/src/lib/exportMd.tsx', import.meta.url), 'utf8')
@@ -159,8 +159,8 @@ test('status pulse: the keyframes outside chat and browser share dot-pulse', () 
   assert.doesNotMatch(css, /@keyframes (pulse|screen-pulse|mt-pulse)\b/)
 })
 
-test('buttons: primary is weight 500; splitters have a focus ring; small controls keep a 24px hit area', () => {
-  assert.match(css, /\.btn\.primary \{[^}]*font-weight: 500/)
+test('buttons: primary is regular weight; splitters have a focus ring; small controls keep a 24px hit area', () => {
+  assert.match(css, /\.btn\.primary \{[^}]*font-weight: 400/) // NM-002: weight 600 and 500 are not for buttons
   assert.match(css, /\.splitter:focus-visible \{ outline: 3px solid var\(--focus-ring-color\)/)
   assert.match(css, /\.reaction-bar button \{ min-width: 24px; min-height: 24px/)
   assert.match(css, /\.attachment button::after \{[^}]*inset: -6px/)
@@ -222,10 +222,10 @@ test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, accent App
 // PR feat/todo-dock: the plan dock above the composer (measured by e2e/pr/feat-todo-dock.spec.ts).
 const planCss = strip('components/steerplan.css')
 test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons, one spinner (none when reduced), no inner dividers', () => {
-  assert.match(planCss, /\.sp-dock \{[^}]*border: 1px solid var\(--border\); border-radius: 12px;[^}]*backdrop-filter: blur\(12px\)/)
+  assert.match(planCss, /\.sp-dock \{[^}]*border: var\(--hairline\) solid var\(--border\); border-radius: 12px;[^}]*backdrop-filter: blur\(12px\)/) // NM-062: 1px borders take --hairline
   assert.match(planCss, /\.sp-row \{[^}]*min-height: 28px;/)
-  assert.match(planCss, /\.sp-text \{ font-size: 13px; line-height: 20px;/)
-  assert.match(planCss, /\.sp-sub \{ font-size: 12px;/)
+  assert.match(planCss, /\.sp-text \{ font-size: var\(--t-13\); line-height: 20px;/) // NM-002: sizes are --t-* steps
+  assert.match(planCss, /\.sp-sub \{ font-size: var\(--t-12\);/)
   assert.match(planCss, /\.sp-ico \{ width: 16px; height: 28px;/)
   assert.match(planCss, /\.sp-ico\.next::before, \.sp-ico\.skipped::before, \.sp-ico\.stopped::before \{[^}]*border: 1\.5px dashed/)
   assert.match(planCss, /\.sp-row\.st-skipped \.sp-text \{ text-decoration: line-through; \}/)

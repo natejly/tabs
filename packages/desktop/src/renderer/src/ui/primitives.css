@@ -26,8 +26,8 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 /* Button */
 .ui-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); flex: none;
-  height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid transparent;
-  background: transparent; color: var(--text); font-size: var(--t-13); line-height: 20px; font-weight: 500; white-space: nowrap; user-select: none;
+  height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: var(--hairline) solid transparent;
+  background: transparent; color: var(--text); font-size: var(--t-13); line-height: 20px; font-weight: 400; white-space: nowrap; user-select: none;
   transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .ui-btn.sm { height: 28px; padding: 0 var(--s-2); gap: var(--s-1); font-size: var(--t-12); line-height: 16px; }
@@ -37,7 +37,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-btn-label { display: inline-flex; align-items: center; gap: var(--s-1); } /* an icon passed as a child sits next to the label, not against it */
 .ui-btn.secondary { background: var(--surface); border-color: var(--border-strong); }
 .ui-btn.primary { background: var(--accent); color: var(--accent-fg); }
-.ui-btn.danger { background: var(--ui-dng); color: #fff; }
+.ui-btn.danger { background: var(--ui-dng); color: var(--white); }
 .ui-btn.ghost:hover:not(:disabled), .ui-btn.secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
 .ui-btn.ghost:hover:not(:disabled) { background: var(--ui-hv); }
 .ui-btn.ghost:active:not(:disabled) { background: var(--ui-pr); }
@@ -54,7 +54,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-btn.sm .ui-spin { width: 12px; height: 12px; }
 
 /* Kbd */
-.ui-kbd { display: inline-flex; align-items: center; height: 16px; padding: 0 var(--s-1); border-radius: 4px; border: 1px solid var(--border-strong); background: var(--surface); font-family: inherit; font-size: var(--t-11); line-height: 16px; font-weight: 500; color: var(--text-3); }
+.ui-kbd { display: inline-flex; align-items: center; height: 16px; padding: 0 var(--s-1); border-radius: 4px; border: var(--hairline) solid var(--border-strong); background: var(--surface); font-family: inherit; font-size: var(--t-11); line-height: 16px; font-weight: 500; color: var(--text-3); }
 
 /* Tooltip */
 .ui-tip-card { display: block; width: 256px; max-width: 280px; padding: var(--s-2) var(--s-3); animation: ui-card-in var(--dur-2, 160ms) var(--ease); }
@@ -63,10 +63,10 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-tip-card .ui-card-sub { color: var(--text-3); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes ui-card-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .ui-tip-card { animation: none; } }
-.ui-tip { position: fixed; z-index: 140; pointer-events: none; display: inline-flex; align-items: center; gap: var(--s-2); max-width: 260px; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-12); line-height: 16px; font-weight: 500; animation: fade var(--dur-1) var(--ease); }
+.ui-tip { position: fixed; z-index: 140; pointer-events: none; display: inline-flex; align-items: center; gap: var(--s-2); max-width: 260px; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-12); line-height: 16px; font-weight: 500; animation: fade var(--dur-1) var(--ease); }
 
 /* Popover and Menu: one surface, radius 16, padding 8, one shadow */
-.ui-pop { position: fixed; z-index: 130; box-sizing: border-box; min-width: 208px; max-width: calc(100vw - 16px); overflow-y: auto; padding: var(--s-2); border-radius: var(--radius-lg); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-13); line-height: 20px; }
+.ui-pop { position: fixed; z-index: 130; box-sizing: border-box; min-width: 208px; max-width: calc(100vw - 16px); overflow-y: auto; padding: var(--s-2); border-radius: var(--radius-lg); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-13); line-height: 20px; }
 .ui-menu-list { display: flex; flex-direction: column; }
 .ui-menu-item { white-space: nowrap; display: flex; align-items: center; gap: var(--s-2); width: 100%; height: 32px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); line-height: 20px; font-weight: 400; text-align: left; }
 .ui-menu-item:hover:not(:disabled), .ui-menu-item:focus-visible { background: var(--ui-hv); }
@@ -84,7 +84,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-menu-sep { height: 1px; margin: var(--s-2) calc(-1 * var(--s-2)); background: var(--border); }
 
 /* Field, Select, Combobox */
-.ui-field { display: flex; align-items: center; gap: var(--s-2); box-sizing: border-box; width: 100%; height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid var(--control-border); background: var(--bg); color: var(--text); font-size: var(--t-13); line-height: 20px; font-weight: 400; text-align: left; box-shadow: none; }
+.ui-field { display: flex; align-items: center; gap: var(--s-2); box-sizing: border-box; width: 100%; height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: var(--hairline) solid var(--control-border); background: var(--bg); color: var(--text); font-size: var(--t-13); line-height: 20px; font-weight: 400; text-align: left; box-shadow: none; }
 .ui-field.inline { width: auto; min-width: 128px; }
 .ui-field:hover:not(:disabled) { border-color: var(--text-3); }
 .ui-field[aria-invalid='true'] { border-color: var(--bad); }
@@ -95,7 +95,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-combo { position: relative; }
 .ui-combo .ui-field-chev { position: absolute; right: var(--s-3); top: 8px; }
 /* the app's global input rules (styles.css, glass.css, openbot.css) outrank a single class: the id-less :not(#ui) below wins without !important */
-.ui-combo input.ui-field:not(#ui) { padding: 0 var(--s-8) 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid var(--control-border); background: var(--bg); box-shadow: none; }
+.ui-combo input.ui-field:not(#ui) { padding: 0 var(--s-8) 0 var(--s-3); border-radius: var(--radius-sm); border: var(--hairline) solid var(--control-border); background: var(--bg); box-shadow: none; }
 .ui-combo input.ui-field:not(#ui):hover:not(:disabled) { border-color: var(--text-3); }
 .ui-combo input.ui-field:not(#ui)[aria-invalid='true'] { border-color: var(--bad); }
 .ui-combo input.ui-field:not(#ui):focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; box-shadow: none; border-color: var(--control-border); }
@@ -111,7 +111,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 
 /* SegmentedControl: 32 trough, 24 segments, radius 4 (8 - 4), never wraps */
 .ui-seg { display: inline-flex; flex: none; box-sizing: border-box; height: 32px; max-width: 100%; padding: var(--s-1); overflow: hidden; border-radius: var(--radius-sm); background: var(--surface); }
-.ui-seg-item { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1); height: 24px; padding: 0 var(--s-3); border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-2); font-size: var(--t-12); line-height: 16px; font-weight: 500; white-space: nowrap; transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+.ui-seg-item { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1); height: 24px; padding: 0 var(--s-3); border: var(--hairline) solid transparent; border-radius: 4px; background: transparent; color: var(--text-2); font-size: var(--t-12); line-height: 16px; font-weight: 500; white-space: nowrap; transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .ui-seg-item:hover:not([aria-disabled='true']) { background: var(--ui-hv); color: var(--text); }
 .ui-seg-item:active:not([aria-disabled='true']) { background: var(--ui-pr); }
 .ui-seg-item[aria-checked='true'] { background: var(--overlay-bg); border-color: var(--border-strong); color: var(--text); }
@@ -119,7 +119,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-seg.icons .ui-seg-item { width: 32px; padding: 0; }
 
 /* Tabs: one strip, underline on the selected tab */
-.ui-tabs { display: flex; gap: var(--s-1); overflow-x: auto; border-bottom: 1px solid var(--border); }
+.ui-tabs { display: flex; gap: var(--s-1); overflow-x: auto; border-bottom: var(--hairline) solid var(--border); }
 .ui-tab { position: relative; flex: none; height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font-size: var(--t-13); line-height: 20px; font-weight: 500; white-space: nowrap; transition: color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease); }
 .ui-tab:hover:not(:disabled) { color: var(--text); background: var(--ui-hv); }
 .ui-tab[aria-selected='true'] { color: var(--text); }
@@ -137,7 +137,7 @@ label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); cursor: not-allowed
 .ui-hit input:not(#ui), .ui-hit input:not(#ui):checked, .ui-hit input:not(#ui):disabled { background: transparent; border: 0; opacity: 1; width: 100%; height: 100%; }
 .ui-hit input:not(#ui)::after, .ui-hit input:not(#ui):checked::after { content: none; }
 .ui-hit input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; appearance: none; cursor: inherit; }
-.ui-box { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; pointer-events: none; border: 1px solid var(--control-border); background: var(--bg); color: var(--accent-fg); transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
+.ui-box { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; pointer-events: none; border: var(--hairline) solid var(--control-border); background: var(--bg); color: var(--accent-fg); transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
 .ui-check { width: 16px; height: 16px; border-radius: 4px; }
 .ui-radio { width: 16px; height: 16px; border-radius: var(--radius-full); }
 .ui-radio i { display: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); }
@@ -154,7 +154,7 @@ label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); cursor: not-allowed
 
 /* Dialog: radius 16, padding 24, widths 400 / 520 / 720 */
 .ui-scrim { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: var(--s-4); background: var(--backdrop); animation: fade var(--dur-1) var(--ease); }
-.ui-dialog { display: flex; flex-direction: column; gap: var(--s-4); box-sizing: border-box; width: min(520px, 100%); max-height: min(88vh, 760px); padding: var(--s-6); overflow: hidden; border-radius: var(--radius-lg); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); }
+.ui-dialog { display: flex; flex-direction: column; gap: var(--s-4); box-sizing: border-box; width: min(520px, 100%); max-height: min(88vh, 760px); padding: var(--s-6); overflow: hidden; border-radius: var(--radius-lg); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); }
 .ui-dialog.sm { width: min(400px, 100%); }
 .ui-dialog.lg { width: min(720px, 100%); }
 .ui-dialog-head { display: flex; align-items: center; gap: var(--s-3); }

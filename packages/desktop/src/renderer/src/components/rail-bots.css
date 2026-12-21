@@ -10,4 +10,4 @@
 /* The Bot hover card: a tip the pointer can enter, with Open beside under the status. */
 /* Show Bot names: the caption sits inside the tile (icon, then a one-line name like the Crew label), so hover and the selected tint wrap both. */
 .rail-tile.rail-bot.captioned, .rail-tile.rail-site.captioned { width: 64px; height: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; }
-.rail-tile.captioned .rail-label { display: block; box-sizing: border-box; width: 100%; max-width: none; margin: 0; padding: 0 2px; font-size: var(--fs-0); line-height: 14px; }
+.rail-tile.captioned .rail-label { display: block; box-sizing: border-box; width: 100%; max-width: none; margin: 0; padding: 0 2px; font-size: var(--t-12); line-height: 14px; }

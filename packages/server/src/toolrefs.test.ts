@@ -14,6 +14,7 @@ const SYNTHESIZED = [LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME, TOOL_SEARCH_NAME, 'web_
 const NOT_TOOLS = new Set([
   'NO_REPLY', // the silent-reply sentinel
   'str_replace', // an op of file_edit, canvas_edit and ui_edit, not a tool
+  'set_title', // an op (versioned titleOp) of canvas_edit and ui_edit, not a tool
 ])
 const IDENT = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_\*|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g
 

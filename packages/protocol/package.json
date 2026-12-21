@@ -11,6 +11,7 @@
     "./joinlink": "./src/joinlink.ts",
     "./loginpath": "./src/loginpath.ts",
     "./redact": "./src/redact.ts",
+    "./scriptjson": "./src/scriptjson.ts",
     "./chromecrypto": "./src/chromecrypto.ts"
   },
   "types": "./src/index.ts",
