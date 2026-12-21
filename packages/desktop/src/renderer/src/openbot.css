@@ -21,7 +21,7 @@ html.vibrant .main { background: var(--bg); }
 .rail-tile:hover:not(.active), .rail-row:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 
 /* Cards are the lightest surface. Light mode strokes them; dark mode separates by tint alone. */
-.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: 1px solid var(--border); border-radius: var(--radius-md); }
+.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: var(--hairline) solid var(--border); border-radius: var(--radius-md); }
 :root:not([data-theme='light']) :is(.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card, .settings-page > .sec > :not(.sec-title)) { border-color: transparent; }
 .card, .list, .digest { background: var(--surface); }
 
@@ -50,7 +50,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 /* ---------- row grammar: settings and lists ---------- */
 .settings-page > .sec > :not(.sec-title) { position: relative; border-bottom-width: 0; border-radius: 0; }
 .settings-page > .sec > :is(.sec-title, .sec-head) + * { border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.settings-page > .sec > :last-child { border-bottom-width: 1px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.settings-page > .sec > :last-child { border-bottom-width: var(--hairline); border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .settings-page > .sec > :is(.sec-title, .sec-head) + :last-child { border-radius: var(--radius-md); }
 .settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--border); } /* hairline full-bleed inside the card */
 :root:not([data-theme='light']) .settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -76,12 +76,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .tool-row.status-error .tool-head { color: var(--warn); }
 .tool-row.status-pending_approval .tool-label, .tool-row.status-denied .tool-label { color: var(--bad); }
 .tool-row.status-error .tool-label { color: var(--warn); }
-.tool-body, .tool-group-body { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-3); border: 0; border-left: 1px solid var(--border); font-size: var(--t-12); max-height: 280px; overflow-y: auto; }
+.tool-body, .tool-group-body { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-3); border: 0; border-left: var(--hairline) solid var(--border); font-size: var(--t-12); max-height: 280px; overflow-y: auto; }
 .tool-group-head .chev.open, .tool-head .chev.open { transform: rotate(90deg); }
 .tool-body pre { background: color-mix(in srgb, var(--text) 4%, transparent); border: 0; }
 
 /* ---------- decision and approval cards ---------- */
-.approval, .approval.pending { max-width: 672px; padding: var(--s-4); gap: var(--s-3); border-left-width: 1px; border-radius: var(--radius-md); background: var(--surface); }
+.approval, .approval.pending { max-width: 672px; padding: var(--s-4); gap: var(--s-3); border-left-width: var(--hairline); border-radius: var(--radius-md); background: var(--surface); }
 .approval.pending { border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); }
 :root:not([data-theme='light']) .approval.pending { border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
 .approval.ok, .approval.bad, .approval.muted { border-left-color: var(--border); }
@@ -89,7 +89,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .approval-sub, .approval-hint { color: var(--text-3); font-size: var(--t-12); }
 .approval-intent { font-size: var(--t-13); }
 .approval.pending .badge.pending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
-.approval-actions { justify-content: flex-end; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.approval-actions { justify-content: flex-end; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding-top: var(--s-3); border-top: var(--hairline) solid var(--border); }
 .approval-actions .btn, .approval-actions .ui-btn { border-radius: var(--radius-sm); }
 .approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; }
 .approval-actions .btn:not(.primary):not(.ghost), .approval-actions .ui-btn:not(.primary):not(.ghost) { order: 2; }
@@ -101,9 +101,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .approval.ok .approval-line { color: var(--text-2); }
 
 /* ---------- empty states: plain, no texture ---------- */
-.empty-state { position: relative; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
+.empty-state { position: relative; border: var(--hairline) dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
 .transcript-col > .empty-state { border: 0; }
-.empty-icon { width: 32px; height: 32px; font-size: var(--t-17); border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
+.empty-icon { width: 32px; height: 32px; font-size: var(--t-17); border-radius: var(--radius-sm); background: var(--surface); border: var(--hairline) solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
 .empty-title { font-size: var(--t-13); font-weight: 500; }
 .empty-desc { font-size: var(--t-13); color: var(--text-3); }
 
