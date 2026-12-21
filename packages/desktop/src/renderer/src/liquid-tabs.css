@@ -63,7 +63,9 @@ html.glass .xl-tab:focus-visible { outline: 3px solid var(--focus-ring-color); o
 html.glass.glass-solid .top-rail .bs-tab.on, html.glass.glass-solid .top-rail .bs-group, html.glass.glass-solid .stage-open { background-color: var(--surface-2); background-image: none; }
 /* Reduce Transparency: the opaque fill is close to the strip, so the selected tab gets a visible keyline */
 html.glass.glass-solid .top-rail .bs-tab.on, html.glass.glass-solid .ui-tab[aria-selected='true'], html.glass.glass-solid .xl-tab.on { outline: 1px solid var(--border-strong); outline-offset: -1px; }
-html.glass.hi-contrast .top-rail .bs-tab.on, html.glass.hi-contrast .ui-tab[aria-selected='true'], html.glass.hi-contrast .xl-tab.on { outline: 3px solid var(--text); outline-offset: -2px; }
+/* the focus ring wins over the Reduce Transparency keyline (same specificity, so it must come after it) */
+html.glass.glass-solid .top-rail .bs-tab.on:focus-within:has(:focus-visible), html.glass.glass-solid .ui-tab[aria-selected='true']:focus-visible, html.glass.glass-solid .xl-tab.on:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+html.glass.hi-contrast .top-rail .bs-tab.on, html.glass.hi-contrast .ui-tab[aria-selected='true'],html.glass.hi-contrast .xl-tab.on { outline: 3px solid var(--text); outline-offset: -2px; }
 @media (prefers-reduced-transparency: reduce) {
   html.glass .top-rail .bs-tab.on, html.glass .top-rail .bs-group, html.glass .stage-open { background-color: var(--surface-2); background-image: none; }
   html.glass .top-rail .bs-tab.on, html.glass .ui-tab[aria-selected='true'], html.glass .xl-tab.on { outline: 1px solid var(--border-strong); outline-offset: -1px; }
