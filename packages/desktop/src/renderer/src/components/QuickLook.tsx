@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import { api, errText } from '../api'
 import { badgeOf, baseName } from '../lib/library'
 import { counter, excerpt, mediaType, previewMode, qlKey, when } from '../lib/quicklook'
-import { Avatar, modalOpen, Button } from '../ui'
+import { Avatar, modalOpen, Button, Skeleton } from '../ui'
 import { Markdown } from './Markdown'
 import { saveFile, TrashDialog } from './FileMenu'
 import { thumbUrl } from './FileThumb'
@@ -39,8 +39,8 @@ function Preview({ i }: { i: LibraryItem }) {
     } else thumb()
     return () => { dead = true; if (obj) URL.revokeObjectURL(obj) }
   }, [mode, o.type, o.id, o.version, i.title])
-  if (mode === 'office' || mode === 'legacy') { const V = mode === 'office' ? OfficeQuick : LegacyQuick; return <Suspense fallback={<span className="skeleton ql-wait" aria-label={t('Loading preview')} />}><V id={o.id} name={baseName(i.title)} /></Suspense> }
-  if (!s) return <span className="skeleton ql-wait" aria-label={t('Loading preview')} />
+  if (mode === 'office' || mode === 'legacy') { const V = mode === 'office' ? OfficeQuick : LegacyQuick; return <Suspense fallback={<span className="ql-wait" aria-label={t('Loading preview')}><Skeleton /></span>}><V id={o.id} name={baseName(i.title)} /></Suspense> }
+  if (!s) return <span className="ql-wait" aria-label={t('Loading preview')}><Skeleton /></span>
   if (s.failed) { const b = badgeOf(i); return <span className="ql-none"><span className={`lib-badge t-${b.tint}`}>{b.label}</span>{t('No preview. Open it in a new tab to read it.')}</span> }
   if (s.text !== undefined) return (
     <div className="ql-paper" tabIndex={0} aria-label={`Preview of ${baseName(i.title)}`}>

@@ -10,7 +10,7 @@ import { badgeOf, baseName, sourceLine } from '../lib/library'
 import { CROP_EXT, cropThumb } from '../lib/thumbCrop'
 import { qlKey } from '../lib/quicklook'
 import { backgroundClick } from '../lib/openClick'
-import { ContextMenu, Tip } from '../ui'
+import { ContextMenu, Skeleton, Tip } from '../ui'
 import { t } from '../../../shared/i18n'
 
 const key = qlKey
@@ -80,7 +80,7 @@ export function LibraryCard({ i, bot, delay, fresh, naming, onNameCommit, onName
   const wave = url === null && cat === 'media'
   const pic = cropped ?? url
   const thumb = wave ? <span className={`lib-wave t-${b.tint}`} aria-hidden="true">{bars(i.title).map((h, k) => <i key={k} style={{ height: `${h}%` }} />)}<b>{b.label}</b></span>
-    : url === undefined || (crop && url && cropped === undefined) ? <span className="skeleton lib-card-wait" />
+    : url === undefined || (crop && url && cropped === undefined) ? <span className="lib-card-wait"><Skeleton /></span>
     : url === null || failed ? <span className={`lib-fallback t-${b.tint}`} aria-hidden="true"><Icon name={i.kind === 'canvas' ? 'canvas' : fileIconOf(i.title)} size={30} /><b>{b.label}</b></span>
     : <img className={`${painted ? 'lib-img on' : 'lib-img'}${cat === 'images' ? ' photo' : ''}${cropped || i.kind === 'canvas' || FILLS.test(i.title) ? '' : ' fit'}`} src={pic!} alt="" ref={(el) => { if (el?.complete && el.naturalWidth) setPainted(true) }} onLoad={() => setPainted(true)} onError={() => { if (cropped) setCropped(null); else setFailed(true) }} />
   // Every card is one shape: a fixed-ratio picture area over a two-line caption, so a row of cards lines up whatever the files are.

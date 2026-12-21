@@ -5,7 +5,7 @@ import { useLiveStatus } from '../../../lib/useLiveStatus'
 import { PlanBars } from '../../../components/PlanBars'
 import { claudeUsageBars } from '../../claude-plan/state'
 import { Icon, type IconName } from '../../../components/icons'
-import { Button } from '../../../ui'
+import { Button, Progress } from '../../../ui'
 import { tabApi } from './api'
 import { ContextBreakdown } from '../../../components/ContextBar'
 import { usd } from '../text'
@@ -113,7 +113,7 @@ export function CcUsage({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | 'co
         {c && (
           <div data-testid="dp-usage-context">
             <div className="dp-usage-line"><span>{t('Context')}</span><span className="tnum">{ctxLine(c)}</span></div>
-            <div className={`ctx-track dp-usage-bar${pct >= 80 ? ' warn' : ''}`} role="progressbar" aria-label={t('Context used')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span style={{ width: `${pct}%` }} /></div>
+            <Progress className="dp-usage-bar" label={t('Context used')} value={pct} max={100} tone={pct >= 80 ? 'warn' : undefined} />
             {c.breakdown?.length ? <ContextBreakdown breakdown={c.breakdown} total={Math.max(c.tokens, c.breakdown.reduce((a, b) => a + b.tokens, 0), 1)} /> : null}
           </div>
         )}

@@ -333,7 +333,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .lib-wave { display: flex; align-items: center; gap: 4px; position: absolute; inset: 0; padding: 0 var(--s-4); box-sizing: border-box; background: var(--surface-2); color: var(--tint, var(--gc-purple)); }
 .lib-wave i { flex: 1; min-width: 2px; border-radius: var(--radius-full); background: currentColor; opacity: .55; }
 .lib-wave b { position: absolute; left: var(--s-4); top: var(--s-3); font-size: var(--t-13); opacity: .9; }
-.lib-card-wait { position: absolute; inset: 0; display: block; border-radius: 0; }
+.lib-card-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 0; }
 .lib-card-name { min-width: 0; overflow-wrap: anywhere; font-size: var(--t-13); color: var(--text); }
 .lib-card-src { color: var(--text-3); font-size: var(--t-13); overflow-wrap: anywhere; }
 .lib-badge { flex: none; min-width: 36px; box-sizing: border-box; padding: 8px; border-radius: var(--radius-lg); text-align: center; font: 600 var(--t-11)/1 var(--mono); color: var(--tint); background: color-mix(in srgb, var(--tint) 14%, var(--surface-2)); }
@@ -2353,7 +2353,7 @@ body:has(.ov) { background: transparent; }
 .routine-foot > .ui-btn:first-child:not(.icon) { margin-inline-start: calc(var(--s-2) * -1); }
 .file-thumb-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 100%; color: var(--text-2); }
 .file-thumb { position: relative; }
-.file-thumb-wait { display: block; width: 100%; height: 100%; border-radius: 0; }
+.file-thumb-wait { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; border-radius: 0; }
 .file-thumb-tag { position: absolute; right: 0; bottom: 0; padding: 0 2px; font-size: var(--t-11); line-height: 1.3; color: var(--text-2); background: var(--surface-2); border-top-left-radius: 3px; }
 .file-thumb-tag:empty { display: none; }
 .ftree-main .file-thumb-tag { display: none; } /* the filename beside it already shows the extension */
@@ -2962,7 +2962,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .pptx-fit { position: relative; background: var(--white); } /* a slide is white paper in both themes */
 .pptx-approx { position: absolute; left: 0; top: 0; }
 .pptx-exact { position: absolute; left: 0; top: 0; background: var(--white); transition: opacity 240ms ease; }
-.pptx-thumb-skel { flex: none; }
+.pptx-thumb-skel { flex: none; display: flex; align-items: center; justify-content: center; }
 .pptx-present { position: fixed; inset: 0; z-index: 10000; background: var(--black); display: flex; align-items: center; justify-content: center; }
 .pptx-present-slide { background: var(--white); display: block; }
 .pptx-present-n { position: absolute; right: var(--s-3); bottom: var(--s-2); color: color-mix(in srgb, var(--white) 35%, transparent); font-size: var(--t-12); pointer-events: none; }

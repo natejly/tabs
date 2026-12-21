@@ -40,7 +40,7 @@ export function FileThumb({ preview, title, kind, id, type = 'file', version, la
   return (
     <span ref={ref} className={`file-thumb${large ? ' large' : ''}`} aria-hidden="true" title={title}>
       {url ? <img src={url} alt="" loading="lazy" onError={() => setUrl(null)} />
-        : id && url === undefined ? <span className="skeleton file-thumb-wait" />
+        : id && url === undefined ? <span className="file-thumb-wait"><Skeleton /></span>
         : mode === 'text' && preview ? <span className="file-thumb-text">{preview}</span>
         : <span className="file-thumb-icon"><Icon name={type === 'file' || type === 'attachment' ? kindIcon(kind) : type === 'canvas' ? 'canvas' : 'file'} size={14} /></span>}
       <small className="file-thumb-tag">{tag(type, kind, title)}</small>
@@ -62,7 +62,7 @@ export function AttachmentThumb({ id, name, kind }: { id: string; name: string; 
     return () => { dead = true }
   }, [id, texty])
   if (texty) {
-    if (text === undefined) return <span className="file-thumb large" aria-hidden="true"><span className="skeleton file-thumb-wait" /></span>
+    if (text === undefined) return <span className="file-thumb large" aria-hidden="true"><span className="file-thumb-wait"><Skeleton /></span></span>
     return text ? <span className="file-thumb large doc-excerpt" aria-hidden="true"><code className={/\.(md|txt|markdown)$/i.test(name) ? 'prose' : ''}>{text}</code></span> : null
   }
   return docCard('attachment', name, kind).thumb ? <FileThumb large type="attachment" id={id} kind={kind} title={name} /> : null

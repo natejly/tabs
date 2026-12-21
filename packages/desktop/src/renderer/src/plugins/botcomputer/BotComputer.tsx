@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
-import { askConfirm, Banner, Button, Field, SegmentedControl, Select, type SelectOption } from '../../ui'
+import { askConfirm, Banner, Button, Field, Progress, SegmentedControl, Select, type SelectOption } from '../../ui'
 import { decide, loadComputer, postDigestNow, saveComputer, setAlwaysOn, stopAllProcs, wipeComputer, type Autonomy, type ComputerInfo } from './lib'
 import { t } from '../../../../shared/i18n'
 import './botcomputer.css'
@@ -51,7 +51,7 @@ export function BotComputer({ agentId }: { agentId?: string }) {
         <div className="bset-row"><div><strong>{t('Folder')}</strong><span className="hint mono bc-path" data-testid="bc-path">{st.home}</span></div></div>
         <div className="bset-row"><div><strong>{t('Isolation')}</strong><span className="hint">{st.isolation === 'sandbox' ? t('Your files and Tabs data are hidden from its commands') : t('Command rules only: its commands can see this computer')}</span></div></div>
         <div className="bset-row bc-disk"><div><strong>{t('Disk')}</strong><span className="hint">{t('{diskMb} MB of {quotaMb} MB', { diskMb: st.diskMb, quotaMb: st.quotaMb })}</span></div>
-          <div className="bc-bar" role="progressbar" aria-label={t('Disk used')} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className={pct > 85 ? 'bc-bar-fill warn' : 'bc-bar-fill'} style={{ width: `${pct}%` }} /></div></div>
+          <Progress className="bc-bar" label={t('Disk used')} value={pct} max={100} tone={pct > 85 ? 'bad' : undefined} /></div>
         <div className="bset-row"><div><strong>{t('Running now')}</strong>
           {st.processes.length === 0 ? <span className="hint">{t('Nothing')}</span> : st.processes.map((p) => <span key={p.id} className="hint mono truncate" title={p.command}>{p.command} · {formatRelative(p.startedAt, Date.now())}</span>)}</div>
           <div className="row gap bc-btns">

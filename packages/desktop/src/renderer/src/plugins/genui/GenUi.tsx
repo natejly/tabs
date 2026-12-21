@@ -1,7 +1,7 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@boathouse/protocol'
 import { errText } from '../../api'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
-import { Combobox, Switch, Button as UiButton, Checkbox as UiCheckbox, Tabs as UiTabs } from '../../ui'
+import { Combobox, Switch, Button as UiButton, Checkbox as UiCheckbox, Progress as UiProgress, Tabs as UiTabs } from '../../ui'
 import { Image, Link, useOpen } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
@@ -141,7 +141,7 @@ const Progress = ({ p }: CP) => {
   return (
     <div className="gu-progress">
       {p.label !== undefined && p.label !== null && <span className="gu-label">{show(p.label)}</span>}
-      <div className="gu-bar" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={v} aria-label={show(p.label) || t('Progress')}><div style={{ '--p': v / max } as CSSProperties} /></div>
+      <UiProgress className="gu-bar" label={show(p.label) || t('Progress')} value={v} max={max} />
     </div>
   )
 }

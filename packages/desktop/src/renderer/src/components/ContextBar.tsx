@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { openPanel } from '../lib/stage'
 import { Icon } from './icons'
-import { Button } from '../ui'
+import { Button, Progress } from '../ui'
 import { ctxLevel } from '../lib/contextRing'
 import { ContextRing } from './ContextRing'
 import { t, localeTag } from '../../../shared/i18n'
@@ -20,7 +20,7 @@ export function ContextBreakdown({ breakdown, total }: { breakdown: { label: str
       ) : (
         <li key={b.label}>
           <span>{b.label}</span><span className="num">{k(b.tokens)}</span>
-          <span className="ctx-track sm" aria-hidden="true"><span style={{ width: `${Math.min(100, (b.tokens / Math.max(total, 1)) * 100)}%` }} /></span>
+          <Progress className="ctx-bar" label={b.label} value={b.tokens} max={Math.max(total, 1)} />
         </li>
       ))}
     </ul>

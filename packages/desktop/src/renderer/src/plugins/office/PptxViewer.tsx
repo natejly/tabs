@@ -249,7 +249,7 @@ export default function PptxViewer({ load, pdf, exact, fileId, editable, session
       )}
       <div className="pptx-body" hidden={state === 'text' && !exactOn}>
         <div className="pptx-strip" ref={strip} role="list" aria-label={t('Slides')}>
-          {state === 'loading' && !exactOn && Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton pptx-thumb-skel" style={{ width: THUMB_W, height: thumbH }} aria-hidden="true" />)}
+          {state === 'loading' && !exactOn && Array.from({ length: 4 }, (_, i) => <div key={i} className="pptx-thumb-skel" style={{ width: THUMB_W, height: thumbH }} aria-hidden="true"><Skeleton /></div>)}
           {exactOn && sp.doc
             ? Array.from({ length: sp.doc.numPages }, (_, i) => <PdfThumb key={i} doc={sp.doc!} n={i + 1} w={THUMB_W} h={thumbH} on={i === cur} root={strip} onPick={() => { setCur(i); root.current?.focus() }} />)
             : slides.map((el, i) => <Thumb key={i} el={el} n={i + 1} on={i === cur} aspect={aspect} onPick={() => { setCur(i); root.current?.focus() }} />)}

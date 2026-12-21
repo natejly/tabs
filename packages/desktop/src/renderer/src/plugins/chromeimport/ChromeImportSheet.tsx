@@ -1,9 +1,9 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { BrowserSourceId, OwnerCounts, OwnerProfile, OwnerSource, OwnerWant } from '@boathouse/protocol'
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../../components/icons'
 import { useWebProfiles } from '../../lib/webProfiles'
-import { Banner, Modal, Button, Checkbox } from '../../ui'
+import { Banner, Modal, Button, Checkbox, Progress } from '../../ui'
 import { COOKIES_ONLY, DEFAULT_WANT, doneLine, profileOption, sourceNote, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
 import { t, localeTag } from '../../../../shared/i18n'
 import './chromeimport.css'
@@ -95,7 +95,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             <ul className="cis-steps" aria-label={t('Progress')}>
               {steps.map((s, i) => <li key={s.key} className={i < now ? 'done' : i === now ? 'now' : ''} aria-current={i === now ? 'step' : undefined}>{i < now ? <Icon name="check" size={12} /> : <span className="cis-dot" />}{i < now ? s.done : s.step}</li>)}
             </ul>
-            <div className="cis-bar" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={now}><span style={{ '--p': Math.min(now + 0.5, steps.length) / Math.max(1, steps.length) } as CSSProperties} /></div>
+            <Progress className="cis-bar" label={t('Progress')} value={Math.min(now + 0.5, steps.length)} max={Math.max(1, steps.length)} />
             <p className="cis-note">{t('Only counts are kept in the log. Nothing here talks to a Bot or a model.')}</p>
           </>
         )}
