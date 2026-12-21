@@ -1,9 +1,8 @@
 import { BrowserWindow, screen, type WebContents } from 'electron'
-import { join } from 'node:path'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { clampBounds, POP_MIN, savedBounds, withBounds } from './popoutLogic'
-import { secureWindow, webPreferences } from './window'
+import { baseWindowOptions, followLook, secureWindow, viewerWindowOptions } from './window'
 import { isAppPop, parsePopItem, popHash, popKey, type PopItem } from '../renderer/src/lib/popout'
 
 const SAVE_MS = 400
@@ -33,19 +32,17 @@ export function createPopOuts(deps: { onDock(item: PopItem): void }) {
       return true
     }
     const b = clampBounds(savedBounds(readJsonObject<Record<string, unknown>>(dataFile(POPOUT_FILE)), key), screen.getAllDisplays().map((d) => d.workArea))
-    const w = new BrowserWindow({
-      ...b, minWidth: POP_MIN.width, minHeight: POP_MIN.height, title: item.title, show: false,
-      icon: join(__dirname, '../../build/icon.png'),
-      webPreferences: webPreferences(),
-    })
-    w.once('ready-to-show', () => w.show())
+    const app = isAppPop(item)
+    // A chat, session or tab window runs the whole app, so it wears the main window's chrome (material, theme background, traffic lights); a viewer keeps the system title bar (NM-021).
+    const w = new BrowserWindow({ ...b, minWidth: POP_MIN.width, minHeight: POP_MIN.height, title: item.title, ...(app ? baseWindowOptions() : viewerWindowOptions()) })
+    followLook(w, app)
+    w.once('ready-to-show', () => { if (process.env.BOATHOUSE_NO_FOCUS) w.showInactive(); else w.show() })
     w.on('page-title-updated', (e) => e.preventDefault()) // keep the item's title, not the app's
     let t: ReturnType<typeof setTimeout> | undefined
     const later = () => { clearTimeout(t); t = setTimeout(() => { if (!w.isDestroyed()) save(key, w) }, SAVE_MS) }
     w.on('move', later); w.on('resize', later)
     w.on('close', () => { clearTimeout(t); save(key, w) })
     w.on('closed', () => { if (wins.get(key) === w) wins.delete(key) })
-    const app = isAppPop(item)
     if (app) { const id = w.webContents.id; apps.add(id); w.on('closed', () => apps.delete(id)) }
     secureWindow(w, popHash(item), app) // no microphone for a viewer; a chat window has the composer's
     wins.set(key, w)
