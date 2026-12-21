@@ -96,6 +96,42 @@ test('classic parity: Tile renders the same button and Tip as origin/build with 
 
 test('classic parity: glass-only markup in Sidebar.tsx is just the foot New Bot button', () => {
   const uses = tsx.split('\n').filter((l) => /\bglass\b/.test(l) && !/useGlass/.test(l))
-  assert.equal(uses.length, 1)
-  assert.match(uses[0]!, /rail-new/)
+  // Round 3: glass also drops the name captions and the crew label (no text under any tile), and the foot list knows about the glass-only + for the More fit.
+  const rest = uses.filter((l) => !/names && !glass|!glass && <span className="rail-label|\.\.\.\(glass \? \['new'\]/.test(l))
+  assert.equal(rest.length, 1)
+  assert.match(rest[0]!, /rail-new/)
+})
+
+// ---- round 3 ----
+const hp = rd('components/HostPressure.tsx')
+const hpCss = strip(rd('components/hostpressure.css'))
+
+test('round 3: no visible text under any tile in glass (captions and the crew label are classic only)', () => {
+  assert.match(tsx, /caption=\{names && !glass \? a\.name : undefined\}/)
+  assert.match(tsx, /caption=\{names && !glass \? label : undefined\}/)
+  assert.match(tsx, /\{!glass && <span className="rail-label truncate"/)
+})
+
+test('round 3: the load notice is a rail-sized status tile; its text is the accessible name, the tooltip and the popover', () => {
+  const fn = hp.slice(hp.indexOf('export function HostPressureNotice'), hp.indexOf('function cards('))
+  assert.match(fn, /className=\{`rail-tile hp-tile \$\{bad \? 'bad' : 'warn'\}`\}/)
+  assert.match(fn, /aria-label=\{text\}/)
+  assert.match(fn, /<Tip label=\{text\} side="right">/)
+  assert.match(fn, /<Popover anchor=\{btn\}/)
+  assert.doesNotMatch(fn, /hp-title|truncate/, 'the pill text is not rendered in the rail itself')
+  assert.match(hpCss, /\.rail \.hp-rail \.rail-tile\.hp-tile \{ width: 44px;/)
+  assert.match(hpCss, /\.hp-tile\.warn \{ background: var\(--warn-soft\); color: var\(--warn\)/)
+  assert.doesNotMatch(hpCss.slice(hpCss.indexOf('.hp-rail'), hpCss.indexOf('.hp-pop')), /opacity/)
+  assert.match(css, /html\.glass \.rail \.rail-tile\.hp-tile\.warn/)
+})
+
+test('round 3: the foot fits the window: More tile in the app menu component, bell and Settings and Search never move, active Bot kept in view', () => {
+  assert.match(tsx, /<MenuTrigger label=\{t\('More'\)\}/)
+  assert.match(tsx, /fitFoot\(footIds, \['plugins', 'update'/)
+  assert.match(tsx, /const isBell = .*'waiting'.*'bell'/)
+  assert.match(tsx, /scrollIntoView\?\.\(\{ block: 'nearest' \}\)/)
+  const drop = tsx.match(/fitFoot\(footIds, (\[[^\]]*\])/)![1]!
+  assert.doesNotMatch(drop, /search|settings|bell/)
+  const sites = strip(rd('components/rail-sites.css'))
+  assert.match(sites, /\.rail-scroll \{ min-height: 112px; \}/)
 })
