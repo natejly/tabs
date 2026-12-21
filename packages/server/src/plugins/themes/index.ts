@@ -103,7 +103,7 @@ const themes: PluginManifest = {
   name: 'Restyle the app',
   icon: 'sparkles',
   version: '1.0.0',
-  description: 'Let a Bot publish a theme and switch your windows to it (you approve each one). Community themes and the themes folder are always in Settings > Appearance.',
+  description: 'Let a Bot publish a theme and switch your windows to it (you approve each one)',
   tools: [restyle],
   hot: [],
   outbound: [],

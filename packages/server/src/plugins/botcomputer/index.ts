@@ -21,7 +21,7 @@ const botcomputer: PluginManifest = {
   name: 'Bot computer',
   icon: 'computer',
   version: '1.0.0',
-  description: 'A persistent computer of its own for each Bot: a home folder, its own clones, processes that keep running, autonomy levels, budgets and a "while you were away" digest',
+  description: 'A persistent computer of its own for each Bot: a home folder, clones, long-running processes',
   tools: botComputerTools,
   hot: ['computer_status', 'ws_run', 'ws_clone', 'ws_pr_open', 'computer_note'],
   outbound: [],
