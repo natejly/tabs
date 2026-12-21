@@ -13,7 +13,8 @@ import { sealedSpawn } from './spawnGuard'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { AdaptiveProbe, classifyProbeError, type ProbeResult } from './probe'
-import { raceRoutes } from './connection'
+import { raceRoutes, verifyDevice } from './connection'
+import { isPairableUrl } from '@boathouse/protocol/joinlink'
 import { lifecycle } from './state'
 import { LAUNCH_WAIT_MS, retryDelayMs, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
 
@@ -199,7 +200,7 @@ async function pickHomeRoute(): Promise<void> {
   const r = homeServer()
   const routes = getBackendState().backends.find((b) => b.id === homeId)?.routes
   if (!r || !routes?.length || wantsLocal(process.argv)) return
-  const { best } = await raceRoutes([r.url, ...routes])
+  const { best } = await raceRoutes([r.url, ...routes.filter(isPairableUrl)], undefined, undefined, (u) => verifyDevice(u, r.token)) // an unsafe saved address (plain http to a LAN host) is never raced, and the token goes only to an address that proves it is the server
   if (best && best !== r.url) remote = { ...r, url: best }
 }
 

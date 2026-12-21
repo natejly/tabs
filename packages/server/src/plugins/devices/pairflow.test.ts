@@ -24,8 +24,8 @@ test('pair flow: desktop code -> iOS /pair/complete -> the first calls the app m
   const complete = (code: string, extra: Record<string, string> = {}) =>
     fetch(`${base}/pair/complete`, { method: 'POST', headers: { ...json, 'x-boathouse-client': 'ios', ...extra }, body: JSON.stringify({ code, label: 'iPhone', platform: 'ios' }) })
   try {
-    // The desktop's body (SettingsDevices.pairStart): just the address; the code is 6 digits and the QR link is boathouse://pair?url=&code=.
-    const s = await start({ url: 'https://sliger-ubuntu.tail02c77c.ts.net' })
+    // The desktop's body (SettingsDevices.pairStart): the address and `phone` (only a phone code may pair as an iPhone); the code is 6 digits and the QR link is boathouse://pair?url=&code=.
+    const s = await start({ phone: true, url: 'https://sliger-ubuntu.tail02c77c.ts.net' })
     assert.match(s.code, /^\d{6}$/)
     assert.equal(s.grant, 'device')
     assert.ok(s.expiresAt > Date.now())
@@ -59,7 +59,7 @@ test('pair flow: desktop code -> iOS /pair/complete -> the first calls the app m
     assert.equal((await fetch(`${base}/pair/complete`, { method: 'POST', headers: json, body: JSON.stringify({ code: s.code, label: 'Other', platform: 'ios' }) })).status, 400)
 
     // Owner code (`pnpm pair --owner`, Add a phone): 8 digits, and the paired phone acts as the owner.
-    const o = await start({ url: 'http://100.64.1.2:4000', grant: 'owner', label: 'Phone' })
+    const o = await start({ phone: true, url: 'http://100.64.1.2:4000', grant: 'owner', label: 'Phone' })
     assert.match(o.code, /^\d{8}$/)
     const op = (await (await complete(o.code)).json()) as { deviceToken: string; grant: string }
     assert.equal(op.grant, 'owner')
@@ -67,13 +67,13 @@ test('pair flow: desktop code -> iOS /pair/complete -> the first calls the app m
     assert.deepEqual([ome.grant, ome.label], ['owner', 'Phone'])
 
     // Through Tailscale Serve the socket is loopback with the identity header: allowed. A forwarded request with no identity is not.
-    const t = await start({ url: 'https://sliger-ubuntu.tail02c77c.ts.net' })
+    const t = await start({ phone: true, url: 'https://sliger-ubuntu.tail02c77c.ts.net' })
     assert.equal((await complete(t.code, { 'tailscale-user-login': 'a@example.com', 'x-forwarded-for': '100.64.0.9' })).status, 200)
-    const f = await start({ url: 'https://sliger-ubuntu.tail02c77c.ts.net' })
+    const f = await start({ phone: true, url: 'https://sliger-ubuntu.tail02c77c.ts.net' })
     assert.equal((await complete(f.code, { 'x-forwarded-for': '203.0.113.9' })).status, 403)
 
     // One live code: a second pair/start replaces the first, so a client must not mint twice.
-    const a = await start({ url: 'https://x.ts.net' }), b = await start({ url: 'https://x.ts.net' })
+    const a = await start({ phone: true, url: 'https://x.ts.net' }), b = await start({ phone: true, url: 'https://x.ts.net' })
     assert.equal((await complete(a.code)).status, 400)
     assert.equal((await complete(b.code)).status, 200)
   } finally { server.close(); cleanup() }

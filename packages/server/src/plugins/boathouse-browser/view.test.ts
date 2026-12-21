@@ -178,3 +178,22 @@ test('tab_close: closing a background tab keeps the current Bot tab selected', a
   assert.equal(t.session.current, 'T2')
   assert.equal(t.session.snap?.targetId, 'T2')
 })
+
+test('sec-2-07: a watching phone socket is closed on the next tick once its right to watch is gone', async () => {
+  const t = mk()
+  const feed = feedFor(t.ctx, t.bot.id)
+  let allowed = true
+  const closed: number[] = []
+  const phone = { bufferedAmount: 0, send() {}, close: (code: number) => closed.push(code) }
+  feed.add(phone as never, () => allowed)
+  feed.add(t.ws as never) // an owner socket has no guard
+  await feed.tick()
+  assert.deepEqual(closed, [])
+  allowed = false // "Let a paired phone watch Bot browsers" turned off (or the device revoked)
+  await feed.tick()
+  assert.deepEqual(closed, [4403])
+  await feed.tick()
+  assert.deepEqual(closed, [4403], 'closed once')
+  feed.remove(phone as never); feed.remove(t.ws as never)
+  await settle()
+})
