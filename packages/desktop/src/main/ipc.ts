@@ -64,7 +64,7 @@ const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
 /** A pop-out window shows one doc/canvas/file: it may read its server connection, theme, tsx canvas shell, open links, and dock. */
-export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:startFileDrag', 'desktop:openInEditor'])
+export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:downloadFile', 'desktop:startFileDrag', 'desktop:openInEditor'])
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
