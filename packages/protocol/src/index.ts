@@ -2980,6 +2980,8 @@ export interface PluginManifestDto {
   alwaysOn?: boolean
   /** The plugin that owns this one (e.g. `pkg:acme` for an MCP server a package declared). */
   source?: string
+  /** The integrations catalog id this app is a connection (or a not-yet-connected placeholder) of. Plain data. */
+  integration?: string
   /** Plugin-owned settings the generic Settings renderer draws (values live under `settings.plugins[id]`). */
   settings?: SettingsSchema
 }
@@ -2997,6 +2999,8 @@ export interface AppRow {
   name: string
   icon: string
   homepage?: string
+  /** Integrations catalog id, present on a catalog connection or its placeholder. */
+  integration?: string
   description: string
   kind: AppKind
   state: 'ready' | 'needs_connection' | 'error' | 'needs_review'
