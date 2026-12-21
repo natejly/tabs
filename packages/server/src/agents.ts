@@ -38,6 +38,8 @@ export class Agents {
   lookup?: { plugin(id: string): boolean; skill(name: string): boolean }
   /** Defaults for new Bots (manifests with defaultEnabled). Wired by createCtx. */
   defaultPlugins: () => string[] = () => LEGACY_PLUGINS
+  /** Skills a new Bot starts with: every installed one. Wired by createCtx. */
+  defaultSkills: () => string[] = () => []
   constructor(private db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
   }
@@ -69,7 +71,8 @@ export class Agents {
     }
     agent.autoMode = input.autoMode !== false // Auto is the default for new Bots
     agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
-    if (input.skills) agent.skills = this.cleanSkills(input.skills)
+    const skills = this.cleanSkills(input.skills ?? this.defaultSkills())
+    if (input.skills || skills.length) agent.skills = skills
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     applyIdentity(agent, input)
     if (input.ambition) agent.ambition = input.ambition

@@ -41,6 +41,30 @@ test('task: an unknown tool name rejects before any task is created', async () =
   } finally { cleanup() }
 })
 
+test('task: "terminal" works for a Bot without the containers plugin (the implied computer alias is skipped); a typed unknown name still rejects', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ctx.agents.ensureMain().plugins!.filter((p) => p !== 'computer') })
+    assert.throws(() => resolveChildTools(ctx, agent, ['computer']), /Unknown tool\(s\): computer/) // not registered for this Bot
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown }
+    const granted: Array<string[] | undefined> = []
+    loop.runConversation = async (o: { tools?: string[]; t: { mSessionId: string } }) => {
+      granted.push(o.tools)
+      ctx.msgs.append(o.t.mSessionId, { role: 'assistant', content: [{ type: 'tool_use', id: 'u1', name: 'host_shell', input: {} }] }) // a worker with no tool call reads as a config error
+      ctx.msgs.append(o.t.mSessionId, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'ok' }] })
+      return 'child done'
+    }
+    loop.takeSources = () => []
+    const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    assert.equal(await task.run({ description: 'a', prompt: 'p', background: false, tools: ['terminal'] }, c()), 'child done')
+    assert.ok(granted[0]!.includes('host_shell') && !granted[0]!.includes('computer'))
+    const before = ctx.tasks.list(agent.id).length
+    for (const tools of [['terminal', 'computer'], ['box_shell', 'computer'], ['terminal', 'gmail_typo']]) await assert.rejects(task.run({ description: 'a', prompt: 'p', background: false, tools }, c()), new RegExp(`Unknown tool\\(s\\): ${tools[1]}\\.`))
+    assert.equal(ctx.tasks.list(agent.id).length, before)
+  } finally { cleanup() }
+})
+
 test('allowTools over HTTP: unknown names and wildcards are 400, real names and stored ones pass', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {

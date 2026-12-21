@@ -341,10 +341,12 @@ export interface Settings {
   browserArtifactsAfterDays: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
-  /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
+  /** Tool-call rows in Bot and Crew chats. Off (the default) hides them; messages, media, errors and approvals always show. */
   showBotToolCalls: boolean
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
+  /** Theme of a coding session tab, separate from the app's: a theme id (built-in or `custom-...`), or '' to follow the app. */
+  codeTheme: string
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running (T3 "Hide successful"). */
   toolCallFilter: 'all' | 'failures' | 'zen'
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
@@ -771,8 +773,9 @@ export const DEFAULT_SETTINGS: Settings = {
   browserAppearance: 'system',
   browserArtifactsAfterDays: 30,
   messageBubbles: 'on',
-  showBotToolCalls: true,
+  showBotToolCalls: false,
   showCodeToolCalls: true,
+  codeTheme: '',
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',

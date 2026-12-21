@@ -175,6 +175,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
           if (o.engine === 'acp' && !e.agent && !shown && todos.length) { shown = true; rows.push({ kind: 'plan', seq: e.seq, id: e.id, text: todos.map((t) => `- [${t.status === 'completed' ? 'x' : ' '}] ${t.content}`).join('\n'), status: 'shown' }) }
           break
         }
+        if (TASK_LIST_TOOLS.has(e.name)) break // bookkeeping, like TodoWrite: the checklist above the composer is the session's view of it
         const input = e.name === 'Agent' || e.name === 'Task' ? salvage(e.input) : e.input
         const command = commandOf(e.name, e.input)
         const file = editedFile(e.name, e.input)
@@ -264,10 +265,47 @@ export function todosFrom(input: unknown): Todo[] {
     return content ? [{ content, status: x.status === 'in_progress' || x.status === 'completed' ? x.status : 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }] : []
   })
 }
-/** The live checklist: the session's own latest TodoWrite (a subagent's list is its own). */
+/** Claude Code's task-list tools (they replaced TodoWrite): bookkeeping the checklist shows, so they are not transcript rows. `Task` (a subagent) and TaskOutput/TaskStop (background work) are not among them. */
+export const TASK_LIST_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
+/**
+ * The task list built from TaskCreate and TaskUpdate calls in order. A create's id is in its result ("Task #3 created"); until that arrives it is the next number.
+ * An update names its task by `taskId`; status `deleted` removes it.
+ */
+function taskTodos(events: CodeEvent[], from: number): Todo[] {
+  const items: { id: string; todo: Todo }[] = []
+  const created = new Map<string, { id: string; todo: Todo }>()
+  let n = 0
+  for (let i = from; i < events.length; i++) {
+    const e = events[i]!
+    if (e.kind === 'tool_result') { const it = created.get(e.toolUseId), m = /Task #(\d+)/.exec(e.tail); if (it && m && !e.isError) { it.id = m[1]!; n = Math.max(n, Number(m[1])) } else if (it && e.isError) items.splice(items.indexOf(it), 1); continue }
+    if (e.kind !== 'tool_use' || e.agent) continue
+    const x = obj(e.input)
+    if (e.name === 'TaskCreate') {
+      const content = str(x.subject) ?? str(x.description)
+      if (!content) continue
+      const it = { id: String(++n), todo: { content, status: 'pending' as const, ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) } }
+      items.push(it); created.set(e.id, it)
+    } else if (e.name === 'TaskUpdate') {
+      const at = items.findIndex((it) => it.id === String(x.taskId ?? ''))
+      if (at < 0) continue
+      if (x.status === 'deleted') { items.splice(at, 1); continue }
+      const cur = items[at]!.todo
+      items[at]!.todo = { ...cur, ...(x.status === 'pending' || x.status === 'in_progress' || x.status === 'completed' ? { status: x.status } : {}), ...(str(x.subject) ? { content: str(x.subject)! } : {}), ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }
+    }
+  }
+  return items.slice(0, 50).map((it) => it.todo)
+}
+/** The live checklist: the session's own latest TodoWrite, or the task list it has built since with TaskCreate / TaskUpdate (a subagent's list is its own). */
 export function todosOf(events: CodeEvent[]): Todo[] {
-  for (let i = events.length - 1; i >= 0; i--) { const e = events[i]!; if (e.kind === 'tool_use' && e.name === 'TodoWrite' && !e.agent) return todosFrom(e.input) }
-  return []
+  let write = -1, task = -1
+  for (let i = events.length - 1; i >= 0 && (write < 0 || task < 0); i--) {
+    const e = events[i]!
+    if (e.kind !== 'tool_use' || e.agent) continue
+    if (write < 0 && e.name === 'TodoWrite') write = i
+    if (task < 0 && (e.name === 'TaskCreate' || e.name === 'TaskUpdate')) task = i
+  }
+  if (task > write) return taskTodos(events, write + 1)
+  return write >= 0 ? todosFrom((events[write] as Extract<CodeEvent, { kind: 'tool_use' }>).input) : []
 }
 /** "2 of 5 done" plus the item in progress, for the checklist's collapsed line. */
 export function todoSummary(todos: Todo[]): { done: number; total: number; current?: string } {

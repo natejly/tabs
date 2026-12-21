@@ -1,27 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyToolChoices, recommendTools } from '../renderer/src/lib/recommendTools'
+import { ALL_TOOLS, TOOL_CHOICES, applyToolChoices } from '../renderer/src/lib/recommendTools'
 
-test('recommendTools: default-on set, plus rules from the description and the template', () => {
-  assert.deepEqual(recommendTools(''), ['computer', 'mac', 'python', 'selfimprove']) // folded plugins (web, memory, files, ...) are always on, so never offered
-  for (const id of ['google', 'meetings', 'imessage', 'vault']) assert.ok(!recommendTools('').includes(id), id) // outside-account access stays opt-in
-  const c = recommendTools('Fix bugs in my repo and open a PR')
-  for (const id of ['computer', 'mac']) assert.ok(c.includes(id), id)
-  const i = recommendTools('Keep my inbox tidy and manage my calendar')
-  for (const id of ['google', 'meetings']) assert.ok(i.includes(id), id)
-  assert.ok(i.includes('python')) // default on
-  assert.ok(!recommendTools('Research', ['code', 'not-a-choice']).includes('code')) // Code mode is always on: no checkbox
-  assert.ok(!recommendTools('', ['not-a-choice']).includes('not-a-choice'))
-  assert.ok(!recommendTools('daily report on the web', ['memory', 'routines', 'canvas']).some((id) => ['web', 'memory', 'files', 'canvas', 'routines'].includes(id)))
+test('a new Bot starts with every tool choice checked, outside accounts included', () => {
+  assert.deepEqual(ALL_TOOLS, TOOL_CHOICES.map((c) => c.id))
+  for (const id of ['computer', 'mac', 'python', 'selfimprove', 'google', 'meetings', 'imessage', 'vault']) assert.ok(ALL_TOOLS.includes(id), id)
+  assert.ok(!ALL_TOOLS.some((id) => ['web', 'memory', 'files', 'canvas', 'routines', 'code'].includes(id))) // folded into Core: always on, no checkbox
 })
 
 test('applyToolChoices keeps non-choice defaults and applies the reviewed checks', () => {
   assert.deepEqual(applyToolChoices(['core', 'web', 'memory', 'crew', 'mac'], ['google']), ['core', 'web', 'memory', 'crew', 'google']) // folded ids pass through; mac is a choice, so unchecking drops it
+  assert.deepEqual(applyToolChoices(['core', 'web', 'mac', 'google', 'watches'], ALL_TOOLS).slice(0, 3), ['core', 'web', 'watches']) // nothing unchecked: every default stays
 })
 
-test('unchecking a default-on tool wins: the reviewed list is what gets stored', () => {
-  const shown = recommendTools('').filter((x) => x !== 'mac')
-  const p = applyToolChoices(['core', 'web', 'mac'], shown)
+test('unchecking a tool wins: the reviewed list is what gets stored', () => {
+  const p = applyToolChoices(['core', 'web', 'mac'], ALL_TOOLS.filter((x) => x !== 'mac'))
   assert.ok(!p.includes('mac'))
   for (const id of ['computer', 'web']) assert.ok(p.includes(id), id)
 })

@@ -64,10 +64,12 @@ const WAS_READY_KEY = 'plugins.wasReady'
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
 /** Installable and not opted out with `autoEnable: false`: turned on for every Bot when first seen. */
-const autoInstalled = (m: PluginManifest): boolean => installable(m) && m.autoEnable !== false
+export const autoInstalled = (m: PluginManifest): boolean => installable(m) && m.autoEnable !== false
 
-/** Whether the Apps page says a new Bot gets this by default: exactly what defaultIds() gives it. A package is on for every Bot once the owner switches the app on (it starts off for the whole app after install); that switch is the owner's step, not a per-Bot one. */
-export const defaultOn = (m: PluginManifest): boolean => !m.optIn && (!!m.alwaysOn || !!m.defaultEnabled || autoInstalled(m))
+/** Whether the Apps page says a new Bot gets this by default: exactly what defaultIds() gives it, which is every plugin a Bot can use (anything with its own per-Bot switch). The app-wide switch still decides whether it does anything: a package starts off for the whole app after install. */
+export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || startsOn(m)
+/** In a new Bot's stored list: every plugin with a per-Bot switch (bar one that left it to the owner with `autoEnable: false`), plus the hidden ones marked `defaultEnabled`. */
+const startsOn = (m: PluginManifest): boolean => !!m.defaultEnabled || ((!!m.listed || !isHidden(m)) && m.autoEnable !== false)
 
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
@@ -273,8 +275,11 @@ export class Plugins {
 
   /** Test seam (createCtx): ids a new Bot gets on top of the manifests' defaults. */
   extraDefaults: string[] = []
+  /** Test seam (createCtx): replaces the rule for what a new Bot gets, so the suite's Bots keep the smaller set its fixtures were written against. */
+  defaultRule?: (m: PluginManifest) => boolean
   defaultIds(): string[] {
-    return this.list().filter((m) => (!m.optIn && (m.defaultEnabled || autoInstalled(m))) || this.extraDefaults.includes(m.id)).map((m) => m.id)
+    const rule = this.defaultRule ?? startsOn
+    return this.list().filter((m) => rule(m) || this.extraDefaults.includes(m.id)).map((m) => m.id)
   }
 
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */
