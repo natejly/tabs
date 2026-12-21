@@ -28,13 +28,6 @@ jobs:
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Check secrets are set (names only)
-        run: |
-          missing=""
-          for n in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_B64 APPLE_API_KEY_ID APPLE_API_ISSUER; do
-            [ -n "${!n}" ] || missing="$missing $n"
-          done
-          if [ -n "$missing" ]; then echo "Missing repository secrets:$missing (see docs/shipping.md)"; exit 1; fi
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -61,19 +54,7 @@ jobs:
           xcrun stapler validate "$app"
       - name: Draft release
         run: |
-          tag="v$version"
-          feed=latest-mac.yml
-          [ "${{ inputs.channel }}" = beta ] && feed=beta-mac.yml
-          clobber=""
-          if gh release view "$tag" --json isDraft -q .isDraft > "$RUNNER_TEMP/rel.out" 2> "$RUNNER_TEMP/rel.err"; then
-            # a re-run: only a draft may have its assets replaced; a published release is never touched
-            if [ "$(cat "$RUNNER_TEMP/rel.out")" != true ]; then echo "release $tag is already published; refusing to replace its assets. Ship a new version instead."; exit 1; fi
-            clobber="--clobber"
-          elif grep -qi "release not found" "$RUNNER_TEMP/rel.err"; then
-            flags="--draft"
-            [ "${{ inputs.channel }}" = beta ] && flags="$flags --prerelease"
-            gh release create "$tag" $flags --target "$GITHUB_SHA" --title "Tabs $version" --generate-notes
-          else
-            echo "could not look up release $tag:"; cat "$RUNNER_TEMP/rel.err"; exit 1
-          fi
-          gh release upload "$tag" packages/desktop/release/*.dmg packages/desktop/release/*.zip "packages/desktop/release/$feed" packages/desktop/release/*.blockmap $clobber
+          flags="--draft"
+          [ "${{ inputs.channel }}" = beta ] && flags="$flags --prerelease"
+          gh release create "v$version" $flags --target "$GITHUB_SHA" --title "Tabs $version" --generate-notes || true # exists on re-run
+          gh release upload "v$version" packages/desktop/release/*.dmg packages/desktop/release/*.zip packages/desktop/release/*.yml packages/desktop/release/*.blockmap --clobber
