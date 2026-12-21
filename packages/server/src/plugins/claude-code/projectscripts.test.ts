@@ -8,6 +8,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { runAutomatic } from './projectactions.js'
 import { commandHash } from './projectfile.js'
 import { config, saveConfig, type Rec } from './store.js'
+import { sessionRoutes } from './routes.sessions.js'
 import { layoutRoutes } from './wtlayout.js'
 
 /** sec-7-07: an automatic project action runs by itself only while its exact command is pinned by the owner. */
@@ -65,5 +66,27 @@ test('sec-7-07: the approve route pins what the file says now (owner only); a de
     assert.deepEqual(config(t.ctx).repos[0]!.projectScriptHashes, [commandHash('echo hi')])
     assert.deepEqual(((await r.json()) as { automatic: { approved: boolean }[] }).automatic.map((a) => a.approved), [true])
     await t.ctx.audit.list({ limit: 5 })
+  } finally { t.cleanup() }
+})
+
+test('sec-7-07: PUT config drops forged pins, pins the file on enable, and keeps the old pins while on', async () => {
+  const t = setup('echo one')
+  try {
+    const forged = 'f'.repeat(64)
+    const app = new Hono()
+    app.use('*', async (c, next) => { c.set('principal' as never, { kind: 'owner' } as never); await next() })
+    app.onError((e, c) => c.json({ error: String(e) }, ((e as { status?: number }).status ?? 500) as 404))
+    sessionRoutes(app, t.ctx)
+    const put = async (repo: Record<string, unknown>) => {
+      const r = await app.request('/api/claude-code/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...config(t.ctx), repos: [{ ...config(t.ctx).repos[0], ...repo }] }) })
+      assert.equal(r.status, 200, await r.clone().text())
+      return config(t.ctx).repos[0]!.projectScriptHashes
+    }
+    // start with the switch off and no pins
+    saveConfig(t.ctx, { ...config(t.ctx), repos: [{ ...config(t.ctx).repos[0]!, projectScripts: false, projectScriptHashes: undefined }] })
+    assert.equal(await put({ projectScripts: false, projectScriptHashes: [forged] }), undefined, 'forged pins dropped while off')
+    assert.deepEqual(await put({ projectScripts: true, projectScriptHashes: [forged] }), [commandHash('echo one')], 'enabling pins the file, not the client')
+    t.write('echo two')
+    assert.deepEqual(await put({ projectScripts: true, projectScriptHashes: [forged] }), [commandHash('echo one')], 'a PUT while on keeps the old pins')
   } finally { t.cleanup() }
 })
