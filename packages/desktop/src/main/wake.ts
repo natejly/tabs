@@ -21,3 +21,17 @@ export function parseWakeLine(line: string): WakeLine | null {
   if (m) return { kind: 'stats', cpu: Number(m[1]), rss: Number(m[2]) }
   return null
 }
+
+/**
+ * The wake listener runs only when the owner wants it AND the Mac is not locked, asleep or halted by Stop all. A wake heard while blocked is dropped (`heard()` is false),
+ * even in the moment before the helper is stopped, so a phrase said at a locked Mac never opens a call.
+ */
+export function createWakeGuard(d: { start(): void; stop(): void }) {
+  let wanted = false, blocked = false, running = false
+  const sync = () => { const go = wanted && !blocked; if (go && !running) { running = true; d.start() } else if (!go && running) { running = false; d.stop() } }
+  return {
+    want(on: boolean) { wanted = on; sync() },
+    block(on: boolean) { blocked = on; sync() },
+    heard: () => wanted && !blocked,
+  }
+}
