@@ -10,14 +10,16 @@ html.glass .top-rail .bs-tab:not(.on)::after, html.glass .top-rail .bs[data-many
 html.glass .top-rail .bs-list > .bs-tab:not(.on):hover::before, html.glass .top-rail .bs-bot-list > .bs-tab:not(.on):hover::before { border-radius: var(--gr-3); background: var(--material-control-hover); }
 html.glass .top-rail .bs-tab:not(.on):hover { background: transparent; }
 html.glass .top-rail .bs-group .bs-tab + .bs-tab::before { content: none; }
+/* every glass tab sits 8px off the strip's bottom (4px grid), so the pill and its neighbours share one baseline */
+html.glass .top-rail .bs-tab, html.glass .top-rail .bs-group, html.glass .top-rail .bs-sep { margin-bottom: 8px; }
 /* active: raised glass, same 28px box as its neighbours (the Chrome flare and the panel-joining tail are gone) */
-html.glass .top-rail .bs-list > .bs-tab.on, html.glass .top-rail .bs-bot-list > .bs-tab.on, html.glass .top-rail .bs-group[data-on] {
-  height: 28px; margin-bottom: 7px; padding-bottom: 0; border-radius: var(--gr-3); color: var(--text);
+html.glass .top-rail .bs-list > .bs-tab.on, html.glass .top-rail .bs-bot-list > .bs-tab.on, html.glass .top-rail .bs-ug > .bs-tab.on, html.glass .top-rail .bs-group[data-on] {
+  height: 28px; margin-bottom: 8px; padding-bottom: 0; border-radius: var(--gr-3); color: var(--text);
   background-color: var(--material-control); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px;
 }
-html.glass .top-rail .bs-list > .bs-tab.on:hover, html.glass .top-rail .bs-bot-list > .bs-tab.on:hover { background-color: var(--material-control-hover); background-image: var(--glass-sheen); }
-html.glass .top-rail .bs-list > .bs-tab.on::before, html.glass .top-rail .bs-bot-list > .bs-tab.on::before, html.glass .top-rail .bs-group[data-on]::before { content: none; }
-html.glass .top-rail .bs-list > .bs-tab.on::after, html.glass .top-rail .bs-bot-list > .bs-tab.on::after, html.glass .top-rail .bs-group .bs-tab.on::after {
+html.glass .top-rail .bs-list > .bs-tab.on:hover, html.glass .top-rail .bs-bot-list > .bs-tab.on:hover, html.glass .top-rail .bs-ug > .bs-tab.on:hover { background-color: var(--material-control-hover); background-image: var(--glass-sheen); }
+html.glass .top-rail .bs-list > .bs-tab.on::before, html.glass .top-rail .bs-bot-list > .bs-tab.on::before, html.glass .top-rail .bs-ug > .bs-tab.on::before, html.glass .top-rail .bs-group[data-on]::before { content: none; }
+html.glass .top-rail .bs-list > .bs-tab.on::after, html.glass .top-rail .bs-bot-list > .bs-tab.on::after, html.glass .top-rail .bs-ug > .bs-tab.on::after, html.glass .top-rail .bs-group .bs-tab.on::after {
   content: ''; display: block; position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; padding: 1px; background: var(--glass-rim);
   -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1; opacity: 1;
 }
