@@ -10,14 +10,18 @@ import { PickOverlay } from './PickOverlay'
 import { setPageContext } from '../lib/pageContext'
 import { emit } from '../lib/bus'
 import type { PickedElement } from '../../../shared/pickElement'
+import type { Annotated } from './PickOverlay'
 import { sameBox, type Box } from '../lib/viewBounds'
-import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, setBotWebPicking, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, subscribeBotWebSlots, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, setBotWebPicking, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
 import { feedSend, useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
 import { openWebTab } from '../lib/webTab'
+import { listenRecording } from '../lib/tabRecorder'
+import { floatOnly } from '../lib/floatPreview'
+import { t } from '../../../shared/i18n'
 import './botweb.css'
 
 interface Webview extends HTMLElement { capturePage(): Promise<{ toDataURL(): string }>; getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
@@ -53,7 +57,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     let raf = 0, timer = 0, still = 0, last: Box | null = null
     const tick = () => {
       raf = timer = 0
-      if (document.hidden) return // visibilitychange wakes it
+      if (document.hidden) { timer = window.setTimeout(tick, 1000); return } // a hidden window paints nothing: check once a second in case visibilitychange is missed (Chromium can skip it for occluded windows)
       const before = last
       const slot = botWebSlot(e.key)
       if (!slot || !layer || slot.closest('.kept, .stage.off')) { last = null; setBox((b) => (b ? null : b)) } // parked: a held page stays mounted while its item is not on show
@@ -67,11 +71,18 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
       else timer = window.setTimeout(tick, 250)
     }
     const wake = () => { still = 0; if (timer) { clearTimeout(timer); timer = 0 } if (!raf) raf = requestAnimationFrame(tick) }
-    const evs = ['pointermove', 'pointerup', 'keydown', 'resize', 'transitionrun', 'animationstart'] as const
+    // Window focus too: a page opened from outside (a Bot, the API) while the window was in the background only moved over its pane on the next pointer or key event, i.e. when the owner clicked the window.
+    const evs = ['pointermove', 'pointerup', 'keydown', 'resize', 'transitionrun', 'animationstart', 'animationend', 'focus'] as const
     for (const n of evs) window.addEventListener(n, wake, { capture: true, passive: true })
     document.addEventListener('visibilitychange', wake)
-    raf = requestAnimationFrame(tick)
-    return () => { cancelAnimationFrame(raf); clearTimeout(timer); for (const n of evs) window.removeEventListener(n, wake, true); document.removeEventListener('visibilitychange', wake) }
+    // A slot claimed or released, and any size change of the slot, moves the page without input: follow both directly.
+    const ro = new ResizeObserver(wake)
+    if (layer) ro.observe(layer)
+    const seen = new Set<Element>()
+    const onStore = () => { const slot = botWebSlot(e.key); if (slot && !seen.has(slot)) { seen.add(slot); ro.observe(slot) } wake() }
+    const offStore = subscribeBotWebSlots(onStore); onStore()
+    tick() // place the page now, not on the next frame
+    return () => { cancelAnimationFrame(raf); clearTimeout(timer); for (const n of evs) window.removeEventListener(n, wake, true); document.removeEventListener('visibilitychange', wake); offStore(); ro.disconnect() }
   }, [e.key, layer])
   const mine = !!held[e.key]
   // "Point at" on a Bot page or Preview (the owner looking at it): the layer catches the owner's pointer in the app window, so the page (and the Bot driving it) never sees the picking click. The result goes only to this Bot's composer, as a chip the owner sends or removes.
@@ -81,11 +92,15 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   useEffect(() => { if (last.current !== at) { last.current = at; setBotWebPicking(e.key, false) } }, [at, e.key]) // a navigation ends it
   useEffect(() => { if (!box) setBotWebPicking(e.key, false) }, [!box, e.key]) // eslint-disable-line react-hooks/exhaustive-deps -- parked or closed pane
   const stopPick = useCallback(() => setBotWebPicking(e.key, false), [e.key])
-  const picked = (el: PickedElement) => {
+  const picked = (el: PickedElement) => annotated({ annotation: { note: '', regions: [], marks: [], more: [] }, element: el })
+  const annotated = (a: Annotated) => {
     setBotWebPicking(e.key, false)
-    setPageContext(e.agentId, { title: el.title || webLabel(el.url), url: el.url, element: el, note: 'Only the element you pointed at is attached.' })
+    const el = a.element, url = el?.url ?? at ?? ''
+    setPageContext(e.agentId, { title: el?.title || webLabel(url), url, ...(el ? { element: el } : {}), ...(a.annotation.more.length || a.annotation.regions.length || a.annotation.marks.length || a.annotation.styles?.length || a.annotation.note ? { annotation: a.annotation } : {}), note: 'Only what you marked on the page is attached.' })
+    if (a.shot) emit('composer-add-image', { agentId: e.agentId, image: a.shot })
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(e.agentId); emit('focus-composer', { at: Date.now() })
+    if (a.send) setTimeout(() => emit('composer-send', { agentId: e.agentId }), 300)
   }
   return <>
     {createElement('webview', {
@@ -95,7 +110,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
       ...(box && mine ? {} : { inert: '' }),
     })}
     {box && <Overlay e={e} box={box} />}
-    {pickOn && box && e.wc !== undefined && <div className="bw-pick" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}><PickOverlay guestId={e.wc} onPick={picked} onCancel={stopPick} /></div>}
+    {pickOn && box && e.wc !== undefined && <div className="bw-pick" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}><PickOverlay guestId={e.wc} onPick={picked} onAnnotate={annotated} onCancel={stopPick} /></div>}
   </>
 }
 
@@ -141,12 +156,12 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
         {bot && <span className="bw-cursor-face"><Avatar agent={bot} size={12} /></span>}
       </div>}
       {caption && <div className="bw-cap" data-testid="act-caption" aria-hidden="true" style={cap}><span className="bw-cap-dot" />{caption}</div>}
-      {paused && full && <div className="bw-pill quiet" data-testid="you-driving" role="status">You&apos;re driving. {name} is paused.</div>}
+      {paused && full && <div className="bw-pill quiet" data-testid="you-driving" role="status">{t("You're driving. {name} is paused.", { name })}</div>}
       {driving && full && <div className="bw-pill" data-testid="stop-pill" role="group" aria-label={`${name} is driving`}>
         {bot && <Avatar agent={bot} size={16} />}
-        <span className="bw-pill-t">{name} is driving</span>
-        <Button size="sm" variant="secondary" onClick={takeOver}>Take over</Button>
-        <Button size="sm" variant="secondary" aria-label={`Stop ${name}`} onClick={() => { api.interrupt(e.agentId).catch(() => {}) }}>Stop</Button>
+        <span className="bw-pill-t">{t('{name} is driving', { name })}</span>
+        <Button size="sm" variant="secondary" onClick={takeOver}>{t('Take over')}</Button>
+        <Button size="sm" variant="secondary" aria-label={`Stop ${name}`} onClick={() => { api.interrupt(e.agentId).catch(() => {}) }}>{t('Stop')}</Button>
       </div>}
     </div>
   )
@@ -171,7 +186,12 @@ export function LayerPortal({ anchor, align = 'right', children }: { anchor: HTM
  */
 export function BotWebHost() {
   const { entries } = useBotWeb()
+  const { settings } = useApp()
+  const recPrefs = useRef<{ fps: 30 | 60; overlays: boolean; keepDays?: number }>({ fps: 30, overlays: false })
+  recPrefs.current = { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true, keepDays: settings.browserArtifactsAfterDays }
+  useEffect(() => listenRecording(() => recPrefs.current), []) // a Bot's recording_start / recording_stop, and the input of any tab being recorded
   const wb = useStage()
+  const autoFloat = useRef(false); autoFloat.current = settings.autoFloatPreview === true
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)
   useEffect(() => { setEl(layer.current); setBotWebLayer(layer.current); return () => setBotWebLayer(null) }, [])
@@ -179,7 +199,7 @@ export function BotWebHost() {
     const d = window.desktop.botweb
     if (!d) return
     const offs = [
-      d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }) }),
+      d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }); if (autoFloat.current) floatOnly(itemId('botweb', m.key)) }), // Auto-show floating preview: the page the Bot opened floats over the chat
       d.onClose((m) => { removeBotWeb(m.key); stageDispatch({ t: 'close', id: itemId('botweb', m.key) }) }),
       d.onReveal((m) => stageDispatch({ t: 'focus', id: itemId('botweb', m.key) })),
       d.onAct((m) => setBotWebAct(m.key, m)),

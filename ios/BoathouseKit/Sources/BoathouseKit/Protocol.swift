@@ -769,6 +769,12 @@ public struct UsageResponse: Codable, Equatable, Sendable {
     public struct Budget: Codable, Equatable, Sendable { public var dailyUsdPerBot: Double; public var dailyUsdTotal: Double }
     public var rows: [UsageRow]; public var today: Today; public var budget: Budget
 }
+/// `GET /api/usage/limits`: the signed-in coding plans' limit windows (percent used, resets in ms since epoch).
+public struct UsageLimitsResponse: Codable, Equatable, Sendable {
+    public struct Window: Codable, Equatable, Sendable { public var kind: String; public var label: String?; public var percent: Double?; public var resetsAt: Double? }
+    public struct Account: Codable, Equatable, Sendable { public var provider: String; public var plan: String?; public var windows: [Window] }
+    public var accounts: [Account]
+}
 /// `GET /api/usage/range?range=today|7d|30d|month` (the fields the phone reads; `byBot` spend and the rest are ignored).
 public struct UsageRangeResponse: Codable, Equatable, Sendable {
     public struct Bot: Codable, Equatable, Sendable { public var id: String; public var usd: Double; public var calls: Int }

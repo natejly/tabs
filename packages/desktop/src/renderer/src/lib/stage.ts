@@ -30,6 +30,8 @@ export interface StageItem {
   item?: PanelItem
   /** The tab whose page link opened this one (this session only): it sits right after that tab, and after the tabs opened from it before, as in Chrome. */
   opener?: string
+  /** A reusable preview tab (a file picked from the tree): the next preview of the same kind replaces it; double-click, Keep open, an edit or opening it for real keeps it. */
+  preview?: boolean
 }
 /** What a caller passes to open an item. */
 export type OpenItem = Omit<StageItem, 'id' | 'dirty'> & { id?: string }
@@ -48,9 +50,9 @@ export interface StageState {
   /** The Stage's share of the window width while the chat shows beside it. */
   ratio: number
   mru: string[]
-  /** Full: the Stage fills the window and the chat opens from the Bot name. Not persisted. */
+  /** Full: the Stage fills the window and the chat opens from the Bot name. Saved with the layout, so a maximized panel comes back after a restart. */
   full: boolean
-  /** Tabs closed this session, newest first (⌘⇧T reopens). Not persisted. */
+  /** Recently closed tabs, newest first (⌘⇧T reopens). Kept across restarts (saveState, own key). */
   closed: StageItem[]
 }
 export const CLOSED_MAX = 10
@@ -103,6 +105,8 @@ export type StageAction =
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
   /** ⌘⇧T: reopen the newest closed tab `own` accepts (the current Bot's), in front. */
   | { t: 'reopen'; own: (i: StageItem) => boolean }
+  /** Keep a preview tab: it stops being replaced by the next preview. */
+  | { t: 'pin'; id: string }
   | { t: 'ratio'; ratio: number }
   | { t: 'keep'; keep: (i: StageItem) => boolean }
 
@@ -154,8 +158,10 @@ function reduce(s: StageState, a: StageAction): StageState {
   switch (a.t) {
     case 'open': {
       const id = a.item.id ?? itemId(a.item.kind, a.item.ref, a.item.botId)
+      const old = a.item.preview && !has(s, id) ? s.items.find((i) => i.preview && i.kind === a.item.kind && i.botId === a.item.botId) : undefined
+      if (old) return stageReducer(s, { t: 'replace', id: old.id, item: a.item }) // the preview tab shows the next file in its place
       const next: StageState = has(s, id)
-        ? { ...s, items: s.items.map((i) => (i.id === id ? { ...i, title: a.item.title || i.title, ...(a.item.item ? { item: a.item.item } : {}) } : i)) }
+        ? { ...s, items: s.items.map((i) => (i.id === id ? { ...i, title: a.item.title || i.title, ...(a.item.item ? { item: a.item.item } : {}), ...(a.item.preview ? {} : { preview: undefined }) } : i)) } // opening it for real keeps it
         : { ...s, items: placeOpened(s.items, { ...a.item, id }) }
       if (a.focus === false) return { ...next, mru: next.mru.includes(id) ? next.mru : [...next.mru, id] } // a background tab is the least recently viewed
       // Beside: two things at most. Only when something else is on show; otherwise it is a plain open.
@@ -287,8 +293,8 @@ function reduce(s: StageState, a: StageAction): StageState {
     case 'patch': {
       const cur = s.items.find((i) => i.id === a.id)
       if (!cur) return s
-      const next = { ...cur, ...a.patch }
-      if (next.title === cur.title && next.hint === cur.hint && next.dirty === cur.dirty && next.item === cur.item) return s
+      const next = { ...cur, ...a.patch, ...(a.patch.dirty ? { preview: undefined } : {}) } // unsaved edits keep a preview tab
+      if (next.title === cur.title && next.hint === cur.hint && next.dirty === cur.dirty && next.item === cur.item && next.preview === cur.preview) return s
       return { ...s, items: s.items.map((i) => (i.id === a.id ? next : i)) }
     }
     case 'reopen': {
@@ -297,6 +303,7 @@ function reduce(s: StageState, a: StageAction): StageState {
       const { dirty: _d, ...item } = s.closed[at]!
       return stageReducer({ ...s, closed: s.closed.filter((_, k) => k !== at) }, { t: 'open', item })
     }
+    case 'pin': return s.items.some((i) => i.id === a.id && i.preview) ? { ...s, items: s.items.map((i) => (i.id === a.id ? { ...i, preview: undefined } : i)) } : s
     case 'ratio': { const ratio = clampRatio(a.ratio); return ratio === s.ratio ? s : { ...s, ratio } }
     case 'keep': {
       const gone = s.items.filter((i) => !a.keep(i)).map((i) => i.id)
@@ -354,7 +361,7 @@ function readItems(list: unknown): StageItem[] {
     const id = itemId(o.kind, o.ref, botId)
     if (seen.has(id)) continue
     seen.add(id)
-    const t: StageItem = { id, kind: o.kind, ref: o.ref, botId, title: typeof o.title === 'string' ? o.title : '' }
+    const t: StageItem = { id, kind: o.kind, ref: o.ref, botId, title: typeof o.title === 'string' ? o.title : '', ...(o.preview === true ? { preview: true } : {}) }
     const it = o.item as Record<string, unknown> | undefined
     if (it && typeof it === 'object' && str(it.id) && str(it.type)) t.item = { type: it.type as PanelItem['type'], id: it.id, title: typeof it.title === 'string' ? it.title : '', ...(typeof it.version === 'number' ? { version: it.version } : {}), ...(str(it.kind) ? { kind: it.kind } : {}) }
     out.push(t)
@@ -394,10 +401,18 @@ export function sanitizeState(raw: unknown): StageState {
   const half = typeof r.half === 'number' && Number.isFinite(r.half) ? clampHalf(r.half) : HALF_DEFAULT
   const y = Array.isArray(r.rows) ? r.rows : []
   const rows: [number, number] = [typeof y[0] === 'number' && Number.isFinite(y[0]) ? clampHalf(y[0]) : HALF_DEFAULT, typeof y[1] === 'number' && Number.isFinite(y[1]) ? clampHalf(y[1]) : HALF_DEFAULT]
-  return { items, current: current ?? null, split, half, rows, pane: null, shown, ratio, mru, full: false, closed: [] }
+  return { items, current: current ?? null, split, half, rows, pane: null, shown, ratio, mru, full: shown && r.full === true, closed: [] }
 }
 
+const CLOSED_KEY = 'boathouse.stage.closed'
+/** Recently closed tabs survive a restart (Chrome's Recently closed): kept apart from the open tabs, so closing the last tab still leaves them. */
+const readClosed = (st: Store): StageItem[] => { try { return readItems(JSON.parse(st.getItem(scoped(CLOSED_KEY)) ?? '[]')).slice(0, CLOSED_MAX) } catch { return [] } }
 export function loadState(st: Store = localStorage): StageState {
+  const s = loadOpenState(st)
+  const closed = readClosed(st)
+  return closed.length ? { ...s, closed } : s
+}
+function loadOpenState(st: Store): StageState {
   try {
     const cur = st.getItem(scoped(KEY))
     if (cur) return sanitizeState(JSON.parse(cur))
@@ -411,8 +426,9 @@ export function loadState(st: Store = localStorage): StageState {
 }
 export function saveState(s: StageState, st: Store = localStorage): void {
   try {
+    if (s.closed.length) st.setItem(scoped(CLOSED_KEY), JSON.stringify(s.closed.slice(0, CLOSED_MAX).map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200) })))); else st.removeItem(scoped(CLOSED_KEY))
     if (!s.items.length) return st.removeItem(scoped(KEY))
-    st.setItem(scoped(KEY), JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, rows: s.rows, shown: s.shown, ratio: s.ratio, mru: s.mru }))
+    st.setItem(scoped(KEY), JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, rows: s.rows, shown: s.shown, ratio: s.ratio, mru: s.mru, full: s.full }))
   } catch { /* private mode */ }
 }
 

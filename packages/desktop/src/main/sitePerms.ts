@@ -44,6 +44,12 @@ const BOT_ASKED: readonly SitePermKind[] = ['camera', 'microphone', 'geolocation
 export const MAX_DISMISSALS = 3
 export const dismissKey = (origin: string, kind: SitePermKind): string => `${origin}|${kind}`
 
+/** The question for a screen-share request, or null when it gets nothing: the page must be secure, the frame the top page's own origin, and the tab on screen (Chrome asks only for a visible tab). */
+export function screenShareMessage(topUrl: string | undefined, frameUrl: string | undefined, visibility: unknown): string | null {
+  const origin = visibility === 'visible' ? topOrigin(topUrl, frameUrl ? { requestingUrl: frameUrl } : {}) : null
+  return origin ? `${origin} wants to share your screen` : null
+}
+
 /**
  * The origin a decision is about: the page in the address bar (`topUrl`), never an embedded frame. A request from a frame whose origin differs from it
  * (an iframe asking with allow="camera") is null = denied, so one site's stored Allow can never be used by another site that embeds it. Null also when the top page is not a secure origin.
@@ -112,3 +118,7 @@ export function setSitePerm(perms: SitePermissions, origin: string, kind: string
 export const rememberAnswer = (perms: SitePermissions, origin: string, kinds: readonly SitePermKind[], allow: boolean): SitePermissions =>
   kinds.reduce((p, k) => setSitePerm(p, origin, k, allow ? 'allow' : 'block'), perms)
 export const forgetSite = (perms: SitePermissions, origin: string): SitePermissions => { const { [origin]: _x, ...rest } = perms; return rest }
+
+/** Where a session's remembered answers live. A Private profile's are in memory only: it neither reads the owner's saved site settings nor writes anything. */
+export interface PermStore { get(): SitePermissions; set(p: SitePermissions): void }
+export const memoryPermStore = (): PermStore => { let p: SitePermissions = {}; return { get: () => p, set: (n) => { p = n } } }

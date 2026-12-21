@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText, type Grid } from '../../api'
 import { cellAddress, rowsHeight, visibleRows } from '../../lib/sheet'
 import { Skeleton, Tabs } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const ROW_H = 24
 const NUM = /^-?[\d,]*\.?\d+%?$/
@@ -54,14 +55,14 @@ export default function SheetView({ gridPath, sheets }: { gridPath: string; shee
   const sf = sel && fx?.[sel.r]?.[sel.c]
   return (
     <div className="sheet-view">
-      {grid.truncated && <div className="sheet-banner hint" role="status">Showing first 50,000 rows</div>}
+      {grid.truncated && <div className="sheet-banner hint" role="status">{t('Showing first 50,000 rows')}</div>}
       {fx && (
-        <div className="sheet-fxbar" role="status" aria-label="Formula bar">
+        <div className="sheet-fxbar" role="status" aria-label={t('Formula bar')}>
           <span className="sheet-addr tnum">{sel ? cellAddress(sel.r, sel.c) : ''}</span>
-          <span className="sheet-fxtext truncate">{sel ? (sf ? `=${sf}` : grid.rows[sel.r]?.[sel.c] ?? '') : <span className="hint">Select a cell to see its formula</span>}</span>
+          <span className="sheet-fxtext truncate">{sel ? (sf ? `=${sf}` : grid.rows[sel.r]?.[sel.c] ?? '') : <span className="hint">{t('Select a cell to see its formula')}</span>}</span>
         </div>
       )}
-      <div ref={box} className="sheet-scroll" onScroll={(e) => setTop(e.currentTarget.scrollTop)} role="table" aria-label={sheet ?? 'Spreadsheet'}>
+      <div ref={box} className="sheet-scroll" onScroll={(e) => setTop(e.currentTarget.scrollTop)} role="table" aria-label={sheet ?? t('Spreadsheet')}>
         <div className="sheet-inner" style={{ ['--cols' as string]: template }}>
           <div className="sheet-row sheet-head" role="row">
             <span className="sheet-cell sheet-gutter" />
@@ -80,7 +81,7 @@ export default function SheetView({ gridPath, sheets }: { gridPath: string; shee
         </div>
       </div>
       {grid.sheets.length > 1 && (
-        <Tabs className="sheet-tabs" label="Sheets" value={sheet ?? grid.sheets[0] ?? ""} onChange={setSheet} tabs={grid.sheets.map((s) => ({ value: s, label: s }))} />
+        <Tabs className="sheet-tabs" label={t('Sheets')} value={sheet ?? grid.sheets[0] ?? ""} onChange={setSheet} tabs={grid.sheets.map((s) => ({ value: s, label: s }))} />
       )}
     </div>
   )

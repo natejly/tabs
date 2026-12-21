@@ -15,7 +15,8 @@ import { botEmail, homeOf } from '../botcomputer/home.js'
 import { resetSandboxProbe } from '../botcomputer/procs.js'
 import { actionsOf, logOf, saveSettings, settingsOf } from '../botcomputer/state.js'
 import { addMs } from '../botcomputer/exec.js'
-import { checkWatch, createWatch, decideWatch, runWatches, type TickOpts } from './engine.js'
+import { botIdOf } from '../../tools/types.js'
+import { checkWatch, createWatch, ensureWakeRoutine, decideWatch, runWatches, type TickOpts } from './engine.js'
 import type { Deps } from './poll.js'
 import { LIMITS, watchesOf } from './store.js'
 import { watchTools } from './tools.js'
@@ -289,4 +290,37 @@ test('a spent Claude plan holds a change and delivers it after the reset, with o
     assert.match(woke[0]!, /during the outage/)
     assert.equal(m.ctx.inbox.list().filter((i) => i.id.startsWith('watch-plan:')).length, 0)
   } finally { fs.rmSync(repo, { recursive: true, force: true }); m.cleanup() }
+})
+
+test('A05: schedule watches ask like routines; a paused wake routine is resumed; botIdOf maps hidden scopes', async () => {
+  const s = setup()
+  try {
+    const def = watchTools.find((x) => x.name === 'watch_create')!
+    const surf = def.surface as (i: Record<string, unknown>) => string | undefined
+    assert.equal(surf({ kind: 'schedule' }), 'automation_write')
+    assert.equal(surf({ kind: 'git' }), undefined)
+    const t = { tAgentId: 'rt:abc', agent: { id: 'bot1' } }
+    assert.equal(botIdOf(t), 'bot1')
+    assert.equal(botIdOf({ tAgentId: 'hb:x', agent: { id: 'bot1' } }), 'bot1')
+    assert.equal(botIdOf({ tAgentId: 'crew:c', agent: { id: 'bot1' } }), 'crew:c')
+    const id = ensureWakeRoutine(s.ctx, s.bot.id)
+    s.ctx.scheduler.update(id, { paused: true })
+    assert.equal(s.ctx.scheduler.get(id)!.state, 'paused')
+    ensureWakeRoutine(s.ctx, s.bot.id)
+    assert.equal(s.ctx.scheduler.get(id)!.state, 'active')
+  } finally { s.cleanup() }
+})
+
+test('A05: a refused wake keeps the baseline so the change is retried', async () => {
+  const s = setup(); const repo = fixtureRepo()
+  try {
+    createWatch(s.ctx, { agentId: s.bot.id, kind: 'git', name: 'fixture', config: { source: repo, branch: 'main' }, by: 'owner', everyMinutes: 1 })
+    await s.tick()
+    commit(repo, 'change')
+    s.opts.wakeFn = () => false
+    await s.tick(120_000)
+    s.opts.wakeFn = (_c, w, e) => (s.woke.push({ name: w.name, text: e.text }), true)
+    await s.tick(20 * 60_000)
+    assert.equal(s.woke.length, 1)
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); s.cleanup() }
 })

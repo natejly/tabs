@@ -4,6 +4,7 @@ import { hasOpenLayer } from '../ui/hooks'
 import { sileo, Toaster, type SileoOptions } from 'sileo'
 import { createToastDedupe } from './toastDedupe'
 import { bodyClickDismisses, toastParts } from './toastText'
+import { t } from '../../../shared/i18n'
 
 // The app's one toast system. sileo keeps its own store, so notifyError works before the Toaster mounts.
 const ID_CLASS = 'bh-toast-'
@@ -30,12 +31,13 @@ function clearComposers() {
   } catch { /* no layout (tests) */ }
 }
 /** The card body: the text (clamped to 3 lines in CSS) and, when the toast has an action or stays until dismissed, a Dismiss pill beside the action. */
-function body(id: string, text: string | undefined, dismiss: boolean): ReactNode {
+function body(id: string, text: string | undefined, dismiss: boolean, extras?: { label: string; run(): void }[]): ReactNode {
   if (!text && !dismiss) return undefined
   return <>
     {text && <span className="bh-toast-body">{text}</span>}
     {/* pointerdown must not reach sileo's swipe handler: its pointer capture would turn this click into a click on the toast */}
-    {dismiss && <button type="button" className="bh-toast-dismiss" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(id) }}>Dismiss</button>}
+    {extras?.map((x) => <button key={x.label} type="button" className="bh-toast-dismiss" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(id); x.run() }}>{x.label}</button>)}
+    {dismiss && <button type="button" className="bh-toast-dismiss" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(id) }}>{t('Dismiss')}</button>}
   </>
 }
 // sileo only auto-expands a description when the toast has a duration, and collapses it at duration - 2 s. So the description gets expand 150 ms and collapse at the end,
@@ -44,13 +46,13 @@ const FOREVER = 2_147_000_000
 let alertSink: ((t: string) => void) | null = null
 
 /** Unique ids stack toasts; sileo's default id would replace the previous one. */
-export function showToast(msg: string, opts?: { /** A stable id: showing it again replaces that toast in place instead of stacking another. */ id?: string; ms?: number; undo?: { label: string; run(): void }; /** A plain button (Open), unlike `undo` it does not make the toast read as done. */ action?: { label: string; run(): void };  parts?: { title: string; description?: string } }) {
+export function showToast(msg: string, opts?: { /** A stable id: showing it again replaces that toast in place instead of stacking another. */ id?: string; ms?: number; undo?: { label: string; run(): void }; /** A plain button (Open), unlike `undo` it does not make the toast read as done. */ action?: { label: string; run(): void }; /** More plain buttons beside the action (Copy path, Attach to chat). */ extras?: { label: string; run(): void }[];  parts?: { title: string; description?: string } }) {
   const id = opts?.id ?? `t${++seq}`
   const { title, description } = opts?.parts ?? toastParts(msg, opts?.undo ? 'done' : 'info')
   if (!dedupe.admit({ ...(opts?.id ? { id: opts.id } : {}), words: `${title}\n${description ?? ''}`, plain: !opts?.undo && !opts?.action })) return
   const ms = opts?.ms ?? (description ? 8000 : 4000) // a long message needs reading time
   put(opts?.undo ? 'success' : 'info', {
-    id, title, description: body(id, description, !!(opts?.undo ?? opts?.action)), duration: ms, autopilot: { expand: 150, collapse: ms }, styles: { title: ID_CLASS + encodeURIComponent(id) },
+    id, title, description: body(id, description, !!(opts?.undo ?? opts?.action), opts?.extras), duration: ms, autopilot: { expand: 150, collapse: ms }, styles: { title: ID_CLASS + encodeURIComponent(id) },
     button: (opts?.undo ?? opts?.action) && { title: (opts.undo ?? opts.action)!.label, onClick: () => { take(id); (opts.undo ?? opts.action)!.run() } },
   })
 }

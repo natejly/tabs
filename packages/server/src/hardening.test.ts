@@ -36,8 +36,9 @@ test('H1: pricing table', () => {
   assert.equal(estimateUsd('openai:gpt-6.1-sol', t), 2 + 10 + 0.1 + 2.5)
   assert.equal(estimateUsd('openai:gpt-5.6-sol', t), 4 + 20 + 0.4 + 5)
   assert.equal(estimateUsd('openai:gpt-6-luna', t), 0.1 + 0.5 + 0.01 + 0.125)
-  // Claude plan models are never billed per token: no price, so the ledger shows "—" instead of a made-up dollar figure.
-  assert.equal(estimateUsd('claude-cli:claude-sonnet-5-5', t), 0)
+  // Claude plan ids use the Anthropic table (A22); a model not in it has no price, so the ledger shows "—" instead of a made-up dollar figure.
+  assert.ok(estimateUsd('claude-cli:claude-sonnet-5-5', t) > 0)
+  assert.equal(estimateUsd('claude-cli:claude-unlisted', t), 0)
 })
 
 test('H1: caps refuse before the call, usage is recorded, routines stay active, other Bots unaffected', async () => {

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAskTarget } from '../../../components/viewer/SelectionBar'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
+import { t } from '../../../../../shared/i18n'
 
 /** A scheme-less link is a web address; `#anchor`, `/path`, `./rel` and `mailto:` are left as typed. */
 export const normalizeHref = (s: string): string => { const t = s.trim(); return !t || /^([a-z][a-z0-9+.-]*:|#|\/|\.\.?\/)/i.test(t) ? t : `https://${t}` }
@@ -45,35 +46,35 @@ export function BubbleToolbar({ editor, agentId, linkOpen, setLinkOpen }: { edit
         if (state.selection.empty || state.selection instanceof NodeSelection || e.isActive('codeBlock')) return false
         return view.hasFocus() || element.contains(document.activeElement)
       }}>
-      <div className="ip-bubble" role="toolbar" aria-label="Text formatting">
+      <div className="ip-bubble" role="toolbar" aria-label={t('Text formatting')}>
         {linkOpen ? (
           <div className="ip-link row gap">
-            <input ref={input} className="input ip-link-input" aria-label="Link address" placeholder="Paste or type a link" value={href} onChange={(e) => setHref(e.target.value)}
+            <input ref={input} className="input ip-link-input" aria-label={t('Link address')} placeholder={t('Paste or type a link')} value={href} onChange={(e) => setHref(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); apply() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }} />
-            <Button type="button" size="sm" variant="primary" onClick={apply}>Apply</Button>
-            {s.link && <Button type="button" size="sm" variant="ghost" onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setLinkOpen(false) }}>Remove</Button>}
+            <Button type="button" size="sm" variant="primary" onClick={apply}>{t('Apply')}</Button>
+            {s.link && <Button type="button" size="sm" variant="ghost" onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setLinkOpen(false) }}>{t('Remove')}</Button>}
           </div>
         ) : (
           <>
-            <div className="ip-group" role="group" aria-label="Block type">
-              <Tool label="Text" on={s.p} onClick={() => run((c) => c.setParagraph())}>T</Tool>
-              <Tool label="Heading 1" on={s.h1} onClick={() => run((c) => c.toggleHeading({ level: 1 }))}>H1</Tool>
-              <Tool label="Heading 2" on={s.h2} onClick={() => run((c) => c.toggleHeading({ level: 2 }))}>H2</Tool>
-              <Tool label="Heading 3" on={s.h3} onClick={() => run((c) => c.toggleHeading({ level: 3 }))}>H3</Tool>
+            <div className="ip-group" role="group" aria-label={t('Block type')}>
+              <Tool label={t('Text')} on={s.p} onClick={() => run((c) => c.setParagraph())}>T</Tool>
+              <Tool label={t('Heading 1')} on={s.h1} onClick={() => run((c) => c.toggleHeading({ level: 1 }))}>H1</Tool>
+              <Tool label={t('Heading 2')} on={s.h2} onClick={() => run((c) => c.toggleHeading({ level: 2 }))}>H2</Tool>
+              <Tool label={t('Heading 3')} on={s.h3} onClick={() => run((c) => c.toggleHeading({ level: 3 }))}>H3</Tool>
             </div>
-            <div className="ip-group" role="group" aria-label="Format">
-              <Tool label="Bold" on={s.bold} onClick={() => run((c) => c.toggleBold())}><b>B</b></Tool>
-              <Tool label="Italic" on={s.italic} onClick={() => run((c) => c.toggleItalic())}><i>I</i></Tool>
-              <Tool label="Strikethrough" on={s.strike} onClick={() => run((c) => c.toggleStrike())}><s>S</s></Tool>
-              <Tool label="Code" on={s.code} onClick={() => run((c) => c.toggleCode())} icon="code" />
-              <Tool label="Link" on={s.link} onClick={() => setLinkOpen(true)} icon="attach" />
+            <div className="ip-group" role="group" aria-label={t('Format')}>
+              <Tool label={t('Bold')} on={s.bold} onClick={() => run((c) => c.toggleBold())}><b>B</b></Tool>
+              <Tool label={t('Italic')} on={s.italic} onClick={() => run((c) => c.toggleItalic())}><i>I</i></Tool>
+              <Tool label={t('Strikethrough')} on={s.strike} onClick={() => run((c) => c.toggleStrike())}><s>S</s></Tool>
+              <Tool label={t('Code')} on={s.code} onClick={() => run((c) => c.toggleCode())} icon="code" />
+              <Tool label={t('Link')} on={s.link} onClick={() => setLinkOpen(true)} icon="attach" />
             </div>
             {target && (
               <Button type="button" size="sm" variant="ghost" className="ip-ask" onMouseDown={keep} onClick={() => {
                 const { from, to } = editor.state.selection
                 target.ask(editor.state.doc.textBetween(from, to, '\n'))
                 setSent(true); setTimeout(() => setSent(false), 900)
-              }}><Icon name="sparkle" size={13} /> {sent ? 'Added to chat' : `Ask ${target.bot.name}`}</Button>
+              }}><Icon name="sparkle" size={13} /> {sent ? t('Added to chat') : `Ask ${target.bot.name}`}</Button>
             )}
           </>
         )}
@@ -95,15 +96,15 @@ export function TableToolbar({ editor }: { editor: Editor }) {
         const t = (n instanceof Element ? n : n.parentElement)?.closest('table')
         return t ? { getBoundingClientRect: () => t.getBoundingClientRect(), getClientRects: () => t.getClientRects() } : null
       }}>
-      <div className="ip-bubble ip-tablebar" role="toolbar" aria-label="Table">
-        <T label="Row above" onClick={cmd((c) => c.addRowBefore())} />
-        <T label="Row below" onClick={cmd((c) => c.addRowAfter())} />
-        <T label="Column left" onClick={cmd((c) => c.addColumnBefore())} />
-        <T label="Column right" onClick={cmd((c) => c.addColumnAfter())} />
+      <div className="ip-bubble ip-tablebar" role="toolbar" aria-label={t('Table')}>
+        <T label={t('Row above')} onClick={cmd((c) => c.addRowBefore())} />
+        <T label={t('Row below')} onClick={cmd((c) => c.addRowAfter())} />
+        <T label={t('Column left')} onClick={cmd((c) => c.addColumnBefore())} />
+        <T label={t('Column right')} onClick={cmd((c) => c.addColumnAfter())} />
         <span className="ip-sep" aria-hidden />
-        <T label="Delete row" onClick={cmd((c) => c.deleteRow())} />
-        <T label="Delete column" onClick={cmd((c) => c.deleteColumn())} />
-        <T label="Delete table" danger onClick={cmd((c) => c.deleteTable())} />
+        <T label={t('Delete row')} onClick={cmd((c) => c.deleteRow())} />
+        <T label={t('Delete column')} onClick={cmd((c) => c.deleteColumn())} />
+        <T label={t('Delete table')} danger onClick={cmd((c) => c.deleteTable())} />
       </div>
     </BubbleMenu>
   )

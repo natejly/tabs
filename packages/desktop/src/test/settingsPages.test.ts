@@ -29,7 +29,7 @@ test('core owns every Settings page label; plugins only join pages that exist', 
 })
 
 test('old shim paths are gone and Settings has no hardcoded plugin pages', () => {
-  for (const f of ['pages/SettingsMemory', 'pages/SettingsComputer', 'pages/SettingsDevices', 'components/meetings/MeetingsSettings', 'components/code/ReposSettings', 'components/ChromeLogins', 'plugins/SchemaFields', 'pages/Routines', 'components/RoutineCard', 'lib/routineSplit', 'plugins/voice/VoicePage', 'plugins/voice/settings']) {
+  for (const f of ['pages/SettingsMemory', 'pages/SettingsComputer', 'pages/SettingsDevices', 'components/meetings/MeetingsSettings', 'components/code/ReposSettings', 'components/ChromeLogins', 'plugins/SchemaFields', 'pages/Routines', 'components/RoutineCard', 'lib/routineSplit', 'plugins/voice/VoicePage']) {
     assert.ok(!fs.existsSync(path.join(R, `${f}.tsx`)) && !fs.existsSync(path.join(R, `${f}.ts`)), f)
   }
   const s = read('pages/Settings.tsx')

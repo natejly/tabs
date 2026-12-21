@@ -8,7 +8,7 @@ const short = (t: unknown) => { const s = String(t ?? ''); return s.length > 24 
 export const nameOf = (i: Record<string, unknown>): string => { const s = String(i._target ?? '').replace(/\s+/g, ' ').trim(); return s.length > 40 ? `${s.slice(0, 40)}…` : s }
 export const label = (i: Record<string, unknown>): string => {
   const n = nameOf(i)
-  const at = n ? ` "${n}"` : Array.isArray(i.coordinate) ? ` (${i.coordinate.join(', ')})` : ''
+  const at = n ? ` "${n}"` : Array.isArray(i.coordinate) ? ` (${i.coordinate.join(', ')})` : typeof i.x === 'number' && typeof i.y === 'number' ? ` at (${i.x}, ${i.y})` : ''
   switch (i.action) {
     case 'navigate': return `Open ${shortUrl(i.url)}`
     case 'tab_new': return i.url ? `New tab ${shortUrl(i.url)}` : 'New tab'
@@ -26,12 +26,17 @@ export const label = (i: Record<string, unknown>): string => {
     case 'select': return `Choose "${short(i.text)}" in${at || ' a menu'}`
     case 'drag': { const to = String(i._to ?? '').replace(/\s+/g, ' ').trim().slice(0, 40); return `Drag${at || ' an element'}${to ? ` onto "${to}"` : ''}` }
     case 'upload': return `Upload ${i._file ? `"${short(i._file)}"` : 'a file'}`
+    case 'back': return 'Go back a page'
+    case 'forward': return 'Go forward a page'
+    case 'reload': return 'Reload the page'
     case 'preview_open': return 'Open a preview'
     case 'evaluate': return 'Run a script in the preview'
     case 'wait_for': return 'Wait for the page'
     case 'dialog': return i.accept === true ? `Accept a page dialog${at}` : 'Dismiss a page dialog'
     case 'console': return 'Read the page console'
     case 'status': return 'Check the tab'
+    case 'recording_start': return 'Start recording the tab'
+    case 'recording_stop': return 'Stop recording the tab'
     case 'resize': return `Resize the page to ${short(i.text)}`
     case 'appearance': return `Show the page in ${short(i.text)} colours`
     default: return String(i.action)

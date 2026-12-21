@@ -14,7 +14,7 @@ const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
 const ids = (file: RegExp): string[] => fs.readdirSync(path.join(R, 'plugins'), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.readdirSync(path.join(R, 'plugins', d.name)).some((f) => file.test(f))).map((d) => d.name).sort()
 
 const OLD_WIDGETS = ['ambition', 'claude-code', 'computer', 'core', 'google', 'imessage', 'meetings']
-const OLD_APPS = ['vault', 'imessage', 'google', 'claude-code', 'codex-cli', 'meetings', 'backup', 'librarybackup', 'briefings', 'boathouse-browser']
+const OLD_APPS = ['vault', 'imessage', 'google', 'claude-code', 'codex-cli', 'meetings', 'backup', 'librarybackup', 'briefings', 'boathouse-browser', 'missions']
 
 test('every widget folder of the old registry has a plugins/<id>/widgets module', () => {
   const have = ids(/^widgets\.tsx?$/)
@@ -32,7 +32,7 @@ test('app views: app.tsx present for exactly the old keys, notReady flags match,
   const fake = Object.fromEntries(ids(/^app\.tsx$/).map((id) => [`../../plugins/${id}/app.tsx`, { appView: (() => null) as never, showWhenNotReady: /showWhenNotReady = true/.test(read(`plugins/${id}/app.tsx`)) || undefined }]))
   const { views, whenNotReady } = collectAppViews(fake)
   assert.deepEqual(Object.keys(views).sort(), [...OLD_APPS].sort())
-  assert.deepEqual([...whenNotReady].sort(), ['backup', 'codex-cli', 'google', 'librarybackup'])
+  assert.deepEqual([...whenNotReady].sort(), ['backup', 'codex-cli', 'google', 'librarybackup', 'missions'])
 })
 
 test('desktop descriptors keep their registration order', () => {

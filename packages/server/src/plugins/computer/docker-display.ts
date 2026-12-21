@@ -125,7 +125,7 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     async screenshot(id, opt = {}) {
       const w = Number(int(opt.maxWidth ?? SCREEN.width, 16, SCREEN.width, 'maxWidth'))
       await awake(id)
-      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /root/s.png && convert /root/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'f=$(mktemp /tmp/s.XXXXXX.png) && trap \'rm -f "$f"\' EXIT && scrot -o "$f" && convert "$f" -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
       const b64 = r.stdout.trim()
       if (r.code !== 0 || !b64) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }

@@ -1,6 +1,6 @@
 import http from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl, openBotChipMenu, openStagePanel, showChat, toggleFull } from '../stage'
 
 // PR A2: the page toolbar (the address is the Open box), Focus page, the needs-you toast, a page's icon dragged onto a Bot, and the hand-off flow
@@ -204,7 +204,7 @@ test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toa
     await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-needs-you-${theme}.png` })
     await toast.getByRole('button', { name: 'Open' }).click()
     await expect(page.getByRole('region', { name: 'Chat with Bot 11' })).toBeVisible() // its chat card
-    await expect(page.locator('.approval, [data-approval], .wg').first()).toBeVisible({ timeout: 10_000 }).catch(() => {})
+    await expect(page.locator(`${SHOWN_CHAT} :is(.approval, [data-approval], .wg)`).first()).toBeVisible({ timeout: 10_000 }).catch(() => {})
   } finally {
     writeFileSync(env.fakeScript, before)
     await call(env, 'POST', '/api/approvals/deny-all').catch(() => {})

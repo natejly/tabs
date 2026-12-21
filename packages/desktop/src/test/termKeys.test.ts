@@ -20,7 +20,7 @@ test('off the Mac, app chords with Shift or Alt on top of Ctrl leave the termina
 
 test('off the Mac, plain Ctrl+letter stays with the shell, and so does a Shift/Alt chord the app does not own', () => {
   for (const l of ['b', 'k', 'l', 'a', 'e', 'r', 'u', 'n', 't', 'i', 'o', 'f', 'd', 'c', 'v']) assert.equal(termPassesToApp(e({ ctrlKey: true, key: l, code: `Key${l.toUpperCase()}` }), false), false, `Ctrl+${l}`)
-  assert.equal(termPassesToApp(e({ ctrlKey: true, shiftKey: true, key: 'X', code: 'KeyX' }), false), false)
+  assert.equal(termPassesToApp(e({ ctrlKey: true, shiftKey: true, key: 'Q', code: 'KeyQ' }), false), false) // Ctrl+Shift+X is the worktree-mode chord now (P37)
   assert.equal(termPassesToApp(e({ ctrlKey: true, altKey: true, key: 'x', code: 'KeyX' }), false), false)
   assert.equal(termPassesToApp(e({ shiftKey: true, key: 'E', code: 'KeyE' }), false), false, 'no Ctrl, nothing to do with the app')
   assert.equal(termPassesToApp(e({ ctrlKey: true, metaKey: true, shiftKey: true, key: 'E', code: 'KeyE' }), false), false, 'the other platform\'s key mixed in')

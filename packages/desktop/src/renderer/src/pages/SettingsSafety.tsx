@@ -1,9 +1,10 @@
+import { SecretProviders } from '../plugins/secrets/SecretProviders'
 import {
   ACT_ON_OWN_CONFIRMATION_COPY, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, needsActConfirmation, PERMISSION_STEPS, SURFACES, SURFACE_TITLES,
   autonomyOfStep, autonomyPatch, stepOfAutonomy, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Surface,
 } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { errText } from '../api'
+import { errText, req } from '../api'
 import { useApp } from '../context'
 import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Segmented, Switch, Button, Checkbox } from '../ui'
@@ -13,6 +14,7 @@ import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/rec
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
 import { SettingRow } from './settingRow'
+import { t } from '../../../shared/i18n'
 
 // One vocabulary with the autonomy picker (lib/nav.ts AUTONOMY).
 const MODE_LABEL = Object.fromEntries(AUTONOMY.map((m) => [m.id, m.label])) as Record<Mode, string>
@@ -30,10 +32,10 @@ function KillSwitch() {
     <div className="field" data-setting="health.kill-switch">
       <div className="row gap-3">
         <span className={`dot ${halted ? 'idle' : 'ok'}`} aria-hidden="true" />
-        <span className="grow item-title">{halted ? 'Stopped' : 'Running'}</span>
+        <span className="grow item-title">{halted ? t('Stopped') : t('Running')}</span>
         {halted
-          ? <Button disabled={busy} loading={busy} onClick={() => kill(resume)} variant="primary">Resume</Button>
-          : <Button disabled={busy} loading={busy} onClick={() => kill(stopAll)} variant="danger">Stop all</Button>}
+          ? <Button disabled={busy} loading={busy} onClick={() => kill(resume)} variant="primary">{t('Resume')}</Button>
+          : <Button disabled={busy} loading={busy} onClick={() => kill(stopAll)} variant="danger">{t('Stop all')}</Button>}
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
@@ -54,7 +56,7 @@ function LocalExecution() {
   }
   return (
     <>
-      <SettingRow setting="health.local-exec" label="Commands on this computer" desc="Whether a Bot may run commands on the computer you are using. Each paired computer, including the server, has its own choice under Settings > Connections > Paired devices.">
+      <SettingRow setting="health.local-exec" label={t('Commands on this computer')} desc={t('Whether a Bot may run commands on the computer you are using. Each paired computer, including the server, has its own choice under Settings > Connections > Paired devices.')}>
         {(id) => (
           <>
             <select
@@ -74,13 +76,13 @@ function LocalExecution() {
       </SettingRow>
       {(pendingAlways || local === 'always') && (
         <div className="danger-panel" role="alert">
-          <strong>Bots can run commands on this computer without asking.</strong>
+          <strong>{t('Bots can run commands on this computer without asking.')}</strong>
           {pendingAlways && (
             <>
-              <Checkbox checked={confirmed} onChange={(v) => setConfirmed(v)} label="I understand" />
+              <Checkbox checked={confirmed} onChange={(v) => setConfirmed(v)} label={t('I understand')} />
               <div className="row gap">
-                <Button disabled={!confirmed} onClick={() => applyLocal('always')} variant="danger" size="sm">Always allow</Button>
-                <Button onClick={() => { setPendingAlways(false); setConfirmed(false) }} size="sm">Cancel</Button>
+                <Button disabled={!confirmed} onClick={() => applyLocal('always')} variant="danger" size="sm">{t('Always allow')}</Button>
+                <Button onClick={() => { setPendingAlways(false); setConfirmed(false) }} size="sm">{t('Cancel')}</Button>
               </div>
             </>
           )}
@@ -94,8 +96,8 @@ function LocalExecution() {
 /** Stop all Bots: its own card. */
 function StopAll() {
   return (
-    <Sec title="Stop everything">
-      <SettingRow label="Stop all Bots" desc="Stops every Bot, denies waiting approvals and pauses routines.">
+    <Sec title={t('Stop everything')}>
+      <SettingRow label={t('Stop all Bots')} desc={t('Stops every Bot, denies waiting approvals and pauses routines.')}>
         <KillSwitch />
       </SettingRow>
     </Sec>
@@ -111,7 +113,7 @@ export function SafetyPage({ save }: { save: Save }) {
   const [local, setLocal] = useState<PermissionLevel | null>(null)
   useEffect(() => { window.desktop.getLocalToolPermission().then(setLocal).catch(() => {}) }, [])
   const setAutonomy = async (step: PermissionStep) => {
-    if (needsActConfirmation(stepOfAutonomy(settings.autonomy), step) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return
+    if (needsActConfirmation(stepOfAutonomy(settings.autonomy), step) && !await askConfirm({ title: t('Act on its own?'), body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: t('Turn on') })) return
     const p = autonomyPatch(autonomyOfStep(step))
     await save({ ...p, autonomyOverride: false, assistant: { ...a, decide: p.assistant.decide }, autoReview: { ...settings.autoReview, isEnabled: p.autoReview.isEnabled } })
   }
@@ -120,28 +122,28 @@ export function SafetyPage({ save }: { save: Save }) {
   return (
     <>
       <StopAll />
-      <Sec title="What Bots can do">
+      <Sec title={t('What Bots can do')}>
         {custom && (
           <Banner kind="warn" retryLabel="Reset to this level" onRetry={async () => { await setAutonomy(stepOfAutonomy(settings.autonomy)); if (customLocal) await window.desktop.setLocalToolPermission('ask').then(() => setLocal('ask')).catch(() => {}) }}>
-            Some areas have custom permissions{customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : ''}. They are set under Approvals by area below.
-          </Banner>
+            {t('Some areas have custom permissions{v0}. They are set under Approvals by area below.', { v0: customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
         )}
-        <SettingRow setting="autonomy.level" label="How much Bots do on their own" desc={shown === 'custom' ? 'Pick a step to reset the custom areas.' : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
-          <Segmented<string> label="Autonomy level" value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
+        <SettingRow setting="autonomy.level" label={t('How much Bots do on their own')} desc={shown === 'custom' ? t('Pick a step to reset the custom areas.') : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
+          <Segmented<string> label={t('Autonomy level')} value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
         </SettingRow>
         {own.length > 0 && (
           <p className="hint">
-            {own.length === 1 ? '1 Bot has its own level: ' : `${own.length} Bots have their own level: `}
+            {own.length === 1 ? t('1 Bot has its own level: ') : `${own.length} Bots have their own level: `}
             {own.map((b, i) => <span key={b.id}>{i > 0 && ', '}<Button variant="ghost" size="sm" onClick={() => setEditor({ agent: b, tab: 'general', more: true })}>{b.name}</Button></span>)}
           </p>
         )}
-        <div className="stack gap"><span className="item-title">Always ask me before</span><DangerList save={save} /></div>
+        <div className="stack gap"><span className="item-title">{t('Always ask me before')}</span><DangerList save={save} /></div>
         <TrustedDomains save={save} />
       </Sec>
-      <Sec title="Your data">
+      <Sec title={t('Your data')}>
         <AppViewBlock id="vault" />
         <AppViewBlock id="backup" />
       </Sec>
+      <SecretProviders />
       <ApprovalTuning save={save} />
       {devMode && <Activity />}
     </>
@@ -153,16 +155,16 @@ export function ApprovalTuning({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <Sec title="Approvals by area">
+      <Sec title={t('Approvals by area')}>
         <ApprovalSection save={save} />
         {settings.autonomyOverride && (
-          <SettingRow setting="autonomy.override" label="Custom settings" desc="You changed an area by hand, so the level reads Custom. Turn off to return to the level.">
-            <Switch checked label="Custom settings" onChange={(v) => save({ autonomyOverride: v })} />
+          <SettingRow setting="autonomy.override" label={t('Custom settings')} desc={t('You changed an area by hand, so the level reads Custom. Turn off to return to the level.')}>
+            <Switch checked label={t('Custom settings')} onChange={(v) => save({ autonomyOverride: v })} />
           </SettingRow>
         )}
         <LocalExecution />
       </Sec>
-      <Sec title="Your rules"><AutoReview save={save} /></Sec>
+      <Sec title={t('Your rules')}><AutoReview save={save} /></Sec>
     </>
   )
 }
@@ -174,17 +176,17 @@ function TrustedDomains({ save }: { save: Save }) {
   const add = () => { if (draft.trim()) { void save({ trustedDomains: [...list, draft.trim()] }); setDraft('') } }
   return (
     <div className="stack gap" data-setting="autonomy.trusted-domains">
-      <span className="item-title">Trusted sites</span>
-      <p className="hint desc">Sites your Bot may open without asking. Add an address like github.com.</p>
+      <span className="item-title">{t('Trusted sites')}</span>
+      <p className="hint desc">{t('Sites your Bot may open without asking. Add an address like github.com.')}</p>
       {list.map((d) => (
         <div key={d} className="row gap">
           <span className="grow">{d}</span>
-          <Button type="button" aria-label={`Remove ${d}`} onClick={() => void save({ trustedDomains: list.filter((x) => x !== d) })} variant="ghost" size="sm">Remove</Button>
+          <Button type="button" aria-label={`Remove ${d}`} onClick={() => void save({ trustedDomains: list.filter((x) => x !== d) })} variant="ghost" size="sm">{t('Remove')}</Button>
         </div>
       ))}
       <div className="row gap">
-        <input className="grow" aria-label="Add a trusted domain" placeholder="github.com or *.example.org" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
-        <Button type="button" onClick={add} size="sm">Add</Button>
+        <input className="grow" aria-label={t('Add a trusted domain')} placeholder={t('github.com or *.example.org')} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
+        <Button type="button" onClick={add} size="sm">{t('Add')}</Button>
       </div>
     </div>
   )
@@ -194,12 +196,12 @@ function ApprovalSection({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <p className="hint">How each kind of action is handled. Changing one by hand makes the level Custom.</p>
+      <p className="hint">{t('How each kind of action is handled. Changing one by hand makes the level Custom.')}</p>
       {SURFACES.map((s: Surface) => (
         <SettingRow key={s} setting={`autonomy.mode.${s}`} label={SURFACE_TITLES[s]}>
           {(id) => (
             <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ autonomyOverride: true, approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
-              {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>Unknown ({settings.approvalModes[s]})</option>}
+              {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>{t('Unknown ({v0})', { v0: settings.approvalModes[s] })}</option>}
               {MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
             </select>
           )}
@@ -232,13 +234,13 @@ function AutoReview({ save }: { save: Save }) {
     <>
       <RuleList
         setting="autonomy.allow-rules"
-        title="Always allow"
+        title={t('Always allow')}
         rules={settings.autoReview.allowInstructions}
         onChange={(r) => save({ autoReview: { ...settings.autoReview, allowInstructions: r } })}
       />
       <RuleList
         setting="autonomy.block-rules"
-        title="Never allow"
+        title={t('Never allow')}
         rules={settings.autoReview.blockInstructions}
         onChange={(r) => save({ autoReview: { ...settings.autoReview, blockInstructions: r } })}
       />
@@ -257,13 +259,13 @@ function RuleList({ setting, title, rules, onChange }: { setting: string; title:
   return (
     <div className="stack gap" data-setting={setting}>
       <div className="row gap"><span className="grow item-title">{title}</span><span className="hint tnum">{rules.length}/{AUTO_REVIEW_LIMITS.maxRules}</span></div>
-      <span className="hint">Write a rule in plain words, one per line.</span>
+      <span className="hint">{t('Write a rule in plain words, one per line.')}</span>
       {rules.length > 0 && (
         <ul className="plain">
           {rules.map((r, i) => (
             <li key={i} className="row gap">
               <span className="grow pre-wrap">{r}</span>
-              <Button aria-label={`Remove rule: ${r.slice(0, 40)}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} variant="ghost" size="sm">Remove</Button>
+              <Button aria-label={`Remove rule: ${r.slice(0, 40)}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} variant="ghost" size="sm">{t('Remove')}</Button>
             </li>
           ))}
         </ul>
@@ -274,10 +276,10 @@ function RuleList({ setting, title, rules, onChange }: { setting: string; title:
         maxLength={AUTO_REVIEW_LIMITS.maxChars + 200}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        placeholder="Add a rule…"
+        placeholder={t('Add a rule…')}
       />
       <div className="row gap">
-        <Button disabled={!draft.trim() || problem !== null} onClick={add} size="sm">Add rule</Button>
+        <Button disabled={!draft.trim() || problem !== null} onClick={add} size="sm">{t('Add rule')}</Button>
         <span className="hint tnum">{draft.length}/{AUTO_REVIEW_LIMITS.maxChars}</span>
         {problem && <span className="error-text" role="alert">{problem}</span>}
       </div>
@@ -290,13 +292,36 @@ export function ResumeSetting() {
   const { autoResume } = useRecovery()
   const [err, setErr] = useState<string | null>(null)
   return (
-    <SettingRow setting="autonomy.resume" label="Unfinished work" desc="What to do with work that was cut off when Tabs reopens.">
+    <SettingRow setting="autonomy.resume" label={t('Unfinished work')} desc={t('What to do with work that was cut off when Tabs reopens.')}>
       {(id) => (
         <>
-          <select id={id} aria-label="Unfinished work" value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
-            <option value="ask">Ask me</option>
-            <option value="auto">Automatically</option>
+          <select id={id} aria-label={t('Unfinished work')} value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
+            <option value="ask">{t('Ask me')}</option>
+            <option value="auto">{t('Automatically')}</option>
           </select>
+          {err && <span className="error-text"> {err}</span>}
+        </>
+      )}
+    </SettingRow>
+  )
+}
+
+type ServiceState = { supported: boolean; why?: string; installed: boolean; running: boolean }
+
+/** P28: the server as a login-start background service, so quitting the app keeps runs going. Off by default; needs a node-run server (macOS). */
+export function ServiceSetting() {
+  const [st, setSt] = useState<ServiceState | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { req<ServiceState>('GET', '/api/recovery/service').then(setSt).catch(() => setSt(null)) }, [])
+  if (!st) return null
+  const run = (p: Promise<ServiceState>) => { setBusy(true); setErr(null); p.then(setSt).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
+  return (
+    <SettingRow setting="autonomy.service" label={t('Keep running after quit')} desc={st.supported ? t('Runs the Tabs server as a background service that starts at login, so quitting the app does not stop work.') : st.why}>
+      {() => (
+        <>
+          <Switch label={t('Keep running after quit')} checked={st.installed} disabled={!st.supported || busy} onChange={(on) => run(req<ServiceState>('PUT', '/api/recovery/service', { installed: on }))} />
+          {st.installed && <Button size="sm" disabled={busy} onClick={() => run(req<ServiceState>('POST', '/api/recovery/service/restart', {}))}>{t('Restart service')}</Button>}
           {err && <span className="error-text"> {err}</span>}
         </>
       )}

@@ -1,4 +1,4 @@
-import { test, expect, boxOf, deleteBotsItCreates, type Box } from '../fixtures'
+import { test, expect, boxOf, deleteBotsItCreates, type Box, shownChat, SHOWN_CHAT } from '../fixtures'
 
 import type { Page } from '@playwright/test'
 import { openStagePanel } from '../stage'
@@ -26,7 +26,7 @@ async function narrowest(page: Page) {
   // Measure only once the layout has settled: the pane resize and the web fonts both move the composer's boxes, and a loaded machine finishes them late.
   await page.evaluate(() => document.fonts.ready)
   let last = -1
-  await expect.poll(async () => { const w = Math.round((await boxOf(page.locator('.chat'))).width); const same = w === last; last = w; return same }, { intervals: [200] }).toBe(true)
+  await expect.poll(async () => { const w = Math.round((await boxOf(shownChat(page).root)).width); const same = w === last; last = w; return same }, { intervals: [200] }).toBe(true)
 }
 
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5
@@ -34,12 +34,12 @@ const overlap = (a: Box, b: Box) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.w
 test('composer stays usable at the narrowest chat column', async ({ page }, testInfo) => {
   await openPanel(page)
   await narrowest(page)
-  const composer = page.locator('.composer')
-  const area = composer.getByLabel('Message', { exact: true })
+  const composer = shownChat(page).composer
+  const area = shownChat(page).box
   await expect(area).toBeVisible()
   const shot = (n: string) => SHOTS ? page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-${n}.png` }) : Promise.resolve()
   await shot('placeholder')
-  const col = await boxOf(page.locator('.chat'))
+  const col = await boxOf(shownChat(page).root)
   console.log(`${testInfo.project.name}: chat column ${Math.round(col.width)}px`)
 
   // placeholder on one line: height is one line, width sane
@@ -65,10 +65,10 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
   await expect(area).toHaveAttribute('placeholder', /Message/)
   await expect(area).toHaveValue('')
   // the picker is one button under the field: its label must show whole, inside the wrap
-  const picker = page.locator('.composer-meta').getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
+  const picker = page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
   await expect(picker).toBeVisible()
   expect(await picker.locator('.mp-name').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'default model label shows whole') // +1: scrollWidth rounds up.toBe(true)
-  const wrap = await boxOf(page.locator('.composer-wrap'))
+  const wrap = await boxOf(page.locator(`${SHOWN_CHAT} .composer-wrap`))
   const pb = await boxOf(picker)
   expect(pb.x, 'picker inside left').toBeGreaterThanOrEqual(wrap.x - 0.5)
   expect(pb.x + pb.width, 'picker inside right').toBeLessThanOrEqual(wrap.x + wrap.width + 0.5)
@@ -82,7 +82,7 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
 
   // every control is clickable (not covered by a neighbour)
   for (const name of ['Attach files']) await composer.getByRole('button', { name }).click({ trial: true })
-  await page.locator(".composer-meta .mode-label:visible").first().click({ trial: true }) // the mode chip, or the "…" it folds into at this width
+  await page.locator(`${SHOWN_CHAT} .composer-meta .mode-label:visible`).first().click({ trial: true }) // the mode chip, or the "…" it folds into at this width
   await picker.click({ trial: true })
 
   // typed text wraps by words, not letters
@@ -113,15 +113,15 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
     await page.keyboard.press('Enter')
     await showPanel(page)
     await narrowest(page)
-    const area = page.locator('.composer').getByLabel('Message', { exact: true })
+    const area = shownChat(page).box
     await expect(area).toHaveAttribute('placeholder', new RegExp(name.slice(0, 20)))
     const a = await boxOf(area)
     expect(a.height, 'one line even with a long name').toBeLessThan(48)
     expect(a.width).toBeGreaterThan(120)
-    const composer = page.locator('.composer')
+    const composer = page.locator(`${SHOWN_CHAT} .composer`)
     expect((await boxOf(composer)).height, 'long name keeps two rows').toBeLessThan(130)
-    const picker = page.locator('.composer-meta').getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
-    const wrap = await boxOf(page.locator('.composer-wrap'))
+    const picker = page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
+    const wrap = await boxOf(page.locator(`${SHOWN_CHAT} .composer-wrap`))
     const pb = await boxOf(picker)
     expect(pb.height, 'the picker stays one line').toBeLessThan(48)
     expect(pb.x, 'picker inside left').toBeGreaterThanOrEqual(wrap.x - 0.5)
@@ -130,7 +130,7 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   } finally {
     // Leave the Bot before it goes: deleted while open, the chat keeps asking the server for it and the 404s land in the next spec's console check.
     await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter')
-    await expect(page.locator('.composer').getByLabel('Message', { exact: true })).toHaveAttribute('placeholder', /Bot 01/)
+    await expect(shownChat(page).box).toHaveAttribute('placeholder', /Bot 01/)
     await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${env.token}` } })
   }
 })

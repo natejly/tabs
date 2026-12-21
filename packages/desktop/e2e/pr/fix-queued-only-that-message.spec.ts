@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { devOn } from '../devMode'
 import { openSessions } from '../stage'
 
@@ -17,7 +17,7 @@ test.describe('Bot chat', () => {
     await devOn(page) // Alt+Enter (queue) is a Dev mode key; Enter steers
     await openBotChat(page, 'Bot 11')
     const box = page.getByRole('textbox', { name: 'Message' })
-    const user = (t: string) => page.locator('.bubble.user', { hasText: t }).last()
+    const user = (t: string) => page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: t }).last()
     await box.fill('qo plain hello'); await box.press('Enter') // an ordinary answered message above the run
     await expect(page.getByText('qo plain hello')).toHaveCount(2) // the echo reply is in: the Bot is idle before the slow turn starts
     await box.fill('qo slow calendar first'); await box.press('Enter')
@@ -27,18 +27,18 @@ test.describe('Bot chat', () => {
     await expect(user('qo queued two')).toHaveClass(/queued/)
     await expect(user('qo slow calendar first')).not.toHaveClass(/queued/) // the turn that is running is not the queued one
     await expect(user('qo plain hello')).not.toHaveClass(/queued/)
-    await expect(page.locator('.bubble.user.queued')).toHaveCount(2)
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(2)
     await page.screenshot({ path: `${SHOTS}/chat-queued-${AFTER}-${theme}.png` })
     // The mute is the server's flag on each entry, not client memory: a reload while they wait keeps exactly those two muted.
     await page.reload() // the app comes back on the same chat
     await expect(user('qo queued two')).toBeVisible()
     await page.waitForTimeout(500)
     await page.screenshot({ path: `${SHOTS}/chat-reloaded-${AFTER}-${theme}.png` })
-    await expect(page.locator('.bubble.user.queued')).toHaveCount(2)
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(2)
     await expect(user('qo queued one')).toHaveClass(/queued/)
     await expect(user('qo queued two')).toHaveClass(/queued/)
     await expect(page.getByText('qo slow reply finished')).toBeVisible({ timeout: 60_000 })
-    await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(0, { timeout: 60_000 })
     await expect(user('qo queued one')).not.toHaveClass(/queued/)
     await page.screenshot({ path: `${SHOTS}/chat-delivered-${AFTER}-${theme}.png` })
   })

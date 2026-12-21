@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PopOutButton } from '../renderer/src/components/PopOutButton'
 import { DocCard } from '../renderer/src/plugins/docs/DocCard'
-import { canPopOut, parsePopHash, parsePopItem, popHash, popKey, popOut, popRefetch } from '../renderer/src/lib/popout'
+import { canPopOut, isAppPop, popAgent, parsePopHash, parsePopItem, popHash, popKey, popOut, popRefetch } from '../renderer/src/lib/popout'
 import { clampBounds, POP_MIN, savedBounds, withBounds } from '../main/popoutLogic'
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
@@ -26,9 +26,9 @@ test('every surface wires Pop out: cards, library menu and tiles, and every view
   const r = (p: string) => src(`renderer/src/${p}`)
   assert.match(r('plugins/canvas/CanvasCard.tsx'), /<PopOutButton /)
   assert.match(r('components/entries/EntryView.tsx'), /<FileMenu [^>]*\n?[^]*hide=\{history \? \[\] : \['open'\]\}/) // file cards: Pop out lives in the ⋯ menu
-  assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label="Pop out"/)
+  assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label=\{t\('Pop out'\)\}/)
   for (const f of ['plugins/docs/DocCanvasView.tsx', 'plugins/docs/FileViewer.tsx', 'plugins/genui/UiView.tsx']) assert.match(r(f), /<ViewerHeader /, f)
-  assert.match(r('components/FileMenu.tsx'), /label: 'Pop out'/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
+  assert.match(r('components/FileMenu.tsx'), /label: t\('Pop out'\)/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
 })
 
 test('popOut: desktop bridge opens a window; without it the caller falls back to fullscreen in place', async () => {
@@ -114,7 +114,7 @@ test('bounds file keeps at most 50 items', () => {
 test('main process: same sandbox as the main window, no parent, no mic, bounds persisted atomically', () => {
   const p = src('main/popout.ts')
   assert.match(p, /webPreferences: webPreferences\(\)/)
-  assert.match(p, /secureWindow\(w, popHash\(item\), false\)/)
+  assert.match(p, /secureWindow\(w, popHash\(item\), app\)/)
   assert.doesNotMatch(p, /\bparent:|modal:|partition|session\./)
   assert.match(p, /readJsonObject/); assert.match(p, /writeFileAtomic/); assert.match(p, /clampBounds\(/)
   assert.match(p, /w\.on\('move'/); assert.match(p, /w\.on\('resize'/); assert.match(p, /w\.on\('close'/)
@@ -135,8 +135,8 @@ test('re-dock: closes the pop-out, then the main window is shown and told to ope
   assert.match(idx, /function dock\(item: unknown\) \{\s*showMain\(\)/)
   assert.match(idx, /wc\.send\('desktop:dock', item\)/)
   assert.match(src('preload/index.ts'), /onDock: \(cb\) => sub\('desktop:dock'/)
-  assert.match(src('renderer/src/context.tsx'), /window\.desktop\.onDock\?\.\(\(item\) => besideRef\.current\(item\)\)/)
-  assert.match(src('renderer/src/components/PopOut.tsx'), />Dock<\/Button>/)
+  assert.match(src('renderer/src/context.tsx'), /window\.desktop\.onDock\?\.\(\(item\) => \(isAppPop\(item\) \? openApp\(item\) : besideRef\.current\(item as PanelItem\)\)\)/)
+  assert.match(src('renderer/src/components/PopOut.tsx'), />\{t\('Dock'\)\}<\/Button>/)
 })
 
 test('pop-out channel set covers every desktop method the viewer tree calls and no privileged ones', async () => {
@@ -150,4 +150,17 @@ test('pop-out channel set covers every desktop method the viewer tree calls and 
   const set = /POPOUT_CHANNELS = new Set\(\[([^\]]*)\]/.exec(src('main/ipc.ts'))![1]
   for (const m of used) assert.ok(set.includes(`'desktop:${m}'`), `${m} missing from POPOUT_CHANNELS`)
   assert.doesNotMatch(set, /touchid|permission|remote|tailscale|stopAll|resume|plugin|voice|mic|pair|oauth/i)
+})
+
+test('chat, session and tab windows: the Bot rides in `kind`, a session or tab without one is refused, meetings stay out', () => {
+  const chat = parsePopItem({ type: 'chat', id: 'bot-1', title: 'Ada' })!
+  assert.equal(isAppPop(chat), true)
+  assert.equal(popAgent(chat as never), 'bot-1')
+  const code = parsePopItem({ type: 'code', id: 'sess-9', kind: 'bot-1', title: 'Fix' })!
+  assert.equal(popAgent(code as never), 'bot-1')
+  assert.deepEqual(parsePopHash(popHash(code)), code)
+  assert.equal(popKey(code), 'code:sess-9')
+  assert.equal(parsePopItem({ type: 'web', id: 'r1', title: 'x' }), null)
+  assert.equal(parsePopItem({ type: 'meeting', id: 'm', kind: 'b' }), null)
+  assert.equal(isAppPop({ type: 'doc' }), false)
 })

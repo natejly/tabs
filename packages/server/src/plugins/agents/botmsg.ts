@@ -89,7 +89,7 @@ export const botMessageTools: ToolDef[] = [
     properties: {
       to: S('Id or exact name of the Bot or crew'),
       text: S('The message: say what you need and give the context, it cannot see your chat'),
-      replyTo: { type: 'string', enum: ['me', 'chat'], description: '"me": the reply arrives in your chat as a new message that wakes you; the owner already sees it, so add only what is new. "chat": the reply is shown in your chat as the other Bot\'s own message and does not wake you' },
+      replyTo: { type: 'string', enum: ['me', 'chat'], description: '"me": the reply wakes you in your chat; the owner sees it, so add only what is new. "chat": shown as the other Bot\'s own message, does not wake you' },
     },
     required: ['to', 'text'],
     parentOnly: true,

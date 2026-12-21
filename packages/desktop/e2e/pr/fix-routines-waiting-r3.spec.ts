@@ -1,4 +1,4 @@
-import { deleteBotsItCreates, expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -16,7 +16,7 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 /** Open a Bot's chat through the palette (the rail re-renders while Bots load, so a tile click detaches). */
 const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
 }
 
 /** Cmd+I toggles the Details pane and the choice is remembered, so only press it when the pane is closed. */
@@ -112,7 +112,7 @@ test('waiting: a rail list (no in-app toast) when a Bot you are not looking at n
     await expect(list.getByText('Needy Bot')).toBeVisible()
     await expect(list.getByText(/ago|now|just/i).first()).toBeVisible()
     await list.getByRole('button', { name: 'Open Needy Bot' }).click()
-    await expect(page.locator('.approval.pending')).toHaveCount(1)
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toHaveCount(1)
     expect(b.id).not.toBe(a.id)
   })
 

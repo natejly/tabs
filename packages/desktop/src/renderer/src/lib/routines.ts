@@ -1,5 +1,6 @@
 import type { PluginInfo, Routine } from '@boathouse/protocol'
 import { formatRelative, formatTime12 } from './format'
+import { localeTag } from '../../../shared/i18n'
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -20,7 +21,7 @@ export function humanCron(cron: string): string | null {
   return null
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+const when = (ms: number) => new Date(ms).toLocaleString(localeTag(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 const countdown = (ms: number | null | undefined, now: number) =>
   !ms ? '—' : ms > now ? `in ${Math.max(1, Math.round((ms - now) / 60_000))}m` : formatRelative(ms, now)
 const nextLabel = (ms: number, now: number) => (ms - now > 3_600_000 ? when(ms) : countdown(ms, now))
@@ -44,7 +45,7 @@ export function routineSubtitle(r: Routine, labels: Record<string, string> = {})
   if (r.state === 'done') return 'Done'
   if (r.state === 'paused') return 'Paused'
   const t = r.trigger
-  if (t.kind === 'once') { const d = new Date(t.at); return `Once ${d.toLocaleString(undefined, { month: 'long', day: 'numeric' })} at ${d.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+  if (t.kind === 'once') { const d = new Date(t.at); return `Once ${d.toLocaleString(localeTag(), { month: 'long', day: 'numeric' })} at ${d.toLocaleString(localeTag(), { hour: 'numeric', minute: '2-digit' })}` }
   return triggerChip(r, labels)
 }
 
@@ -120,7 +121,7 @@ export function routineBlocker(o: { name: string; text: string; reminderMode: bo
   if (!o.hasBot) return 'Pick a Bot to save.'
   if (!o.name.trim()) return 'Add a name to save.'
   if (!o.text.trim()) return o.reminderMode ? 'Add the reminder message to save.' : 'Say what the Bot should do to save.'
-  if (!o.reminderMode && o.text.trim().length > PROMPT_MAX) return `The instructions are ${(o.text.trim().length - PROMPT_MAX).toLocaleString('en-US')} characters over the ${PROMPT_MAX.toLocaleString('en-US')} limit. Shorten them to save.`
+  if (!o.reminderMode && o.text.trim().length > PROMPT_MAX) return `The instructions are ${(o.text.trim().length - PROMPT_MAX).toLocaleString(localeTag())} characters over the ${PROMPT_MAX.toLocaleString(localeTag())} limit. Shorten them to save.`
   if (o.onceAt !== undefined && !(o.onceAt > (o.now ?? Date.now()))) return 'Pick a time in the future to save.'
   return null
 }

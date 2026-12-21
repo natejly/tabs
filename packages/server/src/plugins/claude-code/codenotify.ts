@@ -1,4 +1,4 @@
-import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
+import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyHow, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -7,6 +7,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import { wakeBots } from './botwake.js'
 import { ownerActive } from './ownership.js'
 import { runningTasks } from './sdkmsgs.js'
+import { flagUnread } from './unread.js'
 import { originOf, sessions, type Rec } from './store.js'
 
 /** Settings → Coding → Notifications: `all` (default), `needs` (only when it waits on the owner) or `off`. Owner-only like every plugin setting. */
@@ -73,6 +74,7 @@ export function noteChange(ctx: Ctx, s: Rec): void {
         t2.base = want.key
         t2.sent.set(want.kind, Date.now())
         if (want.kind === 'needs' && !(want.ask === 'question' || want.approvalId)) wakeBots(ctx, cur, 'needs', want.ask) // only an ask with no card of its own (a terminal prompt) needs the Bot to relay it; a question, approval or plan is on its card (ends are woken from runner deliver)
+        if (want.kind === 'finished' || want.kind === 'failed' || want.kind === 'needs') flagUnread(ctx, cur.id) // the sidebar's unread dot, whatever the notify mode says
         announce(ctx, cur, want)
       } catch { /* a notification must never break a session */ }
     }
@@ -92,7 +94,7 @@ const PHONE: Record<CodeNoteKind, string> = { needs: 'A coding session needs you
 
 function announce(ctx: Ctx, s: Rec, want: State): void {
   if (!codeNoteAllowed(notifyMode(ctx), want.kind)) return
-  const note = noteFor(s, want)
+  const note = { ...noteFor(s, want), how: codeNotifyHow(ctx.settings.pluginSetting('claude-code', 'notifyHow')), ...(ctx.settings.pluginSetting('claude-code', 'notifyToast') === true ? { toast: true } : {}) }
   ctx.hub.publish('codenote', note) // the desktop shows the banner; a viewer of that very tab hears nothing (decided there, where focus is known)
   // Phone: an approval or plan already has its own push, so does a question (prompts.ts), a Bot-started session's failure (runner pushEnded), and a finished turn is never pushed (the owner is usually at the Mac driving it). The rest would reach nobody.
   // ntfy topics are public: no title and no session name, only the state.

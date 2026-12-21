@@ -124,16 +124,16 @@ test('buildArgs: model and resume go through; force only when asked; trust and w
   assert.ok(!buildArgs({ prompt: 'p', cwd: '/w', help }).includes('--force'))
   assert.ok(buildArgs({ prompt: 'p', cwd: '/w', help, access: 'force' }).includes('--force'))
   const old = parseHelp('  --yolo  Alias for --force-ish\n  --model')
-  assert.deepEqual(old, { trust: false, workspace: false, force: false, yolo: true, mode: false }) // "--force" only appears in the alias's description
+  assert.deepEqual(old, { trust: false, workspace: false, force: false, yolo: true, mode: false, approveMcps: false }) // "--force" only appears in the alias's description
 })
 
 test('parseHelp: only a flag listed as an option counts', () => {
-  assert.deepEqual(parseHelp('Options:\n  --yolo  Alias for the other one\n  --model <m>'), { trust: false, workspace: false, force: false, yolo: true, mode: false })
-  assert.deepEqual(parseHelp('  -f, --force  Force allow\n  --mode <mode>  plan | ask\n  -p, --print'), { trust: false, workspace: false, force: true, yolo: false, mode: true })
+  assert.deepEqual(parseHelp('Options:\n  --yolo  Alias for the other one\n  --model <m>'), { trust: false, workspace: false, force: false, yolo: true, mode: false, approveMcps: false })
+  assert.deepEqual(parseHelp('  -f, --force  Force allow\n  --mode <mode>  plan | ask\n  -p, --print'), { trust: false, workspace: false, force: true, yolo: false, mode: true, approveMcps: false })
 })
 
 test('buildArgs: with an old help force becomes --yolo, and with neither it is dropped; unknown help passes the documented flags', () => {
-  const yolo = { trust: false, workspace: false, force: false, yolo: true, mode: false }
+  const yolo = { trust: false, workspace: false, force: false, yolo: true, mode: false, approveMcps: false }
   assert.ok(buildArgs({ prompt: 'p', cwd: '/w', help: yolo, access: 'force' }).includes('--yolo'))
   assert.ok(!buildArgs({ prompt: 'p', cwd: '/w', help: { ...yolo, yolo: false }, access: 'force' }).some((a) => /force|yolo/.test(a)))
   const unknown = buildArgs({ prompt: 'p', cwd: '/w', access: 'force' })
@@ -192,16 +192,16 @@ test('readStatus: "Not logged in" is signed out; an email is the account', () =>
 })
 
 // ---- engine words and ids ----
-test('engine words: cursor, cursor cli and cursor-agent pick cursor-cli; the older words keep working; the cut id stays unknown', () => {
+test('engine words: cursor, cursor cli and cursor-agent pick cursor-cli; the older words keep working; opencode is an Other agent', () => {
   for (const w of ['cursor', 'Cursor CLI', 'cursor-agent', 'cursor agent', 'on cursor']) assert.equal(readIntent({ engine: w }, 'claude-code').engine, 'cursor-cli', w)
   assert.equal(readIntent({ engine: 'codex' }, 'claude-code').engine, 'codex')
   assert.equal(readIntent({ engine: 'chatgpt' }, 'claude-code').engine, 'codex')
   assert.equal(readIntent({ engine: 'claude code' }, 'codex').engine, 'claude-code')
-  assert.equal(readIntent({ engine: 'opencode' }, 'claude-code').engine, undefined)
+  assert.equal(readIntent({ engine: 'opencode' }, 'claude-code').engine, 'acp') // OpenCode is an Other agent preset now (the acp engine came back)
   assert.equal(switchPhrase('continue this on cursor')?.engine, 'cursor')
   assert.ok(CODE_ENGINES.includes('cursor-cli' as CodeEngineId) && CODE_ENGINE_LABELS['cursor-cli'] === 'Cursor')
   assert.equal(knownEngine('cursor-cli'), 'cursor-cli')
-  assert.equal(knownEngine('cursor'), undefined)
+  assert.equal(knownEngine('cursor'), 'cursor') // the Cursor SDK engine (P101) is its own engine next to cursor-cli
   assert.equal(knownEngine('cursor-engine'), undefined)
   assert.equal(engineShipsItself('cursor-cli'), false)
 })
@@ -434,6 +434,20 @@ test('query: interrupt kills the process group and ends the turn as the owner\'s
     assert.equal(r.errors, undefined)
     for (let i = 0; i < 50 && alive(pid); i++) await new Promise((x) => setTimeout(x, 50))
     assert.ok(!alive(pid))
+  } finally { p.end(); await q.return?.(); cleanup() }
+})
+
+test('query: a Stop that lands before the process exists ends the turn and nothing is spawned', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const { p, q } = start(ctx, recOf(ctx))
+  try {
+    p.say('HOLD')
+    await new Promise((r) => setTimeout(r, 0)) // the turn is now inside its status and help lookups
+    await q.interrupt()
+    const r = (await turn(q)).at(-1)!
+    assert.equal(r.subtype, 'error_during_execution')
+    assert.equal(r.num_turns, 0)
+    assert.equal(runs().filter((x) => x.argv.includes('HOLD')).length, 0)
   } finally { p.end(); await q.return?.(); cleanup() }
 })
 

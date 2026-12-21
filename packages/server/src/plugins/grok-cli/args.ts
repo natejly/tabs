@@ -1,6 +1,6 @@
 /**
- * `ask`: read-only: no edit rule is given, and edits are denied. `default`: the normal path: edits inside the session folder run (an allow rule for them); shell commands that are not read-only, and edits anywhere else, are refused by the CLI,
- * since a headless run cannot ask. `force`: `--always-approve`, runs everything (Skip permissions only).
+ * `ask`: read-only: no edit rule is given (a deny rule is). `default`: the normal path: an allow rule for edits in the session folder is given (what is checked here is the argv; that grok then refuses other shell commands and edits elsewhere, since a headless run cannot ask, was seen on 2.0.15 only);
+ * the session's tripwire (query.ts) stops a started call that is not allowed. `force`: `--always-approve`, runs everything (Skip permissions only).
  * `--permission-mode acceptEdits` is not used: on grok 2.0.15 a headless run with it still refuses a Write ("No one can approve this action in a non-interactive session").
  */
 export type Access = 'ask' | 'default' | 'force'

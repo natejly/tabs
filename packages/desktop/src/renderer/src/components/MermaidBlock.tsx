@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
 import { Modal, Button } from '../ui'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 
 /** Light/dark as the app has applied it (documentElement data-theme); re-renders the diagram on change. */
 function useTheme(): string {
@@ -28,7 +29,7 @@ function draw(code: string, host?: Element | null): Promise<Drawn> {
     const c = (v: string) => css.getPropertyValue(v).trim()
     // An <img> can't see CSS variables, so the theme's concrete colors go in.
     mermaid.initialize({
-      startOnLoad: false, securityLevel: 'strict', theme: 'base', flowchart: { htmlLabels: false }, fontFamily: 'sans-serif',
+      startOnLoad: false, securityLevel: 'strict', theme: 'base', flowchart: { htmlLabels: false }, fontFamily: c('--font') || 'system-ui',
       themeVariables: {
         background: c('--bg'), primaryColor: c('--surface-2'), primaryTextColor: c('--text'), primaryBorderColor: c('--border-strong'),
         lineColor: c('--text-2'), secondaryColor: c('--surface'), tertiaryColor: c('--surface'), textColor: c('--text'), mainBkg: c('--surface-2'),
@@ -54,6 +55,7 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
   const [showSource, setShowSource] = useState(false)
   const [big, setBig] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (pending) return
@@ -63,25 +65,25 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
       draw(code, box.current).then((d) => { made = d.url; if (dead) URL.revokeObjectURL(d.url); else { setDrawn(d); setErr(null) } }).catch((e) => !dead && setErr(oneLine(e)))
     }, 300) // debounce while the text is still changing
     return () => { dead = true; clearTimeout(t); if (made) URL.revokeObjectURL(made) }
-  }, [code, pending, theme])
+  }, [code, pending, theme, retry])
 
   // hidden sentinel keeps the ref alive in source/error state (so a redraw after a fix reads paper tokens) without wrapping the fence
-  if (pending || err) return <><div ref={box} hidden />{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err}</div>}</>
+  if (pending || err) return <><div ref={box} hidden />{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err} <Button type="button" variant="ghost" size="sm" onClick={() => { setErr(null); setRetry((n) => n + 1) }}>{t('Retry')}</Button></div>}</>
   const copy = () => navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
   return (
     <div ref={box} className="codeblock mermaid">
       <div className="codeblock-head">
-        <span className="codeblock-lang">mermaid</span>
+        <span className="codeblock-lang">{t('mermaid')}</span>
         <span className="row gap">
-          <Button type="button" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)} variant="ghost" size="sm">{showSource ? 'Diagram' : 'Source'}</Button>
-          <Button type="button" disabled={!drawn} onClick={() => setBig(true)} variant="ghost" size="sm">Open larger</Button>
-          <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy source'} variant="ghost" size="sm"><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}</Button>
+          <Button type="button" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)} variant="ghost" size="sm">{showSource ? t('Diagram') : t('Source')}</Button>
+          <Button type="button" disabled={!drawn} onClick={() => setBig(true)} variant="ghost" size="sm">{t('Open larger')}</Button>
+          <Button type="button" onClick={copy} aria-label={copied ? t('Copied') : t('Copy source')} variant="ghost" size="sm"><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? t('Copied') : t('Copy')}</Button>
         </span>
       </div>
       {showSource ? <pre tabIndex={0}><code>{code}</code></pre>
-        : drawn ? <div className="mermaid-img"><img src={drawn.url} width={drawn.w} height={drawn.h} alt="Diagram" /></div>
-        : <p className="hint mermaid-wait">Drawing diagram…</p>}
-      {big && drawn && <Modal title="Diagram" size="lg" onClose={() => setBig(false)}><div className="mermaid-img big"><img src={drawn.url} alt="Diagram" /></div></Modal>}
+        : drawn ? <div className="mermaid-img"><img src={drawn.url} width={drawn.w} height={drawn.h} alt={t('Diagram')} /></div>
+        : <p className="hint mermaid-wait">{t('Drawing diagram…')}</p>}
+      {big && drawn && <Modal title={t('Diagram')} size="lg" onClose={() => setBig(false)}><div className="mermaid-img big"><img src={drawn.url} alt={t('Diagram')} /></div></Modal>}
     </div>
   )
 }

@@ -1,11 +1,21 @@
-import { apiRule, cliFor, createLine, errText, firstLine, host, isMissing, ref, REF, sub2 } from './cli.js'
+import { cliEnvFor } from '../../sourcecontrol/tokens.js'
+import { apiRule, cliFor, type Pat, createLine, errText, firstLine, host, isMissing, ref, REF, sub2 } from './cli.js'
+import { GITLAB_API, glabReview } from './gitlabapi.js'
 import type { Forge, PrLookup, PrView, RuleResult } from './types.js'
 
 /** The only glab invocations the server can make. `mr create` is never one of them: the worker runs that, and merge is never run from here. */
 export const glab = cliFor('glab', [
   ['--version'], ['auth', 'status'], ['auth', 'status', '--hostname', host],
-  ['mr', 'view', ref, '--output', 'json'],
-], { NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false' })
+  ['mr', 'view', ref, '--output', 'json'], ['mr', 'list', '--output', 'json', '--per-page', '40'],
+  ['mr', 'note', ref, '--message', (a) => a.length > 0 && a.length <= 20_000],
+  ...[[], ['--squash'], ['--remove-source-branch'], ['--squash', '--remove-source-branch']].flatMap((x) => [[], ['--auto-merge']].map((y) => ['mr', 'merge', ref, '--yes', ...x, ...y] as Pat[])),
+  ['mr', 'approve', ref],
+  ['mr', 'update', ref, '--title', (a) => a.length > 0 && a.length <= 1000], ['mr', 'update', ref, '--description', (a) => a.length <= 20_000],
+  ['ci', 'get', '--branch', ref, '--output', 'json', '--with-job-details'],
+  ['ci', 'trace', (a) => /^\d{1,15}$/.test(a), '--branch', ref],
+  ['ci', 'retry', (a) => /^\d{1,15}$/.test(a), '--branch', ref],
+  ...GITLAB_API,
+], { NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false' }, () => cliEnvFor('gitlab'))
 
 const PIPE_BAD = new Set(['failed', 'canceled', 'cancelled'])
 const PIPE_GOOD = new Set(['success', 'skipped'])
@@ -26,7 +36,23 @@ export function glabRef(ref0: string, remote?: { host: string }): string | undef
   } catch { return undefined }
 }
 
+interface GlMr { web_url?: string; iid?: number; state?: string; draft?: boolean; work_in_progress?: boolean; source_branch?: string; head_pipeline?: unknown; pipeline?: unknown; has_conflicts?: boolean; detailed_merge_status?: string; user_notes_count?: number; approved_by?: unknown[]; title?: string; description?: string; sha?: string }
+interface GlJob { id?: number; name?: string; status?: string }
+const failedJobs = async (r: string, cwd?: string): Promise<GlJob[]> => {
+  const j = JSON.parse(await glab(['ci', 'get', '--branch', r, '--output', 'json', '--with-job-details'], cwd, 30_000)) as { jobs?: GlJob[] }
+  return (j.jobs ?? []).filter((x) => typeof x.id === 'number' && String(x.status).toLowerCase() === 'failed')
+}
+const need = (ref0: string, remote?: { host: string }): string => glabRef(ref0, remote) ?? (() => { throw new Error('that is not a merge request link on this repo\'s host') })()
 const NOT_FOUND = /no (open )?merge requests? found|merge request[^\n]*not found|merge_requests\/\d+[^\n]*404|could not find (any )?merge request/i
+
+/** The merge request number the API paths need: a number or link gives it directly, a branch is looked up. */
+const iidOf = async (ref0: string, cwd?: string, remote?: { host: string }): Promise<string> => {
+  const r = need(ref0, remote)
+  if (/^\d{1,9}$/.test(r)) return r
+  const m = await gitlab.view(ref0, cwd, remote as never)
+  if (!m.ok) throw new Error(m.why)
+  return String(m.pr.number)
+}
 
 export const gitlab: Forge = {
   kind: 'gitlab', label: 'GitLab', cli: 'glab', noun: 'merge request',
@@ -35,6 +61,7 @@ export const gitlab: Forge = {
     const h = remote?.host
     try { await glab(h ? ['auth', 'status', '--hostname', h] : ['auth', 'status']) } catch { return `glab is not signed in${h ? ` to ${h}` : ''}. Sign in with: glab auth login${h ? ` --hostname ${h}` : ''}` }
   },
+  async list(cwd) { const j = JSON.parse(await glab(['mr', 'list', '--output', 'json', '--per-page', '40'], cwd)) as { iid?: number; title?: string }[]; return (Array.isArray(j) ? j : []).flatMap((x) => (typeof x.iid === 'number' ? [{ number: x.iid, title: String(x.title ?? '') }] : [])) },
   async view(ref0, cwd, remote): Promise<PrLookup> {
     const r = glabRef(ref0, remote)
     if (!r) return { ok: false, missing: false, why: 'that is not a merge request link on this repo\'s host' }
@@ -49,6 +76,51 @@ export const gitlab: Forge = {
       if (NOT_FOUND.test(err)) return { ok: false, missing: true, why: 'not found' }
       return { ok: false, missing: false, why: firstLine(err, 'glab failed') }
     }
+  },
+  async read(ref0, cwd, remote) {
+    const r = glabRef(ref0, remote)
+    if (!r) return { ok: false, why: 'that is not a merge request link on this repo\'s host' }
+    try {
+      const j = JSON.parse(await glab(['mr', 'view', r, '--output', 'json'], cwd, 30_000)) as GlMr
+      if (typeof j.web_url !== 'string' || typeof j.iid !== 'number') return { ok: false, why: 'glab returned something unexpected' }
+      const st = String(j.state).toLowerCase()
+      const view: PrView = { url: j.web_url, number: j.iid, state: st === 'merged' ? 'merged' : st === 'closed' ? 'closed' : 'open', draft: !!(j.draft || j.work_in_progress), ...(j.sha ? { head: j.sha } : {}), checks: pipelineChecks(j.head_pipeline ?? j.pipeline) }
+      const reviews = Array.isArray(j.approved_by) ? j.approved_by.length : 0
+      return { ok: true, read: { view, ...(j.title ? { title: j.title } : {}), conflict: j.has_conflicts === true || j.detailed_merge_status === 'conflict', comments: Number(j.user_notes_count) || 0, reviews, ...(reviews ? { decision: 'APPROVED' } : {}), lines: j.description ? [String(j.description).slice(0, 2000)] : [] } }
+    } catch (e) { return { ok: false, why: isMissing(e) ? 'glab is not installed' : firstLine(errText(e), 'glab failed') } }
+  },
+  async comment(ref0, body, cwd, remote) {
+    const r = glabRef(ref0, remote)
+    if (!r) throw new Error('that is not a merge request link on this repo\'s host')
+    await glab(['mr', 'note', r, '--message', body], cwd, 30_000)
+  },
+  review: glabReview(glab, iidOf),
+  act: {
+    async merge(ref0, o, cwd, remote) { const r = need(ref0, remote); await glab(['mr', 'merge', r, '--yes', ...(o.method === 'squash' ? ['--squash'] : []), ...(o.deleteBranch ? ['--remove-source-branch'] : []), ...(o.auto ? ['--auto-merge'] : [])], cwd, 60_000) },
+    async review(ref0, verdict, cwd, remote) { if (verdict !== 'approve') throw new Error('GitLab has no request-changes verdict; comment instead'); await glab(['mr', 'approve', need(ref0, remote)], cwd, 30_000) },
+    async update(ref0, o, cwd, remote) { const r = need(ref0, remote); if (o.title) await glab(['mr', 'update', r, '--title', o.title], cwd, 30_000); if (o.body !== undefined) await glab(['mr', 'update', r, '--description', o.body], cwd, 30_000) },
+  },
+  ci: {
+    async logs(ref0, n, cwd, remote) {
+      const r = glabRef(ref0, remote)
+      if (!r) throw new Error('that is not a merge request link on this repo\'s host')
+      const m = await gitlab.view(ref0, cwd, remote)
+      const branch = m.ok ? m.pr.head : undefined
+      if (!branch || !REF.test(branch)) throw new Error('the merge request has no source branch to look pipelines up by')
+      const jobs = await failedJobs(branch, cwd)
+      if (!jobs.length) return 'No failed jobs.'
+      const out: string[] = []
+      for (const j of jobs.slice(0, 3)) out.push(`--- ${j.name} (job ${j.id}) ---`, (await glab(['ci', 'trace', String(j.id), '--branch', branch], cwd, 60_000).catch(() => '(the log could not be read)')).trimEnd().split('\n').slice(-n).join('\n'))
+      return out.join('\n')
+    },
+    async rerun(ref0, cwd, remote) {
+      const m = await gitlab.view(ref0, cwd, remote)
+      const branch = m.ok ? m.pr.head : undefined
+      if (!branch || !REF.test(branch)) throw new Error('the merge request has no source branch to look pipelines up by')
+      const jobs = await failedJobs(branch, cwd)
+      for (const j of jobs) await glab(['ci', 'retry', String(j.id), '--branch', branch], cwd, 30_000)
+      return jobs.length ? `Retrying ${jobs.map((j) => j.name).join(', ')}.` : 'No failed jobs.'
+    },
   },
   claim: /https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w.-]+(?:\/[\w.-]+)+\/-\/merge_requests\/\d+/gi,
   create: { cmd: ['glab', 'mr', 'create'], flags: { '--target-branch': 'base', '--source-branch': 'head', '--title': 'text', '--description': 'text', '--draft': 'bool', '--yes': 'bool' } },

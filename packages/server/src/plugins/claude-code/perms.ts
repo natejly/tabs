@@ -45,6 +45,7 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
     case 'WebSearch': return str(i.query)
     case 'ExitPlanMode': return cap(str(i.plan), 4096)
     case 'EnterWorktree': return str(i.path) ? `Work in the existing worktree ${str(i.path)}` : str(i.name) ? `Create worktree ${str(i.name)} and work there` : 'Create a new worktree and work there'
+    case 'mcp__boathouse__worktree_handoff': return `Move this thread out of the shared checkout into a new worktree on branch ${str(i.branch) || '(a name made from the title)'}, starting from ${i.from === 'head' ? 'the commit this folder is on' : 'the fetched base branch'}.\nUncommitted edits stay in the old folder. Deny to keep working where it is.`
     case 'ExitWorktree': return str(i.action) === 'remove' ? 'Leave the worktree and remove it' : 'Leave the worktree and keep it'
     default: return cap(plainInput(i) ?? JSON.stringify(i) ?? '', 4096)
   }

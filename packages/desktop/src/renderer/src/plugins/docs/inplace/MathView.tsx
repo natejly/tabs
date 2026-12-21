@@ -1,5 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import { useEffect, useRef, useState } from 'react'
+import { t } from '../../../../../shared/i18n'
 
 // KaTeX and its stylesheet load with the first formula, not with the editor.
 let katexLoad: Promise<typeof import('katex').default> | undefined
@@ -31,11 +32,11 @@ function MathEditor({ node, updateAttributes, deleteNode, editor, getPos }: Node
   return (
     <NodeViewWrapper as={Tag} className={`ip-math${display ? ' block' : ''}${editing ? ' editing' : ''}`} contentEditable={false}>
       {editing ? (
-        <textarea ref={field} className="ip-raw-src" aria-label="Formula" spellCheck={false} value={value} rows={display ? Math.max(2, value.split('\n').length) : 1}
+        <textarea ref={field} className="ip-raw-src" aria-label={t('Formula')} spellCheck={false} value={value} rows={display ? Math.max(2, value.split('\n').length) : 1}
           onChange={(e) => updateAttributes({ value: e.target.value })} onBlur={() => done(false)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(true) } }} />
       ) : (
-        <Tag className="ip-math-view" role="button" tabIndex={0} aria-label="Edit formula" onClick={() => setEditing(true)}
+        <Tag className="ip-math-view" role="button" tabIndex={0} aria-label={t('Edit formula')} onClick={() => setEditing(true)}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditing(true) } }}
           {...(html === null ? { children: value } : { dangerouslySetInnerHTML: { __html: html } })} />
       )}

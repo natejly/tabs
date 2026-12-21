@@ -14,6 +14,7 @@ import { ImagePicker } from './ImagePicker'
 import { imageAlt, imageSrc } from './imagePaths'
 import { docToMd, mdToDoc } from './md'
 import { BubbleToolbar, TableToolbar } from './Toolbars'
+import { t } from '../../../../../shared/i18n'
 
 export interface LiveFind { q: string; idx: number; nav: number }
 export interface LiveApi {
@@ -176,8 +177,8 @@ export default function InPlaceDoc({ text, onText, embeds, find, api: apiRef, on
         {editor && (
           <>
             <DragHandle editor={editor} nested className="ip-drag" onNodeChange={({ node, pos }) => { addBelow.current = { pos, node } }}>
-              <Button type="button" variant="ghost" size="sm" className="icon ip-add" icon="plus" aria-label="Add a block below" tip="Add a block below" onClick={insertBelow} />
-              <span className="ip-grip" aria-label="Drag to move" role="img">
+              <Button type="button" variant="ghost" size="sm" className="icon ip-add" icon="plus" aria-label={t('Add a block below')} tip="Add a block below" onClick={insertBelow} />
+              <span className="ip-grip" aria-label={t('Drag to move')} role="img">
                 <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden>{[2, 8, 14].flatMap((y) => [2, 8].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" />))}</svg>
               </span>
             </DragHandle>
@@ -186,7 +187,7 @@ export default function InPlaceDoc({ text, onText, embeds, find, api: apiRef, on
           </>
         )}
         <div className="lp-fill" onClick={tail} />
-        <input ref={file} type="file" accept="image/*" multiple hidden aria-label="Upload image" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; void upload(f) }} />
+        <input ref={file} type="file" accept="image/*" multiple hidden aria-label={t('Upload image')} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; void upload(f) }} />
         {picking && <ImagePicker embeds={embeds} onClose={() => { setPicking(false); editor?.commands.focus() }} onPick={(path) => { setPicking(false); insertImage(imageSrc(path, embeds?.dir), imageAlt(path.split('/').pop() ?? path)) }} />}
       </div>
     </EmbedCtx.Provider>
