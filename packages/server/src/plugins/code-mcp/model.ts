@@ -8,6 +8,7 @@ import { parseSecretRef } from '@boathouse/protocol'
 import { derefSecret } from '../secrets/providers.js'
 import { liveToken, needsOwner, type McpOAuth } from '../mcp/oauth.js'
 import { gatewayOn, gatewayWire } from './gateway.js'
+import { liftArgs, liftUrl } from './lift.js'
 
 /** MCP servers the owner hands to coding sessions (Claude Code and Codex), next to Tabs's own `boathouse` server. Kept apart from the Bot servers in plugins/mcp: these run inside the agent's own process. */
 export const NAME_RE = /^[a-z][a-z0-9_-]{0,47}$/
@@ -27,6 +28,8 @@ export interface CodeMcp {
   env?: Record<string, Val>
   url?: string
   headers?: Record<string, Val>
+  /** Secrets found in `args` or `url` (`--token abc`, `?key=abc`): sealed here, and the text keeps `${TABS_SECRET_n}`. Never sent to the page. */
+  secrets?: Record<string, Val>
   /** A user-registered OAuth client (servers such as Google's that do not register clients themselves). */
   clientId?: string
   clientSecret?: string
@@ -73,6 +76,18 @@ const vals = (ctx: Ctx, v: unknown, old: Record<string, Val> | undefined, names:
   return out
 }
 
+const SEALED_REF = /\$\{(TABS_SECRET_\d+)\}/g
+/** A secret typed into an argument or the URL moves to `secrets` (sealed); what stays in the text is a reference, so the page, the cards and the approval never carry it. Secrets the text still names are kept from `old`. */
+function lifted(ctx: Ctx, r: CodeMcp, old?: CodeMcp): CodeMcp {
+  const secrets: Record<string, Val> = {}
+  let n = 0
+  const keep = (t: string): void => { for (const m of t.matchAll(SEALED_REF)) if (old?.secrets?.[m[1]!]) secrets[m[1]!] = old.secrets[m[1]!]! }
+  for (const t of [...(r.args ?? []), r.url ?? '']) keep(t)
+  const put = (v: string): string => { let k: string; do k = `TABS_SECRET_${++n}`; while (secrets[k]); secrets[k] = { value: seal(ctx.cfg.dataRoot, v), secret: true }; return `\${${k}}` }
+  const out = { ...r, ...(r.args ? { args: liftArgs(r.args, put) } : {}), ...(r.url ? { url: liftUrl(r.url, put) } : {}) }
+  return Object.keys(secrets).length ? { ...out, secrets } : out
+}
+
 /** Validate the owner's form into a record. `old` supplies what the form leaves out on an edit. */
 export function parse(ctx: Ctx, b: Record<string, unknown>, old?: CodeMcp): CodeMcp {
   const name = typeof b.name === 'string' ? b.name.trim() : old?.name ?? ''
@@ -89,13 +104,13 @@ export function parse(ctx: Ctx, b: Record<string, unknown>, old?: CodeMcp): Code
     if (!command) throw new HttpError(400, 'Enter the command to run')
     const args = b.args === undefined ? old?.args ?? [] : b.args
     if (!Array.isArray(args) || args.length > 100) throw new HttpError(400, 'Arguments must be a list (at most 100)')
-    return fresh(old, { ...base, command, args: args.map((a) => text(a, 4000, 'An argument')), env: vals(ctx, b.env, old?.env, ENV_NAME, 'variable') })
+    return fresh(old, lifted(ctx, { ...base, command, args: args.map((a) => text(a, 4000, 'An argument')), env: vals(ctx, b.env, old?.env, ENV_NAME, 'variable') }, old))
   }
   const url = text(b.url ?? old?.url ?? '', 2000, 'The URL').trim()
   if (!/^(https?:\/\/|\$\{)/.test(url)) throw new HttpError(400, 'The URL must start with https:// (or http:// for a local server)')
   const clientSecret = typeof b.clientSecret === 'string' && b.clientSecret ? seal(ctx.cfg.dataRoot, text(b.clientSecret, 2000, 'The client secret')) : old?.clientSecret
   const clientId = 'clientId' in b ? (typeof b.clientId === 'string' && b.clientId.trim() ? text(b.clientId.trim(), 500, 'The client ID') : undefined) : old?.clientId
-  return fresh(old, { ...base, url, headers: vals(ctx, b.headers, old?.headers, HEADER_NAME, 'header'), ...(clientId ? { clientId } : {}), ...(clientSecret && clientId ? { clientSecret } : {}), ...(old?.oauth ? { oauth: old.oauth } : {}) })
+  return fresh(old, lifted(ctx, { ...base, url, headers: vals(ctx, b.headers, old?.headers, HEADER_NAME, 'header'), ...(clientId ? { clientId } : {}), ...(clientSecret && clientId ? { clientSecret } : {}), ...(old?.oauth ? { oauth: old.oauth } : {}) }, old))
 }
 /** An edit keeps the owner's approval only while what runs is unchanged. */
 const fresh = (old: CodeMcp | undefined, next: CodeMcp): CodeMcp => {
@@ -175,10 +190,19 @@ export async function warmCodeMcpRefs(ctx: Ctx): Promise<void> {
 }
 export const shareOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting('code-mcp', 'share') === true
 
+/** `get` that answers the server's own sealed secrets (`${TABS_SECRET_n}`) first. */
+export const ownRefs = (ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefined) => (n: string): string | undefined => {
+  const v = r.secrets?.[n]
+  if (!v) return get(n)
+  const x = plain(ctx, v)
+  rememberSecret(x)
+  return x
+}
+
 /** One server as the agent's config shape, references filled. Undefined with `why` when it cannot start (an unset variable, a sign-in that waits for the owner). */
 export function wireOf(ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefined, sid?: string): { wire?: Wire; why?: string } {
   const unset = new Set<string>()
-  const ex = (s: string) => expand(s, get, unset)
+  const ex = (s: string) => expand(s, ownRefs(ctx, r, get), unset)
   const unread = new Set<string>()
   const map = (m?: Record<string, Val>) => Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => {
     let t = plain(ctx, v)
@@ -207,15 +231,16 @@ export function wireOf(ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefi
 }
 
 /** The servers a coding session gets: nothing unless the owner turned sharing on; only approved, switched-on servers for this project; a per-thread switch overrides the server's own. */
-export function sessionServers(ctx: Ctx, s: { id: string; repoId?: string }): { servers: Record<string, Wire>; notes: string[] } {
+export function sessionServers(ctx: Ctx, s: { id: string; repoId?: string; /** False for a session a Bot started or one that read outside content: it gets only the servers the owner switched on for this session by hand. */ trusted?: boolean }): { servers: Record<string, Wire>; notes: string[] } {
   const out: Record<string, Wire> = {}
   const notes: string[] = []
   if (!shareOn(ctx)) return { servers: out, notes }
   const sw = threads(ctx).get(s.id)?.servers ?? {}
   const get = lookupEnv()
   for (const r of store(ctx).list()) {
-    const on = sw[r.id] ?? (r.enabled && (!r.projects.length || (!!s.repoId && r.projects.includes(s.repoId))))
-    if (!on) continue
+    const own = r.enabled && (!r.projects.length || (!!s.repoId && r.projects.includes(s.repoId)))
+    const on = s.trusted === false ? sw[r.id] === true : sw[r.id] ?? own
+    if (!on) { if (s.trusted === false && own && sw[r.id] === undefined && approved(r)) notes.push(`${r.name} was left out: this session was not started by you or has read outside content. Turn it on for this session in its Tools menu to give it the server.`); continue }
     if (!approved(r)) { notes.push(`${r.name} was left out: approve it in Settings > Tools first`); continue }
     const w = wireOf(ctx, r, get, s.id)
     if (w.wire) out[r.name] = w.wire
@@ -225,7 +250,7 @@ export function sessionServers(ctx: Ctx, s: { id: string; repoId?: string }): { 
 }
 
 /** What runner.spawn adds: the servers (the session notes say what was left out) and the skill rules of this thread's switches. */
-export function forSession(ctx: Ctx, s: { id: string; repoId?: string }, say: (t: string) => void): { servers: Record<string, Wire>; deny: string[] } {
+export function forSession(ctx: Ctx, s: { id: string; repoId?: string; trusted?: boolean }, say: (t: string) => void): { servers: Record<string, Wire>; deny: string[] } {
   const r = sessionServers(ctx, s)
   for (const n of r.notes) say(n)
   return { servers: r.servers, deny: Object.entries(threads(ctx).get(s.id)?.skills ?? {}).filter(([, on]) => !on).map(([n]) => `Skill(${n})`) }

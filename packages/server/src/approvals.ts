@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { ntfyNotifier } from './plugins/notify/push.js'
-import { APPROVAL_CHAT_LABEL, approvalTitle, ATTENDED_APPROVAL_TTL_MS, mcpToolLabel, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL, approvalTitle, CLI_VIA, ATTENDED_APPROVAL_TTL_MS, mcpToolLabel, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import type { Block } from './claude.js'
@@ -13,6 +13,7 @@ import { redactSecrets, redactValue } from './redact.js'
 import { auditView, isMacHostTool } from './toolpipeline.js'
 import { humanizeKey, sanitizeText } from './present.js'
 import { errMsg, HttpError, uid } from './util.js'
+import { currentVia } from './actor.js'
 import type { Target, ToolDef } from './tools/types.js'
 
 export interface ReviewResult {
@@ -598,6 +599,8 @@ export class Approvals {
   /** With edits: async, because the edited input is re-checked (the tool's own validation and `prepare`) before anything settles. */
   resolve(approvalId: string, resolution: ApprovalResolution, proof: string | undefined, edits: Record<string, unknown> | undefined, expect?: string, by?: 'owner' | 'device'): boolean | Promise<boolean>
   resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: Record<string, unknown>, expect?: string, by?: 'owner' | 'device'): boolean | Promise<boolean> {
+    // Every route that settles a card ends here: the `tabs` command's token (a Bot's shell can run it) may refuse a card, never approve one.
+    if (currentVia() === CLI_VIA && resolution !== 'deny') throw new HttpError(403, 'The tabs command cannot approve this. Approve it in the app.')
     const w = this.waiters.get(approvalId)
     if (!w) return false
     // The clock is the real guard: setTimeout stalls while a Mac sleeps.
@@ -712,6 +715,7 @@ export class Approvals {
 
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
   makeRule(approvalId: string, expect?: string): { rule: string } {
+    if (currentVia() === CLI_VIA) throw new HttpError(403, 'The tabs command cannot make an allow rule. Do it in the app.')
     const rec = this.coll.get(approvalId)
     if (!rec) throw new HttpError(404, 'No such approval')
     if (expect !== undefined && rec.actionHash && expect !== rec.actionHash) throw new HttpError(409, CARD_STALE)
