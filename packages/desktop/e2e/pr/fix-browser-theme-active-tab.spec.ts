@@ -78,6 +78,7 @@ test('glass off: the selected tab is opaque, taller and heavier than a resting o
   const on = strip.locator('.bs-tab.on').first(), off = strip.locator('.bs-tab:not(.on)').first()
   const px = (l: typeof on) => l.evaluate((el) => { const cs = getComputedStyle(el), tc = getComputedStyle(el.querySelector('.bs-title') ?? el); return { bg: cs.backgroundColor, weight: Number(tc.fontWeight), h: el.getBoundingClientRect().height } })
   await page.mouse.move(700, 500)
+  await expect.poll(async () => alpha((await px(on)).bg), { message: 'the colour transition after glass goes off has ended' }).toBeGreaterThan(0.8)
   const [a, i] = [await px(on), await px(off)]
   expect(alpha(a.bg), 'selected tab has a fill').toBeGreaterThan(0.8)
   expect(alpha(i.bg), 'resting tab is far less filled').toBeLessThan(alpha(a.bg) - 0.5)
