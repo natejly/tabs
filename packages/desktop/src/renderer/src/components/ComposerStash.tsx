@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, 
 import { clearStash, isStashKey, listStash, pushStash, stashCount, subscribeStash, takeStash, type StashDraft } from '../lib/composerStash'
 import { showToast } from '../lib/toast'
 import { Icon } from './icons'
-import { ContextMenu, Tip, type MenuItem } from '../ui'
+import { Button, ContextMenu, Tip, type MenuItem } from '../ui'
 import { t } from '../../../shared/i18n'
 
 const age = (at: number): string => { const m = Math.round((Date.now() - at) / 60_000); return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d` }
@@ -42,9 +42,9 @@ export function useComposerStash({ mac, snapshot, apply, clear, glass }: {
   }
   const button = count > 0 ? (
     <>
-      <Tip label={`Stashed drafts (${count})`} side="top"><button ref={btn} type="button" className={`btn ghost icon cshell-icon${glass ? ' g-round' : ''}`} aria-label={`Stashed drafts, ${count}`} aria-haspopup="menu" aria-expanded={!!at} onClick={open}>
+      <Tip label={`Stashed drafts (${count})`} side="top"><Button ref={btn} variant="ghost" size="sm" className={`cshell-icon${glass ? ' g-round' : ''}`} aria-label={`Stashed drafts, ${count}`} aria-haspopup="menu" aria-expanded={!!at} onClick={open}>
         <Icon name="download" /><span className="hint tnum">{count}</span>
-      </button></Tip>
+      </Button></Tip>
       {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} items={items} />}
     </>
   ) : null
