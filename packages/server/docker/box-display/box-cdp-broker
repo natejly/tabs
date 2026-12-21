@@ -8,7 +8,7 @@ fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.chmodSync(DIR, 0o700)
 fs.mkdirSync(DL, { recursive: true }) // downloads land where the Bot's shell (user box) can read them
 const log = fs.openSync('/home/chrome/log/chromium.err', 'a')
 // /usr/bin/chromium directly: bypasses the /usr/local/bin/chromium wrapper. 756 = 800 minus the 44px dock.
-const ch = spawn('/usr/bin/chromium', ['--no-sandbox', '--no-first-run', '--window-position=0,0', '--window-size=1280,756', '--user-data-dir=/home/chrome/.chrome-profile', '--remote-debugging-pipe', ...process.argv.slice(2)], { stdio: ['ignore', log, log, 'pipe', 'pipe'] })
+const ch = spawn('/usr/bin/chromium', ['--no-sandbox', '--no-first-run', '--window-position=0,0', '--window-size=1280,756', '--user-data-dir=/home/chrome/.chrome-profile', '--remote-debugging-pipe', '--force-renderer-accessibility', ...process.argv.slice(2)], { stdio: ['ignore', log, log, 'pipe', 'pipe'] })
 ch.on('exit', () => process.exit(0))
 const out = ch.stdio[3], inn = ch.stdio[4]
 const clients = new Set(), routes = new Map()

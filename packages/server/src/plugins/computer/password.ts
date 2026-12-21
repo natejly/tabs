@@ -3,6 +3,9 @@ import { boxBrowserFor as browserFor } from './browser.js'
 import type { CdpClient } from './cdp.js'
 import { attach, originOf } from './pagemap.js'
 import { SEND_VERBS } from '../boathouse-browser/policy.js'
+import { a11yEntry, atArgs, FOCUS_ARGS, helperCall, lastWindows } from './a11y.js'
+import { sandboxFor } from './sandbox.js'
+import type { Sandbox } from '../../slots.js'
 
 export type Sensitive = 'login' | 'payment' | 'send'
 
@@ -35,7 +38,7 @@ export function kindOf(f: Facts, gesture: Gesture): Sensitive | undefined {
 /** Enter or Space as the model's key/type text would press it. */
 export function gestureOf(action: unknown, text: unknown): 'enter' | 'space' | undefined {
   const t = typeof text === 'string' ? text : ''
-  if (action === 'type' || action === 'type_element') return /[\n\r]/.test(t) ? 'enter' : undefined
+  if (action === 'type' || action === 'type_element' || action === 'set_text') return /[\n\r]/.test(t) ? 'enter' : undefined
   if (action !== 'key') return undefined
   const k = t.toLowerCase().split(/[\s+]+/)
   return k.some((x) => x === 'return' || x === 'enter' || x === 'kp_enter') ? 'enter' : k.includes('space') ? 'space' : undefined
@@ -67,7 +70,76 @@ const FACTS = `((x, y) => {
   });
 })`
 
-const rank = (k?: Sensitive): number => (k === 'login' ? 3 : k === 'payment' ? 2 : k === 'send' ? 1 : 0)
+export const rank = (k?: Sensitive): number => (k === 'login' ? 3 : k === 'payment' ? 2 : k === 'send' ? 1 : 0)
+/** The stricter of two verdicts. */
+export const stricter = (a?: Sensitive, b?: Sensitive): Sensitive | undefined => (rank(b) > rank(a) ? b : a)
+
+const ENTRY_ROLES = new Set(['text', 'entry', 'password text', 'spin button', 'terminal', 'document text'])
+const BUTTON_ROLES = new Set(['push button', 'toggle button'])
+const CLICK_ACTIONS = /^(click|press|activate|jump|toggle|select|open)$/
+
+/** What the accessibility tree says about one native control, as the same Facts the page probe reports. Unknown roles are not buttons, but a control that can be pressed and has no name counts as a button (so it fails closed to `send`). */
+export function factsFromNode(n: { role: string; name: string; states: string[]; actions: string[] }): Facts {
+  const password = n.states.includes('password') || n.role === 'password text'
+  const entry = ENTRY_ROLES.has(n.role) || n.states.includes('editable')
+  const pressable = n.actions.some((a) => CLICK_ACTIONS.test(a.toLowerCase()))
+  const button = BUTTON_ROLES.has(n.role) || (!entry && pressable && !n.name.trim())
+  return { tag: button ? 'BUTTON' : entry ? 'INPUT' : 'DIV', type: password ? 'password' : '', role: n.role === 'link' ? 'link' : '', iframe: false, inForm: false, composerNear: false, pointer: false, entry, named: n.name.trim().length > 0, text: `${password ? 'password ' : ''}${n.name}`.slice(0, 200) }
+}
+
+/** The facts of the element a click lands on or Enter/Space acts on, for the box's accessibility tree. */
+type NativeNode = { role: string; name: string; states: string[]; actions: string[] }
+const nodeOf = (v: unknown): NativeNode | undefined => {
+  if (!v || typeof v !== 'object') return undefined
+  const r = v as Record<string, unknown>
+  if (typeof r.role !== 'string' || typeof r.name !== 'string') return undefined
+  const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [])
+  return { role: r.role, name: r.name, states: strs(r.states), actions: strs(r.actions) }
+}
+const inRect = (r: [number, number, number, number] | null, x: number, y: number): boolean => !!r && x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]
+
+/**
+ * A click on a native window, judged from the tree. A numbered a11y element is judged from the look it came from; a coordinate that lands inside a window that has a tree
+ * is asked of the box, and a box that cannot answer fails closed to `send`. A point in a window with no tree (or no window) is not seen: undefined.
+ */
+export async function nativeClickKind(sb: Pick<Sandbox, 'execArgv'>, id: string, input: Record<string, unknown>, ask: typeof helperCall = helperCall): Promise<Sensitive | undefined> {
+  const gestures: Gesture[] = gestureOf(input.action, input.text) ? ['click', 'enter'] : ['click']
+  const worst = (n: NativeNode): Sensitive | undefined => gestures.reduce<Sensitive | undefined>((acc, g) => stricter(acc, kindOf(factsFromNode(n), g)), undefined)
+  const n = typeof input.element === 'number' ? a11yEntry(id, input.element) : undefined
+  if (n) return worst(n)
+  const c = input.coordinate
+  if (!Array.isArray(c) || c.length !== 2 || !c.every((v) => typeof v === 'number' && Number.isInteger(v))) return undefined
+  const win = lastWindows(id).find((w) => w.a11y && inRect(w.rect, c[0] as number, c[1] as number))
+  if (!win) return undefined
+  let argv: string[]
+  try { argv = atArgs(c[0], c[1]) } catch { return 'send' }
+  const r = await ask(sb, id, win.user, argv, { timeoutSec: 10 })
+  if (r.kind !== 'ok') return 'send'
+  const j = r.json as { a11y?: unknown; node?: unknown }
+  if (j.a11y !== true) return 'send'
+  const node = nodeOf(j.node)
+  return node ? worst(node) : undefined
+}
+
+/** Enter or Space on the focused native control, judged from the tree of the focused window (the Bot's own apps). */
+export async function nativeFocusKind(sb: Pick<Sandbox, 'execArgv'>, id: string, gesture: 'enter' | 'space', ask: typeof helperCall = helperCall): Promise<Sensitive | undefined> {
+  if (!lastWindows(id).some((w) => w.a11y && w.active && w.user === 'bot')) return undefined
+  const r = await ask(sb, id, 'bot', FOCUS_ARGS, { timeoutSec: 10 })
+  if (r.kind !== 'ok') return 'send'
+  const j = r.json as { a11y?: unknown; node?: unknown }
+  const node = j.a11y === true ? nodeOf(j.node) : undefined
+  return node ? kindOf(factsFromNode(node), gesture) : undefined
+}
+
+/** Is the focused native control a password field? 'unknown' when the box could not answer; 'clear' when there is no tree to ask or an old image. */
+export async function nativePasswordGuard(sb: Pick<Sandbox, 'execArgv'>, id: string, ask: typeof helperCall = helperCall): Promise<'password' | 'clear' | 'unknown'> {
+  if (!sb.execArgv) return 'clear'
+  const r = await ask(sb, id, 'bot', FOCUS_ARGS, { timeoutSec: 10 })
+  if (r.kind === 'missing') return 'clear'
+  if (r.kind !== 'ok') return 'unknown'
+  const node = nodeOf((r.json as { node?: unknown }).node)
+  return node && factsFromNode(node).type === 'password' ? 'password' : 'clear'
+}
 
 /** Evaluate in every page target (flat sessions, as the page map does); only the visible tab answers. Throws when the browser can't be asked. */
 async function inPages(cdp: CdpClient, expr: (origin: { x: number; y: number }) => string): Promise<string[]> {
@@ -112,8 +184,21 @@ async function withCdp<T>(ctx: Ctx, id: string, f: (cdp: CdpClient) => Promise<T
   try { return await f(cdp) } finally { cdp.close() }
 }
 
-export const clickTarget = (ctx: Ctx, id: string, input: Record<string, unknown>) => withCdp(ctx, id, (cdp) => probeClick(cdp, input))
-export const focusKind = (ctx: Ctx, id: string, gesture: 'enter' | 'space') => withCdp(ctx, id, (cdp) => probeFocus(cdp, gesture))
+/** The Bot's sandbox, or undefined when there is none to ask (never throws: a missing sandbox is "not a native window we can read"). */
+const box = (ctx: Ctx, id: string): Sandbox | undefined => { try { return sandboxFor(ctx, id) } catch { return undefined } }
+
+/** The web page's verdict and the accessibility tree's; the stricter wins. A numbered native element is judged from the tree alone. */
+export async function clickTarget(ctx: Ctx, id: string, input: Record<string, unknown>): Promise<Sensitive | undefined> {
+  const sb = box(ctx, id)
+  if (sb && typeof input.element === 'number' && a11yEntry(id, input.element)) return nativeClickKind(sb, id, input)
+  const web = await withCdp(ctx, id, (cdp) => probeClick(cdp, input))
+  return stricter(web, sb ? await nativeClickKind(sb, id, input) : undefined)
+}
+export async function focusKind(ctx: Ctx, id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> {
+  const sb = box(ctx, id)
+  const web = await withCdp(ctx, id, (cdp) => probeFocus(cdp, gesture))
+  return stricter(web, sb ? await nativeFocusKind(sb, id, gesture) : undefined)
+}
 
 const FOCUSED_PASSWORD = '(() => { if (document.visibilityState !== "visible") return ""; let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement; return el instanceof HTMLInputElement && el.type === "password" ? "1" : ""; })()'
 
@@ -122,6 +207,13 @@ const FOCUSED_PASSWORD = '(() => { if (document.visibilityState !== "visible") r
  * No browser up is 'clear': nothing on the screen is a web page.
  */
 export async function passwordGuard(ctx: Ctx, id: string): Promise<'password' | 'clear' | 'unknown'> {
+  const web = await webPasswordGuard(ctx, id)
+  if (web === 'password') return web
+  const sb = box(ctx, id)
+  const native = sb ? await nativePasswordGuard(sb, id) : 'clear'
+  return native === 'password' ? native : web === 'unknown' || native === 'unknown' ? 'unknown' : 'clear'
+}
+async function webPasswordGuard(ctx: Ctx, id: string): Promise<'password' | 'clear' | 'unknown'> {
   let cdp: CdpClient | null
   try { cdp = await browserFor(ctx, id).cdp(id) } catch { return 'unknown' } // cdp() returns null when no browser is up; a throw means a live browser could not answer
   if (!cdp) return 'clear'
