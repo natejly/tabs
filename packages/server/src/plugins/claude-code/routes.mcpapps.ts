@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { cap, HttpError } from '../../util.js'
-import { allowOf, buildCsp, resultOf, withCsp } from '../mcp/app.js'
+import { allowOf, buildCsp, checkViewSize, resultOf, withCsp } from '../mcp/app.js'
 import { apps, fullName, setContext, uiTools, type Raw } from './mcpapps.js'
 import { ask } from './prompts.js'
 import { liveQuery, liveRec, save, steer } from './runner.js'
@@ -30,6 +30,7 @@ export function codeAppRoutes(app: Hono, ctx: Ctx): void {
   app.get(B, (c) => {
     const no = denyNonOwner(c); if (no) return no
     const rec = load(c)
+    checkViewSize(rec.view.html)
     const csp = buildCsp(rec.view.csp)
     return c.json({ title: rec.title, server: rec.server, html: withCsp(rec.view.html, csp), csp, allow: allowOf(rec.view.permissions), permissions: rec.view.permissions ?? {}, toolInput: rec.input, toolResult: rec.result, tool: { name: rec.tool } })
   })
