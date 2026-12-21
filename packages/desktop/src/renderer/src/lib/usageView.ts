@@ -1,4 +1,5 @@
 import { resolveTimezone } from '@boathouse/protocol'
+import { dayText } from './timeFormat'
 import type { UsageFeature, UsageRange, UsageRangeResponse } from '@boathouse/protocol'
 
 export const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
@@ -14,7 +15,7 @@ export const RANGE_DAYS: Record<UsageRange, number> = { today: 1, '7d': 7, '30d'
 export function daysFor(range: UsageRange, now: number, tz?: string): number {
   if (range !== 'month') return RANGE_DAYS[range]
   try {
-    const d = new Intl.DateTimeFormat('en-CA', { timeZone: resolveTimezone(tz), day: 'numeric' }).format(now)
+    const d = dayText(now, { timeZone: resolveTimezone(tz), day: 'numeric', numberingSystem: 'latn' })
     const n = Number(d)
     return n >= 1 && n <= 31 ? n : RANGE_DAYS.month
   } catch { return RANGE_DAYS.month }

@@ -3694,7 +3694,7 @@
  "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.": "Så att den inte längre visas i Claude Codes lista över sessioner att återuppta. En session du importerade behåller sitt ursprungliga.",
  "Soft pop": "Mjukt pop",
  "Some areas have custom permissions{v0}. They are set under Approvals by area below.": "Vissa områden har egna behörigheter{v0}. De ställs in under Godkännanden per område nedan.",
- "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.": "Vissa modeller har inget känt pris: deras anrop räknas, men kostnaden visas som 0 USD, och dagliga tak räknar bara modeller med känt pris.",
+ "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.": "Vissa modeller har inget känt pris: deras anrop räknas och kostnaden visas som 0 USD. Med ”Stoppa vid gränsen” aktiverat räknas de mot de dagliga gränserna med en uppskattning på toppmodellsnivå.",
  "Some settings are managed by your organization and cannot be changed here.": "Vissa inställningar hanteras av din organisation och kan inte ändras här.",
  "Some tools were skipped or limited:": "Vissa verktyg hoppades över eller begränsades:",
  "Someone": "Någon",

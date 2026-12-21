@@ -3700,7 +3700,7 @@
  "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.": "Так он больше не показывается в списке возобновления Claude Code. Импортированный сеанс сохраняет исходный.",
  "Soft pop": "Мягкий щелчок",
  "Some areas have custom permissions{v0}. They are set under Approvals by area below.": "У некоторых областей особые разрешения{v0}. Они задаются ниже в разделе «Подтверждения по областям».",
- "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.": "У некоторых моделей нет известной цены: их вызовы учитываются, стоимость показывается как $0, а суточные лимиты учитывают только модели с известной ценой.",
+ "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.": "У некоторых моделей нет известной цены: их вызовы учитываются, а стоимость показывается как $0. Если включено «Остановиться на лимите», в суточных лимитах они учитываются по оценке на уровне передовых моделей.",
  "Some settings are managed by your organization and cannot be changed here.": "Некоторые настройки управляются вашей организацией и не могут быть изменены здесь.",
  "Some tools were skipped or limited:": "Некоторые инструменты пропущены или ограничены:",
  "Someone": "Кто-то",
