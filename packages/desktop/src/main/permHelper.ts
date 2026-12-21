@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { filesState } from './permsProbe'
 import { listWindows } from './snapBin'
 import { helperAction, helperBounds } from './snapShotLogic'
+import { windowBg } from './window'
 
 export type HelperKind = 'files' | 'screen' | 'accessibility'
 const POLL_MS = 700
@@ -32,7 +33,7 @@ export function showPermissionHelper(kind: HelperKind | null): void {
   close()
   const name = app.getName()
   const w = new BrowserWindow({
-    width: 340, height: 92, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, show: false, alwaysOnTop: true, hasShadow: true, roundedCorners: true,
+    width: 340, height: 92, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, show: false, alwaysOnTop: true, hasShadow: true, roundedCorners: true, backgroundColor: windowBg(),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   win = w
@@ -40,7 +41,7 @@ export function showPermissionHelper(kind: HelperKind | null): void {
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   const icon = nativeImage.createFromPath(join(__dirname, '../../build/icon.png')).resize({ width: 40 })
   // Pressing the icon navigates to tabs-helper://drag; main cancels that and starts a native file drag of the app (unverified on a real Settings window).
-  const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:13px -apple-system,system-ui;background:#2b2b2e;color:#f5f5f7;display:flex;align-items:center;gap:12px;padding:0 14px;height:92px;-webkit-user-select:none}a{display:block;line-height:0}img{width:40px;height:40px}p{margin:0}small{color:#a1a1a6}</style><a id="d" href="tabs-helper://drag" draggable="false"><img draggable="false" src="${icon.toDataURL()}" alt=""></a><p><b>Drag ${esc(name)} into the list above</b><br><small>to allow ${TITLE[kind]}. <a style="display:inline;color:#6cb4ff" href="tabs-helper://reveal">Show in Finder</a></small></p><script>document.getElementById('d').onmousedown=function(){location.href='tabs-helper://drag'}</script>`
+  const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:13px system-ui;color-scheme:light dark;background:Canvas;color:CanvasText;display:flex;align-items:center;gap:12px;padding:0 14px;height:92px;-webkit-user-select:none}a{display:block;line-height:0}img{width:40px;height:40px}p{margin:0}small{color:GrayText}</style><a id="d" href="tabs-helper://drag" draggable="false"><img draggable="false" src="${icon.toDataURL()}" alt=""></a><p><b>Drag ${esc(name)} into the list above</b><br><small>to allow ${TITLE[kind]}. <a style="display:inline;color:LinkText" href="tabs-helper://reveal">Show in Finder</a></small></p><script>document.getElementById('d').onmousedown=function(){location.href='tabs-helper://drag'}</script>`
   void w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   const act = (url: string): boolean => {
     const a = helperAction(url)

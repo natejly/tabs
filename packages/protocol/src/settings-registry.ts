@@ -64,7 +64,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // General
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
   e('general.keep-awake', 'Keep this Mac awake while work runs', 'general', { scope: 'mac', key: 'keepAwake', kw: ['sleep', 'caffeinate', 'power', 'suspend', 'runs'] }),
-  e('general.hold-to-quit', 'Hold ⌘Q to quit', 'general', { scope: 'mac', key: 'warnBeforeQuit', kw: ['quit', 'warn before quitting', 'confirm', 'double press', 'command q'] }),
+  e('general.hold-to-quit', 'Warn before quitting', 'general', { scope: 'mac', key: 'warnBeforeQuit', kw: ['quit', 'hold to quit', 'hold command q', 'confirm', 'double press', 'command q'], was: ['Hold ⌘Q to quit'] }),
   e('general.quit-mode', 'Quit shortcut', 'general', { scope: 'mac', key: 'quitMode', cond: true, kw: ['quit', 'command q', 'hold', 'double press', 'press twice', 'warn before quitting'] }),
   e('general.power-check', 'Check power state every', 'general', { scope: 'mac', key: 'powerCheckSeconds', kw: ['battery', 'low power mode', 'screen lock', 'poll', 'interval', 'seconds', 'background', 'power monitor'] }),
   e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'performance', 'indexing', 'battery', 'background'] }),
