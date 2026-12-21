@@ -39,12 +39,17 @@ export const localKey = (ctx: Ctx): string | undefined => {
   if (!s.enc) return undefined
   try { const k = open(ctx.cfg.dataRoot, s.enc); rememberSecret(k); return k } catch { return undefined }
 }
-const sameOrigin = (a: string, b: string): boolean => { try { return new URL(a).origin === new URL(b).origin } catch { return false } }
+/** The key for a request about to go to `base`: the saved one only for the saved "Other server", never for Ollama, llama.cpp, LM Studio, MLX, LiteLLM or any other address. */
+export function keyForBase(ctx: Ctx, base: string): string | undefined {
+  const url = saved(ctx).url
+  if (!url || !base || baseFor('openai-compat', url) !== base.replace(/\/$/, '')) return undefined
+  return localKey(ctx)
+}
 export function saveEndpoint(ctx: Ctx, url: string, key?: string, models?: string[]): void {
   const prev = saved(ctx)
   const next: Saved = { url: url.replace(/\/$/, '') }
   if (key) { rememberSecret(key); next.enc = seal(ctx.cfg.dataRoot, key); next.last4 = key.slice(-4) }
-  else if (prev.enc && sameOrigin(prev.url, next.url)) { next.enc = prev.enc; next.last4 = prev.last4 } // a saved key never follows the owner to another host
+  else if (prev.enc && prev.url && next.url === prev.url) { next.enc = prev.enc; next.last4 = prev.last4 } // a key belongs to the address it was typed for: a new or cleared address starts without one
   const ids = models ?? prev.models
   if (ids?.length) next.models = ids
   forgetResolvedBase(prev.url); forgetResolvedBase(next.url)
@@ -66,8 +71,8 @@ export function runtimeRows(ctx: Ctx): RuntimeRow[] {
 
 export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
   const base = () => baseFor(id, endpointOf(ctx))
-  const key = () => localKey(ctx) || 'local'
-  const live = () => detectRuntime(id, { endpoint: endpointOf(ctx), key: localKey(ctx) }).then((s) => { setCachedStatus(id, s); return s })
+  const key = () => (id === 'openai-compat' ? keyForBase(ctx, base()) : undefined) || 'local'
+  const live = () => detectRuntime(id, { endpoint: endpointOf(ctx), key: id === 'openai-compat' ? localKey(ctx) : undefined }).then((s) => { setCachedStatus(id, s); return s })
   const rt: LocalRuntime = {
     detect: live,
     listModels: () => listAt(base(), fetch, id === 'openai-compat' ? localKey(ctx) : undefined),
