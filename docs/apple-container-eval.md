@@ -20,19 +20,19 @@ Until `container` is on `PATH`, Settings › Computer leaves **Apple containers*
 
 ## Image
 
-`packages/server/docker/box-display/Dockerfile` is an ordinary OCI image (`FROM node:20-bookworm`, pinned apt packages, no `EXPOSE`). Apple's CLI consumes and produces OCI images, so the same Dockerfile is the right image. The tag is `boathouse-box-display:3`.
+`packages/server/docker/box-display/Dockerfile` is an ordinary OCI image (`FROM node:20-bookworm`, pinned apt packages, no `EXPOSE`). Apple's CLI consumes and produces OCI images, so the same Dockerfile is the right image. The tag is `boathouse-box-display:4`.
 
 The two tools do not share a content store. A image Docker already built is invisible to `container` until it is loaded or built there:
 
 ```bash
-docker save -o /tmp/boathouse-box-display.tar boathouse-box-display:3
+docker save -o /tmp/boathouse-box-display.tar boathouse-box-display:4
 container image load --input /tmp/boathouse-box-display.tar
 ```
 
 or, with no Docker image to copy:
 
 ```bash
-container build -t boathouse-box-display:3 packages/server/docker/box-display
+container build -t boathouse-box-display:4 packages/server/docker/box-display
 ```
 
 If that tag is missing, a new box falls back to `node:20-bookworm` (pulled by `container`) and the screen stays unavailable, same as Docker. The node image is multi-arch; on this Mac the arm64 variant is the one that runs. The Dockerfile does not need Rosetta.
