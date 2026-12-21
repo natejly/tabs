@@ -34,6 +34,8 @@ export interface TabKind {
   tip?(tab: StageItem): string | undefined
   title?(tab: StageItem): string
   component: ComponentType<TabViewProps>
+  /** The family this kind belongs to (a plain name, e.g. one a plugin owns), or a function of the item when only some items do. Read through `scopeOf` (lib/tabScope.ts); a kind with none is general. */
+  scope?: string | ((tab: StageItem) => string | undefined)
   canClose?(tab: StageItem, env: TabCloseEnv): boolean | Promise<boolean>
   onClose?(tab: StageItem, env: TabCloseEnv): void | Promise<void>
 }

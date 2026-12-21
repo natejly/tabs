@@ -44,6 +44,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   tools: ToolDef[]
   /** Stays out of a new Bot's starting list (and out of "On for new Bots") even when `defaultEnabled`; the owner adds it per Bot. Stored Bots are never touched. */
   optIn?: boolean
+  /** Installable apps are turned on for every Bot when first seen. `false` skips that: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
+  autoEnable?: false
   /** Slot implementations this plugin offers (built-in plugins only). */
   provides?: Provision[]
   /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */

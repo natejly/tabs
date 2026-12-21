@@ -1,7 +1,8 @@
 import type { BotFile } from '@boathouse/protocol'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
-import { EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { useFieldExtensions } from '../../lib/fieldExtensions'
 import { EditorView, keymap } from '@codemirror/view'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -141,6 +142,11 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   }, [session])
   const onBlur = () => setTimeout(() => { if (!rootEl.current?.contains(document.activeElement) || !document.hasFocus()) void session.end() }, 200)
 
+  const fx = useFieldExtensions({ surface: isMd ? 'markdown' : 'code', kind: 'cm', path: file.name, agentId: agentId ?? file.agentId })
+  const fxSlot = useRef(new Compartment()).current // plugin-added extensions; reconfigured when they arrive late
+  const fxRef = useRef(fx.cm)
+  fxRef.current = fx.cm
+  useEffect(() => { cm.current?.dispatch({ effects: fxSlot.reconfigure(fx.cm) }) }, [fx.cm, view]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (view === 'inplace') return
     const ext: Extension[] = [
@@ -157,6 +163,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
         if (body === textRef.current) return // programmatic replace
         userText(body)
       }),
+      fxSlot.of(fxRef.current), // last: the host's own keys above keep their precedence unless a plugin sets its own
     ]
     const v = new EditorView({ state: EditorState.create({ doc: textRef.current, extensions: ext }), parent: host.current! })
     cm.current = v
