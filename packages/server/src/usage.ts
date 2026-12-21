@@ -229,7 +229,14 @@ export class Usage {
   }
   /** Mark a Bot (or '' for the global cap) as budget-paused for today. `daily` = a daily USD cap did it, so isPaused re-checks the cap (a raised cap or Stop-at-limit off lifts it at once). */
   pause(agentId: string, o: { daily?: boolean } = {}): void {
-    kvSet(this.db, 'budgetPaused', JSON.stringify({ ...this.flags(), [agentId]: o.daily ? `${this.today()}|daily` : this.today() }))
+    const f = this.flags(), today = this.today()
+    const [day, kind] = (f[agentId] ?? '').split('|')
+    // Flag per key: `<day>` plain, `<day>|daily` a daily cap, `<day>|both` both. One cause never replaces the other (either order).
+    const had = day === today ? (kind === 'both' ? 'both' : kind === 'daily' ? 'daily' : 'plain') : undefined
+    const now = o.daily ? 'daily' : 'plain'
+    const next = had && had !== now ? 'both' : now
+    f[agentId] = next === 'plain' ? today : `${today}|${next}`
+    kvSet(this.db, 'budgetPaused', JSON.stringify(f))
   }
   /** True while paused for today's cap (clears itself when the day rolls over, or when a daily cap that caused it is no longer reached). */
   isPaused(agentId: string): boolean {
@@ -239,7 +246,13 @@ export class Usage {
     for (const key of agentId ? [agentId, ''] : ['']) {
       const v = f[key]
       if (v === undefined || v.split('|')[0] !== today) continue
-      if (v.endsWith('|daily') && !this.check(key || undefined)) { delete f[key]; kvSet(this.db, 'budgetPaused', JSON.stringify(f)); continue } // check() only reads the ledger: it never pauses
+      const kind = v.split('|')[1]
+      if ((kind === 'daily' || kind === 'both') && !this.check(key || undefined)) { // check() only reads the ledger: it never pauses
+        // Lifting the daily cap clears only what that cap caused: a plain pause for today stays.
+        if (kind === 'daily') delete f[key]; else f[key] = today
+        kvSet(this.db, 'budgetPaused', JSON.stringify(f))
+        if (kind === 'daily') continue
+      }
       paused = true
     }
     return paused
