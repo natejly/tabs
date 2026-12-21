@@ -4,7 +4,7 @@ import { useApp } from '../context'
 import { t } from '../../../shared/i18n'
 import { rich } from '../lib/i18nRich'
 import { stageText } from '../plugins/sshenv/ssh'
-import { remoteBehind, summarize, useDesktopUpdate, useProviderUpdates, useRemoteServers } from '../lib/updates'
+import { nothingToUpdateLine, remoteBehind, summarize, useDesktopUpdate, useProviderUpdates, useRemoteServers } from '../lib/updates'
 import { Button, Dialog } from '../ui'
 
 type Step = 'confirm' | 'working' | 'restart' | 'done'
@@ -65,7 +65,7 @@ export function UpdateEverything({ onClose }: { onClose: () => void }) {
         : step === 'restart' ? <><Button variant="ghost" onClick={onClose}>{t('Later')}</Button><Button variant="primary" onClick={() => void window.desktop.updates?.install()}>{t('Restart now')}</Button></>
         : <Button variant="primary" onClick={onClose}>{t('Done')}</Button>}>
       {err && <p className="hint" role="alert">{err}</p>}
-      {step === 'confirm' && !sum.show && <p>{t('Everything is up to date.')}</p>}
+      {step === 'confirm' && !sum.show && <p role="status">{nothingToUpdateLine(app)}</p>}
       {step === 'confirm' && sum.show && (
         <ul className="set-list">
           {sum.app && <li>{t('Tabs {v0} (restarts the app)', { v0: app?.next ?? 'update' })}</li>}
