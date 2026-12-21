@@ -5,12 +5,11 @@ import { AddMcpDialog } from '../components/apps/AddMcpDialog'
 import { ConnectIntegrationDialog } from '../components/apps/ConnectIntegrationDialog'
 import { IntegrationCard } from '../components/apps/IntegrationCard'
 import { IntegrationStub } from '../components/apps/IntegrationStub'
-import { Icon } from '../components/icons'
 import { cardState, connectable, groupItems, rowOf, signInAgain, type CardAction } from '../lib/integrations'
 import { useAppsFilter } from '../lib/appsFilter'
 import { on } from '../lib/bus'
 import { takeIntegration } from '../lib/tour'
-import { Banner, EmptyState, SkeletonList } from '../ui'
+import { Banner, Button, EmptyState, SkeletonList } from '../ui'
 import { t } from '../../../shared/i18n'
 
 /** Settings > Integrations: the catalog of services a Bot can connect to, one card each, with a one-click Connect. Hand-added MCP servers stay on Connections > Apps. */
@@ -77,7 +76,10 @@ export function IntegrationsPage() {
           {q && groups.length === 0 && <EmptyState title={t('No matches')} />}
           <section className="sec" aria-label={t('Custom')}>
             <div className="app-grid">
-              <button type="button" className="app-card app-add" data-setting="integrations.add-server" onClick={() => setDialog('custom')}><Icon name="plus" size={16} /> <span className="stack"><span>{t('Add a custom server')}</span><span className="hint">{t('For developers: connect an MCP server.')}</span></span></button>
+              <div className="row gap wrap" data-setting="integrations.add-server">
+                <Button type="button" icon="plus" onClick={() => setDialog('custom')}>{t('Add a custom server')}</Button>
+                <span className="hint">{t('For developers: connect an MCP server.')}</span>
+              </div>
             </div>
           </section>
         </div>
