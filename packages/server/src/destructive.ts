@@ -150,7 +150,7 @@ const gitLongOpt = (x: string, full: string): boolean => {
   return n.length >= 3 && full.startsWith(n)
 }
 /** Subcommands that run a program of their own, serve, schedule or drive a foreign tool whatever their options say. */
-const GIT_ALWAYS_RUNS = new Set(['filter-branch', 'filter-repo', 'daemon', 'instaweb', 'http-backend', 'receive-pack', 'shell', 'web--browse', 'remote-ext', 'remote-fd', 'for-each-repo', 'svn', 'p4', 'cvsimport', 'cvsexportcommit', 'cvsserver', 'archimport', 'scalar'])
+const GIT_ALWAYS_RUNS = new Set(['filter-branch', 'filter-repo', 'daemon', 'instaweb', 'http-backend', 'receive-pack', 'shell', 'web--browse', 'remote-ext', 'remote-fd', 'for-each-repo', 'svn', 'p4', 'cvsimport', 'cvsexportcommit', 'cvsserver', 'archimport', 'scalar', 'merge-index'])
 /** Subcommands that take a remote URL: a `name::address` URL runs the program git-remote-name (`ext::sh -c ..`, `fd::`). */
 const GIT_REMOTE_SUBS = new Set(['clone', 'fetch', 'pull', 'push', 'ls-remote', 'remote', 'archive', 'submodule', 'fetch-pack', 'send-pack'])
 /** `clone` and `init` options that run something or set config inside the new repository: `-c`/`--config` (read like the global `-c`), `--template` (its hooks run during the clone), `clone -u`. */
