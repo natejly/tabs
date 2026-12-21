@@ -1,6 +1,6 @@
 // TAB-4: ghost text in the markdown editor (a CodeMirror field) and the rich composer, against a fake /api/complete.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, SHOWN_CHAT, test } from '../fixtures'
+import { expect, SHOWN_CHAT, setMainSize, test } from '../fixtures'
 import { fakeComplete } from '../fakeComplete'
 import { openLibraryFile } from '../library'
 import { shotPath } from '../shot'
@@ -137,6 +137,35 @@ test('markdown editor: the caret line and the lines above do not move while a 3-
   await expect(editor).toBeVisible()
 })
 
+test('markdown editor at the smallest window (760x480): a wrapped 2-line ghost starts at the same x as the text; screenshot', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  const theme = test.info().project.name.replace(/^small-/, '')
+  const api = call(env)
+  const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+  await api('POST', '/api/files', { agentId: bot.id, name: `wrap-${theme}.md`, text: '' })
+  await fakeComplete(page, { reply: () => ({ text: ' and then some more words to wrap the line\nsecond ghost line' }) })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await setMainSize(env.app, page, 760, 480)
+  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([760, 480])
+  await openEditor(page, `wrap-${theme}.md`)
+  await page.keyboard.type(SENT)
+  await expect(page.locator('.cm-content .ig-ghost-block')).toBeVisible({ timeout: 5000 })
+  const r = await page.evaluate(() => {
+    const line = document.querySelector('.cm-content .cm-line') as HTMLElement
+    const pad = parseFloat(getComputedStyle(line).paddingLeft)
+    const textLeft = line.getBoundingClientRect().left + pad
+    const block = document.querySelector('.cm-content .ig-ghost-block') as HTMLElement
+    const first = block.firstElementChild as HTMLElement
+    const range = document.createRange(); range.selectNodeContents(first)
+    const content = document.querySelector('.cm-content') as HTMLElement
+    return { textLeft, pad, secondLeft: range.getBoundingClientRect().left, contentLeft: content.getBoundingClientRect().left }
+  })
+  expect(r.pad).toBeGreaterThan(0)
+  expect(Math.abs(r.secondLeft - r.textLeft)).toBeLessThan(0.5) // line 2 starts where line 1's text does
+  expect(r.secondLeft).toBeGreaterThan(r.contentLeft + 2) // not flush against the editor's edge
+  await page.screenshot({ path: shotPath('TAB-4', `ghost-wrap2-${theme}-760x480.png`) })
+})
+
 test('ghost colour is the --text-3 token at full opacity (project theme); screenshot', async ({ page, env }) => {
       const theme = test.info().project.name.replace(/^small-/, '')
       test.setTimeout(150_000)
@@ -200,6 +229,15 @@ test('rich composer: ghost after 12 characters; Esc dismisses it and does not in
     await expect(ghosts.first()).toBeVisible({ timeout: 5000 })
     await expect(page.locator(`${SHOWN_CHAT} .composer .cm-content .cm-line`).first()).toContainText('a draft that is long enough')
     await page.screenshot({ path: shotPath('TAB-4', `composer-ghost3-running-${theme}-900x600.png`) })
+
+    // the app's smallest window (760x480): the 3-line ghost still shows, then back to the project size
+    await setMainSize(env.app, page, 760, 480)
+    await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([760, 480])
+    await expect(ghosts.first()).toBeVisible()
+    await page.screenshot({ path: shotPath('TAB-4', `composer-ghost3-running-${theme}-760x480.png`) })
+    await setMainSize(env.app, page, 900, 600)
+    await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([900, 600])
+    await expect(ghosts.first()).toBeVisible()
 
     // Esc with a ghost showing dismisses it and sends no interrupt; the turn keeps running
     await page.keyboard.press('Escape')

@@ -10,10 +10,15 @@ export const accepted = Annotation.define<boolean>()
 class GhostWidget extends WidgetType {
   constructor(readonly lines: string[], readonly block: boolean) { super() }
   eq(o: GhostWidget) { return o.block === this.block && o.lines.join('\n') === this.lines.join('\n') }
-  toDOM() {
+  toDOM(view?: EditorView) {
     const el = document.createElement(this.block ? 'div' : 'span')
     el.className = this.block ? 'ig-ghost ig-ghost-block' : 'ig-ghost'
     el.setAttribute('aria-hidden', 'true')
+    // A block widget sits outside `.cm-line`, so it gets none of the line's horizontal padding: copy the host theme's value (docs editor: var(--s-3); composer: 0) so line 2 starts where line 1 does.
+    if (this.block && view) {
+      const line = view.contentDOM.querySelector('.cm-line')
+      if (line) { const s = getComputedStyle(line); el.style.paddingLeft = s.paddingLeft; el.style.paddingRight = s.paddingRight }
+    }
     // Plain text only: a `<b>` in a suggestion is drawn as the characters it is.
     if (this.block) for (const l of this.lines) { const d = document.createElement('div'); d.textContent = l || '​'; el.appendChild(d) }
     else el.textContent = this.lines[0] ?? ''
