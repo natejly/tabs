@@ -38,7 +38,7 @@ async function rig() {
   let acks: string[] = []
   const pump = setInterval(() => { for (const r of ctx.bridge.poll('sliger', acks, 10)) { acks.push(r.id); void ex.handle(r.frame) } }, 5)
   const rec = { id: 's1', agentId: 'a1', cwd: root, repoId: 'r', remote: true, machineId: 'sliger' }
-  ;(ctx as { store: unknown }).store = () => ({ get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] })
+  ;(ctx as { store: unknown }).store = (n: string) => n === 'claude_code_sessions' ? { get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] } : { get: () => undefined, list: () => [] }
   return { ctx, ex, done: () => { clearInterval(pump); ex.cancelAll(); cleanup() } }
 }
 const until = async (fn: () => unknown, ms = 5000) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error('timeout: ' + fn.toString()); await new Promise((r) => setTimeout(r, 10)) } }

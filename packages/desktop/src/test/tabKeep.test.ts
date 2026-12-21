@@ -33,7 +33,7 @@ test('Browser tabs are capped, every other viewed tab is kept until closed; a ta
 test('scroll: positions are saved by tree path and put back, even when content arrives late', async () => {
   const mk = (h: number) => {
     const root: any = { children: [] as any[], parentElement: null }
-    const box: any = { children: [], parentElement: root, scrollTop: 0, scrollLeft: 0, _h: h, addEventListener() {}, removeEventListener() {} }
+    const box: any = { children: [], parentElement: root, scrollTop: 0, scrollLeft: 0, _h: h, addEventListener() {}, removeEventListener() {}, hasAttribute() { return false } }
     Object.defineProperty(box, 'scrollTop', { get() { return this._t ?? 0 }, set(v) { this._t = Math.min(v, this._h) }, configurable: true })
     root.children.push(box)
     root.addEventListener = () => {}; root.removeEventListener = () => {}
