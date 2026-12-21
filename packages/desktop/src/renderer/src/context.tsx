@@ -567,6 +567,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (b.kind === 'approval' || (b.kind === 'widget' && b.pluginId === 'claude-code')) emit('code:update', { agentId: e.agentId }) // a coding card or approval changed: the open coding tab re-reads
         if (b.kind === 'approval') refreshPending() // an ask arrived or was answered (here or elsewhere): the Waiting list and bell follow the event, not the 1.5 s poll
         moments.current.entry(e)
+        emit('entry', e) // views that must not hold a stream of their own listen on the bus
         applyLive(chatKey(e.agentId, e.sessionId), e) // a hidden chat shows this at once when it comes back (lib/chatCache); no React state
         const { view: v, selectedId: sel } = viewRef.current
         const flag = watcher.current.flags(e, v === 'chat' ? sel : null)
