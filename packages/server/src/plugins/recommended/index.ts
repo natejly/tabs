@@ -13,9 +13,9 @@ const dismissed = (ctx: Ctx) => ctx.store<{ id: string }>(COLL)
 const view = (ctx: Ctx) => {
   const stored = servers(ctx).list()
   const pluginOf = (r: Rec) => (r.how.kind === 'app' ? ctx.plugins.get(r.how.pluginId) : r.how.kind === 'navigate' ? ctx.plugins.get(r.id) : undefined)
-  const registered = (r: Rec) => r.how.kind !== 'app' && r.how.kind !== 'navigate' ? true : !!pluginOf(r)
+  const registered = (r: Rec) => r.integration ? true : r.how.kind !== 'app' && r.how.kind !== 'navigate' ? true : !!pluginOf(r)
   return recommend(CATALOG.filter(registered), {
-    connected: (r) => r.how.kind === 'mcp' || r.how.kind === 'local' ? hasMcp(stored, r) : r.done ? r.done(ctx) : pluginOf(r) ? ctx.plugins.status(pluginOf(r)!).state === 'ready' : false,
+    connected: (r) => r.integration || r.how.kind === 'mcp' || r.how.kind === 'local' ? hasMcp(stored, r) : r.done ? r.done(ctx) : pluginOf(r) ? ctx.plugins.status(pluginOf(r)!).state === 'ready' : false,
     dismissed: new Set(dismissed(ctx).list().map((d) => d.id)),
     sandbox: sandboxAvailable(),
     blocked: (r) => { const m = r.how.kind === 'app' ? pluginOf(r) : undefined; return m && ctx.plugins.isOff(m.id) ? `${m.name} is turned off in Settings.` : undefined },

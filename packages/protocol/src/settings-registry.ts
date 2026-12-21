@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | 'snapshots' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'integrations' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | 'snapshots' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -198,7 +198,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'safety', { g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, kw: ['approval mode', 'per-action'] })),
 
   // Apps
-  e('apps.list', 'Apps', 'connections', { ios: true, kw: ['accounts', 'google', 'mcp', 'integrations'], was: ['Plugins'] }),
+  e('apps.list', 'Apps', 'connections', { ios: true, kw: ['accounts', 'google', 'mcp'], was: ['Plugins'] }),
+  e('integrations.list', 'Integrations', 'integrations', { kw: ['slack', 'notion', 'linear', 'sentry', 'airtable', 'mcp', 'connect', 'sign in', 'accounts', 'services', 'integrations'] }),
+  e('integrations.add-server', 'Add a custom server', 'integrations', { kw: ['mcp', 'connect', 'server', 'custom', 'url'] }),
   e('apps.add-server', 'Add a custom app', 'connections', { kw: ['mcp', 'connect', 'server'], was: ['Add server'] }),
   e('apps.plugins', 'Built-in features', 'advanced/engines', { tier: 'dev', kw: ['packages', 'built in', 'plugins'], was: ['Plugins'] }),
   e('apps.recommended', 'Recommended', 'connections', { kw: ['suggested', 'connect', 'github', 'gmail', 'linear'] }),
