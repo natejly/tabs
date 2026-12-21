@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell, systemPreferences, type MenuItemConstructorOptions } from 'electron'
 import { type MenuTpl } from './menuLogic'
 import { buildAppMenu } from './appMenu'
-import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
+import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, parseSnippetUrl, SNIPPET_CSP, snippetHtml, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
@@ -35,12 +35,14 @@ import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './serve
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
 import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
+import { hideWindow } from './windowLifecycleLogic'
 import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { installSystemLook } from './systemPrefs'
 import { checkForUpdatesNow, checkFromMenu, startUpdater } from './updater'
-import { createWindow, lockDownSession } from './window'
+import { createWindow, lockDownSession, setAppTheme } from './window'
+import { getSavedTheme } from './local-settings'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
 import { installWebGuard } from './web'
@@ -110,6 +112,11 @@ async function serveCanvas(url: string): Promise<Response> {
   if (isKitUrl(url)) {
     try { return new Response(await readFile(join(app.getAppPath(), 'out/canvas-kit/runtime.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff' } }) } catch { return new Response('Kit not built', { status: 404 }) }
   }
+  const snip = parseSnippetUrl(url)
+  if (snip) {
+    const html = snippetHtml(snip)
+    return html === undefined ? new Response('Not found', { status: 404 }) : new Response(withRtcStub(html) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': SNIPPET_CSP, 'x-content-type-options': 'nosniff' } })
+  }
   const f = parseFileUrl(url)
   if (f) {
     try {
@@ -150,7 +157,7 @@ function open(): BrowserWindow {
     e.preventDefault()
     if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // anything holding the mic must let go
     // While recording, ask first; "Stop and close" stops capture, then hides as usual.
-    void meetingsSlot.onClose().then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
+    void meetingsSlot.onClose().then((keep) => { if (!keep) hideWindow(win) }) // stay alive in the tray; a full screen window leaves full screen first (an empty Space otherwise)
   })
   // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
   win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
@@ -161,13 +168,15 @@ function open(): BrowserWindow {
   return win
 }
 
-function showMain() {
+/** Brings the main window back. `steal` is for a request from another app (a link, a second launch, a notification, the tray); a Dock click is already an activation and needs none. */
+function showFront(steal: boolean) {
   if (!mainWindow) return void open()
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
-  if (process.platform === 'darwin') app.focus({ steal: true }) // come to front from another app
+  if (steal && process.platform === 'darwin') app.focus({ steal: true }) // come to front from another app
   mainWindow.focus()
 }
+function showMain() { showFront(true) }
 
 function quit() {
   lifecycle.isQuitting = true
@@ -253,6 +262,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   installCrashReporting()
   void app.whenReady().then(() => {
     applyActivationPolicy(app, process.env, process.platform)
+    setAppTheme(getSavedTheme()) // before the first window: a Light theme on a dark Mac opens light (NM-019)
     lockDownSession()
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
@@ -326,7 +336,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         .catch((e) => console.error('[desktop] screenshot:', e))
         .finally(() => { if (process.env.BOATHOUSE_SCREENSHOT_QUIT === '1') quit() })
     }
-    app.on('activate', showMain)
+    app.on('activate', () => showFront(false))
     app.on('browser-window-focus', clearBounces)
     startUpdater()
   })

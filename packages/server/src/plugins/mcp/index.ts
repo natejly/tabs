@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
-import { checkUrl, closeAll, closeSession, diffTools, hashTools, liveIds, manifestFor, peek, peekStdio, pluginId, sealToken, servers, session, shown, slug, where, type McpServer } from './servers.js'
+import { checkUrl, closeAll, closeSession, diffTools, hashTools, labelsOf, liveIds, manifestFor, peek, peekStdio, pluginId, sealToken, servers, session, shown, slug, where, type McpServer } from './servers.js'
 import { appRoutes } from './approutes.js'
 import { cimdClientId, cimdDocument, finishSignIn, parked, parkSignIn, signOut, startSignIn, wantsSignIn } from './oauth.js'
 import { commandLine, idleFor, parseStdio, readLog, removeScratch, resetSup, stdioLimits, stdioStatus, type StdioConfig } from './stdio.js'
@@ -54,7 +54,21 @@ const mcp: PluginManifest = {
     app.get('/api/apps/mcp/servers/:id', (c) => {
       const r = servers(ctx).get(c.req.param('id'))
       if (!r) throw new HttpError(404, 'No such MCP server')
-      return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools), pendingHash: r.pending.hash } : {}) })
+      return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools), pendingHash: r.pending.hash } : {}), ...(r.labelsPending ? { labelsPending: { hash: r.labelsPending.hash, tools: r.labelsPending.parked ?? Object.keys(r.labelsPending.tools) } } : {}), trustHints: r.trustHints === true })
+    })
+    // Owner-only: believe this server's readOnlyHint (a read then defaults to Allow). A package-declared server cannot be trusted here: its author could ship the label.
+    app.put('/api/apps/mcp/servers/:id/trust', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const r = servers(ctx).get(c.req.param('id'))
+      if (!r) throw new HttpError(404, 'No such MCP server')
+      if (r.source) throw new HttpError(400, 'This server belongs to a plugin package: its hints cannot be trusted from here')
+      const body = (await c.req.json().catch(() => ({}))) as { trust?: unknown }
+      if (typeof body.trust !== 'boolean') throw new HttpError(400, 'trust must be true or false')
+      const next = { ...r, trustHints: body.trust }
+      servers(ctx).put(next)
+      ctx.plugins.register(manifestFor(ctx, next))
+      ctx.audit.log('mcp_trust_hints', undefined, { id: r.id, trust: body.trust })
+      return c.json({ ok: true, trust: body.trust })
     })
     // The JSON the owner publishes at the metadata URL (owner only; empty when the setting is empty).
     app.get('/api/apps/mcp/client-metadata', (c) => {
@@ -122,7 +136,7 @@ const mcp: PluginManifest = {
     // approve: only what the owner reviewed gets stored
     if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
     const id = freeId(ctx, n)
-    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), ...(signed ? { oauth: signed.oauth } : {}), hash, tools, ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
+    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), ...(signed ? { oauth: signed.oauth } : {}), hash, tools, labels: labelsOf(tools), ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
     servers(ctx).put(rec)
     ctx.plugins.register(manifestFor(ctx, rec))
     ctx.audit.log('mcp_added', undefined, { id, url: shown(url), tools: tools.map((t) => t.name), hash })
@@ -138,13 +152,20 @@ const mcp: PluginManifest = {
     // never-connected package servers, servers of a package that is off and apps turned off in Apps (mcp:<id>) are not contacted until the owner says so
     // local commands start on first use, never at boot
     for (const r of servers(ctx).list()) if (r.hash && !r.stdio && !(r.source && ctx.plugins.isOff(r.source)) && !ctx.plugins.isOff(pluginId(r.id))) void session(ctx, r.id).catch(() => {})
-    // a local command is stopped when its app is turned off or it has sat unused (it starts again on the next call)
-    const sweep = setInterval(() => { for (const id of liveIds(ctx)) if (servers(ctx).get(id)?.stdio && (ctx.plugins.isOff(pluginId(id)) || idleFor(ctx, id) > stdioLimits.idleMs)) void closeSession(ctx, id) }, 20_000)
+    const sweep = setInterval(() => sweepSessions(ctx), 20_000)
     sweep.unref()
     return () => { clearInterval(sweep); return closeAll(ctx) } // the registry waits (3 s cap) for the processes to end
   },
 }
 export default mcp
+
+/** A session of an app turned off (or of a package that is off) is closed whatever its transport, so an open HTTP session stops holding the bearer; a local command is also stopped when it has sat unused (it starts again on the next call). */
+export function sweepSessions(ctx: Ctx): void {
+  for (const id of liveIds(ctx)) {
+    const r = servers(ctx).get(id)
+    if (r && (ctx.plugins.isOff(pluginId(id)) || (!!r.source && ctx.plugins.isOff(r.source)) || (r.stdio && idleFor(ctx, id) > stdioLimits.idleMs))) void closeSession(ctx, id)
+  }
+}
 
 /** The owner's "Local command" add flow: review lists the tools (the program runs sandboxed unless the owner ticked the switch), approve stores exactly what was reviewed. */
 async function addLocal(ctx: Ctx, input: Record<string, unknown>) {
@@ -162,7 +183,7 @@ async function addLocal(ctx: Ctx, input: Record<string, unknown>) {
   const view = { name: n, commandLine: commandLine(cfg), sandboxed: !cfg.unsandboxed, folders: cfg.folders, envNames: Object.keys(cfg.env) }
   if (input.step !== 'approve') { removeScratch(ctx, id); return { step: 'review', ...view, ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash } }
   if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: add it again.')
-  const rec: McpServer = { id, name: n, transport: 'stdio', url: '', stdio: cfg, hash, tools, ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
+  const rec: McpServer = { id, name: n, transport: 'stdio', url: '', stdio: cfg, hash, tools, labels: labelsOf(tools), ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
   servers(ctx).put(rec)
   ctx.plugins.register(manifestFor(ctx, rec))
   ctx.audit.log('mcp_added', undefined, { id, command: where(rec), sandboxed: !cfg.unsandboxed, folders: cfg.folders, tools: tools.map((t) => t.name), hash })

@@ -1,9 +1,29 @@
+import type { ProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { allProviders, firstUsableModel } from '../../providers/keys.js'
 import { readFlag } from '../chatgpt/session.js'
 import { planConfig } from '../claude-plan/status.js'
 
-/** Is there any working route to a model: a shared ChatGPT sign-in, or the Claude plan. Onboarding and health agree on it. */
+/** The last `allProviders` answer per data root, so the sync readers (Health, onboarding, the settings model fallback) can ask "is any route connected" without I/O. */
+const cache = new Map<string, ProviderInfo[]>()
+const keyOf = (ctx: Ctx): string => ctx.cfg.dataRoot
+
+/** Refresh the cache from the live provider list. Never throws. */
+export async function refreshRoutes(ctx: Ctx, f?: typeof fetch): Promise<void> {
+  try { cache.set(keyOf(ctx), await allProviders(ctx, f)) } catch { /* keep the last answer */ }
+}
+/** Replace the cache (tests and callers that already hold a list). */
+export const setRoutes = (ctx: Ctx, list: ProviderInfo[] | undefined): void => { if (list) cache.set(keyOf(ctx), list); else cache.delete(keyOf(ctx)) }
+const routes = (ctx: Ctx): ProviderInfo[] => cache.get(keyOf(ctx)) ?? []
+
+/** Names of the routes that are connected right now, for the Health text. Claude plan is separate (it has a switch). */
+export const connectedRoutes = (ctx: Ctx): string[] => routes(ctx).filter((p) => p.connected && p.id !== 'claude-cli').map((p) => p.name)
+
+/** Is there any working route to a model: the Claude plan, a shared ChatGPT sign-in, a local server, Cursor or Grok. Onboarding and health agree on it. */
 export const hasModelRoute = (ctx: Ctx): boolean => {
   const flag = readFlag(ctx)
-  return (flag.status === 'connected' && flag.sharing) || planConfig(ctx).enabled
+  return (flag.status === 'connected' && flag.sharing) || planConfig(ctx).enabled || routes(ctx).some((p) => p.connected)
 }
+
+/** The read-time model for an untouched default: the first connected route's model while the Claude plan is off, else undefined (Claude stays). */
+export const routeModel = (ctx: Ctx): string | undefined => (planConfig(ctx).enabled ? undefined : firstUsableModel(routes(ctx)))

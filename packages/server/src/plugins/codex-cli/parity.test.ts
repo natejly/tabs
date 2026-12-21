@@ -34,6 +34,21 @@ test('SubAgents: thread/started with a known parent takes the oldest waiting spa
   assert.equal(s.parent('other'), undefined)
 })
 
+test('SubAgents: threads that never link do not stop a later child from being held, and a named receiver beats a guessed parent', () => {
+  const s = new SubAgents(() => 'main')
+  for (let i = 0; i < 25; i++) s.hold(`ghost${i}`, { method: 'm', params: {} })
+  const n = { method: 'item/started', params: { threadId: 'late' } }
+  s.hold('late', n)
+  assert.deepEqual(s.spawn({ id: 'sp', tool: 'spawnAgent', receiverThreadIds: ['late'] }), [{ thread: 'late', notes: [n] }])
+  const t = new SubAgents(() => 'main')
+  t.spawn({ id: 'a', tool: 'spawnAgent', receiverThreadIds: [] })
+  t.spawn({ id: 'b', tool: 'spawnAgent', receiverThreadIds: [] })
+  t.started({ id: 'kb', parentThreadId: 'main' }) // guessed: oldest waiting call, a
+  assert.equal(t.parent('kb'), 'a')
+  t.spawn({ id: 'b', tool: 'spawnAgent', receiverThreadIds: ['kb'] }) // the call itself says kb is b's
+  assert.equal(t.parent('kb'), 'b')
+})
+
 test('SubAgents: held notifications are bounded', () => {
   const s = new SubAgents(() => 'main')
   for (let i = 0; i < 500; i++) s.hold('kid', { method: 'm', params: {} })
@@ -49,12 +64,12 @@ test('spawnUse / spawnResult: a Task-shaped call named by the prompt; the agents
   assert.equal(spawnResult({ status: 'completed', agentsStates: { k: { status: 'errored', message: 'boom' } } }).isError, true)
 })
 
-test('TokenMeter: cumulative totals become per-thread deltas; cached input is split out, reasoning counts as output; a resumed main thread baselines', () => {
+test('TokenMeter: cumulative totals become per-thread deltas; cached input is split out, reasoning is not added to output (it is a subset of outputTokens); a resumed main thread baselines', () => {
   const m = new TokenMeter(false, () => 'main')
-  assert.deepEqual(m.add('main', tot(100, 40, 10, 5)), { input: 60, output: 15, cacheRead: 40, cacheWrite: 0 })
+  assert.deepEqual(m.add('main', tot(100, 40, 10, 5)), { input: 60, output: 10, cacheRead: 40, cacheWrite: 0 })
   assert.deepEqual(m.add('main', tot(150, 60, 20, 5)), { input: 30, output: 10, cacheRead: 20, cacheWrite: 0 })
   assert.deepEqual(m.add('kid', tot(7, 0, 3)), { input: 7, output: 3, cacheRead: 0, cacheWrite: 0 })
-  assert.deepEqual(m.take(), { input: 97, output: 28, cacheRead: 60, cacheWrite: 0 })
+  assert.deepEqual(m.take(), { input: 97, output: 23, cacheRead: 60, cacheWrite: 0 })
   assert.deepEqual(m.take(), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
   assert.deepEqual(m.add('main', tot(140, 60, 20, 5)).input, 0) // a total that went down is never negative spend
   const r = new TokenMeter(true, () => 'main')
@@ -80,4 +95,9 @@ test('TurnConfig: a switch is taken once; max is Codex\'s xhigh; a session\'s ow
   c.set({ model: 'm' })
   c.set({ effort: 'low' })
   assert.deepEqual(c.take(), { model: 'm', effort: 'low' })
+})
+
+test('norm: output is outputTokens alone when reasoning tokens are reported (they are a subset, not extra)', () => {
+  const m = new TokenMeter(false, () => 'main')
+  assert.equal(m.add('main', tot(100, 0, 40, 25)).output, 40)
 })

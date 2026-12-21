@@ -67,5 +67,5 @@ export default {
   // Update feed: electron-builder writes latest-mac.yml (or beta-mac.yml when the app version has a -beta.N suffix; the channel comes from the version) next to the zip. The zip target above is required by electron-updater's MacUpdater.
   // Private repo: the app reads releases with BOATHOUSE_GH_TOKEN (see src/main/updater.ts). electron-builder never publishes here
   // (publish: never is passed by `pnpm package`).
-  publish: [{ provider: 'github', owner: 'natejly', repo: 'boathouse', private: true }],
+  publish: [{ provider: 'github', owner: 'natejly', repo: 'tabs', private: true }],
 }

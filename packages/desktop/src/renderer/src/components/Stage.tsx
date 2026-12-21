@@ -46,6 +46,7 @@ import { floatTab, unfloat, useFloat } from '../lib/floatPreview'
 import { useStageScope } from './useStageScope'
 import { useCloseItem } from './useCloseItem'
 import { t } from '../../../shared/i18n'
+import { closeAction } from '../../../shared/closeAction'
 import './tabKinds'
 import './stage.css'
 
@@ -227,7 +228,7 @@ export function ChatStage() {
     if (known.size && crewsReady) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) || (i.kind === 'web' && !i.botId) })
   }, [agents, crews.crews, crewsReady, st.items])
 
-  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧], ⌘← ⌘→ (not in a field with text) and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
+  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧], ⌘← ⌘→ (not in a field with text) and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab, and the window when nothing is left to close.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
   const RS = useRef(false); RS.current = settings.recentSwitcher === true // Ctrl+Tab belongs to the recent-tab switcher (RecentSwitcher.tsx)
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
@@ -338,7 +339,17 @@ export function ChatStage() {
       }
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', (d) => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to || pinOfItem(to)) setLayout('hidden'); else { const last = T.current.length <= 1 && (d as { web?: boolean } | undefined)?.web === true; close(to); if (last) window.close() } }) // from a web tab the last tab takes the window with it (Chrome; main hides the window to the tray) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
+    // ⌘W (renderer/lib/closeKey.ts; shared/closeAction.ts decides): a tab closes, the last Browser tab takes the window with it (Chrome; main hides it to the tray), nothing closable hides the Stage, and with the Stage already away the key is left unclaimed so context.tsx closes the window (NM-017).
+    const offClose = on('close-focus', (d) => {
+      const detail = d as { web?: boolean; handled?: boolean } | undefined
+      const s = S.current, to = L.current ?? F.current
+      const act = closeAction({ active: V.current, shown: s.shown, target: !to ? 'none' : pinOfItem(to) ? 'pinned' : 'item', web: detail?.web === true, lastTab: T.current.length <= 1 })
+      if (act === 'close-window') return
+      if (detail) detail.handled = true
+      if (act === 'hide-stage') return setLayout('hidden')
+      close(to!)
+      if (act === 'close-tab-and-window') window.close()
+    })
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
     // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
     const offFocus = on('focus-composer', (d) => {

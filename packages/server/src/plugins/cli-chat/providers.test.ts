@@ -4,14 +4,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import { capsOf } from '../../providers/caps.js'
-import { allProviders, usableModels } from '../../providers/keys.js'
+import { allProviders, setCliChatStatus, usableModels } from '../../providers/keys.js'
 import { providerOf, splitModel } from '../../providers/models.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { payerOf } from '../../usage.js'
 import { forgetHelp, TEST_BIN as CURSOR_BIN, TEST_HOME as CURSOR_HOME } from '../cursor-cli/cli.js'
 import { resetStatus as resetCursor } from '../cursor-cli/status.js'
 import { TEST_BIN as GROK_BIN, TEST_HOME as GROK_HOME } from '../grok-cli/cli.js'
-import { resetStatus as resetGrok } from '../grok-cli/status.js'
+import { grokStatus, resetStatus as resetGrok } from '../grok-cli/status.js'
 
 // The Cursor and Grok rows of GET /api/providers come from the status the coding engines already keep: the CLIs here are fakechat.mjs (no network, no model call).
 const FAKE = path.join(import.meta.dirname, 'fakechat.mjs')
@@ -102,4 +102,18 @@ test('the rest of the server reads a cursor: / grok: model as itself: settings k
     assert.equal(payerOf('subscription', 'claude-cli:claude-opus-5-5', 'user'), 'claude_plan')
     assert.equal(payerOf('subscription', 'openai:gpt-5', 'user'), 'chatgpt_plan')
   } finally { cleanup() }
+})
+
+// providers/keys.ts imports no plugin: the status comes through the function the CLI plugin registered (the setPlanModels pattern).
+test('a registered CLI chat status reaches allProviders', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const models = [{ id: 'm-1', label: 'Model One' }]
+  try {
+    setCliChatStatus('grok', async () => ({ enabled: true, state: 'ready', models }) as never)
+    const grok = (await allProviders(ctx)).find((x) => x.id === 'grok')!
+    assert.deepEqual([grok.connected, grok.models.map((m) => m.id)], [true, ['grok:m-1']])
+  } finally {
+    setCliChatStatus('grok', (c) => grokStatus(c)) // put the plugin's own registration back
+    cleanup()
+  }
 })
