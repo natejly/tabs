@@ -1,3 +1,4 @@
+import { INK_APP, WHITE } from './artColors'
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
@@ -16,7 +17,7 @@ const ZOOM = { compact: 0.93, default: 1, comfortable: 1.07 }
 
 const KEBAB = (k: string): string => k.replace(/[A-Z0-9]/g, (c) => '-' + c.toLowerCase())
 const mix = (c: string, pct: number): string => `color-mix(in srgb, ${c} ${pct}%, transparent)`
-const WHITE = '#ffffff', INK = '#0b0d18'
+const INK = INK_APP
 
 /** True when the system accent (not the theme's own colour) paints controls: 'system' in any theme, and the default in the Tabs themes (Dark and Light). 'ink' is the old near-black/near-white look. */
 export const systemAccentOn = (accent: Settings['accent'] | undefined, def: ThemeDef): boolean => accent === 'system' || ((accent === undefined || accent === 'default') && (def.id === 'dark' || def.id === 'light'))

@@ -29,9 +29,18 @@ export interface EditorIo {
   run?(bin: string, args: string[]): Promise<boolean>
   /** Folders a path must sit inside (the session's worktree, or the owner's home). Absent = no check. */
   roots?: string[]
+  /** The real path (every link resolved), or undefined when it cannot be. With it, roots and file types are judged on what a path points at, not on its name. */
+  real?(file: string): string | undefined
 }
 
-const inside = (file: string, root: string): boolean => { const r = path.relative(root, file); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)) }
+export const inside = (file: string, root: string): boolean => { const r = path.relative(root, file); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)) }
+
+/** Where `file` really is, if it sits inside one of `roots` (also judged by real path); undefined = refused. With no `real`, names only (a test seam). */
+export function confined(file: string, roots: string[], real?: EditorIo['real']): string | undefined {
+  if (!real) return roots.some((r) => inside(path.resolve(file), path.resolve(r))) ? file : undefined
+  const at = real(file)
+  return at && roots.some((r) => { const rr = real(r); return !!rr && inside(at, rr) }) ? at : undefined
+}
 
 /** Files the OS default app may open from the tree: documents, images, media and plain data. Scripts, apps and anything executable are not here, so nothing runs. */
 const DATA_FILE = /\.(pdf|png|jpe?g|gif|webp|svg|bmp|ico|heic|avif|mp[34]|mov|m4a|wav|webm|txt|md|csv|tsv|json|ya?ml|xml|log|docx?|xlsx?|pptx?|key|pages|numbers|rtf|html?)$/i
@@ -59,8 +68,10 @@ const bundleOf = (io: EditorIo, app: string): string | undefined => io.appDirs?.
  */
 export async function openInEditor(file: unknown, io: EditorIo, editor?: unknown, pos?: Pos): Promise<'vscode' | 'cursor' | 'default' | false> {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !io.exists(file)) return false
-  if (io.roots && !io.roots.some((r) => inside(path.resolve(file), path.resolve(r)))) return false // fail closed outside the allowed roots
-  if (editor === 'default') return !io.isDir(file) && DATA_FILE.test(file) && (await io.openPath(file)) === '' ? 'default' : false // the tree's Open: data files only, never something that can run
+  let target = file // what the checks below judge: the real path when the host can resolve one
+  if (io.roots) { const at = confined(file, io.roots, io.real); if (!at) return false; target = at } // fail closed outside the allowed roots, and for a link that leads out of them
+  else if (io.real) { const at = io.real(file); if (!at) return false; target = at }
+  if (editor === 'default') return !io.isDir(target) && DATA_FILE.test(file) && DATA_FILE.test(target) && (await io.openPath(target)) === '' ? 'default' : false // the tree's Open: data files only, never something that can run
   if (typeof editor === 'string' && Object.hasOwn(EDITOR_APPS, editor)) {
     const app = EDITOR_APPS[editor]!
     // A file at a line: the editors with a URL scheme go to it; the rest open the file without the line.

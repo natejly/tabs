@@ -1,8 +1,13 @@
 import http from 'node:http'
 
 export interface Callback { code: string; state: string; /** RFC 9207: the issuer the response says it came from. */ iss?: string; /** The server's error code (the response carried a state, so the caller can still check `iss`). */ error?: string }
+/** The ports a renderer may ask for: 1 to 10 integers in 1024-65535, else undefined (never trust the renderer). */
+export function checkPorts(v: unknown): number[] | undefined {
+  if (!Array.isArray(v) || !v.length || v.length > 10) return undefined
+  return v.every((p) => Number.isInteger(p) && p >= 1024 && p <= 65535) ? (v as number[]) : undefined
+}
 /** One-shot OAuth redirect listener on 127.0.0.1 (with a state set, by argument or expectState, a callback carrying another state is answered 400 and ignored): resolves with the first /callback's code, state and iss (an error response that has a state resolves too, with `error`); closes after one request or `ms`. */
-export async function startLoopback(ms = 300_000, expectedState?: string): Promise<{ redirectUri: string; result: Promise<Callback>; close(): void; expectState(state: string): void }> {
+export async function startLoopback(ms = 300_000, expectedState?: string, ports?: number[]): Promise<{ redirectUri: string; result: Promise<Callback>; close(): void; expectState(state: string): void }> {
   let expected = expectedState
   let done: (v: Callback) => void
   let fail: (e: Error) => void
@@ -33,7 +38,15 @@ export async function startLoopback(ms = 300_000, expectedState?: string): Promi
     fail(new Error('Sign-in timed out'))
   }, ms)
   timer.unref()
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  // `ports` (a service that registered fixed redirect URLs): the first free one in order; none given means any free port.
+  const tryListen = (port: number) => new Promise<void>((res, rej) => { const onErr = (e: Error) => rej(e); server.once('error', onErr); server.listen(port, '127.0.0.1', () => { server.off('error', onErr); res() }) })
+  if (ports?.length) {
+    let bound = false
+    for (const p of ports) {
+      try { await tryListen(p); bound = true; break } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') { clearTimeout(timer); throw e } }
+    }
+    if (!bound) { clearTimeout(timer); throw new Error('None of the ports this service allows is free') }
+  } else await tryListen(0)
   const close = () => {
     clearTimeout(timer)
     server.close()

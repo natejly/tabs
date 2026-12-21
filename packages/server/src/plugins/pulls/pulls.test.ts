@@ -66,3 +66,23 @@ test('azure and forgejo rows: mapped, other hosts and other repos dropped', () =
   assert.equal(teaRow({ index: '4', url: 'https://git.example.org/other/r/pulls/4' }, remote, 'all'), undefined)
   assert.equal(teaRow({ index: '4', state: 'closed', url: 'https://git.example.org/o/r/pulls/4' }, remote, 'open'), undefined)
 })
+
+import { act, sameHead } from './pulls.js'
+test('sec-9-09: a merge is pinned to the head the owner read; without one it is refused before gh runs', async () => {
+  const sha = 'abc1234def5678'
+  for (const action of ['merge', 'auto-merge'] as const) {
+    const call = actionCalls({ url, action, sha, deleteBranch: true }, 'squash')[0]!
+    assert.deepEqual(call.slice(call.indexOf('--match-head-commit'), call.indexOf('--match-head-commit') + 2), ['--match-head-commit', sha])
+    assert.ok(ghAllowed(call), call.join(' '))
+  }
+  assert.deepEqual(actionCalls({ url, action: 'merge', sha }, 'merge')[0], ['pr', 'merge', url, '--merge', '--match-head-commit', sha])
+  assert.deepEqual(actionCalls({ url, action: 'merge', sha }, 'squash', 'cleaned', 'ffff000')[0], ['pr', 'merge', url, '--squash', '--body', 'cleaned', '--match-head-commit', 'ffff000']) // the cleaned message is for the head it was built from, which act() has checked equals sha
+  assert.ok(!ghAllowed(['pr', 'merge', url, '--squash', '--match-head-commit', '--delete-branch'])) // the pin needs a sha
+  assert.ok(!ghAllowed(['pr', 'merge', url, '--squash', '--match-head-commit', 'not-a-sha']))
+  for (const action of ['merge', 'auto-merge'] as const) await assert.rejects(act({} as never, { url, action }), (e: { status?: number }) => e.status === 400)
+})
+test('sameHead compares the reviewed commit with the current one, a short sha included', () => {
+  assert.ok(sameHead('abc1234', 'abc1234def'))
+  assert.ok(sameHead('abc1234def', 'abc1234def'))
+  for (const [a, b] of [[undefined, 'abc1234'], ['abc1234', ''], ['abc123', 'abc1234def'], ['abc1235', 'abc1234def'], ['', 'abc']] as const) assert.ok(!sameHead(a, b), `${a} vs ${b}`)
+})

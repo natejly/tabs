@@ -40,7 +40,7 @@ import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { installSystemLook } from './systemPrefs'
-import { checkForUpdatesNow, checkFromMenu, startUpdater } from './updater'
+import { checkForUpdates, startUpdater } from './updater'
 import { createWindow, lockDownSession, setAppTheme } from './window'
 import { getSavedTheme } from './local-settings'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
@@ -305,7 +305,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       mac: process.platform === 'darwin', packaged: app.isPackaged, quit: quitItem, flags: state,
       state: getMenuState, chord: (id) => { showMain(); replayChord(mainWindow, effectiveChord(id)) }, key: (c) => { showMain(); replayChord(mainWindow, c) },
       nav: navigate, web, bookmark: bm, openFile: () => void openHtmlFile(),
-      updatesFromMenu: () => void checkFromMenu(mainWindow), updatesNow: () => void checkForUpdatesNow(mainWindow),
+      // Check for Updates… (Tabs menu and Help menu): start a check and open the Update dialog the rail's Update tile used to open (Tabs, the coding CLIs, the remote servers).
+      updatesFromMenu: () => { void checkForUpdates().catch(() => {}); navigate('update:open') }, updatesNow: () => { void checkForUpdates().catch(() => {}); navigate('update:open') },
       revealLogs: () => shell.showItemInFolder(logsDir()), reportIssue: () => void shell.openExternal('https://github.com/natejly/tabs/issues/new'), openHelp: () => void shell.openExternal('https://github.com/natejly/tabs#readme'),
       toggleSpell: () => { const s = mainWindow?.webContents.session; if (s) s.spellCheckerEnabled = !s.spellCheckerEnabled }, emoji: () => app.showEmojiPanel(),
       devReload: () => mainWindow?.webContents.reload(), devTools: () => mainWindow?.webContents.toggleDevTools(),

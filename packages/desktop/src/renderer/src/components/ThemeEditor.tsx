@@ -6,6 +6,7 @@ import { setThemePreview } from '../lib/appearance'
 import { inspectElement, type Found } from '../lib/themeInspect'
 import { openThemeEditor } from '../lib/themeEditor'
 import { t } from '../../../shared/i18n'
+import { BLACK } from '../lib/artColors'
 import './theme-editor.css'
 
 // Colour roles are grouped: Tabs' tokens under four headings plus syntax.
@@ -143,7 +144,7 @@ function ColorRow({ value, label, onChange }: { value: string; label: string; on
   useEffect(() => setText(value), [value])
   return (
     <span className="te-color">
-      <input type="color" aria-label={`${label} colour`} value={HEX.test(value) ? value : '#000000'} onChange={(e) => onChange(e.target.value)} />
+      <input type="color" aria-label={`${label} colour`} value={HEX.test(value) ? value : BLACK} onChange={(e) => onChange(e.target.value)} />
       <input className="input" aria-label={`${label} hex`} value={text} spellCheck={false} maxLength={9} onChange={(e) => { setText(e.target.value); const h = toHex(e.target.value); if (h && /^#?[0-9a-f]{3,8}$/i.test(e.target.value.trim())) onChange(h) }} />
     </span>
   )
