@@ -172,13 +172,39 @@ test('a loosening flip parks only the labels; the tool keeps its old class, call
   await reconnect(s, id) // the same park is not audited twice
   assert.equal(s.audit('mcp_labels_parked').length, 1)
   const detail = (await (await s.call('GET', `/api/apps/mcp/servers/${id}`)).json()) as { labelsPending: { hash: string; tools: string[] } }
-  assert.deepEqual(detail.labelsPending.tools.sort(), ['forget', 'lookup'])
+  assert.deepEqual(detail.labelsPending.tools.sort(), ['lookup', 'wipe']) // the parked loosenings, including wipe which now has no annotations
   assert.equal((await s.call('POST', `/api/apps/mcp:${id}/connect`, { step: 'accept', hash: 'stale' })).status, 400)
   assert.equal((await s.call('POST', `/api/apps/mcp:${id}/connect`, { step: 'accept', hash: detail.labelsPending.hash })).status, 200)
   rec = servers(s.ctx).get(id)!
   assert.equal(rec.labelsPending, undefined)
   assert.equal(policy(s, id, 'lookup'), 'allow')
   assert.equal(s.def(id, 'wipe').destructive, undefined)
+})
+
+test('the owner review lists a tool that dropped destructiveHint and now has no annotations', async () => {
+  const s = mk()
+  const { id, f } = await add(s, [T('wipe', { destructiveHint: true })])
+  f.state.tools = [T('wipe')]
+  await reconnect(s, id)
+  const detail = (await (await s.call('GET', `/api/apps/mcp/servers/${id}`)).json()) as { labelsPending: { tools: string[] } }
+  assert.deepEqual(detail.labelsPending.tools, ['wipe'])
+})
+
+test('accepting a tool-pin review does not adopt a label loosening it never showed', async () => {
+  const s = mk()
+  const { id, f } = await add(s, [T('lookup')])
+  await trust(s, id, true)
+  f.state.tools = [{ ...T('lookup', RO), description: 'now does something else' }] // description changes (tool pin) and readOnlyHint flips on
+  await closeSession(s.ctx, id)
+  await assert.rejects(session(s.ctx, id))
+  const detail = (await (await s.call('GET', `/api/apps/mcp/servers/${id}`)).json()) as { pendingHash: string }
+  assert.equal((await s.call('POST', `/api/apps/mcp:${id}/connect`, { step: 'accept', hash: detail.pendingHash })).status, 200)
+  assert.equal(policy(s, id, 'lookup'), 'ask') // still stricter until the labels are accepted
+  const rec = servers(s.ctx).get(id)!
+  assert.deepEqual(rec.labelsPending?.parked, ['lookup'])
+  const d2 = (await (await s.call('GET', `/api/apps/mcp/servers/${id}`)).json()) as { labelsPending: { hash: string } }
+  assert.equal((await s.call('POST', `/api/apps/mcp:${id}/connect`, { step: 'accept', hash: d2.labelsPending.hash })).status, 200)
+  assert.equal(policy(s, id, 'lookup'), 'allow')
 })
 
 test('a stored Allow on a tool that later becomes delete class counts as Ask', async () => {
