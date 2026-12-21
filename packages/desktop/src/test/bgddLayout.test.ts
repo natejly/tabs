@@ -35,6 +35,12 @@ test('fitted placeholder never shortens "Message <name>"; at 760x480 (about 22 c
   assert.match(read('components/Composer.tsx'), /placeholderKeep=\{halted \? undefined : `Message /)
 })
 
+test('PR row title keeps a readable minimum (12ch, ellipsis) and lets the badges wrap instead of squeezing it to one letter at 760x480', () => {
+  const css = read('plugins/pulls/pulls.css')
+  assert.match(css, /\.pr-title \{[^}]*flex-wrap: wrap/)
+  assert.match(css, /\.pr-title > span:first-child \{[^}]*min-width: min\(12ch, 100%\)[^}]*text-overflow: ellipsis/)
+})
+
 test('composer placeholder is cut to the box width and ends in an ellipsis (textarea placeholders ignore text-overflow)', () => {
   const tsx = read('components/composer/ComposerField.tsx')
   assert.match(tsx, /measureText/)
