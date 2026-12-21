@@ -1,4 +1,5 @@
 import { genuiLink, MAX_TABLE_ROWS, partialJsonString } from '@boathouse/protocol'
+import { dayText } from '../../lib/timeFormat'
 // Pure logic for the genui renderer (no React, no DOM): state seeding, binding coercion, send payloads, data hygiene.
 export type Vars = Record<string, unknown>
 
@@ -105,7 +106,7 @@ export function fmtNumber(v: unknown, format?: unknown): string {
 }
 const fmtDate = (v: unknown): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(show(v))
-  return m ? new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }) : show(v)
+  return m ? dayText(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!), { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }) : show(v)
 }
 
 // ---- table ----
