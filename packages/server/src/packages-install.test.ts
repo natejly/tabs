@@ -10,7 +10,7 @@ import { collectHealth } from './plugins/health/check.js'
 import { deps } from './plugins/packages/net.js'
 import { servers } from './plugins/mcp/servers.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
-import { FakeClaude, makeCtx } from './testutil.js'
+import { FakeClaude, addMac, makeCtx } from './testutil.js'
 
 const real = { ...deps }
 afterEach(() => Object.assign(deps, real))
@@ -138,16 +138,18 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   t.cleanup()
 })
 
-test('global disable also works for built-ins (code; web is part of Core and refuses): tools gone, "not connected" index drops it', async () => {
+test('global disable also works for built-ins (mac; web and code are part of Core and refuse): tools gone, "not connected" index drops it', async () => {
   const t = mk()
+  addMac(t.ctx) // mac keeps its switch (corefold.test.ts); code joined Core on 2992f8570, so it is not used here
   const names = (t: M) => [...buildSnapshot(t.ctx, t.ctx.agents.get(t.main.id)!).owner.keys()]
-  const tool = t.ctx.plugins.get('code')!.tools[0]!.name
+  const tool = t.ctx.plugins.get('mac')!.tools[0]!.name
   const before = names(t)
   assert.equal((await t.call('PUT', '/api/plugins/web/enabled', { enabled: false })).status, 400)
-  await t.call('PUT', '/api/plugins/code/enabled', { enabled: false })
+  assert.equal((await t.call('PUT', '/api/plugins/code/enabled', { enabled: false })).status, 400)
+  await t.call('PUT', '/api/plugins/mac/enabled', { enabled: false })
   const after = names(t)
   assert.ok(before.includes(tool) && !after.includes(tool))
-  assert.ok(!t.ctx.plugins.notEnabled(t.ctx.agents.get(t.main.id)!).some((n) => n.includes('(code)')))
+  assert.ok(!t.ctx.plugins.notEnabled(t.ctx.agents.get(t.main.id)!).some((n) => n.includes('(mac)')))
   assert.ok(t.ctx.db.prepare("SELECT 1 FROM audit WHERE kind='plugin_disabled'").get())
   t.cleanup()
 })
