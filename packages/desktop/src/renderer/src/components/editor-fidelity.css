@@ -4,15 +4,15 @@
 .ui-dialog:has(#bot-editor) .ui-dialog-head > h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-family: var(--font); font-weight: 600; font-size: var(--t-17); line-height: 28px; letter-spacing: 0; }
 .ed-sub { font-family: var(--font); font-weight: 400; font-size: var(--t-13); letter-spacing: 0; color: var(--text-3); }
 .ui-dialog:has(#bot-editor) .ui-dialog-body { padding: 24px 36px 20px; }
-.ui-dialog:has(#bot-editor) .ui-dialog-foot { padding: 16px 36px 28px; margin: 0 36px; padding-inline: 0; border-top: 1px solid var(--border); gap: 8px; }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot { padding: 16px 36px 28px; margin: 0 36px; padding-inline: 0; border-top: var(--hairline) solid var(--border); gap: 8px; }
 .ui-dialog:has(#bot-editor) .ui-dialog-foot .btn, .ui-dialog:has(#bot-editor) .ui-dialog-foot .ui-btn { min-height: 40px; padding: 0 20px; border-radius: var(--radius-md); font-size: var(--t-13); font-weight: 400; }
-.ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-cancel { background: transparent; border: 1px solid var(--border-strong); color: var(--text); }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-cancel { background: transparent; border: var(--hairline) solid var(--border-strong); color: var(--text); }
 .ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-save { padding: 0 26px; border: 0; background: var(--ed, var(--bot, var(--accent))); color: var(--ed-contrast, var(--bot-contrast)); } /* readable on the chosen tint, not on the selected Bot's */
-.ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-save:disabled { opacity: .5; }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-save:disabled { color: var(--label-3); background-color: var(--fill-disabled); }
 
 .ed { --ed-gap: color-mix(in srgb, var(--ed, var(--accent)) 13%, transparent); }
 .ed-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: start; }
-.ed-card { position: sticky; top: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 380px; padding: 20px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); }
+.ed-card { position: sticky; top: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 380px; padding: 20px; border-radius: var(--radius-lg); background: var(--surface-2); border: var(--hairline) solid var(--border); }
 .ed .crew-preview { width: auto; height: auto; background: none; border-radius: 0; }
 .ed-card-id { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .ed-card-name { font-family: var(--font); font-weight: 600; font-size: var(--t-17); line-height: 26px; overflow-wrap: anywhere; }
@@ -30,7 +30,7 @@
 
 /* Shape: 4x2 tiles of 64px, radius 16. Selected = Bot border, 13% fill. */
 .ed .crew-row.ed-shapes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.ed .crew-opt { height: 64px; padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
+.ed .crew-opt { height: 64px; padding: 0; border: var(--hairline) solid var(--border); border-radius: 16px; background: var(--surface-2); }
 .ed .crew-opt.on { border-color: var(--ed); background: var(--ed-gap); box-shadow: none; }
 
 /* Color: six 44px circles; selected = 3px gap then a 2px text ring. */
@@ -41,11 +41,11 @@
 
 /* Mood preview: text pills, 36px, radius 18. */
 .ed .crew-moods { gap: 8px; }
-.ed .crew-mood { flex-direction: row; min-width: 0; min-height: 36px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-2); font-size: var(--t-13); font-weight: 500; color: var(--text); }
+.ed .crew-mood { flex-direction: row; min-width: 0; min-height: 36px; padding: 0 16px; border: var(--hairline) solid var(--border); border-radius: var(--radius-full); background: var(--surface-2); font-size: var(--t-13); font-weight: 500; color: var(--text); }
 .ed .crew-mood.on { border-color: var(--ed); background: var(--ed-gap); box-shadow: none; }
 
 /* Everything the mockup omits (role, instructions, tools, model, ...) lives in More. */
-.ed-more { border-top: 1px solid var(--border); padding-top: 16px; }
+.ed-more { border-top: var(--hairline) solid var(--border); padding-top: 16px; }
 .ed-more > summary { cursor: pointer; font-size: var(--t-12); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
 .ed-more-body { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
 

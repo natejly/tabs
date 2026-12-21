@@ -8,7 +8,7 @@
 .plan-bar[data-tone='warn'] .plan-bar-fill { background: var(--warn); }
 .plan-bar[data-tone='bad'] .plan-bar-fill { background: var(--bad); }
 .plan-bar-pct { text-align: right; font-variant-numeric: tabular-nums; }
-.mp-main .plan-bars { flex: none; margin: 0 calc(-1 * var(--s-3)); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); }
+.mp-main .plan-bars { flex: none; margin: 0 calc(-1 * var(--s-3)); padding: var(--s-2) var(--s-3); border-top: var(--hairline) solid var(--border); }
 /* Detailed (coding Details): name and percent on one line, the bar full width, the reset time under it. */
 .plan-bars.detailed { padding: 0; gap: var(--s-2); }
 .plan-bars.detailed .plan-bar { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s-1); }
