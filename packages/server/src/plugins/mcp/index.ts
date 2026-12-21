@@ -138,13 +138,20 @@ const mcp: PluginManifest = {
     // never-connected package servers, servers of a package that is off and apps turned off in Apps (mcp:<id>) are not contacted until the owner says so
     // local commands start on first use, never at boot
     for (const r of servers(ctx).list()) if (r.hash && !r.stdio && !(r.source && ctx.plugins.isOff(r.source)) && !ctx.plugins.isOff(pluginId(r.id))) void session(ctx, r.id).catch(() => {})
-    // a local command is stopped when its app is turned off or it has sat unused (it starts again on the next call)
-    const sweep = setInterval(() => { for (const id of liveIds(ctx)) if (servers(ctx).get(id)?.stdio && (ctx.plugins.isOff(pluginId(id)) || idleFor(ctx, id) > stdioLimits.idleMs)) void closeSession(ctx, id) }, 20_000)
+    const sweep = setInterval(() => sweepSessions(ctx), 20_000)
     sweep.unref()
     return () => { clearInterval(sweep); return closeAll(ctx) } // the registry waits (3 s cap) for the processes to end
   },
 }
 export default mcp
+
+/** A session of an app turned off (or of a package that is off) is closed whatever its transport, so an open HTTP session stops holding the bearer; a local command is also stopped when it has sat unused (it starts again on the next call). */
+export function sweepSessions(ctx: Ctx): void {
+  for (const id of liveIds(ctx)) {
+    const r = servers(ctx).get(id)
+    if (r && (ctx.plugins.isOff(pluginId(id)) || (!!r.source && ctx.plugins.isOff(r.source)) || (r.stdio && idleFor(ctx, id) > stdioLimits.idleMs))) void closeSession(ctx, id)
+  }
+}
 
 /** The owner's "Local command" add flow: review lists the tools (the program runs sandboxed unless the owner ticked the switch), approve stores exactly what was reviewed. */
 async function addLocal(ctx: Ctx, input: Record<string, unknown>) {

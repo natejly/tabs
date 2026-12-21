@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { kvGet, kvSet } from '../../db.js'
 import type { Ctx } from '../../ctx.js'
 import { resourcePath } from '../../resources.js'
+import { rawCtx } from '../../rawctx.js'
 
 export const GUIDE_SKILL = 'boathouse-guide'
 export const GUIDE_FILE = resourcePath('docs', 'guide', 'BOATHOUSE.md')
@@ -23,7 +24,7 @@ export function grantOnce(ctx: Ctx, skill: string, key: string): void {
   const done = new Set<string>(Array.isArray(prev) ? prev.filter((x): x is string => typeof x === 'string') : [])
   for (const a of ctx.agents.list()) {
     if (a.kind !== 'bot' || done.has(a.id)) continue
-    if (!a.skills?.includes(skill)) ctx.agents.update(a.id, { skills: [...(a.skills ?? []), skill] })
+    if (!a.skills?.includes(skill)) rawCtx(ctx).agents.update(a.id, { skills: [...(a.skills ?? []), skill] })
     done.add(a.id)
   }
   kvSet(ctx.db, key, JSON.stringify([...done]))

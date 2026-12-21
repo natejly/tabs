@@ -23,6 +23,17 @@ test('daysFor: the day is the owner\'s local day across a timezone boundary', ()
   assert.equal(daysFor('month', at('2026-11-01T03:00:00Z'), 'America/Los_Angeles'), 31) // Oct 31 there: 31 days, the old month
 })
 
+test('daysFor: This month reads the day in ja, ko and zh-Hans, whose day text carries a unit suffix', async () => {
+  const { loadLocale, setLocale } = await import('../shared/i18n')
+  try {
+    for (const l of ['ja', 'ko', 'zh-Hans'] as const) {
+      await loadLocale(l)
+      setLocale(l)
+      assert.equal(daysFor('month', at('2026-11-05T12:00:00Z'), 'UTC'), 5, l)
+    }
+  } finally { setLocale('en') }
+})
+
 test('a grok payer reads "Grok", and the Details table reuses the same labels', () => {
   assert.equal(routeName('grok'), 'Grok')
   const src = fs.readFileSync(new URL('../renderer/src/pages/Usage.tsx', import.meta.url), 'utf8')

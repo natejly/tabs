@@ -10,7 +10,7 @@ import { ExtLink } from '../components/ExtLink'
 import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
-import { Banner, Dialog, Field, Segmented, Skeleton, Switch, Button } from '../ui'
+import { Banner, Dialog, Field, Segmented, Select, Skeleton, Switch, Button } from '../ui'
 import type { BackendView } from '@boathouse/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
 import { PairWithHome } from '../plugins/devices/SettingsDevices'
@@ -184,9 +184,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
           <span className="hint">{t('Local models run on whichever of these servers is running on this Mac.')}</span>
           {active === 'openai-compat' && (
             <>
-              <select aria-label={t('Preset')} value={presetFor(url)} onChange={(e) => setUrl(applyPreset(e.target.value, url))}>
-                {HOSTED_PRESETS.map((p) => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
-              </select>
+              <Select label={t('Preset')} value={presetFor(url)} options={HOSTED_PRESETS.map((p) => ({ value: p.id, label: t(p.label) }))} onChange={(v) => setUrl(applyPreset(v, url))} />
               <div className="row gap">
                 <input aria-label={t('Server address')} className="grow" placeholder={t('http://127.0.0.1:8000/v1')} value={url} onChange={(e) => setUrl(e.target.value)} />
                 <Button onClick={saveUrl} size="sm">{t('Save')}</Button>
