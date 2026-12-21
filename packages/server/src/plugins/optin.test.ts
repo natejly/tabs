@@ -86,7 +86,7 @@ test('defaultEnabled stays true, so a stored Bot with an unconnected coding plug
     ctx.plugins.syncInstalled()
     assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(stored.id)!), before)
     assert.ok(before.includes('claude-code'))
-    // A defaultEnabled flip would make an unconnected coding plugin "expected" (a needs-connecting line) or drop it from the fresh set.
+    // The prompt's view for the six: no needs-connecting line, and a new Bot lists claude-code as not enabled.
     assert.ok(!ctx.plugins.needsConnect(ctx.agents.get(stored.id)!).some((l) => SIX.some((id) => l.includes(`(${id})`))), 'no needs-connecting line for the six')
     const lines = ctx.plugins.notEnabled(ctx.agents.get(stored.id)!)
     assert.ok(!lines.some((l) => l.includes('(code-mcp)')), 'hidden code-mcp never listed')
@@ -94,6 +94,19 @@ test('defaultEnabled stays true, so a stored Bot with an unconnected coding plug
     const fresh = ctx.agents.create({ name: 'F', instructions: 'x' })
     assert.ok(ctx.plugins.notEnabled(fresh).some((l) => l.includes('(claude-code)')), 'new Bot lists claude-code as not enabled')
     assert.deepEqual(ctx.plugins.needsConnect(fresh), ctx.plugins.needsConnect(fresh).filter((l) => !SIX.some((id) => l.includes(`(${id})`))))
+  } finally { cleanup() }
+})
+
+test('first boot: a Bot on the pre-GP-2 default list (general plus the six) still counts as untouched, so defaultEnabled on the six cannot flip', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
+  try {
+    // syncInstalled's `old` set reads defaultEnabled: a flip on any of the six makes this Bot "customized" and it misses the installed app.
+    const legacy = ctx.agents.create({ name: 'L', instructions: 'x' })
+    ctx.agents.update(legacy.id, { plugins: [...ctx.plugins.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && !SIX.includes(m.id)).map((m) => m.id), ...SIX] })
+    ctx.plugins.register(app('mcp:old'))
+    ctx.plugins.syncInstalled() // first boot: no plugins.installedSeen row yet
+    assert.ok(ctx.plugins.idsFor(ctx.agents.get(legacy.id)!).includes('mcp:old'))
   } finally { cleanup() }
 })
 
