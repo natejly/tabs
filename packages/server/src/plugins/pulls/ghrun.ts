@@ -47,6 +47,7 @@ const SHAPES: Pat[][] = [
   gql(SEARCH_Q, re(/^q=[\w:@ ./-]{1,300}$/)) as Pat[],
   ['pr', 'view', url, '--json', DETAIL_FIELDS], ['pr', 'view', url, '--json', PREVIEW_FIELDS],
   ...[false, true].flatMap((del) => [false, true].map((auto): Pat[] => ['pr', 'merge', url, ...(auto ? ['--auto'] : []), method, ...(del ? ['--delete-branch'] : [])])),
+  ...[false, true].flatMap((del) => [false, true].map((auto): Pat[] => ['pr', 'merge', url, ...(auto ? ['--auto'] : []), method, '--match-head-commit', re(/^[0-9a-f]{7,64}$/), ...(del ? ['--delete-branch'] : [])])), // pinned to the head the owner read
   ['pr', 'merge', url, '--disable-auto'],
   ['api', 'graphql', '-f', `query=${MERGE_MSG_Q}`, '-f', re(/^owner=[\w.-]+$/), '-f', re(/^name=[\w.-]+$/), '-F', re(/^number=\d{1,9}$/), '-f', (a) => a === 'method=MERGE' || a === 'method=SQUASH'],
   ...['--merge', '--squash'].flatMap((m) => [false, true].flatMap((auto) => [false, true].map((del): Pat[] => ['pr', 'merge', url, ...(auto ? ['--auto'] : []), m, '--body', text(60_000), '--match-head-commit', re(/^[0-9a-f]{7,64}$/), ...(del ? ['--delete-branch'] : [])]))),

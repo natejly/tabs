@@ -16,11 +16,12 @@ import { addSheet, buildXlsx, deleteCols, deleteRows, deleteSheet, insertCols, i
 import { bigSource, cfEnv, smallSource, type SheetSource } from './sheetSource'
 import type { Edge, Look } from './sheetStyles'
 import type { OfficeProps } from './types'
+import { SHEET_GRID } from '../../lib/artColors'
 import { t, tn, localeTag } from '../../../../shared/i18n'
 
 const FIT_MAX_ROWS = 20_000, FIT_MAX_CELLS = 3000 // row auto-fit measures at most this many wrapped cells, and not at all on taller sheets
 const HEAD_H = 24, ROW_H = 20, COL_W = 64, MIN_ROWS = 50, MIN_COLS = 26
-const GRID = '#d4d4d4'
+const GRID = SHEET_GRID
 const ZOOM_KEY = 'boathouse.office.sheetZoom'
 const colName = (c: number) => XLSX.utils.encode_col(c)
 const addr = (r: number, c: number) => XLSX.utils.encode_cell({ r, c })

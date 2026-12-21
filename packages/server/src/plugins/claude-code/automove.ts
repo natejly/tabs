@@ -1,5 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg } from '../../util.js'
 import { linkMachine } from './autolink.js'
 import { isServerMachine } from './machines.js'
@@ -19,8 +20,8 @@ export const confirmLink = (ctx: Ctx, machineId: string): void => { if (!linkCon
 
 const RETRY_MS = 5 * 60_000
 const EVERY_MS = 30_000
-const moving = new WeakMap<Ctx, Set<string>>()
-const later = new WeakMap<Ctx, Map<string, number>>()
+const moving = new CtxWeakMap<Set<string>>()
+const later = new CtxWeakMap<Map<string, number>>()
 const setOf = (ctx: Ctx) => moving.get(ctx) ?? (moving.set(ctx, new Set()), moving.get(ctx)!)
 const laterOf = (ctx: Ctx) => later.get(ctx) ?? (later.set(ctx, new Map()), later.get(ctx)!)
 

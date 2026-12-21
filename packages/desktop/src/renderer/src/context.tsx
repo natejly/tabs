@@ -489,7 +489,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   toggleRef.current = toggleDevMode
   useEffect(() => {
     const off = on('toggle-dev', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'browser:window' || v === 'browser:private-window') emit('new-window', { private: v === 'browser:private-window' }); else if (v === 'history:open') emit('open-history'); else if (v === 'downloads:open') emit('open-downloads'); else if (v === 'taskmanager:open') emit('open-task-manager'); else if (v.startsWith('bookmarks:')) { const [, act, ...u] = v.split(':'); emit('bookmarks', { act, ...(u.length ? { url: u.join(':') } : {}) }) } }) // the Bookmarks menu: bookmarks:manager, :star-front, :all, :bar, :open:<url>
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'browser:window' || v === 'browser:private-window') emit('new-window', { private: v === 'browser:private-window' }); else if (v === 'history:open') emit('open-history'); else if (v === 'downloads:open') emit('open-downloads'); else if (v === 'taskmanager:open') emit('open-task-manager'); else if (v === 'waiting:open') emit('open-waiting'); else if (v === 'update:open') emit('open-update'); else if (v.startsWith('bookmarks:')) { const [, act, ...u] = v.split(':'); emit('bookmarks', { act, ...(u.length ? { url: u.join(':') } : {}) }) } }) // the Bookmarks menu: bookmarks:manager, :star-front, :all, :bar, :open:<url>
     return off
   }, [])
   useEffect(() => {

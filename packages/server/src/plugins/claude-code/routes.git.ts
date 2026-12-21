@@ -15,7 +15,7 @@ import { cancelProg, endProg, progOf, startProg, type Prog } from './gitprogress
 import { untrackedLines } from './details.js'
 import { gather, measuredLine, numstat, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
-import { BRANCH_NAME, env as gitEnv } from './git.js'
+import { argvOf, BRANCH_NAME, env as gitEnv, NO_ATTRS, repoExecPairs, safeEnv } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
 import { createAllowed, forgeOf, remoteOf } from './forge/index.js'
 import { SECRET } from './policy.js'
@@ -60,8 +60,8 @@ class Refused extends Error {}
  */
 export async function og(cwd: string, args: string[], o: { timeout?: number; hooks?: boolean; maxBuffer?: number; signal?: AbortSignal; onData?: (chunk: string) => void } = {}): Promise<string> {
   if (!allowed(args)) throw new Refused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  const cfg = ['-c', 'core.fsmonitor=false', ...(o.hooks ? [] : ['-c', 'core.hooksPath=/dev/null'])]
-  const run = gitEnv.execFile('git', [...cfg, ...args], { cwd, timeout: o.timeout ?? 30_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, ...(o.signal ? { signal: o.signal } : {}), env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' } as NodeJS.ProcessEnv })
+  const repo = await repoExecPairs(cwd, o.hooks) // add and commit read .gitattributes (eol, the owner's LFS), so GIT_ATTR_SOURCE cannot hide a repo's own filter: it is emptied by name here
+  const run = gitEnv.execFile('git', argvOf(args), { cwd, timeout: o.timeout ?? 30_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, ...(o.signal ? { signal: o.signal } : {}), env: safeEnv({ GIT_LITERAL_PATHSPECS: '1', ...(args[0] === 'add' || args[0] === 'commit' ? {} : { GIT_ATTR_SOURCE: NO_ATTRS }) }, { repo, hooks: o.hooks }) }) // config rides in the environment, not `-c` (which splits at the first `=`)
   if (o.onData) { const ch = (run as unknown as { child?: ChildProcess }).child; ch?.stderr?.on('data', (d) => o.onData!(String(d))); ch?.stdout?.on('data', (d) => o.onData!(String(d))) } // the hook's and git's own words, live
   return String((await run).stdout)
 }

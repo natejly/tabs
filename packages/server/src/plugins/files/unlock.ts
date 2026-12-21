@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
-import JSZip from 'jszip'
 import * as XLSX from 'xlsx'
+import { zipReader } from './zipcrypt.js'
 
 /** A password was needed (`incorrect` false) or did not fit (`incorrect` true). The routes turn this into a 401 the viewer answers with its Unlock form. */
 export class PasswordError extends Error {
@@ -12,6 +12,8 @@ export class PasswordError extends Error {
 
 export type Protection = 'pdf' | 'zip' | 'office' | 'odf'
 const MAX_SPINS = 1_000_000
+/** The most an OpenDocument manifest or content.xml may inflate to. */
+const ODF_XML = 16 * 1024 * 1024
 function bad(): never { throw new Error("That file isn't a readable protected document") }
 function unsupported(): never { throw new Error('This kind of encryption is not supported') }
 
@@ -33,7 +35,7 @@ export async function protectionOf(b: Buffer, name: string): Promise<Protection 
   if (b.readUInt32BE(0) !== 0x504b0304) return undefined
   const { zipIsEncrypted } = await import('./zipcrypt.js')
   if (['odt', 'ods', 'odp'].includes(ext)) {
-    try { const m = await (await JSZip.loadAsync(b)).file('META-INF/manifest.xml')?.async('string'); return m && /encryption-data/.test(m) ? 'odf' : undefined } catch { return undefined }
+    try { const m = zipReader(b).read('META-INF/manifest.xml', ODF_XML)?.toString('utf8'); return m && /encryption-data/.test(m) ? 'odf' : undefined } catch { return undefined }
   }
   return ['zip', 'jar'].includes(ext) && zipIsEncrypted(b) ? 'zip' : undefined
 }
@@ -118,8 +120,8 @@ const xmlText = (x: string) => x.replace(/<text:(?:tab|s)\s*\/>/g, ' ').replace(
 
 /** The text of a password-protected OpenDocument file (ODF 1.2 AES-CBC with PBKDF2). Encrypted parts are inflated against the size their manifest names. */
 export async function unlockOdf(b: Buffer, password: string | undefined): Promise<string> {
-  const zip = await JSZip.loadAsync(b)
-  const man = await zip.file('META-INF/manifest.xml')?.async('string') ?? bad()
+  const zip = zipReader(b)
+  const man = zip.read('META-INF/manifest.xml', ODF_XML)?.toString('utf8') ?? bad()
   const parts = [...man.matchAll(/<manifest:file-entry\b([^>]*)>([\s\S]*?)<\/manifest:file-entry>/g)].flatMap((m) => {
     const enc = /<manifest:encryption-data\b[^>]*>[\s\S]*?<\/manifest:encryption-data>/.exec(m[2]!)?.[0]
     if (!enc) return []
@@ -131,14 +133,14 @@ export async function unlockOdf(b: Buffer, password: string | undefined): Promis
     return [{ path: e['full-path']!, size: Number(e.size), iter: Number(kd['iteration-count']), bits, iv: Buffer.from(alg['initialisation-vector'] ?? '', 'base64'), salt: Buffer.from(kd.salt ?? '', 'base64'), sum: Buffer.from(top.checksum ?? '', 'base64'),
       start: /sha256$/i.test(sk['start-key-generation-name'] ?? '') ? 'sha256' : 'sha1', check: /sha256-1k$/i.test(top['checksum-type'] ?? '') ? 'sha256' : 'sha1' }]
   })
-  if (!parts.length) return xmlText(await zip.file('content.xml')?.async('string') ?? bad())
+  if (!parts.length) return xmlText(zip.read('content.xml', ODF_XML)?.toString('utf8') ?? bad())
   if (parts.some((p) => p.path === 'encrypted-package')) unsupported()
   if (password === undefined) throw new PasswordError(false)
   const pw = Buffer.from(password, 'utf8')
   let content = ''
   for (const p of parts) {
     if (!Number.isSafeInteger(p.iter) || p.iter < 1 || p.iter > MAX_SPINS || p.size > 16 * 1024 * 1024) bad()
-    const enc = await zip.file(p.path)?.async('nodebuffer')
+    const enc = zip.read(p.path, ODF_XML) // stored bytes (the encrypted part), capped by the zip's own header and while read
     if (!enc || enc.length % 16 || p.iv.length !== 16) bad()
     const key = crypto.pbkdf2Sync(crypto.createHash(p.start).update(pw).digest(), p.salt, p.iter, p.bits / 8, 'sha1')
     const plain = dec(p.bits, key, p.iv, enc!), padn = plain.at(-1)!
@@ -146,5 +148,5 @@ export async function unlockOdf(b: Buffer, password: string | undefined): Promis
     if (padn < 1 || padn > 16 || !crypto.createHash(p.check).update(comp.subarray(0, 1024)).digest().equals(p.sum)) throw new PasswordError(true)
     if (p.path === 'content.xml') content = zlib.inflateRawSync(comp, { maxOutputLength: p.size + 1 }).toString('utf8')
   }
-  return xmlText(content || (await zip.file('content.xml')?.async('string')) || '')
+  return xmlText(content || zip.read('content.xml', ODF_XML)?.toString('utf8') || '')
 }
