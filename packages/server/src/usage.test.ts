@@ -127,3 +127,27 @@ test('13: the first record of a day prunes per-call history past retention, and 
   assert.equal((db.prepare('SELECT COUNT(*) n FROM usage_calls').get() as { n: number }).n, 2)
   assert.equal((db.prepare('SELECT COUNT(*) n FROM usage_calls WHERE at<?').get(Date.parse('2026-10-26T12:00:00Z') - 90 * 86_400_000) as { n: number }).n, 0)
 })
+
+test('spentBySource: one source, one day, dollars and call count; $0 calls still count', () => {
+  const u = make()
+  u.record({ source: 'alpha', model: 'openai:gpt-5', tokens: t(1_000_000), billing: 'api_key' })
+  u.record({ source: 'alpha', model: 'local:tiny', tokens: t(10), billing: 'local' }) // $0 but one row
+  u.record({ source: 'beta', model: 'openai:gpt-5', tokens: t(1_000_000), billing: 'api_key' })
+  const a = u.spentBySource('alpha')
+  assert.equal(a.calls, 2)
+  assert.ok(a.usd > 0)
+  assert.equal(u.spentBySource('beta').calls, 1)
+  assert.deepEqual(u.spentBySource('nobody'), { usd: 0, calls: 0 })
+  u.now = () => Date.parse('2026-10-27T12:00:00Z') // a new day starts empty
+  assert.deepEqual(u.spentBySource('alpha'), { usd: 0, calls: 0 })
+  assert.equal(u.spentBySource('alpha', '2026-10-26').calls, 2)
+})
+
+test('spentBySource: "today" follows the owner time zone', () => {
+  const u = new Usage(new Database(':memory:') as never, () => ({ ...DEFAULT_SETTINGS, timezone: 'Pacific/Auckland' }))
+  u.now = () => Date.parse('2026-10-26T12:00:00Z') // 01:00 on the 27th in Auckland
+  u.record({ source: 'alpha', model: 'local:tiny', tokens: t(1), billing: 'local' })
+  assert.equal(u.spentBySource('alpha', '2026-10-27').calls, 1)
+  assert.equal(u.spentBySource('alpha', '2026-10-26').calls, 0)
+  assert.equal(u.spentBySource('alpha').calls, 1)
+})
