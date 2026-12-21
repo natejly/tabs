@@ -24,7 +24,7 @@ test('input focus has no accent halo; one global focus ring: the accent at 50 pe
 
 test('mode labels use theme tokens, no raw orange', () => {
   assert.doesNotMatch(css + wg, /#f08a24/i)
-  assert.match(readFileSync(new URL('../renderer/src/components/composer-fidelity.css', import.meta.url), 'utf8'), /\.mode-chip\.skip[^{]*\{ color: var\(--bad\)/)
+  assert.match(readFileSync(new URL('../renderer/src/components/composer-shell.css', import.meta.url), 'utf8'), /\.cshell-perm\.skip[^{]*\{ color: var\(--bad\)/) // the unified ComposerShell owns the mode label
   assert.doesNotMatch(css, /\.composer-meta\.mode-skip/)
 })
 
