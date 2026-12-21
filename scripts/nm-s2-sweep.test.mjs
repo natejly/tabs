@@ -83,7 +83,7 @@ test('the tree is swept: the script has nothing left to change', () => {
 
 test('the root rules: arrow everywhere, the hand on links only, a press fill token', () => {
   const styles = fs.readFileSync(path.join(root, 'styles.css'), 'utf8')
-  assert.match(styles, /^html \{ cursor: default; \}/m)
+  assert.match(styles, /^html \{ cursor: default; -webkit-user-select: none; user-select: none; \}/m)
   assert.doesNotMatch(styles, /^button \{ cursor: pointer/m)
   assert.equal((styles.match(/--fill-press:/g) ?? []).length, 2, 'dark and light')
   assert.match(fs.readFileSync(path.join(root, 'ui', 'primitives.css'), 'utf8'), /a\[href\], \.link, \.link-btn, \.md a \{ cursor: pointer; \}/)
