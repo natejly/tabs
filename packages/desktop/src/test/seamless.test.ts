@@ -8,7 +8,8 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
 test('everyday settings are the task pages, and the core five keep one plain line each', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'safety', 'connections', 'shortcuts', 'advanced'])
+  // DECISIONS.md "Settings (package S1)" items 1-4 and 7: the everyday pages are the 15 of the structure (nav.ts SETTINGS_PAGES minus the Dev pages); tests that pin pages are updated on purpose.
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about'])
   assert.equal(PLAIN.devSection, 'Advanced')
   assert.equal(PLAIN.devLabel, 'Dev mode')
   const hints = PLAIN.sectionHint

@@ -1,4 +1,4 @@
-import { setTimeFormat } from './lib/timeFormat'
+import { setTimeFormat, subscribeSystemTime, systemTimeVersion } from './lib/timeFormat'
 import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
@@ -23,7 +23,7 @@ import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
 import { createMoments } from './lib/moments'
-import { applyLook } from './lib/appearance'
+import { applyChromeMetrics, applyLook } from './lib/appearance'
 import { openThemeEditor } from './lib/themeEditor'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
@@ -219,6 +219,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { let live = true; void loadLocale(wantLocale).then(() => { if (live) setLocale(wantLocale) }, () => {}); return () => { live = false } }, [wantLocale])
   const locale = useSyncExternalStore(subscribeLocale, getLocale)
   useEffect(() => { document.documentElement.lang = locale === 'en-XA' ? 'en' : locale; window.desktop.setLocale?.(locale)?.catch(() => {}) }, [locale])
+  const timeTick = useSyncExternalStore(subscribeSystemTime, systemTimeVersion) // a system 12/24-hour or region change re-renders every consumer below
   setTimeFormat(settings.timestampFormat) // every clock the app writes reads this (lib/timeFormat.ts)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
@@ -411,7 +412,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (code) return openCodeSession(code.agentId, code.sessionId)
     if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
-    if (target === 'pref:full-urls' || target === 'pref:warn-quit') { const k = target === 'pref:full-urls' ? 'showFullUrls' : 'warnBeforeQuit'; return void patchSettings({ [k]: !(k === 'warnBeforeQuit' ? settingsRef.current.warnBeforeQuit !== false : settingsRef.current.showFullUrls === true) }).catch(() => {}) } // the View and app menu checkboxes
+    if (target === 'pref:full-urls' || target === 'pref:warn-quit') { const k = target === 'pref:full-urls' ? 'showFullUrls' : 'warnBeforeQuit'; return void patchSettings({ [k]: !(k === 'warnBeforeQuit' ? settingsRef.current.warnBeforeQuit === true : settingsRef.current.showFullUrls === true) }).catch(() => {}) } // the View and app menu checkboxes
     const os = osTarget(target) // a link another app handed to Tabs: a page tab, a draft, a sign-in return, an HTML file
     if (os) return runOsTarget(os)
     if (target === 'chat') {
@@ -440,6 +441,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTimeout(() => { const note = ingestSnapShot(id, c); if (note) showToast(note) }, 120) // the draft's composer must be mounted
   }), [])
   useEffect(() => window.desktop.snapShot?.onError((m) => showToast(m, { id: 'snapshot-error' })), [])
+  useEffect(() => window.desktop.onChromeMetrics?.(applyChromeMetrics), [])
   useEffect(() => window.desktop.onQuitHint?.(() => showToast(tl('Hold ⌘Q to quit'), { id: 'quit-hint', ms: 1500 })), [])
   useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: tl('Open'), run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
@@ -508,7 +510,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       if ((mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && e.altKey && e.code === 'KeyN') { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('new-window', { private: e.shiftKey }); return } // ⌘⌥N a new window, ⌘⌥⇧N a private one
       // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
-      if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus', { web: inWebTab(e.target) }); return }
+      if (isCloseKey(e, mac)) { // nothing open above the page and nothing the Stage will close: the window closes (hides, main keeps the app in the tray), like every Mac app
+        e.preventDefault()
+        if (!e.repeat && !dismissLayer()) { const d = { web: inWebTab(e.target), handled: false }; emit('close-focus', d); if (!d.handled) window.close() }
+        return
+      }
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !(mac ? e.ctrlKey : e.metaKey) && !e.altKey && !e.shiftKey) && /^[tnk]$/i.test(e.key))) return
       if (e.key.toLowerCase() === 'k' && !inEditor(e)) { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘K: open anything (components/Omnibox.tsx)
@@ -561,6 +567,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (b.kind === 'approval' || (b.kind === 'widget' && b.pluginId === 'claude-code')) emit('code:update', { agentId: e.agentId }) // a coding card or approval changed: the open coding tab re-reads
         if (b.kind === 'approval') refreshPending() // an ask arrived or was answered (here or elsewhere): the Waiting list and bell follow the event, not the 1.5 s poll
         moments.current.entry(e)
+        emit('entry', e) // views that must not hold a stream of their own listen on the bus
         applyLive(chatKey(e.agentId, e.sessionId), e) // a hidden chat shows this at once when it comes back (lib/chatCache); no React state
         const { view: v, selectedId: sel } = viewRef.current
         const flag = watcher.current.flags(e, v === 'chat' ? sel : null)
@@ -645,7 +652,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     editor, setEditor,
     refreshAgents, refreshRoutines, removeAgent, patchAgent,
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
+  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings, timeTick])
   besideRef.current = openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = openBeside }, [openBeside])

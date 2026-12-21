@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../components/icons'
 import { Button } from '../ui'
 import { t, localeTag } from '../../../shared/i18n'
+import { clock, dayText } from '../lib/timeFormat'
 
 export interface WidgetProps {
   data: any
@@ -52,12 +53,12 @@ export function createActor(post: (action: string, input?: Record<string, unknow
 /** "9:00 - 9:30", "All day", or just the start. Times in the owner's zone (the system zone). */
 export function timeRange(start: string, end: string, allDay: boolean): string {
   if (allDay) return 'All day'
-  const f = (s: string) => new Date(s).toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' })
+  const f = (s: string) => clock(new Date(s), { hour: 'numeric', minute: '2-digit' })
   return Number.isNaN(Date.parse(start)) ? '' : end && !Number.isNaN(Date.parse(end)) ? `${f(start)} – ${f(end)}` : f(start)
 }
 export const dayLabel = (s: string): string => {
   const d = new Date(/^\d{4}-\d\d-\d\d$/.test(s) ? `${s}T12:00` : s)
-  return Number.isNaN(d.getTime()) ? s : d.toLocaleDateString(localeTag(), { weekday: 'long', month: 'short', day: 'numeric' })
+  return Number.isNaN(d.getTime()) ? s : dayText(d, { weekday: 'long', month: 'short', day: 'numeric' })
 }
 export const initial = (s: string): string => ([...s.trim()][0] ?? '?').toUpperCase()
 
