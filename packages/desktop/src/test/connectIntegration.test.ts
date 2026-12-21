@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { IntegrationItem } from '@boathouse/protocol'
-import { approveReview, reviewTools, signInAgain, signInForReview, signsIn, safeExternal, type ConnectDeps } from '../renderer/src/lib/integrations'
+import { approveReview, canRetrySignIn, reviewTools, signInAgain, signInForReview, signsIn, safeExternal, type ConnectDeps } from '../renderer/src/lib/integrations'
 
 const SECRET = 'SENTINEL-client-secret-9f3'
 const item = (o: Partial<IntegrationItem> = {}): IntegrationItem => ({ id: 'linear', name: 'Linear', description: 'Issues', category: 'work', icon: 'plug', homepage: 'https://linear.app', status: 'unverified', state: 'available', auth: { kind: 'oauth', client: 'dcr' }, redirectPorts: [48123], ...o })
@@ -100,6 +100,19 @@ test('Sign in again re-signs a lapsed connection without a review, on the entry\
 test('an answer that is not a review is refused, not shown', async () => {
   const f = fake({ finish: { step: 'weird' } })
   await assert.rejects(signInForReview(f.d, item(), {}), /does not understand/)
+})
+
+test('Try again after a bring-your-own failure waits until the secret is retyped (the dialog clears it after each attempt)', async () => {
+  const slack = item({ id: 'slack', byo: true, needs: 'vendor-app' })
+  assert.equal(canRetrySignIn(slack, { clientId: 'cid', clientSecret: '' }), false, 'cleared secret: no retry')
+  assert.equal(canRetrySignIn(slack, { clientId: '', clientSecret: SECRET }), false)
+  assert.equal(canRetrySignIn(slack, { clientId: ' cid ', clientSecret: SECRET }), true, 'retyped: retry allowed')
+  assert.equal(canRetrySignIn(item(), {}), true, 'a catalog client has nothing to retype')
+  // what the retry would have sent: start with the client id only, after opening a listener
+  const f = fake()
+  await signInForReview(f.d, slack, { clientId: 'cid', clientSecret: '' })
+  assert.equal(f.listened.length, 1)
+  assert.equal(f.calls[0]!.body.clientSecret, undefined)
 })
 
 test('only an https address opens in the browser', () => {

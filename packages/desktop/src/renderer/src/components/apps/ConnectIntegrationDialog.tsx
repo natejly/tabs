@@ -2,7 +2,7 @@ import type { IntegrationItem } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
-import { approveReview, classLabel, reviewTools, safeExternal, signInForReview, signsIn, type ConnectDeps, type ReviewView } from '../../lib/integrations'
+import { approveReview, canRetrySignIn, classLabel, reviewTools, safeExternal, signInForReview, signsIn, type ConnectDeps, type ReviewView } from '../../lib/integrations'
 import { Banner, Button, Field, Modal, Select } from '../../ui'
 import { t, tn } from '../../../../shared/i18n'
 
@@ -19,17 +19,25 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 /** Bring-your-own app: what to create in the vendor's page, where to paste the redirect addresses and the app manifest. No secret is here. */
 function Guide({ item, guide }: { item: IntegrationItem; guide: Guide | null }) {
-  const manifest = guide ? JSON.stringify(guide.manifest, null, 2) : ''
   const url = safeExternal(guide?.consoleUrl)
   return (
-    <section aria-label={t('Set up your own app')}>
+    <section className="byo-guide" aria-label={t('Set up your own app')}>
       <Banner kind="info">{t('{name} needs an app that you create in your own workspace. Tabs keeps its client secret encrypted and never shows it to a Bot.', { name: item.name })}</Banner>
-      <ol className="list">
+      <ol className="byo-steps">
         <li>{t('Open the app page and choose to create an app from a manifest.')}</li>
         <li>{t('Paste the manifest below and create the app.')}</li>
         <li>{t('Copy the app\'s client ID and client secret into the two fields below.')}</li>
       </ol>
       {url && <div className="row gap"><Button type="button" size="sm" onClick={() => void window.desktop.openExternal(url)}>{t('Open {name}\'s app page', { name: item.name })}</Button></div>}
+    </section>
+  )
+}
+
+/** The redirect addresses and manifest to paste into the vendor's page; below the two fields so those stay in view. */
+function GuideDetails({ guide }: { guide: Guide | null }) {
+  const manifest = guide ? JSON.stringify(guide.manifest, null, 2) : ''
+  return (
+    <section className="byo-guide" aria-label={t('App manifest')}>
       {guide && guide.redirectUrls.length > 0 && (
         <Field label={t('Redirect addresses')}>
           <div className="stack">
@@ -37,7 +45,7 @@ function Guide({ item, guide }: { item: IntegrationItem; guide: Guide | null }) 
           </div>
         </Field>
       )}
-      {guide && <Field label={t('App manifest')}>{(id) => <><textarea id={id} className="textarea mono" readOnly rows={8} value={manifest} /><div className="row gap"><CopyButton text={manifest} label={t('Copy manifest')} /></div></>}</Field>}
+      {guide && <Field label={t('App manifest')}>{(id) => <><textarea id={id} className="textarea mono" readOnly rows={6} value={manifest} /><div className="row gap"><CopyButton text={manifest} label={t('Copy manifest')} /></div></>}</Field>}
     </section>
   )
 }
@@ -79,7 +87,7 @@ export function ConnectIntegrationDialog({ item, onClose, onChanged }: { item: I
 
   return (
     <Modal title={t('Connect {name}', { name: item.name })} onClose={onClose} footer={<>{step !== 'done' && <Button onClick={onClose}>{t('Cancel')}</Button>}{primary}</>}>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)} onRetry={step === 'setup' ? () => void next() : undefined} retryLabel={t('Try again')}>{err}</Banner>}
+      {err && <Banner kind="error" onDismiss={() => setErr(null)} onRetry={step === 'setup' && canRetrySignIn(item, choice) ? () => void next() : undefined} retryLabel={t('Try again')}>{err}</Banner>}
       {step === 'setup' && (
         <>
           <p className="hint">{item.description}</p>
@@ -89,6 +97,8 @@ export function ConnectIntegrationDialog({ item, onClose, onChanged }: { item: I
               <Guide item={item} guide={guide} />
               <Field label={t('Client ID')}>{(id) => <input id={id} className="input mono" autoComplete="off" value={clientId} onKeyDown={enter} onChange={(e) => setClientId(e.target.value)} />}</Field>
               <Field label={t('Client secret')}>{(id) => <input id={id} className="input mono" type="password" autoComplete="off" value={clientSecret} onKeyDown={enter} onChange={(e) => setClientSecret(e.target.value)} />}</Field>
+              {needsClient && <p className="hint">{t('Enter the client ID and client secret to sign in.')}</p>}
+              <GuideDetails guide={guide} />
             </>
           )}
           <p className="hint">{signsIn(item) ? t('Sign in opens {name}\'s page in your browser. Tabs keeps the sign-in encrypted and never shows it to a Bot. You review every tool before anything is added.', { name: item.name }) : t('{name} needs no sign-in. You review every tool before anything is added.', { name: item.name })}</p>
