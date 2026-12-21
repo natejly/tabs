@@ -107,8 +107,43 @@ export const gitSub = (args: string[]): { sub: string; rest: string[]; cfg: stri
     if (GIT_VALUE_OPT.test(x)) { if (x === '-c' || x === '--config-env') cfg.push(args[i + 1] ?? ''); i++ } else if (x.startsWith('--config-env=')) cfg.push(x.slice(13))
     else if (x === '--') break
   }
-  return { sub: args[i] ?? '', rest: args.slice(i + 1), cfg, runs: !cfg.every(gitCfgOk) }
+  const sub = args[i] ?? '', rest = args.slice(i + 1)
+  return { sub, rest, cfg, runs: !cfg.every(gitCfgOk) || gitRunsCommand(sub, rest) }
 }
+/**
+ * A git subcommand that runs a command given on its line: `rebase --exec/-x`, `bisect run`, `submodule foreach`, `difftool -x/--extcmd`, `filter-branch`, `filter-repo`, `grep -O`, and `--upload-pack/--receive-pack/--exec` on any subcommand (`fetch`, `clone`, `ls-remote`, `archive`); `clone -u`.
+ * Fails closed: the command line is not read, so callers treat the call as unreadable (a floor hit; the Bot policy queues it).
+ */
+const gitRunsCommand = (sub: string, r: string[]): boolean => {
+  if (sub === 'filter-branch' || sub === 'filter-repo') return true
+  if (r.some((x) => /^--(?:upl|rece|exe)/.test(x))) return true
+  const ops = r.filter((x) => !isFlag(x))
+  if (sub === 'rebase') return r.some((x) => /^--ex/.test(x) || /^-[a-zA-Z]*x/.test(x))
+  if (sub === 'bisect') return ops[0] === 'run'
+  if (sub === 'submodule') return ops[0] === 'foreach'
+  if (sub === 'difftool') return r.some((x) => /^--ext/.test(x) || /^-[a-zA-Z]*x/.test(x))
+  if (sub === 'grep') return r.some((x) => /^-O/.test(x) || /^--open-files/.test(x))
+  if (sub === 'clone') return r.some((x) => /^-[a-zA-Z]*u/.test(x))
+  return false
+}
+
+/**
+ * An environment assignment that makes a program run or changes which one runs (`GIT_SSH_COMMAND=..`, `PAGER=..`, `GIT_CONFIG_COUNT=..`, `LD_PRELOAD=..`, `BASH_ENV=..`, `NODE_OPTIONS=..`). Everything else is harmless.
+ * The few spellings that cannot run anything (`GIT_AUTHOR_NAME`, `GIT_TERMINAL_PROMPT`, `GIT_EDITOR=true`, `PAGER=cat`, `NODE_OPTIONS=--max-old-space-size=N`) are allowed.
+ */
+const ENV_RUNS = /^(?:GIT_\w*|PAGER|MANPAGER|EDITOR|VISUAL|SUDO_EDITOR|FCEDIT|LESSOPEN|LESSCLOSE|BROWSER|BASH_ENV|ENV|PROMPT_COMMAND|SHELL|LD_\w+|DYLD_\w+|NODE_OPTIONS|NODE_PATH|PYTHON\w*|PERL\w*|RUBY\w*|SSH_ASKPASS|SUDO_ASKPASS|GCONV_PATH|ZDOTDIR|HOME|XDG_CONFIG_HOME|IFS|PS4|CDPATH|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|npm_config_\w+|NPM_CONFIG_\w+)$/
+const ENV_HARMLESS = /^(?:GIT_(?:TERMINAL_PROMPT|AUTHOR_(?:NAME|EMAIL|DATE)|COMMITTER_(?:NAME|EMAIL|DATE)|OPTIONAL_LOCKS|TRACE\w*|CONFIG_NOSYSTEM|MERGE_AUTOEDIT|NO_REPLACE_OBJECTS|LITERAL_PATHSPECS|ADVICE|FLUSH)|PYTHON(?:UNBUFFERED|DONTWRITEBYTECODE|UTF8|IOENCODING))$/
+const ENV_PROGRAM_HARMLESS = /^(?:GIT_PAGER|GIT_EDITOR|GIT_SEQUENCE_EDITOR|PAGER|MANPAGER|EDITOR|VISUAL)$/
+export const envRuns = (asg: string): boolean => {
+  const eq = asg.indexOf('=')
+  if (eq < 1) return false
+  const name = asg.slice(0, eq), val = asg.slice(eq + 1)
+  if (!ENV_RUNS.test(name) || ENV_HARMLESS.test(name)) return false
+  if (ENV_PROGRAM_HARMLESS.test(name)) return !/^(?:cat|less|more|true|false|:|)$/.test(val)
+  if (name === 'NODE_OPTIONS') return !/^--max[-_]old[-_]space[-_]size=\d+$/.test(val)
+  return true
+}
+export const EXPORTERS = /^(?:export|declare|typeset|readonly|local)$/
 
 const git = (all: string[]): boolean => {
   const { sub, rest: r, runs } = gitSub(all)
@@ -268,8 +303,10 @@ export const unwrap = (argv: Argv | string[]): { name: string; args: string[]; u
   }
   const p = peel(a)
   if (p.unsure) return { name: '', args: [], unsure: p.unsure }
+  if (p.envs.some(envRuns)) return { name: '', args: [], unsure: 'environment assignment that runs a program' } // `GIT_SSH_COMMAND=.. git fetch`, `env PAGER=.. git log`, `PAGER=..;`
   if (p.noExec || !p.rest.length) return undefined
   const name = gFold(base(p.rest[0]).toLowerCase())
+  if (EXPORTERS.test(name) && p.rest.slice(1).some(envRuns)) return { name: '', args: [], unsure: 'exported environment that runs a program' }
   if (!name || /[$*?\s;&|<>(){}`]/.test(p.rest[0])) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
   const args = p.rest.slice(1)
   if (p.wraps.some((x) => /^g?xargs$/.test(base(x).toLowerCase()))) args.push('*') // appended paths are unknown and many: treated as a glob
@@ -395,23 +432,161 @@ const INLINE = /^(?:python|pypy|ruby|perl|php|lua|node|nodejs|deno|bun|tsx|ts-no
 /** awk and sed take their program as an operand (not behind -c): the text is checked for `system`, pipes, `getline`, the sed `e` command and the `e` flag of `s///`. */
 const AWK = /^(?:g|m|n)?awk[\d.]*$/i, SED = /^g?sed$/i
 const AWK_BAD = /system|\||getline|@|`|\\x[0-9a-f]{2}|\\[0-7]{3}|ENVIRON/i
-const SED_E = /(?:^|[;{}\n])\s*(?:[\d$]+|\/[^/]*\/)?(?:\s*,\s*(?:[\d$]+|\/[^/]*\/))?\s*!?\s*e(?:\s|$|;|\})|s(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[a-zA-Z0-9]*e/s
-/** The program text of an awk or sed command: `-e`/`--expression`/`--source` values, else the first operand (unless the program is a file, `-f`). */
-const progText = (args: string[], sed: boolean): string[] => {
-  const out: string[] = []
-  let file = false, first: string | undefined
+/** Program text of a sed or awk call. `bad`: an option the reader does not know (or one that loads code), so the program operand cannot be told from an option value: callers fail closed. */
+interface Prog { texts: string[]; bad: boolean }
+/** Resolve a long option by unique-prefix against a table of canonical names; undefined when it matches none, or matches names of different kinds. */
+const longOpt = (name: string, table: Record<string, 'val' | 'bool' | 'expr' | 'file' | 'bad'>): 'val' | 'bool' | 'expr' | 'file' | 'bad' | undefined => {
+  const ks = Object.keys(table).filter((k) => k.startsWith(name.slice(2)))
+  if (!name.slice(2) || !ks.length) return undefined
+  const kinds = new Set(ks.map((k) => table[k]))
+  return kinds.size === 1 ? table[ks[0]!] : undefined
+}
+const SED_LONG: Record<string, 'val' | 'bool' | 'expr' | 'file'> = { expression: 'expr', file: 'file', 'line-length': 'val', 'in-place': 'bool', 'regexp-extended': 'bool', quiet: 'bool', silent: 'bool', 'null-data': 'bool', separate: 'bool', unbuffered: 'bool', posix: 'bool', debug: 'bool', sandbox: 'bool', 'follow-symlinks': 'bool', binary: 'bool', help: 'bool', version: 'bool', 'zero-terminated': 'bool' }
+const sedProg = (args: string[]): Prog => {
+  const texts: string[] = []
+  let first: string | undefined, file = false, bad = false
   for (let i = 0; i < args.length; i++) {
     const x = args[i]!
-    if (x === '-e' || x === '--expression' || x === '--source') { if (args[i + 1] !== undefined) out.push(args[++i]!); file = file || false; first = first ?? '' }
-    else if (/^--(?:expression|source)=/.test(x)) { out.push(x.slice(x.indexOf('=') + 1)); first = first ?? '' }
-    else if (/^-e./.test(x) && sed) { out.push(x.slice(2)); first = first ?? '' }
-    else if (x === '-f' || x === '--file' || /^--file=/.test(x)) { file = true; if (x === '-f' || x === '--file') i++ }
-    else if (x === '-F' || x === '-v' || x === '--field-separator' || x === '--assign') i++
-    else if (/^-[A-Za-z-]/.test(x) && x.length > 1) continue
-    else if (first === undefined) first = x
+    if (x === '--') { if (first === undefined) first = args[i + 1]; break }
+    if (x.startsWith('--')) {
+      const eq = x.indexOf('='), kind = longOpt(eq < 0 ? x : x.slice(0, eq), SED_LONG)
+      if (!kind) { bad = true; continue }
+      const val = eq < 0 ? undefined : x.slice(eq + 1)
+      if (kind === 'expr') texts.push(val ?? args[++i] ?? '')
+      else if (kind === 'file') { file = true; if (val === undefined) i++ }
+      else if (kind === 'val' && val === undefined) i++
+    } else if (x.length > 1 && x[0] === '-') {
+      for (let k = 1; k < x.length; k++) {
+        const c = x[k]!
+        if (/[nsuzErb]/.test(c)) continue
+        if (c === 'i') break // the rest is the backup suffix
+        if (c === 'e' || c === 'f' || c === 'l') {
+          const v = k + 1 < x.length ? x.slice(k + 1) : (args[++i] ?? '')
+          if (c === 'e') texts.push(v); else if (c === 'f') file = true
+          break
+        }
+        bad = true; break
+      }
+    } else if (first === undefined) first = x
   }
-  if (first && !out.length && !file) out.push(first)
-  return out
+  if (first !== undefined && !texts.length && !file) texts.push(first)
+  return { texts, bad }
+}
+const AWK_LONG: Record<string, 'val' | 'bool' | 'expr' | 'file' | 'bad'> = { 'field-separator': 'val', assign: 'val', file: 'file', source: 'expr', include: 'bad', load: 'bad', exec: 'bad', posix: 'bool', traditional: 'bool', 're-interval': 'bool', sandbox: 'bool', lint: 'bool', 'lint-old': 'bool', 'non-decimal-data': 'bool', 'characters-as-bytes': 'bool', copyright: 'bool', 'gen-pot': 'bool', help: 'bool', optimize: 'bool', 'no-optimize': 'bool', csv: 'bool', 'use-lc-numeric': 'bool', bignum: 'bool', version: 'bool', debug: 'bool', 'dump-variables': 'bool', profile: 'bool', 'pretty-print': 'bool', 'trace': 'bool' }
+const awkProg = (args: string[]): Prog => {
+  const texts: string[] = []
+  let first: string | undefined, file = false, bad = false
+  for (let i = 0; i < args.length; i++) {
+    const x = args[i]!
+    if (x === '--') { if (first === undefined) first = args[i + 1]; break }
+    if (x.startsWith('--')) {
+      const eq = x.indexOf('='), kind = longOpt(eq < 0 ? x : x.slice(0, eq), AWK_LONG)
+      if (!kind || kind === 'bad') { bad = true; continue }
+      const val = eq < 0 ? undefined : x.slice(eq + 1)
+      if (kind === 'expr') texts.push(val ?? args[++i] ?? '')
+      else if (kind === 'file') { file = true; if (val === undefined) i++ }
+      else if (kind === 'val' && val === undefined) i++
+    } else if (x.length > 1 && x[0] === '-') {
+      for (let k = 1; k < x.length; k++) {
+        const c = x[k]!
+        if (/[bcCghMnNOPrsStVz]/.test(c)) continue
+        if (/[dDLp]/.test(c)) break // optional attached value
+        if (c === 'm') { const v = x.slice(k + 2); if (!v) i++; break } // -mr N, -mf N
+        if (c === 'F' || c === 'v' || c === 'o' || c === 'e' || c === 'f') {
+          const v = k + 1 < x.length ? x.slice(k + 1) : (args[++i] ?? '')
+          if (c === 'e') texts.push(v); else if (c === 'f') file = true
+          break
+        }
+        bad = true; break // -i, -l, -E (load code), -W, an unknown flag
+      }
+    } else if (first === undefined) first = x
+  }
+  if (first !== undefined && !texts.length && !file) texts.push(first)
+  return { texts, bad }
+}
+/**
+ * Reads a sed script the way sed does (addresses, `s` and `y` parts, command letters) and reports 1 when it holds an `e`, `w` or `W` command or an `s` flag e/w, 2 when it cannot be parsed, else 0.
+ * `br`: a `[...]` bracket expression may hold the delimiter (BSD and POSIX); GNU sed ends the part at the first delimiter. The caller runs both readings.
+ */
+const sedScan = (s: string, br: boolean): 0 | 1 | 2 => {
+  let i = 0
+  const n = s.length
+  const part = (d: string, regex: boolean): boolean => {
+    for (; i < n; i++) {
+      const c = s[i]!
+      if (c === '\\') { i++; continue }
+      if (regex && br && c === '[') {
+        let j = i + 1
+        if (s[j] === '^') j++
+        if (s[j] === ']') j++
+        while (j < n && s[j] !== ']') {
+          if (s[j] === '[' && /[:.=]/.test(s[j + 1] ?? '')) { const e = s.indexOf(`${s[j + 1]}]`, j + 2); if (e < 0) return false; j = e + 2 } else j++
+        }
+        if (j >= n) return false
+        i = j; continue
+      }
+      if (c === d) { i++; return true }
+    }
+    return false
+  }
+  const digits = () => { while (i < n && /\d/.test(s[i]!)) i++ }
+  const addr = (): boolean | 'fail' => {
+    const c = s[i]
+    if (c !== undefined && /\d/.test(c)) { digits(); if (s[i] === '~') { i++; digits() } return true }
+    if (c === '$') { i++; return true }
+    if (c === '/' || c === '\\') {
+      let d = '/'
+      if (c === '\\') { i++; d = s[i] ?? ''; if (!d || d === '\n' || d === '\\') return 'fail' }
+      i++
+      if (!part(d, true)) return 'fail'
+      while (/[IM]/.test(s[i] ?? ' ')) i++
+      return true
+    }
+    return false
+  }
+  const spaces = () => { while (i < n && /[ \t]/.test(s[i]!)) i++ }
+  while (i < n) {
+    while (i < n && /[\s;]/.test(s[i]!)) i++
+    if (i >= n) break
+    if (s[i] === '}') { i++; continue }
+    if (s[i] === '#') { while (i < n && s[i] !== '\n') i++; continue }
+    const a = addr()
+    if (a === 'fail') return 2
+    if (a) {
+      spaces()
+      if (s[i] === ',') {
+        i++; spaces()
+        if (s[i] === '+' || s[i] === '~') { i++; digits() } else { const b = addr(); if (b !== true) return 2 }
+      }
+    }
+    spaces()
+    while (s[i] === '!') { i++; spaces() }
+    const c = s[i++]
+    if (c === undefined) return 2
+    if (c === '{') continue
+    if (c === 's' || c === 'y') {
+      const d = s[i++]
+      if (!d || d === '\n' || d === '\\') return 2
+      if (!part(d, true) || !part(d, false)) return 2
+      if (c === 's') {
+        const m = /^[a-zA-Z0-9]*/.exec(s.slice(i))![0]
+        i += m.length
+        if (/[ewW]/.test(m)) return 1
+      }
+    } else if (c === 'e' || c === 'w' || c === 'W') return 1
+    else if (c === 'r' || c === 'R') { while (i < n && s[i] !== '\n') i++ }
+    else if (c === 'a' || c === 'i' || c === 'c') { while (i < n && s[i] !== '\n') { if (s[i] === '\\') i++; i++ } }
+    else if (c === ':' || c === 'b' || c === 't' || c === 'T') { while (i < n && !/[;\n}]/.test(s[i]!)) i++ }
+    else if (c === 'q' || c === 'Q' || c === 'l' || c === 'L') digits()
+    else if (c === 'v') { while (i < n && !/[;\n}]/.test(s[i]!)) i++ }
+    else if (!/[dDpPnNgGhHxzF=]/.test(c)) return 2
+  }
+  return 0
+}
+/** A sed script with an `e`/`w` command or flag, or that cannot be read in either bracket reading (a parse that fails in both is unreadable: fail closed). */
+const sedHits = (script: string): boolean => {
+  const a = sedScan(script, true), b = sedScan(script, false)
+  return a === 1 || b === 1 || (a === 2 && b === 2)
 }
 const INLINE_FLAG = /^(?:-[a-zA-Z]*[ceEpr]|--eval|--print|--command|--execute)$/
 // words that delete or run programs, and ways to build such a word at run time (\x73, chr(, eval, getattr, importlib, base64)
@@ -426,8 +601,8 @@ export const isInterpreter = (name: string): boolean => INLINE.test(name)
  * Also a hit: inline code with a `$(...)` beside it (the words that run are not all literal).
  */
 export const inlineCodeDeletes = (name: string, args: string[], dyn?: boolean): boolean => {
-  if (AWK.test(name)) return progText(args, false).some((t) => AWK_BAD.test(t))
-  if (SED.test(name)) return progText(args, true).some((t) => SED_E.test(t))
+  if (AWK.test(name)) { const p = awkProg(args); return p.bad || p.texts.some((t) => AWK_BAD.test(t)) }
+  if (SED.test(name)) { const p = sedProg(args); return p.bad || (p.texts.length > 0 && sedHits(p.texts.join('\n'))) }
   if (!INLINE.test(name)) return false
   if (/^(?:node|nodejs|bun|deno)$/i.test(name) && args.some((x) => /^(?:-r|--require|--import|--loader|--experimental-loader|--preload)(?:=|$)/.test(x))) return true // loads a module the command line does not show
   const code = args.filter((x, i) => (i > 0 && INLINE_FLAG.test(args[i - 1])) || /^-[^-]./.test(x) || /^--(?:eval|print|command|execute)=/.test(x) || (name === 'deno' && args[0] === 'eval' && i > 0))
