@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import http from 'node:http'
 import net from 'node:net'
+import { RELAY_SECRET_HEADER, relaySecret } from '../../auth.js'
 import type { Target } from './hosts.js'
 import { baseArgs, targetArg } from './ssh.js'
 import { hostIsLoopbackAny } from '../../localHost.js'
@@ -10,10 +11,12 @@ import { hostIsLoopbackAny } from '../../localHost.js'
 
 export const RELAY_HEADER = 'x-forwarded-for'
 export const RELAY_ADDR = '10.255.255.254' // a placeholder peer address; it only has to be present and not loopback
+/** What a client of the tunnel sent about who it is or where it came from: replaced, never passed on. A Tailscale identity header is trusted from a loopback socket (auth.ts tailscaleLogin), and this relay's socket is loopback. */
+const IDENTITY = /^(tailscale-|x-forwarded-|x-tabs-|x-real-ip$|forwarded$|via$)/i
 
 /** HTTP and WebSocket relay to `port` on loopback. */
 export function startRelay(port: number): Promise<{ server: http.Server; port: number; close(): void }> {
-  const headers = (h: http.IncomingHttpHeaders) => ({ ...h, [RELAY_HEADER]: RELAY_ADDR, host: `127.0.0.1:${port}` })
+  const headers = (h: http.IncomingHttpHeaders) => ({ ...Object.fromEntries(Object.entries(h).filter(([k]) => !IDENTITY.test(k))), [RELAY_HEADER]: RELAY_ADDR, [RELAY_SECRET_HEADER]: relaySecret(), host: `127.0.0.1:${port}` })
   const server = http.createServer((req, res) => {
     if (!hostIsLoopbackAny(req.headers.host)) return void res.writeHead(421).end() // DNS rebinding: a page on another name that resolves here is not a client of the tunnel
     const up = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: headers(req.headers) }, (r) => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res) })

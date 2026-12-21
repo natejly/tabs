@@ -3687,7 +3687,7 @@
  "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.": "这样它就不会再出现在 Claude Code 的继续列表中。你导入的会话会保留其原件。",
  "Soft pop": "轻柔弹出",
  "Some areas have custom permissions{v0}. They are set under Approvals by area below.": "部分区域有自定义权限{v0}。它们在下方「按区域批准」中设置。",
- "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.": "部分模型没有已知价格：它们的调用会计数，费用显示为 $0，每日上限只统计有已知价格的模型。",
+ "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.": "部分模型没有已知价格：它们的调用会计数，费用显示为 $0。开启“达到限额时停止”后，它们会按顶级模型水平的估算值计入每日上限。",
  "Some settings are managed by your organization and cannot be changed here.": "部分设置由你的组织管理，无法在此更改。",
  "Some tools were skipped or limited:": "部分工具已被跳过或受到限制：",
  "Someone": "某人",

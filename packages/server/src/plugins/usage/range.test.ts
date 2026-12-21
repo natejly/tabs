@@ -96,3 +96,20 @@ test('a Usage price override prices a model, retention prunes per-call history',
   ctx.settings.put({ usageConfig: { retentionDays: 30 } }, 'owner'); ctx.usage.prune()
   assert.equal((ctx.db.prepare('SELECT COUNT(*) AS n FROM usage_calls').get() as { n: number }).n, 1)
 })
+
+test('routes: a route is included only while every row is plan billing; one api_key row shows its dollars (either order)', () => {
+  const r = (source: string, model: string, billing: 'api_key' | 'subscription', usd: number) => ({ bucket: 'd1', agent_id: 'a', source, model, billing, n: 1, usd, tokens: 10 })
+  const a = foldRows([r('codex', 'openai:gpt-5.4', 'subscription', 0), r('codex', 'openai:gpt-5.4', 'api_key', 2.5)], ['d1'])
+  const b = foldRows([r('codex', 'openai:gpt-5.4', 'api_key', 2.5), r('codex', 'openai:gpt-5.4', 'subscription', 0)], ['d1'])
+  for (const f of [a, b]) { const ro = f.routes.find((x) => x.route === 'codex')!; assert.equal(ro.included, false); assert.equal(ro.usd, 2.5) }
+  const cc = foldRows([r('claude-code', 'claude-opus-5-5', 'api_key', 3)], ['d1'])
+  const c = cc.routes[0]!
+  assert.deepEqual([c.included, c.usd], [false, 3])
+  const plan = foldRows([r('claude-code', 'claude-opus-5-5', 'subscription', 0), r('claude-code', 'claude-opus-5-5', 'subscription', 0)], ['d1'])
+  assert.equal(plan.routes[0]!.included, true)
+})
+
+test('ctxindex summaries count as Memory, in the background', () => {
+  assert.equal(featureGroup('ctxindex'), 'memory')
+  assert.equal(isBackground('ctxindex'), true)
+})

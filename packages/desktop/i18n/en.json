@@ -3702,7 +3702,7 @@
   "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.": "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.",
   "Soft pop": "Soft pop",
   "Some areas have custom permissions{v0}. They are set under Approvals by area below.": "Some areas have custom permissions{v0}. They are set under Approvals by area below.",
-  "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.": "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.",
+  "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.": "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.",
   "Some settings are managed by your organization and cannot be changed here.": "Some settings are managed by your organization and cannot be changed here.",
   "Some tools were skipped or limited:": "Some tools were skipped or limited:",
   "Someone": "Someone",
