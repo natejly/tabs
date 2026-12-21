@@ -1,9 +1,9 @@
-import { BrowserWindow, nativeTheme, session, shell } from 'electron'
+import { BrowserWindow, nativeTheme, session, shell, type BrowserWindowConstructorOptions } from 'electron'
 import { join } from 'node:path'
 import { release } from 'node:os'
 import { installAppTextMenu } from './webMenu'
 import { isOpenableExternally } from './external'
-import { parseCanvasUrl, parseFileUrl } from './canvas'
+import { parseCanvasUrl, parseFileUrl, parseSnippetUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
@@ -11,6 +11,8 @@ import { darwinFrame, overlayColors, overlayFrame, vibrancyMaterial } from './fr
 import { mediaAllowed } from './shortcuts'
 import { watchGlassAccent } from './accent'
 import { reloadOnCrash, savedBounds, trackWindowState } from './windowLifecycle'
+import { cleanTheme, themeSourceOf, windowBgOf } from './windowLifecycleLogic'
+import { publishChromeMetrics } from './chromeMetrics'
 
 export function openExternalSafe(raw: string): boolean {
   if (!isOpenableExternally(raw)) return false
@@ -37,8 +39,16 @@ export function lockDownSession(): void {
   })
 }
 
-/** Matches --bg in styles.css. */
-const windowBg = () => (nativeTheme.shouldUseDarkColors ? '#101010' : '#ffffff')
+/** The app theme setting main knows ('system' or a built-in id; a custom theme arrives as its base). Starts from the saved one so the first window already has the right material. */
+let appTheme = 'system'
+/** Sets the theme: the native chrome (nativeTheme.themeSource) and every window background follow it. Called at launch with the saved theme and by desktop:setTheme. */
+export function setAppTheme(t: unknown): string {
+  appTheme = cleanTheme(t)
+  nativeTheme.themeSource = themeSourceOf(appTheme)
+  return appTheme
+}
+/** The colour a window shows behind its page: the theme's own --bg (never a hard-coded white or black), so a Light theme on a dark Mac opens light. Used by every window main creates (NM-021). */
+export const windowBg = (): string => windowBgOf(appTheme, nativeTheme.shouldUseDarkColors)
 
 export const webPreferences = () => ({
   preload: join(__dirname, '../preload/index.cjs'),
@@ -66,7 +76,7 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
   // Sandboxed canvas iframes may only load canvas://c/<id>/<version>; no sub-frame can go anywhere else.
   win.webContents.on('will-frame-navigate', (e) => {
     // about:srcdoc / about:blank: sandboxed html-document previews (<iframe srcDoc>).
-    if (!e.isMainFrame && !parseCanvasUrl(e.url) && !parseFileUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
+    if (!e.isMainFrame && !parseCanvasUrl(e.url) && !parseFileUrl(e.url) && !parseSnippetUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
   })
   win.webContents.on('will-navigate', (e, url) => {
     let origin = ''
@@ -88,15 +98,10 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
 /** macOS sidebar vibrancy behind a transparent page; the renderer keeps .main solid. Off elsewhere and under Reduce Transparency (the page then paints opaque). */
 export const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !nativeTheme.prefersReducedTransparency
 
-export function createWindow(): BrowserWindow {
-  let vibrant = wantVibrancy() // live: Reduce Transparency can flip while the window is open (syncVibrancy)
-  const saved = savedBounds()
-  const win = new BrowserWindow({
-    width: saved?.width ?? 1280,
-    height: saved?.height ?? 840,
-    ...(saved && { x: saved.x, y: saved.y }),
-    minWidth: 760,
-    minHeight: 480,
+/** The chrome every app window shares (main, chat/session/tab pop-outs): material, background, traffic lights, icon, preload. Sizes and bounds are the caller's. */
+export function baseWindowOptions(): BrowserWindowConstructorOptions {
+  const vibrant = wantVibrancy()
+  return {
     backgroundColor: vibrant ? '#00000000' : windowBg(),
     ...(vibrant && { vibrancy: vibrancyMaterial(nativeTheme.shouldUseDarkColors), visualEffectState: (process.env.BOATHOUSE_E2E_VIBRANCY_ACTIVE === '1' ? 'active' : 'followWindow') as 'active' | 'followWindow' }),
     show: false,
@@ -104,26 +109,57 @@ export function createWindow(): BrowserWindow {
     ...darwinFrame(process.platform, release()),
     ...overlayFrame(process.platform, nativeTheme.shouldUseDarkColors),
     webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
-  })
-  if (saved?.maximized) win.maximize()
-  trackWindowState(win)
-  reloadOnCrash(win)
-  if (process.platform !== 'darwin') win.setMenuBarVisibility(false) // Linux/Windows: no File/Edit bar; the app menu (and its accelerators) stays installed
-  // themeSource follows the app theme (ipc setTheme), so the material follows it too. Also the live path for Reduce Transparency / Increase Contrast.
+  }
+}
+
+/** A document viewer window (doc, canvas, file): the system title bar and the theme background, no material. */
+export const viewerWindowOptions = (): BrowserWindowConstructorOptions => ({ backgroundColor: windowBg(), show: false, titleBarStyle: 'default', icon: join(__dirname, '../../build/icon.png'), webPreferences: webPreferences() })
+
+/**
+ * Keeps one window's material, background and accessibility flags in step with the OS and the theme (live: Reduce Transparency, Increase Contrast and the theme can change while it is open).
+ * `material: false` (viewers) keeps the background only.
+ */
+export function followLook(win: BrowserWindow, material = true): void {
   const sync = () => {
     if (win.isDestroyed()) return
-    vibrant = wantVibrancy()
-    win.setVibrancy(vibrant ? vibrancyMaterial(nativeTheme.shouldUseDarkColors) : null)
+    const vibrant = material && wantVibrancy()
+    if (material) win.setVibrancy(vibrant ? vibrancyMaterial(nativeTheme.shouldUseDarkColors) : null)
     win.setBackgroundColor(vibrant ? '#00000000' : windowBg())
-    if (process.platform !== 'darwin') win.setTitleBarOverlay(overlayColors(nativeTheme.shouldUseDarkColors))
+    if (process.platform !== 'darwin' && material) win.setTitleBarOverlay(overlayColors(nativeTheme.shouldUseDarkColors))
     if (!win.webContents.isDestroyed()) win.webContents.send('desktop:a11y', { vibrancy: vibrant, highContrast: nativeTheme.shouldUseHighContrastColors })
   }
   nativeTheme.on('updated', sync)
   win.on('focus', sync) // backstop: prefersReducedTransparency is not one of nativeTheme's 'updated' triggers
   win.webContents.on('ipc-message', (_e, ch) => { if (ch === 'desktop:a11yChanged') sync() }) // the page's own media-query change events
-  watchGlassAccent(win)
   win.on('closed', () => nativeTheme.off('updated', sync))
-  win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))
+}
+
+export function createWindow(): BrowserWindow {
+  const saved = savedBounds()
+  const win = new BrowserWindow({
+    width: saved?.width ?? 1280,
+    height: saved?.height ?? 840,
+    ...(saved && { x: saved.x, y: saved.y }),
+    minWidth: 760,
+    minHeight: 480,
+    ...baseWindowOptions(),
+  })
+  if (saved?.maximized) win.maximize()
+  trackWindowState(win)
+  reloadOnCrash(win)
+  if (process.platform !== 'darwin') win.setMenuBarVisibility(false) // Linux/Windows: no File/Edit bar; the app menu (and its accelerators) stays installed
+  // themeSource follows the app theme (setAppTheme), so the material follows it too. Also the live path for Reduce Transparency / Increase Contrast.
+  followLook(win)
+  // The app UI never scales: pinch and Cmd+wheel are for pages (Browser tabs keep their own limits in webZoom.ts).
+  win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => undefined)
+  win.webContents.on('zoom-changed', () => { if (!win.webContents.isDestroyed()) win.webContents.setZoomLevel(0) })
+  watchGlassAccent(win)
+  win.once('ready-to-show', () => {
+    if (process.env.BOATHOUSE_NO_FOCUS) win.showInactive(); else win.show()
+    if (saved?.fullScreen && !process.env.BOATHOUSE_NO_FOCUS) win.setFullScreen(true) // the Space it was in when Tabs last quit
+    publishChromeMetrics(win)
+  })
+  win.webContents.on('did-finish-load', () => publishChromeMetrics(win)) // a reload asks again
   const fs = (on: boolean) => { if (!win.webContents.isDestroyed()) win.webContents.send('desktop:fullscreen', on) }
   win.on('enter-full-screen', () => fs(true))
   win.on('leave-full-screen', () => fs(false))

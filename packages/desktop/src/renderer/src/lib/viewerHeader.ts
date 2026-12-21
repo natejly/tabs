@@ -32,3 +32,6 @@ export function fileViewerKind(f: { kind?: string; name: string }, viewer: 'pdf'
   if (f.kind === 'other') return 'file'
   return viewer === 'text' ? 'code' : viewer
 }
+
+/** The file's change stamp. A rewrite keeps the blob address, so the PDF and image viewers key their load on this to fetch the new bytes. */
+export const fileStamp = (f?: { version?: number; updatedAt?: number } | null): string => `${f?.version ?? 0}:${f?.updatedAt ?? ''}`

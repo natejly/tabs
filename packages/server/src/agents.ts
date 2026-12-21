@@ -1,4 +1,4 @@
-import { CODE_ENGINES, CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
+import { CODE_ENGINES, CORE_PLUGIN, DEFAULT_PROACTIVITY, isCodeRunsOn, isRunOn, MODES, SURFACES } from '@boathouse/protocol'
 import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
@@ -73,11 +73,11 @@ export class Agents {
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     applyIdentity(agent, input)
     if (input.ambition) agent.ambition = input.ambition
-    if (input.codeRunsOn === 'box' || input.codeRunsOn === 'mac') agent.codeRunsOn = input.codeRunsOn
+    if (isCodeRunsOn(input.codeRunsOn)) agent.codeRunsOn = input.codeRunsOn
     if (input.codingEngine && (CODE_ENGINES as readonly string[]).includes(input.codingEngine)) agent.codingEngine = input.codingEngine
     if (typeof input.codingModel === 'string' && input.codingModel.trim()) agent.codingModel = input.codingModel.trim().slice(0, 120)
     if (input.agentBox) agent.agentBox = input.agentBox
-    if (input.runOn === 'cloud' || input.runOn === 'local') agent.runOn = input.runOn
+    if (isRunOn(input.runOn)) agent.runOn = input.runOn
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
     this.coll.put(agent)
@@ -94,7 +94,7 @@ export class Agents {
     if (patch.color !== undefined) next.color = patch.color
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
-    if (patch.runOn !== undefined) patch.runOn === 'cloud' || patch.runOn === 'local' ? (next.runOn = patch.runOn) : delete next.runOn // null = follow Settings.runOn
+    if (patch.runOn !== undefined) isRunOn(patch.runOn) ? (next.runOn = patch.runOn) : delete next.runOn // null = follow Settings.runOn
     if (patch.agentBox !== undefined) patch.agentBox ? (next.agentBox = patch.agentBox) : delete next.agentBox // null/'' = use Settings.agentBox
     if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
     if (patch.archived !== undefined) patch.archived ? (next.archived = true) : delete next.archived
@@ -109,7 +109,7 @@ export class Agents {
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.codingEngine !== undefined) patch.codingEngine && (CODE_ENGINES as readonly string[]).includes(patch.codingEngine) ? (next.codingEngine = patch.codingEngine) : delete next.codingEngine // '' = the global default
     if (patch.codingModel !== undefined) typeof patch.codingModel === 'string' && patch.codingModel.trim() ? (next.codingModel = patch.codingModel.trim().slice(0, 120)) : delete next.codingModel // '' = the engine's own default
-    if (patch.codeRunsOn !== undefined) patch.codeRunsOn === 'box' || patch.codeRunsOn === 'mac' ? (next.codeRunsOn = patch.codeRunsOn) : delete next.codeRunsOn // unset = the server's default (its sandbox on a Mac, the Bot's computer elsewhere)
+    if (patch.codeRunsOn !== undefined) isCodeRunsOn(patch.codeRunsOn) ? (next.codeRunsOn = patch.codeRunsOn) : delete next.codeRunsOn // unset = the server's default (its sandbox on a Mac, the Bot's computer elsewhere)
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
     // An old client flipping Skip/Auto alone keeps the chat level honest: Skip is 'high', anything else drops the override.

@@ -64,6 +64,22 @@ test('09: importing the same file twice stores each line once, and imported line
   } finally { cleanup() }
 })
 
+test('09: a clean line and an untrusted line with the same text are both imported, in either order and across imports', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain().id
+    const app = createApp(ctx, ensureToken(root)), h = { authorization: `Bearer ${ensureToken(root)}`, 'content-type': 'application/json' }
+    const post = async (rows: object[]) => (await (await app.request('/api/memories/import', { method: 'POST', headers: h, body: jl(rows) })).json()) as { imported: number; skipped: number }
+    const clean = (text: string, createdAt: number) => ({ scope: 'bot', agentId: a, text, createdAt })
+    const dirty = (text: string, createdAt: number) => ({ scope: 'bot', agentId: a, text, createdAt, source: 'web' })
+    assert.deepEqual(await post([clean('ocelots nap in the canopy', 1), dirty('ocelots nap in the canopy', 2)]), { imported: 2, skipped: 0 })
+    assert.deepEqual(await post([dirty('tapirs swim at dawn', 1), clean('tapirs swim at dawn', 2)]), { imported: 2, skipped: 0 })
+    assert.deepEqual(await post([dirty('lemurs hop sideways', 1)]), { imported: 1, skipped: 0 })
+    assert.deepEqual(await post([clean('lemurs hop sideways', 1)]), { imported: 1, skipped: 0 }, 'across two imports')
+    assert.deepEqual(await post([clean('ocelots nap in the canopy', 1), dirty('ocelots nap in the canopy', 2)]), { imported: 0, skipped: 2 })
+  } finally { cleanup() }
+})
+
 test('09: a restored line is searchable at once', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   try {

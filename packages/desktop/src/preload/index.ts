@@ -70,6 +70,8 @@ const api: DesktopApi = {
   frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
   htmlPage: {
     open: (src) => ipcRenderer.invoke('htmlpage:open', src),
+    net: (src, on) => ipcRenderer.invoke('htmlpage:net', src, on),
+    netState: (token) => ipcRenderer.invoke('htmlpage:netstate', token),
     served: (token) => ipcRenderer.invoke('htmlpage:served', token),
     source: (token) => ipcRenderer.invoke('htmlpage:source', token),
     onChanged: (cb) => sub('htmlpage:changed', cb),
@@ -187,6 +189,7 @@ const api: DesktopApi = {
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   exportDoc: (name, format, payload, assets) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload, assets),
   canvasPage: (js) => ipcRenderer.invoke('desktop:canvasPage', js),
+  canvasSnippet: (html) => ipcRenderer.invoke('desktop:canvasSnippet', html),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
   stageDrag: (key, name, data) => ipcRenderer.invoke('desktop:stageDrag', key, name, data),
   startDrag: (key) => ipcRenderer.send('desktop:startDrag', key),
@@ -317,6 +320,7 @@ const api: DesktopApi = {
   taskManager: { list: () => ipcRenderer.invoke('desktop:taskList'), end: (pid) => ipcRenderer.invoke('desktop:taskEnd', pid) },
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
   onQuitHint: (cb) => sub('desktop:quitHint', () => cb()),
+  onChromeMetrics: (cb) => sub('desktop:chromeMetrics', (m: unknown) => { const o = m as { x?: unknown; cy?: unknown; w?: unknown }; if (typeof o?.x === 'number' && typeof o.cy === 'number' && typeof o.w === 'number') cb({ x: o.x, cy: o.cy, w: o.w }) }),
   onWindowHidden: (cb) => {
     const h = () => cb()
     ipcRenderer.on('desktop:windowHidden', h)
