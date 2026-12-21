@@ -46,7 +46,7 @@
 
 /* Everything the mockup omits (role, instructions, tools, model, ...) lives in More. */
 .ed-more { border-top: var(--hairline) solid var(--border); padding-top: 16px; }
-.ed-more > summary { cursor: pointer; font-size: var(--t-12); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+.ed-more > summary { font-size: var(--t-12); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
 .ed-more-body { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
 
 @media (max-width: 760px) { .ed-grid { grid-template-columns: 1fr; } .ed-card { position: static; min-height: 0; } }

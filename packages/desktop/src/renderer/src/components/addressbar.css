@@ -24,8 +24,8 @@
 .ab-drop { position: absolute; top: -5px; left: -6px; right: -6px; min-width: 320px; z-index: 30; max-height: min(70vh, 480px); overflow-y: auto; padding: 39px 0 var(--s-2); animation: ab-fade 82ms ease-out; border: var(--hairline) solid var(--overlay-border); border-radius: 16px; background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
 .ab-drop::before { content: ''; position: absolute; top: 5px; left: 6px; right: 6px; height: 34px; border-radius: var(--radius-full); background: var(--surface); outline: 3px solid var(--accent); outline-offset: -1px; pointer-events: none; } /* the bar's own fill and focus ring, inside the frame */
 .ab-rowwrap { position: relative; margin-right: 16px; }
-.ab-row { position: relative; display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 7px 0 4px; border-radius: 0 999px 999px 0; font-size: var(--t-13); cursor: pointer; }
-.ab-row:hover, .ab-row.sel { background: var(--glass-fill-hover); }
+.ab-row { position: relative; display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 7px 0 4px; border-radius: 0 999px 999px 0; font-size: var(--t-13); }
+.ab-row.sel { background: var(--glass-fill-hover); }
 .ab-row.sel::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 var(--r-tick) var(--r-tick) 0; background: var(--accent); } /* keyboard selection: Chrome's 4px accent bar */
 .ab-row b { font-weight: 600; color: var(--text); }
 .ab-row-sub.url { color: var(--info); } /* addresses read as links (kColorSysPrimary) */
@@ -88,7 +88,7 @@
 
 /* Keyword search mode chip ("Search Wikipedia") and the draggable site icon. */
 .ab-chip { flex: none; display: inline-flex; align-items: center; gap: var(--s-1); height: 24px; padding: 0 var(--s-1) 0 var(--s-3); border-radius: var(--radius-full); background: var(--glass-fill-hover); color: var(--text); font-size: var(--t-13); font-weight: 500; white-space: nowrap; }
-.ab-chip .ui-btn { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); cursor: pointer; }
+.ab-chip .ui-btn { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); }
 .ab-chip .ui-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .ab-drag { display: inline-flex; flex: none; }
 [data-ui-layer].site-perm-prompt { width: 340px; }

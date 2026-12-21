@@ -10,7 +10,7 @@
 .te-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); }
 .te-row.hot { outline: 3px solid var(--accent); outline-offset: -1px; }
 .te-color { display: inline-flex; align-items: center; gap: var(--s-2); }
-.te-color input[type='color'] { width: 32px; height: 32px; padding: 0; border: var(--hairline) solid var(--control-border); border-radius: var(--radius-sm); background: none; cursor: pointer; }
+.te-color input[type='color'] { width: 32px; height: 32px; padding: 0; border: var(--hairline) solid var(--control-border); border-radius: var(--radius-sm); background: none; }
 .te-color .input { width: 104px; font-family: var(--mono); }
 .te-quick { display: flex; flex-direction: column; gap: var(--s-3); }
 .te-inspect { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }

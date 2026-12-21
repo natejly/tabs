@@ -1,7 +1,7 @@
 /* The bookmarks bar (BookmarksBar.tsx): Chrome's metrics, chrome-visual-091..095: 34 tall, same ground as the toolbar, no line between, 28px buttons 4px apart, 6 lead and 8 trail, pill hover of radius 14. */
 .bmbar { flex: none; height: 34px; display: flex; align-items: center; padding: 0 8px 0 6px; box-sizing: border-box; background: var(--bg); -webkit-app-region: no-drag; }
 .bmbar-items { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; }
-.bmbar-btn.ui-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 150px; padding: 0 6px; border: 0; border-radius: 12px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--t-12); cursor: pointer; box-sizing: border-box; position: relative; }
+.bmbar-btn.ui-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 150px; padding: 0 6px; border: 0; border-radius: 12px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--t-12); box-sizing: border-box; position: relative; }
 .bmbar-btn.ui-btn:hover:not(:disabled), .bmbar-btn.ui-btn[aria-expanded="true"] { background: var(--surface-hover); }
 .bmbar-btn:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .bmbar-btn[hidden] { display: none; }
@@ -18,7 +18,7 @@
 .ntp > .bmbar { position: absolute; top: 0; left: 0; right: 0; }
 
 /* The star at the right end of the address pill and its bubble (BookmarkStar.tsx). */
-.ab-star.ui-btn { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); cursor: pointer; }
+.ab-star.ui-btn { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); }
 /* Chrome's page-action icons: 20 px glyph in a 24 px circular hit area, 8 px apart (the star is rightmost) */
 .ab .wtb-blocked + .ab-star, .ab .wtb-zoom + .ab-star, .ab .wtb-popup + .ab-star { margin-left: 4px; }
 .ab-star.ui-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
@@ -34,7 +34,6 @@
 /* The manager (BookmarkManager.tsx). */
 .bm-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; max-height: 50vh; overflow: auto; }
 .bm-row { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-1); border-radius: var(--radius-sm); }
-.bm-row:hover { background: var(--glass-fill-hover); }
 .bm-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bm-row-sub { font-size: var(--t-13); color: var(--text-3); }
 .bm-tools { display: flex; gap: var(--s-2); align-items: center; }

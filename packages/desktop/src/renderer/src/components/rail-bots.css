@@ -5,7 +5,7 @@
 /* Crew tiles get the same hover lean and press squash as Bots. */
 .rail-folder .crew-ava { transition: transform var(--dur-spring) var(--spring-bouncy); transform-origin: 50% 90%; }
 .rail-folder:is(:hover, :focus-visible) .crew-ava { transform: translateY(-2px) rotate(-3deg) scale(1.05); }
-.rail-folder:active .crew-ava { transform: translateY(2px) scale(1.08, .88); transition-duration: var(--dur-press); }
+.rail-folder:active .crew-ava { transition-duration: var(--dur-press); }
 
 /* The Bot hover card: a tip the pointer can enter, with Open beside under the status. */
 /* Show Bot names: the caption sits inside the tile (icon, then a one-line name like the Crew label), so hover and the selected tint wrap both. */

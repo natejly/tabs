@@ -5,7 +5,7 @@ import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { basename, join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
-import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
+import { chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
 import { installWebZoom } from './webZoom'
 import { displayMediaRequest, memoryPermStore, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
@@ -114,7 +114,6 @@ export function installWebGuard(appUrls: () => string[]): void {
       const host = wc.hostWebContents
       if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) confirmFileLink(wc, url, () => { if (!host.isDestroyed()) host.send('web:open', { guestId: wc.id, url }) }) // a click or key, then the owner sees the whole address and says yes: a script could otherwise put the page's data in a URL
     }
-    wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
     wc.on('will-navigate', nav)
     wc.on('will-navigate', (e, url) => { // a pinned page stays on its site: a link to another site opens as a normal tab beside the app's other tabs
       const home = pinnedGuests.get(wc.id), host = wc.hostWebContents
