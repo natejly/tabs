@@ -1,5 +1,6 @@
 // TAB-4: ghost text in the markdown editor (a CodeMirror field) and the rich composer, against a fake /api/complete.
-import { expect, test } from '../fixtures'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { expect, SHOWN_CHAT, test } from '../fixtures'
 import { fakeComplete } from '../fakeComplete'
 import { openLibraryFile } from '../library'
 import { shotPath } from '../shot'
@@ -161,17 +162,53 @@ test('rich composer: ghost after 12 characters; Esc dismisses it and does not in
   test.setTimeout(150_000)
   const api = call(env)
   await api('PUT', '/api/settings', { ...(await api('GET', '/api/settings')), richComposer: true })
-  const fake = await fakeComplete(page, { reply: () => ({ text: ' and then some' }) })
-  await page.reload(); await page.locator('.rail').waitFor()
-  const box = page.locator('.composer:visible .rich-field .cm-content').first()
-  if (!(await box.count())) test.skip(true, 'rich composer is not on in this build: nothing to assert')
-  await box.click()
-  await page.keyboard.type('short')
-  await page.waitForTimeout(600)
-  expect(fake.count()).toBe(0)
-  await page.keyboard.type(' text that is long enough')
-  await expect(page.locator('.composer:visible .cm-content .ig-ghost').first()).toBeVisible({ timeout: 5000 })
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.composer:visible .cm-content .ig-ghost')).toHaveCount(0)
-  await expect(box).toBeFocused() // Esc went to the ghost, not to "leave the box"
+  const theme = test.info().project.name.replace(/^small-/, '')
+  const before = readFileSync(env.fakeScript, 'utf8')
+  writeFileSync(env.fakeScript, JSON.stringify({ 'stop-reply': { match: 'stop reply hold', tool: 'calendar_list', input: {}, reply: 'held reply', holdMs: 60_000 }, ...JSON.parse(before) }, null, 2))
+  try {
+    let armed = false
+    const fake = await fakeComplete(page, { reply: () => (armed ? { text: ' and then some\nsecond ghost line\nthird ghost line' } : { status: 204 }) })
+    const interrupts: string[] = []
+    page.on('request', (r) => { if (/\/api\/interrupt$/.test(r.url()) && r.method() === 'POST') interrupts.push(r.url()) })
+    await page.reload(); await page.locator('.rail').waitFor()
+    await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill("Bot 01")
+    await page.locator('.palette').getByRole('option').filter({ hasText: /^[\sz]*Bot 01(?![0-9])/ }).filter({ hasNotText: /Main chat|^Ask / }).first().click() // openBotChat waits for a plain textarea: the rich box has none
+    const box = page.locator(`${SHOWN_CHAT} .composer .rich-field .cm-content`).first()
+    await expect(box).toBeVisible({ timeout: 15_000 }) // fails, never skips: the rich composer must be on
+    const ghosts = page.locator(`${SHOWN_CHAT} .composer .cm-content .ig-ghost`)
+
+    await box.click()
+    await page.keyboard.type('short')
+    await page.waitForTimeout(600)
+    expect(fake.count()).toBe(0) // under 12 characters: no request
+
+    // a running turn: send the held prompt, wait until it really runs
+    await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('stop reply hold'); await expect(box).toHaveText('stop reply hold')
+    await page.keyboard.press('Enter')
+    const row = page.locator(SHOWN_CHAT).getByRole('status', { name: 'Working' })
+    await expect(row).toBeVisible({ timeout: 20_000 }); await page.waitForTimeout(1500) // a run exists: an interrupt sent while only sending is dropped
+
+    // while it runs, type a draft: a 3-line ghost shows
+    armed = true
+    await box.click()
+    await page.keyboard.type('a draft that is long enough')
+    await expect(ghosts.first()).toBeVisible({ timeout: 5000 })
+    await expect(page.locator(`${SHOWN_CHAT} .composer .cm-content .cm-line`).first()).toContainText('a draft that is long enough')
+    await page.screenshot({ path: shotPath('TAB-4', `composer-ghost3-running-${theme}-900x600.png`) })
+
+    // Esc with a ghost showing dismisses it and sends no interrupt; the turn keeps running
+    await page.keyboard.press('Escape')
+    await expect(ghosts).toHaveCount(0)
+    await page.waitForTimeout(800)
+    expect(interrupts).toEqual([])
+    await expect(row).toBeVisible()
+    await expect(box).toBeFocused()
+    await page.screenshot({ path: shotPath('TAB-4', `composer-dismissed-running-${theme}-900x600.png`) })
+
+    // the same Esc without a ghost does interrupt: proves the assertion above can fail
+    const req = page.waitForRequest((r) => /\/api\/interrupt$/.test(r.url()) && r.method() === 'POST', { timeout: 5000 })
+    await page.keyboard.press('Escape')
+    await req
+    expect(interrupts.length).toBe(1)
+  } finally { writeFileSync(env.fakeScript, before) }
 })
