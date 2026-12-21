@@ -49,6 +49,28 @@ test('state flips labels (rebuild) and flags (in place); close label follows the
   assert.equal(label, 'Close Tab')
 })
 
+test('Coding Actions items follow sessionFront; scope alone leaves them grey', () => {
+  const ids = ['openeditor', 'copypr', 'copyprnum', 'wsmode', 'wtthread', 'modelprev', 'modelnext'].map((x) => `chord.${x}`)
+  const en = (s: typeof MENU_STATE0) => { const p = menuPatches(s, true).flags; return ids.map((id) => p.find((x) => x.id === id)?.enabled) }
+  assert.deepEqual(en(MENU_STATE0), ids.map(() => false))
+  assert.deepEqual(en({ ...MENU_STATE0, scope: 'coding' }), ids.map(() => false))
+  assert.deepEqual(en({ ...MENU_STATE0, sessionFront: true }), ids.map(() => true))
+  const found = new Set<string>(); walk(tree(), (i) => { if (i.id && ids.includes(i.id)) found.add(i.id) })
+  assert.equal(found.size, ids.length) // each id exists in the built template, so a patch can find it
+  const out = applyPatches(tree(), menuPatches(MENU_STATE0, true).flags); let n = 0; walk(out, (i) => { if (i.id && ids.includes(i.id) && i.enabled === false) n++ })
+  assert.equal(n, ids.length)
+})
+
+test('parseMenuState accepts a short lowercase scope and the session flag, drops other types', () => {
+  assert.deepEqual(parseMenuState({ scope: 'coding', sessionFront: true }), { scope: 'coding', sessionFront: true })
+  assert.deepEqual(parseMenuState({ scope: '' }), { scope: '' })
+  assert.deepEqual(parseMenuState({ scope: 5 }), {})
+  assert.deepEqual(parseMenuState({ scope: { a: 1 } }), {})
+  assert.deepEqual(parseMenuState({ scope: 'x'.repeat(33) }), {})
+  assert.deepEqual(parseMenuState({ scope: 'Co ding!' }), {})
+  assert.deepEqual(parseMenuState({ sessionFront: 'yes' }), {})
+})
+
 test('parseMenuState keeps only known keys of the right type', () => {
   assert.deepEqual(parseMenuState({ sidebar: false, layout: 'full', closeTarget: 'x', evil: 1, stage: 'yes' }), { sidebar: false, layout: 'full' })
   assert.deepEqual(parseMenuState(null), {})

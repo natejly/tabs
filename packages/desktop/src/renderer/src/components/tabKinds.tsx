@@ -119,4 +119,4 @@ registerTabKind({ kind: 'botweb', icon: 'globe', canClose: confirmDriven, onClos
 registerTabKind({ kind: 'browser', icon: 'globe', title: (t) => t.title || 'Browser', component: BrowserKind })
 registerTabKind({ kind: 'viewer', icon: 'panel', component: ItemView })
 /** Details, Computer, Context and the other Bot panels that used to live in the ⌘I pane. */
-registerTabKind({ kind: 'pane', icon: 'panel', title: (t) => t.title || t.ref, component: ({ tab }: TabViewProps) => <StagePanel tab={tab} /> })
+registerTabKind({ kind: 'pane', scope: (t) => (t.ref === 'Sessions' ? 'coding' : undefined), icon: 'panel', title: (t) => t.title || t.ref, component: ({ tab }: TabViewProps) => <StagePanel tab={tab} /> })
