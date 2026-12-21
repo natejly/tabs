@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from '../fixtures'
-import { dismissAddress, openSessions } from '../stage'
+import { dismissAddress, openNewTab, PANE } from '../stage'
 import { openLibraryFileFull } from '../library'
 import { openBotEditor } from '../settingsNav'
 import { shotsDir } from '../shots'
@@ -96,15 +96,22 @@ test('browser strip: five tabs with a pinned, a loading and an audio tab, and a 
   await expect(page.getByTestId('newtab').getByRole('combobox')).toBeVisible({ timeout: 20_000 })
   await newPage(page, `http://127.0.0.1:${port}/tone`) // plays audio
   // autoplay can lose a race with the first paint on a loaded machine: reload the tone tab up to twice
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     if (await page.locator('.top-rail .bs-aud').first().waitFor({ timeout: 12_000 }).then(() => true, () => false)) break
-    await page.keyboard.press(`${MOD}+r`)
+    // a reload from the keyboard can miss a page that holds focus: blur it first; the last tries open the tone page in a fresh tab
+    if (attempt < 2) { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press(`${MOD}+r`) }
+    else await newPage(page, `http://127.0.0.1:${port}/tone`)
   }
   await page.locator('.top-rail .bs-aud').first().waitFor({ timeout: 12_000 })
   await newPage(page, 'about:blank')
   await newPage(page, 'about:blank')
-  await tabs(page).nth(1).click({ button: 'right' }) // pin a plain tab: a pinned tab hides its audio button
-  await page.getByRole('menuitem', { name: /^Pin tab/ }).click().catch(async () => { await page.getByText(/^Pin tab$/).click() })
+  // pin a plain tab: a pinned tab hides its audio button. The context menu can miss the first right-click on a loaded machine: retry until it shows.
+  const pin = page.getByRole('menuitem', { name: /^Pin tab/ }).or(page.getByText(/^Pin tab$/)).first()
+  await expect(async () => {
+    if (!(await pin.isVisible())) await tabs(page).nth(1).click({ button: 'right' })
+    await expect(pin).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 30_000 })
+  await pin.click()
   await expect(page.locator('.top-rail .bs-tab[data-pinned]')).toHaveCount(1)
   await newPage(page, `http://127.0.0.1:${port}/slow`) // loading, and the selected tab
   await expect(page.locator('.top-rail .bs-spin').first()).toBeVisible({ timeout: 20_000 })
@@ -226,7 +233,13 @@ test('Terminal tabs in the coding session view', async ({ page, env, theme }) =>
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await openSessions(page)
+  // At 900px (small) the Split puts the chat over the Stage as a drawer (stage.css `.cs-chat.over`), which covers the New tab's rows and takes the click: put it away (Esc) first. At large sizes there is no drawer.
+  // Full (⌘O) is the Stage alone at any width: a narrow window's drawer goes away and the New tab's rows are clickable.
+  await page.keyboard.press('ControlOrMeta+o')
+  await expect(page.locator('.chat-stage .cs-chat.over')).toHaveCount(0)
+  await openNewTab(page)
+  await page.getByTestId('ntp-start-coding').click()
+  await page.locator(PANE).first().waitFor()
   await page.getByTestId('sessions-panel').locator('[data-session="s-live"]').click()
   await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ')
   const term = page.getByTestId('code-terminal')
