@@ -145,6 +145,19 @@ test('sec-5-10: a body over the cap is refused whatever its Content-Type', async
   } finally { r.close() }
 })
 
+test('sec-5-10: a multipart Content-Type on a JSON route does not skip the cap', async () => {
+  const r = await rig()
+  try {
+    const big = Buffer.alloc(66 * 1024 * 1024, 'a')
+    for (const ct of ['multipart/form-data; boundary=x', 'Multipart/Form-Data; boundary=x']) {
+      const res = await fetch(r.base + '/api/agents', { method: 'POST', headers: { authorization: r.owner.authorization, 'content-type': ct }, body: big })
+      assert.equal(res.status, 413, ct)
+      const chunked = await fetch(r.base + '/api/agents', { method: 'POST', headers: { authorization: r.owner.authorization, 'content-type': ct }, body: new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < 66; i++) c.enqueue(new Uint8Array(1024 * 1024)); c.close() } }), duplex: 'half' } as RequestInit).catch(() => null)
+      if (chunked) assert.equal(chunked.status, 413, `${ct} chunked`)
+    }
+  } finally { r.close() }
+})
+
 test('sec-5-10: a streamed body with no Content-Length is capped too (the no-buffering half is proved by meetings.test.ts)', async () => {
   const r = await rig()
   try {
