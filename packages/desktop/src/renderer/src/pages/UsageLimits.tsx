@@ -8,6 +8,7 @@ import { notifyError } from '../context'
 import { UsageSources } from './UsageSources'
 import { ErrorBanner } from './common'
 import { t, localeTag } from '../../../shared/i18n'
+import { clock, dayText } from '../lib/timeFormat'
 
 const NAMES = { claude: 'Claude plan', codex: 'ChatGPT plan (Codex)', cursor: 'Cursor', grok: 'Grok', http: 'Quota source' } as const
 const OUTCOME: Record<UsageResetOutcome, string> = { reset: 'Reset used. Limits refresh now.', nothingToReset: 'Nothing to reset: you are not limited.', noCredit: 'No reset credit is available.', alreadyRedeemed: 'That reset was already redeemed.' }
@@ -23,7 +24,7 @@ function Credits({ a, onDone }: { a: UsageLimitAccount; onDone(msg: string): voi
     setBusy(true)
     try { const r = await api.usageReset({ provider: a.provider, ...(creditId ? { creditId } : {}), ...(a.source ? { sourceId: a.source.id, accountId: a.source.accountId } : {}) }); onDone(`${OUTCOME[r.outcome]}${r.warning ? ` ${r.warning}` : ''}`) } catch (e) { notifyError(e) } finally { setBusy(false) }
   }
-  const exp = (t?: number) => (t ? `, expires ${new Date(t).toLocaleDateString(localeTag())}` : '')
+  const exp = (t?: number) => (t ? `, expires ${dayText(t)}` : '')
   return (
     <div className="stack gap-1" data-testid={`credits-${a.provider}`}>
       <span className="hint">{c.availableCount === 0 ? t('No banked resets.') : `${c.availableCount} banked reset${c.availableCount === 1 ? '' : 's'}${exp(c.nextExpiresAt)}. Unverified.`}</span>
@@ -53,7 +54,7 @@ export function UsageLimits() {
       {rep?.notices?.map((n) => <p key={n} className="hint">{n}</p>)}
       {!rep && !error ? <SkeletonList rows={2} /> : rep && rep.accounts.length === 0 ? <EmptyState title={t('No plan limits to show')} desc={t('Sign in to Claude, Codex, Cursor or Grok in Settings > Models and their usage windows appear here.')} /> : rep?.accounts.map((a) => (
         <div key={`${a.provider}:${a.account ?? ''}`} className="stack gap-1" data-testid={`limits-${a.provider}`}>
-          <div className="row gap"><strong>{NAMES[a.provider]}</strong>{a.plan && <span className="badge">{a.plan}</span>}{a.account && <span className="muted truncate">{a.account}</span>}{a.source && <span className="badge" title={t('Reported by an outside source')}>{a.source.label}</span>}{a.profile && <span className="badge" title={t('Bound to this engine account')}>{a.profile.replace(/^[^:]+:/, '')}</span>}{a.unverified && <span className="badge warn" title={t('Not checked against the real service')}>{t('Unverified')}</span>}<span className="grow" /><span className="muted">{t('Checked {v0}', { v0: new Date(a.checkedAt).toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' }) })}</span></div>
+          <div className="row gap"><strong>{NAMES[a.provider]}</strong>{a.plan && <span className="badge">{a.plan}</span>}{a.account && <span className="muted truncate">{a.account}</span>}{a.source && <span className="badge" title={t('Reported by an outside source')}>{a.source.label}</span>}{a.profile && <span className="badge" title={t('Bound to this engine account')}>{a.profile.replace(/^[^:]+:/, '')}</span>}{a.unverified && <span className="badge warn" title={t('Not checked against the real service')}>{t('Unverified')}</span>}<span className="grow" /><span className="muted">{t('Checked {v0}', { v0: clock(a.checkedAt, { hour: 'numeric', minute: '2-digit' }) })}</span></div>
           <PlanBars detailed windows={a.windows} />
           {a.windows.map((w) => { const t = paceText(w); return t ? <span key={w.kind} className="hint">{w.label ?? w.kind}: {t}</span> : null })}
           {a.stale && <span className="hint">{t('Showing the last reading: {stale}', { stale: a.stale })}</span>}

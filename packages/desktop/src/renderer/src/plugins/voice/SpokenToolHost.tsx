@@ -3,6 +3,7 @@ import { play } from '../../lib/readAloud'
 import { talkActive } from './TalkHost'
 import { useApp } from '../../context'
 import { useEvents } from '../../useEvents'
+import { useStreamActive } from '../../components/KeepAlive'
 
 /** A Bot's voice_speak outside a call (the owner typed "read that out loud"): the words are read through the read aloud player. During a call the call says them. */
 export function SpokenToolHost() {
@@ -10,6 +11,7 @@ export function SpokenToolHost() {
   const mounted = useRef(Date.now())
   const done = useRef(new Set<string>())
   useEvents({
+    enabled: useStreamActive(),
     agentId: selected?.id,
     onMessage: (m) => {
       if (m.channel !== 'entry' || talkActive()) return

@@ -1,9 +1,9 @@
 import type { Ctx } from '../../ctx.js'
 import { targetOf } from '../../gateapi.js'
-import { HttpError } from '../../util.js'
+import { errMsg, HttpError } from '../../util.js'
 import type { WidgetType } from '../types.js'
 import { calendars, hex, pick, rangeEvents, visible, type GEv } from './calendar.js'
-import { type Account, accounts, type AcctRef, g, refOf, relogin } from './client.js'
+import { type Account, accounts, type AcctRef, assertAllowed, g, refOf, relogin } from './client.js'
 import { allowedFor, pickConnected } from './accounts.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
@@ -269,6 +269,9 @@ export const googleWidgets: Record<string, WidgetType> = {
           if (!row) throw new HttpError(409, 'That draft is gone')
           if (row.body.length > PREVIEW_MAX && String((w.body.data as DraftData).body ?? '').length < row.body.length) throw new HttpError(409, 'This draft is longer than the preview. Show the full text before sending.')
           const a = acctFor(ctx, row.accountId ?? 'main', (w.body.data as DraftData).account?.email)
+          // The same gate the tool path uses: an old card must not send through an account the Bot lost, or one whose Gmail level dropped below Full.
+          if (!allowedFor(ctx, targetOf(ctx, w).agent.id).some((x) => x.id === a.id)) throw new HttpError(409, `This Bot is no longer allowed to use ${a.email}`)
+          try { assertAllowed(a, 'gmail', 'full') } catch (e) { throw new HttpError(409, errMsg(e)) }
           const r = await holdSend({ ctx, t: targetOf(ctx, w) }, a, { to: row.to, cc: row.cc, bcc: row.bcc, subject: row.subject, body: row.body, threadId: row.threadId })
           await dropDraft(ctx, row)
           return { state: 'done', note: r.startsWith('Queued') ? `Queued, sends in ${(a.holdSeconds ?? 90)} s` : r }

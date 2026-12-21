@@ -34,6 +34,21 @@ test('SubAgents: thread/started with a known parent takes the oldest waiting spa
   assert.equal(s.parent('other'), undefined)
 })
 
+test('SubAgents: threads that never link do not stop a later child from being held, and a named receiver beats a guessed parent', () => {
+  const s = new SubAgents(() => 'main')
+  for (let i = 0; i < 25; i++) s.hold(`ghost${i}`, { method: 'm', params: {} })
+  const n = { method: 'item/started', params: { threadId: 'late' } }
+  s.hold('late', n)
+  assert.deepEqual(s.spawn({ id: 'sp', tool: 'spawnAgent', receiverThreadIds: ['late'] }), [{ thread: 'late', notes: [n] }])
+  const t = new SubAgents(() => 'main')
+  t.spawn({ id: 'a', tool: 'spawnAgent', receiverThreadIds: [] })
+  t.spawn({ id: 'b', tool: 'spawnAgent', receiverThreadIds: [] })
+  t.started({ id: 'kb', parentThreadId: 'main' }) // guessed: oldest waiting call, a
+  assert.equal(t.parent('kb'), 'a')
+  t.spawn({ id: 'b', tool: 'spawnAgent', receiverThreadIds: ['kb'] }) // the call itself says kb is b's
+  assert.equal(t.parent('kb'), 'b')
+})
+
 test('SubAgents: held notifications are bounded', () => {
   const s = new SubAgents(() => 'main')
   for (let i = 0; i < 500; i++) s.hold('kid', { method: 'm', params: {} })
