@@ -23,18 +23,60 @@ const int = (v: unknown, lo: number, hi: number, what: string): string => {
 }
 const point = (x: unknown, y: unknown): string[] => [int(x, 0, SCREEN.width - 1, 'x'), int(y, 0, SCREEN.height - 1, 'y')]
 
+const MODIFIERS = ['ctrl', 'shift', 'alt', 'super'] as const
+const SINGLE_KEY = /^[A-Za-z0-9_\-]{1,40}$/
+export const MAX_PATH_POINTS = 20
+export const MIN_REGION = 16
+
+const modifiers = (m: unknown): string[] => {
+  if (m === undefined) return []
+  if (!Array.isArray(m) || m.length > MODIFIERS.length || new Set(m).size !== m.length || !m.every((k) => typeof k === 'string' && (MODIFIERS as readonly string[]).includes(k))) throw new Error(`modifiers must be a list of ${MODIFIERS.join(', ')}`)
+  return m as string[]
+}
+const button = (b: unknown): string => {
+  if (b !== undefined && b !== 'left' && b !== 'middle' && b !== 'right') throw new Error('button must be left, middle or right')
+  return BUTTON[(b as keyof typeof BUTTON | undefined) ?? 'left']
+}
+const singleKey = (k: unknown): string => {
+  if (typeof k !== 'string' || !SINGLE_KEY.test(k)) throw new Error('key must be one xdotool key name such as "shift" or "a"')
+  return k
+}
+/** Modifiers held around one command: keydown before, keyup after, all in one xdotool call. */
+const wrapMods = (mods: string[], body: string[]): string[] => (mods.length ? ['keydown', ...mods, ...body, 'keyup', ...mods] : body)
+
 /** One action as xdotool argv. Pure; user text is a single argv element after `--`, never interpolated into a shell. */
 export function xdotoolArgs(a: DisplayAction): string[] {
   switch (a.type) {
     case 'click': {
       const count = a.count ?? 1
       if (![1, 2, 3].includes(count)) throw new Error('count must be 1, 2 or 3')
-      return ['mousemove', ...point(a.x, a.y), 'click', '--repeat', String(count), '--delay', '60', BUTTON[a.button ?? 'left']]
+      return wrapMods(modifiers(a.modifiers), ['mousemove', ...point(a.x, a.y), 'click', '--repeat', String(count), '--delay', '60', button(a.button)])
     }
     case 'move': return ['mousemove', ...point(a.x, a.y)]
     case 'drag': {
-      if (a.toX === undefined || a.toY === undefined) throw new Error('drag needs a destination')
-      return ['mousemove', ...point(a.x, a.y), 'mousedown', '1', 'mousemove', ...point(a.toX, a.toY), 'mouseup', '1']
+      const b = button(a.button)
+      const via: string[] = []
+      if (a.path !== undefined) {
+        if (!Array.isArray(a.path) || a.path.length < 1 || a.path.length > MAX_PATH_POINTS) throw new Error(`path must have 1 to ${MAX_PATH_POINTS} points`)
+        for (const p of a.path) via.push('mousemove', ...point(p?.x, p?.y))
+      }
+      if (a.toX !== undefined || a.toY !== undefined || a.path === undefined) {
+        if (a.toX === undefined || a.toY === undefined) throw new Error('drag needs a destination')
+        via.push('mousemove', ...point(a.toX, a.toY))
+      }
+      return ['mousemove', ...point(a.x, a.y), 'mousedown', b, ...via, 'mouseup', b]
+    }
+    case 'keydown': return ['keydown', singleKey(a.key)]
+    case 'keyup': return ['keyup', singleKey(a.key)]
+    case 'hold': {
+      const k = singleKey(a.key)
+      if (typeof a.seconds !== 'number' || !Number.isFinite(a.seconds) || a.seconds < 0.1 || a.seconds > 10) throw new Error('seconds must be from 0.1 to 10')
+      return ['keydown', k, 'sleep', String(a.seconds), 'keyup', k]
+    }
+    case 'mousedown':
+    case 'mouseup': {
+      if ((a.x === undefined) !== (a.y === undefined)) throw new Error('give both x and y, or neither')
+      return [...(a.x === undefined ? [] : ['mousemove', ...point(a.x, a.y)]), a.type, button(a.button)]
     }
     case 'type':
       if (typeof a.text !== 'string' || !a.text || a.text.length > MAX_TYPE_CHARS) throw new Error(`text must be 1 to ${MAX_TYPE_CHARS} characters`)
@@ -43,8 +85,41 @@ export function xdotoolArgs(a: DisplayAction): string[] {
       if (typeof a.keys !== 'string' || !KEYS.test(a.keys)) throw new Error('keys must be xdotool key names such as "Return" or "ctrl+l"')
       return ['key', '--clearmodifiers', '--', ...a.keys.trim().split(/\s+/)]
     case 'scroll':
-      return ['mousemove', ...point(a.x, a.y), 'click', '--repeat', int(a.amount, 1, 50, 'amount'), WHEEL[a.dir]]
+      return wrapMods(modifiers(a.modifiers), ['mousemove', ...point(a.x, a.y), 'click', '--repeat', int(a.amount, 1, 50, 'amount'), WHEEL[a.dir]])
   }
+}
+
+/** The same action as separate xdotool calls, one per key command: `keydown`, `key` and `keyup` read key names up to the end of their call, so a chain such as `keydown ctrl mousemove ...` is not safe to rely on. Mouse commands have fixed argument counts and stay chained. Run in order; `xdotoolSteps(a).flat()` equals `xdotoolArgs(a)`. */
+export function xdotoolSteps(a: DisplayAction): string[][] {
+  const args = xdotoolArgs(a)
+  switch (a.type) {
+    case 'hold': return [args.slice(0, 2), args.slice(2, 4), args.slice(4)]
+    case 'click':
+    case 'scroll': {
+      const n = modifiers(a.modifiers).length
+      if (!n) return [args]
+      return [args.slice(0, 1 + n), args.slice(1 + n, args.length - 1 - n), args.slice(args.length - 1 - n)]
+    }
+    default: return [args]
+  }
+}
+
+/** What undoes a failed action's held state (a key or button left down), as xdotool argv; undefined when nothing can stay down. */
+export function releaseArgs(a: DisplayAction): string[] | undefined {
+  switch (a.type) {
+    case 'hold': return ['keyup', singleKey(a.key)]
+    case 'click':
+    case 'scroll': { const m = modifiers(a.modifiers); return m.length ? ['keyup', ...m] : undefined }
+    case 'drag': return ['mouseup', button(a.button)]
+    default: return undefined
+  }
+}
+
+/** A screen region as the five integers the crop script takes (checked inside the screen). */
+function regionArgs(r: { x: number; y: number; width: number; height: number }, maxWidth: number | undefined): string[] {
+  const x = Number(int(r?.x, 0, SCREEN.width - MIN_REGION, 'x')), y = Number(int(r?.y, 0, SCREEN.height - MIN_REGION, 'y'))
+  const w = Number(int(r?.width, MIN_REGION, SCREEN.width - x, 'width')), h = Number(int(r?.height, MIN_REGION, SCREEN.height - y, 'height'))
+  return [x, y, w, h, Number(int(maxWidth ?? SCREEN.width, MIN_REGION, SCREEN.width, 'maxWidth'))].map(String)
 }
 
 export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** CLI that execs socat. Docker when omitted. */ bin?: string; /** The configured box image (Config.boxImage). */ image?: string; /** After the screen came up (e.g. re-hide the dock). Best effort. */ onReady?: (agentId: string) => Promise<void> }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
@@ -130,12 +205,31 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       if (r.code !== 0 || !b64) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }
     },
+    async zoom(id, region, opt = {}) {
+      const [x, y, w, h, mw] = regionArgs(region, opt.maxWidth)
+      opt.signal?.throwIfAborted()
+      await awake(id)
+      // The five integers are positional parameters: no value is ever part of the script text.
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'f=$(mktemp /tmp/s.XXXXXX.png) && trap \'rm -f "$f"\' EXIT && scrot -o "$f" && convert "$f" -crop "${3}x${4}+${1}+${2}" +repage -resize "${5}x>" -quality 70 jpg:- | base64 -w0', 'sh', x, y, w, h, mw], { killAfterMs: INPUT_BACKSTOP_MS, signal: opt.signal })
+      const b64 = r.stdout.trim()
+      if (r.code !== 0 || !b64) { const err = new Error(`Zoom failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
+      const width = Math.min(Number(w), Number(mw))
+      return { jpegBase64: b64, width, height: Math.round((Number(h) * width) / Number(w)) }
+    },
     async input(id, a, io) {
-      const args = xdotoolArgs(a)
+      const steps = xdotoolSteps(a)
       io?.signal?.throwIfAborted()
       await awake(id)
       io?.signal?.throwIfAborted() // Stop can land while the box wakes
-      const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args], { killAfterMs: INPUT_BACKSTOP_MS, signal: io?.signal })
+      const xd = (argv: string[], signal?: AbortSignal) => run(['exec', name(id), ...ENV, 'xdotool', ...argv], { killAfterMs: INPUT_BACKSTOP_MS, signal })
+      // A held key or button must never stay down: when the call fails (or is stopped), release it with a second call that ignores the stop signal.
+      const release = releaseArgs(a)
+      let r: Awaited<ReturnType<typeof xd>>
+      r = { code: 0, stdout: '', stderr: '' } as Awaited<ReturnType<typeof xd>>
+      try {
+        for (const step of steps) { r = await xd(step, io?.signal); if (r.code !== 0) break }
+      } catch (e) { if (release) await xd(release).catch(() => undefined); throw e }
+      if (r.code !== 0 && release) await xd(release).catch(() => undefined)
       if (r.code !== 0) { const err = new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
     },
     openPipe,

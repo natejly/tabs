@@ -167,7 +167,7 @@ export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
 const NODE_USER = '1000:1000'
 const NODE_PREP = String.raw`chown node:node /home/box; find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h node:node {} +`
 /** Built locally by `pnpm box:build`; never pulled. */
-export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:2'
+export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:3'
 const LEGACY_DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
 
 /**
