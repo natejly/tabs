@@ -58,7 +58,7 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
     const r = await route.fetch(); const j = await r.json()
     j.linkedPrs = [{ url: 'https://github.com/x/y/pull/1234', number: 1234, state: 'open', checks: 'failed' }]
     j.pages = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, title: `Preview ${i}`, url: `http://127.0.0.1:1/${i}` }))
-    j.machineLabel = 'Nates-MacBook-Pro-645-with-a-very-long-machine-label.local'
+    j.machineLabel = `Nates-MacBook-Pro-645-${'with-a-very-long-machine-label-'.repeat(8)}.local`
     j.title = 'Make the greeting friendlier and add a long unit test for the Pull request view'
     await route.fulfill({ response: r, json: j })
   })
