@@ -55,9 +55,9 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     }
   }
   if (!bins.claude && codingUsed(ctx)) out.push({ id: 'claude', title: 'Claude CLI is missing', summary: 'Fix: install the claude CLI, or set its path in Settings.', go: { label: 'Open Claude Code', navigate: 'connect:claude-code' }, setup: true })
-  const model = ctx.settings.get().model
-  // Pasted API keys are gone: the only routes are the Claude plan and the ChatGPT sign-in, so that is what the fix names.
-  if (!hasModelRoute(ctx)) out.push({ id: 'model', title: 'No model is connected', summary: `Fix: turn on the Claude plan or sign in with ChatGPT in ${SETTINGS_PATHS.connect}. The current model is ${model || 'not set'}.`, go: { label: 'Open Models', navigate: 'settings:models' }, setup: true })
+  const model = ctx.settings.globalModel()
+  // Pasted API keys are gone: the routes are the Claude plan, ChatGPT, a local server, Cursor and Grok; the fix names them all.
+  if (!hasModelRoute(ctx)) out.push({ id: 'model', title: 'No model is connected', summary: `Fix: turn on the Claude plan, sign in with ChatGPT, start a local model server, or turn on Cursor or Grok in ${SETTINGS_PATHS.connect}. The current model is ${model || 'not set'}.`, go: { label: 'Open Models', navigate: 'settings:models' }, setup: true })
   // No Mac row: it has nowhere useful to send the owner (pairing happens in the Tabs app itself), and every row on the card needs a button.
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.
