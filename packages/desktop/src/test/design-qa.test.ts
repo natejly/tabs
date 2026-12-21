@@ -51,7 +51,7 @@ test('mode label is plain text, no pill, no glow', () => {
   const r = rules(css).find((r) => r.sel === '.mode-label')!
   assert.doesNotMatch(r.body, /border-radius|border:\s*1px|box-shadow|accent/)
   assert.doesNotMatch(r.body, /background:(?!\s*none)/)
-  assert.match(r.body, /font-weight:\s*600/)
+  assert.match(r.body, /font-weight:\s*400/) // NM-002: a text button is regular weight
 })
 
 test('bot reactions carry no robot mark', () => {
