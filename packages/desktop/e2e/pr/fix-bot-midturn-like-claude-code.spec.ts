@@ -35,7 +35,7 @@ test('Enter mid-turn: muted at once, no cut, read with the next tool result of t
   test.setTimeout(90_000)
   await openBotChat(page, 'Bot 17')
   await say(page, 'mm seq go')
-  await expect(box(page)).toHaveAttribute('placeholder', /Enter queues, .*Enter sends now, Esc interrupts/)
+  await expect(box(page)).toHaveAttribute('aria-description', /Enter queues, .*Enter sends now, Esc interrupts/) // the placeholder itself is cut to the 760px box; the full hint rides in aria-description
   await say(page, 'mm second thought')
   await expect(user(page, 'mm second thought')).toHaveClass(/queued/) // at once
   await page.waitForTimeout(1500)
@@ -59,7 +59,7 @@ test('Ctrl/Cmd+Enter sends now: the step in flight is cut and the message is rea
   test.setTimeout(90_000)
   await openBotChat(page, 'Bot 18')
   await say(page, 'mm now go')
-  await expect(box(page)).toHaveAttribute('placeholder', /Esc interrupts/)
+  await expect(box(page)).toHaveAttribute('aria-description', /Esc interrupts/)
   const t0 = Date.now()
   await say(page, 'mm cut here', 'ControlOrMeta+Enter')
   await expect(page.getByText('now done')).toBeVisible({ timeout: 15_000 }) // the step was held 40 s
@@ -72,7 +72,7 @@ test('Ctrl/Cmd+Enter on an empty box pushes what is queued; Esc closes the / lis
   test.setTimeout(90_000)
   await openBotChat(page, 'Bot 19')
   await say(page, 'mm esc go')
-  await expect(box(page)).toHaveAttribute('placeholder', /Esc interrupts/)
+  await expect(box(page)).toHaveAttribute('aria-description', /Esc interrupts/)
   await say(page, 'mm queued while busy')
   await expect(user(page, 'mm queued while busy')).toHaveClass(/queued/)
   await box(page).press('ControlOrMeta+Enter') // empty box: send what is waiting now
@@ -81,17 +81,17 @@ test('Ctrl/Cmd+Enter on an empty box pushes what is queued; Esc closes the / lis
   await expect(page.locator('.slash-list')).toBeVisible()
   await box(page).press('Escape')
   await expect(page.locator('.slash-list')).toHaveCount(0)
-  await expect(box(page)).toHaveAttribute('placeholder', /Esc interrupts/) // still running: the first Esc only closed the list
+  await expect(box(page)).toHaveAttribute('aria-description', /Esc interrupts/) // still running: the first Esc only closed the list
   await box(page).fill('')
   await box(page).press('Escape')
-  await expect(box(page)).not.toHaveAttribute('placeholder', /Esc interrupts/, { timeout: 15_000 }) // the turn is over
+  await expect(box(page)).not.toHaveAttribute('aria-description', /Esc interrupts/, { timeout: 15_000 }) // the turn is over
 })
 
 test('a side turn starts only from "New request": plain Enter waits for the turn, the button answers alongside it', async ({ page }) => {
   test.setTimeout(90_000)
   await openBotChat(page, 'Bot 20')
   await say(page, 'zz primary go')
-  await expect(box(page)).toHaveAttribute('placeholder', /Esc interrupts/)
+  await expect(box(page)).toHaveAttribute('aria-description', /Esc interrupts/)
   await say(page, 'mm plain unrelated question')
   await page.waitForTimeout(2500)
   await expect(page.getByText(/Mock reply:/).filter({ hasText: 'mm plain unrelated question' })).toHaveCount(0) // no automatic side turn
@@ -108,7 +108,7 @@ test('no bubble stays Queued: Esc with three messages waiting settles every one'
   test.setTimeout(90_000)
   await openBotChat(page, 'Bot 21')
   await say(page, 'mm stick go')
-  await expect(box(page)).toHaveAttribute('placeholder', /Esc interrupts/)
+  await expect(box(page)).toHaveAttribute('aria-description', /Esc interrupts/)
   for (const t of ['mm s1', 'mm s2', 'mm s3']) await say(page, t)
   await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(3)
   await box(page).press('Escape')
