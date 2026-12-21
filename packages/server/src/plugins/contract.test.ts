@@ -112,7 +112,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     const safety: Record<string, unknown> = {
       halted: true, autonomy: 'high', autonomyOverride: true, approvalModes: { host_shell: 'needs-approval' }, toolPolicy: { x: 'ask' },
       trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
-      customProviders: [], allowUnsignedPlugins: true, workflowsEnabled: true, pluginCatalog: 'https://example.com/x', allowWebhooks: true, holdWebhooks: true, routineGateScripts: true, agentSchedules: true,
+      customProviders: [], allowUnsignedPlugins: true, workflowsEnabled: true, pluginCatalog: 'https://example.com/x', allowWebhooks: true, holdWebhooks: true, autoUpdateProviders: true, providerUpdateChecks: true, routineGateScripts: true, agentSchedules: true,
       runOn: 'mac', instanceName: 'x', modelOverrides: {}, usageConfig: {}, usageSources: {}, reviewerModel: 'm', fallbackModel: 'm',
     }
     assert.deepEqual(Object.keys(safety).sort(), [...SETTINGS_SAFETY].sort(), 'every safety key is probed')

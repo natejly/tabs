@@ -78,7 +78,8 @@ export async function decideMemory(ctx: Ctx, o: { agent: Agent; text: string; sc
   const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim()
   try {
     const rows = await ctx.slots.get('memory', { agent: o.agent }).list(o.scope === 'owner' ? { scope: 'owner' } : { agentId: o.agent.id, scope: 'bot' })
-    const same = rows.find((l) => norm(l.text) === norm(text))
+    // An untrusted twin never absorbs a clean write: the clean line must be stored in its own right.
+    const same = rows.find((l) => norm(l.text) === norm(text) && (clean(l.source) || !clean(o.source)))
     if (same) return { op: 'NOOP', id: same.id, text }
   } catch (e) {
     if (!(e instanceof SlotError)) throw e
@@ -102,6 +103,8 @@ export async function decideMemory(ctx: Ctx, o: { agent: Agent; text: string; sc
     if (op !== 'NOOP' && !clean(o.source) && clean(near.find((n) => n.id === id)?.source)) return add(text)
     // The reverse too: a merge into a labelled line would store its text with no label.
     if (op === 'UPDATE' && !clean(near.find((n) => n.id === id)?.source)) return add(text)
+    // A clean write is not a repeat of an untrusted line: store it.
+    if (op === 'NOOP' && clean(o.source) && !clean(near.find((n) => n.id === id)?.source)) return add(text)
     if (op === 'NOOP') return { op, id, text }
     const merged = typeof r.text === 'string' ? r.text.trim() : ''
     return { op, id, text: op === 'UPDATE' && merged ? merged : text }
@@ -113,7 +116,7 @@ export async function decideMemory(ctx: Ctx, o: { agent: Agent; text: string; sc
 }
 
 /** So the next note in this turn can see the line (retrieval otherwise indexes at turn end). */
-function publish(ctx: Ctx, agentId: string, scope: MemoryScope, text: string, result: string, source?: string): void {
+export function publish(ctx: Ctx, agentId: string, scope: MemoryScope, text: string, result: string, source?: string): void {
   const n = /(?:Saved as|memory as) #(\d+)\./.exec(result)
   if (!n) return
   const key = scope === 'owner' ? 'owner' : agentId
