@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { liftArgs, liftUrl } from './lift.js'
 
 /** MCP servers the owner's agents load from their own config files, offered for adding to Tabs's list. Read-only: no agent's file is ever written. */
 export interface Found {
@@ -29,6 +30,11 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : und
 // Only a plain reference, alone or after an auth scheme, travels: a default (`${T:-sk-...}`) or text beside it can hold the secret itself.
 const REF = /^(?:(?:Bearer|Basic|Token) )?\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}$/
 
+/** A secret written into an argument or the URL stays behind like an env value: its place keeps a `${MCP_SECRET_n}` reference and the owner types it again. */
+const left = (enter: string[], what: string, ref: string) => { let n = 0; return (): string => (enter.push(what), `\${${ref}_${++n}}`) }
+const argsOf = (v: unknown, enter: string[]): string[] => liftArgs(Array.isArray(v) ? v.filter((a): a is string => typeof a === 'string') : [], left(enter, 'a secret in the arguments', 'MCP_SECRET_ARG'))
+const urlOf = (u: string, enter: string[]): string => liftUrl(u, left(enter, 'a secret in the URL', 'MCP_SECRET_URL'))
+
 function pairs(m: unknown, enter: string[], label = (n: string) => n): { name: string; value: string }[] {
   if (!isRec(m)) return []
   return Object.entries(m).flatMap(([name, v]) => {
@@ -46,11 +52,11 @@ export function jsonEntry(name: string, e: unknown): Omit<Found, 'key' | 'source
   const valuesToEnter: string[] = []
   const common = { name, valuesToEnter, dropped: Object.keys(e).filter((k) => !JSON_KEYS.has(k)), disabled: 'enabled' in e ? e.enabled === false : e.disabled === true }
   const command = str(e.command)
-  if (command !== undefined) return { ...common, type: 'stdio', command, args: Array.isArray(e.args) ? e.args.filter((a): a is string => typeof a === 'string') : [], env: pairs(e.env, valuesToEnter) }
+  if (command !== undefined) return { ...common, type: 'stdio', command, args: argsOf(e.args, valuesToEnter), env: pairs(e.env, valuesToEnter) }
   const url = str(e.url) ?? str(e.serverUrl) ?? str(e.httpUrl)
   if (url === undefined || e.type === 'ws') return undefined
   if (e.type === 'sse') return { ...common, unsupported: 'sse' }
-  return { ...common, type: 'http', url, headers: pairs(e.headers, valuesToEnter, (h) => `${h} header`) }
+  return { ...common, type: 'http', url: urlOf(url, valuesToEnter), headers: pairs(e.headers, valuesToEnter, (h) => `${h} header`) }
 }
 const jsonServers = (m: unknown): Omit<Found, 'key' | 'sources'>[] => (isRec(m) ? Object.entries(m).flatMap(([n, e]) => jsonEntry(n, e) ?? []) : [])
 const parseJsonc = (t: string): unknown => { try { return JSON.parse(t) } catch { return JSON.parse(t.replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1')) } }
@@ -164,7 +170,7 @@ export function parseCodexToml(t: string): Entry[] {
     const passed = (Array.isArray(e.env_vars) ? e.env_vars : []).flatMap((x) => { const n = typeof x === 'string' ? x : isRec(x) ? str(x.name) : undefined; return n ? [{ name: n, value: `\${${n}:-}` }] : [] })
     const first = <A extends { name: string }>(l: A[], k: (n: string) => string = (n) => n): A[] => { const seen = new Set<string>(); return l.filter((x) => !seen.has(k(x.name)) && !!seen.add(k(x.name))) }
     const command = str(e.command)
-    if (command !== undefined) return [{ ...common, type: 'stdio', command, args: Array.isArray(e.args) ? e.args.filter((a): a is string => typeof a === 'string') : [], env: first([...pairs(e.env, valuesToEnter), ...passed]) }]
+    if (command !== undefined) return [{ ...common, type: 'stdio', command, args: argsOf(e.args, valuesToEnter), env: first([...pairs(e.env, valuesToEnter), ...passed]) }]
     const url = str(e.url)
     if (url === undefined) return []
     const bearer = str(e.bearer_token_env_var)
@@ -173,7 +179,7 @@ export function parseCodexToml(t: string): Entry[] {
       ...(bearer ? [{ name: 'Authorization', value: `Bearer \${${bearer}}` }] : []),
       ...(isRec(e.env_http_headers) ? Object.entries(e.env_http_headers).flatMap(([h, v]) => (typeof v === 'string' ? [{ name: h, value: `\${${v}:-}` }] : [])) : []),
     ], (n) => n.toLowerCase())
-    return [{ ...common, type: 'http', url, headers }]
+    return [{ ...common, type: 'http', url: urlOf(url, valuesToEnter), headers }]
   })
 }
 
