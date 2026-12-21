@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { fitPlaceholder } from '../renderer/src/components/composer/fitPlaceholder'
 
 const read = (p: string) => readFileSync(new URL(`../renderer/src/${p}`, import.meta.url), 'utf8')
 
@@ -19,9 +20,25 @@ test('stash button stays a 28px circle: the count is a corner badge, not inline'
   assert.match(css, /\.cshell-stash \.hint \{ position: absolute;/)
 })
 
+test('fitted placeholder never shortens "Message <name>"; at 760x480 (about 22 chars of room) a long Bot name stays whole', () => {
+  const w = (s: string) => s.length
+  const name = 'Quarterly Finance Reconciliation Bot'
+  const keep = `Message ${name}`
+  const full = `${keep}: Enter queues, Ctrl+Enter sends now, Esc interrupts`
+  assert.equal(fitPlaceholder(full, 22, w, keep), keep)
+  assert.equal(fitPlaceholder(full, keep.length, w, keep), keep)
+  const mid = fitPlaceholder(full, keep.length + 12, w, keep)
+  assert.ok(mid?.startsWith(keep) && mid.endsWith('…') && mid.length <= keep.length + 12)
+  assert.equal(fitPlaceholder(full, 500, w, keep), undefined)
+  assert.equal(fitPlaceholder('Message Bot: Enter queues', 14, w, 'Message Bot'), 'Message Bot:…')
+  assert.match(fitPlaceholder('abcdefghij', 5, w) ?? '', /^abcd…$/)
+  assert.match(read('components/Composer.tsx'), /placeholderKeep=\{halted \? undefined : `Message /)
+})
+
 test('composer placeholder is cut to the box width and ends in an ellipsis (textarea placeholders ignore text-overflow)', () => {
   const tsx = read('components/composer/ComposerField.tsx')
   assert.match(tsx, /measureText/)
+  assert.match(tsx, /fitPlaceholder\(/)
   assert.match(tsx, /new ResizeObserver\(run\)/)
   assert.match(tsx, /placeholder=\{fit \?\? p\.placeholder\}/)
 })
