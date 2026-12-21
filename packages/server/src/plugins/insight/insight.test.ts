@@ -96,6 +96,20 @@ test('marks: a turn that used tools is saved with its calls and replayable: fals
   } finally { r.cleanup() }
 })
 
+test('marks: a turn whose tool input is over 4000 characters still saves, with the input cut and scrubbed', async () => {
+  const r = rig([[toolUse('t1', 'memory_recall', { regex: 'a', pad: `sk-ant-api03-${'A'.repeat(40)} ${'x'.repeat(6000)}` })], [text('Found nothing.')]])
+  try {
+    await r.say('look it up')
+    const res = await r.call('POST', '/api/insight/marks', { agentId: r.main.id })
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    const c = JSON.parse(fs.readFileSync(path.join(r.ctx.cfg.dataRoot, 'insight', 'cases', `${res.body.mark.id as string}.json`), 'utf8'))
+    const input = c.steps[0].calls[0].input
+    assert.ok(JSON.stringify(input).length <= 4100, 'cut to about 4000 characters')
+    assert.ok(!JSON.stringify(input).includes('A'.repeat(40)), 'secrets are scrubbed before the cut')
+    assert.equal(c.steps[0].calls[0].name, 'memory_recall')
+  } finally { r.cleanup() }
+})
+
 test('a paired device cannot mark, save, run, rename, delete or read the report; the owner can', async () => {
   const r = rig([[text('hi')], [text('ran')]])
   try {
