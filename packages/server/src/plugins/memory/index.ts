@@ -255,11 +255,12 @@ const memory: PluginManifest = {
         rows.push({ ...r, at: n })
       })
       rows.sort((a, b) => a.createdAt - b.createdAt || a.at - b.at) // the log is ordered by index: import oldest first
-      const keyOf = (scope: string, agentId: string, text: string) => `${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
-      const have = new Set((await m.list({})).map((l) => keyOf(l.scope, l.agentId, l.text)))
+      // A clean line and an untrusted line with the same text are different memories: the key says which one it is.
+      const keyOf = (scope: string, agentId: string, text: string, source?: string | null) => `${untrustedLabel(source) ? 'untrusted' : 'clean'}|${scope}|${scope === 'owner' ? '' : agentId}|${norm(text)}`
+      const have = new Set((await m.list({})).map((l) => keyOf(l.scope, l.agentId, l.text, l.source)))
       let imported = 0, skipped = 0
       for (const r of rows) {
-        const k = keyOf(r.scope, r.agentId, r.text)
+        const k = keyOf(r.scope, r.agentId, r.text, r.source)
         if (have.has(k)) { skipped++; continue }
         try {
           const result = await m.note(r.agentId, r.text, { scope: r.scope, ...(r.source ? { source: r.source } : {}), at: r.createdAt })
