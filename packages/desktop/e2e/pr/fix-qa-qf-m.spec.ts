@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import type { Page } from '@playwright/test'
+import { expect, setMainSize, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
 
@@ -21,9 +22,21 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   return r.json() as Promise<any>
 }
 
-test('Settings > Projects: Automatic commands field shows approved, then a changed command waiting for approval, without clipping', async ({ page, env, theme, size }) => {
+const MIN = { width: 760, height: 480 } // the app's own minimum window (window.ts minWidth/minHeight)
+const title = 'Settings > Projects: Automatic commands field shows approved, then a changed command waiting for approval, without clipping'
+
+test(title, async ({ page, env, theme, size }) => {
+  await run(page, env, `${size.width < 1000 ? 'small' : 'large'}-${theme}`)
+})
+
+test(`${title} (smallest window, 760x480)`, async ({ page, env, theme }) => {
+  await setMainSize(env.app, page, MIN.width, MIN.height)
+  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([MIN.width, MIN.height])
+  await run(page, env, `min-${theme}`)
+})
+
+async function run(page: Page, env: { url: string; token: string }, tag: string) {
   test.setTimeout(120_000)
-  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
   const shot = (n: string) => page.screenshot({ path: shotPath('fix-qa-qf-m', `${n}-${tag}.png`) })
   // The page also hosts the Pull requests card; its config route answers 500 in this sandbox (no gh), which is not this package's surface.
   await page.route('**/api/pulls/config', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
@@ -42,7 +55,6 @@ test('Settings > Projects: Automatic commands field shows approved, then a chang
     const bad = await page.evaluate(() => {
       const lab = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent === 'Automatic commands')!
       const card = lab.closest('.card, section, .stack')!
-      const sc = document.querySelector('.settings-page, .set-body, .settings-scrim') as HTMLElement | null
       const out: string[] = []
       for (const e of card.querySelectorAll('code, .hint, button')) {
         const r = e.getBoundingClientRect()
@@ -50,7 +62,6 @@ test('Settings > Projects: Automatic commands field shows approved, then a chang
         const p = e.closest('.settings-page, .set-body, main') as HTMLElement | null
         if (p) { const pr = p.getBoundingClientRect(); if (r.width && r.right > pr.right + 1) out.push(`${e.tagName} wider than its pane`) }
       }
-      void sc
       return out
     })
     expect(bad).toEqual([])
@@ -77,4 +88,4 @@ test('Settings > Projects: Automatic commands field shows approved, then a chang
   await expect(page.getByText('Approved', { exact: true }).last()).toBeVisible()
   await noClip()
   await shot('approved-after')
-})
+}
