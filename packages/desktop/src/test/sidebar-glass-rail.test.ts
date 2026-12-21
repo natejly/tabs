@@ -79,6 +79,11 @@ test('blur budget: the glass files declare at most 3 blur layers', () => {
   for (const s of selectors) assert.match(s, /g-(surface|edge)|settings-scrim/, s)
 })
 
+test('liquid-sidebar.css passes the native-mac guards: no hex colour, press is a fill not a scale', () => {
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/)
+  for (const r of rules(css)) if (/:active/.test(r.sel)) assert.doesNotMatch(r.body, /\b(scale|transform)\s*:/, r.sel)
+})
+
 // LGR-6 classic parity: the Tile markup (the only thing every classic rail item goes through) is the build markup.
 test('classic parity: Tile renders the same button and Tip as origin/build with glass off', () => {
   const norm = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')

@@ -12,19 +12,19 @@ html.glass .rail {
 /* ---------- glass round buttons: Library, Search, Settings, footer links, Hidden, Bench and the + (rim is ::after, as .g-round) ---------- */
 html.glass .rail-tile {
   isolation: isolate; border-radius: var(--gr-full);
-  transition: background-color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy);
+  transition: background-color var(--dur-hover) var(--ease-out);
 }
 html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site) {
   background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline);
 }
 html.glass .rail-tile::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1;
+  -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1;
   opacity: 0; transition: opacity var(--dur-hover) var(--ease-out);
 }
 html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site)::after, html.glass .rail-tile:hover::after, html.glass .rail-tile.active::after { opacity: 1; }
 html.glass .rail-tile:hover:not(.active), html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):hover:not(.active) { background-color: var(--material-control-hover); }
-html.glass .rail-tile:active { scale: .94; }
+html.glass .rail-tile:active { background-color: var(--material-control-hover); }
 html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 
 /* the selected Bot, crew or site: a rounded-square glass plate (radius 16, as rail-fidelity.css) tinted with its own colour, with the rim and sheen */
