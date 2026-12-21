@@ -12,12 +12,18 @@ const call = (env: { url: string; token: string }) => async (method: string, pat
 
 async function openEditor(page: import('@playwright/test').Page, name: string) {
   const pane = await openLibraryFile(page, 'Bot 01', name)
-  await pane.getByRole('radio', { name: 'Edit' }).click()
+  await pane.getByRole('radiogroup', { name: 'Preview or source' }).getByRole('radio', { name: 'Source' }).click() // the markdown source is the CodeMirror editor
   const editor = page.getByLabel(`Edit ${name}`)
   await expect(editor).toBeVisible()
   await editor.click()
   return { pane, editor }
 }
+
+// A dirty file would hold the next test's page.reload behind a beforeunload prompt: save before leaving.
+test.afterEach(async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+s').catch(() => undefined)
+  await page.getByRole('status').filter({ hasText: /Saved/ }).first().waitFor({ timeout: 3000 }).catch(() => undefined)
+})
 
 const ghost = (page: import('@playwright/test').Page) => page.locator('.cm-content .ig-ghost').first()
 const SENT = 'The quick brown fox jumps'
@@ -117,8 +123,9 @@ test('markdown editor: the caret line and the lines above do not move while a 3-
   const { editor } = await openEditor(page, 'move.md')
   const tops = () => page.evaluate(() => [...document.querySelectorAll('.cm-line')].map((l) => Math.round(l.getBoundingClientRect().top)))
   const lineIdx = 1
-  await page.keyboard.press('ControlOrMeta+Home')
-  await page.keyboard.press('ArrowDown'); await page.keyboard.press('End')
+  const caretLine = page.locator('.cm-line').nth(1)
+  const box = (await caretLine.boundingBox())!
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4) // past the last visual row's text: the caret lands at the end of the logical line
   const before = await tops()
   await page.keyboard.type('x'); await page.keyboard.press('Backspace') // a change makes the request
   await expect(ghost(page)).toBeVisible({ timeout: 5000 })
@@ -129,10 +136,8 @@ test('markdown editor: the caret line and the lines above do not move while a 3-
   await expect(editor).toBeVisible()
 })
 
-for (const theme of ['dark', 'light'] as const) {
-  test.describe(`ghost colour in ${theme}`, () => {
-    test.use({ theme })
-    test('uses the --text-3 token at full opacity; screenshot at 900x600', async ({ page, env }) => {
+test('ghost colour is the --text-3 token at full opacity (project theme); screenshot', async ({ page, env }) => {
+      const theme = test.info().project.name.replace(/^small-/, '')
       test.setTimeout(150_000)
       const api = call(env)
       const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
@@ -150,9 +155,7 @@ for (const theme of ['dark', 'light'] as const) {
       })
       expect(r.color).toBe(r.want); expect(r.opacity).toBe('1'); expect(r.hidden).toBe('true')
       await page.screenshot({ path: shotPath('TAB-4', `ghost-${theme}.png`) })
-    })
-  })
-}
+})
 
 test('rich composer: ghost after 12 characters; Esc dismisses it and does not interrupt', async ({ page, env }) => {
   test.setTimeout(150_000)
