@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
-import { fromSshRelay, clientKey, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
+import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
@@ -375,10 +375,27 @@ function routes(app: Hono, ctx: Ctx): void {
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
     if (scope && !['code', 'mesh'].includes(scope) && secrets) return c.json({ error: 'An area-limited code carries no secrets' }, 400)
     if (scope === 'mesh' && (grant !== 'owner' || secrets)) return c.json({ error: 'A server-link code is an owner code and carries no secrets' }, 400)
+    // The `tabs` command (a Bot's shell can run it) mints a code that stays inert until the owner approves it in the app: the command's token cannot approve.
+    const needsApproval = isCli(p)
+    const pr = pairing(ctx)
+    const busy = needsApproval ? pr.refuseAsk() : undefined
+    if (busy) return c.json({ error: busy }, 409)
     rememberServe(ctx, url)
-    const out = pairing(ctx).start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, { phone })
-    ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
-    return c.json(out satisfies PairStartResponse)
+    const out = pr.start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, { phone }, needsApproval)
+    ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
+    const wait = pr.awaiting()
+    if (wait) ctx.hub.publish('pairrequest', wait)
+    return c.json({ ...out, ...(needsApproval ? { pendingApproval: true } : {}) } satisfies PairStartResponse)
+  })
+  // The owner's answer to a code the `tabs` command asked for. Only the app's own owner token: the command's token, a Bot's shell and a paired device are refused.
+  app.get('/api/devices/pair/requests', (c) => { const w = pairing(ctx).awaiting(); return c.json(w ? [w] : []) })
+  app.post('/api/devices/pair/requests/:id', async (c) => {
+    const p = c.get('principal' as never) as Principal | undefined
+    if (!appOwner(p) || p?.kind !== 'owner' || p.via) return c.json({ error: 'Only the home device, in the app, can approve a pairing code' }, 403)
+    const { approve } = z.object({ approve: z.boolean() }).parse(await c.req.json())
+    if (!pairing(ctx).answer(c.req.param('id'), approve)) return c.json({ error: 'That request is gone. Ask for a new code.' }, 404)
+    ctx.audit.log(approve ? 'pair_code_approved' : 'pair_code_denied', undefined, {})
+    return c.json({ ok: true })
   })
 }
 
