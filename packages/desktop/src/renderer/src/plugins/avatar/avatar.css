@@ -2,7 +2,6 @@
 .ava-mini { position: relative; flex: none; width: 28px; height: 28px; display: block; }
 .ava-rail { position: relative; display: block; flex: none; width: var(--rail-av, 48px); height: var(--rail-av, 48px); transform-origin: 50% 90%; transition: transform var(--dur-spring) var(--spring-bouncy); }
 :is(.rail-bot, .rail-row):is(:hover, :focus-visible) .ava-rail { transform: translateY(-2px) rotate(-3deg) scale(1.07); }
-:is(.rail-bot, .rail-row):active .ava-rail { transform: translateY(2px) scale(1.1, .86); transition-duration: var(--dur-press); }
 .ava-rail[data-bounce="1"] { animation: rail-bounce-a .62s cubic-bezier(.3, 1.2, .5, 1); }
 .ava-rail[data-bounce="2"] { animation: rail-bounce-b .62s cubic-bezier(.3, 1.2, .5, 1); }
 html[data-input='key'] .ava-rail[data-bounce] { animation: none; } /* switching chats from the keyboard: no hop */

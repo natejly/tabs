@@ -27,9 +27,7 @@ html.glass .rail-row {
   width: calc(100% - 16px); height: var(--g-row-h); margin: 0 8px; padding: 16px 11px 0 16px;
   border: 0; border-radius: var(--gr-3); background: none; color: var(--text); font: inherit; cursor: default;
   transition: background-color var(--dur-hover) var(--ease-out);
-}
-html.glass .rail-row:hover:not(.active) { background: var(--material-control); }
-html.glass .rail-row:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+}html.glass .rail-row:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 html.glass .rail-row-av {
   grid-row: 1 / span 2; align-self: center; position: relative; display: grid; place-items: center;
   width: var(--g-av); height: var(--g-av); margin-top: -8px; border-radius: 999px; background: color-mix(in srgb, var(--white) 12%, transparent); overflow: visible;

@@ -16,8 +16,7 @@
 .tr-chat:has(.tr-pages) { max-width: calc(clamp(136px, 16vw, 276px) + 68px); } /* the "N pages" chip gets its own room, or it runs over the first panel icon */
 .tr-chat .chat-id, .tr-bot .chat-id { flex: 0 1 auto; min-width: 0; }
 .top-rail[data-layout='hidden'] .tr-chat { max-width: none; } /* the pill's column is the whole chat there (1fr): the cap would pin it left of centre */
-.tr-bot { min-width: 0; max-width: clamp(120px, 16vw, 220px); display: flex; align-items: center; margin-right: 0; } /* Full: the Bot chip at the right end */
-.tr-chat .chat-id, .tr-bot .chat-id { position: static; transform: none; max-width: min(100%, 260px); /* long names ellipsize in every layout, Hidden included (its column is uncapped) */ height: 28px; border: 0; background: var(--bg); border-radius: var(--radius-md); pointer-events: auto; padding: 0 var(--s-2) 0 var(--s-1); cursor: pointer; -webkit-app-region: no-drag; }
+.tr-bot { min-width: 0; max-width: clamp(120px, 16vw, 220px); display: flex; align-items: center; margin-right: 0; } .tr-chat .chat-id, .tr-bot .chat-id { position: static; transform: none; max-width: min(100%, 260px); /* long names ellipsize in every layout, Hidden included (its column is uncapped) */ height: 28px; border: 0; background: var(--bg); border-radius: var(--radius-md); pointer-events: auto; padding: 0 var(--s-2) 0 var(--s-1); -webkit-app-region: no-drag; }
 /* ---- The tab strip, Chrome style ----
    The strip sits on the rail's foot (rail 41px, panel from y=40: it is pulled 1px up under the strip). A tab is 35px tall; the active one is the Stage's own surface, drawn to the rail's foot so it covers the panel's top border: no gap or line between it and the page. Its top corners are round (--bs-r) and its foot flares outward into the panel edge (the ::before / ::after quarter-discs below: a radial-gradient painting the surface colour outside a circle, crisp in light and dark), so it reads as part of the toolbar row under it. No ink bar: the shape and the shared surface mark it, as in Chrome. The rest have no fill; hover is a rounded pill, and a thin divider parts two resting tabs. */
 .top-rail { --bs-r: 10px; --bs-bg: var(--stage-bg, var(--bg)); --tr-clear: max(0px, calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); /* room the lights + sidebar toggle need, from the rail's left edge */ }
@@ -34,9 +33,7 @@
 .top-rail .bs .stage-open { align-self: flex-end; width: 28px; height: 28px; padding: 0; margin: 0 0 7px 0; } /* Chrome's new-tab button: a 28px circle, y=6..34 (chrome-visual-022) */
 
 /* The scroller: tabs shrink to their minimum, then it scrolls sideways (wheel, trackpad, or the active tab coming into view). It reaches 2px under the rail so the active tab's extra pixel is inside it, and keeps 10px at the end for the last flare. */
-.top-rail .bs-scroll { flex: 0 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 6px; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding-inline: var(--bs-r); }
-.top-rail .bs-scroll::-webkit-scrollbar, .top-rail .bs-bot-list::-webkit-scrollbar { display: none; }
-.top-rail .bs-list { display: contents; }
+.top-rail .bs-scroll { flex: 0 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 6px; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding-inline: var(--bs-r); }.top-rail .bs-list { display: contents; }
 .top-rail .bs-bot { align-items: flex-end; min-width: 140px; margin-bottom: 0; } /* the Bot's tabs give way first (flex-shrink 8 against the owner's 1) but one stays reachable */
 .top-rail .bs-bot-list { gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; scroll-padding-inline: var(--bs-r); }
 
@@ -109,8 +106,7 @@
 .top-rail[data-side='left'][data-layout='hidden'] .tr-stage { right: auto; left: 0; padding-left: var(--s-2); }
 .top-rail[data-side='left'][data-layout='full'] .tr-stage { order: 0; }
 
-/* "N pages": the Bot's open pages, beside its pill; it opens the newest. */
-.tr-pages { flex: none; height: 24px; margin-left: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); color: var(--text); font: inherit; font-size: var(--t-12); font-weight: 400; cursor: pointer; -webkit-app-region: no-drag; }
+.tr-pages { flex: none; height: 24px; margin-left: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); color: var(--text); font: inherit; font-size: var(--t-12); font-weight: 400; -webkit-app-region: no-drag; }
 .tr-pages:hover { background: var(--surface-hover); }
 
 /* macOS full screen (chrome-visual-004): the strip starts at the screen top, and Chrome's tab hit areas run up to it (Fitts). The tab's button grows a transparent strip upward, clipped by the scroller at y=0; the no-drag box follows. */
