@@ -1,0 +1,2 @@
+/** NM-005: does the window look inactive (not key)? `key` is main's BrowserWindow state (a focused <webview> guest takes DOM focus from the page but the window stays key; undefined until main has sent it). `force` is html[data-force-key]: 'true' / 'false' pin the look (the capture tool's stand-in, so a shot needs no focus), anything else follows the window. */
+export const inactiveLook = (away: boolean, force?: string, key?: boolean): boolean => (force === 'true' ? false : force === 'false' ? true : key === undefined ? away : !key || away)

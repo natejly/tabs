@@ -256,8 +256,11 @@ struct NeedsYouCard: View {
                     Spacer(minLength: 0)
                 }
             }.buttonStyle(.plain)
+            if !pending.canApprove { Text(ApprovalDetail.cutNote).font(.system(size: 13)).foregroundStyle(Theme.text3).multilineTextAlignment(.leading) }
             HStack(spacing: 10) {
-                Button { answer(.allowOnce, "Approved. \(state.name(of: pending.botId)): \(pending.title)") } label: { Text("Approve").frame(maxWidth: .infinity).frame(minHeight: 44).background(tone, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(Theme.onMate) }
+                if pending.canApprove {
+                    Button { answer(.allowOnce, "Approved. \(state.name(of: pending.botId)): \(pending.title)") } label: { Text("Approve").frame(maxWidth: .infinity).frame(minHeight: 44).background(tone, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(Theme.onMate) }
+                }
                 Button { answer(.deny, "Not now. \(state.name(of: pending.botId)) will not run it.") } label: {
                     Text("Not now").frame(maxWidth: .infinity).frame(minHeight: 44).foregroundStyle(Theme.text)
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.borderStrong, lineWidth: 1))

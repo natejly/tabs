@@ -30,7 +30,7 @@ export function ScopeMenu({ projects, machines, proj, mach, onProj, onMach, onSe
   const text = [summary('All projects', 'Project', 'projects', proj, ps), ms.length > 1 && mach.length ? summary('', 'Computer', 'computers', mach, ms) : ''].filter(Boolean).join(' · ')
   return (
     <PopoverTrigger label={t('Projects')} role="group" content={() => (
-      <div className="ss-scope-menu" data-testid="sessions-scope-menu">
+      <div className="ss-scope-panel" data-testid="sessions-scope-menu">
         {ps.length > 6 && <input className="ss-search" type="search" placeholder={t('Search projects')} aria-label={t('Search projects')} value={q} onChange={(e) => setQ(e.target.value)} data-autofocus />}
         <div className="ss-scope-list" role="group" aria-label={t('Projects')}>
           <Checkbox checked={proj.length === 0} label={t('All projects')} onChange={() => onProj([])} />

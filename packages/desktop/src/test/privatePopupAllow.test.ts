@@ -10,6 +10,7 @@ const userData = mkdtempSync(join(tmpdir(), 'private-popup-'))
 const tabs = new Map<number, unknown>(), handlers: Record<string, (...a: unknown[]) => unknown> = {}
 class Stub { constructor(_?: unknown) {} }
 mock.module('electron', { namedExports: { app: { getPath: () => userData }, BrowserWindow: Object.assign(Stub, { fromWebContents: () => null }), ipcMain: { on: (c: string, f: never) => { handlers[c] = f }, handle: (c: string, f: never) => { handlers[c] = f } }, nativeTheme: {}, screen: {}, View: Stub, WebContentsView: Stub, webContents: { fromId: (id: number) => tabs.get(id) } } })
+mock.module(new URL('../main/window.ts', import.meta.url).href, { namedExports: { wantVibrancy: () => false, windowBg: () => '#ffffff' } })
 
 const sent: { url?: string }[] = []
 const host = { isDestroyed: () => false, send: (ch: string, p: { url?: string }) => { if (ch === 'web:open') sent.push(p) } }
