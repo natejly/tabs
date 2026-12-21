@@ -63,7 +63,26 @@ export function signalGroup(pid: number, sig: NodeJS.Signals): void {
 }
 
 /** `noSandbox`: trusted server-built commands (a clone from a path the owner named). `ownerEnv`: an action the owner approved, which may need their git/gh sign-in (still no Tabs secrets in the env). */
-export interface RunOpts { agentId: string; command: string; cwd: string; bg?: boolean; timeoutMs?: number; noSandbox?: boolean; ownerEnv?: boolean; id?: string }
+export interface RunOpts { agentId: string; command: string; cwd: string; bg?: boolean; timeoutMs?: number; noSandbox?: boolean; ownerEnv?: boolean; id?: string; argv?: string[] }
+
+// ---- the one command that may run outside the sandbox: a clone, as argv, with no shell ----
+const CLONE_HEAD = ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', 'clone', '--quiet', '--']
+const CLONE_URL = /^(?:https?|ssh|git):\/\/[A-Za-z0-9][^\s\x00-\x1f'"`\\]*$/
+const CLONE_NAME = /^\w[\w.-]{0,59}$/
+/** The argv of the clone step. */
+export const cloneArgv = (source: string, name: string): string[] => [...CLONE_HEAD, source, `repos/${name}`]
+/**
+ * Is this exactly `git -c core.hooksPath=/dev/null -c protocol.ext.allow=never clone --quiet -- <source> repos/<name>`? The source is an https, ssh or git URL (never one that starts a host with `-`),
+ * or, only when `local`, an absolute path (a clone the owner allowed from this computer; a linked computer never gets that). Nothing else may skip the sandbox.
+ */
+export function isCloneArgv(argv: unknown, local: boolean): argv is string[] {
+  if (!Array.isArray(argv) || argv.length !== CLONE_HEAD.length + 2 || argv.some((x) => typeof x !== 'string')) return false
+  if (CLONE_HEAD.some((x, i) => argv[i] !== x)) return false
+  const src = argv[argv.length - 2] as string, dest = argv[argv.length - 1] as string
+  if (!dest.startsWith('repos/') || !CLONE_NAME.test(dest.slice(6))) return false
+  if (/(?:\/\/|@)-/.test(src)) return false
+  return CLONE_URL.test(src) || (local && /^\/[^\x00-\x1f]*$/.test(src))
+}
 export interface RunResult { rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }
 
 export function tailOf(file: string, bytes = LIMITS.tailBytes): string {
@@ -82,6 +101,7 @@ export const logFile = (ctx: Ctx, rec: ProcRec): string => path.join(logsOf(ctx,
 export const remote: { via?: (ctx: Ctx, agentId: string) => string | undefined; run?: (ctx: Ctx, host: string, o: RunOpts, signal?: AbortSignal) => Promise<RunResult>; stop?: (ctx: Ctx, rec: ProcRec, why: string) => boolean } = {}
 
 export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<RunResult> {
+  if (o.noSandbox && !isCloneArgv(o.argv, true)) throw new Error('Only a clone may run outside the sandbox.')
   const host = remote.via?.(ctx, o.agentId)
   if (host && remote.run) return remote.run(ctx, host, o, signal)
   const home = homeOf(ctx, o.agentId)
@@ -92,7 +112,8 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   const env = o.ownerEnv ? { ...scrubbedEnv(home), HOME: os.homedir(), USERPROFILE: os.homedir(), GIT_CONFIG_GLOBAL: undefined, XDG_CONFIG_HOME: undefined, GIT_TERMINAL_PROMPT: '0' } : scrubbedEnv(home)
   const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
   const opts = { cwd: argv ? undefined : o.cwd, env: clean, detached: true, stdio: ['ignore', fd, fd] as ['ignore', number, number], windowsHide: true }
-  const child = argv ? spawn(argv[0]!, argv.slice(1), opts) : spawn(o.command, { ...opts, shell: true })
+  const direct = o.noSandbox ? o.argv : undefined // argv, no shell: nothing after the clone's own words can run
+  const child = argv ? spawn(argv[0]!, argv.slice(1), opts) : direct ? spawn(direct[0]!, direct.slice(1), opts) : spawn(o.command, { ...opts, shell: true })
   fs.closeSync(fd)
   const rec: ProcRec = { id, agentId: o.agentId, pid: child.pid ?? 0, command: redactSecrets(o.command).slice(0, 2000), cwd: o.cwd, startedAt: Date.now(), status: 'running', bg: !!o.bg, sandbox: argv ? 'bwrap' : 'none' }
   procsOf(ctx).put(rec)

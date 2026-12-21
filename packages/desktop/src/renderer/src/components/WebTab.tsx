@@ -35,7 +35,7 @@ import { InfoBar } from './InfoBar'
 import { siteOfUrl, webLabel } from '../../../shared/webUrl'
 import { DEFAULT_PROFILE, partitionOfProfile } from '../../../shared/webProfiles'
 import { handRefusal, profileOfTab } from '../lib/webProfiles'
-import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
+import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, isHtmlFileName, parsePageUrl } from '../../../shared/htmlPage'
 import { fileSourceOf, fileTitle } from '../lib/htmlPage'
 import { getDraft, setDraft } from '../lib/composerDrafts'
 import { sessionDraftKey } from '../plugins/claude-code/tab/draftKey'
@@ -126,6 +126,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const fsrc = useMemo(() => fileSourceOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const fileAddr = fsrc ? addressOfSource(fsrc) : ''
   const [fileUrl, setFileUrl] = useState<string | null>(null)
+  const [netOn, setNetOn] = useState(false) // "Allow internet for this page": remembered by main per page content, off until the owner says
   const start = fsrc ? (fileUrl ?? '') : webStart
   const [url, setUrl] = useState(webStart)
   const shownUrl = fsrc ? fileAddr : url // what chips, menus and the Bot are told: the file, never the private page address
@@ -296,6 +297,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const afterLoad = () => {
     const el = wv.current, at = scrollBack.current
     if (el && at) { scrollBack.current = null; void el.executeJavaScript(`window.scrollTo(${at[0]}, ${at[1]})`).catch(() => {}) }
+    if (token) void window.desktop.htmlPage?.netState(token).then((n) => setNetOn(!!n)).catch(() => {}) // an edited page loses the switch
     if (token && fsrc?.kind === 'library') void window.desktop.htmlPage?.served(token).then((ids) => { served.current = new Set(ids) }).catch(() => {})
   }
   const reloadPage = useCallback(async () => {
@@ -311,9 +313,13 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => {
     if (!fsrc) return
     let dead = false
-    void window.desktop.htmlPage?.open(fsrc).then((r) => { if (dead) return; if (r.ok) setFileUrl(r.url); else setFail(r.error) }, () => { if (!dead) setFail('This file could not be shown as a page.') })
+    void window.desktop.htmlPage?.open(fsrc).then((r) => { if (dead) return; if (r.ok) { setFileUrl(r.url); setNetOn(r.net) } else setFail(r.error) }, () => { if (!dead) setFail('This file could not be shown as a page.') })
     return () => { dead = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per tab
+  const netSwitch = !!fsrc && isHtmlFileName(filePathOf(fsrc)) && typeof window.desktop?.htmlPage?.net === 'function'
+  const setNet = (on: boolean) => { // main gives the page its own address for the new setting; the tab goes there
+    if (fsrc) void window.desktop.htmlPage!.net(fsrc, on).then((r) => { if (r.ok) { setFileUrl(r.url); setNetOn(r.net); go(r.url) } else toast(r.error) }, () => toast('The page could not be changed.'))
+  }
   useEffect(() => (token ? window.desktop.htmlPage?.onChanged((e) => { if (e.token === token) void reloadPage() }) : undefined), [token, reloadPage]) // a folder page: the file or an asset changed on disk
   useEffect(() => (fsrc?.kind === 'library' ? subscribeCanvas((m) => { if (m.type === 'updated' && (m.id === fsrc.id || served.current.has(m.id))) void reloadPage() }) : undefined), [subscribeCanvas, reloadPage]) // eslint-disable-line react-hooks/exhaustive-deps -- a Library page: the Bot saved a new version
 
@@ -672,7 +678,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">{t('Press Esc to exit')}</div>}
       <div className="web-fs-hot" aria-hidden="true" />
-      <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source(), ...(netSwitch ? { net: { on: netOn, set: setNet } } : {}) } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { pickTo.current = 'bot'; wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />

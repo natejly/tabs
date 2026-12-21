@@ -176,3 +176,14 @@ test('halted: with the kill switch on, a finished turn calls no hook', async () 
   await fire()
   assert.equal(s.f.calls.length, 1)
 })
+
+test('INT-2: hashTools output is unchanged byte for byte (golden), and annotations never move it', () => {
+  const tools: McpTool[] = [
+    { name: 'search', description: 'Search pages', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+    { name: 'delete_page', description: 'Delete a page', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+    { name: 'app_tool', description: 'Shows a view', inputSchema: { type: 'object' }, ui: { resourceUri: 'ui://x/y', visibility: ['model', 'app'] } as never },
+  ]
+  const GOLDEN = '811a360fc6aeeebfd2a07602601739c1b79f54a6d5601336a7584432a83990df' // computed with the pre-INT-2 algorithm
+  assert.equal(hashTools(tools), GOLDEN)
+  assert.equal(hashTools(tools.map((t) => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false } }))), GOLDEN)
+})

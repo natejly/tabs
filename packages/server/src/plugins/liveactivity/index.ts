@@ -44,7 +44,7 @@ const liveactivity: PluginManifest = {
   name: 'Live Activity push',
   icon: 'bell',
   version: '1.0.0',
-  description: 'Keeps the iPhone lock-screen Live Activity current while Tabs is in the background, through Apple push. Needs a paid Apple team and its key. Unverified: no real push has been sent.',
+  description: 'Keeps the iPhone Live Activity current in the background. Needs an Apple team key. Unverified.',
   tools: [],
   hot: [],
   outbound: [], // a push to the owner's own phone
