@@ -144,9 +144,18 @@ export const dockerCli = namedCli('docker', `Docker is not installed. Open ${SET
 export const containerCli = namedCli('container', `Apple containers are not installed. Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`)
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
+// Every capability is dropped; the few the one-time root provisioning needs (chown the volumes, read through their modes, signal the other users' processes, switch users) come back.
+// Memory and CPU are capped on the run line, the process count here.
 export const HARDENING_FLAGS = [
-  '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'boathouse.clone=1',
+  '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'ALL',
+  ...['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETUID', 'SETGID', 'KILL'].flatMap((c) => ['--cap-add', c]),
+  '--label', 'boathouse.clone=1',
 ]
+/** A host folder mounted into a box, as one `--mount` option: a path with a colon or comma cannot add options the way `-v host:dest[:opts]` lets it. A comma, quote or line break in a path is refused. */
+export function bindMount(host: string, dest: string): string[] {
+  for (const p of [host, dest]) if (!p.startsWith('/') || /[,"\r\n\0]/.test(p)) throw new Error(`Cannot mount "${p.slice(0, 80)}" into a box: the path must be absolute and have no comma, quote or line break.`)
+  return ['--mount', `type=bind,source=${host},target=${dest}`]
+}
 /** box-display's tint2 line, run as `chrome` to bring a hidden dock back. */
 export const DOCK_UP = 'export DISPLAY=:1; pgrep -r R,S,D -u chrome -x tint2 >/dev/null || (nohup tint2 -c /etc/xdg/tint2/tint2rc >/home/chrome/log/tint2.log 2>&1 &)'
 export const BOX_IDLE_MS = 30 * 60_000
@@ -154,8 +163,11 @@ export const BOX_IDLE_MS = 30 * 60_000
 const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
 
 export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
+/** The plain node image has no `box-provision`, so the Bot runs as its own `node` user (uid 1000), never as root. */
+const NODE_USER = '1000:1000'
+const NODE_PREP = String.raw`chown node:node /home/box; find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h node:node {} +`
 /** Built locally by `pnpm box:build`; never pulled. */
-export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:2'
+export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:4'
 const LEGACY_DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
 
 /**
@@ -402,7 +414,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, ...(img !== DEFAULT_BOX_IMAGE ? ['-v', `${chromeVol}:/home/chrome`] : []), ...mounts.flatMap((x) => bindMount(x.host, x.dest)), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...(img === DEFAULT_BOX_IMAGE ? ['--user', NODE_USER] : []), ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
     if (img === DEFAULT_BOX_IMAGE) onNode.add(agentId)
   }
@@ -418,7 +430,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
    * managed policy (Debian's path) that the chrome user cannot edit; rewritten on every start, a failure fails the provision. CDP over the pipe is unaffected.
    */
   const POLICY_FILE = '/etc/chromium/policies/managed/boathouse.json'
-  const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*'] }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
+  const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*', 'chrome://password-manager/*'] }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
   const POLICY_CMD = `install -d -m 755 -o root -g root /etc/chromium/policies/managed && printf '%s' '${POLICY}' > ${POLICY_FILE}.tmp && chown root:root ${POLICY_FILE}.tmp && chmod 644 ${POLICY_FILE}.tmp && mv -f ${POLICY_FILE}.tmp ${POLICY_FILE}`
   /** Chown /home/box ourselves (mount points pruned) before box-provision: images in the wild chown host-folder mounts, which Apple containers refuse. */
   const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && ${POLICY_CMD} && echo isolated`
@@ -428,6 +440,9 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     await locked(agentId, () => start0(agentId))
     if (iso.has(agentId)) return
     const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION], { killAfterMs: START_MS })
+    // Exit 3: the image has no `box-provision`, so there is no `box` user and no isolation. Only the plain node image (the owner is told, and it has no browser volume) may run that way; any other image is refused, never run as root.
+    if (r.code === 3 && !onNode.has(agentId)) throw new Error('This computer\'s image has no isolation step (box-provision), so it was not started. Update the Bot computer image in Settings and start it again.')
+    if (r.code === 3) await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', NODE_PREP], { killAfterMs: START_MS }) // the home volume was made by root: hand it to the user the fallback runs as
     if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
     iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }

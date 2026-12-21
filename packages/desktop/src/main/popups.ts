@@ -48,8 +48,8 @@ const allowSite = (site: string): void => { allow = withPopupAllowed(allowList()
 const blocked = new Map<number, { url: string; site: string; n: number }>()
 const tell = (tab: WebContents, n: number, site = ''): void => { const h = tab.hostWebContents; if (h && !h.isDestroyed()) h.send('web:popup-blocked', { guestId: tab.id, site, count: n }) }
 
-/** True once for a trusted click or key in the last few seconds (the gesture is spent), as a window.open needs. */
-export const takeGesture = (wc: WebContents): boolean => { const ok = gestureActive(gestures.get(wc.id), Date.now()); if (ok) gestures.delete(wc.id); return ok }
+/** A click or key from the person in this guest within the last few seconds (spent by asking). A file page's link out to the web needs one: a script alone cannot open a tab, so it cannot put data in a URL. */
+export const takeGesture = (wc: WebContents): boolean => { const g = gestureActive(gestures.get(wc.id), Date.now()); if (g) gestures.delete(wc.id); return g }
 
 let ipcOn = false
 export function installPopupIpc(): void {
@@ -140,11 +140,11 @@ function openPopup(opener: WebContents, o: { owner: boolean; width: number; heig
  * Wires window.open and link handling for one web guest (`file`: an HTML file page; `bot`: a Bot's session) or for a popup window opened by one (nested popups follow the tab behind them).
  * Returns nothing: the handler lives on `wc`.
  */
-export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean; external?: (url: string) => void }): void {
+export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean; external?: (url: string) => void; confirmLink?: (wc: WebContents, url: string, open: () => void) => void }): void { // confirmLink is injected by web.ts (main/pageDialogs.ts imports web.ts, so popups.ts must not import it)
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
     if (o.file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
       const host = wc.hostWebContents
-      if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) })
+      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc) && o.confirmLink) o.confirmLink(wc, url, () => { if (!host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) }) }) // asked first, with the whole address
       return { action: 'deny' }
     }
     const tab = tabOf(wc), host = hostOf(wc)

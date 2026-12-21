@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { test } from 'node:test'
 import { DEFAULT_SETTINGS } from '@boathouse/protocol'
+import { setModelConfig } from './providers/registry.js'
 import { Usage, estimateUsd } from './usage.js'
 
 const t = (input: number, output = 0) => ({ input, output, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
@@ -59,6 +60,20 @@ test('A10: an unpriced model counts at a fallback price while a hard-stop cap is
   assert.equal(u.check('x', { source: 'routine', model: 'openai:some-new-model-2027' })?.scope, 'total')
   u.record({ agentId: 'y', source: 'routine', model: 'local:llama', tokens: t(50_000_000) }) // local stays free
   assert.equal(u.spentToday().perBot.y, 0)
+})
+
+test('MA-3 11: a local model with an owner price costs money and stays billed as local; unpriced stays free; history is untouched', () => {
+  const u = make()
+  u.record({ agentId: 'a', source: 'user', model: 'local:qwen3-8b', tokens: t(1_000_000, 0) })
+  assert.equal(u.spentToday().perBot.a, 0) // no price: free
+  setModelConfig(undefined, { 'local:qwen3-8b': { priceIn: 2, priceOut: 4 } })
+  try {
+    const cost = u.record({ agentId: 'a', source: 'user', model: 'local:qwen3-8b', tokens: t(1_000_000, 0) })
+    assert.equal(cost, 2)
+    const rows = (u as any).db.prepare('SELECT billing, usd FROM usage_calls ORDER BY at, rowid').all()
+    assert.deepEqual(rows.map((r: any) => r.billing), ['local', 'local'])
+    assert.deepEqual(rows.map((r: any) => r.usd), [0, 2]) // the earlier row keeps its $0
+  } finally { setModelConfig(undefined, undefined) }
 })
 
 test('#609: a row recorded at $0 before its model had a price stays unpriced; a new row is priced', () => {
@@ -155,4 +170,28 @@ test('13: the first record of a day prunes per-call history past retention, and 
   u.record({ agentId: 'a', model: 'openai:gpt-5', tokens: t(10) }) // next day: the old row goes (the two recent ones stay)
   assert.equal((db.prepare('SELECT COUNT(*) n FROM usage_calls').get() as { n: number }).n, 2)
   assert.equal((db.prepare('SELECT COUNT(*) n FROM usage_calls WHERE at<?').get(Date.parse('2026-10-26T12:00:00Z') - 90 * 86_400_000) as { n: number }).n, 0)
+})
+
+test('spentBySource: one source, one day, dollars and call count; $0 calls still count', () => {
+  const u = make()
+  u.record({ source: 'alpha', model: 'openai:gpt-5', tokens: t(1_000_000), billing: 'api_key' })
+  u.record({ source: 'alpha', model: 'local:tiny', tokens: t(10), billing: 'local' }) // $0 but one row
+  u.record({ source: 'beta', model: 'openai:gpt-5', tokens: t(1_000_000), billing: 'api_key' })
+  const a = u.spentBySource('alpha')
+  assert.equal(a.calls, 2)
+  assert.ok(a.usd > 0)
+  assert.equal(u.spentBySource('beta').calls, 1)
+  assert.deepEqual(u.spentBySource('nobody'), { usd: 0, calls: 0 })
+  u.now = () => Date.parse('2026-10-27T12:00:00Z') // a new day starts empty
+  assert.deepEqual(u.spentBySource('alpha'), { usd: 0, calls: 0 })
+  assert.equal(u.spentBySource('alpha', '2026-10-26').calls, 2)
+})
+
+test('spentBySource: "today" follows the owner time zone', () => {
+  const u = new Usage(new Database(':memory:') as never, () => ({ ...DEFAULT_SETTINGS, timezone: 'Pacific/Auckland' }))
+  u.now = () => Date.parse('2026-10-26T12:00:00Z') // 01:00 on the 27th in Auckland
+  u.record({ source: 'alpha', model: 'local:tiny', tokens: t(1), billing: 'local' })
+  assert.equal(u.spentBySource('alpha', '2026-10-27').calls, 1)
+  assert.equal(u.spentBySource('alpha', '2026-10-26').calls, 0)
+  assert.equal(u.spentBySource('alpha').calls, 1)
 })

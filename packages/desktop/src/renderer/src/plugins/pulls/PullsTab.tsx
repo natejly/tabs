@@ -30,10 +30,10 @@ const HOST_LABEL = { gitlab: 'GitLab', azure: 'Azure DevOps', forgejo: 'Forgejo'
 function PrRow({ r, picked, busy, run, open, onShiftDown, onEnter }: { r: Row; picked: boolean; busy: boolean; run(r: Row, a: 'merge' | 'ready' | 'close' | 'reopen'): void; open(): void; onShiftDown(): void; onEnter(): void }) {
   return (
     <div className="pr-row" data-picked={picked || undefined} onPointerDown={(e) => { if (e.shiftKey && r.state === 'open') { e.preventDefault(); onShiftDown() } }} onPointerEnter={onEnter}>
-      <button className="pr-main" onClick={open}>
+      <Button variant="ghost" className="pr-main" onClick={open}>
         <span className="pr-title"><span>{r.title}</span><Badges r={r} /></span>
         <span className="pr-meta">{t('{v0}{repo} #{number} by {author}{v4}', { v0: r.host ? `${HOST_LABEL[r.host]} (unverified) ` : '', repo: r.repo, number: r.number, author: r.author, v4: r.labels.length ? ` - ${r.labels.join(', ')}` : '' })}</span>
-      </button>
+      </Button>
       <div className="pr-acts">
         {!r.host && r.state === 'open' && !r.draft && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(r, 'merge')}>{t('Merge')}</Button>}
         {!r.host && r.state === 'open' && r.draft && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(r, 'ready')}>{t('Ready')}</Button>}
@@ -78,10 +78,12 @@ function PullsTab({ tab, setTitle }: TabViewProps) {
   ]
 
   const rowAction = async (r: Row, a: 'merge' | 'ready' | 'close' | 'reopen') => {
+    let sha: string | undefined // the head at the moment the owner is asked: the merge is for that commit
+    if (a === 'merge') { try { sha = (await pullsApi.head(r.url)).sha } catch (e) { return toast(errText(e)) } }
     const title = a === 'merge' ? `${mergeRisk(r)}Merge #${r.number} (${r.title}) now?` : a === 'close' ? `Close #${r.number} (${r.title})?` : ''
     if (title && !(await askConfirm({ title, confirmLabel: a === 'merge' ? 'Merge' : 'Close', danger: a === 'close' }))) return
     setBusy(true)
-    try { await pullsApi.act(r.url, { action: a }); load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
+    try { await pullsApi.act(r.url, a === 'merge' ? { action: a, sha } : { action: a }); load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
   }
   // Shift-drag across rows closes several at once; Escape cancels.
   useEffect(() => {

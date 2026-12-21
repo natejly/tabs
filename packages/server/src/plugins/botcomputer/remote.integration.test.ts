@@ -55,7 +55,7 @@ describe('a Bot whose computer lives on a linked computer', { timeout: 240_000 }
     assert.ok(!fs.existsSync(path.join(roots[1]!, 'bots')), 'B created nothing before its owner allowed it')
 
     // 2. B's owner allows it. A link's own token cannot do that.
-    assert.equal((await api(B, 'PUT', '/api/botcomputer/host-accept', { on: true })).status, 200)
+    assert.equal((await api(B, 'PUT', '/api/botcomputer/host-accept', { on: true, unsandboxed: true })).status, 200)
     await api(A, 'POST', `/api/routines/${r.id}/run`)
     const hostHome = path.join(roots[1]!, 'bots', `remote-${bot.id}`, 'home')
     await until(async () => fs.existsSync(path.join(hostHome, 'proof.txt')))

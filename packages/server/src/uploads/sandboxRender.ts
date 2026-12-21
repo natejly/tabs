@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -22,7 +23,7 @@ const exec: Runner = (bin, args, o) => new Promise((res, rej) => {
 // Copy of tsxShell in desktop/src/main/canvas.ts (the server cannot import desktop); the kit is always inlined here.
 /** The page a tsx canvas runs in: the compiled module as inert JSON, then the kit runtime inlined. */
 export const tsxPage = (js: string, kit: string): string =>
-  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script id="cv-js" type="application/json">${JSON.stringify(js).replace(/</g, '\\u003c')}</script><script>${kit.replace(/<\/script/gi, '<\\/script')}</script>`
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script id="cv-js" type="application/json">${jsonForScript(js)}</script><script>${kit.replace(/<\/script/gi, '<\\/script')}</script>`
 
 /** The sandboxed WKWebView helper (no network, no profile), or undefined when absent / not macOS. */
 export const renderBin = (): string | undefined => {

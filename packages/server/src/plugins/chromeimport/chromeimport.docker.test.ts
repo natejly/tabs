@@ -8,9 +8,9 @@ import { createDockerDisplay } from '../computer/docker-display.js'
 import { boxBrowserFor as browserFor } from '../computer/browser.js'
 import { liveFor } from './cookies.js'
 
-// Needs a running Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:2 pnpm test
+// Needs a running Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:4 pnpm test
 // Fixture cookies on made-up domains only; the Bot's real Chromium is the only thing that sees them.
-const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:2'
+const IMAGE = process.env.BOATHOUSE_BOX_IMAGE ?? 'boathouse-box-display:4'
 const ck = (host: string, name: string, over: Partial<ChromeCookie> = {}): ChromeCookie => ({ host, name, value: `fixture-${name}`, path: '/', secure: true, httpOnly: true, sameSite: 'Lax', expires: Math.floor(Date.now() / 1000) + 86_400, ...over })
 
 test('real box browser: fixture cookies are injected over CDP, read back by CDP, replaced on re-import, and removed by revoke', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {

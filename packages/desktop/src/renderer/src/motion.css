@@ -158,17 +158,7 @@ html[data-rail-hidden] .rail { translate: calc(-1 * var(--rail-w)) 0; opacity: 0
 @keyframes row-rise { from { opacity: 0; translate: 0 6px; } }
 .rail-tile.enter { animation: row-rise var(--dur-reveal) var(--ease-out) backwards; }
 
-/* Popovers and dialogs from the shared primitives (ui/Popover, Menu, Select, Dialog): pointer-opened ones scale out of the side they hang from, like .thread-menu above. Entry only (they unmount on close). */
-.ui-pop { transform-origin: top center; }
-.ui-pop[data-side='top'] { transform-origin: bottom center; }
-.ui-pop[data-side='left'] { transform-origin: center right; }
-.ui-pop[data-side='right'] { transform-origin: center left; }
-html[data-input='pointer'] .ui-pop { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
-html[data-input='pointer'] .ui-dialog { transition: opacity var(--dur-window) var(--ease-out), scale var(--dur-window) var(--ease-out); }
-@starting-style {
-  html[data-input='pointer'] .ui-pop { opacity: 0; scale: 0.96; }
-  html[data-input='pointer'] .ui-dialog { opacity: 0; scale: 0.98; }
-}
+/* Popover and dialog entry motion moved to ui/popover-motion.css (BG-DD). */
 
 /* Unfocused window: keep one-shot entrance animations running (styles.css pauses every animation under html.blurred, for idle CPU).
    The selectors are the ones whose keyframes start at opacity 0; a paused entrance left new chats, new messages and newly shown tabs blank until the window got focus. */

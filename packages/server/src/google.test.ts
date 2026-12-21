@@ -9,6 +9,7 @@ import { accounts, FULL_PERMS, LEGACY_SCOPES, net, saveAccount } from './plugins
 import { HOLD_MS, outbox, STALE_MS, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
+import { builtin } from './plugins/google/builtin-client.js'
 import { attachments } from './plugins/files/attach.js'
 import { hasAttachments } from './plugins/files/attread.js'
 
@@ -20,9 +21,13 @@ const TOKEN = 'access-token-xyz'
 const REFRESH = 'refresh-token-abc'
 
 /** A fake Google: OAuth endpoints are built in; `handler` answers API calls. */
+const realBuiltin = builtin.get
 beforeEach(() => {
   calls = []
   handler = () => undefined
+  // The app ships an embedded owner OAuth client (builtin-client.ts). These tests are about env and
+  // Settings clients, so the embedded one is off; builtin-client.test.ts covers the "builtin" source.
+  builtin.get = () => undefined
   process.env.GOOGLE_CLIENT_ID = 'cid'
   process.env.GOOGLE_CLIENT_SECRET = 'csecret'
   net.fetch = async (input, init) => {
@@ -43,7 +48,7 @@ beforeEach(() => {
     return new Response(status === 204 ? null : (r.bytes ? new Uint8Array(r.bytes) : (r.text ?? JSON.stringify(r.json ?? {}))), { status, headers: { 'content-type': r.text !== undefined ? 'text/plain' : 'application/json' } })
   }
 })
-afterEach(() => { net.fetch = realFetch })
+afterEach(() => { net.fetch = realFetch; builtin.get = realBuiltin })
 
 const H = { authorization: 'Bearer tok' }
 const mk = () => {

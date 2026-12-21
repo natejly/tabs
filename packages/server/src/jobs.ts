@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { readEnv, repoExecPairs, repoExecPairsSync } from './plugins/claude-code/git.js'
 import type { Task, TaskKind } from '@boathouse/protocol'
 
 export const DEFAULT_STALL_MIN = 10
@@ -96,7 +97,7 @@ export function readExit(logPath: string | undefined): number | null {
 export function commitsSince(cwd: string, sinceMs: number): string[] {
   if (!cwd || !fs.existsSync(cwd)) return []
   try {
-    const out = execFileSync('git', ['-C', cwd, 'log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = execFileSync('git', ['log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { cwd, env: readEnv(repoExecPairsSync(cwd)), timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     return out.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20)
   } catch {
     return []
@@ -106,7 +107,7 @@ export function commitsSince(cwd: string, sinceMs: number): string[] {
 /** `commitsSince` without holding the event loop: a hung git costs this caller its 5 s, nothing else. */
 export const commitsSinceAsync = (cwd: string, sinceMs: number): Promise<string[]> => new Promise((resolve) => {
   if (!cwd || !fs.existsSync(cwd)) return resolve([])
-  execFile('git', ['-C', cwd, 'log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { timeout: 5000, encoding: 'utf8' }, (err, out) => resolve(err ? [] : out.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20)))
+  repoExecPairs(cwd).then((pairs) => execFile('git', ['log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { cwd, env: readEnv(pairs), timeout: 5000, encoding: 'utf8' }, (err, out) => resolve(err ? [] : out.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20))), () => resolve([]))
 })
 
 /** Runs of identical lines (a per-step 'working' heartbeat) become `line (×N)`. */

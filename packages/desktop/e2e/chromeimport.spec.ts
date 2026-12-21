@@ -12,7 +12,7 @@ import { enableDevMode } from './settingsNav'
 import { openStagePanel } from './stage'
 
 // A fixture Chrome profile (never the owner's real one) read by the REAL daemon code with a fake Keychain, paired to the throwaway server.
-// The final import needs Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:2
+// The final import needs Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:4
 const DOCKER = !!process.env.BOATHOUSE_DOCKER_TESTS
 const KEY = pbkdf2Sync('fixture-keychain-password', 'saltysalt', 1003, 16, 'sha1')
 const WIN = 11_644_473_600

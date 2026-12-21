@@ -97,7 +97,8 @@ export class Usage {
   /** `tier`: the service speed a call ran at ('fast', ...); absent or '' = standard. */
   record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource; sessionId?: string; reason?: PayReason; tier?: string }): number {
     const billing: BillingSource = o.billing ?? (o.model.startsWith('local:') ? 'local' : 'api_key')
-    const cost = billing === 'subscription' || billing === 'local' ? 0 : estimateUsd(o.model, o.tokens)
+    // A local model is free unless the owner (or its own model list) gave it a price: estimateUsd is 0 for an unpriced model.
+    const cost = billing === 'subscription' ? 0 : estimateUsd(o.model, o.tokens)
     const t = o.tokens
     const day = this.today()
     if (this.prunedOn !== day) { this.prunedOn = day; try { this.prune() } catch {} }
@@ -116,6 +117,12 @@ export class Usage {
       this.onRecord?.(o.agentId)
     } catch {}
     return cost
+  }
+
+  /** What one ledger source spent on one day (default today, in the owner's time zone): dollars and the number of calls (one `usage_calls` row each, so plan and local calls at $0 count too). */
+  spentBySource(source: string, day: string = this.today()): { usd: number; calls: number } {
+    const r = this.db.prepare('SELECT COALESCE(SUM(usd), 0) AS usd, COUNT(*) AS calls FROM usage_calls WHERE day=? AND source=?').get(day, source) as { usd: number; calls: number }
+    return { usd: r.usd, calls: r.calls }
   }
 
   /** Spend so far today: total, per Bot, per provider, per feature. */

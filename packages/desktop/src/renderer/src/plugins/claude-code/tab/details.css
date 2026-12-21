@@ -25,6 +25,10 @@
 .dp-row.static { cursor: default; }
 .dp-row.muted { color: var(--text-3); }
 .dp-label { flex: 1; min-width: 0; }
+/* GP-5: a linked PR's row (label, state, Watch, Unlink) grows and wraps instead of spilling over the Link field below it. */
+[data-testid="dp-prs"] > .dp-row { height: auto; min-height: 32px; flex-wrap: wrap; row-gap: var(--s-1); padding-block: var(--s-1); }
+[data-testid="dp-prs"] > .dp-row > .dp-label { flex: 1 1 12ch; }
+[data-testid="dp-prs"] > .dp-row > input.gx-field { flex: 1 1 12ch; min-width: 0; }
 .dp-trail { display: inline-flex; align-items: center; flex: none; }
 .dp-base { margin-left: 4px; font-weight: 400; color: var(--text-3); }
 .dp-count { flex: none; font-size: var(--t-12); font-weight: 400; color: var(--text-3); }

@@ -693,7 +693,7 @@ test('F the policy resolves ~ and $HOME to the session\'s private HOME and treat
     assert.equal(touchesOwnerData(ctx, { command: 'printf x > ~/.zshenv' }), false, 'without a private HOME `~` is the owner\'s own and not data-root data')
     const r = classify({ toolName: 'Bash', toolInput: { command: 'printf x > ~/.zshenv' }, cwd: '/w/repo', home: priv })
     assert.equal(r.r, 'ask')
-    assert.ok(r.why.includes(ctx.cfg.dataRoot), r.why) // ~ became the private HOME (under the data root), not the owner's
+    assert.ok(r.why.includes(ctx.cfg.dataRoot.slice(0, 60)), r.why) // ~ became the private HOME (under the data root), not the owner's; the reason shows only the first 80 characters of the path (policy.ts), so a long data root is compared by its first 60
     assert.equal(classify({ toolName: 'Write', toolInput: { file_path: '~/.zshenv' }, cwd: '/w/repo', home: priv }).r, 'ask')
   } finally { cleanup() }
 })
