@@ -15,7 +15,7 @@ import { botEmail, homeOf } from '../botcomputer/home.js'
 import { resetSandboxProbe } from '../botcomputer/procs.js'
 import { actionsOf, logOf, saveSettings, settingsOf } from '../botcomputer/state.js'
 import { addMs } from '../botcomputer/exec.js'
-import { botIdOf } from '../../tools/types.js'
+import { botIdOf, toolSurface } from '../../tools/types.js'
 import { checkWatch, createWatch, ensureWakeRoutine, decideWatch, runWatches, type TickOpts } from './engine.js'
 import type { Deps } from './poll.js'
 import { LIMITS, watchesOf } from './store.js'
@@ -163,8 +163,8 @@ test('watch_create: the guard against a tainted or injected create is the pause,
   try {
     const tool = watchTools.find((x) => x.name === 'watch_create')!
     // The approval table records "no card" for every kind but schedule: surface says so, and what stops an injected create is the pause below.
-    for (const kind of ['url', 'git', 'github', 'log', 'command']) assert.equal(tool.surface!({ kind }), undefined, kind)
-    assert.equal(tool.surface!({ kind: 'schedule' }), 'automation_write')
+    for (const kind of ['url', 'git', 'github', 'log', 'command']) assert.equal(toolSurface(tool, { kind }), undefined, kind)
+    assert.equal(toolSurface(tool, { kind: 'schedule' }), 'automation_write')
     assert.equal(tool.gateWhenTainted, true)
     for (const tainted of [false, true]) {
       const before = watchesOf(s.ctx).list(s.bot.id).length
