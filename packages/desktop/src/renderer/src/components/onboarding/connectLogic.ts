@@ -1,11 +1,12 @@
-import type { ClaudePlanStatus } from '@boathouse/protocol'
+import type { ClaudePlanStatus, ProviderInfo } from '@boathouse/protocol'
 
-export type Route = 'claude' | 'chatgpt' | 'key'
+export type Route = 'claude' | 'chatgpt' | 'local' | 'key'
 export const KEY_MIN = 8
 export const keyOk = (k: string): boolean => k.trim().length >= KEY_MIN
 
-export const OK: Record<Route, string> = { claude: 'Connected through your Claude plan.', chatgpt: 'Signed in with ChatGPT.', key: 'Key saved on this Mac.' }
+export const OK: Record<Route, string> = { claude: 'Connected through your Claude plan.', chatgpt: 'Signed in with ChatGPT.', local: 'A local model server is running.', key: 'Key saved on this Mac.' }
 export const FAIL: Record<Route, string> = {
+  local: 'I could not find a running local model server. Start one, then check again.',
   claude: 'I could not reach Claude Code. Open it once, sign in, then try again.',
   chatgpt: 'The sign-in did not finish. Close the browser tab and try again.',
   key: 'That key did not work. Check you copied all of it, then try again.',
@@ -28,3 +29,16 @@ export function claudeReady(st: ClaudePlanStatus | null): { ok: true } | { ok: f
 
 /** Already connected before this visit (Back and forward again): the route needs no action. */
 export const claudeOn = (st: ClaudePlanStatus | null): boolean => st?.state === 'signed_in' && st.enabled
+
+/** A local model server is running and lists a model. */
+export const localOn = (providers: ProviderInfo[]): boolean => providers.some((p) => p.id === 'local' && p.connected)
+
+/** Routes that have no sign-in button here: the owner turns them on in Settings. A known list, never free text. */
+export const HINT_ROUTES = [
+  { id: 'cursor', title: 'Cursor', body: 'Turn on in Settings > Connections > Apps.' },
+  { id: 'grok', title: 'Grok', body: 'Turn on in Settings > Connections > Apps.' },
+] as const
+export const hintOn = (providers: ProviderInfo[], id: (typeof HINT_ROUTES)[number]['id']): boolean => providers.some((p) => p.id === id && p.connected)
+
+/** Is any route ready, so the step can continue. `chatgpt` and `claude` are the already-computed sign-in answers. */
+export const anyRouteReady = (providers: ProviderInfo[], claude: boolean, chatgpt: boolean): boolean => claude || chatgpt || localOn(providers) || HINT_ROUTES.some((h) => hintOn(providers, h.id))

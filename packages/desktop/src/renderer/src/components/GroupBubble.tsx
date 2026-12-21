@@ -3,6 +3,7 @@ import { editGroup, GROUP_COLORS, ungroup, type TabGroup } from '../lib/tabGroup
 import { LayerPortal } from './BotWebHost'
 import { useDismiss } from '../ui/hooks'
 import { t } from '../../../shared/i18n'
+import { useDismiss } from '../ui/hooks'
 
 /** Chrome's group editor bubble: a name field, the nine colours, then new tab in group, ungroup and close group. It sits in the webview layer, above the page (like the tab menu). */
 export function GroupBubble({ group, anchor, onClose, onNewTab, onMoveWindow, onCloseGroup }: { group: TabGroup; anchor: HTMLElement; onClose(): void; onNewTab(): void; /** Absent without the desktop bridge. */ onMoveWindow?(): void; onCloseGroup(): void }) {
@@ -14,6 +15,7 @@ export function GroupBubble({ group, anchor, onClose, onNewTab, onMoveWindow, on
     document.addEventListener('keydown', key, true); window.addEventListener('blur', onClose)
     return () => { document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
   }, [onClose])
+  useDismiss({ active: true, onDismiss: onClose, inside: [ref] }) // Escape and an outside press
   const row = (label: string, run: () => void) => <button type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); run() }}>{label}</button>
   return (
     <LayerPortal anchor={anchor} align="left">

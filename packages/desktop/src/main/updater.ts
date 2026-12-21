@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
 import { rememberSecret, redact } from '@boathouse/protocol/redact'
 import { redactToken } from './logic'
 import { serverToken, serverUrl } from './server'
-import { channelFrom, channelOptions, dialogFor, onWrongTrack, RELEASES, reduce } from './updaterLogic'
+import { channelFrom, channelOptions, checkDue, dialogFor, UPDATE_CHECK_MS, onWrongTrack, RELEASES, reduce } from './updaterLogic'
 
 /**
  * Auto-update from the private GitHub releases of natejly/boathouse (same repo as publish in electron-builder.config.mjs).
@@ -92,7 +92,15 @@ export async function checkFromMenu(parent?: BrowserWindow | null): Promise<void
 /** Launch: a quiet check that downloads in the background, so the About page and the sidebar already know. Nothing without the feed token. */
 export function startUpdater(): void {
   if (!app.isPackaged || !token) return
-  void checkForUpdates().then((s) => { if (s.phase === 'available') void downloadUpdate() }).catch((e) => log(e.message))
+  let lastAt: number | undefined
+  const quietCheck = () => {
+    lastAt = Date.now()
+    if (status.phase === 'downloading' || status.phase === 'ready') return // already have one on the way
+    void checkForUpdates().then((s) => { if (s.phase === 'available') void downloadUpdate() }).catch((e) => log(e.message))
+  }
+  quietCheck()
+  setInterval(quietCheck, UPDATE_CHECK_MS).unref()
+  powerMonitor.on('resume', () => { if (checkDue(lastAt, Date.now())) quietCheck() })
 }
 
 /** Help > Check for Updates… (the entry the Window/Help menu work added): the same check and dialogs as the app menu. */
