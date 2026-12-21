@@ -123,7 +123,7 @@ const FOCUSED_PASSWORD = '(() => { if (document.visibilityState !== "visible") r
  */
 export async function passwordGuard(ctx: Ctx, id: string): Promise<'password' | 'clear' | 'unknown'> {
   let cdp: CdpClient | null
-  try { cdp = await browserFor(ctx, id).cdp(id) } catch { return 'clear' }
+  try { cdp = await browserFor(ctx, id).cdp(id) } catch { return 'unknown' } // cdp() returns null when no browser is up; a throw means a live browser could not answer
   if (!cdp) return 'clear'
   try { return (await inPages(cdp, () => FOCUSED_PASSWORD)).includes('1') ? 'password' : 'clear' } catch { return 'unknown' } finally { cdp.close() }
 }
