@@ -1,5 +1,6 @@
 import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
+import { openWaiting } from '../waiting'
 import { openBotEditor } from '../settingsNav'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -129,10 +130,9 @@ test('Waiting: asks that arrive together show on the bell (no toast); the list a
     await page.locator(`.rail-bot[data-id="${watching}"]`).click()
     await page.waitForTimeout(1500) // the first poll only records what already waits
     for (const [i, id] of ids.entries()) await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: ['r4 a', 'r4 b', 'r4 c'][i] })
-    const bell = page.locator('.rail').getByRole('button', { name: /Waiting for you, 3/ })
-    await expect(bell).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // the system notification and the bell tell you; no in-app toast
-    await bell.click() // opens the waiting list
+    await expect.poll(async () => (await call('GET', '/api/approvals')).length, { timeout: 30_000 }).toBe(3)
+    await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // the system notification and the Bot tiles' counts tell you; no in-app toast
+    await openWaiting(page) // the list's door (the rail foot has no bell)
     const list = page.getByRole('dialog', { name: 'Waiting for you' })
     await expect(list.locator('.waiting-row')).toHaveCount(3)
     await shot(page, 'r4-waiting-list', theme)

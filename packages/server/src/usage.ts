@@ -119,6 +119,12 @@ export class Usage {
     return cost
   }
 
+  /** What one ledger source spent on one day (default today, in the owner's time zone): dollars and the number of calls (one `usage_calls` row each, so plan and local calls at $0 count too). */
+  spentBySource(source: string, day: string = this.today()): { usd: number; calls: number } {
+    const r = this.db.prepare('SELECT COALESCE(SUM(usd), 0) AS usd, COUNT(*) AS calls FROM usage_calls WHERE day=? AND source=?').get(day, source) as { usd: number; calls: number }
+    return { usd: r.usd, calls: r.calls }
+  }
+
   /** Spend so far today: total, per Bot, per provider, per feature. */
   spentToday(): UsageResponse['today'] {
     const hardStop = this.settings().budget.hardStop

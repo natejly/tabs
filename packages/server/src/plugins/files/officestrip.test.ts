@@ -51,3 +51,9 @@ test('LibreOffice is also looked for in the per-user app folder and both Homebre
   for (const p of ['/Applications/LibreOffice.app/Contents/MacOS/soffice', '/opt/homebrew/bin/soffice', '/usr/local/bin/soffice']) assert.ok(SOFFICE_PATHS.includes(p), p)
   assert.ok(SOFFICE_PATHS.some((p) => /\/Applications\/LibreOffice\.app/.test(p) && !p.startsWith('/Applications')))
 })
+
+test('a .rels that inflates past the cap is left alone and never inflated whole', async () => {
+  const big = rels('<Relationship Id="rId1" Type="http://x/image" Target="http://evil.test/x.png" TargetMode="External"/>' + ' '.repeat(6 * 1_048_576))
+  const z = await pkg({ '[Content_Types].xml': '<Types/>', 'word/_rels/document.xml.rels': big })
+  assert.equal(await stripExternalRels(z), z)
+})

@@ -240,7 +240,7 @@ The rim is a 1px gradient ring cut out with a mask on \`::after\` (bright along 
 | \`--gr-bubble\` | 18 | owner bubble |
 | \`--gr-full\` | 999 | capsules, round buttons, avatars |
 
-Sizes: \`--g-sidebar-w\` 304 (264 below a 1100px window), \`--g-row-h\` 78, \`--g-av\` 38, \`--g-h-field\` 36, \`--g-h-bar\` 35, \`--g-round-lg\` 35, \`--g-round\` 30, \`--g-round-bar\` 32, \`--g-inset\` 8, \`--g-dock-inset\` 10.
+Sizes: \`--g-h-field\` 36, \`--g-h-bar\` 35, \`--g-round-lg\` 35, \`--g-round\` 30, \`--g-round-bar\` 32, \`--g-inset\` 8, \`--g-dock-inset\` 10.
 
 ### Primitives (\`ui/glass.css\`)
 

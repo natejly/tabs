@@ -20,12 +20,15 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
   const st = ctx.plugins.status(m)
   let account: { label: string } | undefined
   try { account = m.account?.(ctx) } catch { /* shown without an account */ }
+  let reach: { ok: boolean; cls?: string } | undefined
+  try { reach = m.reach?.(ctx) } catch { /* unknown counts as reachable */ }
   const names = [...m.tools.map((t) => [t.name, t.description] as const), ...(m.serverTools ?? []).map((t) => [serverToolName(t), ''] as const)]
   const classOf = (pm: PluginManifest, name: string): AppTool['class'] => pm.tools.find((t) => t.name === name)?.readOnly ? 'read' : pm.risk?.noAllow?.includes(name) ? 'delete' : pm.outbound.includes(name) ? 'send' : 'write'
   return {
     id: m.id, name: m.name, icon: m.icon, ...(m.homepage ? { homepage: m.homepage } : {}), description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
-    ...(m.source ? { source: m.source } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
+    ...(m.source ? { source: m.source } : {}), ...(m.integration ? { integration: m.integration } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
+    ...(reach ? { reachable: reach.ok, ...(!reach.ok && reach.cls ? { reachClass: reach.cls as AppRow['reachClass'] } : {}) } : {}),
     ...(m.app ? { app: true } : {}), ...(st.state === 'needs_connection' && !ctx.plugins.isOff(m.id) ? { connect: ctx.plugins.connectVia(m) } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
     tools: [
