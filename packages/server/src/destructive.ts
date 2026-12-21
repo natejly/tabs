@@ -880,6 +880,15 @@ const outTargets = (argv: string[]): string[] => {
  * the destination of cp, mv, install, ln and rsync (not the sources: `cp $f dest/` is fine), `dd of=`, the files of `sed -i`, and anything a writer does after `cd` to such a word. xargs hands a writer paths it reads at run time.
  * A variable the same line first set to a plain literal is read as that literal (`lits`: the caller path-checks it).
  */
+/** A git global `-C`, `--git-dir` or `--work-tree` whose value is a variable: the directory is unknown, so a relative write target lands anywhere (same as a dynamic `cd`). */
+const gitDirDyn = (args: string[], dynamic: (w: string) => boolean): boolean => {
+  for (let i = 0; i < args.length && isFlag(args[i]!); i++) {
+    const x = args[i]!
+    if (x === '--') break
+    if (/^(?:-C|--git-dir|--work-tree)$/.test(x)) { if (dynamic(args[i + 1] ?? '')) return true; i++ } else if (/^--(?:git-dir|work-tree)=/.test(x)) { if (dynamic(x.slice(x.indexOf('=') + 1))) return true } else if (/^-C./.test(x)) { if (dynamic(x.slice(2))) return true } else if (GIT_VALUE_OPT.test(x)) i++
+  }
+  return false
+}
 export const writeVars = (cmd: string): { dyn: boolean; lits: string[] } => {
   const vars = new Map<string, string>(), lits: string[] = []
   let dyn = false, cdDyn = false, built = false // built: the simple command being read holds a `$(...)`, so an empty word may stand for its output
@@ -907,7 +916,7 @@ export const writeVars = (cmd: string): { dyn: boolean; lits: string[] } => {
     if (RESET_LITS.has(name)) vars.clear()
     if (name === 'cd' || name === 'pushd') { if (a.dyn || args.some((x) => !isFlag(x) && dynamic(x))) cdDyn = true; continue }
     const isWriter = WRITER_NAMES.has(name) || ((name === 'sed' || name === 'perl') && args.some((x) => x === '--in-place' || x.startsWith('--in-place=') || (/^-[^-]/.test(x) && short(x, 'i'))))
-    if (name === 'git') { const g = gitSub(args), ts = gitWriteTargets(g.sub, g.rest); if ((cdDyn || a.dyn) && ts.length) dyn = true; else if (ts.some((t) => dynamic(t))) dyn = true; continue } // A2-6f: a git file-write option whose value is a variable
+    if (name === 'git') { const g = gitSub(args), ts = gitWriteTargets(g.sub, g.rest); if ((cdDyn || a.dyn || gitDirDyn(args, dynamic)) && ts.length) dyn = true; else if (ts.some((t) => dynamic(t))) dyn = true; continue } // A2-6f: a git file-write option whose value is a variable
     if (!isWriter) continue
     if (cdDyn || a.dyn) dyn = true
     const ops: string[] = []
