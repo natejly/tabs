@@ -3003,7 +3003,7 @@ export interface PluginInfo extends PluginManifestDto {
 export const CORE_PLUGIN = 'core'
 
 /** `GET /api/apps`: one row per plugin, for the Apps page. */
-export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string }
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string; /** What the tool does, for grouping: read, write, send, or delete (Ask or Block only). Derived by the server. */ class?: 'read' | 'write' | 'send' | 'delete' }
 export interface AppRow {
   id: string
   name: string

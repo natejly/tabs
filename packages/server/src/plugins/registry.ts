@@ -302,7 +302,13 @@ export class Plugins {
 
   /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes ask first; so does every MCP tool unless it is marked `readOnly`, which is allowed). */
   policy(pluginId: string | undefined, tool: string): ToolPolicy {
-    return this.ctx.settings.get().toolPolicy[tool] ?? this.defaultPolicy(pluginId, tool)
+    const stored = this.ctx.settings.get().toolPolicy[tool]
+    if (stored === 'allow' && this.noAllow(pluginId, tool)) return 'ask' // a stored Allow on a tool that accepts only Ask or Block counts as Ask
+    return stored ?? this.defaultPolicy(pluginId, tool)
+  }
+  /** Whether the plugin lists the tool in `risk.noAllow` (Allow is refused for it). */
+  noAllow(pluginId: string | undefined, tool: string): boolean {
+    return !!pluginId && !!this.get(pluginId)?.risk?.noAllow?.includes(tool)
   }
   defaultPolicy(pluginId: string | undefined, tool: string): ToolPolicy {
     const c = pluginId ? this.get(pluginId) : undefined
