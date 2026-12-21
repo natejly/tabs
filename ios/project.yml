@@ -5,6 +5,9 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 settings:
+  configs:
+    Release:
+      BOATHOUSE_APS_ENVIRONMENT: production
   base:
     SWIFT_VERSION: "5.0"
     # Nate changes this (or install.sh passes BOATHOUSE_BUNDLE_ID=...): the bundle id must be unique per free Apple ID.
@@ -17,6 +20,9 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     # Empty = unsigned capabilities, so a free Apple ID still builds. A paid team passes the *.entitlements paths (App Group, Live Activities, Associated Domains).
     BOATHOUSE_ENTITLEMENTS: ""
+    BOATHOUSE_LIVE_ACTIVITY_PUSH: ""
+    # The push entitlement's environment: Xcode-signed development builds use development; App Store and TestFlight builds (Release) need production.
+    BOATHOUSE_APS_ENVIRONMENT: development
     BOATHOUSE_WIDGETS_ENTITLEMENTS: ""
     BOATHOUSE_SHARE_ENTITLEMENTS: ""
 packages:
@@ -56,13 +62,19 @@ targets:
         NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
         NSMicrophoneUsageDescription: Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
         NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
+        # Hands-free Talk keeps listening and speaking with the screen locked (HandsFree and VoiceSession hold an AVAudioSession), so the audio mode stays.
         UIBackgroundModes: [audio]
-        # ATS: plain http must work to a Tailscale address such as http://100.99.2.50:4000. Measured on the simulator: the default policy
-        # fails with "App Transport Security policy requires a secure connection" (-1022), and NSAllowsLocalNetworking does not cover
-        # 100.64.0.0/10. ATS cannot except an IP range, so the only thing that works is NSAllowsArbitraryLoads. The app enforces the real
-        # rule itself (PairingInput.isAllowed: https, or http only to loopback, 100.64.0.0/10 or *.ts.net) before every request.
+        # ATS stays on except local networking and the tailnet's own names: the rule the app enforces itself (PairingInput.isAllowed) is
+        # https anywhere, plain http only to this device, 100.64.0.0/10 or *.ts.net. ATS cannot except an IP range, so plain http to a raw
+        # Tailscale IP is not covered by it (unverified on a device); use the https .ts.net name from `tailscale serve`.
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+        # YES only with a paid-team entitlements file that has aps-environment (see SETUP.md): Live Activities then ask Apple for a push token.
+        BoathouseLiveActivityPush: $(BOATHOUSE_LIVE_ACTIVITY_PUSH)
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO

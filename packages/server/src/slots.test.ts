@@ -44,6 +44,19 @@ test('status: an unknown id is "not installed"; get throws SlotError and never r
   cleanup()
 })
 
+test('status: a provider on a plugin the owner turned off says so, not "not installed"', () => {
+  const { ctx, cleanup } = mk([plug('pa', { provides: [prov('search', 'a', { impl: { search: async () => 'A' } as never })] }), plug('pb', { provides: [prov('search', 'b', { impl: { search: async () => 'B' } as never })] })], { search: 'a' })
+  ctx.settings.put({ disabledPlugins: ['pa'] }, 'owner')
+  const st = ctx.slots.status('search')
+  assert.equal(st.state, 'error')
+  assert.match(st.state === 'error' ? st.error : '', /turned off/)
+  assert.doesNotMatch(st.state === 'error' ? st.error : '', /not installed/)
+  assert.throws(() => ctx.slots.get('search'), /"a" is not available: its plugin .* is turned off in Settings/)
+  ctx.settings.put({ capabilities: { search: 'nope' } }, 'owner')
+  assert.deepEqual(ctx.slots.status('search'), { state: 'error', error: 'not installed', provider: 'nope' }) // a truly unknown id still reads so
+  cleanup()
+})
+
 test('a consumer with a not-ready default provider is needs_connection with the slot hint and offers no tools', () => {
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] })], { search: 'a' })
   assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search (L-a) is not ready: no key. Choose or fix a provider in Settings > Engines & Macs (Dev mode).' })

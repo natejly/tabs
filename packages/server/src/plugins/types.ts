@@ -38,18 +38,20 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
 
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
- * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
+ * with `ctx.plugins.register(manifest)`.
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Installable apps are turned on for every Bot when first seen. `false` skips that: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
+  autoEnable?: false
   /** Slot implementations this plugin offers (built-in plugins only). */
   provides?: Provision[]
   /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */
   consumes?: SlotId[]
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
-  /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). */
-  forProvider?(provider: AnyProviderId, ctx: Ctx, agent: Agent, readOnly?: boolean): { tools?: ToolDef[]; serverTools?: ToolParam[] }
+  /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). `model` is the turn's model id when known. */
+  forProvider?(provider: AnyProviderId, ctx: Ctx, agent: Agent, readOnly?: boolean, model?: string): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**

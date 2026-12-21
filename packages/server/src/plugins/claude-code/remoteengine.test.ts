@@ -2,6 +2,11 @@
 // The stream is faked at the same seam remotespawn.test.ts uses (`remote.spawn`); the daemon's shell answers are stubbed on `bridge.request`. Nothing here touches a real `codex`, `cursor-agent`, ~/.codex or ~/.cursor.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { TEST_BIN, TEST_HOME } from '../cursor-cli/cli.js'
 import { PassThrough, Writable } from 'node:stream'
 import { afterEach, test } from 'node:test'
 import { Hono } from 'hono'
@@ -402,7 +407,21 @@ test('a Bot set to Codex starts codex on the paired computer with no engine name
   } finally { await w.done() }
 })
 
+/** Hermetic Cursor: admit() resolves a cursor-agent binary, which this machine may lack. Point the test seams at the in-repo stand-in (never a real CLI, never a Cursor login). */
+const FAKE_CURSOR = fileURLToPath(new URL('../cursor-cli/fakecursor.mjs', import.meta.url))
+function withFakeCursor(): () => void {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fakecursor-home-'))
+  const saved = [process.env[TEST_BIN], process.env[TEST_HOME]]
+  process.env[TEST_BIN] = FAKE_CURSOR
+  process.env[TEST_HOME] = home
+  return () => {
+    for (const [k, v] of [[TEST_BIN, saved[0]], [TEST_HOME, saved[1]]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+}
+
 test('a Bot with no coding engine set stays on Claude Code, here and away; pickEngine reads the Bot and ignores a local-only gate away', () => {
+  const restore = withFakeCursor()
   const w = world()
   try {
     assert.equal(pickEngine(w.ctx, w.agentId, { remote: true }), 'claude-code')
@@ -411,11 +430,12 @@ test('a Bot with no coding engine set stays on Claude Code, here and away; pickE
     assert.equal(pickEngine(w.ctx, w.agentId, { remote: true }), 'cursor-cli')
     w.ctx.agents.update(w.agentId, { codingEngine: '' as never })
     assert.equal(pickEngine(w.ctx, w.agentId), 'claude-code')
-  } finally { void w.done() }
+  } finally { void w.done(); restore() }
 })
 
 for (const source of ['routine', 'heartbeat', 'agent']) {
   test(`attended-only: a ${source} turn cannot start a Cursor session through the Bot's code start`, async () => {
+    const restore = withFakeCursor()
     const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [claudeCode])
     try {
       const agentId = ctx.agents.ensureMain().id
@@ -425,6 +445,6 @@ for (const source of ['routine', 'heartbeat', 'agent']) {
       const tc = { ctx, source, signal: new AbortController().signal, t: { agent, tAgentId: agentId, tSessionId: agent.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source } } as never
       await assert.rejects(Promise.resolve(tool.run({ action: 'start', prompt: 'do it' }, tc)), /only you can send it work/)
       assert.equal(sessions(ctx).list().length, 0)
-    } finally { cleanup() }
+    } finally { cleanup(); restore() }
   })
 }

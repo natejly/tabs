@@ -267,7 +267,7 @@ export const sealRefresh = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoo
 
 // ---- API calls ----
 /** `as: 'file'` streams the body to a temp file in the blob dir (the caller discards it) and returns a `Staged`; `b64json` is for Gmail's `{"data": "<base64url>"}` reply, whose data is decoded on the way so the file is never held whole. */
-export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' | 'bytes' | 'file'; b64json?: boolean }
+export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' | 'bytes' | 'file'; b64json?: boolean; maxBytes?: number }
 
 /** The base64url value of the `data` key of a streamed JSON object, decoded chunk by chunk (4-character groups; ASCII, so latin1 is exact). */
 export async function* b64Data(body: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
@@ -296,6 +296,25 @@ const toFile = async (ctx: Ctx, r: Response, o: Call): Promise<Staged> => {
   const body = r.body as AsyncIterable<Uint8Array> | null
   return body ? stageStream(ctx.cfg.dataRoot, o.b64json ? b64Data(body) : body) : stageBuffer(ctx.cfg.dataRoot, Buffer.alloc(0))
 }
+/** Default cap for a text body read into memory (a Drive export, a plain file). */
+export const TEXT_MAX_BYTES = 5 * 1024 * 1024
+/** Reads a text body with a byte cap: past it the read is cancelled and this throws, so a huge body is never held whole. */
+export async function readCapped(r: Response, max: number): Promise<string> {
+  const declared = Number(r.headers.get('content-length')) || 0
+  if (declared > max) { void r.body?.cancel().catch(() => {}); throw new Error(`Google response too large (over ${max} bytes)`) }
+  if (!r.body) return ''
+  const reader = r.body.getReader()
+  const parts: Uint8Array[] = []
+  let n = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    n += value.length
+    if (n > max) { await reader.cancel().catch(() => {}); throw new Error(`Google response too large (over ${max} bytes)`) }
+    parts.push(value)
+  }
+  return Buffer.concat(parts).toString('utf8')
+}
 export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Promise<any> {
   const u = new URL(url)
   for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined) u.searchParams.set(k, String(v))
@@ -319,5 +338,5 @@ export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Prom
   if (r.status === 204) return {}
   if (o.as === 'file') return toFile(ctx, r, o)
   if (o.as === 'bytes') return Buffer.from(await r.arrayBuffer())
-  return o.as === 'text' ? r.text() : r.json().catch(() => ({}))
+  return o.as === 'text' ? readCapped(r, o.maxBytes ?? TEXT_MAX_BYTES) : r.json().catch(() => ({}))
 }
