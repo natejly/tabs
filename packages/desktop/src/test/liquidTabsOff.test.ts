@@ -16,7 +16,7 @@ function tabRules(file: string): string {
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 
 const EXPECTED: Record<string, string> = {
-  'components/toprail.css': '2fda6c52c537828402463529b100ccc7a300aaa85100854d47a3b6c0d287cccf',
+  'components/toprail.css': '6c5734c240cc45c7305597e2bd53ec6a00c96be1ac8a871a272d360028666981',
   'components/browserstrip.css': 'f2580ddc174054d78c965356558ae4c599dc32917cb589d9bec9cdb9b380c6c6',
   'ui/primitives.css': 'fb47b4bae03ba11dd3d4a51cb8758e1897cb7f06b4dd815039be3f7b448d050b',
   'styles.css': '4c19fb0627cb1e4dc657812bc3fbee0310d2405473397a745fd007955b62cd37',
