@@ -1,5 +1,5 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { Annotation, Compartment, EditorState, Prec } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react'
 import { runSel } from '../../plugins/docs/cm'
@@ -11,12 +11,13 @@ import type { FieldHandle, FieldProps } from './ComposerField'
 const external = Annotation.define<boolean>()
 
 /** The composer's rich-text box: one CodeMirror editor over the exact Markdown. It speaks the same value / caret / key / paste props as the plain textarea, and the same handle (value, selection, focus). */
-const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'>>(function RichField(p, ref) {
+const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'> & { extensions?: Extension[] }>(function RichField(p, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const props = useRef(p)
   props.current = p
   const attrs = useRef(new Compartment()).current, ph = useRef(new Compartment()).current, ro = useRef(new Compartment()).current
+  const fx = useRef(new Compartment()).current // extensions plugins add to fields (lib/fieldExtensions.ts); they may arrive after the editor exists
 
   useEffect(() => {
     const v = new EditorView({
@@ -46,6 +47,7 @@ const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'>>(function Ric
             else if (u.selectionSet) props.current.onCaret(head)
           }),
           EditorView.domEventHandlers({ focus: () => { props.current.onFocus?.(); return false } }),
+          fx.of(props.current.extensions ?? []), // after the host's own Prec.highest keys; a plugin sets its own precedence
         ],
       }),
     })
@@ -64,6 +66,8 @@ const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'>>(function Ric
     view.current?.dispatch({ effects: [attrs.reconfigure(attrsFor(p)), ph.reconfigure(placeholderExt(p.placeholder ?? '')), ro.reconfigure(EditorView.editable.of(!p.disabled))] })
   }, [p.ariaLabel, p.ariaControls, p.ariaActivedescendant, p.placeholder, p.disabled, p.editing]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { view.current?.dispatch({ effects: fx.reconfigure(p.extensions ?? []) }) }, [p.extensions]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useImperativeHandle(ref, () => ({
     get value() { return view.current?.state.doc.toString() ?? '' },
     set value(_v: string) { /* the text is driven by the value prop */ },
@@ -79,7 +83,7 @@ const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'>>(function Ric
 })
 export default RichField
 
-function attrsFor(p: Omit<FieldProps, 'rich'>) {
+function attrsFor(p: Pick<FieldProps, 'ariaLabel' | 'ariaControls' | 'ariaActivedescendant' | 'editing'>) {
   const a: Record<string, string> = { role: 'textbox', 'aria-multiline': 'true', 'aria-label': p.ariaLabel, 'data-dictate': '', spellcheck: 'true' }
   if (p.ariaControls) a['aria-controls'] = p.ariaControls
   if (p.ariaActivedescendant) a['aria-activedescendant'] = p.ariaActivedescendant

@@ -63,7 +63,10 @@ test('old records of every state map to the right phase, idempotently, without t
     // non-destructive: worktrees and branches are exactly as they were, events only grew for the one live record
     assert.deepEqual(fs.readdirSync(path.join(f.repo, '.claude', 'worktrees')).sort(), before.wt)
     assert.equal(f.g(f.repo, 'branch', '--list').trim(), before.branches)
-    for (const s of sessions(ctx).list()) assert.equal(before.ev(s.id), evBefore[s.id]! + (s.id === 'live-idle-at-crash' ? 1 : 0), s.id)
+    for (const s of sessions(ctx).list()) assert.equal(before.ev(s.id), evBefore[s.id]!, s.id)
+    // the restart note is an audit line (sayLog), not a transcript event
+    const notes = ctx.audit.list({ limit: 200, kinds: ['claude_code_status'] }).filter((r) => JSON.stringify(r).includes('live-idle-at-crash'))
+    assert.ok(notes.some((r) => JSON.stringify(r).includes('Server restarted; Resume continues it')))
   } finally { await new Promise((r) => setTimeout(r, 50)); cleanup(); f.cleanup() }
 })
 
