@@ -442,9 +442,11 @@ export function compressBacklog(ctx: Ctx, key: string): Promise<void> {
       if (/not open/.test(errMsg(e))) return // the app shut down under a scheduled run
       log.error('plugin', `[plugin optmem] compress failed: ${errMsg(e)}`)
       recordError(e, { source: 'optmem', scope: 'optmem' })
-    } finally { running.delete(key) }
+    }
   })()
   running.set(key, p)
+  const clear = () => { if (running.get(key) === p) running.delete(key) } // after the set: a run that ends before its first await would otherwise leave itself in the map for good
+  void p.then(clear, clear)
   return p
 }
 
