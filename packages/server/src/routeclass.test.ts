@@ -445,7 +445,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/boathouse-browser/servers/stop': 'owner',
   'POST /api/bookmarks': 'owner',
   'POST /api/bookmarks/import': 'owner',
-  'POST /api/canvases/:id/export-pdf': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/complete': 'owner', // inline-complete plugin: denyNonOwner and denyCli
+  'POST /api/complete/test': 'owner', // inline-complete plugin: denyNonOwner and denyCli
+  'POST /api/canvases/:id/export-pdf':'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/canvases/:id/transfer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/claude-code/accept-session': 'owner',
   'POST /api/claude-code/cleanup/run': 'owner',
