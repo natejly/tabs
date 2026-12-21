@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import { createDockerBox, type DockerFn, type RunOpts } from './docker.js'
+import { createDockerBox, DEFAULT_BOX_IMAGE, type DockerFn, type RunOpts } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { DRIVES_SCREEN } from './tools.js'
 
 /** Fake docker: the box exists after `run`; the provision exec answers "isolated" when `iso`. */
-function fake(iso = true) {
+function fake(iso = true, noDisplayImage = false) {
   const calls: string[][] = []
   const opts: (RunOpts | undefined)[] = []
   let exists = false
@@ -14,6 +14,7 @@ function fake(iso = true) {
     calls.push(args)
     opts.push(o)
     const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (noDisplayImage && args[0] === 'image' && args[1] === 'inspect') return { ...ok, code: 1 } // no display image built: the default name stays the plain node image
     if (args[0] === 'inspect') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'Error: No such object', code: 1 }
     if (args[0] === 'run') exists = true
     if (args[0] === 'exec' && args.includes('sh') && args.includes('-c')) return iso ? { ...ok, stdout: 'isolated', combined: 'isolated' } : { ...ok, code: 3 }
@@ -76,10 +77,19 @@ test('execArgv: as bot is user box, as screen is user chrome, a non-isolated box
   await box.execArgv!('a1', ['id'], { as: 'bot' }); assert.deepEqual(f.last().slice(1, 3), ['-u', 'box'])
   await box.execArgv!('a1', ['id'], { as: 'screen' }); assert.deepEqual(f.last().slice(1, 3), ['-u', 'chrome'])
   await box.execArgv!('a1', ['id']); assert.deepEqual(f.last().slice(1, 3), ['-u', 'box'])
-  const g = fake(false)
-  const plain = createDockerBox('img', { docker: g.docker })
+  // The only non-isolated box still allowed: the plain node image (it runs as its own user, so there is no -u).
+  const g = fake(false, true)
+  const plain = createDockerBox(DEFAULT_BOX_IMAGE, { docker: g.docker })
   await plain.execArgv!('a1', ['id'])
   assert.ok(!g.last().includes('-u'))
+})
+
+test('execArgv: a non-isolated box on any other image is refused at start, and nothing runs in it', async () => {
+  const g = fake(false)
+  const box = createDockerBox('img', { docker: g.docker })
+  await assert.rejects(box.execArgv!('a1', ['id'], { as: 'bot' }), /no isolation step \(box-provision\)/)
+  await assert.rejects(box.execArgv!('a1', ['id']), /no isolation step \(box-provision\)/)
+  assert.ok(!g.calls.some((c) => c[0] === 'exec' && c.includes('id')), 'no command ran in the box')
 })
 
 test('execArgv: an empty argv, a non-string element and a NUL are rejected before docker runs', async () => {

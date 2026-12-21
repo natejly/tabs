@@ -1,3 +1,4 @@
+import { isLocalRun } from '@boathouse/protocol'
 import type { AnyProviderId, ModelCapsInfo } from '@boathouse/protocol'
 import { isBuiltin, OPENAI_MODELS, priceOf, splitModel } from './models.js'
 import { listedModel, overrideOf } from './registry.js'
@@ -91,7 +92,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'] 
     from,
     caps: {
       ...b,
-      contextWindow: o?.contextWindow ?? l?.contextWindow ?? table ?? (provider === 'local' ? LOCAL_DEFAULT_WINDOW : DEFAULT_WINDOW),
+      contextWindow: o?.contextWindow ?? l?.contextWindow ?? table ?? (isLocalRun(provider) ? LOCAL_DEFAULT_WINDOW : DEFAULT_WINDOW),
       vision: o?.vision ?? l?.vision ?? b.vision,
       reasoning: o?.reasoning ?? b.reasoning,
       ...(price ? { priceIn: price.in, priceOut: price.out } : {}),
