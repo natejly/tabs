@@ -204,7 +204,7 @@ function routes(app: Hono, ctx: Ctx): void {
 
 const sshenv: PluginManifest = {
   id: ID, name: 'SSH environments', icon: 'laptop', version: '1.0.0',
-  description: 'Add a computer by SSH host: Tabs copies its daemon there, starts it and connects it back through a tunnel. Not tried against a real host.',
+  description: 'Add a computer by SSH host: Tabs installs its daemon there and connects back. Untried.',
   capabilities: ['host_shell', 'fs:dataRoot', 'settings:own'],
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['ssh_envs'],
   halt: () => 0, // no agent work

@@ -29,7 +29,22 @@ test('parity: the copied secret rules equal the coding plugin ones', () => {
   assert.equal(isSecretPath('/Users/me/.cursor/mcp.json'), true)
 })
 
-test('owner globs: * and ?, base name or whole path, case-insensitive, junk lines ignored, at most 100', () => {
+test('a file inside a .env folder is secret', () => {
+  for (const p of ['.env/config', 'app/.env/prod.txt', '/work/.env/a/b.ts', '.ENV/x']) assert.equal(isSecretPath(p), true, p)
+  assert.equal(isSecretPath('docs/env/readme.md'), false)
+})
+
+test('a trailing space on a name does not hide a secret', () => {
+  for (const p of ['.env ', 'app/.env.local ', 'a/id_rsa  ', 'a/.ssh /config', '.env\t', 'k.pem ']) assert.equal(isSecretPath(p), true, JSON.stringify(p))
+})
+
+test('NUL and zero-width characters in a name do not hide a secret; NFC is applied', () => {
+  for (const p of ['.env\u0000', '.e​nv', 'a/.env‍.local', '﻿.env', 'id_⁠rsa', 'cert​.pem']) assert.equal(isSecretPath(p), true, JSON.stringify(p))
+  assert.equal(isSecretPath('src/café.ts'), false)
+  assert.equal(isSecretPath('src/café.ts'), false)
+})
+
+test('owner globs: * and ?,base name or whole path, case-insensitive, junk lines ignored, at most 100', () => {
   const g = parseGlobs(DEFAULT_NEVER_IN)
   for (const p of ['.env', '.env.local', 'a/b/server.PEM', 'x/id_rsa.pub', 'my-credentials.txt', 'secrets.json']) assert.equal(matchesGlobs(p, g), true, p)
   for (const p of ['src/app.ts', 'environment.ts', 'notes.md']) assert.equal(matchesGlobs(p, g), false, p)

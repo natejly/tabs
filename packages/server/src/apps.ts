@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { CORE_PLUGIN } from '@boathouse/protocol'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow, AppTool } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from './auth.js'
@@ -21,15 +21,16 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
   let account: { label: string } | undefined
   try { account = m.account?.(ctx) } catch { /* shown without an account */ }
   const names = [...m.tools.map((t) => [t.name, t.description] as const), ...(m.serverTools ?? []).map((t) => [serverToolName(t), ''] as const)]
+  const classOf = (pm: PluginManifest, name: string): AppTool['class'] => pm.tools.find((t) => t.name === name)?.readOnly ? 'read' : pm.risk?.noAllow?.includes(name) ? 'delete' : pm.outbound.includes(name) ? 'send' : 'write'
   return {
     id: m.id, name: m.name, icon: m.icon, ...(m.homepage ? { homepage: m.homepage } : {}), description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
-    ...(m.source ? { source: m.source } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
+    ...(m.source ? { source: m.source } : {}), ...(m.integration ? { integration: m.integration } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
     ...(m.app ? { app: true } : {}), ...(st.state === 'needs_connection' && !ctx.plugins.isOff(m.id) ? { connect: ctx.plugins.connectVia(m) } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
     tools: [
-      ...names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name) })),
-      ...engineOf(ctx, m).flatMap(({ pm, label }) => pm.tools.map((t) => ({ name: t.name, description: t.description, outbound: pm.outbound.includes(t.name), policy: ctx.plugins.policy(pm.id, t.name), engine: label }))),
+      ...names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name), class: classOf(m, name) })),
+      ...engineOf(ctx, m).flatMap(({ pm, label }) => pm.tools.map((t) => ({ name: t.name, description: t.description, outbound: pm.outbound.includes(t.name), policy: ctx.plugins.policy(pm.id, t.name), engine: label, class: classOf(pm, t.name) }))),
     ],
     ...(m.consumes?.length ? { engines: m.consumes.map((slot) => {
       const r = ctx.slots.resolve(slot, {})
@@ -94,6 +95,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const via = engineOf(ctx, m).find(({ pm }) => pm.tools.some((t) => t.name === tool))?.pm // an active provider's extra tool
     if (!via && ![...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)].includes(tool)) throw new HttpError(404, 'No such tool')
     if (policy === 'ask' && (m.serverTools ?? []).some((p) => serverToolName(p) === tool)) throw new HttpError(400, 'Server-side tools run on the provider and cannot ask first: choose Allow or Block')
+    if (policy === 'allow' && ctx.plugins.noAllow((via ?? m).id, tool)) throw new HttpError(400, `${tool} can only be set to Ask or Block`)
     const next = { ...ctx.settings.get().toolPolicy }
     delete next[tool]
     if (ctx.plugins.defaultPolicy((via ?? m).id, tool) !== policy) next[tool] = policy // only differences from the default are stored
