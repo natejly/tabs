@@ -312,7 +312,8 @@ test('sign out revokes and drops the tokens; removing the server revokes and del
   const id = await addSigned(s, f)
   const rt = [...f.refresh.keys()][0]!
   assert.equal((await s.post(`/api/apps/mcp/servers/${id}/signout`)).status, 200)
-  assert.deepEqual(f.st.revoked, [rt])
+  assert.equal(f.st.revoked[0], rt) // INT-4: the refresh token first, then the access token too
+  assert.equal(f.st.revoked.length, 2)
   assert.equal(servers(s.ctx).get(id)!.oauth!.needs, 'signin')
   await assert.rejects(s.run(`mcp:${id}`, `mcp_${id}_whoami`), /sign in again/i)
   const start = (await (await s.post(`/api/apps/mcp:${id}/connect`, { step: 'start', redirectUri: REDIRECT })).json()) as { url: string }
