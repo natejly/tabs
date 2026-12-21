@@ -15,7 +15,7 @@ export function MessageThumbs({ agentId, images }: { agentId: string; images: Im
   return (
     <div className="thumbs">
       {images.map((im, i) => (
-        <Button key={i} variant="ghost" size="sm" className="thumb-btn" aria-label={`Open picture ${i + 1} of ${images.length}`} onClick={() => setAt(i)}>
+        <Button key={i} variant="ghost" className="thumb-btn" aria-label={`Open picture ${i + 1} of ${images.length}`} onClick={() => setAt(i)}>
           <img className="thumb" alt={t('Attached')} src={src(im)} />
         </Button>
       ))}
