@@ -35,14 +35,16 @@ const NON_TEXT_KEYS = new Set([
   'menu', 'caps_lock', 'num_lock', 'scroll_lock', 'pause', 'print', 'sys_req', 'shift', 'shift_l', 'shift_r', 'control_l', 'control_r', 'alt_l', 'alt_r', 'super_l', 'super_r', 'meta_l', 'meta_r',
 ])
 const SHORTCUT_MODS = ['ctrl', 'control', 'alt', 'super', 'meta']
+/** Left and right modifier keysyms count as the plain modifier in a chord (Shift_L+Insert pastes like shift+Insert). */
+const MOD_ALIASES: Record<string, string> = { shift_l: 'shift', shift_r: 'shift', control_l: 'ctrl', control_r: 'ctrl', control: 'ctrl' }
 
 /** Does this key press put text in the focused field? Only a known non-text key (Tab, Escape, arrows, F-keys, Return, ctrl/alt shortcuts other than paste) does not; every other keysym counts as text, and so does a paste. */
 export function keyTypesText(keys: string): boolean {
   return keys.trim().split(/\s+/).filter(Boolean).some((chord) => {
-    const toks = chord.split('+').filter(Boolean).map((k) => k.toLowerCase())
+    const toks = chord.split('+').filter(Boolean).map((k) => MOD_ALIASES[k.toLowerCase()] ?? k.toLowerCase())
     if (!toks.length) return true // a bare "+"
     if (toks.includes('xf86paste')) return true
-    if (toks.includes('insert') && toks.includes('shift')) return true
+    if ((toks.includes('insert') || toks.includes('kp_insert')) && toks.includes('shift')) return true
     if (toks.some((k) => SHORTCUT_MODS.includes(k))) return (toks.includes('ctrl') || toks.includes('control')) && toks.includes('v')
     return toks.some((k) => !(k === 'shift' || NON_TEXT_KEYS.has(k) || /^f\d{1,2}$/.test(k)))
   })
