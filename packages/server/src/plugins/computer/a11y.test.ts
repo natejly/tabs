@@ -198,9 +198,11 @@ test('nativeClickKind: a coordinate inside a window with a tree asks the box; no
     assert.equal(await nativeClickKind(fakeSb(() => bad).sb, 'k2', { action: 'left_click', coordinate: [20, 20] }), 'send', JSON.stringify(bad))
   }
   assert.equal(await nativeClickKind(fakeSb(() => ({ output: '{"a11y":true,"node":null}', exitCode: 0 })).sb, 'k2', { action: 'left_click', coordinate: [20, 20] }), undefined, 'empty space')
-  // outside every window with a tree, or in a window that has none: not seen, the box is not asked
+  // outside every known window the box is asked anyway (BC4-5); only a known window with no tree is skipped
   const quiet = fakeSb(() => { throw new Error('never asked') })
-  assert.equal(await nativeClickKind(quiet.sb, 'k2', { action: 'left_click', coordinate: [1279, 790] }), undefined)
+  assert.equal(await nativeClickKind(quiet.sb, 'k2', { action: 'left_click', coordinate: [1279, 790] }), 'send')
+  assert.deepEqual(quiet.calls.map((c) => c.o?.as), ['bot']) // the first failure answers send
+  quiet.calls.length = 0
   withWindows('k3', { a11y: false, nodes: [] })
   assert.equal(await nativeClickKind(quiet.sb, 'k3', { action: 'left_click', coordinate: [20, 20] }), undefined)
   assert.equal(quiet.calls.length, 0)
