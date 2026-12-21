@@ -28,9 +28,11 @@ export function recommend(catalog: Rec[], e: Env): RecommendedResponse {
 }
 
 const norm = (u: string): string => u.trim().toLowerCase().replace(/\/+$/, '')
-/** Whether a stored MCP server already is this catalog entry (same URL, or same package: the first argument that is not a flag). */
-export function hasMcp(stored: { url: string; stdio?: { args: string[] } }[], r: Rec): boolean {
+/** Whether a stored MCP server already is this catalog entry: the same integration id (the row id minus `mcp-`), else the same URL, or the same package (the first argument that is not a flag). */
+export function hasMcp(stored: { url: string; integration?: { id: string }; stdio?: { args: string[] } }[], r: Rec): boolean {
   const how = r.how
+  const integration = r.id.replace(/^mcp-/, '')
+  if (stored.some((s) => s.integration?.id === integration)) return true
   if (how.kind === 'mcp') return stored.some((s) => !s.stdio && norm(s.url) === norm(how.url))
   if (how.kind !== 'local') return false
   const pkg = how.args.find((a) => !a.startsWith('-'))
