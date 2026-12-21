@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { clock, dayText, hour12Of, setSystemHour12, setSystemLocale, setTimeFormat, withClock } from '../renderer/src/lib/timeFormat'
-import { formatDay } from '../renderer/src/lib/format'
+import { clock, dayText, hour12Of, setSystemHour12, setSystemLocale, setTimeFormat, subscribeSystemTime, systemTimeVersion, withClock } from '../renderer/src/lib/timeFormat'
+import { formatDay, formatTime12 } from '../renderer/src/lib/format'
 import { hour12From } from '../shared/systemLook'
 
 const sp = (x: string) => x.replace(/\s/g, ' ')
@@ -39,6 +39,30 @@ test('formatDay: time today, Yesterday, weekday this week, short date later', ()
   assert.equal(formatDay(new Date(2026, 11, 18, 23, 0).getTime(), now), 'Yesterday')
   assert.equal(formatDay(new Date(2026, 11, 15, 12, 0).getTime(), now), 'Tuesday')
   assert.equal(formatDay(new Date(2026, 10, 1, 12, 0).getTime(), now), 'Nov 1')
+})
+
+test('formatTime12 follows the region default, the system switch and the Tabs pick like clock', () => {
+  setSystemLocale('en-GB')
+  assert.equal(formatTime12('15:04'), '15:04')
+  setSystemHour12(true)
+  assert.equal(formatTime12('15:04').toLowerCase(), '3:04 pm')
+  setTimeFormat('24h')
+  assert.equal(formatTime12('15:04'), '15:04')
+  assert.equal(formatTime12('bad'), 'bad')
+})
+
+test('a system hour12 or locale change notifies subscribers once, and only when it changes', () => {
+  let n = 0
+  const off = subscribeSystemTime(() => { n++ })
+  const v = systemTimeVersion()
+  setSystemHour12(true)
+  setSystemHour12(true)
+  setSystemLocale('en-GB')
+  setSystemLocale('en-GB')
+  off()
+  setSystemHour12(false)
+  assert.equal(n, 2)
+  assert.ok(systemTimeVersion() > v)
 })
 
 test('an English interface follows the system language and region; junk tags are ignored', () => {

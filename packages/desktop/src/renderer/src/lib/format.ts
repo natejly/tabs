@@ -1,4 +1,4 @@
-import { clock, dayText, hour12Of } from './timeFormat'
+import { clock, dayText } from './timeFormat'
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
@@ -50,9 +50,10 @@ export const isValidHHMM = (s: unknown): s is string =>
 
 /** '08:30' -> '8:30 AM'; invalid input is returned unchanged. */
 export function formatTime12(hhmm: string): string {
-  if (!isValidHHMM(hhmm) || hour12Of() === false) return hhmm
+  if (!isValidHHMM(hhmm)) return hhmm
   const [h, m] = hhmm.split(':').map(Number)
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+  // The pick, the system switch, then the region's own default (en-GB is 24-hour): the same answer as every other clock.
+  return clock(new Date(2000, 0, 1, h, m)).replace(/\s/g, ' ')
 }
 
 /** "9:00 AM – 9:00 PM", or "All day" when there are no active hours. */
