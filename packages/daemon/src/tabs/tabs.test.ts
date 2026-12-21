@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,7 +9,7 @@ import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
 import { localChecks } from './misc.js'
 import { pick } from './project.js'
-import { serverLaunch, tailscaleIp } from './serve.js'
+import { pair, serverLaunch, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
 import { answerJson } from './thread.js'
 import { logLine, runLine, waitText, workflow } from './workflow.js'
@@ -43,15 +44,34 @@ test('since accepts durations and dates', () => {
   assert.equal(sinceOf('soon'), undefined)
 })
 
-test('the owner token goes only to a server that owns the same data root', async () => {
+test('the command token goes only to a server that proves it holds that token, and the owner token is never read', async () => {
   const root = tmp()
-  writeFileSync(join(root, 'server.json'), JSON.stringify({ token: 't'.repeat(40) }))
-  const fake = (id: unknown): typeof fetch => (async () => new Response(JSON.stringify({ ok: true, dataRootId: id }))) as typeof fetch
-  assert.equal((await connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, fake(dataRootId(root)))).token.length, 40)
-  await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, fake('other')), /does not use/)
+  const tok = 't'.repeat(40)
+  writeFileSync(join(root, 'cli.json'), JSON.stringify({ token: tok }))
+  writeFileSync(join(root, 'server.json'), JSON.stringify({ token: 'o'.repeat(40) }))
+  const asks: string[] = []
+  // A real server answers the challenge with HMAC(token, nonce); a squatter on the port can only echo the public data-root id.
+  const server = (id: unknown, key: string | null, port = '4000'): typeof fetch => (async (u: unknown, init?: { headers?: Record<string, string> }) => {
+    const nonce = new URL(String(u)).searchParams.get('proof') ?? ''
+    asks.push(JSON.stringify(init?.headers ?? {}))
+    return new Response(JSON.stringify({ ok: true, dataRootId: id, ...(key ? { proof: createHmac('sha256', key).update(`tabs-health:${port}:${nonce}`).digest('hex') } : {}) }))
+  }) as typeof fetch
+  const c = await connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server(dataRootId(root), tok))
+  assert.equal(c.token, tok)
+  await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server(dataRootId(root), null)), /did not prove/) // echoes the public id only
+  await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server(dataRootId(root), 'x'.repeat(40))), /did not prove/) // wrong key
+  await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server('other', tok)), /did not prove/) // right key, wrong root
+  // A relay: a squatter on port 5000 forwards the challenge to the real server (port 4000), which answers with its own port bound in. The client dialed 5000, so the relayed proof fails.
+  const relay = server(dataRootId(root), tok, '4000')
+  await assert.rejects(connect({ url: 'http://127.0.0.1:5000', dataRoot: root }, {}, relay), /did not prove/)
+  assert.equal((await connect({ url: 'http://127.0.0.1:5000', dataRoot: root }, {}, server(dataRootId(root), tok, '5000'))).token, tok) // the real server on 5000 is fine
+  assert.ok(asks.every((h) => !/authorization/i.test(h)), 'the challenge carries no token')
   await assert.rejects(connect({ url: 'http://example.com', dataRoot: root }, {}), (e: Error) => e instanceof CliError && /TABS_TOKEN/.test(e.message))
   assert.equal((await connect({ url: 'http://example.com', dataRoot: root }, { TABS_TOKEN: 'abc' })).token, 'abc')
-  await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: tmp() }, {}, fake('x')), /No owner token/)
+  await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: tmp() }, {}, server('x', null)), /No command token/)
+  const only = tmp() // a data root that has only the owner token file: the command does not fall back to it
+  writeFileSync(join(only, 'server.json'), JSON.stringify({ token: 'o'.repeat(40) }))
+  await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: only }, {}, server(dataRootId(only), 'o'.repeat(40))), /No command token/)
 })
 
 test('install writes a launcher, refuses a foreign file, and uninstall leaves other files alone', () => {
@@ -76,6 +96,13 @@ test('tailscale ip: a missing binary and a non-tailnet answer give instructions'
   assert.throws(() => tailscaleIp(() => { throw Object.assign(new Error('x'), { code: 'ENOENT' }) }), /not installed/)
   assert.throws(() => tailscaleIp(() => '192.168.1.5\n'), /no 100/)
   assert.equal(tailscaleIp(() => '100.99.2.50\n'), '100.99.2.50')
+})
+
+test('tabs pair approve and deny need the owner token; the command token is not enough', async () => {
+  const saved = process.env.TABS_TOKEN
+  delete process.env.TABS_TOKEN
+  try { await assert.rejects(pair(['approve', '123'], {} as never, async () => { throw new Error('no connection should be made') }), (e: Error) => e instanceof CliError && /owner token/.test(e.message)) }
+  finally { if (saved !== undefined) process.env.TABS_TOKEN = saved }
 })
 
 /** The workflow commands against a stand-in server: they send the owner token like every other tabs command, use the same routes the app uses, and read commands only read. */
