@@ -4,6 +4,7 @@ import { ConfigError, type ClaudeClient, type CompletionRequest } from '../claud
 import { createLocalComplete } from '../plugins/local/complete.js'
 import { createFireworks, toCompletionBody } from './fireworks.js'
 import { createOpenAI } from './openai.js'
+import { setProviderCompleter } from './cliclient.js'
 import { createRouter } from './router.js'
 import { cutAtStop, ProviderError } from './wire.js'
 
@@ -87,6 +88,16 @@ test('cutAtStop: earliest match wins, the stop is dropped, no stop leaves the te
   assert.deepEqual(cutAtStop('a;b\nc', [';', '\n']), { text: 'a', stopped: true })
   assert.deepEqual(cutAtStop('abc', undefined), { text: 'abc', stopped: false })
   assert.deepEqual(cutAtStop('abc', ['']), { text: 'abc', stopped: false })
+})
+
+setProviderCompleter('local', createLocalComplete)
+test('router: with no completer registered, local cannot complete (the router has none of its own)', async () => {
+  setProviderCompleter('local', undefined)
+  try {
+    const r = createRouter(() => undefined, undefined, () => 'http://127.0.0.1:48001/v1')
+    assert.equal(r.canComplete!('local:tiny'), 'no')
+    await assert.rejects(r.complete!(creq({ model: 'local:tiny' })), ConfigError)
+  } finally { setProviderCompleter('local', createLocalComplete) }
 })
 
 test('router: canComplete is no for claude-cli, cursor and grok even with no client registered; slow for openai; local follows the base', async () => {
