@@ -112,7 +112,9 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     const before = ctx.settings.get()
     const safety: Record<string, unknown> = {
       halted: true, autonomy: 'high', autonomyOverride: true, approvalModes: { host_shell: 'needs-approval' }, toolPolicy: { x: 'ask' },
-      trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null, runOn: 'x',
+      trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
+      customProviders: [], allowUnsignedPlugins: true, workflowsEnabled: true, pluginCatalog: 'https://example.com/x', allowWebhooks: true, holdWebhooks: true, routineGateScripts: true, agentSchedules: true,
+      runOn: 'mac', instanceName: 'x', modelOverrides: {}, usageConfig: {}, usageSources: {}, reviewerModel: 'm', fallbackModel: 'm',
     }
     assert.deepEqual(Object.keys(safety).sort(), [...SETTINGS_SAFETY].sort(), 'every safety key is probed')
     for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }, 'owner'), `settings.${k}`)
@@ -120,7 +122,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
 
     const id = ctx.agents.ensureMain().id
     const agent = ctx.agents.get(id)
-    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null, runOn: 'x' })) denied(() => s.agents.update(id, { [k]: v }), `agents.${k}`)
+    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null, runOn: 'mac', autonomy: 'high', autonomyOverride: true, autoMode: false, skills: [] })) denied(() => s.agents.update(id, { [k]: v }), `agents.${k}`)
     assert.deepEqual(ctx.agents.get(id), agent, 'no agent safety write applied')
 
     // non-safety keys still work
@@ -191,7 +193,7 @@ function closureOf(dir: string): string[] {
 }
 const codeLines = (f: string) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [i + 1, l] as const).filter(([, l]) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map(([n, l]) => [n, l.replace(/\s\/\/.*$/, '')] as const)
 const CTX = String.raw`(?:\bctx|\.ctx)`
-const keyRe = (keys: string[]) => new RegExp(`\\b(?:${keys.join('|')})\\b\\s*[:,}]|autonomyPatch`)
+const keyRe = (keys: readonly string[]) => new RegExp(`[{,]\\s*(?:${keys.join('|')})\\s*[:,}]|autonomyPatch`)
 
 // A file runs with the ctx of the plugin whose folder holds it (a cross-plugin import is a call into that plugin), so each file is judged by its OWNER's capabilities, not its importer's.
 // `.gate` counts only as ctx.gate: a member call or the bare object. A field called "gate" (a routine's gate script, an object spread) is not the capability.

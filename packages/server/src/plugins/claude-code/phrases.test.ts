@@ -104,7 +104,7 @@ test('d/e/f/g. one running session: follow-up, status, finish and stop need no i
   await waitFor(() => w.fakes[0]!.pushed.length === 3)
   assert.match(String(w.fakes[0]!.pushed[2]!.message.content), /^\[Bot Tabby\] The owner says to ship it\. Work only on branch /)
   const s = await w.say('stop it', [['code', { action: 'stop' }]])
-  assert.match(s.out[0]!, /Stopped "Fix failing test"/) // stop is never carded
+  assert.match(s.out[0]!, /Ended "Fix failing test"/) // stop is never carded
   assert.equal(s.approvals.length, 0)
   assert.equal(sessions(w.ctx).list()[0]!.state, 'stopped')
 }))
