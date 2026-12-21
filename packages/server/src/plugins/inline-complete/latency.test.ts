@@ -65,13 +65,13 @@ test('after 20 slow requests the model is paused as slow; a fast "Test this mode
     assert.deepEqual(await paused.json(), { paused: 'slow' })
     const n = r.fake.n
     // a slow test run does not release it
-    r.fake.gate = async () => { r.clock.advance(2000) }
+    r.fake.hold = async () => { r.clock.advance(2000) }
     const slow = await (await r.post('/api/complete/test', { model: 'local:tiny' })).json() as { ok: boolean; ms: number }
     assert.equal(slow.ok, true)
     assert.equal(slow.ms, 2000)
     assert.equal((await r.post('/api/complete', body({ streamId: 's4', prefix: 'fourth(' }))).status, 429)
     // a fast one does
-    r.fake.gate = undefined
+    r.fake.hold = undefined
     const fast = await (await r.post('/api/complete/test', { model: 'local:tiny' })).json() as { ok: boolean; ms: number; strategy: string }
     assert.deepEqual([fast.ok, fast.strategy], [true, 'chat'])
     assert.equal((await r.post('/api/complete', body({ streamId: 's5', prefix: 'fifth(' }))).status, 200)

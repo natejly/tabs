@@ -43,13 +43,13 @@ export class FakeComplete extends FakeClaude {
   /** Per model: what `canComplete` answers. Models not listed answer `fast` for `local:` ids and `slow` otherwise. */
   speeds: Record<string, 'fast' | 'slow' | 'no'> = {}
   /** Called before the answer; a test makes it wait on its own clock. */
-  gate?: (req: CompletionRequest) => Promise<void>
+  hold?: (req: CompletionRequest) => Promise<void>
   constructor() { super([]) }
   canComplete = (m: string): 'fast' | 'slow' | 'no' => this.speeds[m] ?? (m.startsWith('local:') ? 'fast' : 'slow')
   async complete(req: CompletionRequest): Promise<Completion> {
     this.n++
     this.seen.push(req)
-    if (this.gate) await this.gate(req)
+    if (this.hold) await this.hold(req)
     if (this.mode === 'hang') await new Promise<never>((_, rej) => { req.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))) })
     if (this.mode === 'http500') throw Object.assign(new Error('500'), { status: 500 })
     if (this.mode === 'throw') throw new Error('boom')
