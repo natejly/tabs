@@ -12,7 +12,7 @@ let boxes = 0, checked = true
 const dialog = { showMessageBox: async () => { boxes++; return { response: 0, checkboxChecked: checked } }, showMessageBoxSync: () => 0 }
 const here = (p: string) => new URL(p, import.meta.url).href
 mock.module('electron', { namedExports: { app: { getPath: () => userData, on() {} }, BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] }, dialog, nativeTheme: {}, shell: { openExternal: (u: string) => { opened.push(u) } } } })
-for (const m of ['window', 'web', 'downloads', 'botAuth']) mock.module(here(`../main/${m}.ts`), { namedExports: { wantVibrancy: () => false, isBotSession: () => false, isWebSession: () => true, activeDownloads: () => 0, botAuth: new Map() } })
+for (const m of ['window', 'web', 'downloads', 'botAuth']) mock.module(here(`../main/${m}.ts`), { namedExports: { wantVibrancy: () => false, windowBg: () => '#ffffff', isBotSession: () => false, isWebSession: () => true, activeDownloads: () => 0, botAuth: new Map() } })
 
 const wc = (session: object, url = 'https://zoom.example/join') => ({ id: 1, session, getURL: () => url, hostWebContents: null }) as never
 const link = 'zoommtg://zoom.us/join?confno=1'
