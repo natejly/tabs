@@ -1,5 +1,15 @@
 # Codex as a coding engine
 
+## Account reuse on 2026-12-21
+
+Tabs asks the local [Codex app server](https://developers.openai.com/codex/app-server/) for the account type and available models. An existing explicit ChatGPT connection takes precedence. With no such connection, an enabled Codex plugin and a ChatGPT-backed CLI account make the models available in Bot chat. An API-key-only CLI session does not qualify. Disconnect in Settings → Models opts that Tabs data directory out of automatic reuse and leaves Codex signed in.
+
+Coding uses the session runner. Bot chat starts a separate ephemeral, read-only thread for each model step. Tabs passes the conversation and its tool definitions, returns a requested tool to its own approval loop and closes the process. This adds startup time, and an early tool request can arrive before token totals. Use another provider for unattended runs and inline completions.
+
+Local smoke check with Codex 0.177.4 found 11 models, received a text reply and returned a test function call to Tabs. The function was not executed. Repeat with `plugins/codex-cli/chat.test.ts` for offline coverage of discovery, disconnect, account types and tool handling.
+
+## Original engine investigation
+
 Researched against **codex-cli 0.164.0** (`/opt/homebrew/bin/codex`, 2026-11-18) from its own `--help`, `codex app-server generate-ts` / `generate-json-schema` (the full protocol), and a no-login probe in an isolated `CODEX_HOME` (`initialize`, `account/read`, `model/list`; `thread/start` only to read the reply shape). No turn was run: a turn needs an OpenAI sign-in, and none was used or read.
 
 Codex is an engine under the existing Claude Code sessions: the runner, cards, approvals, the Computer tab, budgets and boot recovery are unchanged. Plugin `plugins/codex-cli/`, engine id `codex`.
