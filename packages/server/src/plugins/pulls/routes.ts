@@ -16,6 +16,7 @@ const Act = z.object({ url: Url, action: z.enum(['merge', 'auto-merge', 'disable
   .refine((b) => (b.action !== 'revert' && b.action !== 'dequeue') || !!b.id, 'Needs the pull request id')
   .refine((b) => b.action !== 'delete-branch' || !!b.branch, 'Needs the branch')
   .refine((b) => b.action !== 'approve-workflows' || !!b.sha, 'Needs the commit')
+  .refine((b) => (b.action !== 'merge' && b.action !== 'auto-merge') || !!b.sha, 'Needs the commit that was reviewed')
 const Edit = z.object({ url: Url, title: z.string().min(1).max(300).optional(), body: z.string().max(60_000).optional(), addLabels: z.array(z.string().min(1).max(100)).max(20).optional(), removeLabels: z.array(z.string().min(1).max(100)).max(20).optional(), addReviewers: z.array(z.string().min(1).max(100)).max(20).optional(), removeReviewers: z.array(z.string().min(1).max(100)).max(20).optional() })
 const Cfg = z.object({ mergeMethod: Method, repoMethods: z.record(z.string().regex(/^[\w.-]+\/[\w.-]+$/), Method), machineId: z.string().max(120), mode: z.enum(['off', 'read', 'act']) })
 const Draft = z.object({ path: z.string().min(1).max(500), line: z.number().int().min(1).max(10_000_000), startLine: z.number().int().min(1).max(10_000_000).optional(), side: z.enum(['LEFT', 'RIGHT']), body: z.string().min(1).max(20_000) })

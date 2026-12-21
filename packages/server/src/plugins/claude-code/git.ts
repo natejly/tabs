@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import os from 'node:os'
@@ -6,10 +6,13 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { CodeDiffFile } from '@boathouse/protocol'
 import { errMsg } from '../../util.js'
+import { SECRET } from './secretpaths.js'
 import { childEnv } from './term.js'
+import { secretReason } from './worktreefiles.js'
 
 export class GitRefused extends Error {}
 /** Test seam: assert nothing was spawned for a refused form. */
+const configList = promisify(execFile) // not env.execFile: a test that stubs that seam to count git spawns must not see the config read
 export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal }) => Promise<{ stdout: string | Buffer }> }
 
 export const WORKTREE_NAME = /^[\w.-]{1,64}$/
@@ -87,36 +90,112 @@ export const SPARSE_PATH = /^(?!-)(?!\/)(?!(?:.*\/)?\.\.(?:\/|$))[\w@+=,. -]+(?:
 const sparseSet = (a: string[]): boolean => a[0] === 'sparse-checkout' && a[1] === 'set' && a[2] === '--cone' && a.length > 3 && a.length <= 53 && a.slice(3).every((x) => x.length <= 200 && SPARSE_PATH.test(x))
 const allowed = (args: string[]): boolean => sparseSet(args) || SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
-/** On every call: nothing a repo's own config can start (fsmonitor, hooks, a pager), as env config so the allowlisted argv is unchanged, and the credential-free environment of every agent child. An external diff program is dropped too (an empty `diff.external` makes git fail, so it is the env var that goes). */
-const SAFE: [string, string][] = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat']]
-const safeEnv = (extra?: Record<string, string>): NodeJS.ProcessEnv => {
+/**
+ * The one list of config every server-side git call is given, as env config (or `-c`), so the allowlisted argv is unchanged and a repo's own `.git/config` cannot win: nothing it names may run a program
+ * or redirect a transfer on the server, outside the worker's sandbox. `fixed` values are ours; `owner` keys keep what the owner's own system and global git config says (their ssh command, askpass, credential helpers), else the default.
+ * Not listed because git ignores them from a repo's config (protected configuration only): `safe.directory`, `uploadpack.packObjectsHook`. External diff programs and textconv are switched off per call in `argvOf`; filter and merge drivers
+ * are named in a repo's own config, which `GIT_ATTR_SOURCE` (set on every call here, and on og's reads) keeps from being consulted wherever git writes files for us.
+ */
+export const HARDEN = {
+  fixed: [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat'], ['core.editor', 'true'], ['sequence.editor', 'true'], ['core.alternateRefsCommand', ''], ['protocol.ext.allow', 'never'], ['remote.origin.uploadpack', 'git-upload-pack'], ['remote.origin.receivepack', 'git-receive-pack'],
+    // signing runs gpg / ssh-keygen / a program the config names: off, and every program pinned to its plain name
+    ['commit.gpgsign', 'false'], ['tag.gpgSign', 'false'], ['tag.forceSignAnnotated', 'false'], ['push.gpgSign', 'false'], ['log.showSignature', 'false'], ['merge.verifySignatures', 'false'],
+    ['gpg.format', 'openpgp'], ['gpg.program', 'gpg'], ['gpg.openpgp.program', 'gpg'], ['gpg.x509.program', 'gpgsm'], ['gpg.ssh.program', 'ssh-keygen'], ['gpg.ssh.defaultKeyCommand', ''],
+    ['gc.auto', '0'], ['maintenance.auto', 'false'], ['diff.external', ''], ['diff.tool', ''], ['merge.tool', '']] as [string, string][],
+  owner: [['core.sshCommand', 'ssh'], ['core.gitProxy', ''], ['core.askPass', '']] as [string, string][],
+  /** Credential helpers: the list is cleared, then the owner's own (system and global) ones are put back in order. */
+  helper: 'credential.helper',
+}
+/** Keys a caller or the inherited environment may never set (git only honours them from protected config, but a `*` here would trust any folder). */
+const NEVER = /^safe\.directory$/i
+const PINNED = ['core.sshcommand', 'core.gitproxy', 'core.askpass', 'credential.helper']
+let ownerCfg: Map<string, string[]> | undefined
+/** What the owner's system and global git config sets for the pinned keys. Read once; a repo's config is never consulted (the call runs in a folder that is no repo). */
+function ownerConfig(): Map<string, string[]> {
+  if (ownerCfg) return ownerCfg
+  const m = (ownerCfg = new Map<string, string[]>())
+  try {
+    const out = String(execFileSync('git', ['config', '--show-scope', '--get-regexp', `^(${PINNED.map((k) => k.replace('.', '\\.')).join('|')})$`], { cwd: os.tmpdir(), timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }))
+    for (const line of out.split('\n')) { const x = /^(system|global)\t(\S+)(?: (.*))?$/.exec(line); if (x) m.set(x[2]!.toLowerCase(), [...(m.get(x[2]!.toLowerCase()) ?? []), x[3] ?? '']) }
+  } catch { /* no git config, or no git: the defaults stand */ }
+  return m
+}
+/** Test seam: forget what was read from the owner's config. */
+export const resetOwnerConfig = (): void => { ownerCfg = undefined }
+/** The hardening pairs, in order: the later one wins, and each key is cleared before the owner's values come back. `remote` is for git on another computer, where this machine's config means nothing. */
+export function hardenPairs(remote = false): [string, string][] {
+  if (remote) return HARDEN.fixed
+  const o = ownerConfig()
+  return [...HARDEN.fixed, ...HARDEN.owner.map(([k, d]) => [k, o.get(k.toLowerCase())?.at(-1) ?? d] as [string, string]), [HARDEN.helper, ''], ...(o.get(HARDEN.helper)?.filter(Boolean).map((v) => [HARDEN.helper, v] as [string, string]) ?? [])]
+}
+/**
+ * What a REPO's own config (local, worktree, command; anything not the owner's global or system file) names as a program, for the keys whose NAME is not known ahead (filter.<driver>.clean, diff.<driver>.textconv,
+ * merge.<driver>.driver, difftool/mergetool.<tool>.cmd, credential.<url>.helper, remote.<name>.uploadpack, pager.<cmd>, trailer.<k>.command, and so on). The rule is by the last word of the key, so a new spelling of a
+ * name needs no new code; each is passed as env config (`GIT_CONFIG_KEY_n`), never `-c`, because `-c` splits at the first `=` and a driver called `a=b` would slip through. Fail closed: if the listing cannot be read
+ * or its shape is odd, the call is refused. The owner's own global and system values stay (git lfs); a repo that overrides one of them gets it emptied.
+ */
+const EXEC_VAR = /^(clean|smudge|process|driver|command|cmd|textconv|program|helper|editor|pager|sshcommand|gitproxy|askpass|fsmonitor|hookspath|uploadpack|receivepack|vcs|external|tool|guitool|defaultkeycommand|alternaterefscommand|gpgsign|required|auto|signingkey)$/
+const OWN_DEFAULT: Record<string, string> = { uploadpack: 'git-upload-pack', receivepack: 'git-receive-pack', gpgsign: 'false', required: 'false', auto: '0' }
+const PIN_FIRST = /^(core\.(sshcommand|gitproxy|askpass)|credential\.helper)$/i // these are re-set from the owner's own config afterwards
+const LIST_ARGS = ['config', '--show-scope', '--null', '--name-only', '--list']
+const listOpts = (cwd: string) => ({ cwd, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv })
+const refuse = (e: unknown): never => { throw e instanceof GitRefused ? e : new GitRefused(`git config could not be read: ${(e as Error).message}`.slice(0, 200)) }
+function execPairsOf(out: string, hooks: boolean): [string, string][] {
+  const f = out.split('\0')
+  if (f.pop() !== '' || f.length % 2) throw new GitRefused('git config listing has an unexpected shape')
+  const r = new Map<string, string>()
+  for (let i = 0; i < f.length; i += 2) {
+    const [scope, key] = [f[i]!, f[i + 1]!]
+    if (scope === 'global' || scope === 'system' || NEVER.test(key) || PIN_FIRST.test(key) || (hooks && /^core\.hookspath$/i.test(key))) continue // hooks: the owner opted in to this repo's own hook folder
+    const v = key.slice(key.lastIndexOf('.') + 1).toLowerCase(), sec = key.slice(0, key.indexOf('.')).toLowerCase()
+    if (EXEC_VAR.test(v) || sec === 'pager') r.set(key, OWN_DEFAULT[v] ?? '')
+  }
+  if (r.size > 400) throw new GitRefused('too many program settings in the repo config')
+  return [...r]
+}
+export async function repoExecPairs(cwd: string, hooks = false): Promise<[string, string][]> {
+  let out: string
+  try { out = String((await configList('git', LIST_ARGS, listOpts(cwd))).stdout) } catch (e) { return refuse(e) }
+  return execPairsOf(out, hooks)
+}
+/** `repoExecPairs` for the one caller that cannot be async (the evidence line). */
+export function repoExecPairsSync(cwd: string, hooks = false): [string, string][] {
+  let out: string
+  try { out = String(execFileSync('git', LIST_ARGS, { ...listOpts(cwd), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) } catch (e) { return refuse(e) }
+  return execPairsOf(out, hooks)
+}
+/** The environment for any git READ in a folder a worker wrote into (status, log, check-ignore): the repo's own program settings emptied, no attribute source (so no clean/smudge filter is named), no optional locks. */
+export const readEnv = (pairs: [string, string][]): NodeJS.ProcessEnv => safeEnv({ GIT_ATTR_SOURCE: NO_ATTRS, GIT_OPTIONAL_LOCKS: '0' }, { repo: pairs })
+export const safeEnv = (extra?: Record<string, string>, o: { repo?: [string, string][]; hooks?: boolean } = {}): NodeJS.ProcessEnv => {
   const e: Record<string, string | undefined> = { ...childEnv(), ...extra, GIT_TERMINAL_PROMPT: '0' }
   // Config pairs, in this order (a later one wins): the inherited ones, then the caller's (core.excludesFile for undo, commit.gpgsign for a checkpoint commit), then ours, so nothing earlier can switch a safety setting back on.
-  const pairs = (src: Record<string, string | undefined>): [string, string][] => Array.from({ length: Math.min(Number(src.GIT_CONFIG_COUNT) || 0, 50) }, (_, i) => [src[`GIT_CONFIG_KEY_${i}`], src[`GIT_CONFIG_VALUE_${i}`]] as [string | undefined, string | undefined]).filter((p): p is [string, string] => !!p[0] && p[1] !== undefined)
-  const all = [...pairs(childEnv()), ...pairs(extra ?? {}), ...SAFE]
+  const pairs = (src: Record<string, string | undefined>): [string, string][] => Array.from({ length: Math.min(Number(src.GIT_CONFIG_COUNT) || 0, 50) }, (_, i) => [src[`GIT_CONFIG_KEY_${i}`], src[`GIT_CONFIG_VALUE_${i}`]] as [string | undefined, string | undefined]).filter((p): p is [string, string] => !!p[0] && p[1] !== undefined && !NEVER.test(p[0]))
+  const all = [...pairs(childEnv()), ...pairs(extra ?? {}), ...(o.repo ?? []), ...hardenPairs().filter(([k]) => !(o.hooks && k === 'core.hooksPath'))]
   for (const k of Object.keys(e)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(k)) delete e[k]
   delete e.GIT_EXTERNAL_DIFF
+  delete e.GIT_PROXY_COMMAND // it overrides core.gitProxy
   e.GIT_CONFIG_COUNT = String(all.length)
   all.forEach(([k, v], i) => { e[`GIT_CONFIG_KEY_${i}`] = k; e[`GIT_CONFIG_VALUE_${i}`] = v })
   return e as NodeJS.ProcessEnv
 }
+/** Asked for on the command line, which beats any config: a diff must not start the program a repo names for external diffs or textconv, and a fetch must run the plain upload-pack (git reads a repo's own remote.<name>.uploadpack even over an env override). */
+export const argvOf = (args: string[]): string[] => (args[0] === 'diff' ? ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)] : args[0] === 'fetch' || args[0] === 'ls-remote' ? [args[0], '--upload-pack=git-upload-pack', ...args.slice(1)] : args)
 let attrSource: Promise<boolean> | undefined
 /** git 2.40+ reads GIT_ATTR_SOURCE; an older git ignores it, so snapshots would run worktree filters. Scratch sessions (whose protection includes it) refuse to start without. */
 export const gitHasAttrSource = (): Promise<boolean> => (attrSource ??= env.execFile('git', ['--version'], { cwd: os.tmpdir(), timeout: 5000, maxBuffer: 4096 }).then((r) => { const m = /(\d+)\.(\d+)/.exec(String(r.stdout)); return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 40)) }, () => false))
 /** The empty tree: as the attribute source it makes git read no .gitattributes at all, so no clean/smudge filter or textconv named there runs while a snapshot is taken (checkpoint.ts). */
-const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object' || args[0] === 'switch' || args[0] === 'merge' // a branch switch writes files too: a smudge filter named in .git/config must not run
-/** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf): neither a filesystem monitor nor a hook a worker left in .git may run. */
-export const NO_EXEC = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+export const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+/** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf, clones, a remote computer's git): the same HARDEN list as `-c` arguments. */
+export const noExec = (remote = false): string[] => hardenPairs(remote).flatMap(([k, v]) => ['-c', `${k}=${v}`])
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
 export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal, signal }: { timeout?: number; /** Abort the git child (a cancelled worktree setup). */ signal?: AbortSignal; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, ...(signal ? { signal } : {}), env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
+  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer, ...(signal ? { signal } : {}), env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), GIT_ATTR_SOURCE: NO_ATTRS }, { repo: await repoExecPairs(cwd) }) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
 export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
   if (!path.isAbsolute(indexFile) || !(isAddPaths(args) || INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!)))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: safeEnv({ ...extra, GIT_ATTR_SOURCE: NO_ATTRS, GIT_INDEX_FILE: indexFile }) })).stdout)
+  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: safeEnv({ ...extra, GIT_ATTR_SOURCE: NO_ATTRS, GIT_INDEX_FILE: indexFile }, { repo: await repoExecPairs(cwd) }) })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----
@@ -238,7 +317,10 @@ const parseNames = (raw: string): Entry[] => {
 /** What the viewer asks for: `worktree` = only uncommitted work (HEAD to the folder), otherwise merge-base to the folder; `ignoreWs` = `-w`; `context` = `-U<n>` lines around each change. */
 export interface DiffOpts { scope?: 'branch' | 'worktree'; ignoreWs?: boolean; context?: number; /** Only this file, with its patch read in full up to FULL_MAX: the viewer's "Load the full patch" for a file cut at 200 KB. */ only?: string }
 export const FULL_MAX = 8 * 1024 * 1024
-const pick = (files: Entry[], only?: string) => (only === undefined ? files : files.filter((f) => f.path === only))
+/** A path whose contents never leave the machine as a diff: the Files viewer's own secret rules (the same ones the model-bound diff and the file picker use), for the name and for a rename's old name. */
+export const isSecretDiffPath = (p: string): boolean => { const n = p.normalize('NFKC').replace(/\\/g, '/'); return SECRET.test(n) || secretReason(n) !== undefined }
+/** The entries a diff may show: secrets never, and with `only`, just that file. Every diff the viewer, a phone or a model can ask for goes through here. */
+const pick = (files: Entry[], only?: string) => files.filter((f) => !isSecretDiffPath(f.path) && (only === undefined || f.path === only))
 /** A ref a viewer may name: the same charset git() allows, no leading dash, so it can never read as a git option. */
 export const REF_OK = /^(?!-)[\w./-]{1,200}$/
 /** Local and remote branch names (newest first), for the Diff view's base picker. */
