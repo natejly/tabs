@@ -3,7 +3,7 @@ import { useApp } from '../../context'
 import { fmtSize, displayName } from '../../lib/uploads'
 import { clearDone, dismissJob, retryJob, subscribeUploads, uploadJobs } from '../../lib/libraryUpload'
 import { Icon } from '../../components/icons'
-import { Button } from '../../ui'
+import { Button, Progress } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
 /** Per-file progress for Library uploads, on a solid surface (never glass). Mounted once in the shell so progress outlives the page that started it. */
@@ -30,7 +30,7 @@ export function UploadTray() {
                 {j.status === 'err' && j.file && <Button type="button" onClick={() => retryJob(j.id)} size="sm">{t('Retry')}</Button>}
                 {j.status !== 'up' && <Button type="button" aria-label={`Dismiss ${displayName(j.name)}`} onClick={() => dismissJob(j.id)} variant="ghost" size="sm" className="icon"><Icon name="x" size={12} /></Button>}
               </div>
-              {j.status === 'up' && <div className="progress" role="progressbar" aria-label={`Uploading ${displayName(j.name)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(j.progress * 100)}><div className="progress-bar" style={{ '--p': j.progress } as CSSProperties} /></div>}
+              {j.status === 'up' && <Progress label={`Uploading ${displayName(j.name)}`} value={j.progress} />}
               {j.status === 'err' && <span className="upload-err" role="alert">{j.error}</span>}
               {bot && j.status !== 'err' && <span className="hint">{t('to {bot}\'s library', { bot })}</span>}
             </li>

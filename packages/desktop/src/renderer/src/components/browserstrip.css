@@ -78,7 +78,6 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 @media (prefers-reduced-motion: reduce) { .bs-tab[data-fresh] { animation: none; } }
 
 /* Live page state: spinner in place of the favicon while loading, sad icon when the page crashed, speaker (click to mute) while it plays sound. */
-.bs-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: var(--radius-full); border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: bs-rot .8s linear infinite; }
 @keyframes bs-rot { to { transform: rotate(360deg); } }
 .bs-sad { display: inline-flex; color: var(--warn); }
 .bs-alerts { position: absolute; right: 26px; top: 8px; display: flex; align-items: center; gap: 2px; }
@@ -97,7 +96,7 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .bs-ico :is(.favicon, .favicon-tile) { animation: bs-grow 250ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
 @keyframes bs-grow { from { transform: scale(.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { :is(.bs-aud, .bs-rec, .bs-ico .favicon, .bs-ico .favicon-tile) { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .bs-spin { animation-duration: 2s; } }
+
 
 /* User tab groups (lib/tabGroups.ts, GroupBubble.tsx). Chrome's nine colours (light and dark); chip 20 tall radius 6, a 2px underline in the colour, the front tab outlined in it. */
 :root, [data-theme='dark'] { --tg-grey: #dadce0; --tg-blue: #8ab4f8; --tg-red: #f28b82; --tg-yellow: #fdd663; --tg-green: #81c995; --tg-pink: #ff8bcb; --tg-purple: #c58af9; --tg-cyan: #78d9ec; --tg-orange: #fcad70; --tg-ink: #1f1f1f; }

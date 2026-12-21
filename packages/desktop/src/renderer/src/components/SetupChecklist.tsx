@@ -2,7 +2,7 @@ import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Banner, Spinner, Button } from '../ui'
+import { Banner, Spinner, Button, Progress } from '../ui'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
 import { useViewActive } from './KeepAlive'
 import { t } from '../../../shared/i18n'
@@ -67,7 +67,7 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
         </div>
         {r.action && <Button disabled={working || r.busy} loading={working} onClick={() => void go()} size="sm">{r.action.label}</Button>}
       </div>
-      {r.progress && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={r.progress.steps} aria-valuenow={r.progress.step}><div className="progress-bar" style={{ '--p': r.progress.step / r.progress.steps } as CSSProperties} /></div>}
+      {r.progress && <Progress label={r.title} value={r.progress.step} max={r.progress.steps} />}
       {r.lines && r.lines.length > 0 && (
         <details open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
           <summary className="hint">{t('Details')}</summary>

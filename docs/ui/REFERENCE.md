@@ -363,9 +363,19 @@ Inline notice for an error, warning or info message, with optional Retry and Dis
 <Banner kind="error" onRetry={load}>{error}</Banner>
 ```
 
+### `SPINNER_DELAY_MS`
+
+How long a load takes before a spinner shows (NM-015: system apps draw nothing, then a spinner, never grey placeholder bars).
+
+Alias of `400`.
+
+```tsx
+SPINNER_DELAY_MS(alias of 400)
+```
+
 ### `Skeleton`
 
-Loading placeholder: text lines, or one block when `height` is given.
+Loading state: nothing for 400 ms, then the one spinner. There are no skeleton placeholders (NM-015); `lines` and `height` only keep callers compiling and reserve room (`height`).
 
 | Prop | Type | Notes |
 |---|---|---|
@@ -373,19 +383,17 @@ Loading placeholder: text lines, or one block when `height` is given.
 | `height?` | `number \| string` |  |
 
 ```tsx
-<Skeleton lines={3} />
+<Skeleton />
 ```
 
 ### `SkeletonList`
 
-Loading placeholder shaped like a list of rows with an avatar.
+Loading state for a list: same as Skeleton (a delayed spinner); `rows` is ignored.
 
-| Prop | Type | Notes |
-|---|---|---|
-| `rows?` | `number` |  |
+Signature: `SkeletonList(_: { rows?: number } = {})`
 
 ```tsx
-<SkeletonList rows={4} />
+<SkeletonList />
 ```
 
 ### `EmptyState`
@@ -716,6 +724,23 @@ A trigger that opens a Popover under it: owns the open state, sets `aria-haspopu
 
 ```tsx
 <PopoverTrigger label="Version history" content={() => <ul>…</ul>}>{(p) => <Button {...p} variant="ghost" size="sm">History</Button>}</PopoverTrigger>
+```
+
+### `Progress`
+
+The one progress bar (NM-015): a 6 px capsule, accent fill (grey when the window is inactive), `--fill-2` track. Pass `value` for a determinate bar; leave it out for the indeterminate barber-pole.
+
+| Prop | Type | Notes |
+|---|---|---|
+| `value?` | `number \| undefined` |  |
+| `max?` | `number` |  |
+| `label` | `string` |  |
+| `tone?` | `'ok' \| 'warn' \| 'bad'` |  |
+| `className?` | `string` |  |
+
+```tsx
+<Progress label="Uploading" value={0.4} />
+<Progress label="Working" />
 ```
 
 ### `SegmentedControl`

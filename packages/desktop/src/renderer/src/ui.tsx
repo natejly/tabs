@@ -107,36 +107,27 @@ export function Banner({ kind = 'info', children, onRetry, onDismiss, retryLabel
   )
 }
 
+/** How long a load takes before a spinner shows (NM-015: system apps draw nothing, then a spinner, never grey placeholder bars). */
+export const SPINNER_DELAY_MS = 400
+
 /**
- * Loading placeholder: text lines, or one block when `height` is given.
+ * Loading state: nothing for 400 ms, then the one spinner. There are no skeleton placeholders (NM-015); `lines` and `height` only keep callers compiling and reserve room (`height`).
  * @example
- * <Skeleton lines={3} />
+ * <Skeleton />
  */
-export function Skeleton({ lines = 3, height }: { lines?: number; height?: number | string }) {
-  if (height !== undefined) return <div className="skeleton" style={{ height }} aria-hidden="true" />
-  return (
-    <div aria-hidden="true">
-      {Array.from({ length: lines }, (_, i) => <div key={i} className="skeleton-line" />)}
-    </div>
-  )
+export function Skeleton({ height }: { lines?: number; height?: number | string }) {
+  const [late, setLate] = useState(false)
+  useEffect(() => { const id = setTimeout(() => setLate(true), SPINNER_DELAY_MS); return () => clearTimeout(id) }, [])
+  return <div className="loading-hint" style={height !== undefined ? { minHeight: height } : undefined} aria-hidden={!late}>{late && <Spinner />}</div>
 }
 
 /**
- * Loading placeholder shaped like a list of rows with an avatar.
+ * Loading state for a list: same as Skeleton (a delayed spinner); `rows` is ignored.
  * @example
- * <SkeletonList rows={4} />
+ * <SkeletonList />
  */
-export function SkeletonList({ rows = 4 }: { rows?: number }) {
-  return (
-    <div className="list" aria-busy="true" aria-label={t('Loading')}>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="list-item">
-          <div className="skeleton" style={{ width: 32, height: 32, borderRadius: '50%' }} />
-          <div className="grow"><Skeleton lines={2} /></div>
-        </div>
-      ))}
-    </div>
-  )
+export function SkeletonList(_: { rows?: number } = {}) {
+  return <div aria-busy="true" aria-label={t('Loading')}><Skeleton /></div>
 }
 
 /**
@@ -264,6 +255,6 @@ export function useNow(intervalMs = 1000, enabled = true): number {
 export const useTimer = useNow
 
 // The shared primitives (ui/, ported from Astryx: see THIRD_PARTY_NOTICES.md). Switch, Combobox, Modal, ContextMenu, Tip and Segmented are the legacy APIs on top of them (ui/legacy.tsx).
-export { Button, Tooltip, Popover, PopoverTrigger, Menu, MenuTrigger, Dialog, SegmentedControl, Tabs, Checkbox, RadioGroup, Select, Switch } from './ui/index'
+export { Button, Tooltip, Popover, PopoverTrigger, Menu, MenuTrigger, Dialog, SegmentedControl, Tabs, Checkbox, RadioGroup, Select, Switch, Progress } from './ui/index'
 export { ComboboxAdapter as Combobox, ContextMenuAdapter as ContextMenu, ModalAdapter as Modal, SegmentedAdapter as Segmented, TipAdapter as Tip, type MenuItem, type MenuLeaf } from './ui/legacy'
 export type { ButtonProps, TooltipProps, PopoverProps, MenuProps, MenuEntry, MenuGroup, DialogProps, SegmentOption, SelectOption } from './ui/index'

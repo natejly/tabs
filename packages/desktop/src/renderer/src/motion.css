@@ -7,14 +7,14 @@
   --dur-btn-launch: 200ms;
   --dur-hover: 140ms;
   --dur-snap: 160ms;
-  --dur-spring: 280ms;
+  --dur-spring: 250ms;
   --dur-window: 200ms;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* strong ease-out; the one UI curve */
   /* damped springs sampled as linear(): bouncy zeta 0.7 (4.6% overshoot), snappy 0.85 (0.6%) */
-  --spring-bouncy: linear(0, 0.043, 0.146, 0.28, 0.423, 0.561, 0.685, 0.79, 0.874, 0.938, 0.984, 1.015, 1.034, 1.043, 1.046, 1.044, 1.039, 1.033, 1.027, 1.02, 1.014, 1.01, 1);
+  --spring-bouncy: var(--spring-snappy); /* no overshoot on chrome; only the avatar stylesheet names it (NM-014) */
   --spring-snappy: linear(0, 0.041, 0.138, 0.26, 0.388, 0.509, 0.618, 0.71, 0.786, 0.847, 0.895, 0.93, 0.956, 0.975, 0.988, 0.996, 1.002, 1.005, 1.006, 1.006, 1.006, 1.005, 1);
-  --spring: var(--spring-bouncy);
+  --spring: var(--spring-snappy);
   --spring-gentle: var(--ease-out);
 
   --press-sink: 1px;
@@ -100,7 +100,7 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 
 /* 4. An approval the owner just answered: the "✓ Approved" line settles in with a small overshoot. History opened later has no .settled, so it stays still. */
 @keyframes tick-pop { from { opacity: 0; scale: 0.94; } }
-.approval.settled .approval-line { transform-origin: left center; animation: tick-pop var(--dur-reveal) var(--spring-bouncy) backwards; }
+.approval.settled .approval-line { transform-origin: left center; animation: tick-pop var(--dur-reveal) var(--spring-snappy) backwards; }
 
 /* 5. Library: the first grid of a visit staggers in (decorative; every tile is clickable at once). The preview fades in over the skeleton. */
 @keyframes tile-in { from { opacity: 0; translate: 0 8px; } }
@@ -112,7 +112,7 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 /* 6. A Bot's first greeting in an empty thread: a rare, first-time moment, so it gets the delight budget. The character leads (spring), the words follow, the suggestions wave in with shrinking steps. */
 @keyframes pop-spring { from { opacity: 0; scale: 0.88; } }
 @keyframes rise-in { from { opacity: 0; translate: 0 6px; } }
-.greet-ava { animation: pop-spring var(--dur-spring) var(--spring-bouncy) backwards; }
+.greet-ava { animation: pop-spring var(--dur-spring) var(--spring-snappy) backwards; }
 .greet-body > .assistant, .greet-role { animation: rise-in var(--dur-reveal) var(--ease-out) 60ms backwards; }
 .greet-opt { animation: rise-in var(--dur-reveal) var(--ease-out) 100ms backwards; }
 .greet-list > li:nth-child(2) .greet-opt { animation-delay: 130ms; }

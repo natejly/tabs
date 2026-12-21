@@ -50,8 +50,27 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-btn.secondary:disabled { border-color: var(--border); }
 .ui-btn.primary:disabled, .ui-btn.danger:disabled { background: var(--ui-sel); }
 .ui-btn[aria-busy='true'] { cursor: progress; }
-.ui-spin { width: 16px; height: 16px; flex: none; border-radius: var(--radius-full); border: 2px solid currentColor; border-right-color: transparent; animation: spin 800ms linear infinite; }
-.ui-btn.sm .ui-spin { width: 12px; height: 12px; }
+/* The one spinner (NM-015): NSProgressIndicator's twelve spokes, fading round, stepping a spoke at a time. Every spinner site lists itself here; none draws a border ring. 16 pt is the default, .lg is 32 pt, .sm is the mini 12 pt for inline status. */
+.spinner, .ui-spin, .plan-spin, .bs-spin, .btn[aria-busy='true']::after, .sp-ico.run::before {
+  display: inline-block; flex: none; box-sizing: border-box; width: 16px; height: 16px; color: var(--text-2); background: currentColor;
+  -webkit-mask: var(--spoke-mask) center / contain no-repeat; mask: var(--spoke-mask) center / contain no-repeat;
+  animation: spin 1s steps(12) infinite;
+}
+:root { --spoke-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='black'%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.92' transform='rotate(30 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.84' transform='rotate(60 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.76' transform='rotate(90 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.68' transform='rotate(120 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.6' transform='rotate(150 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.5' transform='rotate(180 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.4' transform='rotate(210 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.32' transform='rotate(240 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.24' transform='rotate(270 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.18' transform='rotate(300 12 12)'/%3E%3Crect x='11' y='1.5' width='2' height='6' rx='1' opacity='.12' transform='rotate(330 12 12)'/%3E%3C/g%3E%3C/svg%3E"); }
+.spinner.lg { width: 32px; height: 32px; }
+.spinner.sm, .ui-btn.sm .ui-spin { width: 12px; height: 12px; }
+.ui-btn .ui-spin, .btn[aria-busy='true']::after { color: inherit; }
+
+/* The one progress bar (ui/Progress.tsx, NM-015): a 6 pt capsule; the fill is the control accent (grey in an inactive window, via --ctl-accent) */
+.ui-progress { position: relative; display: block; height: 6px; min-width: 0; border-radius: var(--radius-full); background: var(--fill-2); overflow: hidden; }
+.ui-progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--ctl-accent); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform var(--dur-2, 200ms) var(--ease-out); }
+.ui-progress.ok > .ui-progress-fill { background: var(--ok); }
+.ui-progress.warn > .ui-progress-fill { background: var(--warn); }
+.ui-progress.bad > .ui-progress-fill { background: var(--bad); }
+/* indeterminate: a barber-pole of diagonal stripes sliding along the capsule; reduced motion shows it static at 40 percent */
+.ui-progress.indeterminate > .ui-progress-fill { transform: none; width: 100%; background: repeating-linear-gradient(135deg, var(--ctl-accent) 0 8px, color-mix(in srgb, var(--ctl-accent) 55%, transparent) 8px 16px); background-size: 22.6px 100%; animation: barber 600ms linear infinite; }
+@keyframes barber { to { background-position: 22.6px 0; } }
+@media (prefers-reduced-motion: reduce) { .ui-progress.indeterminate > .ui-progress-fill { width: 40%; animation: none; background: var(--ctl-accent); } }
 
 /* Kbd */
 .ui-kbd { display: inline-flex; align-items: center; height: 16px; padding: 0 var(--s-1); border-radius: 4px; border: var(--hairline) solid var(--border-strong); background: var(--surface); font-family: inherit; font-size: var(--t-11); line-height: 16px; font-weight: 500; color: var(--text-3); }

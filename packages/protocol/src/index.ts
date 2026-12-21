@@ -368,6 +368,8 @@ export interface Settings {
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
   showBotNames: boolean
+  /** Idle character animations (blinks, rowing, drifting waves). Off: the app is still when nothing is running (NM-014). */
+  ambientMotion: boolean
   /** Show a diff (agent name, time, step through, revert) for each agent edit of a document or canvas. Versions are kept either way. */
   docDiffs: boolean
   /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
@@ -779,6 +781,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recentSwitcher: false,
   openLinksIn: 'tab',
   showBotNames: false,
+  ambientMotion: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',

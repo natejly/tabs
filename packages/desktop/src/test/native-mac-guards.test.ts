@@ -106,8 +106,8 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
     countBy(decls((p, v) => p === 'text-transform' && v === 'uppercase'), (x) => x.r.f + '#uppercase')) },
   { id: 'G-11', what: '--spring-bouncy outside the avatar stylesheet', hint: 'NM-014', measure: () =>
     countBy(decls((p, v) => /--spring-bouncy/.test(v), (r) => r.f === 'plugins/avatar/avatar.css')) },
-  { id: 'G-12', what: 'infinite animations', hint: 'NM-014: spinner, running dot, or behind html[data-ambient]', measure: () =>
-    countBy(decls((p, v) => (p === 'animation' || p === 'animation-iteration-count') && /\binfinite\b/.test(v))) },
+  { id: 'G-12', what: 'infinite animations outside the allowlist (the spinner, the barber-pole, dot-pulse for a running row, anything under html[data-ambient])', hint: 'NM-014: spinner, running dot, or behind html[data-ambient]', measure: () =>
+    countBy(decls((p, v) => (p === 'animation' || p === 'animation-iteration-count') && /\binfinite\b/.test(v) && !/\b(spin|dl-spin|dot-pulse|barber)\b/.test(v), (r) => /html\[data-ambient\]/.test(r.sel))) },
   { id: 'G-13', what: 'border-radius literals off the scale 0, 4, 6, 8, 12, 16, 999px, 50%', hint: 'NM-008', measure: () => {
     const c: Counts = {}
     for (const { r, d } of decls((p) => p === 'border-radius')) for (const t of d.v.replace(/!important/, '').split(/[\s/]+/)) { const m = t.match(/^(\d*\.?\d+)px$/); if (m && ![0, 4, 6, 8, 12, 16, 999, 9999].includes(Number(m[1]))) add(c, r.f) }

@@ -18,7 +18,7 @@
 .sp-ico svg { display: block; }
 .sp-ico.next::before, .sp-ico.skipped::before, .sp-ico.stopped::before { content: ""; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed var(--text-3); }
 .sp-ico.done { color: var(--ok); }
-.sp-ico.run::before { content: ""; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border-strong, var(--border)); border-top-color: var(--text); animation: plan-spin 0.8s linear infinite; }
+.sp-ico.run::before { content: ""; }
 .sp-ico.needs { color: var(--warn); }
 .sp-ico.failed { color: var(--bad); font-size: var(--t-17); }
 .sp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 4px 0; }
