@@ -4,17 +4,28 @@
 // packages/desktop/e2e/pr/<branch-slug>.spec.ts if it exists.
 // Full suite: `pnpm test:full`. See docs/testing.md.
 import { execSync, spawnSync } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
+import { flagsFromTestScript } from './test-scoped-flags.mjs'
 
 const sh = (c) => execSync(c, { encoding: 'utf8' }).trim()
 const root = sh('git rev-parse --show-toplevel')
 process.chdir(root)
+const printFlags = process.argv.includes('--print-flags')
 const base = process.env.SCOPED_BASE || 'origin/build'
 const dry = process.argv.includes('--dry-run')
 const noE2e = process.argv.includes('--no-e2e')
 const branch = process.env.SCOPED_SLUG || sh('git rev-parse --abbrev-ref HEAD')
 const slug = branch.replace(/[^A-Za-z0-9._-]+/g, '-')
+
+const pkgs = { 'packages/server': [], 'packages/protocol': [], 'packages/daemon': [], 'packages/desktop': [] }
+// Flags come from each package's own `test` script, so the two cannot drift apart.
+const pkgFlags = (pkg) => flagsFromTestScript(JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).scripts?.test ?? '', pkg)
+
+if (printFlags) { // before any git diff; used by test-scoped.test.mjs
+  console.log(JSON.stringify(Object.fromEntries(Object.keys(pkgs).map((p) => [p, pkgFlags(p)]))))
+  process.exit(0)
+}
 
 let mb
 try { mb = sh(`git merge-base ${base} HEAD`) } catch { mb = base }
@@ -23,8 +34,6 @@ const changed = new Set([
   ...sh('git ls-files --others --exclude-standard').split('\n'),
 ].filter(Boolean).filter((f) => existsSync(f)))
 
-const pkgs = { 'packages/server': [], 'packages/protocol': [], 'packages/daemon': [], 'packages/desktop': [] }
-const tsxArgs = { 'packages/desktop': ['--tsconfig', 'tsconfig.web.json'] }
 const add = (pkg, f) => { if (existsSync(join(pkg, f)) && !pkgs[pkg].includes(f)) pkgs[pkg].push(f) }
 
 for (const f of changed) {
@@ -59,7 +68,11 @@ for (const f of changed) {
 const spec = `packages/desktop/e2e/pr/${slug}.spec.ts`
 const hasSpec = existsSync(spec)
 console.log(`scoped QA vs ${base} (${mb.slice(0, 8)}), ${changed.size} changed files, slug "${slug}"`)
-for (const [p, ts] of Object.entries(pkgs)) if (ts.length) console.log(`  ${p}: ${ts.join(' ')}`)
+for (const [p, ts] of Object.entries(pkgs)) if (ts.length) {
+  const { pre, post } = pkgFlags(p)
+  console.log(`  ${p}: ${ts.join(' ')}`)
+  console.log(`    flags: ${[...pre, '--test', ...post].join(' ')}`)
+}
 if (scriptTests.length) console.log(`  scripts: ${scriptTests.join(' ')}`)
 console.log(hasSpec ? `  e2e: ${spec}` : `  e2e: none (no ${spec})`)
 if (dry) process.exit(0)
@@ -72,8 +85,8 @@ const run = (cmd, args, cwd) => {
 }
 for (const [p, ts] of Object.entries(pkgs)) {
   if (!ts.length) continue
-  const timeout = p === 'packages/server' ? ['--test-timeout=120000'] : []
-  run('pnpm', ['exec', 'tsx', ...(tsxArgs[p] || []), '--test', ...timeout, ...ts], p)
+  const { pre, post } = pkgFlags(p)
+  run('pnpm', ['exec', 'tsx', ...pre, '--test', ...post, ...ts], p)
 }
 if (scriptTests.length) {
   run('pnpm', ['exec', 'tsx', '--test', ...scriptTests.map((f) => join(root, f))], 'packages/server')

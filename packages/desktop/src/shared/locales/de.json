@@ -3690,7 +3690,7 @@
  "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.": "Damit erscheint sie nicht mehr in der Fortsetzungsliste von Claude Code. Eine importierte Sitzung behält ihre ursprüngliche.",
  "Soft pop": "Sanftes Plopp",
  "Some areas have custom permissions{v0}. They are set under Approvals by area below.": "Einige Bereiche haben eigene Berechtigungen{v0}. Sie werden unten unter „Freigaben nach Bereich“ festgelegt.",
- "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.": "Einige Modelle haben keinen bekannten Preis: Ihre Aufrufe werden gezählt, ihre Kosten erscheinen als $0, und Tageslimits berücksichtigen nur Modelle mit bekanntem Preis.",
+ "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.": "Einige Modelle haben keinen bekannten Preis: Ihre Aufrufe werden gezählt und ihre Kosten erscheinen als $0. Ist „Am Limit stoppen“ aktiviert, werden sie bei den Tageslimits mit einer Schätzung auf Spitzenmodell-Niveau gezählt.",
  "Some settings are managed by your organization and cannot be changed here.": "Einige Einstellungen werden von Ihrer Organisation verwaltet und können hier nicht geändert werden.",
  "Some tools were skipped or limited:": "Einige Tools wurden übersprungen oder eingeschränkt:",
  "Someone": "Jemand",

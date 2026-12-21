@@ -9,23 +9,35 @@ import { HttpError } from '../../util.js'
 import { isCliChat } from '../../providers/models.js'
 import type { PluginManifest } from '../types.js'
 import {
-  baseFor, cachedStatus, chatAt, detectRuntime, discoverLocal, embedAt, listAt, localQuickReady,
+  baseFor, cachedStatus, forgetResolvedBase, chatAt, detectRuntime, discoverLocal, embedAt, listAt, localQuickReady,
   pickRuntime, RUNTIME_IDS, RUNTIME_LABEL, setCachedStatus, type RuntimeId, type RuntimeRow,
 } from './runtime.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { rememberSecret } from '../../redact.js'
+import { noteModels } from '../../providers/registry.js'
 
-interface Saved { url: string; enc?: string; last4?: string }
+interface Saved { url: string; enc?: string; last4?: string; models?: string[] }
 const saved = (ctx: Ctx): Saved => {
   const raw = kvGet(ctx.db, 'local_endpoint')
   if (!raw) return { url: '' }
   try { return JSON.parse(raw) as Saved } catch { return { url: '' } }
+}
+/** Hand-typed model ids for a host whose list is missing or short: trimmed, deduped, at most 50, each at most 200 characters with no spaces. */
+export function cleanModelIds(raw: string[]): string[] {
+  const ids = [...new Set(raw.map((m) => m.trim()).filter(Boolean))]
+  if (ids.length > 50) throw new HttpError(400, 'At most 50 model ids')
+  for (const id of ids) {
+    if (id.length > 200) throw new HttpError(400, 'A model id is at most 200 characters')
+    if (/\s/.test(id)) throw new HttpError(400, `A model id has no spaces: ${id.slice(0, 40)}`)
+  }
+  return ids
 }
 /** The saved "Other server" address, else BOATHOUSE_LOCAL_URL (an OpenAI-compatible server, for example http://127.0.0.1:9090/v1). */
 export const endpointOf = (ctx: Ctx): string => saved(ctx).url || (process.env.BOATHOUSE_LOCAL_URL ?? '').trim().replace(/\/$/, '')
 export const localKey = (ctx: Ctx): string | undefined => {
   const s = saved(ctx)
   if (!s.enc) return undefined
-  try { return open(ctx.cfg.dataRoot, s.enc) } catch { return undefined }
+  try { const k = open(ctx.cfg.dataRoot, s.enc); rememberSecret(k); return k } catch { return undefined }
 }
 /** The key for a request about to go to `base`: the saved one only for the saved "Other server", never for Ollama, llama.cpp, LM Studio, MLX, LiteLLM or any other address. */
 export function keyForBase(ctx: Ctx, base: string): string | undefined {
@@ -33,11 +45,14 @@ export function keyForBase(ctx: Ctx, base: string): string | undefined {
   if (!url || !base || baseFor('openai-compat', url) !== base.replace(/\/$/, '')) return undefined
   return localKey(ctx)
 }
-export function saveEndpoint(ctx: Ctx, url: string, key?: string): void {
+export function saveEndpoint(ctx: Ctx, url: string, key?: string, models?: string[]): void {
   const prev = saved(ctx)
   const next: Saved = { url: url.replace(/\/$/, '') }
-  if (key) { next.enc = seal(ctx.cfg.dataRoot, key); next.last4 = key.slice(-4) }
+  if (key) { rememberSecret(key); next.enc = seal(ctx.cfg.dataRoot, key); next.last4 = key.slice(-4) }
   else if (prev.enc && prev.url && next.url === prev.url) { next.enc = prev.enc; next.last4 = prev.last4 } // a key belongs to the address it was typed for: a new or cleared address starts without one
+  const ids = models ?? prev.models
+  if (ids?.length) next.models = ids
+  forgetResolvedBase(prev.url); forgetResolvedBase(next.url)
   kvSet(ctx.db, 'local_endpoint', JSON.stringify(next))
 }
 
@@ -57,10 +72,10 @@ export function runtimeRows(ctx: Ctx): RuntimeRow[] {
 export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
   const base = () => baseFor(id, endpointOf(ctx))
   const key = () => (id === 'openai-compat' ? keyForBase(ctx, base()) : undefined) || 'local'
-  const live = () => detectRuntime(id, { endpoint: endpointOf(ctx) }).then((s) => { setCachedStatus(id, s); return s })
+  const live = () => detectRuntime(id, { endpoint: endpointOf(ctx), key: id === 'openai-compat' ? localKey(ctx) : undefined }).then((s) => { setCachedStatus(id, s); return s })
   const rt: LocalRuntime = {
     detect: live,
-    listModels: () => listAt(base()),
+    listModels: () => listAt(base(), fetch, id === 'openai-compat' ? localKey(ctx) : undefined),
     chat: (o) => chatAt(base(), o, key()),
     complete: (o) => chatAt(base(), { model: o.model, messages: [{ role: 'user', content: o.prompt }], signal: o.signal }, key()),
   }
@@ -130,7 +145,7 @@ export function warmLocalEmbed(ctx: Ctx): void {
 }
 
 export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
-  await Promise.all(RUNTIME_IDS.map(async (id) => setCachedStatus(id, await detectRuntime(id, { endpoint: endpointOf(ctx) }))))
+  await Promise.all(RUNTIME_IDS.map(async (id) => setCachedStatus(id, await detectRuntime(id, { endpoint: endpointOf(ctx), key: localKey(ctx) }))))
   return runtimeRows(ctx)
 }
 
@@ -143,10 +158,17 @@ const listed = new CtxWeakMap<{ at: number; models: LocalModel[] }>()
 export async function listedLocal(ctx: Ctx, fresh = false): Promise<LocalModel[]> {
   const hit = listed.get(ctx)
   if (!fresh && hit && Date.now() - hit.at < 30_000) return hit.models
-  const { models: found, status } = await discoverLocal({ chosen: ctx.slots.chosen('local-runtime'), endpoint: endpointOf(ctx) })
+  const endpoint = endpointOf(ctx)
+  const { models: found, status } = await discoverLocal({ chosen: ctx.slots.chosen('local-runtime'), endpoint, key: localKey(ctx) })
   for (const [id, st] of status) setCachedStatus(id, st)
-  served.set(ctx, new Map(found.map((m) => [m.id, m.base])))
-  const models = found.map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}) }))
+  // Hand-typed ids ride along even when the host has no working /models; a listed id wins a duplicate.
+  const have = new Set(found.map((m) => m.id))
+  const typedBase = baseFor('openai-compat', endpoint)
+  const typed: { id: string; label: string; base: string; contextWindow?: number }[] = endpoint ? (saved(ctx).models ?? []).filter((id) => !have.has(id)).map((id) => ({ id, label: id, base: typedBase })) : []
+  const all: { id: string; label: string; base: string; contextWindow?: number }[] = [...found, ...typed]
+  served.set(ctx, new Map(all.map((m) => [m.id, m.base])))
+  const models = all.map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}) }))
+  noteModels(models.map((m) => ({ ...m, pays: 'local' as const })))
   listed.set(ctx, { at: Date.now(), models })
   return models
 }
@@ -202,14 +224,16 @@ const local: PluginManifest = {
     app.get('/api/local-runtimes', async (c) => {
       const runtimes = await refreshRuntimes(ctx)
       const s = saved(ctx)
-      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
+      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, ...(s.last4 ? { last4: s.last4 } : {}), models: s.models ?? [], runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
     })
     app.put('/api/local-endpoint', async (c) => {
       const no = denyNonOwner(c); if (no) return no
-      const body = z.object({ url: z.string().trim().max(300), key: z.string().max(500).optional() }).parse(await c.req.json())
+      const body = z.object({ url: z.string().trim().max(300), key: z.string().max(500).optional(), models: z.array(z.string().max(200)).max(50).optional() }).parse(await c.req.json())
       if (body.url && !/^https?:\/\/\S+$/.test(body.url)) throw new HttpError(400, 'Enter an http address')
-      saveEndpoint(ctx, body.url, body.key)
-      setCachedStatus('openai-compat', await detectRuntime('openai-compat', { endpoint: body.url.replace(/\/$/, '') }))
+      const models = body.models ? cleanModelIds(body.models) : undefined
+      saveEndpoint(ctx, body.url, body.key, models)
+      listed.delete(ctx)
+      setCachedStatus('openai-compat', await detectRuntime('openai-compat', { endpoint: body.url.replace(/\/$/, ''), key: localKey(ctx) }))
       return c.json({ url: endpointOf(ctx) })
     })
   },

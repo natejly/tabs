@@ -290,3 +290,12 @@ test('ctxtoc: flag off leaves conversation_read and document_read out of the too
   const off = names(false), on = names(true)
   for (const n of ['ctx_search', 'conversation_read', 'document_read']) { assert.ok(!off.includes(n), n); assert.ok(on.includes(n), n) }
 })
+
+test('summary reviews are tagged source ctxindex, so their spend counts as Memory and not Approval checks', async () => {
+  const m = mk(true)
+  addFile(m.ctx, m.id, 'x.md', 'Hello there')
+  await m.sys(); await summariesIdle(m.ctx)
+  assert.equal(m.claude.reviews.length, 1)
+  assert.equal(m.claude.reviews[0]!.source, 'ctxindex')
+  m.cleanup()
+})

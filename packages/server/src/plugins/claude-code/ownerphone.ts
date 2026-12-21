@@ -2,10 +2,11 @@ import type { Ctx } from '../../ctx.js'
 
 /** The home device, or a paired iPhone: the phone is the owner away from the Mac. Other device tokens (the side panel) stay out. Returns the refusal, or undefined. */
 export const ownerOrPhone = (ctx: Ctx, c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => {
-  const p = c.get('principal') as { kind: string; deviceId?: string } | undefined
+  const p = c.get('principal') as { kind: string; deviceId?: string; platform?: string } | undefined
   if (p?.kind === 'owner') return undefined
   const row = p?.kind === 'device' && p.deviceId ? ctx.store<{ id: string; platform: string; revokedAt?: number }>('devices').get(p.deviceId) : undefined
-  return row?.platform === 'ios' && !row.revokedAt ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
+  // The principal's platform is the stored row's, or `ios` for a phone relayed over a link (its row is the link's): the stored row is never the client's claim (pairing refuses `ios` for a code not minted as a phone code).
+  return row && !row.revokedAt && (row.platform === 'ios' || p?.platform === 'ios') ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
 }
 
 /** What a paired phone may ask of a session another server owns: exactly the routes it may use on this server's own sessions (P05a). Anything else stays owner only. */
