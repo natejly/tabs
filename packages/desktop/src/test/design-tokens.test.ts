@@ -177,17 +177,19 @@ test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () =>
 })
 
 // PR fix/bubbles-composer: composer, bubbles, column and type (measured by e2e/pr/fix-bubbles-composer.spec.ts).
-const composerCss = strip('components/composer-fidelity.css')
+const composerCss = strip('components/composer-shell.css') + strip('components/composer-fidelity.css')
 const globalCss = strip('styles.css') + strip('glass.css') + strip('openbot.css')
 test('type tokens are whole px and the column is 960', () => {
   for (const [, n] of strip('styles.css').matchAll(/--fs-\d+:\s*([\d.]+)px/g)) assert.ok(Number.isInteger(Number(n)), `--fs ${n}`)
   assert.match(strip('styles.css'), /--col-w:\s*960px/)
   assert.match(strip('styles.css'), /--chat-col:\s*var\(--col-w\)/)
 })
-test('composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons', () => {
-  assert.match(composerCss, /\.composer\.composer \{ min-height: 48px; padding: 7px;[^}]*border-radius: 16px;[^}]*box-shadow: none/)
-  assert.match(composerCss, /\.composer\.composer:focus-within \{ border-color: var\(--text-2\); box-shadow: none; \}/)
-  assert.match(composerCss, /\.btn\.btn\.icon[^{]*\{[^}]*width: 32px; height: 32px;[^}]*border-radius: 8px/)
+// The unified ComposerShell (composer-shell.css) replaced the old .composer box: radius 16, flat, focus is a neutral fill (no border colour), 28px radius-8 buttons, round send.
+test('composer: radius 16, flat, neutral focus fill, 28px radius-8 buttons', () => {
+  assert.match(composerCss, /\.cshell\.cshell \{[^}]*border-radius: 16px;[^}]*box-shadow: none/)
+  assert.match(composerCss, /\.cshell\.cshell:focus-within \{ background: color-mix\(in srgb, var\(--surface-2\) 93%, var\(--text\)\); \}/)
+  assert.match(composerCss, /\.cshell-icon \{[^}]*width: 28px; height: 28px;[^}]*border-radius: 8px/)
+  assert.match(composerCss, /\.cshell-send:not\(#x\) \{[^}]*border-radius: 50%/)
   assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
   assert.doesNotMatch(composerCss, /bot-ring/)
 })
@@ -202,7 +204,7 @@ test('chat status pulses all use dot-pulse; the status text shimmer is the only 
   const sc = strip('styles.css')
   const clipped = [...sc.matchAll(/([^{}]+)\{[^{}]*background-clip: text[^{}]*\}/g)].map((m) => m[1]!.trim())
   assert.deepEqual(clipped, ['.shimmer'])
-  assert.match(sc, /\.shimmer \{[^}]*linear-gradient\(90deg, var\(--text-2\) 0%, var\(--text-2\) 40%, var\(--text\) 50%[^}]*animation: shimmer-text 2s linear infinite/)
+  assert.match(sc, /\.shimmer \{[^}]*linear-gradient\(90deg, var\(--text-2\) 0%, var\(--text-2\) 40%, var\(--text\) 50%[^}]*animation: shimmer-text 2s steps\(30\) infinite/)
   assert.doesNotMatch(sc, /\.skeleton[^{]*\{[^}]*gradient/)
   assert.match(sc, /prefers-reduced-motion: reduce\) \{[^\n]*\.shimmer \{ background: none; -webkit-text-fill-color: currentColor; \}/)
 })
