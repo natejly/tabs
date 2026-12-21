@@ -32,6 +32,29 @@ test('todos: the latest list of the session itself, normalised; a subagent list 
   assert.deepEqual(todosOf([]), [])
   assert.deepEqual(todosFrom('cut string'), []) // a capped input is a string
 })
+test('todos: Claude Code task tools build the checklist (ids from results, updates by taskId, deleted leaves), and are not transcript rows', () => {
+  const e = ev(
+    { kind: 'tool_use', id: 'w', name: 'TodoWrite', input: { todos: [{ content: 'old list', status: 'pending' }] } },
+    { kind: 'tool_use', id: 'a', name: 'TaskCreate', input: { subject: 'Read the code', description: 'long', activeForm: 'Reading the code' } },
+    { kind: 'tool_result', toolUseId: 'a', tail: 'Task #7 created successfully: Read the code', isError: false },
+    { kind: 'tool_use', id: 'b', name: 'TaskCreate', input: { subject: 'Write the fix' } }, // no result yet: the next number
+    { kind: 'tool_use', id: 'c', name: 'TaskCreate', input: { subject: 'Drop me' } },
+    { kind: 'tool_result', toolUseId: 'c', tail: 'Task #9 created successfully: Drop me', isError: false },
+    { kind: 'tool_use', id: 'd', name: 'TaskCreate', agent: 'tester', input: { subject: 'a subagent task' } },
+    { kind: 'tool_use', id: 'u1', name: 'TaskUpdate', input: { taskId: '7', status: 'completed' } },
+    { kind: 'tool_use', id: 'u2', name: 'TaskUpdate', input: { taskId: '8', status: 'in_progress', activeForm: 'Writing the fix' } },
+    { kind: 'tool_use', id: 'u3', name: 'TaskUpdate', input: { taskId: '9', status: 'deleted' } },
+    { kind: 'tool_use', id: 'u4', name: 'TaskUpdate', input: { taskId: '99', status: 'completed' } }, // unknown id: ignored
+    { kind: 'tool_use', id: 'l', name: 'TaskList', input: {} },
+  )
+  const t = todosOf(e)
+  assert.deepEqual(t.map((x) => [x.content, x.status]), [['Read the code', 'completed'], ['Write the fix', 'in_progress']])
+  assert.deepEqual(todoSummary(t), { done: 1, total: 2, current: 'Writing the fix' })
+  assert.equal(buildRows(e).some((r) => r.kind === 'tool'), false) // the checklist is their view
+  assert.equal(buildRows(ev({ kind: 'tool_use', id: 'o', name: 'TaskOutput', input: { task_id: 'x' } })).some((r) => r.kind === 'tool'), true) // background-task tools stay rows
+  // a TodoWrite after the task calls is the newer list
+  assert.deepEqual(todosOf([...e, ...ev({ kind: 'tool_use', id: 'z', name: 'TodoWrite', input: { todos: [{ content: 'fresh', status: 'pending' }] } })]).map((x) => x.content), ['fresh'])
+})
 test('subagent calls carry their label on the row, and a Task call names the subagent type', () => {
   const rows = buildRows(ev({ kind: 'tool_use', id: 't', name: 'Task', input: { subagent_type: 'reviewer', description: 'check it' } }, { kind: 'tool_use', id: 'b', name: 'Bash', agent: 'reviewer', input: { command: 'ls' } })) as { summary: string; agent?: string }[]
   assert.equal(rows[0]!.summary, 'Subagent reviewer: check it')
