@@ -8,6 +8,7 @@ import { bytesText, groupByCategory, mbText, rateText, type Resources } from '..
 import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec } from './common'
 import { t, tn, localeTag } from '../../../shared/i18n'
+import { clock } from '../lib/timeFormat'
 
 const WINDOWS = [{ value: String(5 * 60_000), get label() { return t('Last 5 minutes') } }, { value: String(15 * 60_000), get label() { return t('Last 15 minutes') } }, { value: String(60 * 60_000), get label() { return t('Last hour') } }]
 
@@ -52,7 +53,7 @@ export function ResourceMonitor() {
       <Sec title={t('Resource monitor')} setting="diagnostics.resources" actions={<><Button size="sm" onClick={load}>{t('Refresh')}</Button><Button size="sm" onClick={retry}>{t('Retry monitor')}</Button></>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {d && !d.health.ok && <p className="hint">{tn(d.health.failures, 'The monitor could not read the process list{v0}. It has failed {n} time in a row. Retry monitor tries again now.', 'The monitor could not read the process list{v0}. It has failed {n} times in a row. Retry monitor tries again now.', { v0: d.health.lastError ? `: ${d.health.lastError}` : '' })}</p>}
-        {d && d.health.ok && d.health.lastOkAt && <p className="hint">{t('Collection is healthy. Last reading {v0}.', { v0: new Date(d.health.lastOkAt).toLocaleTimeString(localeTag()) })}</p>}
+        {d && d.health.ok && d.health.lastOkAt && <p className="hint">{t('Collection is healthy. Last reading {v0}.', { v0: clock(d.health.lastOkAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })}</p>}
         {r && (
           <table className="diag-table" aria-label={t('Footprint of Tabs on this computer')}>
             <thead><tr><th>{t('Part')}</th><th>{t('Processes')}</th><th>{t('CPU')}</th><th>{t('Memory')}</th><th>{t('Disk I/O')}</th></tr></thead>
