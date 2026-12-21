@@ -12,7 +12,7 @@ import { FakeClaude, makeCtx } from './testutil.js'
 import { upgradeListener } from './upgrade.js'
 
 // Every route the server mounts must refuse an unauthenticated caller unless it is on this list. Public routes authenticate themselves (pairing code, hook secret, machine credential).
-const PUBLIC = new Set(['/health', '/hooks/:id', '/open', '/pair/complete', '/capture', '/claude-code-hook/:id', '/api/ssh/askpass']) // askpass: loopback and a one-run secret (sshenv)
+const PUBLIC = new Set(['/health', '/hooks/:id', '/open', '/pair/complete', '/capture', '/claude-code-hook/:id', '/api/ssh/askpass', '/device-proof']) // device-proof: a hash-keyed answer for the desktop choosing a route; askpass: loopback and a one-run secret (sshenv)
 const isPublic = (path: string) => PUBLIC.has(path) || path.startsWith('/uc/') || path === '/uc'
 
 test('auth surface: every non-public route is 401 without a token and with a bogus one', async () => {

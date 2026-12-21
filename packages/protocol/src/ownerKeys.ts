@@ -6,7 +6,7 @@
 /** Top-level Settings keys: trust, spend, model routing and who may run what. */
 export const OWNER_SETTINGS_KEYS = [
   'customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins',
-  'allowUnsignedPlugins', 'workflowsEnabled', 'pluginCatalog', 'allowWebhooks', 'holdWebhooks', 'routineGateScripts', 'agentSchedules', 'agentBox', 'runOn',
+  'allowUnsignedPlugins', 'workflowsEnabled', 'pluginCatalog', 'allowWebhooks', 'holdWebhooks', 'autoUpdateProviders', 'providerUpdateChecks', 'routineGateScripts', 'agentSchedules', 'agentBox', 'runOn',
   'instanceName', 'modelOverrides', 'usageConfig', 'usageSources', 'reviewerModel', 'fallbackModel',
 ] as const
 /** Owner-only members of `settings.loop` (the prompt, and the round and subagent budgets). */
