@@ -42,7 +42,7 @@ export function menuPatches(s: MenuState, packaged: boolean): { labels: Patch[];
     { id: ID.reload, enabled: web }, { id: ID.hardReload, enabled: web }, { id: ID.stop, enabled: web }, { id: ID.zoom, enabled: web },
     { id: ID.back, enabled: !web || s.canBack }, { id: ID.forward, enabled: !web || s.canForward },
     { id: ID.layoutChat, checked: s.layout === 'chat' }, { id: ID.layoutSplit, checked: s.layout === 'split' }, { id: ID.layoutFull, checked: s.layout === 'full' },
-    ...CODING_IDS.map((id) => ({ id, enabled: s.sessionFront })),
+    ...CODING_IDS.map((id) => ({ id, enabled: SCOPE_ONLY.includes(id) ? s.scope === 'coding' : s.sessionFront })),
     ...[ID.devOnly, `${ID.devOnly}.sep`, `${ID.devOnly}.tools`].map((id) => ({ id, visible: !packaged || s.dev })),
   ]
   return { labels, flags }
@@ -60,8 +60,9 @@ const FILE = [['new', 'New Chat'], ['newnote', 'New Note']] as const
 const FILE2 = [['open', 'Open…'], ['popout', 'Pop Out'], ['pinthread', 'Pin Thread']] as const
 const GO = [['files', 'Library'], ['details', 'Details'], ['code', 'Coding'], ['approval', 'Next Approval'], ['composer', 'Focus Message Box'], ['prevbot', 'Previous Bot'], ['nextbot', 'Next Bot'], ['stop', 'Stop Run'], ['settle', 'Settle Session']] as const
 const CODING = [['openeditor', 'Open in Editor'], ['copypr', 'Copy PR Link'], ['copyprnum', 'Copy PR Number'], ['wsmode', 'Switch Workspace Mode'], ['wtthread', 'New Worktree Thread'], ['modelprev', 'Previous Provider'], ['modelnext', 'Next Provider']] as const
-/** Go > Coding Actions: every item acts on the session in front (SessionKeys), so each follows `sessionFront`. */
+/** Go > Coding Actions: each item follows the place its handler acts. Open in Editor, PR link and number, New Worktree Thread (SessionKeys) and Previous/Next Provider (the session's model picker) need the session in front. Switch Workspace Mode is handled by the start box in the Sessions pane, so it follows the coding scope. */
 export const CODING_IDS: readonly string[] = CODING.map(([id]) => `chord.${id}`)
+const SCOPE_ONLY: readonly string[] = ['chord.wsmode']
 const PANES = [['split', 'Split with Previous Tab'], ['splitright', 'Split Right'], ['splitdown', 'Split Below'], ['prevpane', 'Previous Pane'], ['nextpane', 'Next Pane']] as const
 const APPEARANCE = [['theme', 'Theme…'], ['thememode', 'Cycle Appearance'], ['themeeditor', 'Theme Editor…'], ['themerescue', 'Theme Rescue']] as const
 const SECTION_NAMES = [msg('Chat'), msg('Library'), msg('Settings')]
