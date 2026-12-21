@@ -76,8 +76,38 @@ export interface ReviewRequest {
   paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
 }
 
+/** A one-shot, small, non-streamed text completion (no tools, no history). */
+export interface CompletionRequest {
+  model: string
+  /** The text to continue, already framed by the caller. */
+  prompt: string
+  /** Text after the insertion point, for clients that can use it. */
+  suffix?: string
+  system?: string
+  /** Required: a completion is always small. */
+  maxTokens: number
+  stop?: string[]
+  signal?: AbortSignal
+  /** Required: the usage ledger source. */
+  source: string
+  agentId?: string
+  /** Set by the budget wrapper; the real client reports the call's token usage through it. */
+  onUsage?: (t: Tokens) => void
+  /** Set by the provider client: which connection paid, and a chat notice if it switched. */
+  paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
+}
+export interface Completion {
+  text: string
+  /** True when the reply hit `maxTokens`. */
+  truncated: boolean
+}
+
 /** Everything the server needs from Claude. Tests inject a fake. */
 export interface ClaudeClient {
+  /** One-shot short completion. Optional so fakes and clients that cannot do it omit it. */
+  complete?(req: CompletionRequest): Promise<Completion>
+  /** How quickly `complete` answers on this model: `no` when it cannot. A pure lookup, never guarded. */
+  canComplete?(model: string): 'fast' | 'slow' | 'no'
   stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage>
   /** One-shot structured output; returns the parsed JSON. */
   review(req: ReviewRequest): Promise<unknown>
@@ -329,6 +359,9 @@ export interface Guards {
   onFallback?(info: { agentId: string | undefined; sessionId: string | undefined; signal: AbortSignal | undefined; from: string; to: string }): void
 }
 
+/** Sources whose budget refusal is silent: the call throws BudgetError but writes no audit row, pauses no Bot and raises no alert. Mutable on purpose: a plugin adds its own source at load. */
+export const SILENT_BUDGET_SOURCES = new Set<string>(['activity', 'botid', 'crew-floor', 'crew-novelty', 'thread-title'])
+
 /** Calls that are background or cosmetic: a different model answering them would cost more than the line is worth. */
 const NO_FALLBACK_SOURCES = new Set(['activity', 'botid', 'crew-floor', 'crew-novelty', 'triage', 'thread-title'])
 /** A failure the fallback model may answer: what retries already treat as transient, plus a rate limit that outlasted its backoff. Never auth, config, quota, refusal or invalid-request errors. */
@@ -362,7 +395,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     if (g.settings().halted) throw new HaltedError('Tabs is stopped. Resume in Settings.')
     const over = g.usage.check(agentId, { source, model })
     if (!over) return
-    if (source === 'activity' || source === 'botid' || source === 'crew-floor' || source === 'crew-novelty' || source === 'thread-title') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
+    if (SILENT_BUDGET_SOURCES.has(source)) throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
     if (over.scope === 'total' || over.scope === 'bot') {
       g.usage.pause(over.scope === 'total' ? '' : agentId!, { daily: true })
@@ -472,6 +505,26 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       })
       return out
     },
+    ...(inner.complete && {
+      async complete(req: CompletionRequest) {
+        before(req.agentId, req.source, req.model)
+        const t0 = Date.now()
+        let tokens: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
+        const sent: CompletionRequest = { ...req }
+        // No retry loop and no fallback model: a dropped completion is not worth a second call.
+        sent.onUsage = (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source: req.source, model: req.model, tokens: t, billing: billingOf(req.model, sent.paid), ...why(sent.paid) }) }
+        const out = await inner.complete!(sent)
+        const latencyMs = Date.now() - t0
+        const billing = billingOf(req.model, sent.paid)
+        g.trace?.({
+          type: 'model', model: req.model, agentId: req.agentId, source: req.source, latencyMs, ttftMs: latencyMs, child: false, billing,
+          input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
+          cacheHit: tokens.cacheRead > 0, costUsd: billing === 'subscription' ? 0 : estimateUsd(req.model, tokens),
+        })
+        return out
+      },
+    }),
+    ...(inner.canComplete && { canComplete: (m: string) => inner.canComplete!(m) }),
     ...(inner.limitedUntil && { limitedUntil: (m: string, s: string) => inner.limitedUntil!(m, s) }),
     ...(inner.runsUnattended && { runsUnattended: (m: string, s: string) => inner.runsUnattended!(m, s) }),
     ...(inner.prewarm && {
