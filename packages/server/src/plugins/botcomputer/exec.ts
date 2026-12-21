@@ -10,7 +10,7 @@ import { push } from '../notify/push.js'
 import { diskUsage, ensureHome, forgetUsage, homeOf, resolveIn } from './home.js'
 import { classify, isProtectedBranch, type RiskKind } from './policy.js'
 import { hostedElsewhere, remoteInfoOf } from './remote.js'
-import { run, running, stopAll, tailOf, logFile, LIMITS, type ProcRec } from './procs.js'
+import { cloneArgv, run, running, stopAll, tailOf, logFile, LIMITS, type ProcRec } from './procs.js'
 import { actionsOf, logActivity, saveSettings, settingsOf, type BotComputer, type QueuedAction } from './state.js'
 
 export const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
@@ -55,9 +55,13 @@ export { gitBranch }
 
 export interface ExecIn { agentId: string; command: string; cwd?: string; bg?: boolean; timeoutSec?: number; tainted: boolean; source?: string }
 
+/** The longest command an approval card holds: the card shows all of it, and a longer one is refused rather than cut. */
+export const CARD_MAX = 4000
 /** Queue a risky action for the owner: durable, no timeout, a card in the inbox and a phone push. */
 export function queueAction(ctx: Ctx, a: { agentId: string; kind: QueuedAction['kind']; command: string; cwd: string; risk: RiskKind; why: string; title: string; tainted: boolean }): QueuedAction {
-  const rec: QueuedAction = { id: uid(), ...a, command: redactSecrets(a.command).slice(0, 4000), createdAt: Date.now(), status: 'pending' }
+  const command = redactSecrets(a.command)
+  if (command.length > CARD_MAX) throw new Error(`That command is ${command.length} characters. The owner can read at most ${CARD_MAX} on the approval card, so it is not queued: put the steps in a script file in your folder and run the file.`)
+  const rec: QueuedAction = { id: uid(), ...a, command, createdAt: Date.now(), status: 'pending' }
   actionsOf(ctx).put(rec)
   logActivity(ctx, a.agentId, 'queued', `Waiting for your OK: ${a.title} (${a.why})`, true)
   publishAction(ctx, rec)
@@ -65,10 +69,16 @@ export function queueAction(ctx: Ctx, a: { agentId: string; kind: QueuedAction['
   void push(ctx, a.agentId, { title: `${name} needs you`, message: a.title.slice(0, 120), urgent: a.risk === 'push_protected' || a.risk === 'spend', click: `boathouse://chat/${a.agentId}`, id: `botaction:${rec.id}` }).catch(() => {})
   return rec
 }
-export const publishAction = (ctx: Ctx, a: QueuedAction): void => void ctx.inbox.publish(actionItem(a))
-export function actionItem(a: QueuedAction): InboxPublish {
+export const publishAction = (ctx: Ctx, a: QueuedAction): void => void ctx.inbox.publish(actionItem(ctx, a))
+/** Where an approved command runs, as plain fact for the card. Approved commands skip the sandbox on this computer (they use the owner's git and gh sign-in); on a linked computer they run in its sandbox only when it has one. */
+const placeNote = (ctx: Ctx, agentId: string): string => {
+  if (!hostedElsewhere(ctx, agentId)) return 'It runs on this computer outside the sandbox, with your own git and gh sign-in.'
+  const iso = remoteInfoOf(agentId)?.isolation
+  return iso === 'sandbox' ? 'It runs on the linked computer inside its sandbox.' : 'It runs on the linked computer with no sandbox, as the user that runs Tabs there.'
+}
+export function actionItem(ctx: Ctx, a: QueuedAction): InboxPublish {
   return ({
-    id: `botaction:${a.id}`, pluginId: 'botcomputer', agentId: a.agentId, kind: 'approval', title: a.title, summary: `${a.why.replace(/\.$/, '')}. Command: ${a.command.slice(0, 300)}${a.tainted ? '. The Bot had read content from outside (a watch event) before it asked.' : ''}`,
+    id: `botaction:${a.id}`, pluginId: 'botcomputer', agentId: a.agentId, kind: 'approval', title: a.title, summary: `${a.why.replace(/\.$/, '')}. Command:\n${a.command}\n${placeNote(ctx, a.agentId)}${a.tainted ? ' The Bot had read content from outside (a watch event) before it asked.' : ''}`,
     actionable: a.status === 'pending', href: `chat/${a.agentId}`,
     actions: [{ id: 'approve', label: 'Approve', style: 'primary', ownerOnly: true }, { id: 'deny', label: 'Deny', style: 'danger', ownerOnly: true }],
     createdAt: a.createdAt,
@@ -152,11 +162,11 @@ export async function cloneForBot(ctx: Ctx, i: { agentId: string; source: string
     const q = queueAction(ctx, { agentId: i.agentId, kind: 'shell', command: `git clone ${shq(src)}`, cwd: home, risk: 'network', why: 'Cloning a new remote after reading untrusted content could carry data out', title: `Clone ${src.slice(0, 80)}`, tainted: true })
     return `Not cloned yet: queued for the owner (request ${q.id.slice(0, 8)}).`
   }
-  const name = (i.name ?? path.basename(src).replace(/\.git$/, '')).replace(/[^\w.-]/g, '_').slice(0, 60) || 'repo'
+  const name = (i.name ?? path.basename(src).replace(/\.git$/, '')).replace(/[^\w.-]/g, '_').replace(/^[^\w]+/, '').slice(0, 60) || 'repo'
   const dest = path.join(home, 'repos', name)
   if (!hostedElsewhere(ctx, i.agentId) && fs.existsSync(dest)) throw new Error(`repos/${name} already exists. Use it, or pick another name.`)
-  const cmd = `git -c core.hooksPath=/dev/null -c protocol.ext.allow=never clone --quiet ${shq(source)} ${shq(`repos/${name}`)}`
-  const r = await run(ctx, { agentId: i.agentId, command: cmd, cwd: home, timeoutMs: 180_000, noSandbox: true }, signal)
+  const argv = cloneArgv(source, name)
+  const r = await run(ctx, { agentId: i.agentId, command: argv.map(shq).join(' '), argv, cwd: home, timeoutMs: 180_000, noSandbox: true }, signal)
   logActivity(ctx, i.agentId, 'run', `Cloned ${src.slice(0, 100)} into repos/${name} (exit ${r.exitCode})`, false)
   if (r.exitCode !== 0) throw new Error(`git clone failed:\n${r.output.slice(-800)}`)
   return `Cloned into repos/${name}. Work on a branch named bot/<topic>; use ws_run with cwd "repos/${name}".`

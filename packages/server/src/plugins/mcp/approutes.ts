@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import type { Target } from '../../tools/types.js'
 import { cap, errMsg, HttpError, uid } from '../../util.js'
-import { allowOf, apps, buildCsp, contextText, resultOf, withCsp, type AppRec } from './app.js'
+import { allowOf, apps, checkViewSize, buildCsp, contextText, resultOf, withCsp, type AppRec } from './app.js'
 import { allow, limits, pluginId, servers, session, toolNames } from './servers.js'
 import { presentMcp } from './present.js'
 import { touch } from './stdio.js'
@@ -33,6 +33,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/apps/mcp/app/:ref', (c) => {
     const no = denyNonOwner(c); if (no) return no
     const { rec, server } = load(ctx, c.req.param('ref'))
+    checkViewSize(rec.view.html)
     const csp = buildCsp(rec.view.csp)
     return c.json({ agentId: rec.agentId, title: rec.title, server: server.name, html: withCsp(rec.view.html, csp), csp, allow: allowOf(rec.view.permissions), permissions: rec.view.permissions ?? {}, toolInput: rec.input, toolResult: rec.result, tool: { name: rec.tool } })
   })
