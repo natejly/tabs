@@ -1,0 +1,20 @@
+// NM-S1 round 4: the coding-session header and the sidebar pressure pill must not clip or overlap at 760 px.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const css = (p: string) => readFileSync(new URL(`../renderer/src/${p}`, import.meta.url), 'utf8')
+
+test('the host pressure notice stretches inside the centring rail instead of overflowing it', () => {
+  const rule = css('components/hostpressure.css').split('\n').find((l) => l.startsWith('.hp {')) ?? ''
+  assert.match(rule, /align-self:\s*stretch/)
+  assert.match(rule, /min-width:\s*0/)
+})
+
+test('the session header keeps controls whole, wraps when narrow, and gives the title a floor', () => {
+  const tab = css('plugins/claude-code/tab/tab.css')
+  assert.match(tab, /\.ct-head \.open-in-editor\s*\{[^}]*flex:\s*none[^}]*white-space:\s*nowrap/)
+  assert.match(tab, /\.ct-head \.env-picker\s*\{[^}]*flex:\s*none/)
+  assert.match(tab, /\.ct-head \.ct-title\s*\{[^}]*min-width:\s*min\(12ch/)
+  assert.match(tab, /@container \(max-width: 760px\)\s*\{[^}]*\.ct-row:first-child\s*\{\s*flex-wrap:\s*wrap/)
+})
