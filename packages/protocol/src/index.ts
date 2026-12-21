@@ -286,7 +286,7 @@ export interface Settings {
   providerUpdateChecks: boolean
   /** Update an outdated coding CLI by itself once its release is a day old and no Bot or session is working. */
   autoUpdateProviders: boolean
-  /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
+  /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). Off by default: a Mac app quits on Cmd+Q. */
   warnBeforeQuit: boolean
   /** With the switch above on: `hold` = hold Cmd+Q or press it twice (today's behaviour), `double` = press it twice only. */
   quitMode: 'hold' | 'double'
@@ -738,7 +738,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateChannel: 'stable',
   providerUpdateChecks: true,
   autoUpdateProviders: false,
-  warnBeforeQuit: true,
+  warnBeforeQuit: false,
   quitMode: 'hold',
   powerCheckSeconds: 60,
   powerProfile: 'balanced',
@@ -2222,6 +2222,8 @@ export interface LocalSettings {
   halted?: boolean
   /** Desktop only: show Tasks, Routines, models and approval controls; absent = off. */
   devMode?: boolean
+  /** Desktop only: the app theme setting main last heard (a built-in id or 'system'); the next launch paints its window background from it before the page loads. */
+  theme?: string
   /** Desktop only: with a remote server active, never fall back to this Mac's own server (the app runs as a thin client). */
   remoteOnly?: boolean
   /** Pre-rename name of `devMode`; read as a fallback only. */
@@ -2826,6 +2828,8 @@ export interface DesktopApi {
   taskManager?: { list(): Promise<{ pid: number; name: string; kind: 'page' | 'app' | 'process'; memoryMB: number; cpu: number; canEnd: boolean }[]>; end(pid: number): Promise<boolean> }
   /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
   onQuitHint?(cb: () => void): () => void
+  /** The traffic lights' real place (macOS): origin x, centre y and cluster width in CSS px, sent after the window shows and after each reload. */
+  onChromeMetrics?(cb: (m: { x: number; cy: number; w: number }) => void): () => void
   /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
   onCodeToast?(cb: (t: { target: string; text: string }) => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
@@ -3825,3 +3829,4 @@ export * from './browsersources.js'
 export * from './browsershim.js'
 export * from './voice/prose.js'
 export * from './workflows.js'
+export * from './ownerKeys.js'
