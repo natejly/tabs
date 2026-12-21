@@ -13,11 +13,18 @@ export const panelSurfaces = (): PanelSurface[] => [...list].sort((a, b) => a.or
 export const surfaceRows = (env: SurfaceEnv): { id: string; label: string; icon: IconName; reason: string | null }[] => panelSurfaces().map((s) => ({ id: s.id, label: s.label, icon: s.icon, reason: s.unavailable(env) }))
 
 const noGit = (c: SurfaceEnv): string | null => (c.session.vcs === 'none' ? 'This folder is not a git repository' : null)
+/** A session shows the Pull request view (header button and "+" row alike) when it has git, a branch and a forge. A session with no `ship` yet still qualifies: the view lists linked PRs and has a Link box. */
+export const canPr = (s: Pick<CodeSession, 'vcs' | 'branch' | 'ship'>): boolean => s.vcs !== 'none' && !!s.branch && !s.ship?.noForge
+const prReason = (c: SurfaceEnv): string | null => noGit(c) ?? (c.session.ship?.noForge ? "This folder's origin has no pull requests" : null)
 registerPanelSurface({ id: 'files', label: 'Files', icon: 'folder', order: 1, unavailable: () => null, open: (c) => c.openView('files') })
 registerPanelSurface({ id: 'diff', label: 'Diff', icon: 'filediff', order: 2, unavailable: noGit, open: (c) => c.openView('diff') })
 registerPanelSurface({ id: 'terminal', label: 'Terminal', icon: 'terminal', order: 3, unavailable: () => null, open: (c) => c.openView('terminal') })
 registerPanelSurface({ id: 'subagents', label: 'Subagents', icon: 'chat', order: 4, unavailable: (c) => (c.agents.length ? null : 'No subagent is running in this session'), open: (c) => { const a = c.agents[0]; if (a) c.openSub(a.id, a.label) } })
-registerPanelSurface({ id: 'pr', label: 'Pull request', icon: 'branch', order: 5, unavailable: (c) => noGit(c) ?? (c.devMode ? null : 'Turn on Dev mode to see pull requests here'), open: (c) => c.openView('pr') })
+registerPanelSurface({ id: 'pr', label: 'Pull request', icon: 'branch', order: 5, unavailable: prReason, open: (c) => c.openView('pr') })
+/** The cross-repo pages open from the same "+" (kind `pulls` / `issues`, ref `all`; both scoped coding by GP-1). */
+const allPage = (id: string, label: string, kind: 'pulls' | 'issues', order: number, icon: IconName): PanelSurface => ({ id, label, icon, order, unavailable: (c) => (c.hasKind(kind) ? null : kind === 'pulls' ? 'Pull requests are not available in this build' : 'Issues are not available in this build'), open: (c) => c.openKind(kind, 'all', label) })
+registerPanelSurface(allPage('pulls-all', 'Pull requests (all)', 'pulls', 6.5, 'branch'))
+registerPanelSurface(allPage('issues-all', 'Issues (all)', 'issues', 6.6, 'file'))
 // ponytail: placeholders until the Issues page (P79) and durable workflows (P82) merge; they re-register under these ids with a real tab.
 registerPanelSurface({ id: 'issue', label: 'Issue', icon: 'file', order: 6, unavailable: (c) => (c.hasKind('issue') ? null : 'Issues are not available in this build'), open: (c) => c.openKind('issue', c.session.id, `Issue · ${c.session.title}`) })
 registerPanelSurface({ id: 'workflow', label: 'Workflow run', icon: 'redo', order: 7, unavailable: (c) => (c.hasKind('workflow') ? null : 'Workflows are not available in this build'), open: (c) => c.openKind('workflow', c.session.id, `Workflow run · ${c.session.title}`) })
