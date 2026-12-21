@@ -204,6 +204,20 @@ test('settings migration: stored Bot tool calls are hidden once; turning them on
   } finally { cleanup() }
 })
 
+test('codeTheme: empty follows the app; a built-in or custom id is kept; anything else is refused on write and dropped on read', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    assert.equal(ctx.settings.get().codeTheme, '')
+    assert.equal(ctx.settings.put({ codeTheme: 'nord' }, 'owner').codeTheme, 'nord')
+    assert.equal(ctx.settings.put({ theme: 'light' }, 'owner').codeTheme, 'nord') // another save keeps it
+    assert.equal(ctx.settings.put({ codeTheme: 'custom-mine' }, 'owner').codeTheme, 'custom-mine')
+    for (const bad of ['system', 'no-such-theme']) assert.throws(() => ctx.settings.put({ codeTheme: bad }, 'owner'))
+    kvSet(ctx.db, 'settings', JSON.stringify({ codeTheme: 'no-such-theme' }))
+    assert.equal(ctx.settings.get().codeTheme, '')
+    assert.equal(ctx.settings.put({ codeTheme: '' }, 'owner').codeTheme, '')
+  } finally { cleanup() }
+})
+
 test('Liquid Glass: on at 80 by default; opacity clamps on read and rejects out of range on write', () => {
   const { ctx, cleanup } = mk()
   assert.equal(ctx.settings.get().liquidGlass, true)
