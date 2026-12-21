@@ -2,15 +2,19 @@ import { useEffect, useRef } from 'react'
 import { useDevMode } from './devMode'
 import { currentItem, layoutOf, useStage, type StageState } from './stage'
 import { useRailHidden } from './railHidden'
+import { isSessionItem } from './sessionItem'
+import { frontScope } from './tabScope'
 
 type CloseTarget = 'tab' | 'thread' | 'window'
 /** What the menu bar shows of this window (main/appMenu.ts MenuState, minus full screen, which main knows). Pure, so a test reads it. */
 export function menuStateOf(st: StageState, railHidden: boolean, dev: boolean, nav: { back: boolean; fwd: boolean }) {
   const item = st.shown ? currentItem(st) : undefined
   const hasBrowserTab = item?.kind === 'web'
-  const closeTarget: CloseTarget = !item ? 'window' : item.kind === 'code' ? 'thread' : 'tab'
+  const closeTarget: CloseTarget = !item ? 'window' : isSessionItem(item) ? 'thread' : 'tab'
   const l = layoutOf(st)
-  return { hasBrowserTab, hasThread: !!item, closeTarget, stage: st.shown, layout: l === 'hidden' ? 'chat' as const : l, sidebar: !railHidden, dev, canBack: nav.back, canForward: nav.fwd }
+  // The session chords read the current item whether or not the Stage is shown (SessionKeys), so the menu's session flag does too.
+  const sessionFront = isSessionItem(currentItem(st))
+  return { hasBrowserTab, hasThread: !!item, closeTarget, scope: frontScope(st) ?? '', sessionFront, stage: st.shown, layout: l === 'hidden' ? 'chat' as const : l, sidebar: !railHidden, dev, canBack: nav.back, canForward: nav.fwd }
 }
 
 /** Tells main what the menu bar needs (labels, checks, enabled flags). Sent on change only; the front page's Back/Forward are sampled once a second while a page is in front. */

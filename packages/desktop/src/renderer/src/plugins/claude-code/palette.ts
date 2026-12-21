@@ -2,7 +2,7 @@ import type { CodeSession } from '@boathouse/protocol'
 import { pickStartRepo } from '../../components/NewTabCoding'
 import { emit, requestCodeComposer } from '../../lib/bus'
 import type { PaletteAction, PaletteEnv } from '../../lib/pluginActions'
-import { currentItem, stageGet } from '../../lib/stage'
+import { frontSessionId } from './sessions/front'
 import { codeApi } from './api'
 import { tabApi } from './tab/api'
 import { startHere } from './tab/SideChat'
@@ -34,9 +34,8 @@ export async function paletteActions(): Promise<PaletteAction[]> {
   if (repos.length) out.push({ id: 'cc-new-in', label: 'New session in…', drill: 'New session in ', keywords: 'coding project start folder repo', run: () => undefined })
   for (const r of repos) out.push({ id: `cc-new-${r.id}`, label: `New session in ${r.label}`, detail: 'Project', keywords: 'coding start project folder repo', run: startIn(r.id) })
   out.push({ id: 'cc-new-scratch', label: 'New session without a project', keywords: 'coding scratch start', run: startIn(SCRATCH) })
-  const cur = currentItem(stageGet())
-  if (cur?.kind !== 'code') return out
-  const sid = cur.ref
+  const sid = frontSessionId()
+  if (!sid) return out
   const s: CodeSession | null = await codeApi.session(sid).catch(() => null)
   if (!s) return out
   const one = (id: string, label: string, run: PaletteAction['run'], keywords = ''): PaletteAction => ({ id: `cc-${id}`, label, detail: `Open session · ${s.title}`, keywords: `session thread ${keywords}`, run })

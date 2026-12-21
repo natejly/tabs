@@ -11,6 +11,7 @@ import { loadCatalog, parseRepo } from './catalog.js'
 import { downloadZip } from './net.js'
 import { cancel, install, installed, intact, readInstalled, register, remove, setOff, stage, type Installed } from './store.js'
 import { fromFolder, LIMITS, PkgError, previewOf, unzip } from './validate.js'
+import { rawCtx } from '../../rawctx.js'
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/, 'a SHA-256 is 64 hex characters')
 const stageBody = z
@@ -48,6 +49,7 @@ function routes(app: Hono, ctx: Ctx): void {
     if (!m) throw new HttpError(404, 'No such plugin')
     if (id === CORE_PLUGIN || id === 'packages') throw new HttpError(400, `${m.name} cannot be turned off`)
     if (m.partOfCore) throw new HttpError(400, `${m.name} is part of Core and cannot be turned off`)
+    if (m.alwaysOn && !enabled) throw new HttpError(400, `${m.name} is always on and cannot be turned off`)
     setOff(ctx, id, !enabled)
     const row = id.startsWith('pkg:') ? installed(ctx).get(id.slice(4)) : undefined
     ctx.audit.log(enabled ? 'plugin_enabled' : 'plugin_disabled', undefined, { id, version: m.version, ...(row ? { sha256: row.sha256 } : {}) })
@@ -60,7 +62,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const { repo } = z.object({ repo: z.string().max(300) }).parse(await c.req.json())
     if (repo.trim()) parseRepo(repo)
-    ctx.settings.put({ pluginCatalog: repo.trim() }, 'owner')
+    rawCtx(ctx).settings.put({ pluginCatalog: repo.trim() }, 'owner')
     ctx.audit.log('pkg_catalog_set', undefined, { repo: repo.trim() })
     return c.json({ repo: repo.trim() })
   })
