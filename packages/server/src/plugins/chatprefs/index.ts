@@ -109,6 +109,8 @@ const plugin: PluginManifest = {
   },
   halt: () => 0, // no runs of its own
   onAgentDelete: (ctx, id) => { rows(ctx).delByAgent(id) },
+  // Start fresh cuts the chat like the other per-chat modes: its pick goes with the history it was for (only this Bot's row; picks are stored for the current chat alone).
+  onChatCut: (ctx, agentId, sessionId) => { if (rows(ctx).get(sessionId)?.agentId === agentId) rows(ctx).del(sessionId) },
   routes(app, ctx) {
     app.get('/api/agents/:id/chatprefs', async (c) => c.json(await view(ctx, bot(ctx, c.req.param('id')))))
     app.put('/api/agents/:id/chatprefs', async (c) => {
