@@ -94,7 +94,9 @@ export type Part =
 
 const img = (b: any, images: boolean): Part => (images ? { k: 'image', mediaType: b.source?.media_type ?? 'image/png', data: b.source?.data ?? '' } : { k: 'text', text: IMAGE_NOTE })
 
-export function parts(m: Msg, images: boolean): Part[] {
+/** `images`: the model reads images at all. `resultImages`: images inside tool results reach it too (capsOf.imageResults); needs `images`. */
+export function parts(m: Msg, images: boolean, resultImages = images): Part[] {
+  const ri = images && resultImages
   if (typeof m.content === 'string') return [{ k: 'text', text: m.content }]
   const out: Part[] = []
   for (const b of m.content as any[]) {
@@ -103,10 +105,10 @@ export function parts(m: Msg, images: boolean): Part[] {
     else if (b.type === 'tool_use') out.push({ k: 'call', id: b.id, name: b.name, args: JSON.stringify(b.input ?? {}) })
     else if (b.type === 'tool_result') {
       const c = typeof b.content === 'string' || b.content == null ? [{ type: 'text', text: b.content ?? '' }] : (b.content as any[])
-      const text = c.flatMap((x) => (x.type === 'text' ? [x.text] : x.type === 'image' && !images ? [IMAGE_NOTE] : [])).join('\n')
+      const text = c.flatMap((x) => (x.type === 'text' ? [x.text] : x.type === 'image' && !ri ? [IMAGE_NOTE] : [])).join('\n')
       out.push({
         k: 'result', id: b.tool_use_id, text: b.is_error ? `Error: ${text}` : text,
-        images: images ? c.filter((x) => x.type === 'image' && x.source?.type === 'base64').map((x) => ({ mediaType: x.source.media_type, data: x.source.data })) : [],
+        images: ri ? c.filter((x) => x.type === 'image' && x.source?.type === 'base64').map((x) => ({ mediaType: x.source.media_type, data: x.source.data })) : [],
       })
     }
   }

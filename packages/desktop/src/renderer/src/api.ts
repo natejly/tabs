@@ -620,6 +620,8 @@ export const api = {
   // owner-defined OpenAI-compatible providers
   /** What Boathouse believes about a model (context window, vision, ...), after the owner's overrides. */
   modelCaps: (model: string) => req<ModelCapsInfo>('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`),
+  /** Capabilities of every usable model in the connected lists (the picker's chips). */
+  providerCaps: () => req<ModelCapsInfo[]>('GET', '/api/providers/caps'),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, ...(scope ? { scope } : {}) }),

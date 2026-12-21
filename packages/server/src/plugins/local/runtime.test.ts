@@ -90,6 +90,29 @@ test('sign-in providers keep their own low tier when a local server runs; a sign
   } finally { setRuntimeForTest(ctx, undefined); cleanup() }
 })
 
+test('MA-3 10: listAt fills vision and tools from what hosts publish, and an odd shape adds nothing', async () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+  const g = (async () => json({ data: [
+    { id: 'or-vl', architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['tools', 'temperature'], context_length: 8192 },
+    { id: 'or-text', architecture: { input_modalities: ['text'] }, supported_parameters: ['temperature'] },
+    { id: 'lms-vlm', capabilities: ['vision', 'tool_use'] },
+    { id: 'lms-obj', capabilities: { vision: false, tool_use: true } },
+    { id: 'mods', modalities: { input: ['text', 'image'] } },
+    { id: 'odd', capabilities: 7, architecture: 'x', modalities: 'y', supported_parameters: 'z' },
+  ] })) as unknown as typeof fetch
+  assert.deepEqual(await listAt('http://x/v1', g), [
+    { id: 'or-vl', label: 'or-vl', contextWindow: 8192, vision: true, tools: true },
+    { id: 'or-text', label: 'or-text', vision: false, tools: false },
+    { id: 'lms-vlm', label: 'lms-vlm', vision: true, tools: true },
+    { id: 'lms-obj', label: 'lms-obj', vision: false, tools: true },
+    { id: 'mods', label: 'mods', vision: true },
+    { id: 'odd', label: 'odd' },
+  ])
+  const shows: Record<string, unknown> = { v: { capabilities: ['completion', 'vision', 'tools'], parameters: 'num_ctx 4096' }, t: { capabilities: ['completion'] } }
+  const f = (async (url: string, init?: RequestInit) => (url.endsWith('/api/tags') ? json({ models: [{ name: 'v' }, { name: 't' }] }) : json(shows[JSON.parse(String(init?.body)).model]))) as unknown as typeof fetch
+  assert.deepEqual(await listAt('http://127.0.0.1:11434/v1', f), [{ id: 'v', label: 'v', contextWindow: 4096, vision: true, tools: true }, { id: 't', label: 't', vision: false, tools: false }])
+})
+
 test('listAt reads each model\'s window: Ollama /api/show (num_ctx wins over the architecture maximum), then OpenAI-style list fields', async () => {
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
   const shows: Record<string, unknown> = { a: { parameters: 'num_ctx 16384', model_info: { 'llama.context_length': 131072 } }, b: { model_info: { 'qwen3.context_length': 40960 } }, c: {} }
