@@ -149,4 +149,4 @@ export function PullsLauncher({ agentId }: { agentId?: string }) {
   )
 }
 
-registerTabKind({ kind: 'pulls', icon: 'branch', title: (t) => t.title || 'Pull requests', component: PullsTab })
+registerTabKind({ kind: 'pulls', scope: 'coding', icon: 'branch', title: (t) => t.title || 'Pull requests', component: PullsTab })
