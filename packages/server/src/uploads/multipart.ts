@@ -3,13 +3,19 @@ import { HttpError } from '../util.js'
 
 export interface Upload { fields: Record<string, string>; file?: { name: string; staged: Staged } }
 const FIELD_MAX = 64 * 1024
+export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3 // the whole upload, streamed to disk: a ceiling against a disk-filling client, far above any real attachment
+
+const streamedUploadPaths = new Set<string>()
+/** A route that streams its body through `readUpload` registers its path, so the shared API body cap lets multipart through there only. */
+export const allowStreamedUpload = (path: string): void => { streamedUploadPaths.add(path) }
+export const isStreamedUploadPath = (path: string): boolean => streamedUploadPaths.has(path)
 
 /**
  * Streaming multipart/form-data: the one `file` part goes straight to a temp file in the blob dir (hashed on the fly), so memory
  * stays at one chunk whatever the size and there is no body limit. Other parts are small text fields. The temp file is removed on
  * any error (malformed body, aborted request, full disk). Hand-rolled because the body must never be buffered whole.
  */
-export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefined, contentType: string | undefined, root: string): Promise<Upload> {
+export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefined, contentType: string | undefined, root: string, maxBytes = MAX_UPLOAD_BYTES): Promise<Upload> {
   const m = /^multipart\/form-data;.*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType ?? '')
   if (!m || !body) throw new HttpError(400, 'No file in the upload')
   const delim = Buffer.from(`--${m[1] ?? m[2]}`)
@@ -19,6 +25,7 @@ export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefi
   let state: 'start' | 'headers' | 'body' | 'done' = 'start'
   let part: Part | undefined
   let buf: Buffer = Buffer.alloc(0)
+  let total = 0
   const write = async (c: Buffer) => {
     if (!part || !c.length) return
     if (part.sink) await part.sink.write(c)
@@ -32,6 +39,7 @@ export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefi
   }
   try {
     for await (const chunk of body) {
+      if ((total += chunk.length) > maxBytes) throw new HttpError(413, 'That upload is too large')
       const c = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.length) // no copy
       buf = buf.length ? Buffer.concat([buf, c]) : c
       for (;;) {

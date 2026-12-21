@@ -2,7 +2,7 @@ import { modOnly } from './keynav'
 /** ⌘W / Ctrl+W, the close key. One place decides what it closes; the order is the same everywhere:
  *  1. a popover, menu or modal that is open (this includes Quick Look and an expanded viewer: both are dialogs)
  *  2. the current Stage item (then the Stage hides when none are left; components/Stage.tsx)
- *  Nothing else: the key never closes the window (the Electron menu gave up Cmd+W; the pop-out window closes itself). */
+ *  3. with nothing of those, the window (it hides to the tray, or a pop-out closes), the way ⌘W works in every Mac app (NM-017; shared/closeAction.ts decides between 2 and 3). */
 
 /** Anything that sits above the page and answers Esc. The dock panel is a dialog too but is not dismissed by it.
  *  A listbox counts only as a popover (ui/Popover.tsx marks it data-ui-layer): one that is page content (the New tab's choices, a Library file list) is always on screen and would swallow ⌘W as an Esc aimed at the composer. */
