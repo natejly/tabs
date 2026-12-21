@@ -5,7 +5,8 @@ type Breakdown = { inputTokens?: number; cachedInputTokens?: number; cacheWriteI
 export type Tok = Omit<Tokens, 'serverTools'>
 const ZERO = (): Tok => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 
-const norm = (t: Breakdown): Tok => ({ input: Math.max(0, (t.inputTokens ?? 0) - (t.cachedInputTokens ?? 0)), output: (t.outputTokens ?? 0) + (t.reasoningOutputTokens ?? 0), cacheRead: t.cachedInputTokens ?? 0, cacheWrite: t.cacheWriteInputTokens ?? 0 })
+/** reasoningOutputTokens is a subset of outputTokens in the OpenAI usage schema Codex mirrors, so output is outputTokens alone (adding both double counts). Assumption: if real Codex totals disagree, add `+ (t.reasoningOutputTokens ?? 0)` back. */
+const norm = (t: Breakdown): Tok => ({ input: Math.max(0, (t.inputTokens ?? 0) - (t.cachedInputTokens ?? 0)), output: t.outputTokens ?? 0, cacheRead: t.cachedInputTokens ?? 0, cacheWrite: t.cacheWriteInputTokens ?? 0 })
 
 /**
  * Codex reports a thread's CUMULATIVE totals; Boathouse records per-turn deltas, per thread (a sub-agent has a thread, and its tokens are real spend).

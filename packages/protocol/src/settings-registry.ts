@@ -234,6 +234,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('devices.sources', 'Device sources', 'connections', { scope: 'mac', kw: ['simulator', 'ssh', 'cloud', 'pool', 'remote device', 'expo', 'check versions', 'test connection', 'session cap'] }),
   e('devices.pair-home', 'Connect to another Tabs', 'advanced', { scope: 'mac', kw: ['remote server', 'home'], was: ['Pair this computer with a home device'] }),
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
+  e('devices.server', 'This server', 'connections', { kw: ['name', 'computer name', 'hostname'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
 
   // Shortcuts (the page was Voice & shortcuts until voice was archived)
@@ -285,6 +286,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.per-bot-coding-engine', 'Coding engine', 'bot/model', { scope: 'bot', kw: ['codex', 'cursor', 'grok', 'claude code', 'coding engine'] }),
   e('models.per-bot-coding-model', 'Coding model', 'bot/model', { scope: 'bot', kw: ['coding model', 'coding engine', 'cursor models', 'codex', 'grok', 'engine default'] }),
   e('models.engine-accounts', 'Engine accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude code', 'codex', 'profile', 'sign in'] }),
+  // Environment and launch (plugins/claude-code ProfilesCard): a section for each engine without accounts
+  ...(['cursor-cli', 'grok'] as const).map((id) => e(`models.launch.${id}`, `${id === 'grok' ? 'Grok' : 'Cursor'} environment`, 'models', { kw: ['environment', 'variables', 'arguments', 'binary', 'launch', id, 'coding'] })),
   e('models.accounts.claude-code', 'Claude Code accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude-code', 'profile'] }),
   e('models.accounts.codex', 'Codex accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'codex', 'profile'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
@@ -315,7 +318,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('health.server', 'Serving', 'backends', { tier: 'everyday', scope: 'mac', kw: ['server', 'remote', 'url', 'local', 'switch', 'pair', 'home', 'linux', 'backend'], was: ['Server', 'Backends'] }),
   e('health.environments', 'Environments', 'backends', { scope: 'mac', kw: ['machines', 'check connection', 'diagnostics', 'address', 'route', 'mcp url', 'pin', 'map', 'latency'] }),
   e('health.kill-switch', 'Stop all', 'safety', { kw: ['halt', 'resume', 'kill switch'] }),
-  e('health.local-exec', 'Commands on this Mac', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
+  e('health.local-exec', 'Commands on this computer', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac', 'mac'], was: ['Local execution', 'Commands on this Mac'] }),
   e('health.gate-scripts', 'Gate scripts on routines', 'advanced', { key: 'routineGateScripts', kw: ['gate', 'precheck', 'shell', 'scheduled task'] }),
   e('health.agent-schedules', 'Let coding agents schedule tasks', 'advanced', { key: 'agentSchedules', kw: ['schedule_task', 'scheduled task', 'agent'] }),
   e('health.hold-webhooks', 'Replay held webhooks', 'advanced', { key: 'holdWebhooks', kw: ['webhook', 'relay', 'offline', 'hold'] }),
