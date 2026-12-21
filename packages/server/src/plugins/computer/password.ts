@@ -96,6 +96,12 @@ const nodeOf = (v: unknown): NativeNode | undefined => {
   const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [])
   return { role: r.role, name: r.name, states: strs(r.states), actions: strs(r.actions) }
 }
+/** A node found by a walk that hit its cap is only trusted when it is itself a leaf control (entry or button); an enclosing panel or frame says nothing about controls beyond the cap, so it is at least `send`. */
+const withCap = (k: Sensitive | undefined, n: NativeNode, truncated: boolean): Sensitive | undefined => {
+  if (!truncated) return k
+  const f = factsFromNode(n)
+  return f.entry || f.tag === 'BUTTON' ? k : stricter(k, 'send')
+}
 const inRect = (r: [number, number, number, number] | null, x: number, y: number): boolean => !!r && x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]
 
 /**
@@ -124,7 +130,7 @@ export async function nativeClickKind(sb: Pick<Sandbox, 'execArgv'>, id: string,
     const j = r.json as { a11y?: unknown; node?: unknown; truncated?: unknown }
     if (j.a11y !== true) { if (known.length) out = stricter(out, 'send'); continue }
     const node = nodeOf(j.node)
-    out = stricter(out, node ? worst(node) : j.truncated === true ? 'send' : undefined) // no node but the walk hit its cap: a control may lie beyond it
+    out = stricter(out, node ? withCap(worst(node), node, j.truncated === true) : j.truncated === true ? 'send' : undefined) // a capped walk: a control may lie beyond it
   }
   return out
 }
@@ -138,7 +144,7 @@ export async function nativeFocusKind(sb: Pick<Sandbox, 'execArgv'>, id: string,
   if (r.kind !== 'ok') return 'send'
   const j = r.json as { a11y?: unknown; node?: unknown; truncated?: unknown }
   const node = j.a11y === true ? nodeOf(j.node) : undefined
-  if (node) return kindOf(factsFromNode(node), gesture)
+  if (node) return withCap(kindOf(factsFromNode(node), gesture), node, j.truncated === true)
   return j.a11y === true && j.truncated === true ? 'send' : undefined
 }
 
@@ -150,7 +156,7 @@ export async function nativePasswordGuard(sb: Pick<Sandbox, 'execArgv'>, id: str
   if (r.kind !== 'ok') return 'unknown'
   const j = r.json as { node?: unknown; truncated?: unknown }
   const node = nodeOf(j.node)
-  if (node) return factsFromNode(node).type === 'password' ? 'password' : 'clear'
+  if (node) return factsFromNode(node).type === 'password' ? 'password' : j.truncated === true ? 'unknown' : 'clear'
   return j.truncated === true ? 'unknown' : 'clear' // no focused node found but the walk hit its cap
 }
 

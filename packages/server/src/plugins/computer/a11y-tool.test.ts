@@ -225,6 +225,27 @@ test('BC4-5: with no registry (turn start, before the first look) the box is ask
   assert.equal(await nativePasswordGuard(n.sb, 'p1'), 'clear')
 })
 
+test('BC4-6: a found container node with a truncated walk is not clear; a leaf control still is', async () => {
+  const reply = (node: Record<string, unknown>, truncated: boolean) => fake(() => ({ output: JSON.stringify({ a11y: true, truncated, node }), exitCode: 0 }))
+  const panel = { role: 'panel', name: 'Settings', states: [], actions: [] } // a neutral name: a panel named Sign in is already login (stricter than send)
+  const field = { role: 'text', name: 'Name', states: ['editable'], actions: [] }
+  const click = { action: 'left_click', coordinate: [5, 5] }
+  forgetA11y('pz')
+  const p = reply(panel, true)
+  assert.equal(await nativeClickKind(p.sb, 'pz', click), 'send')
+  assert.equal(await nativeFocusKind(p.sb, 'pz', 'enter'), 'send')
+  assert.equal(await nativePasswordGuard(p.sb, 'pz'), 'unknown')
+  // the same panel with a complete walk is clear
+  const q = reply(panel, false)
+  assert.equal(await nativeClickKind(q.sb, 'pz', click), undefined)
+  assert.equal(await nativeFocusKind(q.sb, 'pz', 'enter'), undefined)
+  assert.equal(await nativePasswordGuard(q.sb, 'pz'), 'clear')
+  // a leaf entry is trusted even when the walk was capped
+  const l = reply(field, true)
+  assert.equal(await nativeFocusKind(l.sb, 'pz', 'enter'), await nativeFocusKind(reply(field, false).sb, 'pz', 'enter'))
+  assert.equal(await nativeClickKind(l.sb, 'pz', click), undefined)
+})
+
 test('passwordGuard through the tree: typing into a native password field is refused, and so is a box that cannot answer', async () => {
   const focus = (r: Reply) => fake((argv) => (argv[1] === 'focus' ? r : { output: '{}', exitCode: 0 }))
   const pw = focus({ output: JSON.stringify({ a11y: true, node: { role: 'password text', name: 'Password', states: ['password', 'focused'], actions: [] } }), exitCode: 0 })
