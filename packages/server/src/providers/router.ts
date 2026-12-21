@@ -13,9 +13,9 @@ const CLI_CHAT_MISSING: Record<CliChatProvider, string> = { cursor: 'Cursor is n
  * Picks the client by the model's `provider:` prefix. The Claude plan, the ChatGPT login (openai:), local models and the Cursor / Grok CLIs (`chat`, registered by their plugins) exist; old anthropic:/fireworks:/custom prefixes are mapped to the plan by splitModel.
  * A `cursor:` or `grok:` model is never handed to the Claude client.
  */
-export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: typeof fetch, localBase?: (model?: string) => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, chat: (p: CliChatProvider) => ClaudeClient | undefined = providerClient): ClaudeClient {
+export function createRouter(key: (p: AnyProviderId, model?: string) => string | undefined, f?: typeof fetch, localBase?: (model?: string) => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, chat: (p: CliChatProvider) => ClaudeClient | undefined = providerClient): ClaudeClient {
   const openai = createOpenAI({ key: () => undefined, fetch: f, plan })
-  const local = createFireworks({ name: 'Local', key: () => key('local') || 'local', fetch: f, base: (m) => localBase?.(m) || (() => { throw new Error('No local model server is running') })() })
+  const local = createFireworks({ name: 'Local', key: (m) => key('local', m) || 'local', fetch: f, base: (m) => localBase?.(m) || (() => { throw new Error('No local model server is running') })() })
   const pick = (m: string) => {
     const { provider } = splitModel(m)
     if (isCliChat(provider)) {

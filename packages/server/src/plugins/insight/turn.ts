@@ -38,8 +38,15 @@ export const casesDir = (ctx: Ctx): string => path.join(ctx.cfg.dataRoot, 'insig
 export const caseFile = (ctx: Ctx, id: string): string => path.join(casesDir(ctx), `${id}.json`)
 export const removeCase = (ctx: Ctx, id: string): void => fs.rmSync(caseFile(ctx, id), { force: true })
 
+/** A tool call's input, scrubbed and cut to 4000 characters. Whole while it fits; a longer one is kept as its scrubbed JSON text up to the cut, since a cut mid-JSON no longer parses. */
+function cutInput(input: unknown): unknown {
+  const j = redactSecrets(JSON.stringify(input ?? null) ?? 'null')
+  if (j.length <= 4000) { try { return JSON.parse(j) as unknown } catch { /* scrubbing broke the JSON: keep the text */ } }
+  return j.slice(0, 4000)
+}
+
 /** Tool calls of one turn, with their outputs cut short and scrubbed. Owner content: this goes only into the local case file. */
-const callsOf = (es: Entry[]) => es.flatMap((e) => (e.body.kind === 'tool_call' ? [{ name: e.body.name, status: e.body.status, input: JSON.parse(redactSecrets(JSON.stringify(e.body.input ?? null)).slice(0, 4000) || 'null') as unknown, output: redactSecrets(e.body.output ?? '').slice(0, 2000) }] : []))
+const callsOf = (es: Entry[]) => es.flatMap((e) => (e.body.kind === 'tool_call' ? [{ name: e.body.name, status: e.body.status, input: cutInput(e.body.input), output: redactSecrets(e.body.output ?? '').slice(0, 2000) }] : []))
 
 /** One saved replay case in `eval/replay.ts`'s ReplayCase format (id, title, recordedAt, source, settings, steps), plus fields the harness ignores. */
 export function buildCase(ctx: Ctx, t: Turn, m: { id: string; botId: string; note?: string; outcome: Outcome | 'none' }) {
