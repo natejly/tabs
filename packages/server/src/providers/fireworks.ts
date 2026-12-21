@@ -1,5 +1,5 @@
 import type { ModelInfo } from '@boathouse/protocol'
-import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
+import type { BetaMessage, ClaudeClient, Completion, CompletionRequest, ReviewRequest, TurnRequest } from '../claude.js'
 import { capsOf } from './caps.js'
 import { describeModel, isBuiltin, isCliChat, splitModel } from './models.js'
 import { customProvider } from './registry.js'
@@ -58,6 +58,32 @@ export function toChatRequest(req: TurnRequest, model: string, images = firework
   }
 }
 
+const COMPLETE_TIMEOUT_MS = 30_000
+
+/** Non-streamed chat-completions body for a one-shot completion: no tools, no reasoning field. A suffix is folded into the user message in tagged blocks (a native fill-in-the-middle wire is separate). */
+export function toCompletionBody(req: CompletionRequest, model: string): Record<string, unknown> {
+  const user = req.suffix ? `<before>\n${req.prompt}\n</before>\n<after>\n${req.suffix}\n</after>` : req.prompt
+  return {
+    model,
+    messages: [...(req.system ? [{ role: 'system', content: req.system }] : []), { role: 'user', content: user }],
+    max_tokens: req.maxTokens,
+    ...(req.stop?.length ? { stop: req.stop } : {}),
+    stream: false,
+  }
+}
+
+/** POSTs a completion body to `${base}/chat/completions` and reads text and usage. Shared by the generic client and the local one. */
+export async function completeChat(provider: string, f: typeof fetch, base: string, key: string, req: CompletionRequest): Promise<Completion> {
+  const signal = AbortSignal.any([AbortSignal.timeout(COMPLETE_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])])
+  const res = await postJson(provider, f, `${base}/chat/completions`, key, toCompletionBody(req, splitModel(req.model).id), signal, { retries: 0, timeoutMs: COMPLETE_TIMEOUT_MS })
+  const j = (await res.json()) as any
+  const cached = j.usage?.prompt_tokens_details?.cached_tokens ?? 0
+  req.onUsage?.({ input: (j.usage?.prompt_tokens ?? 0) - cached, output: j.usage?.completion_tokens ?? 0, cacheRead: cached, cacheWrite: 0, serverTools: 0 })
+  const raw = j.choices?.[0]?.message?.content
+  const text = typeof raw === 'string' ? raw : ''
+  return { text, truncated: j.choices?.[0]?.finish_reason === 'length' }
+}
+
 /** Accumulated chat completion (streamed deltas or a full response) -> BetaMessage. */
 export function fromChat(c: { id?: string; model?: string; text: string; reasoning?: string; calls: { id: string; name: string; args: string }[]; finish?: string; usage?: any }): BetaMessage {
   const content: any[] = []
@@ -79,6 +105,8 @@ export function createFireworks(o: { key(model?: string): string | undefined; fe
   const base = (model?: string) => (typeof o.base === 'function' ? o.base(model) : o.base ?? BASE).replace(/\/$/, '')
   const key = (model?: string) => o.key(model) ?? (() => { throw new Error(name === 'Fireworks' ? NO_FIREWORKS_KEY : `No ${name} server is running`) })()
   return {
+    canComplete: () => 'fast',
+    complete: (req) => completeChat(name, f, base(req.model), key(req.model), req),
     async stream(req, h) {
       const caps = capsOf(req.model)
       const body = { ...toChatRequest(req, splitModel(req.model).id, caps.vision, caps.imageResults), stream: true, stream_options: { include_usage: true }, ...(req.effort && caps.reasoning ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
