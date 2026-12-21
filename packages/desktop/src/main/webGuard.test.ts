@@ -108,7 +108,7 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
   for (const [id, chord] of Object.entries(APP_CHORDS)) {
     const p = chord.split('+'), k = p[p.length - 1]!
     const code = k === '[' ? 'BracketLeft' : k === ']' ? 'BracketRight' : k === '\\' ? 'Backslash' : /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : k
-    const o = { shift: p.includes('Shift'), alt: p.includes('Alt'), ...(p[0] === 'Ctrl' ? { control: true } : { meta: true }) }
+    const o = { shift: p.includes('Shift'), alt: p.includes('Alt'), ...(p[0] === 'Ctrl' ? (p[1] === 'Mod' ? { control: true, meta: true } : { control: true }) : { meta: true }) } // Ctrl+Mod is ⌃⌘
     assert.equal(press(k, code, o), true, `${id} ${chord}`)
   }
   assert.equal(press('b', 'KeyB', { meta: true }), true, '⌘B toggles the sidebar even from a page (the owner\'s call over bold)')

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { crashDialogText, nextCrashDialog, reportCrash, type CrashDeps } from './crashes'
+import { EventEmitter } from 'node:events'
+import { crashDialogText, hookGuestCrashes, nextCrashDialog, originOf, reportCrash, type CrashDeps } from './crashes'
 
 test('reportCrash: posts, dedupes within 10s, falls back to errors.jsonl shape when post fails', async () => {
   let t = 1_000_000
@@ -28,4 +29,22 @@ test('crash dialog: plain sentence, stack only in Dev mode, once per run', () =>
   assert.ok(!/boom|\/Users/.test(crashDialogText(err, false)))
   assert.ok(nextCrashDialog(err, false))
   assert.equal(nextCrashDialog(err, true), null)
+})
+
+test('hookGuestCrashes: a webview guest crash is reported with its origin only; other web contents are ignored', () => {
+  const app = new EventEmitter()
+  const msgs: string[] = []
+  hookGuestCrashes(app, (m) => msgs.push(m))
+  const guest = (type: string, url: string) => Object.assign(new EventEmitter(), { getType: () => type, getURL: () => url })
+  const web = guest('webview', 'https://example.com/private/path?token=secret#frag')
+  const win = guest('window', 'file:///app/index.html')
+  app.emit('web-contents-created', {}, web)
+  app.emit('web-contents-created', {}, win)
+  win.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
+  assert.deepEqual(msgs, [])
+  web.emit('render-process-gone', {}, { reason: 'oom', exitCode: 9 })
+  assert.equal(msgs.length, 1)
+  assert.match(msgs[0], /oom exit 9 \(https:\/\/example\.com\)/)
+  assert.ok(!/private|secret|frag/.test(msgs[0]))
+  assert.equal(originOf('not a url'), 'unknown')
 })
