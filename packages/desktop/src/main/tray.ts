@@ -30,7 +30,7 @@ export function createTray(a: TrayActions): void {
     const ts = trayState({ halted: state.halted, approvals: state.approvals.size, working: state.runs.size, doneUntil, now })
     clearTimeout(expiry)
     if (ts === 'done') expiry = setTimeout(refresh, doneUntil - now + 50)
-    if (state.menuBarItem) {
+    if (state.menuBarItem || process.platform !== 'darwin') { // the opt-in is a Mac setting; elsewhere the tray is how a hidden window comes back
       if (!tray) { tray = new Tray(icon(ts)); tray.setToolTip('Tabs') }
       tray.setImage(icon(ts))
       const label = statusLabel({ halted: state.halted, pending: state.approvals.size, stopFailed: state.stopFailed })

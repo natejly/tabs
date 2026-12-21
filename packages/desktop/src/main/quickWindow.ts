@@ -13,20 +13,22 @@ export type QuickWindowInput = {
   vibrant: boolean
   /** Opaque fallback colour (the app's window background). */
   opaqueBg: string
+  /** The effective appearance (nativeTheme.shouldUseDarkColors): dark gets the sidebar material, light the popover one, as the main window does. followLook keeps it live. */
+  dark?: boolean
 }
 
 /**
  * One rounded vibrancy HUD panel with the OS corner and shadow. Both Liquid Glass modes use it: the window is the only surface
  * (the page paints no card, no CSS blur, no border). `type: 'panel'` on macOS makes an NSPanel, so showing it never raises Tabs over the app the owner was in.
  */
-export function quickWindowOptions({ platform, vibrant, opaqueBg }: QuickWindowInput) {
+export function quickWindowOptions({ platform, vibrant, opaqueBg, dark = false }: QuickWindowInput) {
   return {
     width: QUICK_W, height: QUICK_H, show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     skipTaskbar: true, alwaysOnTop: true,
     hasShadow: true, roundedCorners: true, transparent: false,
     ...(platform === 'darwin' && { type: 'panel' as const }),
     ...(vibrant
-      ? { backgroundColor: '#00000000', vibrancy: 'popover' as const, visualEffectState: 'active' as const }
+      ? { backgroundColor: '#00000000', vibrancy: (dark ? 'sidebar' : 'popover') as 'sidebar' | 'popover', visualEffectState: 'active' as const }
       : { backgroundColor: opaqueBg }),
   }
 }

@@ -49,6 +49,7 @@ const ATTACH_TYPES: Record<string, string> = { pdf: 'application/pdf', txt: 'tex
 export function osAttachFile(p: string): { path: string; name: string; type: string } | null {
   if (!/^\//.test(p) || osHtmlFile(p)) return null
   const name = p.slice(p.lastIndexOf('/') + 1)
-  const type = ATTACH_TYPES[name.slice(name.lastIndexOf('.') + 1).toLowerCase()]
+  const dot = name.lastIndexOf('.')
+  const type = dot < 0 ? undefined : ATTACH_TYPES[name.slice(dot + 1).toLowerCase()]
   return type ? { path: p, name, type } : null
 }

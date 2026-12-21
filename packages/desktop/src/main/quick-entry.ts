@@ -1,9 +1,9 @@
-import { BrowserWindow, globalShortcut, screen } from 'electron'
+import { BrowserWindow, globalShortcut, nativeTheme, screen } from 'electron'
 import { join } from 'node:path'
 import { getQuickShortcut } from './local-settings'
 import { createQuickShortcut } from './shortcuts'
 import { clampQuickHeight } from '../renderer/src/lib/quickEntry'
-import { secureWindow, webPreferences, wantVibrancy, windowBg } from './window'
+import { followLook, secureWindow, webPreferences, wantVibrancy, windowBg } from './window'
 import { QUICK_ALL_SPACES, QUICK_W as W, quickWindowOptions } from './quickWindow'
 
 const BLUR_GRACE_MS = 300 // showing a panel can still blur it once while the first key event settles
@@ -20,12 +20,13 @@ export function createQuickEntry() {
     // NM-022: both Liquid Glass modes get the same rounded vibrancy panel (the OS draws corner and shadow); the page paints no card.
     const vibrant = wantVibrancy()
     const w = new BrowserWindow({
-      ...quickWindowOptions({ platform: process.platform, vibrant, opaqueBg: windowBg() }),
+      ...quickWindowOptions({ platform: process.platform, vibrant, opaqueBg: windowBg(), dark: nativeTheme.shouldUseDarkColors }),
       icon: join(__dirname, '../../build/icon.png'),
       webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
     })
     w.setAlwaysOnTop(true, 'floating')
     w.setVisibleOnAllWorkspaces(true, { ...QUICK_ALL_SPACES })
+    followLook(w) // material and background follow light or dark (and Reduce Transparency) live, like the main window
     secureWindow(w, '#/quick')
     w.on('blur', () => { if (Date.now() - shownAt > BLUR_GRACE_MS) w.hide() })
     w.on('closed', () => { if (win === w) win = null })

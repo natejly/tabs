@@ -35,12 +35,14 @@ export function QuickEntry() {
     // The text survives a blur-hide only as a draft, and only for 60 s; it is never sent without Enter.
     const focus = () => { load(); sync(); setNote(null); setText(draft.restore()); area.current?.focus() }
     const blur = () => draft.save(textRef.current)
+    const shown = () => { if (document.visibilityState === 'visible') sync() } // a window shown without focus still repaints the current theme
+    document.addEventListener('visibilitychange', shown)
     window.addEventListener('focus', focus)
     window.addEventListener('blur', blur)
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void window.desktop.shortcuts.quickEntry.hide() }
     window.addEventListener('keydown', esc)
     area.current?.focus()
-    return () => { window.removeEventListener('focus', focus); window.removeEventListener('blur', blur); window.removeEventListener('keydown', esc) }
+    return () => { document.removeEventListener('visibilitychange', shown); window.removeEventListener('focus', focus); window.removeEventListener('blur', blur); window.removeEventListener('keydown', esc) }
   }, [load])
 
   // Window height follows the content (the row grows with the text; the note sits under it).

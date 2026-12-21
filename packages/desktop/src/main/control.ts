@@ -28,7 +28,7 @@ export async function answerFromBanner(index: number, approvalId: string): Promi
   try {
     const list = await fetch(`${serverUrl()}/api/approvals`, { headers, signal: AbortSignal.timeout(5000) })
     if (!list.ok) return null
-    const act = bannerAction(index, approvalId, (await list.json()) as { approvalId: string; actionHash: string; detailCut?: boolean }[])
+    const act = bannerAction(index, approvalId, (await list.json()) as { approvalId: string; actionHash: string; detailCut?: boolean; inline?: boolean }[])
     if (act?.kind !== 'resolve') return act
     const res = await fetch(`${serverUrl()}/api/approvals/${encodeURIComponent(approvalId)}/resolve`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: act.resolution, actionHash: act.actionHash }), signal: AbortSignal.timeout(5000) })
     return res.ok ? act : { kind: 'open' }

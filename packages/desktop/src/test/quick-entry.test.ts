@@ -15,6 +15,13 @@ test('NM-022: on macOS the quick window is a vibrancy NSPanel with the OS corner
   assert.equal(o.frame, false)
 })
 
+test('NM-022: the quick panel material follows light or dark, live through followLook, and the page repaints when shown', () => {
+  const d = quickWindowOptions({ platform: 'darwin', vibrant: true, opaqueBg: '#fff', dark: true })
+  assert.equal('vibrancy' in d && d.vibrancy, 'sidebar')
+  assert.match(src('main/quick-entry.ts'), /followLook\(w\)/)
+  assert.match(src('renderer/src/components/QuickEntry.tsx'), /visibilitychange/)
+})
+
 test('NM-022: other platforms get no panel type; Reduce Transparency gets an opaque rounded window', () => {
   assert.equal('type' in quickWindowOptions({ platform: 'linux', vibrant: false, opaqueBg: '#fff' }), false)
   const o = quickWindowOptions({ platform: 'darwin', vibrant: false, opaqueBg: '#123456' })

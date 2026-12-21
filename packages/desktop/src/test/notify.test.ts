@@ -35,13 +35,27 @@ test('NM-024: an action event with index 0 calls the approve handler with the ap
 })
 
 test('NM-024: index 0 approves once, index 1 denies, both echo the card hash; a cut card never approves; a gone approval does nothing', () => {
-  const pending = [{ approvalId: 'a', actionHash: 'ha' }, { approvalId: 'c', actionHash: 'hc', detailCut: true }]
+  const pending = [{ approvalId: 'a', actionHash: 'ha', inline: true }, { approvalId: 'c', actionHash: 'hc', detailCut: true, inline: true }]
   assert.deepEqual(bannerAction(0, 'a', pending), { kind: 'resolve', approvalId: 'a', actionHash: 'ha', resolution: 'allow-once' })
   assert.deepEqual(bannerAction(1, 'a', pending), { kind: 'resolve', approvalId: 'a', actionHash: 'ha', resolution: 'deny' })
   assert.deepEqual(bannerAction(0, 'c', pending), { kind: 'open' })
   assert.equal(bannerAction(1, 'c', pending)?.kind, 'resolve')
   assert.equal(bannerAction(0, 'zzz', pending), null)
   assert.equal(bannerAction(2, 'a', pending), null)
+})
+
+test('NM-024: Approve opens the app unless the server says inline is true (forced, taint, policy, strict cards); Deny stays', () => {
+  const pending = [{ approvalId: 'f', actionHash: 'hf', inline: false }, { approvalId: 'u', actionHash: 'hu' }]
+  assert.deepEqual(bannerAction(0, 'f', pending), { kind: 'open' })
+  assert.deepEqual(bannerAction(0, 'u', pending), { kind: 'open' })
+  assert.equal(bannerAction(1, 'f', pending)?.kind, 'resolve')
+  assert.equal(bannerAction(1, 'u', pending)?.kind, 'resolve')
+})
+
+test('NM-023: a dropped file with no dot is not typed by its whole name', () => {
+  assert.equal(osAttachFile('/x/pdf'), null)
+  assert.equal(osAttachFile('/x/png'), null)
+  assert.equal(osAttachFile('/x/a.pdf')?.type, 'application/pdf')
 })
 
 test('NM-023: the Dock menu template lists New Chat, the halt toggle and Settings', () => {
@@ -57,7 +71,7 @@ test('NM-023: the menu-bar item is opt in, says Quit Tabs and shows no duplicate
   const tray = src('main/tray.ts')
   assert.doesNotMatch(tray, /setTitle/)
   assert.match(tray, /t\('Quit Tabs'\)/)
-  assert.match(tray, /if \(state\.menuBarItem\)/)
+  assert.match(tray, /if \(state\.menuBarItem \|\| process\.platform !== 'darwin'\)/) // opt-in on the Mac only; always on elsewhere
   assert.match(tray, /app\.dock\?\.setMenu\(/)
 })
 

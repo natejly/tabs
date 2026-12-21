@@ -232,12 +232,13 @@ export type BannerAction = { kind: 'resolve'; approvalId: string; actionHash: st
  * What an `action` event (button index 0 = Approve, 1 = Deny) does. It resolves through the same endpoint and hash check as the card: the approval must still be
  * pending, and a card whose text was cut offers Deny only (the owner has not seen what it would approve), so Approve opens the app instead.
  */
-export function bannerAction(index: number, approvalId: string, pending: { approvalId: string; actionHash: string; detailCut?: boolean }[]): BannerAction | null {
+export function bannerAction(index: number, approvalId: string, pending: { approvalId: string; actionHash: string; detailCut?: boolean; inline?: boolean }[]): BannerAction | null {
   if (index !== 0 && index !== 1) return null
   const p = pending.find((x) => x.approvalId === approvalId)
   if (!p) return null // already answered somewhere else
   if (index === 1) return { kind: 'resolve', approvalId, actionHash: p.actionHash, resolution: 'deny' }
-  return p.detailCut ? { kind: 'open' } : { kind: 'resolve', approvalId, actionHash: p.actionHash, resolution: 'allow-once' }
+  // The server's `inline` flag (inlineOk) is the one place that decides which cards may be approved without the card: anything not explicitly true (forced, taint, policy, strict, other surfaces) opens the app.
+  return p.detailCut || p.inline !== true ? { kind: 'open' } : { kind: 'resolve', approvalId, actionHash: p.actionHash, resolution: 'allow-once' }
 }
 
 /** Hooks a banner's `action` event (macOS: its Approve and Deny buttons) to `answer`; `done` gets what happened. Pure over the emitter so a test can drive it. */
