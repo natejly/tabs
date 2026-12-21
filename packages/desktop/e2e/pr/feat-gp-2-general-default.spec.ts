@@ -40,4 +40,16 @@ test('a new Bot has no coding plugin, Apps says Off for new Bots, the Coding tem
   await expect(card.locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible({ timeout: 30_000 })
   await card.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath(`connections-${info.project.name}.png`) })
+
+  // The badge row under Increase Contrast and under Reduce Transparency (emulated media features in this test window only).
+  const cdp = await page.context().newCDPSession(page)
+  const emulate = (name: string, value: string) => cdp.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
+  for (const [tag, feature, value] of [['contrast', 'prefers-contrast', 'more'], ['transparency', 'prefers-reduced-transparency', 'reduce']] as const) {
+    await emulate(feature, value)
+    expect(await page.evaluate((q) => window.matchMedia(q).matches, `(${feature}: ${value})`)).toBe(true)
+    await expect(card.locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible()
+    await card.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath(`connections-${tag}-${info.project.name}.png`) })
+    await emulate(feature, 'no-preference')
+  }
 })
