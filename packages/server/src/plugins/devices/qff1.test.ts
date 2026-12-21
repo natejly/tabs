@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { createHash, createHmac } from 'node:crypto'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
-import { ensureToken } from '../../config.js'
+import { ensureCliToken, ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { relayedAsPhone, RELAYED_PHONE_HEADER } from '../../auth.js'
@@ -45,6 +45,25 @@ test('sec-5-01: a phone relayed over a link token is a device principal on the l
     const own = await fetch(r.base + '/api/devices/me', { headers: { authorization: r.owner.authorization, [RELAYED_PHONE_HEADER]: '1' } })
     assert.notEqual(own.status, 401)
   } finally { r.close() }
+})
+
+test('sec-5-01: the relay mark does not turn the tabs command token into a device (it stays refused)', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const cli = ensureCliToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  try {
+    for (const path of ['/api/devices/me', '/api/settings', '/events']) {
+      const plain = await fetch(base + path, { headers: { authorization: `Bearer ${cli}` } })
+      const marked = await fetch(base + path, { headers: { authorization: `Bearer ${cli}`, [RELAYED_PHONE_HEADER]: '1' } })
+      assert.equal(plain.status, 403, path)
+      assert.equal(marked.status, 403, `${path} with the relay mark`)
+      void plain.body?.cancel(); void marked.body?.cancel()
+    }
+  } finally { server.close(); (server as unknown as Server).closeAllConnections(); cleanup() }
+  assert.deepEqual(relayedAsPhone({ kind: 'owner', via: 'cli' }, { req: { header: () => '1' } }), { kind: 'owner', via: 'cli' })
 })
 
 test('sec-5-01: the mapped principal passes the phone checks and not the owner checks; a plain device is untouched', () => {
