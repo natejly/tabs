@@ -52,6 +52,8 @@ import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTIN
 const skipOf = (ctx: Ctx, t: Target, source: unknown): boolean => skipSource(source as string) && (!!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions || ctx.plugins.list().some((m) => { try { return !!m.sessionSkip?.(ctx, t) } catch { return false } }))
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 
+const NO_TOOL_IMAGES_NOTICE = "This model can't read images in tool results, so it didn't see a screenshot. Pick another model to have it look at the screen."
+
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
 // P1: inbound turn priority; a higher one preempts a running lower one.
@@ -1988,7 +1990,10 @@ export class Loop {
       if (down) return finish('error', `${u.name} is unavailable right now: ${down.m.name} has an error (${down.st.state === 'error' ? down.st.error : 'needs review'}). It is still enabled for you, so do not say it was disabled; tell the owner this. This is not a permission denial.`, true)
     }
     if (!def) {
-      const hidden = ctx.plugins.activeFor(t.agent).flatMap((m) => (Array.isArray(m.tools) ? m.tools : [])).find((d) => d.name === u.name && d.when?.(ctx, t.agent, t.mSessionId) === false)
+      const model = o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId)
+      const lacks = (d: ToolDef) => d.requires?.some((f) => !capsOf(model)[f])
+      const hidden = ctx.plugins.activeFor(t.agent).flatMap((m) => (Array.isArray(m.tools) ? m.tools : [])).find((d) => d.name === u.name && (d.when?.(ctx, t.agent, t.mSessionId) === false || lacks(d)))
+      if (hidden && lacks(hidden) && hidden.when?.(ctx, t.agent, t.mSessionId) !== false) return finish('error', `${u.name} needs a model that reads images, and this one does not. It is not a permission denial; tell the owner to pick another model if it is needed.`, true)
       if (hidden) return finish('error', `${u.name} is off for you right now: ${hidden.whenNot ?? 'a setting or a missing key turns it off'}. It is not a permission denial; tell the owner if it is needed.`, true)
     }
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
@@ -2164,7 +2169,13 @@ export class Loop {
         ...(atCall ? { atCall } : {}),
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         turnId: guard.turnId,
+        can: (flag) => capsOf(o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId))[flag],
         attach(imgs, th) {
+          // A blind model gets a text note from the wire in place of the image; say so once per turn, like an owner-sent image.
+          if (imgs.length && !turn.blindNoted && !turn.quiet && !o.child && !capsOf(o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId)).imageResults) {
+            turn.blindNoted = true
+            ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_TOOL_IMAGES_NOTICE }, t.author)
+          }
           for (const i of imgs) images.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 } })
           if (th) thumb = th
         },

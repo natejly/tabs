@@ -47,7 +47,12 @@ export interface TurnState {
   task?: string
   taskAuthor?: 'owner' | 'bot'
   ownerContext?: boolean
+  /** The owner was already told this turn that a tool image reached a model that cannot read images (one notice per turn). */
+  blindNoted?: boolean
 }
+
+/** A model capability a tool can depend on (`ToolDef.requires`, `ToolCtx.can`). */
+export type CapFlag = 'vision' | 'imageResults' | 'tools'
 
 export interface ToolCtx {
   ctx: Ctx
@@ -63,6 +68,8 @@ export interface ToolCtx {
   authorizedBy: AuthorizedBy
   /** Push live output (replaces the entry's outputTail). */
   tail(s: string): void
+  /** Does this turn's model have the capability? Unknown model = true. A tool that can degrade by text checks this instead of naming a model. */
+  can?(flag: CapFlag): boolean
   /** Taint as it stood when the model wrote this call (before its batch ran). Siblings in the same batch cannot have shaped this call's input, so a gate on the input's provenance reads this; undefined = unknown (bridged calls): read `turn`. */
   atCall?: { tainted: boolean; sources: readonly string[]; chat: readonly string[] }
   /** Untrusted content was read before this call or by a call beside it. Unlike turn.tainted, which the loop sets before an untrusted tool runs, so it can't tell that tool's own reads from earlier ones. Undefined = unknown: treat as true. */
@@ -133,6 +140,8 @@ export interface ToolDef {
   when?(ctx: Ctx, agent: Agent, session?: string): boolean
   /** Why `when` is false, shown to the Bot when it calls the tool anyway ("needs an OpenAI key", "turned off in Settings › X"). */
   whenNot?: string
+  /** Model capabilities this tool needs (from `capsOf`). Offered only when the turn's model has every one; no model known = offered. Hidden tools stay in `load_tools` lists like `when`. */
+  requires?: CapFlag[]
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
   plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */
