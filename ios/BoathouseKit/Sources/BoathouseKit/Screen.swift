@@ -2,6 +2,9 @@ import Foundation
 
 /// JPEG parts from `multipart/x-mixed-replace; boundary=frame`.
 public enum JpegFrames {
+    /// The largest frame accepted (a 4K JPEG is a few MB).
+    public static let maxFrame = 16 * 1024 * 1024
+
     /// The newest frame from a `/display/frames` response. URLSession unwraps `multipart/x-mixed-replace` itself and hands
     /// back the bare JPEG part (content-type image/jpeg, no `--frame` headers), so a body with no boundary is the frame.
     public static func latest(_ data: Data, boundary: String = "frame") -> Data? {
@@ -24,7 +27,8 @@ public enum JpegFrames {
                 return Int(s[1].trimmingCharacters(in: .whitespaces))
             }.first
             let body = headerEnd.upperBound
-            guard let len, rest.distance(from: body, to: rest.endIndex) >= len else { break }
+            // A negative or oversize length is a broken or hostile stream: stop, never slice with it.
+            guard let len, len >= 0, len <= maxFrame, rest.distance(from: body, to: rest.endIndex) >= len else { break }
             let end = rest.index(body, offsetBy: len)
             out.append(Data(rest[body..<end]))
             rest = rest[end...]
