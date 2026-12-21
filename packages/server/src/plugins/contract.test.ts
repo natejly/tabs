@@ -9,6 +9,7 @@ import { gateDecision, pluginFloor } from '../toolpipeline.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { taintFromResult } from '../snapshot.js'
 import { BUILTIN } from './builtin.js'
+import { buildDigest } from './botcomputer/digest.js'
 import { checkDeclarations, checkSafety } from './registry.js'
 import { AGENT_SAFETY, PluginScopeError, rawCtx, scopeCtx, SETTINGS_SAFETY } from './scope.js'
 import { outboundOf, type PluginManifest } from './types.js'
@@ -194,24 +195,69 @@ const codeLines = (f: string) => fs.readFileSync(f, 'utf8').split('\n').map((l, 
 const CTX = String.raw`(?:\bctx|\.ctx)`
 const keyRe = (keys: readonly string[]) => new RegExp(`[{,]\\s*(?:${keys.join('|')})\\s*[:,}]|autonomyPatch`)
 
-test('(e) the import closure of each plugin only touches approvals, gate, bridge and vault it is allowed to', () => {
-  const bad: string[] = []
-  for (const m of BUILTIN) {
-    const dir = path.join(here, m.id)
-    if (m.id === 'core' || !fs.existsSync(dir)) continue // core is the kernel: it gets the raw ctx
-    for (const f of closureOf(dir)) {
-      const rel = path.relative(here, f)
-      for (const [n, l] of codeLines(f)) {
-        const at = `${m.id}: ${rel}:${n}`
-        if (/\.approvals\b/.test(l)) bad.push(`${at} reads .approvals (kernel-only)`)
-        if (!rel.startsWith('core/') && /(?<!approvals)\.gate\b/.test(l) && // core's own handlers run with the raw ctx; plugins only import its pure helpers
-           !m.capabilities?.includes('gate')) bad.push(`${at} reads ctx.gate without the gate capability`)
-        if (new RegExp(`${CTX}\\.bridge\\b`).test(l) && !m.capabilities?.includes('host_shell')) bad.push(`${at} reads ctx.bridge without host_shell`)
-        if (new RegExp(`${CTX}\\.vault\\b(?!\\??\\.scrubAll)(?!\\s*=[^=])`).test(l) && !m.capabilities?.includes('vault:resolve')) bad.push(`${at} reads ctx.vault beyond scrubAll without vault:resolve`)
-      }
+// A file runs with the ctx of the plugin whose folder holds it (a cross-plugin import is a call into that plugin), so each file is judged by its OWNER's capabilities, not its importer's.
+// `.gate` counts only as ctx.gate: a member call or the bare object. A field called "gate" (a routine's gate script, an object spread) is not the capability.
+const GATE_MEMBERS = 'ask|settle|cancel|skip|isPending|pendingCard|chatRuleHit|taskGrantOk|runOwnerTool'
+const GATE_USE = new RegExp(`(?<!approvals)\\.gate\\??\\.(?:${GATE_MEMBERS})\\b|(?:\\bctx|\\.ctx)\\.gate\\b`)
+/**
+ * Reads the scan flags that are safe because the call site holds the RAW ctx, not a plugin's scoped one. Key: "<file relative to plugins/> | <trimmed line>".
+ * The list may only shrink: a hit that is not here fails, and an entry that no longer hits fails too (delete it).
+ */
+const RAW_CTX_SITES: Record<string, string> = {
+  'mac/tools.ts | let needsLocal = ctx.approvals.ownerSaidLocal(c.t.mSessionId) ? \'you asked for it\' : undefined':
+    'inside ToolDef.prepare, which loop.ts calls with the loop\'s raw ctx ({ ctx, t, turn, signal }); read-only',
+  'routines/triggers.ts | if (n - last <= SLEEP_GAP_MS && !ctx.approvals.waitingFor(agent.id)) awakeMs += n - last':
+    'ctx.triggers is built by createCtx with the raw ctx (ctx.ts: new Triggers(ctx)); pinned by the probe below; read-only',
+  'code-mcp/agentadd.ts | const g = await ctx.gate.ask({':
+    'the file sits in code-mcp but its only importer is claude-code/browsermcp.ts, which calls it with the claude-code ctx, and claude-code holds the gate capability',
+}
+function scanClosure(): { hits: string[]; keys: Set<string> } {
+  const hits: string[] = []
+  const keys = new Set<string>()
+  const files = new Set(BUILTIN.flatMap((m) => (m.id !== 'core' && fs.existsSync(path.join(here, m.id)) ? closureOf(path.join(here, m.id)) : [])))
+  for (const f of files) {
+    const rel = path.relative(here, f)
+    const dir = rel.split(path.sep)[0]!
+    if (dir === 'core') continue // core is the kernel: it gets the raw ctx
+    const owner = BUILTIN.find((m) => m.id === dir)
+    for (const [n, l] of codeLines(f)) {
+      const key = `${rel} | ${l.trim()}`
+      const at = `${rel}:${n}`
+      const add = (why: string) => { keys.add(key); if (!RAW_CTX_SITES[key]) hits.push(`${at} ${why}`) }
+      if (/(?<!rawCtx\([\w.]+\))\.approvals\b/.test(l)) add('reads .approvals (kernel-only)')
+      if (GATE_USE.test(l) && !owner?.capabilities?.includes('gate')) add(`reads ctx.gate, and ${dir} lacks the gate capability`)
+      if (new RegExp(`${CTX}\\.bridge\\b`).test(l) && !owner?.capabilities?.includes('host_shell')) add(`reads ctx.bridge, and ${dir} lacks host_shell`)
+      if (new RegExp(`${CTX}\\.vault\\b(?!\\??\\.scrubAll)(?!\\s*=[^=])`).test(l) && !owner?.capabilities?.includes('vault:resolve')) add(`reads ctx.vault beyond scrubAll, and ${dir} lacks vault:resolve`)
     }
   }
-  assert.deepEqual(bad, [])
+  return { hits, keys }
+}
+
+test('(e) every file in a plugin closure only touches approvals, gate, bridge and vault its owning plugin is allowed to; raw-ctx call sites are a named, shrink-only list', () => {
+  const { hits, keys } = scanClosure()
+  assert.deepEqual(hits, [])
+  assert.deepEqual(Object.keys(RAW_CTX_SITES).filter((k) => !keys.has(k)), [], 'stale allow-list entry: the site no longer hits, delete it')
+  for (const [k, why] of Object.entries(RAW_CTX_SITES)) assert.ok(why.length > 20, `${k}: a reason is required`)
+})
+
+test('(e) probes: the sites that read kernel-only state run with the raw ctx or reach it through rawCtx, so a scoped plugin ctx never throws', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const bot = BUILTIN.find((m) => m.id === 'botcomputer')!
+    const scoped = scopeCtx(ctx, bot)
+    assert.throws(() => scoped.approvals, PluginScopeError) // the premise: a scoped ctx cannot read approvals
+    // botcomputer's tick job and digest route call buildDigest/postDigest with the scoped ctx
+    assert.doesNotThrow(() => buildDigest(scoped, ctx.agents.ensureMain().id, 0))
+    // the routines scheduler's cap timer reads ctx.approvals.waitingFor: Triggers holds the raw ctx, never a scoped one
+    assert.equal((ctx.triggers as unknown as { ctx: unknown }).ctx, ctx)
+    assert.equal((ctx.triggers as unknown as { ctx: unknown }).ctx, rawCtx(ctx))
+    // mac's prepare reads ctx.approvals.ownerSaidLocal: the loop hands prepare its own raw ctx
+    assert.match(fs.readFileSync(path.join(here, '..', 'loop.ts'), 'utf8'), /def\.prepare\(input, \{ ctx, t, turn, signal \}\)/)
+    // code-mcp/agentadd.ts reads ctx.gate for claude-code (it is the only importer): the importer holds the capability
+    const importers = BUILTIN.filter((m) => fs.existsSync(path.join(here, m.id))).flatMap((m) => tsFiles(path.join(here, m.id)).filter((f) => /from '\.\.\/code-mcp\/agentadd\.js'/.test(fs.readFileSync(f, 'utf8'))).map((f) => `${m.id}/${path.basename(f)}`))
+    assert.deepEqual(importers, ['claude-code/browsermcp.ts'])
+    assert.ok(BUILTIN.find((m) => m.id === 'claude-code')!.capabilities?.includes('gate'))
+  } finally { cleanup() }
 })
 
 test('(e) safety-key writes anywhere in a plugin closure go through rawCtx (the others would throw)', () => {
