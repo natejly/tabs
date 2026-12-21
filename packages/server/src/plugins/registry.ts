@@ -191,6 +191,11 @@ export class Plugins {
     if (!m?.serve) throw new Error(`plugin ${id} serves nothing`)
     return (await this.view(m).serve!(this.ctx, name, ...args)) as T
   }
+  /** True only for a manifest that ships in BUILTIN (by id and by object identity); MCP and runtime-registered manifests never are. */
+  isBuiltin(id: string): boolean {
+    const m = this.map.get(id)
+    return !!m && BUILTIN.includes(m)
+  }
   get(id: string): PluginManifest | undefined {
     const known = this.map.get(id)
     return known && this.view(known)
