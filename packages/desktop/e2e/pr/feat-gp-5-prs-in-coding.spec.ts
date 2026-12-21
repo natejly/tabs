@@ -59,6 +59,21 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   await expect(tab).toBeVisible({ timeout: 30_000 })
   await expect(tab.getByTestId('ct-view-pr')).toBeVisible() // header button, Dev mode off
   await shot(`after-session-header-${size}`)
+  // the header must not stagger or overlap: the view buttons sit on one line, nothing overlaps another, the title is not cut
+  const geo = await tab.locator('.ct-head > .ct-row:first-child').evaluate((row) => {
+    const box = (e: Element) => e.getBoundingClientRect()
+    const btns = [...row.querySelectorAll('.ct-actions > *')].map(box)
+    const others = [...row.children].filter((c) => !c.classList.contains('ct-actions') && !c.classList.contains('grow')).map(box).filter((r) => r.width > 0)
+    const title = row.querySelector('.ct-title') as HTMLElement | null
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+    return {
+      oneLine: new Set(btns.map((r) => Math.round(r.top))).size === 1,
+      overlap: btns.some((a) => others.some((b) => hit(a, b))) || others.some((a, i) => others.some((b, j) => i < j && hit(a, b))),
+      titleCut: title ? title.scrollWidth > title.clientWidth : false,
+      inside: btns.every((r) => r.right <= box(row).right + 1),
+    }
+  })
+  expect(geo).toEqual({ oneLine: true, overlap: false, titleCut: false, inside: true })
   await tab.getByTestId('ct-view-pr').click()
   await expect(page.locator('.stage-panel').last()).toBeVisible()
 })
