@@ -1,7 +1,7 @@
-import { timeFormat } from './timeFormat'
+import { clock, dayText } from './timeFormat'
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
-import { localeTag, t } from '../../../shared/i18n'
+import { t } from '../../../shared/i18n'
 
 /** m:ss for a remaining duration (whole hours past 1 h, e.g. "11 h"); "expired" at <= 0. */
 export function formatCountdown(msRemaining: number): string {
@@ -24,7 +24,7 @@ export function formatRelative(ts: number, now: number): string {
   if (diff < DAY && startOfDay(ts) === startOfDay(now)) return t('{n}h ago', { n: Math.floor(diff / 3_600_000) })
   const days = Math.round((startOfDay(now) - startOfDay(ts)) / DAY)
   if (days === 1) return t('Yesterday')
-  return new Date(ts).toLocaleDateString(localeTag(), { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) })
+  return dayText(ts, { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) })
 }
 
 /** Compact age for tight spots: now, 5m, 3h, Tue (within a week), else a short date. */
@@ -34,7 +34,15 @@ export function formatShort(ts: number, now: number): string {
   if (diff < 3_600_000) return t('{n}m', { n: Math.max(1, Math.round(diff / 60_000)) })
   if (diff < DAY && startOfDay(ts) === startOfDay(now)) return t('{n}h', { n: Math.floor(diff / 3_600_000) })
   const days = Math.round((startOfDay(now) - startOfDay(ts)) / DAY)
-  return new Date(ts).toLocaleDateString(localeTag(), days < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' })
+  return dayText(ts, days < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' })
+}
+
+/** A list row's day, the way Messages writes it: the time today, "Yesterday", the weekday this week, a short date before that (the year past ten months). */
+export function formatDay(ts: number, now: number): string {
+  const days = Math.round((startOfDay(now) - startOfDay(ts)) / DAY)
+  if (days <= 0) return clock(ts)
+  if (days === 1) return t('Yesterday')
+  return dayText(ts, days < 7 ? { weekday: 'long' } : { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) })
 }
 
 export const isValidHHMM = (s: unknown): s is string =>
@@ -42,9 +50,10 @@ export const isValidHHMM = (s: unknown): s is string =>
 
 /** '08:30' -> '8:30 AM'; invalid input is returned unchanged. */
 export function formatTime12(hhmm: string): string {
-  if (!isValidHHMM(hhmm) || timeFormat() === '24h') return hhmm
+  if (!isValidHHMM(hhmm)) return hhmm
   const [h, m] = hhmm.split(':').map(Number)
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+  // The pick, the system switch, then the region's own default (en-GB is 24-hour): the same answer as every other clock.
+  return clock(new Date(2000, 0, 1, h, m)).replace(/\s/g, ' ')
 }
 
 /** "9:00 AM – 9:00 PM", or "All day" when there are no active hours. */

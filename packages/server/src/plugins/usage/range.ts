@@ -13,7 +13,7 @@ export function featureGroup(source: string): UsageFeature {
   if (source === 'routine' || source === 'task' || source === 'heartbeat' || source === 'proactive' || source === 'wake') return 'routines'
   if (source === 'agent' || source === 'worker' || source === 'crew-floor' || source === 'crew-novelty' || source === 'main-router') return 'workers'
   if (source === 'claude-code' || source === 'codex' || source === 'cursor' || source === 'grok') return 'code'
-  if (source.startsWith('memory') || source === 'optmem' || source === 'retrieval' || source === 'embeddings' || source === 'ctxtree' || source === 'compaction' || source === 'summary') return 'memory'
+  if (source.startsWith('memory') || source === 'ctxindex' || source === 'optmem' || source === 'retrieval' || source === 'embeddings' || source === 'ctxtree' || source === 'compaction' || source === 'summary') return 'memory'
   if (source === 'user') return 'chat'
   return 'other'
 }
@@ -88,8 +88,9 @@ export function foldRows(rows: Row[], keys: string[]): Pick<UsageRangeResponse, 
     const fe = feats.get(f) ?? { key: f, usd: 0, calls: 0 }
     fe.usd += r.usd; fe.calls += r.n; feats.set(f, fe)
     const route = payerOf(r.billing, r.model, r.source)
-    const ro = routes.get(route) ?? { route, usd: 0, calls: 0, included: isPlan(r.billing) || route === 'claude_code' }
-    ro.usd += r.usd; ro.calls += r.n; routes.set(route, ro)
+    const ro = routes.get(route) ?? { route, usd: 0, calls: 0, included: true }
+    ro.usd += r.usd; ro.calls += r.n; ro.included = ro.included && isPlan(r.billing) // included only while every row of the route is plan billing: one api_key row shows its dollars
+    routes.set(route, ro)
   }
   const bySpend = <T extends { usd: number; calls: number }>(a: T[]) => a.sort((x, y) => y.usd - x.usd || y.calls - x.calls)
   return {

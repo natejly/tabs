@@ -365,7 +365,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     if (source === 'activity' || source === 'botid' || source === 'crew-floor' || source === 'crew-novelty' || source === 'thread-title') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
     if (over.scope === 'total' || over.scope === 'bot') {
-      g.usage.pause(over.scope === 'total' ? '' : agentId!)
+      g.usage.pause(over.scope === 'total' ? '' : agentId!, { daily: true })
       g.onBudgetRefusal(over.scope, agentId, over.message)
     }
     throw new BudgetError(over.message)

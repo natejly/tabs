@@ -16,7 +16,8 @@ body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their o
   background: var(--bg); overflow: hidden; box-shadow: none;
 }
 html.vibrant .main { background: var(--bg); }
-.rail-tile.active, .rail-row.active { background: var(--accent-soft); box-shadow: none; }
+.rail-tile.active { background: var(--accent-soft); box-shadow: none; }
+.rail-row.active { background: var(--sel-bg); color: var(--sel-fg); box-shadow: none; } /* NM-005: --sel-* follows the window's state */
 .rail-tile:hover:not(.active), .rail-row:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 
 /* Cards are the lightest surface. Light mode strokes them; dark mode separates by tint alone. */
@@ -128,8 +129,8 @@ button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-ra
 /* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
 /* The layout change is instant (the rail keeps its box but gives its width back with a negative margin); the slide and fade live in motion.css on transform/opacity only, so a collapse never reflows per frame. */
 html[data-rail-hidden] .rail { margin-right: calc(-1 * var(--rail-w)); pointer-events: none; visibility: hidden; }
-html { --traffic-inset: 20px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 19px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
-html[data-mac] { --rail-btn-x: calc(var(--traffic-inset) + 54px + var(--s-3)); } /* right of the 54px traffic-light cluster, one normal gap, on the same row */
+html { --traffic-x: 12px; /* the lights' left edge and centre line: HIG unified compact row; main/chromeMetrics.ts replaces all three with what the OS drew (lib/appearance.ts applyChromeMetrics) */ --traffic-cy: 19px; /* main/frame.ts TOP_RAIL_CENTRE */ --traffic-w: 60px; /* 14 + 2 * 23 */ --traffic-inset: var(--traffic-x); --rail-btn-x: var(--traffic-inset); --top-rail-cy: var(--traffic-cy); /* the window row's centre: lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
+html[data-mac] { --rail-btn-x: calc(var(--traffic-x) + var(--traffic-w) + var(--s-3)); } /* right of the traffic-light cluster, one normal gap, on the same row */
 html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
 html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
