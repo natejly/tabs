@@ -261,11 +261,11 @@ function CleanNow() {
 
 const CTX_OPTIONS = ['3', '10', '25', '100'].map((v) => ({ value: v, label: `${v} lines` }))
 const DIFF_TOGGLES = [
-  ['coding.file-wrap', 'fileWrap', 'Word wrap in the file viewer', 'On: a long line wraps in Files. Off: it scrolls sideways.'],
-  ['coding.diff-wrap', 'diffWrap', 'Wrap long lines in diffs', 'Off: a long line scrolls sideways.'],
-  ['coding.diff-whitespace', 'diffIgnoreWs', 'Hide whitespace changes in diffs', 'On: a re-indented line is left out of the diff.'],
-  ['coding.diff-hide-tests', 'diffHideTests', 'Hide test files in diffs', 'On: test files are folded into a "hidden" line (the Diff view can show them again).'],
-  ['coding.diff-colorblind', 'diffColorblind', 'Colour-blind colours in diffs', 'Blue and orange instead of green and red.'],
+  { setting: 'coding.file-wrap', key: 'fileWrap', label: 'Word wrap in the file viewer', desc: 'On: a long line wraps in Files. Off: it scrolls sideways.' },
+  { setting: 'coding.diff-wrap', key: 'diffWrap', label: 'Wrap long lines in diffs', desc: 'Off: a long line scrolls sideways.' },
+  { setting: 'coding.diff-whitespace', key: 'diffIgnoreWs', label: 'Hide whitespace changes in diffs', desc: 'On: a re-indented line is left out of the diff.' },
+  { setting: 'coding.diff-hide-tests', key: 'diffHideTests', label: 'Hide test files in diffs', desc: 'On: test files are folded into a "hidden" line (the Diff view can show them again).' },
+  { setting: 'coding.diff-colorblind', key: 'diffColorblind', label: 'Colour-blind colours in diffs', desc: 'Blue and orange instead of green and red.' },
 ] as const
 /** What the Diff view starts with. The view keeps its own toolbar choices in this browser, and those win once made. Stored as the plugin's diff* settings. */
 function DiffSettings() {
@@ -287,8 +287,8 @@ function DiffSettings() {
       <SettingRow setting="coding.diff-context" label={t('Lines around each change')} desc={t('Unchanged lines shown above and below a change.')}>
         <Select label={t('Lines around each change')} value={typeof vals.diffContext === 'string' ? vals.diffContext : '3'} options={CTX_OPTIONS} onChange={(v) => void set('diffContext', v)} />
       </SettingRow>
-      {DIFF_TOGGLES.map(([id, key, label, desc]) => (
-        <SettingRow key={id} setting={id} label={label} desc={desc}>
+      {DIFF_TOGGLES.map(({ setting, key, label, desc }) => (
+        <SettingRow key={setting} setting={setting} label={label} desc={desc}>
           <Switch checked={vals[key] === undefined ? key === 'fileWrap' : vals[key] === true} label={label} onChange={(v) => void set(key, v)} />
         </SettingRow>
       ))}

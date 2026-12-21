@@ -125,7 +125,6 @@
  "A scratch folder, no project": "临时文件夹，不属于任何项目",
  "A separate conversation in this folder that starts from this session's record. It stays out of this session's history and the sessions list; merge a reply back when you want it here.": "在此文件夹中另开一个独立对话，从此会话的记录开始。它不会出现在此会话的历史记录和会话列表中；需要时可把回复合并回来。",
  "A shortcut captures the frontmost window of another app and puts it in the open draft. Off until you turn it on.": "键盘快捷键会截取另一个应用的最前窗口，并放入当前草稿。需要你手动开启。",
- "A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.": "单按一次 ⌘Q 只会显示提示。按住或连按两次才会退出。「退出」菜单项和托盘仍会立即退出。",
  "A small image inside the project folder. It replaces the icon.": "项目文件夹内的小图片。它会替换图标。",
  "A table of contents instead of pasted files": "用目录代替粘贴的文件",
  "A very long chat is shortened instead of failing.": "过长的聊天会被缩短，而不是失败。",
