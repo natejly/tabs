@@ -54,13 +54,20 @@ function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefine
 /** Under the folder that holds the users' homes (/Users) but not under this user's own: someone else's files. */
 const otherHome = (abs: string, rl: string): boolean => { const base = path.dirname(os.homedir()); return base !== path.sep && [abs, rl].some((p) => p.startsWith(base + path.sep) && !under(p, os.homedir()) && !p.startsWith(path.join(base, 'Shared') + path.sep) && p !== path.join(base, 'Shared')) }
 const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secretRoots(i).some((d) => d !== abs && d !== rl && (d.startsWith(abs + path.sep) || d.startsWith(rl + path.sep) || abs === path.sep))
-const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
+const OWNER_DATA = /(^|[\s/'"=])(server|cli)\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
+/** The two token files, spelled any way a shell or script can build the name: quotes and `+` joined (`c''li.json`, `'cli'+'.json'`), or a glob that starts with a letter and matches them (`cl*.json`, `c?i.json`, `[cs]*.json`). */
+const OWNER_FILES = ['cli.json', 'server.json']
+const globRe = (g: string): RegExp => new RegExp('^' + [...g].map((ch, i, all) => ch === '*' ? '.*' : ch === '?' ? '.' : /[\w[\]-]/.test(ch) ? ch : '\\' + ch).join('') + '$') // * ? and [..] classes; any other character is literal
+const namesTokenFile = (t: string): boolean => {
+  if (/(^|[\s/=(,[])(server|cli)\.json\b/.test(t.replace(/['"\\]|\s*\+\s*/g, ''))) return true
+  return t.split(/[\s'"=;&|<>(),:]+/).some((w) => { const b = w.slice(w.lastIndexOf('/') + 1); if (!/[*?[]/.test(b) || /^[*?]/.test(b)) return false; try { const re = globRe(b); return OWNER_FILES.some((f) => re.test(f)) } catch { return false } })
+}
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
 export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string, cwd?: string): boolean => {
   if (namesProfileVar(input)) return true // $CODEX_HOME / $CLAUDE_CONFIG_DIR: the account folder, even when it is not spelled out
   const t = `${stripInertHeredocs(s(input.command))} ${s(input.file_path)} ${s(input.path)}`
   // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
-  if (OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))) return true
+  if (OWNER_DATA.test(t) || namesTokenFile(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))) return true
   // Not only the words: any argument that RESOLVES under the data root (`../../settings.json` from a folder nearby, a link, a glob) is owner data too.
   const root = ctx.cfg.dataRoot ? [ctx.cfg.dataRoot, real(ctx.cfg.dataRoot)].map((d) => d.toLowerCase()) : []
   if (!root.length) return false
@@ -255,7 +262,7 @@ export function expandArgv(argv: string[]): { argv: string[]; ask?: string } {
   return { argv: out, ...(ask ? { ask } : {}) }
 }
 /** Names a glob could match that are secrets: a segment with at least this literal hint that also matches the sample name asks (`.env*`, `.en[v]`, `*.pem`), while `*`, `*.json` and `src/*.ts` do not. */
-const SECRET_SAMPLES: [string, string][] = [['.env', '.e'], ['.env.local', '.e'], ['.env.production', '.e'], ['k.pem', '.pem'], ['k.key', '.key'], ['k.p12', '.p12'], ['k.pfx', '.pfx'], ['id_rsa', 'id_'], ['id_ed25519', 'id_'], ['id_ecdsa', 'id_'], ['.netrc', '.n'], ['.npmrc', '.n'], ['.pgpass', '.p'], ['credentials', 'cred'], ['credentials.json', 'cred'], ['server.json', 'server']]
+const SECRET_SAMPLES: [string, string][] = [['.env', '.e'], ['.env.local', '.e'], ['.env.production', '.e'], ['k.pem', '.pem'], ['k.key', '.key'], ['k.p12', '.p12'], ['k.pfx', '.pfx'], ['id_rsa', 'id_'], ['id_ed25519', 'id_'], ['id_ecdsa', 'id_'], ['.netrc', '.n'], ['.npmrc', '.n'], ['.pgpass', '.p'], ['credentials', 'cred'], ['credentials.json', 'cred'], ['server.json', 'server'], ['cli.json', 'cli']]
 function secretGlob(g: string): boolean {
   return g.split('/').some((seg) => {
     if (!/[*?[{]/.test(seg)) return false
