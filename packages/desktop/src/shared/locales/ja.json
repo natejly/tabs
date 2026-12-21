@@ -125,7 +125,6 @@
  "A scratch folder, no project": "スクラッチフォルダ(プロジェクトなし)",
  "A separate conversation in this folder that starts from this session's record. It stays out of this session's history and the sessions list; merge a reply back when you want it here.": "このセッションの記録から始まる、このフォルダ内の別の会話です。このセッションの履歴やセッション一覧には含まれません。ここに戻したいときは返信をマージします。",
  "A shortcut captures the frontmost window of another app and puts it in the open draft. Off until you turn it on.": "ショートカットで他のアプリの最前面のウインドウを取り込み、開いている下書きに入れます。オンにするまでオフです。",
- "A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.": "⌘Q を 1 回押すだけではヒントが表示されるだけです。長押しするか 2 回押すと終了します。「終了」メニューとトレイからは、すぐに終了します。",
  "A small image inside the project folder. It replaces the icon.": "プロジェクトフォルダ内の小さな画像。アイコンの代わりに使われます。",
  "A table of contents instead of pasted files": "ファイルを貼り付ける代わりに目次",
  "A very long chat is shortened instead of failing.": "とても長いチャットは、失敗せずに短縮されます。",
