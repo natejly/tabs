@@ -41,10 +41,8 @@ test('no two chords are the same, and every cheat-sheet chord says what the regi
   for (const gone of ['Mod F / Mod K', 'Recent Bots']) assert.ok(!sheet.includes(gone) && !CHEAT_SHEET.some((g) => g.rows.some(([, d]) => d.includes(gone))), gone)
 })
 
-/** Chords with no key cap of their own on the sheet, and why. */
-const NO_OWN_SHEET_ROW: Record<string, string> = {
-  sidebar2: 'Mac-only ⌃⌘S: named in the description of the Mod B row (KB-1 test); a key cap would read "Ctrl Ctrl S" off the Mac',
-}
+/** Chords with no key cap of their own on the sheet, and why. None now: build's BH-3 row "Ctrl Mod S" covers sidebar2. */
+const NO_OWN_SHEET_ROW: Record<string, string> = {}
 
 test('every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read', async () => {
   const { APP_CHORDS } = await import('../shared/appChords')

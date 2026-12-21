@@ -18,7 +18,7 @@ function Preview({ url }: { url: string }) {
   const short = url.replace('https://github.com/', '').replace('/pull/', ' #')
   if (r === undefined) return <span>{short}</span>
   if (r === null) return <span>{t('{short} (could not be read: needs gh signed in)', { short })}</span>
-  return <span className="pr-pop"><strong>{r.title}</strong><span className="pr-meta">{t('{repo} #{number} by {author}', { repo: r.repo, number: r.number, author: r.author })}</span><span><Badges r={r} /></span></span>
+  return <span className="pr-hover"><strong>{r.title}</strong><span className="pr-meta">{t('{repo} #{number} by {author}', { repo: r.repo, number: r.number, author: r.author })}</span><span><Badges r={r} /></span></span>
 }
 
 /** A GitHub pull request link in chat: hover card, opens on the Pull requests page (Cmd/Ctrl-click: the browser), and a menu to link it to or unlink it from the open coding session. */
