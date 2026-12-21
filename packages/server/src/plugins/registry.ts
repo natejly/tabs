@@ -297,13 +297,16 @@ export class Plugins {
     return this.list().map((m) => this.info(m, agent))
   }
 
-  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes and every MCP tool ask first). */
+  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes ask first; so does every MCP tool unless it is marked `readOnly`, which is allowed). */
   policy(pluginId: string | undefined, tool: string): ToolPolicy {
     return this.ctx.settings.get().toolPolicy[tool] ?? this.defaultPolicy(pluginId, tool)
   }
   defaultPolicy(pluginId: string | undefined, tool: string): ToolPolicy {
     const c = pluginId ? this.get(pluginId) : undefined
-    return c?.connection && (c.connection.provider === 'mcp' || outboundOf(c).includes(tool)) ? 'ask' : 'allow'
+    if (!c?.connection) return 'allow'
+    if (outboundOf(c).includes(tool)) return 'ask'
+    if (c.connection.provider === 'mcp') return c.tools.find((t) => t.name === tool)?.readOnly ? 'allow' : 'ask'
+    return 'allow'
   }
 
   /** Run every plugin's `start` (after migrate); `stop()` ends them. */
