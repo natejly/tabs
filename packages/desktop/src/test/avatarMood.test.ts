@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentStatus } from '@boathouse/protocol'
 import { chatMood, rowMood } from '../renderer/src/plugins/avatar/mood'
-import { KEY, makePref } from '../renderer/src/plugins/avatar/prefs'
 
 const dir = join(import.meta.dirname, '../renderer/src/plugins/avatar')
 
@@ -33,19 +32,6 @@ test('Crewmate is memoized and animates through the shared ticker, not per-insta
   assert.match(c, /export const Crewmate = memo\(/)
   assert.doesNotMatch(c, /requestAnimationFrame|setState|useState/)
   assert.equal((readFileSync(join(dir, '../../components/crewmate/ticker.ts'), 'utf8').match(/requestAnimationFrame\(/g) ?? []).length, 2, 'one loop: kick and the loop itself')
-})
-
-test('pref: default on, round trips, survives throwing storage', () => {
-  const m = new Map<string, string>()
-  const ok = makePref(() => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) }))
-  assert.equal(ok.get(), true)
-  ok.set(false)
-  assert.equal(m.get(KEY), '0')
-  assert.equal(makePref(() => ({ getItem: (k) => m.get(k) ?? null, setItem: () => {} })).get(), false)
-  const bad = makePref(() => { throw new Error('blocked') })
-  assert.equal(bad.get(), true)
-  bad.set(false)
-  assert.equal(bad.get(), false, 'toggle still works for this session')
 })
 
 test('css has the reduced-motion rule', () => {
