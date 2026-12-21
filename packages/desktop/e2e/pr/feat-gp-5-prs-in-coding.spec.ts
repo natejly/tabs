@@ -19,7 +19,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 }
 
 test('PR and Issues pages open from the Coding pane; the PR view opens without Dev mode', async ({ page, env }) => {
-  test.skip(test.info().project.name.startsWith('small'), 'in a small window the chat covers the Stage the New tab opens in; the large runs cover this flow')
+  test.skip(test.info().project.name.startsWith('small') && !process.env.GP5_SHOTS,'in a small window the chat covers the Stage the New tab opens in; the large runs cover this flow')
   test.setTimeout(180_000)
   const wsmode = () => env.app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('chord.wsmode')?.enabled)
 
@@ -30,6 +30,11 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
 
   const sessions = await openSessions(page)
   await expect(sessions.getByTestId('sessions-open-pulls')).toBeVisible()
+  // GP5_SHOTS=<dir> saves after screenshots (normal window, then 900x600) for the PR body
+  const shots = process.env.GP5_SHOTS
+  const shot = async (name: string) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${name}.png`) }) } }
+  const size = test.info().project.name.split('-')[0]
+  await shot(`after-coding-pane-${size}`)
   await sessions.getByTestId('sessions-open-pulls').click()
   await expect(page.locator('.stage-item[data-kind="pulls"]').first()).toBeVisible({ timeout: 15_000 })
   await expect.poll(wsmode, { timeout: 10_000 }).toBe(true)
@@ -49,6 +54,7 @@ test('PR and Issues pages open from the Coding pane; the PR view opens without D
   const tab = page.getByTestId('code-session').last()
   await expect(tab).toBeVisible({ timeout: 30_000 })
   await expect(tab.getByTestId('ct-view-pr')).toBeVisible() // header button, Dev mode off
+  await shot(`after-session-header-${size}`)
   await tab.getByTestId('ct-view-pr').click()
   await expect(page.locator('.stage-panel').last()).toBeVisible()
 })
