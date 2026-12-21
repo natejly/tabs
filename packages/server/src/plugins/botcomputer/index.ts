@@ -73,6 +73,7 @@ const botcomputer: PluginManifest = {
   }],
   start: (ctx) => { try { reconcile(ctx) } catch (e) { log.warn('botcomputer', `[botcomputer] reconcile: ${errMsg(e)}`) } return () => {} },
   inbox: {
+    approvalSummaryMax: 5000, // the owner reads the whole command they approve
     act: async (ctx, item, action) => { await decideAction(ctx, item.id.replace(/^botaction:/, ''), action.id === 'approve' ? 'approve' : 'deny') },
     reconcile: (ctx) => actionsOf(ctx).list().filter((x) => x.status === 'pending').map((a) => actionItem(ctx, a)),
   },

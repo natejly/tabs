@@ -41,18 +41,49 @@ test('the selected tab is clearly stronger than an unselected one', async ({ pag
   const [a, i] = [await px(on), await px(off)]
   await page.screenshot({ path: shotPath('browser-theme', `tabs-${process.env.SHOT_TAG ?? 'after'}-${theme}.png`), clip: { x: 0, y: 0, width: 1000, height: 120 } })
   // Not colour alone: the selected tab is filled (the resting one is not), taller, and heavier.
-  expect(alpha(a.bg), 'selected tab has a fill').toBeGreaterThan(0.8)
-  expect(alpha(i.bg), 'resting tab is far less filled').toBeLessThan(alpha(a.bg) - 0.5)
-  expect(a.h).toBeGreaterThan(i.h)
-  expect(a.weight).toBeGreaterThan(i.weight)
+  // With Liquid Glass on (LG-TABS, DECISIONS "Rail and tabs" item 4) the selected tab is a raised translucent glass pill, marked by its fill, sheen and keyline, at the same height and weight as its neighbours.
+  const glass = await page.evaluate(() => document.documentElement.classList.contains('glass'))
+  if (glass) {
+    expect(alpha(a.bg), 'selected tab has a glass fill').toBeGreaterThan(0.05)
+    expect(alpha(i.bg), 'resting tab is not filled').toBeLessThan(alpha(a.bg))
+    expect(await on.evaluate((el) => getComputedStyle(el).outlineStyle + ' ' + getComputedStyle(el).backgroundImage.startsWith('linear-gradient'))).toBe('solid true')
+  } else {
+    expect(alpha(a.bg), 'selected tab has a fill').toBeGreaterThan(0.8)
+    expect(alpha(i.bg), 'resting tab is far less filled').toBeLessThan(alpha(a.bg) - 0.5)
+    expect(a.h).toBeGreaterThan(i.h)
+    expect(a.weight).toBeGreaterThan(i.weight)
+  }
   // Text: full strength on the selected tab, and dimmer on the resting one, still readable.
-  expect(ratio(a.color, a.bg), 'selected text AA').toBeGreaterThanOrEqual(4.5)
+  // A translucent glass fill is composited over the window's --bg first (vibrancy sits under that, so this is the plain-surface case).
+  const under = await page.evaluate(() => { const p = document.createElement('div'); p.style.background = 'var(--bg)'; document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c })
+  const flat = (fg: string, bg: string) => { const f = fg.match(/[\d.]+/g)!.map(Number), b = bg.match(/[\d.]+/g)!.map(Number), al = f.length > 3 ? f[3]! : 1; return `rgb(${[0, 1, 2].map((k) => Math.round(f[k]! * al + b[k]! * (1 - al))).join(',')})` }
+  expect(ratio(a.color, glass ? flat(a.bg, under) : a.bg), 'selected text AA').toBeGreaterThanOrEqual(4.5)
   expect(lum(a.color), 'selected text is the stronger').not.toBeCloseTo(lum(i.color), 2)
   // The indicator is distinct from hover.
   await off.hover()
   const hov = await px(off)
   expect(hov.bg).not.toBe(a.bg)
   expect(await on.locator('.bs-body, [role="tab"]').first().evaluate((el) => !!el.closest('.bs-tab.on'))).toBe(true)
+})
+
+// LG-TABS round 5: Liquid Glass is on by default, so the test above takes the glass branch. This one forces glass off and holds the 12-19 look: opaque, taller, heavier selected tab.
+test('glass off: the selected tab is opaque, taller and heavier than a resting one', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.locator('.rail').waitFor()
+  await openStagePanel(page, 'Details')
+  await openNewTab(page)
+  const strip = page.locator('.top-rail .bs-list')
+  await expect(strip.locator('.bs-tab')).toHaveCount(2)
+  await page.evaluate(() => document.documentElement.classList.remove('glass'))
+  const on = strip.locator('.bs-tab.on').first(), off = strip.locator('.bs-tab:not(.on)').first()
+  const px = (l: typeof on) => l.evaluate((el) => { const cs = getComputedStyle(el), tc = getComputedStyle(el.querySelector('.bs-title') ?? el); return { bg: cs.backgroundColor, weight: Number(tc.fontWeight), h: el.getBoundingClientRect().height } })
+  await page.mouse.move(700, 500)
+  await expect.poll(async () => alpha((await px(on)).bg), { message: 'the colour transition after glass goes off has ended' }).toBeGreaterThan(0.8)
+  const [a, i] = [await px(on), await px(off)]
+  expect(alpha(a.bg), 'selected tab has a fill').toBeGreaterThan(0.8)
+  expect(alpha(i.bg), 'resting tab is far less filled').toBeLessThan(alpha(a.bg) - 0.5)
+  expect(a.h).toBeGreaterThan(i.h)
+  expect(a.weight).toBeGreaterThan(i.weight)
 })
 
 test('web content follows the app theme, live', async ({ page, env, theme }) => {

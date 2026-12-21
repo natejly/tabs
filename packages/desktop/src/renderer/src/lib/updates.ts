@@ -2,22 +2,30 @@ import type { DesktopUpdateStatus, ProviderUpdateRow, ProviderUpdateState } from
 import { useCallback, useEffect, useState } from 'react'
 import { api, req } from '../api'
 import { outdated, type SshEnvView } from '../plugins/sshenv/ssh'
-import { localeTag } from '../../../shared/i18n'
+import { localeTag, t } from '../../../shared/i18n'
 import { clock } from './timeFormat'
 
 /** One line for the About page under "Check for updates". */
 export function updateLine(s: DesktopUpdateStatus | null): string {
-  if (!s) return 'Updates are handled by the Tabs app.'
+  if (!s) return t('Updates are handled by the Tabs app.')
   switch (s.phase) {
-    case 'checking': return 'Checking…'
-    case 'up-to-date': return 'Tabs is up to date.'
-    case 'available': return `Tabs ${s.next ?? 'update'} is available.`
-    case 'downloading': return `Downloading ${s.next ?? 'the update'}${s.percent !== undefined ? `, ${Math.round(s.percent)}%` : ''}…`
-    case 'ready': return `Tabs ${s.next ?? 'update'} is ready. Restart to install it.`
-    case 'manual': return s.manual === 'unpackaged' ? 'This is a development build; it does not update itself.' : s.manual === 'track' ? 'This prerelease build has nothing newer on the Stable track yet.' : 'No update feed is set up for this copy. Get new builds from the releases page.'
-    case 'error': return `Could not check: ${s.error ?? 'unknown error'}`
-    default: return s.checkedAt ? `Last checked ${clock(s.checkedAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}.` : 'Not checked yet.'
+    case 'checking': return t('Checking…')
+    case 'up-to-date': return t('Tabs is up to date.')
+    case 'available': return t('Tabs {version} is available.', { version: s.next ?? t('update') })
+    case 'downloading': return s.percent !== undefined ? t('Downloading {version}, {percent}%…', { version: s.next ?? t('the update'), percent: Math.round(s.percent) }) : t('Downloading {version}…', { version: s.next ?? t('the update') })
+    case 'ready': return t('Tabs {version} is ready. Restart to install it.', { version: s.next ?? t('update') })
+    case 'manual': return s.manual === 'unpackaged' ? t('This is a development build; it does not update itself.') : s.manual === 'track' ? t('This prerelease build has nothing newer on the Stable track yet.') : t('No update feed is set up for this copy. Get new builds from the releases page.')
+    case 'error': return t('Could not check: {error}', { error: s.error ?? t('unknown error') })
+    default: return s.checkedAt ? t('Last checked {time}.', { time: clock(s.checkedAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : t('Not checked yet.')
   }
+}
+
+/** What the Update dialog says when nothing is offered. "Everything is up to date." is only true once the check finished and found nothing newer; while checking, after a failed check, for a copy that cannot update itself, or before any check, the dialog says what is really the case. */
+export function nothingToUpdateLine(app: DesktopUpdateStatus | null): string {
+  if (!app) return t('Not checked yet.')
+  if (app.phase === 'up-to-date') return t('Everything is up to date.')
+  if (app.phase === 'checking') return t('Checking for updates…')
+  return updateLine(app)
 }
 
 export interface Summary { show: boolean; app: boolean; /** Remote servers (SSH environments) running an older runtime than this Mac builds. */ remote: SshEnvView[]; /** CLIs Tabs can update. */ updatable: ProviderUpdateRow[]; /** Outdated CLIs Tabs does not own: a command to copy. */ skipped: ProviderUpdateRow[] }

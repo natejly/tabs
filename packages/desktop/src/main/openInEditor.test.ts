@@ -68,3 +68,42 @@ test("the tree's Open hands the OS only data files, never a script or an app", a
   assert.equal(await openInEditor('/w/tool', io({ log }), 'default'), false)
   assert.deepEqual(log, ['path /w/a.pdf'])
 })
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { confined } from './openInEditor'
+
+const realOf = (f: string): string | undefined => { try { return fs.realpathSync.native(f) } catch { return undefined } }
+test('sec-9-13: Open and drag judge the real path: a link named like a document, or leading out of the roots, is refused', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bh-oie-')))
+  const home = path.join(base, 'home'), out = path.join(base, 'out')
+  fs.mkdirSync(home); fs.mkdirSync(out)
+  fs.writeFileSync(path.join(home, 'notes.txt'), 'n'); fs.writeFileSync(path.join(out, 'run.command'), '#!/bin/sh\n'); fs.writeFileSync(path.join(out, 'secret.txt'), 's'); fs.writeFileSync(path.join(home, 'real.sh'), '#!/bin/sh\n')
+  fs.symlinkSync(path.join(out, 'run.command'), path.join(home, 'x.txt')) // a "document" that is a script outside the roots
+  fs.symlinkSync(path.join(home, 'real.sh'), path.join(home, 'y.txt')) // a "document" that is a script inside them
+  fs.symlinkSync(out, path.join(home, 'linkdir')) // a folder that leads out
+  fs.symlinkSync(home, path.join(base, 'homelink')) // a root reached by another name
+  const roots = [home]
+  const log: string[] = []
+  const mk = (): EditorIo => io({ log, exists: (f) => fs.existsSync(f), isDir: (f) => fs.statSync(f).isDirectory(), roots, real: realOf })
+  assert.equal(await openInEditor(path.join(home, 'notes.txt'), mk(), 'default'), 'default')
+  assert.deepEqual(log, [`path ${path.join(home, 'notes.txt')}`])
+  assert.equal(await openInEditor(path.join(home, 'y.txt'), mk(), 'default'), false) // inside the roots, but what it points at is not a document
+  assert.deepEqual(log, ['path ' + path.join(home, 'notes.txt')])
+  for (const bad of [path.join(home, 'x.txt'), path.join(home, 'linkdir/secret.txt'), path.join(home, 'linkdir/run.command')]) {
+    log.length = 0
+    assert.equal(await openInEditor(bad, mk(), 'default'), false, bad)
+    assert.equal(await openInEditor(bad, mk(), 'vscode'), false, bad)
+    assert.equal(await openInEditor(bad, mk()), false, bad)
+    assert.deepEqual(log, [], bad) // nothing was opened, revealed or sent to an editor
+  }
+  assert.equal(await openInEditor(path.join(base, 'homelink/notes.txt'), mk(), 'default'), 'default') // a root's other name is the same place
+  // the drag uses the same test
+  assert.equal(confined(path.join(home, 'notes.txt'), roots, realOf), path.join(home, 'notes.txt'))
+  assert.equal(confined(path.join(home, 'x.txt'), roots, realOf), undefined)
+  assert.equal(confined(path.join(home, 'linkdir/secret.txt'), roots, realOf), undefined)
+  assert.equal(confined(path.join(out, 'secret.txt'), roots, realOf), undefined)
+  assert.equal(confined(path.join(home, 'missing'), roots, realOf), undefined)
+  assert.equal(confined(path.join(home, '..', 'out', 'secret.txt'), roots, realOf), undefined)
+})
