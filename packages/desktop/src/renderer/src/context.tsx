@@ -18,7 +18,7 @@ import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
 import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
-import { getLocale, resolveLocale, setLocale, subscribeLocale } from '../../shared/i18n'
+import { getLocale, loadLocale, resolveLocale, setLocale, subscribeLocale } from '../../shared/i18n'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -214,8 +214,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [instance, setInstance] = useState<InstanceInfo | null>(null)
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
-  // Interface language (shared/i18n): set during render so the first paint is already translated; the subtree below remounts when it changes, and main follows for its menus.
-  setLocale(resolveLocale(settings.language, navigator.languages))
+  // Interface language (shared/i18n): the catalog loads on demand, then the subtree below remounts in it, and main follows for its menus.
+  const wantLocale = resolveLocale(settings.language, navigator.languages)
+  useEffect(() => { let live = true; void loadLocale(wantLocale).then(() => { if (live) setLocale(wantLocale) }, () => {}); return () => { live = false } }, [wantLocale])
   const locale = useSyncExternalStore(subscribeLocale, getLocale)
   useEffect(() => { document.documentElement.lang = locale === 'en-XA' ? 'en' : locale; window.desktop.setLocale?.(locale)?.catch(() => {}) }, [locale])
   const timeTick = useSyncExternalStore(subscribeSystemTime, systemTimeVersion) // a system 12/24-hour or region change re-renders every consumer below

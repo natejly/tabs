@@ -178,7 +178,7 @@ export interface ChatPrefs { model?: string; effort?: Effort }
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface KeyRule { command: string; key: string; when?: string }
 /** Interface languages: `system` follows the computer; `en-XA` is the pseudo-locale (accented, 30% longer) for spotting untranslated and clipped text. Add a real catalog id here and in desktop shared/i18n/locales.ts. */
-export const UI_LANGUAGES = ['system', 'en', 'es', 'en-XA'] as const
+export const UI_LANGUAGES = ['system', 'en', 'es', 'de', 'fr', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'sv', 'zh-Hans', 'en-XA'] as const
 export type UiLanguage = (typeof UI_LANGUAGES)[number]
 
 export interface Settings {
