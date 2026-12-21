@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Routine } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
-import { hookClock, ipPrefix, MAX_BODY } from './hooks.js'
+import { hookClock, ipPrefix, MAX_BODY } from './plugins/routines/hookgate.js'
 import { createApp } from './http.js'
 import { flushRejects } from './plugins/routines/hookgate.js'
 import { open } from './secrets.js'
@@ -48,6 +48,17 @@ test('webhook auth: correct secret is 202 and runs; every other failure is the s
     // plugin routes still need the owner token
     assert.equal((await t.app.request('/api/apps/notify')).status, 401)
     assert.equal((await t.app.request(`/api/routines/${t.r.id}/webhook`)).status, 401)
+  } finally { t.cleanup() }
+})
+
+test('the /hooks/:id route is mounted by the routines plugin (publicRoutes), before the owner-token guard', async () => {
+  const t = mk([[text('quiet')]])
+  try {
+    assert.equal(typeof t.ctx.plugins.get('routines')!.publicRoutes, 'function')
+    // no Authorization header: the secret is the only credential, and the 202 shows the route sits ahead of the /api bearer guard
+    assert.equal((await t.post()).status, 202)
+    assert.equal((await t.app.request('/api/routines')).status, 401)
+    await waitFor(() => t.ctx.scheduler.get(t.r.id)!.lastResult !== null) // let the run it started finish before cleanup
   } finally { t.cleanup() }
 })
 

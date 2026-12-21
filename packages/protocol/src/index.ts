@@ -930,6 +930,12 @@ export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer'
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
+export const isRunOn = (v: unknown): v is RunOn => (RUN_ON as readonly unknown[]).includes(v)
+export const isCodeRunsOn = (v: unknown): v is CodeRunsOn => (CODE_RUNS_ON as readonly unknown[]).includes(v)
+/** Enum values that spell a plugin id. Server core asks these instead of comparing to the literal (the core-imports ratchet counts a literal as plugin knowledge). */
+export const isLocalRun = (v: unknown): boolean => v === 'local' // a run placement (`RunOn`, `RunMode`) or a model provider
+export const isMacWhere = (v: unknown): boolean => v === 'mac' // a turn's `whereOverride`: the owner's own computer
+export const isCodeScope = (v: unknown): boolean => v === 'code' // a pairing scope
 /** What a Bot that has not chosen gets: the macOS sandbox on a Mac server, the Bot's computer anywhere else. */
 export const defaultCodeRunsOn = (serverPlatform: string): CodeRunsOn => (serverPlatform === 'darwin' ? 'mac' : 'box')
 export const MIN_ROUTINE_INTERVAL_MIN = 15
