@@ -63,10 +63,14 @@ struct ApprovalSheet: View {
                 Label("Face ID is needed to approve this one", systemImage: "faceid").font(.system(size: 13)).foregroundStyle(Theme.text3).padding(.top, 4)
             }
             VStack(spacing: 10) {
+                if !ApprovalDetail.canApprove(a) {
+                    Text("Part of this is cut. Open it on your Mac to read all of it before approving.").font(.system(size: 13)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                }
                 Button { approve(a, sensitive: sensitive) } label: {
                     Text("Approve").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.onMate)
                         .frame(maxWidth: .infinity, minHeight: 56).background(mate, in: RoundedRectangle(cornerRadius: 16))
                 }
+                .disabled(!ApprovalDetail.canApprove(a))
                 Button { decline(a) } label: {
                     Text("Not now").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, minHeight: 48)
@@ -81,7 +85,7 @@ struct ApprovalSheet: View {
 
     private func details(_ a: ApprovalBody) -> some View {
         var rows: [(String, String)] = [("Action", ApprovalRules.surfaceTitle(a.surface)), ("What", a.summary)]
-        if let d = a.detail, !d.isEmpty { rows.append(("Detail", String(d.prefix(400)))) }
+        if let d = ApprovalDetail.shown(a) { rows.append(("Detail", d.text)) }
         if let e = a.expiresAt { rows.append(("Expires", "in " + ApprovalRules.countdown(ms: e - Date().timeIntervalSince1970 * 1000))) }
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
