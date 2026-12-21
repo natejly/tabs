@@ -22,7 +22,7 @@ function Guide({ item, guide }: { item: IntegrationItem; guide: Guide | null }) 
   const url = safeExternal(guide?.consoleUrl)
   return (
     <section className="byo-guide" aria-label={t('Set up your own app')}>
-      <Banner kind="info">{t('{name} needs an app that you create in your own workspace. Tabs keeps its client secret encrypted and never shows it to a Bot.', { name: item.name })}</Banner>
+      <p className="hint">{t('{name} needs an app that you create in your own workspace. Tabs keeps its client secret encrypted and never shows it to a Bot.', { name: item.name })}</p>
       <ol className="byo-steps">
         <li>{t('Open the app page and choose to create an app from a manifest.')}</li>
         <li>{t('Paste the manifest below and create the app.')}</li>
