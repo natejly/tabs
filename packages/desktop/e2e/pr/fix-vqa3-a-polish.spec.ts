@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, setMainSize, stubApi, test } from '../fixtures'
+import { expect, setMainSize, stubApi, test, shownChat } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 const OUT = process.env.VQA_OUT
@@ -16,10 +16,10 @@ test('long composer placeholder is cut with an ellipsis, routine switch uses the
   // long Bot name: the placeholder is cut with an ellipsis (textarea keeps text-overflow)
   await setMainSize(e.app, page, 1440, 900)
   await page.locator('.rail').getByRole('button', { name: /Quarterly Financial/ }).first().click()
-  await page.locator('.composer textarea').waitFor()
+  await shownChat(page).box.waitFor()
   await page.waitForTimeout(400)
   await shot(page, `composer-${theme}`)
-  expect(await page.locator('.composer textarea').getAttribute('placeholder')).toMatch(/^Message .{1,36}$/)
+  expect(await shownChat(page).box.getAttribute('placeholder')).toMatch(/^Message .{1,36}$/)
   // routine switch uses the theme accent like every other switch
   const main = ((await call(e, 'GET', '/api/agents')) as { id: string; isMain?: boolean }[]).find((a) => a.isMain)! // routines are on the Bot editor now: the main Bot has the Daily brief
   await page.locator(`.rail-bot[data-id="${main.id}"]`).click()

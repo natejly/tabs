@@ -10,6 +10,7 @@ import { ConnectApps } from './ConnectApps'
 import { MeetBot } from './MeetBot'
 import { nextStep, stepNumber, stepText, withSkipped, type Step } from './steps'
 import { Welcome } from './Welcome'
+import { t } from '../../../../shared/i18n'
 import './firstrun.css'
 
 /**
@@ -66,13 +67,13 @@ export function Onboarding() {
 
   if (!shown || !main) return null
   return (
-    <div className="setup-shell" role="dialog" aria-modal="true" aria-label="Setup">
+    <div className="setup-shell" role="dialog" aria-modal="true" aria-label={t('Setup')}>
       <header className="setup-top">
         <div className="setup-steps">
           <div role="img" aria-label={stepText(step)} className="setup-dots">{ONBOARDING_STEPS.map((s) => <span key={s} className={stepNumber(s) <= stepNumber(step) ? 'on' : undefined} />)}</div>
           <span className="setup-note">{stepText(step)}</span>
         </div>
-        <button type="button" className="setup-quiet" onClick={() => void finish().catch(notifyError)}>Skip setup</button>
+        <button type="button" className="setup-quiet" onClick={() => void finish().catch(notifyError)}>{t('Skip setup')}</button>
       </header>
       <main className="setup-main" ref={body}>
         {step === 'welcome' && <Welcome onNext={() => next()} />}

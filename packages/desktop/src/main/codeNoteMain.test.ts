@@ -24,3 +24,9 @@ test('the global Notifications switch holds banners back; silence is never a ban
   assert.equal(codeBanner(false, 'native'), false)
   assert.equal(codeBanner(true, 'none'), false)
 })
+
+test('a codenote frame keeps its delivery choice and nothing else', () => {
+  const ok = { sessionId: 's1', agentId: 'a1', kind: 'finished', title: 'T', text: 'Finished: T' }
+  assert.deepEqual(validCodeNote({ ...ok, how: 'sound', toast: true }), { ...ok, how: 'sound', toast: true })
+  assert.deepEqual(validCodeNote({ ...ok, how: 'rm', toast: 'yes' }), ok)
+})

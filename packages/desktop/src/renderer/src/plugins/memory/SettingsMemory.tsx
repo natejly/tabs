@@ -7,6 +7,7 @@ import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
 import { Field, Button, Checkbox } from '../../ui'
 import { deleteMemoryUndoable } from '../../lib/trashActions'
+import { t } from '../../../../shared/i18n'
 
 /** Corrections are memories the Bot wrote when you corrected it. */
 const CORRECTION = 'Correction: '
@@ -46,19 +47,19 @@ export function MemoryPage({ botId }: { botId: string }) {
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {(
         <>
-          <Field setting="memory.corrections" label="Show">{(fid) => (
+          <Field setting="memory.corrections" label={t('Show')}>{(fid) => (
             <>
               <select id={fid} value={show} onChange={(e) => setShow(e.target.value as 'all' | 'corrections')}>
-                <option value="all">All memories</option>
-                <option value="corrections">Corrections only</option>
+                <option value="all">{t('All memories')}</option>
+                <option value="corrections">{t('Corrections only')}</option>
               </select>
-              {show === 'corrections' && <span className="hint">What this Bot picked up from you in chat. It applies them next time.</span>}
+              {show === 'corrections' && <span className="hint">{t('What this Bot picked up from you in chat. It applies them next time.')}</span>}
             </>
           )}</Field>
           <AddMemory botId={botId} onAdded={load} onError={setErr} />
-          <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
-          <MemoryList setting="memory.this-bot" title={corr ? 'Corrections' : 'This Bot'} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          {!corr && <MemoryList setting="memory.shared" title="Shared with every Bot" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
+          <input data-setting="memory.search" className="input" type="search" placeholder={t('Search memories')} aria-label={t('Search memories')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <MemoryList setting="memory.this-bot" title={corr ? t('Corrections') : t('This Bot')} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
+          {!corr && <MemoryList setting="memory.shared" title={t('Shared with every Bot')} rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
         </>
       )}
       <LocalFallbackHint feature="search" />
@@ -78,7 +79,7 @@ export function MemoryTuning() {
     Promise.all([api.memoryBody(botId), api.memoryBody(undefined, 'owner')]).then(([o, s]) => { setOwn(treeFromBody(o)); setShared(treeFromBody(s)) }).catch(() => {})
   }, [botId])
   return (
-    <Sec title="Memory">
+    <Sec title={t('Memory')}>
       {own !== undefined && shared !== undefined && <Summaries setting="memory.summaries" own={own} shared={shared} q="" />}
       <SearchModelStatus setting="memory.search-model" />
     </Sec>
@@ -99,10 +100,10 @@ function AddMemory({ botId, onAdded, onError }: { botId: string; onAdded(): void
   return (
     <form className="stack gap" onSubmit={(e) => { e.preventDefault(); void add() }}>
       <div className="row gap">
-        <input className="input grow" aria-label="Add a memory" placeholder="Add a memory" maxLength={MEMORY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
-        <Button type="submit" size="sm" disabled={!text.trim()} loading={busy}>Add</Button>
+        <input className="input grow" aria-label={t('Add a memory')} placeholder={t('Add a memory')} maxLength={MEMORY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
+        <Button type="submit" size="sm" disabled={!text.trim()} loading={busy}>{t('Add')}</Button>
       </div>
-      <Checkbox checked={shared} onChange={setShared} label="Share with every Bot" />
+      <Checkbox checked={shared} onChange={setShared} label={t('Share with every Bot')} />
     </form>
   )
 }
@@ -114,7 +115,7 @@ function MemoryText({ text }: { text: string }) {
   return (
     <span className="grow memory-text">
       <span className={long && !open ? 'memory-clamp' : undefined}>{text}</span>
-      {long && <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</Button>}
+      {long && <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('Show less') : t('Show more')}</Button>}
     </span>
   )
 }
@@ -133,8 +134,8 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
   return (
     <div className="stack gap" data-setting={setting}>
       <span className="item-title">{title}</span>
-      {rows && rows.length === 0 && <span className="hint">Nothing yet.</span>}
-      {rows && rows.length > 0 && shown.length === 0 && <span className="hint">No match</span>}
+      {rows && rows.length === 0 && <span className="hint">{t('Nothing yet.')}</span>}
+      {rows && rows.length > 0 && shown.length === 0 && <span className="hint">{t('No match')}</span>}
       <ul className="plain">
         {shown.map((row) => {
           const meta = memoryMeta(row)
@@ -148,15 +149,15 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
                       {memoryOver(edit.text) ? `${memoryOver(edit.text)} too many. A memory holds ${MEMORY_MAX} characters or fewer, so shorten it to save.` : `${memoryBytes(edit.text.trim())} / ${MEMORY_MAX}`}
                     </span>
                   </div>
-                  <Button type="button" onClick={() => void save()} disabled={!edit.text.trim() || memoryOver(edit.text) > 0} size="sm">Save</Button>
-                  <Button type="button" onClick={() => setEdit(null)} variant="ghost" size="sm">Cancel</Button>
+                  <Button type="button" onClick={() => void save()} disabled={!edit.text.trim() || memoryOver(edit.text) > 0} size="sm">{t('Save')}</Button>
+                  <Button type="button" onClick={() => setEdit(null)} variant="ghost" size="sm">{t('Cancel')}</Button>
                 </>
               ) : (
                 <>
                   <MemoryText text={row.text} />
                   {meta && <span className="hint">{meta}</span>}
-                  <Button type="button" aria-label={`Edit ${row.text}`} onClick={() => setEdit({ id: row.id, text: row.text })} size="sm">Edit</Button>
-                  <Button type="button" aria-label={`Delete ${row.text}`} onClick={() => void del(row.id)} variant="ghost" size="sm">Delete</Button>
+                  <Button type="button" aria-label={`Edit ${row.text}`} onClick={() => setEdit({ id: row.id, text: row.text })} size="sm">{t('Edit')}</Button>
+                  <Button type="button" aria-label={`Delete ${row.text}`} onClick={() => void del(row.id)} variant="ghost" size="sm">{t('Delete')}</Button>
                 </>
               )}
             </li>
@@ -170,10 +171,10 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
 function Summaries({ setting, own, shared, q }: { setting: string; own: SummaryNode[] | null; shared: SummaryNode[] | null; q: string }) {
   if (own === null && shared === null) return null // not available yet: no row
   return (
-    <section className="stack gap" aria-label="Summaries" data-setting={setting}>
-      <span className="item-title">Summaries</span>
-      <SummaryList title="This Bot" nodes={own} q={q} />
-      <SummaryList title="Shared" nodes={shared} q={q} />
+    <section className="stack gap" aria-label={t('Summaries')} data-setting={setting}>
+      <span className="item-title">{t('Summaries')}</span>
+      <SummaryList title={t('This Bot')} nodes={own} q={q} />
+      <SummaryList title={t('Shared')} nodes={shared} q={q} />
     </section>
   )
 }
@@ -183,9 +184,9 @@ function SummaryList({ title, nodes, q }: { title: string; nodes: SummaryNode[] 
   return (
     <div className="stack gap">
       <span className="item-title">{title}</span>
-      {nodes === null && <span className="hint">Not available yet</span>}
-      {nodes && nodes.length === 0 && <span className="hint">Nothing yet.</span>}
-      {nodes && nodes.length > 0 && shown.length === 0 && <span className="hint">No match</span>}
+      {nodes === null && <span className="hint">{t('Not available yet')}</span>}
+      {nodes && nodes.length === 0 && <span className="hint">{t('Nothing yet.')}</span>}
+      {nodes && nodes.length > 0 && shown.length === 0 && <span className="hint">{t('No match')}</span>}
       {shown.length > 0 && <ul className="plain">{shown.map((n) => <Branch key={`${n.lo}-${n.hi}`} node={n} />)}</ul>}
     </div>
   )

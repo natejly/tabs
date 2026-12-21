@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { Button, Skeleton } from '../../ui'
 import { cursorApi } from './api'
+import { rich } from '../../lib/i18nRich'
+import { t } from '../../../../shared/i18n'
 
 const BADGE: Record<CursorStatus['state'], { text: string; cls: string }> = { ready: { text: 'Ready', cls: 'ok' }, not_installed: { text: 'Not installed', cls: '' }, signed_out: { text: 'Not signed in', cls: '' }, error: { text: 'Problem', cls: 'bad' } }
 
@@ -21,15 +23,15 @@ export function CursorSettings() {
   const badge = st ? BADGE[st.state] : null
   const models = st?.models ?? []
   return (
-    <div className="card" role="group" aria-label="Cursor" data-setting="models.cursor">
-      <div className="row gap"><strong className="grow">Cursor</strong>{badge && <span className={`badge ${badge.cls}`.trim()}>{badge.text}</span>}</div>
-      <p className="hint">Runs coding sessions with your own Cursor sign-in (the <code>cursor-agent</code> CLI). Pick it as a coding engine above or in a Bot's settings. Cursor decides what to ask before it edits or runs a command.</p>
+    <div className="card" role="group" aria-label={t('Cursor')} data-setting="models.cursor">
+      <div className="row gap"><strong className="grow">{t('Cursor')}</strong>{badge && <span className={`badge ${badge.cls}`.trim()}>{badge.text}</span>}</div>
+      <p className="hint">{rich('Runs coding sessions with your own Cursor sign-in (the <c>cursor-agent</c> CLI). Pick it as a coding engine above or in a Bot\'s settings. Cursor decides what to ask before it edits or runs a command.', { c: (x) => <code>{x}</code> })}</p>
       {!st && <Skeleton lines={1} />}
       {st && st.state !== 'ready' && st.hint && <p className="hint" role={st.state === 'error' ? 'alert' : undefined}>{st.hint}</p>}
-      {st?.version && <p className="hint">Cursor {st.version}{st.path ? ` · ${st.path}` : ''}{st.account ? ` · signed in as ${st.account}` : st.state === 'ready' ? ' · signed in' : ''}</p>}
-      {st && !st.enabled && <p className="hint">Turned off: Cursor is not offered as a coding engine.</p>}
-      {st?.state === 'ready' && models.length > 0 && <p className="hint" data-testid="cursor-models">Models: {models.map((m) => m.label).slice(0, 8).join(', ')}{models.length > 8 ? ` and ${models.length - 8} more` : ''}.</p>}
-      {st && <div className="row gap"><Button disabled={busy} loading={busy} onClick={() => void check(true)} size="sm">Refresh</Button></div>}
+      {st?.version && <p className="hint">{t('Cursor {version}{v1}{v2}', { version: st.version, v1: st.path ? ` · ${st.path}` : '', v2: st.account ? ` · signed in as ${st.account}` : st.state === 'ready' ? ' · signed in' : '' })}</p>}
+      {st && !st.enabled && <p className="hint">{t('Turned off: Cursor is not offered as a coding engine.')}</p>}
+      {st?.state === 'ready' && models.length > 0 && <p className="hint" data-testid="cursor-models">{t('Models: {v0}{v1}.', { v0: models.map((m) => m.label).slice(0, 8).join(', '), v1: models.length > 8 ? ` and ${models.length - 8} more` : '' })}</p>}
+      {st && <div className="row gap"><Button disabled={busy} loading={busy} onClick={() => void check(true)} size="sm">{t('Refresh')}</Button></div>}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>
   )

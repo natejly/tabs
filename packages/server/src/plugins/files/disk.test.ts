@@ -117,6 +117,22 @@ test('history: a rename or move takes the history with it; baseVersion still wor
   await assert.rejects(call(ctx, a, 'file_move', { from: 'sub/dir/b.md', to: 'sub/dir/b.md/x.md' }), /folder|file/)
 }))
 
+test('move: a text file over 1 MiB or not UTF-8 keeps its bytes; file_read refuses the big one', () => withCtx(async ({ ctx, a, dir }) => {
+  const d = diskFiles(ctx)
+  fs.mkdirSync(path.join(dir, 'sub'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'log.txt'), 'small')
+  fs.writeFileSync(path.join(dir, 'x.csv'), Buffer.from('caf\xe9,1\n', 'latin1'))
+  d.reconcile(ref(a))
+  const big = Buffer.alloc(1_048_576 + 10, 'a')
+  fs.writeFileSync(path.join(dir, 'log.txt'), big)
+  d.reconcile(ref(a))
+  await call(ctx, a, 'file_move', { from: 'log.txt', to: 'sub/run.log.txt' })
+  await call(ctx, a, 'file_move', { from: 'x.csv', to: 'sub/y.csv' })
+  assert.equal(fs.statSync(path.join(dir, 'sub/run.log.txt')).size, big.length)
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'sub/y.csv')), Buffer.from('caf\xe9,1\n', 'latin1'))
+  await assert.rejects(call(ctx, a, 'file_read', { path: 'sub/run.log.txt' }), /over the 1 MiB limit/)
+}))
+
 // ---- trash ----
 test('trash: delete moves the file and its history to .trash, Restore puts both back with the same id and version', () => withCtx(async ({ ctx, a, dir }) => {
   const f = createFile(ctx, a, 'notes/t.md', 'one', 'agent')

@@ -1,5 +1,5 @@
 import { HOME_SECRET_DIRS } from './secretpaths.js'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -113,16 +113,28 @@ const O_NOFOLLOW_ANY = process.platform === 'darwin' ? 0x20000000 : 0
 /** Test seam: run code between readFile's resolve and open (`beforeOpen`) or open and check (`afterOpen`), to prove a swap in that window is refused. */
 export const seam: { beforeOpen?: () => void; afterOpen?: () => void } = {}
 
-export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; /** Present only when the whole file is here as text the editor can write back unchanged: the token a save must hand back (sha-256 of the bytes). */ version?: string }
+export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; /** Present only when the whole file is here as text the editor can write back unchanged: the token a save must hand back (sha-256 of the bytes). */ version?: string; /** Last change on disk (ms); the viewer reloads an image when it moves. */ mtimeMs?: number; /** Set when the file is not UTF-8 and was decoded from this legacy charset; such a file is read-only. */ encoding?: string }
 const sha = (b: Buffer): string => crypto.createHash('sha256').update(b).digest('hex')
 const utf8Clean = (b: Buffer): boolean => !b.includes(0) && Buffer.from(b.toString('utf8'), 'utf8').equals(b)
+
+/** Legacy charsets tried, in order of how rarely they decode other text by accident (single-byte ones decode anything, so they come last and are scored). */
+const LEGACY = ['gbk', 'big5', 'euc-kr', 'shift_jis', 'koi8-r', 'windows-1251', 'windows-1252'] as const
+/** Which charset a non-UTF-8 text is in: the first multi-byte one that decodes strictly (no invalid sequence), else the single-byte one with the most letters of its script. Null for clean UTF-8. */
+export function detectEncoding(b: Buffer): string | null {
+  if (utf8Clean(b)) return null
+  for (const enc of LEGACY.slice(0, 4)) { try { new TextDecoder(enc, { fatal: true }).decode(b); return enc } catch { /* not this one */ } }
+  const score = (enc: string, re: RegExp): number => { const t = new TextDecoder(enc).decode(b); return (t.match(re)?.length ?? 0) / Math.max(1, t.length) }
+  const cyr = score('windows-1251', /[\u0430-\u044f\u0410-\u042f]/g), koi = score('koi8-r', /[\u0430-\u044f\u0410-\u042f]/g)
+  if (cyr > 0.2 || koi > 0.2) return koi > cyr ? 'koi8-r' : 'windows-1251'
+  return 'windows-1252'
+}
 
 /**
  * Opens a worktree file with O_NOFOLLOW on the resolved path, then compares the open descriptor (device and inode) with what the path resolves to again: a folder swapped for a link between
  * resolve and open opens a different inode and is refused. A file with several hard links (a second name for a file elsewhere) is refused outside node_modules, since its realpath says nothing about where the bytes are shared with.
  * The caller closes `fd`.
  */
-function openChecked(c: Confine, rel: string, access: number): { fd: number; at: Resolved; size: number } {
+function openChecked(c: Confine, rel: string, access: number): { fd: number; at: Resolved; size: number; mtimeMs: number } {
   const at = resolveIn(c, rel)
   const st = fs.statSync(at.abs)
   if (!st.isFile()) throw new FileRefused(400, 'Not a file')
@@ -142,20 +154,79 @@ function openChecked(c: Confine, rel: string, access: number): { fd: number; at:
     const st2 = fs.statSync(again.abs)
     if (!fst.isFile() || fst.dev !== st.dev || fst.ino !== st.ino || fst.dev !== st2.dev || fst.ino !== st2.ino) throw new FileRefused(409, 'The file changed while it was being read')
     if (fst.nlink > 1 && !at.rel.split('/').includes('node_modules')) throw new FileRefused(403, 'Hidden: this file has more than one hard link')
-    return { fd, at, size: fst.size }
+    return { fd, at, size: fst.size, mtimeMs: Math.floor(fst.mtimeMs) }
   } catch (e) { fs.closeSync(fd); throw e }
 }
 
 /** A file's text, capped. Binary files return no text. */
 export function readFile(c: Confine, rel: string): Preview {
-  const { fd, at, size } = openChecked(c, rel, fs.constants.O_RDONLY)
+  const { fd, at, size, mtimeMs } = openChecked(c, rel, fs.constants.O_RDONLY)
   try {
     const buf = Buffer.alloc(Math.min(size, MAX_PREVIEW))
     const n = fs.readSync(fd, buf, 0, buf.length, 0)
     const head = buf.subarray(0, Math.min(n, 8000))
-    if (head.includes(0)) return { path: at.rel, size, binary: true, truncated: false, text: '' }
+    if (head.includes(0)) return { path: at.rel, size, binary: true, truncated: false, text: '', mtimeMs }
     const whole = buf.subarray(0, n)
-    return { path: at.rel, size, binary: false, truncated: size > MAX_PREVIEW, text: whole.toString('utf8'), ...(size <= MAX_PREVIEW && utf8Clean(whole) ? { version: sha(whole) } : {}) }
+    const enc = size <= MAX_PREVIEW ? detectEncoding(whole) : null // a cut file may end inside a character: only a whole file is judged
+    if (enc) return { path: at.rel, size, binary: false, truncated: false, text: new TextDecoder(enc).decode(whole), mtimeMs, encoding: enc }
+    return { path: at.rel, size, binary: false, truncated: size > MAX_PREVIEW, text: whole.toString('utf8'), mtimeMs, ...(size <= MAX_PREVIEW ? { version: sha(whole) } : {}) }
+  } finally { fs.closeSync(fd) }
+}
+
+export const MAX_RANGE = 1024 * 1024
+export const MAX_RAW = 64 * 1024 * 1024
+/** Previewable media by extension; anything else is not served raw. */
+export const MEDIA_MIME: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif', apng: 'image/apng', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
+  heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', m4a: 'audio/mp4', opus: 'audio/ogg', aiff: 'audio/aiff', weba: 'audio/webm',
+}
+
+/** Where to cut the first `n` bytes of a slice that is not the file's last, so no UTF-8 character is split. */
+export function utf8End(buf: Buffer, n: number): number {
+  let i = n - 1, k = 0
+  while (i > 0 && k < 3 && (buf[i]! & 0xc0) === 0x80) { i--; k++ }
+  const b = buf[i]!
+  return (b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1) > n - i ? i : n
+}
+
+/** One slice of a text file from byte `offset`, at most `len` bytes (cap MAX_RANGE), never cut inside a UTF-8 character. `next` is the offset to ask for after it, or null at the end. For files over MAX_PREVIEW the viewer reads in slices. */
+export function readRange(c: Confine, rel: string, offset: number, len = MAX_RANGE): { path: string; size: number; offset: number; next: number | null; binary: boolean; text: string } {
+  const { fd, at, size } = openChecked(c, rel, fs.constants.O_RDONLY)
+  try {
+    const off = Math.max(0, Math.min(Math.floor(offset) || 0, size))
+    const buf = Buffer.alloc(Math.min(Math.max(1, len), MAX_RANGE, size - off))
+    const n = buf.length ? fs.readSync(fd, buf, 0, buf.length, off) : 0
+    if (buf.subarray(0, Math.min(n, 8000)).includes(0)) return { path: at.rel, size, offset: off, next: null, binary: true, text: '' }
+    const end = off + n < size ? utf8End(buf, n) : n
+    return { path: at.rel, size, offset: off, next: off + end < size ? off + end : null, binary: false, text: buf.subarray(0, end).toString('utf8') }
+  } finally { fs.closeSync(fd) }
+}
+
+/** HEIC and TIFF are not decoded by the browser engine: macOS's own `sips` makes a PNG of a copy of the bytes already read (never of the path, so the confinement checks above still hold). */
+function toPng(bytes: Buffer, ext: string): Buffer {
+  if (process.platform !== 'darwin') throw new FileRefused(400, 'This image format previews only on a Mac')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-img-'))
+  try {
+    const src = path.join(dir, `in${ext.toLowerCase().replace(/[^.a-z]/g, '')}`), out = path.join(dir, 'out.png')
+    fs.writeFileSync(src, bytes)
+    try { execFileSync('/usr/bin/sips', ['-s', 'format', 'png', src, '--out', out], { timeout: 15_000, stdio: 'ignore' }) } catch { throw new FileRefused(400, 'Could not decode this image') }
+    return fs.readFileSync(out)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+/** The bytes of an image, video or audio file (by extension) up to MAX_RAW, with its content type. */
+export function readRaw(c: Confine, rel: string, anyType = false): { bytes: Buffer; mime: string } {
+  const mime = MEDIA_MIME[path.extname(rel).slice(1).toLowerCase()] ?? (anyType ? 'application/octet-stream' : undefined) // anyType: a download of any file the tree may read
+  if (!mime) throw new FileRefused(400, 'No preview for this kind of file')
+  const { fd, size } = openChecked(c, rel, fs.constants.O_RDONLY)
+  try {
+    if (size > MAX_RAW) throw new FileRefused(413, `Too large to preview (over ${MAX_RAW / 1024 / 1024} MB)`)
+    const bytes = Buffer.alloc(size)
+    fs.readSync(fd, bytes, 0, size, 0)
+    if (!anyType && (mime === 'image/heic' || mime === 'image/heif' || mime === 'image/tiff')) return { bytes: toPng(bytes, path.extname(rel)), mime: 'image/png' }
+    return { bytes, mime }
   } finally { fs.closeSync(fd) }
 }
 

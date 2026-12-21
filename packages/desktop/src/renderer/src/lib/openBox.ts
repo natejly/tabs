@@ -31,7 +31,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'Servers' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -48,6 +48,10 @@ export function pagesOf(items: StageItem[], urlOf: (ref: string) => string): OPa
 /** A coding or terminal session of the selected Bot: a `cli` task, or a coding terminal with no task. */
 export interface BoxSession { id: string; botId: string; title: string; status: SessionStatus; /** A coding terminal that is not a coding-agent task. */ terminal?: boolean; startedAt: number; /** The repo or folder it works in. */ repo?: string }
 /** The selected Bot's computer: its screen (when it has a box), and its sessions. */
+/** A listening local server: its port, process name and folder. `ours` is a terminal or agent of this app. */
+export interface LocalServer { port: number; pid: number; name: string; cwd?: string; ours: boolean }
+/** A dev server on a linked server (tunnel.ts); `localPort` once it is forwarded to this computer's localhost. */
+export interface RemoteServer { peer: string; peerName: string; port: number; name: string; folder?: string; localPort?: number; forwardId?: string }
 export interface BoxComputer { screens: { botId: string; name: string; state: string }[]; sessions: BoxSession[] }
 export interface LibFile { item: PanelItem; botId: string; updatedAt: number; /** Pinned canvas: a favorite. */ pinned?: boolean }
 /** What the owner starred inside Tabs: pinned Bots (rail order), pinned Library canvases and pinned coding sessions. Not browser bookmarks. */
@@ -56,11 +60,19 @@ export interface BoxSource {
   /** Bookmarks and visited pages matched to the typed text by desktop main. */
   sites: OwnerSite[]
   home: { bookmarks: OwnerSite[]; recent: OwnerSite[] }
+  /** The Bot's most visited sites (main/chromeOwner top, filed by the Bot's own tabs): the tiles on the New tab. */
+  top?: OwnerSite[]
   /** Favorites: the owner's pinned items (never bookmarks). */
   stars?: BoxStars
   pages: OPage[]
   files: LibFile[]
   computer?: BoxComputer
+  /** Dev servers listening on this computer (server route /api/boathouse-browser/servers). */
+  servers?: LocalServer[]
+  /** Dev servers on linked servers whose Port forwarding setting is on. */
+  remote?: RemoteServer[]
+  /** Linked servers; `any` is set when that server lets a typed port through (Port forwarding: Any port). */
+  peers?: { id: string; name: string; any?: boolean }[]
   /** False when coding is off or the open chat is not a Bot: no Sessions panel, so no "Start a coding task…" row. */
   coding?: boolean
   /** The claude-code plugin is on: the New tab offers "New terminal". */
@@ -86,6 +98,15 @@ const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code',
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'terminal'>): OpenItem => itemFor({ type: 'code', id: s.terminal ? `term:${s.id}` : s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
 const codeRow = (): BoxRow => ({ id: 'startcode', group: 'Computer', kind: 'code', hint: 'Coding', label: 'Start coding session', act: { do: 'compose' } })
+/** T3's "forward a port": `forward 8080` (or `fwd 8080`) on the New tab; a port from 1024 up, or null. */
+export const typedPort = (q: string): number | null => { const m = /^(?:forward|fwd)\s+(\d{4,5})$/i.exec(q.trim()); const n = m ? Number(m[1]) : 0; return n >= 1024 && n <= 65535 ? n : null }
+/** The typed port on each linked server that allows it, as server rows (an existing forward of it keeps its address). */
+export const typedRemote = (q: string, peers: BoxSource['peers'], have: RemoteServer[] = []): RemoteServer[] => {
+  const port = typedPort(q)
+  return port === null ? [] : (peers ?? []).filter((p) => p.any).map((p) => have.find((h) => h.peer === p.id && h.port === port) ?? { peer: p.id, peerName: p.name, port, name: 'Port you typed' })
+}
+const serverRow = (v: LocalServer): BoxRow => ({ id: `server-${v.pid}-${v.port}`, group: 'Servers', kind: 'page', hint: 'Server', label: `localhost:${v.port}`, sub: [v.name, v.cwd?.split('/').pop()].filter(Boolean).join(' · '), url: `http://localhost:${v.port}`, act: { do: 'web', url: `http://localhost:${v.port}` } })
+const remoteRow = (v: RemoteServer): BoxRow => ({ id: `remote-${v.peer}-${v.port}`, group: 'Servers', kind: 'page', hint: 'Server', label: v.localPort ? `localhost:${v.localPort}` : `${v.peerName}:${v.port}`, sub: [v.localPort ? `${v.peerName}:${v.port}` : 'Forward to localhost', v.name, v.folder].filter(Boolean).join(' · '), ...(v.localPort ? { url: `http://localhost:${v.localPort}`, act: { do: 'web' as const, url: `http://localhost:${v.localPort}` } } : { act: { do: 'web' as const } }) })
 const termRow = (): BoxRow => ({ id: 'newterm', group: 'Computer', kind: 'terminal', hint: 'Terminal', label: 'New terminal', sub: 'A shell in your home folder', act: { do: 'terminal' } })
 const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s computer`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
 const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', ico: s.terminal ? undefined : s.status === 'running' ? 'spinner' : s.status === 'done' ? 'check' : s.status === 'failed' ? 'x' : undefined, label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), age: s.status === 'running' ? 'Running' : `${STATUS_WORD[s.status][0]!.toUpperCase()}${STATUS_WORD[s.status].slice(1)} ${ago(s.startedAt, Date.now())}`, status: s.status, act: { do: 'item', item: sessionItem(s) } })
@@ -220,11 +241,15 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
     const computer = [...(src.coding ? [codeRow()] : []), ...(src.terminal ? [termRow()] : []), ...(src.computer?.screens ?? []).map(screenRow), ...computerRows(src.computer && { ...src.computer, screens: [] }, '', 6)]
     const fav = starSplit(src.stars, now)
     sections = [
+      { id: 'most-visited', title: 'Most visited', layout: 'tiles', rows: (src.top ?? []).map((x, i) => siteRow(x, 'Recent', i)) },
       { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
       { id: 'favorites-rows', title: 'Favorites', layout: 'list', rows: fav.rows, noHead: fav.docs.length > 0 },
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
+      { id: 'servers', title: 'Local servers', layout: 'list', rows: [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)] },
     ]
+  } else if (typedRemote(q, src.peers).length) {
+    sections = [{ id: 'servers', title: `Forward port ${typedPort(q)}`, layout: 'list', rows: typedRemote(q, src.peers, src.remote).map(remoteRow) }]
   } else if (slashShortcuts(q, src).length) {
     const rows = slashShortcuts(q, src)
     sections = [{ id: 'shortcuts', title: 'Shortcuts', layout: 'list', rows }]

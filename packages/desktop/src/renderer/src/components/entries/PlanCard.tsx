@@ -3,6 +3,7 @@ import type { PlanItem } from '@boathouse/protocol'
 import { orderPlan, type PlanRow } from '../../lib/todoDag'
 import { Icon } from '../icons'
 import { Collapse } from './Collapse'
+import { t as tl } from '../../../../shared/i18n'
 
 const LABEL: Record<string, string> = {
   waiting: 'Waiting',
@@ -41,17 +42,17 @@ export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
         <div className="plan-body">
           <span className="plan-content" title={t.content}>{dev && <span className="plan-id hint">{id} </span>}{t.content}</span>
           {detail && state !== 'completed' && state !== 'in_progress' && <span className="plan-reason hint">{detail}</span>}
-          {names.length > 0 && state !== 'completed' && <span className="plan-after">after: {names.join(', ')}</span>}
+          {names.length > 0 && state !== 'completed' && <span className="plan-after">{tl('after: {v0}', { v0: names.join(', ') })}</span>}
         </div>
       </div>
     )
   }
   return (
-    <div className="plan-card" role="list" aria-label="Plan">
+    <div className="plan-card" role="list" aria-label={tl('Plan')}>
       {open.map(card)}
       {done.length > 0 && (
         <>
-          <button className="plan-done-toggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>{done.length} done</button>
+          <button className="plan-done-toggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>{tl('{length} done', { length: done.length })}</button>
           <Collapse open={showDone} lazy>{done.map(card)}</Collapse>
         </>
       )}

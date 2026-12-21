@@ -2,10 +2,12 @@
 // macOS builds Tabs.app (arm64). Linux builds an unpacked, unsigned app for this machine's arch in release/linux-unpacked.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
-import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { accessSync, chmodSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
+import { CURSOR_HOOK, CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cursor-stage.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stage = resolve(root, '.stage')
@@ -22,6 +24,9 @@ await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' },
 await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
 
+// The `tabs` command (Settings > About installs a launcher that runs this on the system Node).
+await build({ ...common, entryPoints: { tabs: 'packages/daemon/src/tabs/main.ts' }, outdir: `${stage}/tabs`, outExtension: { '.js': '.mjs' } })
+
 // better-sqlite3 13 and node-pty are N-API: one prebuilt binary per platform serves Node 22 and Electron (no per-ABI rebuild). The staged copy gets the target's binary only; the workspace copy is untouched.
 const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('better-sqlite3/package.json'), '..')
 const ptyVersion = JSON.parse(readFileSync(resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('node-pty/package.json')), 'utf8')).version
@@ -31,7 +36,9 @@ writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}'
 // The SDK require.resolve()s its native claude binary from the bundle's location, so stage it beside better-sqlite3 (same version as the SDK).
 const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
 const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
-run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-${target}@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
+const cursorVersion = JSON.parse(readFileSync(resolve(root, 'packages/server/package.json'), 'utf8')).dependencies['@cursor/sdk'] // pinned exact; the Cursor worker (run outside the bundle) imports it from Resources/server/node_modules
+const cursorPkgs = mac ? CURSOR_PACKAGES.map((p) => `${p}@${cursorVersion}`) : [] // the platform package is darwin-arm64: the Cursor engine is Mac-only
+run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-${target}@${sdkVersion}`, ...cursorPkgs, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
 for (const f of readdirSync(`${stage}/server/node_modules/better-sqlite3/prebuilds`)) if (f !== `${target}.node`) rmSync(`${stage}/server/node_modules/better-sqlite3/prebuilds/${f}`)
 // node-pty is N-API (one prebuilt pty.node serves Node and Electron), so --ignore-scripts is enough. Keep the darwin prebuilds only and make spawn-helper executable (npm drops the bit).
 for (const d of readdirSync(`${stage}/server/node_modules/node-pty/prebuilds`)) if (d !== target) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
@@ -43,8 +50,12 @@ else {
   if (!existsSync(built)) throw new Error(`node-pty is not compiled (${built} missing). Run: pnpm --filter @boathouse/server rebuild node-pty`)
   cpSync(built, `${stage}/server/node_modules/node-pty/build/Release/pty.node`, { recursive: true })
 }
+if (mac) for (const f of ['bin/cursorsandbox', 'bin/rg']) chmodSync(`${stage}/server/node_modules/@cursor/sdk-darwin-arm64/${f}`, 0o755) // npm may drop the exec bit, as for spawn-helper
 rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
 rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })
+
+cpSync(resolve(root, CURSOR_HOOK.from), `${stage}/${CURSOR_HOOK.to}`) // the approval hook Cursor runs before each tool call
+cpSync(resolve(root, CURSOR_WORKER.from), `${stage}/${CURSOR_WORKER.to}`) // the Cursor engine's worker process: plain ESM, run by a real Node (the RunAsNode fuse is off)
 
 // pdf.js loads its own worker module by path relative to the bundle it was bundled into.
 const pdfjs = createRequire(createRequire(resolve(root, 'packages/server/package.json')).resolve('unpdf'))
@@ -58,7 +69,7 @@ mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift)
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
 if (mac) run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // macOS arm64 only (Linux ships without the local speech and model binaries): whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
-for (const bin of ['boathouse-sck', 'boathouse-render', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
+for (const bin of ['boathouse-sck', 'boathouse-render', 'boathouse-snap', 'boathouse-apple-speech', 'boathouse-ptt', 'boathouse-wake.app', 'boathouse-stt.app', 'boathouse-act.app', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
   const src = resolve(root, 'packages/desktop/resources/native', bin)
   if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
 }
@@ -90,6 +101,9 @@ const linuxDir = resolve(root, 'packages/desktop/release', process.arch === 'x64
 const app = mac ? resolve(root, 'packages/desktop/release/mac-arm64/Tabs.app') : linuxDir
 const res = mac ? `${app}/Contents/Resources` : `${app}/resources`
 if (!mac) accessSync(`${res}/server/node_modules/node-pty/build/Release/pty.node`)
+accessSync(`${res}/${CURSOR_WORKER.to}`)
+accessSync(`${res}/${CURSOR_HOOK.to}`)
+if (mac) for (const f of CURSOR_NATIVE) accessSync(`${res}/server/node_modules/@cursor/sdk-darwin-arm64/${f}`) // the Cursor SDK's platform package shipped
 accessSync(`${res}/server/node_modules/@anthropic-ai/claude-agent-sdk-${target}/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
 const junk = findJunk(app)
 if (junk.length) throw new Error(`bundle contains files that break the codesign seal:\n${junk.join('\n')}`)
@@ -101,3 +115,7 @@ if (mac && env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') {
   for (const f of machos) if (/Mach-O/.test(execFileSync('file', [f], { encoding: 'utf8' }))) run('codesign', ['--verify', '--strict', f])
   run('codesign', ['--verify', '--deep', '--strict', app])
 }
+// The standalone `tabs` command for packaging/install.sh and the Homebrew cask: the same bundle the app carries, with its checksum. Release assets are published by hand (docs/cli.md).
+const rel = resolve(root, 'packages/desktop/release')
+copyFileSync(`${stage}/tabs/tabs.mjs`, `${rel}/tabs-cli.mjs`)
+writeFileSync(`${rel}/tabs-cli.mjs.sha256`, `${createHash('sha256').update(readFileSync(`${rel}/tabs-cli.mjs`)).digest('hex')}  tabs-cli.mjs\n`)

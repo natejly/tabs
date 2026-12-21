@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron, type Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, stubApi, test } from '../fixtures'
+import { deleteBotsItCreates, expect, stubApi, test, shownChat } from '../fixtures'
 import { isMainUrl } from '../mainWindow'
 import { openSettingsPage } from '../settingsNav'
 
@@ -65,7 +65,7 @@ test('every screen has its own skip, and walking them all lands in the chat', as
   await expect(dlg(page).getByLabel('Bot name')).toBeVisible()
   await dlg(page).getByRole('button', { name: 'Skip, start with an empty chat' }).click()
   await expect(dlg(page)).toHaveCount(0)
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
   expect((await status(env)).done).toBe(true)
 })
 
@@ -115,7 +115,7 @@ test('step 4 has no starter cards and sends nothing; a new Bot chat has no start
   const bot = await call(env, 'POST', '/api/agents', { name: 'Empty Starter' })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
   await expect(page.getByTestId('starter-cards')).toHaveCount(0)
   await page.waitForTimeout(800)
   const mine = (await call(env, 'GET', `/api/agents/${bot.id}/transcript?limit=50`)).entries.map((e: any) => e.body.kind)
@@ -183,7 +183,7 @@ test('upgrade: a data root that already holds a chat is never onboarded (even wi
     await page.locator('.rail').waitFor()
     await page.waitForTimeout(2000) // the flow shows as soon as /api/onboarding answers
     await expect(page.getByRole('dialog', { name: 'Setup' })).toHaveCount(0)
-    await expect(page.locator('.composer textarea')).toBeVisible()
+    await expect(shownChat(page).box).toBeVisible()
   } finally {
     server.kill()
     await Promise.race([app?.close().catch(() => {}), new Promise((r) => setTimeout(r, 15_000))])
@@ -209,7 +209,7 @@ test('screenshots: each step at 1440 and 900', async ({ page, env, boot, theme }
       const bot = await call(env, 'POST', '/api/agents', { name: 'Shot Bot' })
       await page.reload(); await page.locator('.rail').waitFor()
       await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-      await page.locator('.composer textarea').waitFor(); await page.waitForTimeout(400)
+      await shownChat(page).box.waitFor(); await page.waitForTimeout(400)
       await page.screenshot({ path: join(dir!, `5-empty-chat-${w}-${theme}.png`) })
       await call(env, 'DELETE', `/api/agents/${bot.id}`)
     }

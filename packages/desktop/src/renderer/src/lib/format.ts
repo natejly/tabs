@@ -1,10 +1,12 @@
+import { timeFormat } from './timeFormat'
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
+import { localeTag, t } from '../../../shared/i18n'
 
 /** m:ss for a remaining duration (whole hours past 1 h, e.g. "11 h"); "expired" at <= 0. */
 export function formatCountdown(msRemaining: number): string {
-  if (!(msRemaining > 0)) return 'expired'
-  if (msRemaining >= 3_600_000) return `${Math.floor(msRemaining / 3_600_000)} h`
+  if (!(msRemaining > 0)) return t('expired')
+  if (msRemaining >= 3_600_000) return t('{n} h', { n: Math.floor(msRemaining / 3_600_000) })
   const total = Math.ceil(msRemaining / 1000)
   const m = Math.floor(total / 60)
   const s = total % 60
@@ -17,22 +19,22 @@ const startOfDay = (t: number) => new Date(new Date(t).setHours(0, 0, 0, 0)).get
 /** "just now" / "5m ago" / "2h ago" / "Yesterday" / locale date. */
 export function formatRelative(ts: number, now: number): string {
   const diff = now - ts
-  if (diff < 45_000) return 'just now' // also covers small clock skew (negative diff)
-  if (diff < 3_600_000) return `${Math.max(1, Math.round(diff / 60_000))}m ago`
-  if (diff < DAY && startOfDay(ts) === startOfDay(now)) return `${Math.floor(diff / 3_600_000)}h ago`
+  if (diff < 45_000) return t('just now') // also covers small clock skew (negative diff)
+  if (diff < 3_600_000) return t('{n}m ago', { n: Math.max(1, Math.round(diff / 60_000)) })
+  if (diff < DAY && startOfDay(ts) === startOfDay(now)) return t('{n}h ago', { n: Math.floor(diff / 3_600_000) })
   const days = Math.round((startOfDay(now) - startOfDay(ts)) / DAY)
-  if (days === 1) return 'Yesterday'
-  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) })
+  if (days === 1) return t('Yesterday')
+  return new Date(ts).toLocaleDateString(localeTag(), { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) })
 }
 
 /** Compact age for tight spots: now, 5m, 3h, Tue (within a week), else a short date. */
 export function formatShort(ts: number, now: number): string {
   const diff = now - ts
-  if (diff < 45_000) return 'now'
-  if (diff < 3_600_000) return `${Math.max(1, Math.round(diff / 60_000))}m`
-  if (diff < DAY && startOfDay(ts) === startOfDay(now)) return `${Math.floor(diff / 3_600_000)}h`
+  if (diff < 45_000) return t('now')
+  if (diff < 3_600_000) return t('{n}m', { n: Math.max(1, Math.round(diff / 60_000)) })
+  if (diff < DAY && startOfDay(ts) === startOfDay(now)) return t('{n}h', { n: Math.floor(diff / 3_600_000) })
   const days = Math.round((startOfDay(now) - startOfDay(ts)) / DAY)
-  return new Date(ts).toLocaleDateString(undefined, days < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' })
+  return new Date(ts).toLocaleDateString(localeTag(), days < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' })
 }
 
 export const isValidHHMM = (s: unknown): s is string =>
@@ -40,14 +42,14 @@ export const isValidHHMM = (s: unknown): s is string =>
 
 /** '08:30' -> '8:30 AM'; invalid input is returned unchanged. */
 export function formatTime12(hhmm: string): string {
-  if (!isValidHHMM(hhmm)) return hhmm
+  if (!isValidHHMM(hhmm) || timeFormat() === '24h') return hhmm
   const [h, m] = hhmm.split(':').map(Number)
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
 
 /** "9:00 AM – 9:00 PM", or "All day" when there are no active hours. */
 export function formatActiveHours(ah: Proactivity['activeHours'] | undefined): string {
-  return ah ? `${formatTime12(ah.start)} – ${formatTime12(ah.end)}` : 'All day'
+  return ah ? `${formatTime12(ah.start)} – ${formatTime12(ah.end)}` : t('All day')
 }
 
 /** "$0.42", "$12.30", "<$0.01" for tiny positives. */

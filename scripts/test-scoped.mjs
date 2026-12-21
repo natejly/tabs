@@ -42,6 +42,7 @@ for (const f of changed) {
     }
   }
 }
+if (['packages/protocol/src/display.ts', 'packages/desktop/src/renderer/src/lib/statusClock.ts', 'packages/desktop/src/renderer/src/lib/typing.ts', 'clients/browser-extension/display.js'].some((f) => changed.has(f))) add('packages/protocol', 'src/displayWeb.test.ts')
 if (changed.has('ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')) add('packages/desktop', 'src/test/nav.test.ts') // nav.test.ts diffs it against lib/nav.ts
 
 const scriptTests = []

@@ -1,4 +1,4 @@
-export interface Listed { id: string; model?: string; displayName?: string; hidden?: boolean; isDefault?: boolean }
+export interface Listed { id: string; model?: string; displayName?: string; hidden?: boolean; isDefault?: boolean; supportedReasoningEfforts?: { reasoningEffort?: string }[] }
 
 /**
  * The model for a session: the wanted one when Codex lists it, else Codex's own default (undefined = let Codex choose). The wanted model is the session's own or the Bot's;

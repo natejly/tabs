@@ -164,7 +164,7 @@ t('auto mode runs edits inside the folder without asking; shell still asks', asy
   const p = x.use('Bash', { command: 'ls' })
   x.ctx.approvals.resolve(await pending(x), 'deny')
   assert.equal((await p).behavior, 'deny')
-})
+}, { scratch: true }) // an edit in the owner's own checkout is carded (a06approvals.test.ts)
 
 t('widget approve and deny resolve the waiting approval; 409 when nothing waits', async (x) => {
   await assert.rejects(runWidgetAction(x.ctx, 'nope', 'approve', {}), /./)

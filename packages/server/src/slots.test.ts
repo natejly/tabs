@@ -57,16 +57,16 @@ test('a provider plugin joins only while a consumer of its slot is enabled, and 
   const extra = plug('pa', { provides: [prov('transcriber', 'a')] })
   const other = plug('pb', { provides: [prov('transcriber', 'b')] })
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['transcriber'] }), extra, other], { transcriber: 'a' })
-  assert.deepEqual(ids(ctx, []), ['core'])
-  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pa'])
+  assert.deepEqual(ids(ctx, []), ['core', 'bookmarks']) // the bookmarks plugin is a Core consumer (P94)
+  assert.deepEqual(ids(ctx, ['cons']), ['core', 'bookmarks', 'cons', 'pa'])
   ctx.settings.put({ capabilities: { transcriber: 'b' } }, 'owner')
-  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pb'])
+  assert.deepEqual(ids(ctx, ['cons']), ['core', 'bookmarks', 'cons', 'pb'])
   cleanup()
 })
 
 test('two consumers of one slot bring the provider in once', () => {
   const { ctx, cleanup } = mk([plug('c1', { consumes: ['transcriber'] }), plug('c2', { consumes: ['transcriber'] }), plug('pa', { provides: [prov('transcriber', 'a')] })], { transcriber: 'a' })
-  assert.deepEqual(ids(ctx, ['c1', 'c2']), ['core', 'c1', 'c2', 'pa'])
+  assert.deepEqual(ids(ctx, ['c1', 'c2']), ['core', 'bookmarks', 'c1', 'c2', 'pa'])
   cleanup()
 })
 
@@ -179,15 +179,15 @@ test('an agent-slot provider is available while a daemon of its platform is pair
   const { ctx, cleanup } = mk([]) // the real `mac` plugin consumes local-exec and provides zsh (darwin)
   const cons = ctx.plugins.get('mac')!
   assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Tabs desktop app on it" })
-  assert.deepEqual(ids(ctx, ['mac']), ['core'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core', 'bookmarks'])
   hello(ctx, 'm1', 'linux') // the sh provision runs on Linux
   assert.equal(ctx.plugins.status(cons).state, 'ready')
   hello(ctx, 'm2', 'darwin')
   assert.equal(ctx.plugins.status(cons).state, 'ready')
-  assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core', 'bookmarks', 'mac'])
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 }) // offline: still paired, so the Bot's tools (and its cached prefix) do not flap
   assert.equal(ctx.plugins.status(cons).state, 'ready')
-  assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core', 'bookmarks', 'mac'])
   cleanup()
 })
 

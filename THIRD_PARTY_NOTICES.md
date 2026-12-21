@@ -60,3 +60,35 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 - `@floating-ui/dom` (pulled in by Tiptap's menus and drag handle), MIT.
 - `lowlight` 3.3.0 and `highlight.js` 11.11.2 (code block highlighting; per-language imports), MIT and BSD-3-Clause respectively.
 - `remark-stringify` and `mdast-util-to-markdown` (markdown output), MIT, Copyright (c) Titus Wormer.
+
+## T3 Code (T3 Tools Inc.)
+
+`packages/server/src/plugins/pulls/credits.ts` follows the agent-credit patterns of T3 Code's `mergeMessage.ts`
+(recognised agent co-author emails and the generated-by pattern). The colours of the T3 Chat, Grove, Ocean, Ember and Iris themes in
+`packages/protocol/src/themes.ts` are converted from T3 Code's `themePalettes.ts` (oklch to sRGB, then nudged for contrast); the rest is written for Tabs. The custom theme editor, theme-file import/export and the custom-CSS blocklist in `packages/protocol/src/customThemes.ts` follow T3 Code's `themeFile.ts`, `vscodeThemeImport.ts` and `themeCss.ts` (the CSS string and comment tokenizer expressions are adapted from `themeCss.ts`). The on-device Apple speech helper in `packages/desktop/native/apple-speech` and its three calls (available, prepare, transcribe) follow T3 Code's `native/apple-speech` helper and `AppleSpeech.ts` (the engine there is adapted from `@react-native-ai/apple`, MIT, Callstack); the code is written for Tabs.
+
+The interface translations for German, French, Japanese, Korean, Polish, Brazilian Portuguese, Russian, Swedish and Simplified Chinese in `packages/desktop/src/shared/locales/*.json` are seeded from T3 Code's web app catalogs (`apps/web/src/i18n/translations/`, commit 338f08bc9efa54238c9198f1d43aeb2794aa3940): 837 plain strings per language, used only where T3's English source text is identical to the Tabs text. The licence below applies to them.
+
+```
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

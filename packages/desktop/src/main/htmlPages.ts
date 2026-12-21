@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { libraryPath, resolveInRoot, scopeOf } from './htmlScope'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { serverToken, serverUrl } from './server'
-import { HTML_PARTITION, HTML_SCHEME, isHtmlFileName, parsePageUrl, typeOf, type HtmlSource } from '../shared/htmlPage'
+import { HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, parsePageUrl, typeOf, type HtmlSource } from '../shared/htmlPage'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 
 /**
@@ -39,7 +39,7 @@ async function register(src: HtmlSource): Promise<OpenResult> {
   let reg: Reg
   if (have) reg = have
   else if (src.kind === 'path') {
-    if (!isAbsolute(src.path) || !isHtmlFileName(src.path)) return { ok: false, error: 'That is not an HTML file.' }
+    if (!isAbsolute(src.path) || !isDropPageName(src.path)) return { ok: false, error: 'That is not an HTML file.' }
     const s = scopeOf(src.path)
     if (!s) return { ok: false, error: 'Tabs will not open this file as a page.' }
     reg = { kind: 'dir', root: s.root, entry: s.entry, served: new Map(), key, name: basename(s.entry) }
@@ -109,6 +109,7 @@ let send: (token: string) => void = () => {}
 function poll(): void {
   if (timer) return
   timer = setInterval(() => {
+    if (![...regs.values()].some((r) => r.kind === 'dir')) { clearInterval(timer); timer = undefined; return } // nothing left to watch: the poll stops
     for (const [token, r] of regs) {
       if (r.kind !== 'dir') continue
       for (const [file, was] of r.served) {
@@ -154,7 +155,12 @@ export function installHtmlPages(o: { handle: (channel: string, fn: (...args: an
     const st = await stat(r.entry).catch(() => null)
     return st && st.size <= 2_000_000 ? (await readFile(r.entry, 'utf8')) : null
   })
+  const users = new Map<string, Set<number>>() // token -> the page guests showing it: the registration goes when the last one closes
   app.on('web-contents-created', (_e, wc) => {
+    if (wc.getType() === 'webview' && isHtmlSession(wc.session)) {
+      wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token; if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
+      wc.once('destroyed', () => { for (const [t, s] of users) { s.delete(wc.id); if (!s.size) { users.delete(t); const r = regs.get(t); if (r) { regs.delete(t); byKey.delete(r.key) } } } })
+    }
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (params.partition !== HTML_PARTITION) return
       const p = parsePageUrl(params.src ?? '')

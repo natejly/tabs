@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { openNewTab, showChat } from '../stage'
 
 // Cmd/Ctrl+T then pick a non-browser target: a Library doc, a canvas, a coding session, the Bot's screen, a terminal.
@@ -36,7 +36,7 @@ test('every non-browser kind picked from Cmd+T renders real content, and keeps i
   await box.fill('zz-tr-canvas'); await box.press('Enter')
   await expect.poll(async () => (await call('GET', `/api/canvases?agentId=${bot.id}`)).length, { timeout: 30_000 }).toBe(1)
   await idle()
-  await box.fill('zz-tr-code'); await box.press('Enter'); const approve = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  await box.fill('zz-tr-code'); await box.press('Enter'); const approve = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   await expect.poll(async () => { await approve(); return (await call('GET', '/api/claude-code/sessions')).length }, { timeout: 30_000 }).toBeGreaterThan(0)
   // The chat opens the session tab by itself; close every tab so each pick starts from the New tab alone.
   const closeAll = async () => { for (let i = 0; i < 8 && (await page.locator('.top-rail .bs-tab').count()) > 0; i++) { await page.locator('.top-rail .bs-tab').first().click(); await page.keyboard.press('ControlOrMeta+w') } }

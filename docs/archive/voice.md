@@ -44,3 +44,30 @@ Meetings still needs speech to text and the microphone.
 - Plugin id `voice` is gone. A stored `disabledPlugins: ['voice']` or a Bot's plugin list naming `voice` is ignored; the agents plugin drops unknown plugin ids on boot. The transcription plugin has id `transcription`. The chosen local whisper model is still kept under the `voice.whisperModel` key.
 - Usage ledger: old rows with source `voice`, `voice-end`, `tts` and `realtime` still read and keep their `voice` feature label. `stt` is still written by Meetings.
 - The old Settings page id `voice` still resolves (to Shortcuts), so stored selections and phone links keep working.
+
+## Restored in part (2026-12-20, parity package P123)
+
+Dictation is back, built fresh on the transcription plugin rather than restored file by file:
+
+- Server: `plugins/voice/` (plugin id `voice`, no Bot tools) serves `GET /api/voice` and `POST /api/voice/transcribe`. Speech to text, the local whisper models and their routes stay in `plugins/transcription/`. `voice` is no longer stripped from stored plugin lists.
+- Desktop: a mic button and `⌘D` / `⌘⇧D` (Ctrl+D elsewhere) in the chat composer, the coding session composer and the Sessions start box; `Esc` discards; rolling partial words while recording on a local model. Words land at the caret and are never sent.
+- Settings > Voice: Transcribe with, Language, Streaming transcription, Speech models (language filter, Download, Use model, Use existing, Delete or Unlink), GPU or CPU, idle unload and Unload now. Server settings `voiceStreaming`, `voiceDevice`, `voiceIdleUnload`, `voiceLanguage`.
+- Still archived (P124, P125): Apple on-device speech, Dictate anywhere, instant commands, Talk mode, spoken replies, the wake phrase, iOS voice.
+
+## Restored in part (2026-12-20, parity package P126)
+
+The iOS side is back, adapted to the current server rather than restored byte for byte:
+
+- Talk: `Views/Chat/TalkView.swift` (full call screen with the Crewmate and level rings, top pill, transcript peek, voice settings sheet), `App/HandsFree.swift` (on-device speech in, the reply read aloud, echo-cancelling voice engine, barge-in, push to talk, speaker or headset route), `App/VoiceSession.swift` (hold-to-talk dictation in the composer, `VoiceStore`). Like the desktop's Talk mode, spoken turns go into the Bot's own main chat and the reply is read a sentence at a time as it streams in. The old voice thread (`/api/voice/turn`, `/live`, the `voice` SSE summaries, `end-check`, speculative early turns) is not restored; the server no longer has those routes.
+- Call Tabs: `App/TalkIntent.swift` (App Intent and the "Call Tabs" / "Talk to Tabs" Siri phrases), the `BoathouseControls` Control Center extension (iOS 18), `boathouse://talk[/<bot>]`, and the composer's waveform button. The call opens only after Face ID unlock and never from a locked phone.
+- BoathouseKit: `Talk.swift`, `SpeechStream.swift`, `Endpoint.swift`, `VoiceThread.swift` (trimmed), and new `Voice.swift` for `GET /api/voice`, `POST /api/voice/transcribe` and the streamed `POST /api/voice/speak`.
+- Settings: This phone > Voice (voice, speed, pause, push to talk, which engine the Mac dictates with).
+- Not restored: gpt-live-transcribe over a socket (`LiveTranscriber`, `SttRoute`): the server has no `/api/voice/live/ws` and Tabs stores no OpenAI key. Calls always use Apple on-device speech.
+- Unverified without a device: microphone, Speech Recognition, echo cancellation, Siri, the Action button and Control Center.
+
+
+## Restored in part (2026-12-20, cleanup package C8)
+
+- Read aloud player: a pill above the composer while a reply is read (play or pause, back and forward a sentence, a seek bar, speed 0.75 to 1.5, the voice, Stop). Voices come from the system (`speechSynthesis`), local voices first. A voice that reports word boundaries (this Mac's own voices) highlights the word in the reply (the CSS Custom Highlight `read-aloud`) and in the player; click a word to continue from it. A voice with no word timings (a network voice, or one that sends none within two seconds) plays without highlight and the player names it. "Read from here" in the selection bar uses the same player.
+- Bot tools `voice_speak` (read this reply aloud; the desktop speaks it through the player) and `voice_handback` (one short update for a live Talk call, said at the next pause). Both live in the Voice plugin, which a Bot adds in its plugin list (off by default: every Bot carrying them would cost about 500 prompt tokens). The voice thread is the short list of hand-back lines kept per Bot (`GET /api/voice/thread/:agentId`, owner only) plus whether a call is open (`POST /api/voice/call`); the conversation itself stays in the Bot's own chat.
+- Live transcription socket: `GET /api/voice/live/ws` (restored `plugins/voice/live.ts`) and, on the phone, `LiveTranscriber` and `SttRoute`. Off by default (Settings > Voice > Live call transcription, unverified, `voiceLive`); the socket also needs an OpenAI key, which Tabs does not store, so it refuses with 404 or 503 and the phone keeps Apple on-device speech. Tested against a fake realtime server.

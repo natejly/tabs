@@ -4,12 +4,12 @@ import { join } from 'node:path'
 
 export const NO_BROWSER = 'No Chrome or Chromium was found on the server computer. Install Google Chrome, or set BOATHOUSE_BROWSER_BIN to a Chromium-based browser executable.'
 
-/** Playwright's downloaded Chromium, newest first. */
-function playwrightChromium(home: string): string[] {
-  const root = join(home, 'Library', 'Caches', 'ms-playwright')
+/** Playwright's downloaded Chromium (macOS cache, or ~/.cache on Linux), newest first. `tabs browser setup` puts it there. */
+export function playwrightChromium(home: string, platform: NodeJS.Platform = process.platform): string[] {
+  const root = platform === 'darwin' ? join(home, 'Library', 'Caches', 'ms-playwright') : join(home, '.cache', 'ms-playwright')
+  const bins = platform === 'darwin' ? ['chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium'] : ['chrome-linux64/chrome', 'chrome-linux/chrome']
   try {
-    return readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
-      .flatMap((d) => ['chrome-mac-arm64', 'chrome-mac'].map((m) => join(root, d, m, 'Chromium.app/Contents/MacOS/Chromium')))
+    return readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).flatMap((d) => bins.map((m) => join(root, d, m)))
   } catch { return [] }
 }
 

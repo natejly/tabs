@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // Right-click a canvas tab -> Send to -> another Bot: the tab leaves this Bot's strip, the canvas now belongs to the other Bot, and its chat gets a note.
 const TSX = `import { Section } from 'boathouse/canvas'
@@ -24,7 +24,7 @@ test('Send to moves a canvas tab to another Bot and tells it', async ({ page, en
   const box = page.locator('.composer textarea[placeholder^="Message Kite"]')
   await box.fill('make the send page')
   await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.getByRole('button', { name: 'Open in new tab' }).click()
   const tab = page.locator('.top-rail .bs-tab[data-kind="canvas"]')

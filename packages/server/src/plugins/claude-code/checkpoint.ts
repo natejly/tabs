@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { CODE_LOCAL_MACHINE } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -36,25 +37,51 @@ const BUDGET_MS = 45_000
 const ZERO = /^0+$/
 const IDENT = { GIT_AUTHOR_NAME: 'Tabs', GIT_AUTHOR_EMAIL: 'checkpoint@boathouse.local', GIT_COMMITTER_NAME: 'Tabs', GIT_COMMITTER_EMAIL: 'checkpoint@boathouse.local', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' }
 
-/** Why a session has no turns to rewind or undo, for the tab to say (every engine: only a worktree Tabs made is recorded). */
-export const NO_CHECKPOINTS = 'Turns are recorded once the session works in a worktree of its own. This one is in the repo checkout or a worktree Tabs did not make, so there is nothing to rewind to.'
+/** Why a session has no turns to rewind or undo, for the tab to say (every engine). */
+export const NO_CHECKPOINTS = 'Turns are not recorded here: the folder is missing, too wide to snapshot (your home folder), or on another computer. The conversation can still go back with Edit from here.'
 
-/** A plain folder has no git, so nothing is recorded between turns. */
-export const NO_CHECKPOINTS_PLAIN = 'Not a git folder: Tabs cannot undo or rewind turns here because it records them with git. Changes are made in place; keep your own copy of anything you cannot lose.'
-
-/** The session's own made worktree, still on disk. */
-export function canCheckpoint(ctx: Ctx, s: Rec): boolean {
-  const repo = repoOf(ctx, s.repoId)
-  if (s.vcs === 'none') return false
-  return (!!repo || !!s.scratch) && ownWorktree(s, repo?.path) && fs.existsSync(s.cwd) // a scratch folder is Tabs's own checkout too
+/** A plain folder has no git of its own, so its turns are kept in a private git dir under the data root (a shadow repo): GIT_DIR there, GIT_WORK_TREE the folder. Nothing is ever written into the folder itself. */
+const shadows = new Map<string, string>()
+const shadowEnv = (cwd: string): Record<string, string> => { const d = shadows.get(path.resolve(cwd)); return d ? { GIT_DIR: d, GIT_WORK_TREE: path.resolve(cwd) } : {} }
+type GitOpts = Parameters<typeof git>[2]
+/** `git` for a checkpoint call: a shadowed folder reads and writes its private git dir. */
+const G = (cwd: string, args: string[], o: GitOpts = {}): Promise<string> => git(cwd, args, { ...o, env: { ...o?.env, ...shadowEnv(cwd) } })
+const GI = (cwd: string, idx: string, args: string[], extra: Record<string, string> = {}, timeout?: number): Promise<string> => gitIndexed(cwd, idx, args, { ...extra, ...shadowEnv(cwd) }, timeout)
+/** What a shadow repo never snapshots: dependency and build folders (the same list the plain-folder change counter skips), secrets and keys. */
+// ponytail: a copy of snapshot.ts SKIP_DIRS (importing it pulls the plugin index into a cycle); keep the two lists alike
+const SKIP_DIRS = ['node_modules', '.venv', 'venv', '__pycache__', '.git', '.next', '.nuxt', 'dist', 'build', 'target', '.cache', '.gradle', 'Pods', '.tox', '.idea', '.terraform']
+const SHADOW_EXCLUDE = [...SKIP_DIRS.map((d) => `${d}/`), '.env', '.env.*', '*.pem', '*.key', 'id_rsa*', 'id_ed25519*', '.ssh/', '.aws/', '.DS_Store']
+/** Folders too wide to snapshot: the home folder, a folder above it, the filesystem root. */
+const tooWide = (dir: string): boolean => { const d = path.resolve(dir), h = os.homedir(); return d === path.parse(d).root || d === h || h.startsWith(`${d}${path.sep}`) }
+/** Make the folder's shadow repo (HEAD, objects/, refs/ by hand, so no `git init` is needed) and remember it. False for a folder that is too wide. */
+export function useShadow(dir: string, gitDir: string): boolean {
+  if (tooWide(dir)) return false
+  if (!shadows.has(path.resolve(dir))) {
+    fs.mkdirSync(path.join(gitDir, 'objects'), { recursive: true }); fs.mkdirSync(path.join(gitDir, 'refs'), { recursive: true }); fs.mkdirSync(path.join(gitDir, 'info'), { recursive: true })
+    if (!fs.existsSync(path.join(gitDir, 'HEAD'))) fs.writeFileSync(path.join(gitDir, 'HEAD'), 'ref: refs/heads/main\n')
+    fs.writeFileSync(path.join(gitDir, 'info', 'exclude'), `${SHADOW_EXCLUDE.join('\n')}\n`)
+    shadows.set(path.resolve(dir), gitDir)
+  }
+  return true
 }
 
-const headOf = (cwd: string): Promise<string> => git(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => 'none')
+/** The session's folder is on a paired computer: its files are not on this disk, so no snapshot can be taken here. */
+const farAway = (ctx: Ctx, s: Rec): boolean => !!s.remote && !!s.machineId && s.machineId !== CODE_LOCAL_MACHINE && !ctx.bridge.isHome(s.machineId) // machines.ts isServerMachine (imported there it makes a cycle)
+/** Whether turns are recorded for this session: a worktree Tabs made, the repo checkout or any worktree of it, and a plain folder (shadow repo). Not a folder on another computer. */
+export function canCheckpoint(ctx: Ctx, s: Rec): boolean {
+  if (farAway(ctx, s) || !fs.existsSync(s.cwd)) return false
+  if (s.vcs === 'none') return useShadow(s.cwd, path.join(ctx.cfg.dataRoot, 'shadow', `${s.id}.git`))
+  return true
+}
+/** The session works in the owner's own checkout or folder, not a worktree Tabs made: edits the owner makes there while a turn runs are part of the turn. */
+export const ownerFolder = (ctx: Ctx, s: Rec): boolean => !ownWorktree(s, repoOf(ctx, s.repoId)?.path) || s.vcs === 'none'
+
+const headOf = (cwd: string): Promise<string> => G(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => 'none')
 
 export async function refs(cwd: string, sid: string): Promise<Ref[]> {
   if (!SID.test(sid)) return []
   const out: Ref[] = []
-  for (const l of (await git(cwd, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(creatordate:unix)%09%(contents:subject)', PREFIX(sid)])).split('\n')) {
+  for (const l of (await G(cwd, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(creatordate:unix)%09%(contents:subject)', PREFIX(sid)])).split('\n')) {
     const [name, sha, at, subject = ''] = l.split('\t')
     if (name && sha) out.push({ leaf: name.slice(PREFIX(sid).length), sha, at: Number(at) * 1000, head: /head (\S+)$/.exec(subject)?.[1] ?? 'none', subject })
   }
@@ -85,14 +112,14 @@ async function worktreeTree(cwd: string, bigOut?: string[]): Promise<string> {
   try {
     // Start from a copy of the real index file (read, never written), so files the agent staged are in the snapshot; no index yet: from HEAD.
     // The copy keeps the original's times: a fresh mtime would hide same-size edits made in the same second from git's racy check.
-    try { const real = path.resolve(cwd, (await git(cwd, ['rev-parse', '--git-path', 'index'])).trim()), st = fs.statSync(real); fs.copyFileSync(real, idx); fs.utimesSync(idx, st.atime, st.mtime) } catch { await gitIndexed(cwd, idx, ['read-tree', 'HEAD'], {}, left()).catch(() => {}) }
-    await gitIndexed(cwd, idx, ['add', '-u'], {}, left())
-    const keep = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: left() })).split('\0').filter((p) => {
+    try { const real = path.resolve(cwd, (await G(cwd, ['rev-parse', '--git-path', 'index'])).trim()), st = fs.statSync(real); fs.copyFileSync(real, idx); fs.utimesSync(idx, st.atime, st.mtime) } catch { await GI(cwd, idx, ['read-tree', 'HEAD'], {}, left()).catch(() => {}) }
+    await GI(cwd, idx, ['add', '-u'], {}, left())
+    const keep = (await G(cwd, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: left() })).split('\0').filter((p) => {
       if (!p) return false
       try { const st = fs.lstatSync(path.join(cwd, p)); if (st.isFile() && st.size > BIG) { bigOut?.push(p); return false } return true } catch { return false }
     })
-    for (let i = 0; i < keep.length; i += 200) await gitIndexed(cwd, idx, ['add', '--', ...keep.slice(i, i + 200).map(prefixed)], {}, left())
-    return (await gitIndexed(cwd, idx, ['write-tree'], {}, left())).trim()
+    for (let i = 0; i < keep.length; i += 200) await GI(cwd, idx, ['add', '--', ...keep.slice(i, i + 200).map(prefixed)], {}, left())
+    return (await GI(cwd, idx, ['write-tree'], {}, left())).trim()
   } finally { fs.rmSync(idx, { force: true }) }
 }
 
@@ -106,32 +133,46 @@ const serial = <T>(sid: string, f: () => Promise<T>): Promise<T> => {
 }
 
 async function commitRef(cwd: string, sid: string, leaf: string, tree: string, subject: string): Promise<string> {
-  const sha = (await git(cwd, ['commit-tree', tree, '-m', subject], { env: IDENT })).trim()
-  await git(cwd, ['update-ref', `${PREFIX(sid)}${leaf}`, sha])
+  const sha = (await G(cwd, ['commit-tree', tree, '-m', subject], { env: IDENT })).trim()
+  await G(cwd, ['update-ref', `${PREFIX(sid)}${leaf}`, sha])
   return sha
 }
 const take = async (cwd: string, sid: string, leaf: string) => {
   const big: string[] = []
   const tree = await worktreeTree(cwd, big)
   if (leaf.endsWith('-pre')) { // what existed untracked and out of the snapshots when the turn began: an undo never deletes these, whatever the turn did to .gitignore
-    const ign = (await git(cwd, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], { maxBuffer: 256 * 1024 * 1024 })).split('\0').filter(Boolean)
+    const ign = (await G(cwd, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], { maxBuffer: 256 * 1024 * 1024 })).split('\0').filter(Boolean)
     const f = tmpIndex()
     try {
       fs.writeFileSync(f, [...ign, ...big].join('\0'))
-      await git(cwd, ['update-ref', `${PREFIX(sid)}${leaf.replace('-pre', '-prot')}`, (await git(cwd, ['hash-object', '-w', '--', f])).trim()])
+      await G(cwd, ['update-ref', `${PREFIX(sid)}${leaf.replace('-pre', '-prot')}`, (await G(cwd, ['hash-object', '-w', '--', f])).trim()])
     } finally { fs.rmSync(f, { force: true }) }
   }
   return commitRef(cwd, sid, leaf, tree, `${leaf} head ${await headOf(cwd)}`.replace(/[^\w .:-]/g, ' '))
 }
-const dropRefs = async (cwd: string, sid: string, leaves: string[]) => { for (const l of leaves) await git(cwd, ['update-ref', '-d', `${PREFIX(sid)}${l}`]).catch(() => {}) }
+const dropRefs = async (cwd: string, sid: string, leaves: string[]) => { for (const l of leaves) await G(cwd, ['update-ref', '-d', `${PREFIX(sid)}${l}`]).catch(() => {}) }
 
+/** Multi-repository sessions (taskfolder.ts registers this): the other repositories of the session's task folder. Their turns carry the same numbers as the primary's, so a rewind to turn n finds it in each; one added later has no ref for the earlier turns. */
+export const extraDirs: { of?: (sid: string) => { name: string; cwd: string }[] } = {}
+const extrasOf = (sid: string): { name: string; cwd: string }[] => extraDirs.of?.(sid) ?? []
+/** Take `<n>-pre` or `<n>-end` in every other repository, once; a failing repository never fails the turn. */
+async function mirror(sid: string, n: number, kind: 'pre' | 'end'): Promise<void> {
+  for (const d of extrasOf(sid)) {
+    try {
+      const t = turnsOf(await refs(d.cwd, sid)).find((x) => x.turn === n)
+      if (kind === 'pre' ? t : !t?.pre || t.end) continue
+      await take(d.cwd, sid, `${n}-${kind}`)
+    } catch { /* that repository keeps no snapshot for this turn; rewind reports it */ }
+  }
+}
 /** A turn begins: take its `<n>-pre`. A turn still open (its end never came) is closed first. A failed snapshot leaves no ref, so numbering never shifts. */
 export function beginTurn(cwd: string, sid: string): Promise<void> {
   if (!SID.test(sid)) return Promise.reject(new Error('bad session id'))
   return serial(sid, async () => {
     const rs = await refs(cwd, sid), ts = turnsOf(rs), last = ts[ts.length - 1]
-    if (last?.pre && !last.end) await take(cwd, sid, `${last.turn}-end`)
+    if (last?.pre && !last.end) { await take(cwd, sid, `${last.turn}-end`); await mirror(sid, last.turn, 'end') }
     await take(cwd, sid, `${(last?.turn ?? 0) + 1}-pre`)
+    await mirror(sid, (last?.turn ?? 0) + 1, 'pre')
   })
 }
 /** A session that started in the checkout and has just entered its own worktree (EnterWorktree) is mid-turn with no `<n>-pre`: take it now, so the work from here on is recorded. Nothing happens when a turn is already open.
@@ -142,6 +183,7 @@ export function openTurn(cwd: string, sid: string): Promise<void> {
     const ts = turnsOf(await refs(cwd, sid)), last = ts[ts.length - 1]
     if (last?.pre && !last.end) return
     await take(cwd, sid, `${(last?.turn ?? 0) + 1}-pre`)
+    await mirror(sid, (last?.turn ?? 0) + 1, 'pre')
   })
 }
 /** A turn ended (idle, stopped or failed): take the open turn's `<n>-end`. */
@@ -149,21 +191,43 @@ export function endTurn(cwd: string, sid: string): Promise<void> {
   if (!SID.test(sid)) return Promise.reject(new Error('bad session id'))
   return serial(sid, async () => {
     const ts = turnsOf(await refs(cwd, sid)), last = ts[ts.length - 1]
-    if (last?.pre && !last.end) await take(cwd, sid, `${last.turn}-end`)
+    if (last?.pre && !last.end) { await take(cwd, sid, `${last.turn}-end`); await mirror(sid, last.turn, 'end') }
   })
 }
 
-/** What turn `n` changed: its pre to its end. */
-export async function diffTurn(cwd: string, sid: string, n: number) {
-  const t = turnsOf(await refs(cwd, sid)).find((x) => x.turn === n)
-  if (!t?.pre || !t.end) throw new Error(`No checkpoints for turn ${n}`)
-  return diffRange(cwd, t.pre.sha, t.end.sha)
+const runIn = (cwd: string) => (a: string[]) => G(cwd, a)
+/** Paths a pull, merge or rebase brought in between two heads: HEAD's reflog entries of those kinds, each diffed old to new. */
+async function broughtIn(cwd: string, fromHead: string, toHead: string): Promise<Set<string>> {
+  const out = new Set<string>()
+  if (fromHead === toHead || fromHead === 'none' || toHead === 'none') return out
+  const log = (await G(cwd, ['reflog', 'show', '--format=%H %gs', '-n', '200', 'HEAD'])).split('\n').filter(Boolean).map((l) => { const i = l.indexOf(' '); return { sha: l.slice(0, i), why: l.slice(i + 1) } })
+  const top = log.findIndex((e) => e.sha === toHead), at = log.findIndex((e) => e.sha === fromHead)
+  const bottom = at < 0 ? log.length : at // a fresh worktree's reflog may start after its first commit: the oldest move then began at `fromHead`
+  if (top < 0 || bottom <= top) return out
+  for (let i = top; i < bottom; i++) {
+    if (!/^(pull|merge|rebase|commit \(merge\))/.test(log[i]!.why)) continue
+    for (const r of await raw(cwd, log[i + 1]?.sha ?? fromHead, log[i]!.sha)) out.add(r.path)
+  }
+  return out
 }
+/** What turns `from` to `to` changed: the start of `from` to the end of `to`. `ignoreWs` is `-w`. A file a pull, merge or rebase brought in during that span, and that the turns did not edit on top, is marked `brought`. */
+export async function diffTurns(cwd: string, sid: string, from: number, to: number, o: { ignoreWs?: boolean; /** Only this file, its patch read in full. */ only?: string } = {}) {
+  const ts = turnsOf(await refs(cwd, sid)), a = ts.find((x) => x.turn === from), b = ts.find((x) => x.turn === to)
+  if (!a?.pre || !b?.end || from > to) throw new Error(`No checkpoints for turns ${from} to ${to}`)
+  const files = await diffRange(runIn(cwd), a.pre.sha, b.end.sha, o.only, o)
+  const brought = await broughtIn(cwd, a.pre.head, b.end.head).catch(() => new Set<string>())
+  if (!brought.size) return files
+  const headNow = b.end.head === 'none' ? undefined : b.end.head
+  const differs = headNow ? new Set((await raw(cwd, b.end.sha, headNow)).map((r) => r.path)) : new Set<string>() // where the end snapshot differs from HEAD, the turns edited it on top of what came in
+  return files.map((f) => (brought.has(f.path) && !differs.has(f.path) ? { ...f, brought: true } : f))
+}
+/** What turn `n` changed: its pre to its end. */
+export const diffTurn = (cwd: string, sid: string, n: number, only?: string) => diffTurns(cwd, sid, n, n, { only })
 
 // ---- undo / redo ----
 interface Raw { path: string; oldMode: string; newMode: string; oldSha: string; newSha: string }
 async function raw(cwd: string, a: string, b: string): Promise<Raw[]> {
-  const t = (await git(cwd, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', a, b])).split('\0'), out: Raw[] = []
+  const t = (await G(cwd, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', a, b])).split('\0'), out: Raw[] = []
   for (let i = 0; i + 1 < t.length; i += 2) { const m = /^:(\d+) (\d+) (\w+) (\w+) \w$/.exec(t[i]!); if (m) out.push({ path: t[i + 1]!, oldMode: m[1]!, newMode: m[2]!, oldSha: m[3]!, newSha: m[4]! }) }
   return out
 }
@@ -202,13 +266,13 @@ async function plan(cwd: string, expect: string, target: string, opt: { /** Untr
     if (cur) { p.conflicts.push({ path: m.path, reason: 'changed since' }); continue }
     items.push({ path: m.path, present: want !== undefined, expect: sha(m.oldSha), target: want })
   }
-  const nested = fs.existsSync(path.join(root, '.gitmodules')) || (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').some((x) => x.endsWith('/'))
+  const nested = fs.existsSync(path.join(root, '.gitmodules')) || (await G(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').some((x) => x.endsWith('/'))
   if (nested || p.skipped.some((s) => s.reason === NESTED)) p.notes.push("Submodule and nested repository changes aren't covered.")
   // ignored under the current .gitignore or the one being restored: never delete or overwrite (the backup ref covers what is left)
   const gi = moves.find((m) => m.path === '.gitignore')
   const ex = path.join(os.tmpdir(), `bh-ex-${process.pid}-${Math.random().toString(36).slice(2)}`)
   const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.excludesFile', GIT_CONFIG_VALUE_0: ex }
-  fs.writeFileSync(ex, gi && sha(gi.newSha) ? await git(cwd, ['cat-file', 'blob', sha(gi.newSha)!]) : '')
+  fs.writeFileSync(ex, gi && sha(gi.newSha) ? await G(cwd, ['cat-file', 'blob', sha(gi.newSha)!]) : '')
   const ok: typeof items = []
   // On disk but in no snapshot (an untracked file over 5 MB): an undo or redo would overwrite what no backup holds.
   const expectHas = new Map(moves.map((m) => [m.path, sha(m.oldSha) !== undefined]))
@@ -218,7 +282,7 @@ async function plan(cwd: string, expect: string, target: string, opt: { /** Untr
   try {
     for (const it of items) {
       const restoredByRedo = opt.redo && it.expect === undefined && it.present // the undo removed it: Redo puts it back whatever the rules say now
-      const ign = !restoredByRedo && await git(cwd, ['check-ignore', '--no-index', '-q', '--', it.path], { env }).then(() => true, (e) => (e as { code?: unknown }).code !== 1) // exit 1: not ignored; anything else: unsure, so leave it
+      const ign = !restoredByRedo && await G(cwd, ['check-ignore', '--no-index', '-q', '--', it.path], { env }).then(() => true, (e) => (e as { code?: unknown }).code !== 1) // exit 1: not ignored; anything else: unsure, so leave it
       if (ign) { p.skipped.push({ path: it.path, reason: 'ignored by .gitignore: left alone' }); continue }
       const ob = obstacle(root, it.path)
       if (!ob && uncovered(it.path)) { p.conflicts.push({ path: it.path, reason: 'a file is there that the safety copy cannot hold (a large new file), so it is not covered by a backup' }); continue }
@@ -229,7 +293,7 @@ async function plan(cwd: string, expect: string, target: string, opt: { /** Untr
     }
   } finally { fs.rmSync(ex, { force: true }) }
   // staged: an entry the turn staged comes back to the checkpoint's; one staged by someone else refuses
-  const staged = new Map((await git(cwd, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z']).then((x) => { const t = x.split('\0'), r: [string, string][] = []; for (let i = 0; i + 1 < t.length; i += 2) { const m = /^:\d+ \d+ \w+ (\w+) \w$/.exec(t[i]!); if (m) r.push([t[i + 1]!, m[1]!]) } return r }, () => [] as [string, string][])))
+  const staged = new Map((await G(cwd, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z']).then((x) => { const t = x.split('\0'), r: [string, string][] = []; for (let i = 0; i + 1 < t.length; i += 2) { const m = /^:\d+ \d+ \w+ (\w+) \w$/.exec(t[i]!); if (m) r.push([t[i + 1]!, m[1]!]) } return r }, () => [] as [string, string][])))
   const reindex: string[] = []
   for (const it of ok) {
     if (staged.has(it.path)) {
@@ -256,9 +320,9 @@ async function place(cwd: string, from: string, restore: string[], remove: strin
   if (!restore.length) return
   const idx = tmpIndex()
   try {
-    await gitIndexed(cwd, idx, ['read-tree', from])
+    await GI(cwd, idx, ['read-tree', from])
     // ponytail: one git call per restored file; batch if a turn ever touches thousands
-    for (const f of restore) { await gitIndexed(cwd, idx, ['checkout-index', '-f', '--', f]); onDone?.(f) }
+    for (const f of restore) { await GI(cwd, idx, ['checkout-index', '-f', '--', f]); onDone?.(f) }
   } finally { fs.rmSync(idx, { force: true }) }
 }
 
@@ -270,14 +334,14 @@ export const undoGuard = (id: string): void => { if (undoing.has(id)) throw new 
 export const takeUndoNote = (id: string): string | undefined => { const n = notes.get(id); notes.delete(id); return n }
 export const setUndoNote = (id: string, text: string): void => void notes.set(id, text)
 
-export interface Opts { /** Read inside the serialized section, after the undoing flag is set. */ isLive: () => boolean; /** Another non-discarded session uses this folder. */ isShared: () => boolean }
+export interface Opts { /** Said under the plan (the session works in the owner's own folder). */ note?: string; /** Read inside the serialized section, after the undoing flag is set. */ isLive: () => boolean; /** Another non-discarded session uses this folder. */ isShared: () => boolean }
 
 async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts, dry: boolean): Promise<Plan & { done?: boolean }> {
   const rs = await refs(cwd, sid)
   let expect: string, target: string, subject: string, protectedPaths: string[] | undefined, only: Set<string> | undefined, between = new Set<string>(), later: Turn[] = []
   if (kind === 'rewind') {
     // Files back to how turn n ended: the paths the later turns changed, and only where they still equal the end of the last turn.
-    const ts = turnsOf(rs), at = ts.find((x) => x.turn === n)
+    const ts = turnsOf(rs), at = n === 0 ? { end: ts[0]?.pre } : ts.find((x) => x.turn === n) // turn 0: before the first message, where the first turn began
     if (!at?.end) throw new Error(`No checkpoints for turn ${n}`)
     later = ts.filter((t) => t.turn > n!)
     if (!later.length) throw new Error('That is already the latest turn.')
@@ -292,7 +356,7 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', 
       prev = t.end!.sha
       const prot = rs.find((x) => x.leaf === `${t.turn}-prot`)
       if (!prot) throw new Error('A later turn has no record of which files existed before it, so rewind cannot tell which ones it created.')
-      protectedPaths.push(...(await git(cwd, ['cat-file', 'blob', prot.sha])).split('\0').filter(Boolean))
+      protectedPaths.push(...(await G(cwd, ['cat-file', 'blob', prot.sha])).split('\0').filter(Boolean))
     }
   } else if (kind === 'undo') {
     const ts = turnsOf(rs), last = [...ts].reverse().find((t) => t.end)
@@ -303,7 +367,7 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', 
     expect = t.end.sha; target = t.pre.sha; subject = `undo turn ${t.turn}`
     const prot = rs.find((x) => x.leaf === `${t.turn}-prot`)
     if (!prot) throw new Error('This turn has no record of which files existed before it, so undo cannot tell which ones it created.')
-    protectedPaths = (await git(cwd, ['cat-file', 'blob', prot.sha])).split('\0').filter(Boolean)
+    protectedPaths = (await G(cwd, ['cat-file', 'blob', prot.sha])).split('\0').filter(Boolean)
   } else {
     const r = redoOf(rs)
     if (!r) throw new Error('There is nothing to redo.')
@@ -311,6 +375,7 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', 
   }
   if (o.isShared()) throw new Error('Another session uses this folder, so its files are not undone from here.')
   const pl = await plan(cwd, expect, target, { protectedPaths, redo: kind === 'redo', ...(only ? { only } : {}) })
+  if (o.note) pl.notes.push(o.note)
   for (const p of only ?? []) if (between.has(p) && [...pl.restore, ...pl.remove].includes(p)) pl.conflicts.push({ path: p, reason: 'edited between turns' }) // rewinding it would drop an edit the owner made between turns
   if (dry || pl.conflicts.length) return pl
   const mv = pl._move!
@@ -320,7 +385,7 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', 
   const done: string[] = []
   try {
     await place(cwd, target, pl.restore, pl.remove, (f) => done.push(f))
-    for (const f of mv.reindex) await git(cwd, ['reset', '-q', target, '--', f])
+    for (const f of mv.reindex) await G(cwd, ['reset', '-q', target, '--', f])
   } catch (e) {
     { // all or nothing as far as possible: put back what was already written
       const back = done.filter((f) => mv.existed[f]), gone = done.filter((f) => !mv.existed[f])
@@ -339,7 +404,17 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', 
 
 /** The dry run behind the confirm dialog: exactly which files would be restored, removed, left alone, or block the undo. Writes nothing. */
 export function previewMove(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts): Promise<Plan> {
-  return serial(sid, async () => pub(await move(cwd, sid, kind, n, o, true)))
+  return serial(sid, async () => { const p = pub(await move(cwd, sid, kind, n, o, true)); await mergeExtras(p, sid, kind, n, o, true); return p })
+}
+/** The same move in each other repository of a multi-repository session, folded into `into` with paths named `<repository>/<path>`. A repository with nothing recorded for that turn is reported as skipped and keeps its files. Returns the real moves still to make. */
+async function mergeExtras(into: Plan, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts, dry: boolean): Promise<void> {
+  for (const d of extrasOf(sid)) {
+    try {
+      const r = pub(await move(d.cwd, sid, kind, n, { ...o, isShared: () => false }, dry))
+      into.restore.push(...r.restore.map((f) => `${d.name}/${f}`)); into.remove.push(...r.remove.map((f) => `${d.name}/${f}`))
+      into.skipped.push(...r.skipped.map((x) => ({ ...x, path: `${d.name}/${x.path}` }))); into.conflicts.push(...r.conflicts.map((x) => ({ ...x, path: `${d.name}/${x.path}` }))); into.notes.push(...r.notes)
+    } catch (e) { into.skipped.push({ path: d.name, reason: `no earlier snapshot of this repository, so it keeps its files (${errMsg(e).slice(0, 80)})` }) }
+  }
 }
 /** Put the files back to how they were before turn `n` (only its own changes, only where the file still equals the end of the turn), or redo that undo. Refuses as a whole on any conflict.
  *  HEAD, branches and the stash are untouched; the index changes only for paths the turn staged. */
@@ -348,9 +423,16 @@ export function applyMove(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rew
   return serial(sid, async () => {
     try {
       if (o.isLive()) throw new Error('Stop the session first; its worker is still writing files.')
+      if (extrasOf(sid).length) { // every repository is checked before any is written, so a conflict in one changes none
+        const dry = pub(await move(cwd, sid, kind, n, o, true))
+        await mergeExtras(dry, sid, kind, n, o, true)
+        if (dry.conflicts.length) throw new Error(`Nothing was changed. ${dry.conflicts.slice(0, 8).map((c) => `${c.path} (${c.reason})`).join(', ')}${dry.conflicts.length > 8 ? ', and more' : ''}.`)
+      }
       const r = await move(cwd, sid, kind, n, o, false)
       if (r.conflicts.length) throw new Error(`Nothing was changed. ${r.conflicts.slice(0, 8).map((c) => `${c.path} (${c.reason})`).join(', ')}${r.conflicts.length > 8 ? ', and more' : ''}.`)
-      return pub(r)
+      const out = pub(r)
+      await mergeExtras(out, sid, kind, n, o, false)
+      return out
     } finally { undoing.delete(sid) }
   })
 }
@@ -359,7 +441,7 @@ export function applyMove(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rew
 export async function copyRefs(cwd: string, from: string, to: string): Promise<number> {
   if (!SID.test(to)) return 0
   let n = 0
-  for (const r of await refs(cwd, from)) { try { await git(cwd, ['update-ref', `${PREFIX(to)}${r.leaf}`, r.sha]); n++ } catch { /* one odd ref must not stop the rest */ } }
+  for (const r of await refs(cwd, from)) { try { await G(cwd, ['update-ref', `${PREFIX(to)}${r.leaf}`, r.sha]); n++ } catch { /* one odd ref must not stop the rest */ } }
   return n
 }
 

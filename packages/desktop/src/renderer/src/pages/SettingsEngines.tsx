@@ -4,11 +4,10 @@ import { api, ApiError } from '../api'
 import { InstallDialog } from '../components/plugins/InstallDialog'
 import { ReviewDialog } from '../components/plugins/ReviewDialog'
 import { visibleSlots } from '../lib/capabilities'
-import { SkeletonList, Switch, Button } from '../ui'
-import { useApp } from '../context'
+import { SkeletonList, Button } from '../ui'
 import { ErrorBanner } from './common'
-import { SettingRow } from './settingRow'
 import { Catalog, Engines } from './SettingsPlugins'
+import { t } from '../../../shared/i18n'
 
 /** Advanced: which implementation runs each capability (anyone: it decides which service does the work). */
 export function CapabilityEngines() {
@@ -28,7 +27,6 @@ export function CapabilityEngines() {
 
 /** Advanced › Plugins (Dev mode): the plugin catalog, install from a URL or file. */
 export function EnginesPage() {
-  const { settings, patchSettings } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [dialog, setDialog] = useState(false)
@@ -38,15 +36,12 @@ export function EnginesPage() {
   const onError = useCallback((e: unknown) => setErr(e), [])
   return (
     <div className="page">
-      <div className="page-head"><div><h2 className="sec-title">Plugins</h2><p className="hint">Where plugins come from, and how to install more.</p></div></div>
+      <div className="page-head"><div><h2 className="sec-title">{t('Plugins')}</h2><p className="hint">{t('Where plugins come from, and how to install more.')}</p></div></div>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows === null ? <SkeletonList rows={3} /> : (
         <div className="stack apps-groups">
-          <section className="stack gap" aria-label="Get more plugins" data-setting="apps.catalog">
-            <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><Button onClick={() => setDialog(true)}>Install from URL or file…</Button></div>
-            <SettingRow setting="apps.unsigned" label="Allow unsigned plugins" desc="Plugins not signed by Tabs can add skills and MCP servers. Only turn this on for plugins you trust.">
-              <Switch checked={settings.allowUnsignedPlugins === true} label="Allow unsigned plugins" onChange={(v) => void patchSettings({ allowUnsignedPlugins: v }).catch(onError)} />
-            </SettingRow>
+          <section className="stack gap" aria-label={t('Get more plugins')} data-setting="apps.catalog">
+            <div className="row gap"><h3 className="sec-title grow">{t('Get more plugins')}</h3><Button onClick={() => setDialog(true)}>{t('Install from URL or file…')}</Button></div>
             <Catalog installed={rows} onStage={setReview} onError={onError} />
           </section>
         </div>

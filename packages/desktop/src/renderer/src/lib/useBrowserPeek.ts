@@ -32,7 +32,7 @@ export function useBrowserPeek(agentId: string, on: boolean): { frame?: Frame; s
   useEffect(() => {
     if (!on) return
     const put = throttle<Frame>(PEEK_FRAME_MS, setFrame)
-    const off = hub.subscribe(agentId, (m) => { if (m.t === 'frame') put({ data: m.data, w: m.w, h: m.h }); else setState(m) })
+    const off = hub.subscribe(agentId, (m) => { if (m.t === 'frame') put({ data: m.data, w: m.w, h: m.h }); else if (m.t === 'state') setState(m) })
     return () => { off(); put.cancel() }
   }, [agentId, on])
   return { frame, state }

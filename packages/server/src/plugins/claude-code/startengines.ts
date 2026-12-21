@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { backgroundPaused, scaledMs } from '../health/background.js'
 import { CODE_ENGINES } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
@@ -22,7 +23,6 @@ import { config } from './store.js'
  *  - a computer going online or offline (machine events).
  * Only the very first ask, with nothing cached, waits (bounded). A start still checks the one engine it needs live (ownerstart.ts) and refuses a stale "ready".
  */
-const TTL_MS = 120_000
 const TICK_MS = 60_000
 const DEGRADED_TTL_MS = 10_000 // a probe that timed out or fell back to the short model list is retried soon, not kept for two minutes
 const LOAD_TIMEOUT_MS = 20_000
@@ -43,7 +43,7 @@ function fingerprint(ctx: Ctx): string {
 function entry(ctx: Ctx): Entry {
   let e = entries.get(ctx)
   if (!e) {
-    e = { cache: swr<EngineView[]>({ load: () => engineViews(ctx, true), ttlMs: (v) => (degraded(v) ? DEGRADED_TTL_MS : TTL_MS), timeoutMs: LOAD_TIMEOUT_MS }), fp: fingerprint(ctx), fpAt: Date.now(), online: new Map() }
+    e = { cache: swr<EngineView[]>({ load: () => engineViews(ctx, true), ttlMs: (v) => (degraded(v) ? DEGRADED_TTL_MS : scaledMs(ctx, ctx.settings.get().providerCheckMinutes * 60_000)), timeoutMs: LOAD_TIMEOUT_MS }), fp: fingerprint(ctx), fpAt: Date.now(), online: new Map() }
     entries.set(ctx, e)
   }
   return e
@@ -90,7 +90,7 @@ export function watchStartEngines(ctx: Ctx): () => void {
   // Unit tests build many servers: they must not spawn CLIs behind the test's back.
   if (process.env.NODE_TEST_CONTEXT !== undefined) return () => offs.forEach((f) => f())
   void e.cache.warm()
-  const t = setInterval(() => { checkStartEngines(ctx); void e.cache.warm() }, TICK_MS)
+  const t = setInterval(() => { checkStartEngines(ctx); if (!backgroundPaused(ctx)) void e.cache.warm() }, TICK_MS) // a paused tick still notices a CLI change, it only skips the re-probe
   t.unref()
   return () => { clearInterval(t); offs.forEach((f) => f()) }
 }

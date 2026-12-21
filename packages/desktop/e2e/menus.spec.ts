@@ -1,4 +1,4 @@
-import { test, expect, inside, boxOf, viewport, expectInside } from './fixtures'
+import { test, expect, inside, boxOf, viewport, expectInside, shownChat, SHOWN_CHAT } from './fixtures'
 import type { Page, Locator } from '@playwright/test'
 import { openSettingsPage } from './settingsNav'
 
@@ -63,8 +63,7 @@ async function checkMenu(page: Page, menu: Locator, what: string) {
 
 test.describe('right-click menus', () => {
   test('Bot menu near the bottom edge: every item and every Crews entry visible, last one clickable', async ({ page, env }) => {
-  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only; the fixture resets Dev mode per test
-  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await page.evaluate(() => window.desktop.setDevMode(true)) // crews are Dev mode only; the fixture resets Dev mode per test
     const tile = page.locator('.rail-scroll .rail-bot').last()
     await tile.scrollIntoViewIfNeeded()
     await tile.click({ button: 'right' })
@@ -98,8 +97,7 @@ test.describe('right-click menus', () => {
   })
 
   test('crew menu: Color list fully reachable', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only; the fixture resets Dev mode per test
-  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await page.evaluate(() => window.desktop.setDevMode(true)) // crews are Dev mode only; the fixture resets Dev mode per test
     const folder = page.locator('.rail-folder').first()
     await folder.scrollIntoViewIfNeeded()
     await folder.click({ button: 'right' })
@@ -201,7 +199,7 @@ test.describe('select-like controls', () => {
 
   test('slash popup: highlighted command is always in view', async ({ page }) => {
     await page.locator('.rail-bot').first().click()
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('/')
     const pop = page.locator('.slash-list')
     await expect(pop).toBeVisible()
@@ -220,10 +218,10 @@ test.describe('select-like controls', () => {
     // Dev mode opens the Context panel in the Stage instead of the popover (#920), so this runs with Dev mode off.
     await page.locator('.rail').waitFor()
     await page.locator('.rail-bot').first().click()
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('hello there')
     await box.press('Enter')
-    await expect(page.locator('.transcript')).toContainText('Mock reply:')
+    await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('Mock reply:')
     const btn = page.locator('.ctx-btn')
     await expect(btn).toBeVisible()
     await btn.click()

@@ -4,7 +4,7 @@ import { isKeyLetter, isTypingTarget, type KeyLike } from '../../../lib/keynav'
  * Keys of the coding session tab. "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every chord has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
  * uses (⌘T ⌘N ⌘W ⌘U ⌘I ⌘O ⌘L ⌘K ⌘D ⌘F ⌘. ⌘\ ⌘⇧1-3 ⌘⇧B ⌘⇧T ⌘⇧I ⌘⇧C ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧[ ⌘⇧] ⌘⇧\ ⌘⌥↑ ⌘⌥↓ ⌘⌥⇧D ⌘⌥⇧. Ctrl+Tab). Approving is not here: it is ⌘↵ on the focused card itself.
  */
-export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files' | 'dock'
+export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files' | 'dock' | 'findfile' | 'search' | 'model' | 'effort' | 'effort+' | 'effort-' | 'branch'
 
 export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: string }[] = [
   { id: 'composer', keys: () => '/', label: 'Focus the message box' },
@@ -15,6 +15,13 @@ export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: st
   { id: 'diff', keys: (m) => (m ? '⌘⇧D' : 'Ctrl+Shift+D'), label: 'Open the diff' },
   { id: 'dock', keys: (m) => (m ? '⌘J' : 'Ctrl+J'), label: 'Show or hide the terminal' },
   { id: 'terminal', keys: (m) => (m ? '⌘⇧J' : 'Ctrl+Shift+J'), label: 'Open the terminal' },
+  { id: 'findfile', keys: (m) => (m ? '⌘P' : 'Ctrl+P'), label: 'Go to file' },
+  { id: 'search', keys: (m) => (m ? '⌘⇧F' : 'Ctrl+Shift+F'), label: 'Search in files' },
+  { id: 'model', keys: (m) => (m ? '⌘⇧K' : 'Ctrl+Shift+K'), label: 'Choose the model' },
+  { id: 'effort', keys: (m) => (m ? '⌘⌥E' : 'Ctrl+Alt+E'), label: 'Choose the effort' },
+  { id: 'effort-', keys: (m) => (m ? '⌃⇧,' : 'Ctrl+Alt+,'), label: 'Lower the effort' },
+  { id: 'effort+', keys: (m) => (m ? '⌃⇧.' : 'Ctrl+Alt+.'), label: 'Raise the effort' },
+  { id: 'branch', keys: (m) => (m ? '⌘⌥B' : 'Ctrl+Alt+B'), label: 'Switch branch' },
   { id: 'files', keys: (m) => (m ? '⌘⇧O' : 'Ctrl+Shift+O'), label: 'Open the files' },
 ]
 /** Held back for the card itself (not a tab key): the focused request answers to these. */
@@ -27,6 +34,8 @@ export const CARD_KEYS = (mac: boolean): { keys: string; label: string }[] => [
 export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; repeat?: boolean }, mac: boolean): CodeKey | null {
   if (e.isComposing) return null
   const mod = mac ? e.metaKey : e.ctrlKey
+  if (mac && e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Comma' || e.code === 'Period')) return e.code === 'Comma' ? 'effort-' : 'effort+' // T3's effort steps
+  if (!mac && e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && (e.code === 'Comma' || e.code === 'Period')) return e.code === 'Comma' ? 'effort-' : 'effort+'
   const other = mac ? e.ctrlKey : e.metaKey // the other platform's modifier never mixes in
   if (other) return null
   const c = e.code ?? ''
@@ -35,9 +44,9 @@ export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; rep
     if (e.key === '/' && !isTypingTarget(e.target)) return 'composer'
     return null
   }
-  if (e.altKey) return e.shiftKey ? null : c === 'ArrowRight' ? 'next' : c === 'ArrowLeft' ? 'prev' : null
-  if (!e.shiftKey) return isKeyLetter(e, 'j') ? 'dock' : null
-  return isKeyLetter(e, 'a') ? 'ask' : c === 'Period' ? 'stop' : isKeyLetter(e, 'd') ? 'diff' : isKeyLetter(e, 'j') ? 'terminal' : isKeyLetter(e, 'o') ? 'files' : null
+  if (e.altKey) return e.shiftKey ? null : isKeyLetter(e, 'e') ? 'effort' : isKeyLetter(e, 'b') ? 'branch' : c === 'ArrowRight' ? 'next' : c === 'ArrowLeft' ? 'prev' : null
+  if (!e.shiftKey) return isKeyLetter(e, 'j') ? 'dock' : isKeyLetter(e, 'p') ? 'findfile' : null
+  return isKeyLetter(e, 'f') ? 'search' : isKeyLetter(e, 'a') ? 'ask' : c === 'Period' ? 'stop' : isKeyLetter(e, 'd') ? 'diff' : isKeyLetter(e, 'j') ? 'terminal' : isKeyLetter(e, 'o') ? 'files' : isKeyLetter(e, 'k') ? 'model' : null
 }
 
 /**

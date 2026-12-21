@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatStage } from './components/Stage'
 import { PinnedWorkspaces } from './components/PinnedWorkspaces'
 import { KeepAlive } from './components/KeepAlive'
 import { OpenBox } from './components/OpenBox'
+import { RecentSwitcher } from './components/RecentSwitcher'
+import { TabSearch } from './components/TabSearch'
 import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
@@ -20,12 +22,20 @@ import { PluginPanels, PluginSyncGate } from './components/PluginSurfaces'
 import { desktopPlugins } from './lib/pluginHost'
 import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
+import { POP_APP } from './lib/popScope'
 import { clearHelp, useHelpLine } from './lib/helpme'
+import { RailEdge, RailSheet } from './components/RailResizer'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
+import { useMenuState } from './lib/menuState'
+import { installTextReplace } from './lib/textReplace'
 import { Icon } from './components/icons'
+import { unreadTitle, useCodeUnread } from './lib/codeUnread'
 import { BotWebHost } from './components/BotWebHost'
-import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback, Button } from './ui'
+import { titleWithStatus, useThreadStatus } from './lib/screenReader'
+import { EnvBadge } from './components/EnvBadge'
+import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
+import { t } from '../../shared/i18n'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -58,12 +68,29 @@ function RailReveal({ hidden }: { hidden: boolean }) {
   )
 }
 
+/** A chat, session or tab window: one way back to the main window, where the sidebar's toggle sits in the main one. */
+function PopDock() {
+  if (!POP_APP) return null
+  return <Button type="button" variant="ghost" size="sm" className="pop-dock" onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})}>{t('Return to main window')}</Button>
+}
+
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline, authExpired, navigate } = useApp()
   const railOff = useRailHidden()
   useForwardedKeys()
+  useMenuState()
+  useEffect(() => installTextReplace(() => window.desktop?.textReplacements?.() ?? Promise.resolve([])), [])
+  useEffect(() => { if (POP_APP) document.documentElement.setAttribute('data-rail-hidden', '') }, []) // no sidebar in a chat, session or tab window
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
+  // The OS window title (Mission Control, Cmd+Tab, Windows taskbar) follows the open Bot or crew.
+  const chatName = view === 'chat' ? (selectedCrew?.name ?? selected?.name) : undefined
+  const [codeUnread, setCodeUnread] = useState(0)
+  useCodeUnread(POP_APP ? null : view, setCodeUnread) // a pop-out window leaves the badge to the main one
+  const { settings } = useApp()
+  const live = useThreadStatus()
+  const srStatus = live && (selectedCrew ?? selected) && live.agentId === (selectedCrew ?? selected)!.id ? live.status : undefined
+  useEffect(() => { document.title = unreadTitle(titleWithStatus(chatName ? `${chatName} - Tabs` : 'Tabs', chatName, srStatus, settings.screenReaderWindowTitle === true), codeUnread) }, [chatName, codeUnread, srStatus, settings.screenReaderWindowTitle]) // the title carries the unread coding sessions, and (Settings > Chat > Screen reader) the open chat's status
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
@@ -77,20 +104,23 @@ function Shell() {
   useEffect(() => {
     const down = offline && !authExpired // an expired sign-in has its own banner
     const step = connectionStep(wasDown.current, down)
-    if (step === 'down') showToast('Reconnecting…', { id: 'connection', ms: 2_147_000_000 })
-    else if (step === 'up') { dismissToast('connection'); showToast('Reconnected', { id: 'connection-ok', ms: 2500 }) }
+    if (step === 'down') showToast(t('Reconnecting…'), { id: 'connection', ms: 2_147_000_000 })
+    else if (step === 'up') { dismissToast('connection'); showToast(t('Reconnected'), { id: 'connection-ok', ms: 2500 }) }
     wasDown.current = down
   }, [offline, authExpired])
   return (
     <div className="app" data-site={view === 'site' || undefined} data-offline={offline || undefined} style={botVars}>
-      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>{t('Skip to chat')}</a>
+      {!POP_APP && <EnvBadge />}
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
-      <div className="window-row"><div id="top-rail-slot" /><RailReveal hidden={railOff} /></div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
+      <div className="window-row"><div id="top-rail-slot" />{POP_APP ? <PopDock /> : <RailReveal hidden={railOff} />}</div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
       <div className="app-body">
-      <Sidebar />
+      {!POP_APP && <Sidebar />}
+      {!POP_APP && <RailSheet />}
+      {!POP_APP && <RailEdge />}
       <main className="main">
         <div className="main-drag" />
-        {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>}
+        {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>{t('Sign-in expired. This computer was signed out of the server; pair it again to reconnect.')}</Banner>}
         <WorkspaceBanner />
         <ReconnectBanner />
         <HaltedBanner />
@@ -98,17 +128,18 @@ function Shell() {
         <HelpNote />
         <PluginPanels slot="shell" />
         {/* ponytail: visited views stay mounted (hidden), the last 8 of them; lib/keepAlive.ts */}
-        <KeepAlive active={view} render={(v) => v === 'chat'
+        <KeepAlive active={view === 'settings' ? 'chat' : view} render={(v) => v === 'chat'
           ? (selectedCrew || selected
             ? <ChatStage />
             : (
               <EmptyState
                 icon={<MarkOnWater size={72} />}
-                title="No Bots"
-                action={<Button onClick={() => setEditor({})} variant="primary">Create a Bot</Button>}
+                title={t('No Bots')}
+                action={<Button onClick={() => setEditor({})} variant="primary">{t('Create a Bot')}</Button>}
               />
             ))
-          : v === 'settings' ? <Suspense fallback={<PageFallback />}><Settings /></Suspense> : null} />
+          : null} />
+        {view === 'settings' && <Suspense fallback={null}><Settings /></Suspense>}{/* a modal over the chat (T3 Code): the app stays behind it */}
         <PinnedWorkspaces />{/* every opened pinned site, kept mounted: a site is its own full-window workspace (view 'site') */}
         <BotWebHost />{/* here, not in the Stage: the Bot's pages are live webviews, and leaving the chat (Settings, Library) must not destroy them or drop main's open requests */}
       </main>
@@ -117,6 +148,8 @@ function Shell() {
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Omnibox />
       <OpenBox />
+      <RecentSwitcher />
+      <TabSearch />
       <NewTabHarness />
       <PluginPanels slot="overlay" />
       <ShortcutHints />

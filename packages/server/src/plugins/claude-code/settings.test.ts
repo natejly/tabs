@@ -99,7 +99,7 @@ test('old saved configs still carrying removed limit keys load and are ignored',
 
 test('manifest: safety keys excluded, halt and iOS bespoke, no cards', () => {
   const keys = plugin.settings!.fields.map((f) => f.key)
-  assert.deepEqual(keys, ['auth', 'model', 'cliPath', 'defaultAgentId', 'notify', 'codingReportTo', 'sendMedia', 'mediaMaxMb', 'staleAfter', 'globalSetup'])
+  assert.deepEqual(keys, ['auth', 'model', 'cliPath', 'defaultAgentId', 'notify', 'notifyHow', 'notifyToast', 'rowLayout', 'snoozePresets', 'autoSettleDays', 'autoSettleOnMerge', 'autoSettleKeepPrs', 'hideTaggedThreads', 'hiddenThreadTags', 'sessionSort', 'sessionsLayout', 'projectGrouping', 'projectOrder', 'workingSection', 'threadGroups', 'codingReportTo', 'sendMedia', 'mediaMaxMb', 'staleAfter', 'diffLayout', 'proactivePanels', 'fileWrap', 'diffWrap', 'diffIgnoreWs', 'diffContext', 'diffHideTests', 'diffColorblind', 'phoneReview', 'sharedTerminals', 'sharedTerminalsOperate', 'globalSetup'])
   for (const k of ['repos', 'permissions', 'interactive']) assert.ok(!keys.includes(k))
   assert.equal(plugin.halt, haltSessions)
   assert.equal(plugin.client?.ios, 'bespoke')

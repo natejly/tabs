@@ -9,7 +9,9 @@ export const STUB = '[Cleared to save context. Re-run the tool or use output_rea
 const KEEP_TOOLS = new Set(['todo_write']) // mirrors exclude_tools in claude.ts
 const OVERFLOW_KEEP = 2
 const MAX_SESSIONS = 200
-const cleared = new Map<string, Set<string>>() // ponytail: per process; after a restart the first pressure pass clears again (one cache miss)
+/** Per process, backed by `persist` (kv) so a restart re-applies the same clears and the request prefix stays put. Insertion order = last use. */
+const cleared = new Map<string, Set<string>>()
+export const forgetCleared = (sessionId: string): void => { cleared.delete(sessionId) }
 
 const STUB_TOKENS = Math.ceil(STUB.length / 4)
 const IMAGE_TOKENS = 1500
@@ -46,6 +48,8 @@ export interface GuardOpts {
   atLeast: number
   /** Tokens of the system prompt and tool definitions, which ride along with every request. */
   overhead: number
+  /** Where the cleared ids are kept across restarts. */
+  persist?: { load(): string[]; save(ids: string[]): void }
 }
 export interface GuardResult { messages: Msg[]; est: number; cleared: number; kept: number; reason?: 'pressure' | 'overflow' }
 
@@ -55,7 +59,8 @@ const stubbed = (messages: Msg[], ids: Set<string>): Msg[] => messages.map((m) =
 })
 
 export function guardContext(messages: Msg[], o: GuardOpts): GuardResult {
-  const done = cleared.get(o.sessionId) ?? new Set<string>()
+  const done = cleared.get(o.sessionId) ?? new Set<string>(o.persist?.load() ?? [])
+  cleared.delete(o.sessionId) // re-set below: the eviction drops the least recently used session, not the long-lived main chat
   const names = new Map<string, string>()
   const results: { id: string; tokens: number; name: string }[] = []
   for (const m of messages) for (const b of blocksOf(m)) {
@@ -68,12 +73,13 @@ export function guardContext(messages: Msg[], o: GuardOpts): GuardResult {
   const keep = o.mode === 'overflow' ? OVERFLOW_KEEP : o.keep
   const recent = new Set(results.slice(Math.max(0, results.length - keep)).map((r) => r.id))
   const eligible = results.filter((r) => !done.has(r.id) && !recent.has(r.id) && !KEEP_TOOLS.has(r.name) && r.tokens > STUB_TOKENS * 2)
-  const reason = o.mode === 'overflow' ? 'overflow' as const : o.mode === 'pressure' && est > Math.min(o.trigger, Math.floor(o.window * 0.8)) ? 'pressure' as const : undefined
+  const limit = Math.min(o.trigger, Math.floor(o.window * 0.8))
+  const reason = o.mode === 'overflow' ? 'overflow' as const : o.mode === 'pressure' && est > limit ? 'pressure' as const : undefined
   const fresh = new Set<string>()
   if (reason) {
     let freed = 0
     for (const r of eligible) {
-      if (reason === 'pressure' && freed >= o.atLeast) break // oldest first, in chunks: the rest waits for the next trigger
+      if (reason === 'pressure' && freed >= o.atLeast && est - freed <= limit) break // oldest first: at least one chunk, and on until the request is under the trigger (a restarted process would otherwise fail first)
       fresh.add(r.id); freed += r.tokens - STUB_TOKENS
     }
     est -= freed
@@ -82,6 +88,22 @@ export function guardContext(messages: Msg[], o: GuardOpts): GuardResult {
   if (all.size) {
     cleared.set(o.sessionId, all)
     if (cleared.size > MAX_SESSIONS) cleared.delete(cleared.keys().next().value!)
+    if (fresh.size) o.persist?.save([...all])
   }
   return { messages: fresh.size ? stubbed(messages, all) : base, est, cleared: fresh.size, kept: results.filter((r) => !all.has(r.id)).length, ...(fresh.size ? { reason } : {}) }
 }
+
+/** Last resort after a context-length error with nothing left to clear: drop the oldest whole turns (never the folded summaries at the head, never the current turn) until the estimate fits `budget`. */
+export function trimOldTurns(messages: Msg[], budget: number): Msg[] | undefined {
+  const plain = (m: Msg) => m.role === 'user' && !blocksOf(m).some((b) => b.type === 'tool_result')
+  let head = 0
+  while (head < messages.length && /^<ctx id=/.test(messageText(messages[head]!))) head++
+  const starts = messages.flatMap((m, i) => (i >= head && plain(m) ? [i] : []))
+  if (starts.length < 2) return undefined // one turn: nothing older to drop
+  for (const k of starts.slice(1)) {
+    const out = [...messages.slice(0, head), ...messages.slice(k)]
+    if (k === starts[starts.length - 1] || estimateMessages(out) <= budget) return out
+  }
+  return undefined
+}
+const messageText = (m: Msg): string => typeof m.content === 'string' ? m.content : blocksOf(m).map((b) => (b.type === 'text' ? String(b.text ?? '') : '')).join('')

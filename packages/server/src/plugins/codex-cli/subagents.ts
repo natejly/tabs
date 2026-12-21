@@ -21,7 +21,7 @@ export class SubAgents {
   parent(thread: string): string | null | undefined { return thread === this.mine() ? null : this.child.get(thread) }
 
   hold(thread: string, n: Notification): void {
-    if (!this.held.has(thread) && this.held.size >= THREADS) return
+    if (!this.held.has(thread) && this.held.size >= THREADS) this.held.delete(this.held.keys().next().value!) // the oldest unlinked thread makes room: refusing the new one would hide every later child for the rest of the session
     const h = this.held.get(thread) ?? []
     if (h.length < HOLD) h.push(n)
     this.held.set(thread, h)
@@ -34,7 +34,10 @@ export class SubAgents {
     if (!ids.length) { if (!this.pending.includes(item.id)) this.pending.push(item.id); return [] }
     const i = this.pending.indexOf(item.id)
     if (i >= 0) this.pending.splice(i, 1)
-    return ids.flatMap((t) => this.link(t, item.id))
+    return ids.flatMap((t) => {
+      if (this.child.has(t) && this.child.get(t) !== item.id) this.child.set(t, item.id) // the spawn call names its receivers: that beats an earlier guess from the waiting list
+      return this.link(t, item.id)
+    })
   }
 
   /** A child thread appeared (`subAgentActivity` started, or `thread/started` with a parent we know). */

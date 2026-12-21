@@ -11,6 +11,8 @@ import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, claimImages, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
+import './describe.js'
+import { inspectRoutes } from './inspectroutes.js'
 import { uploadRoutes } from './upload.js'
 import { officeRoutes } from './officesave.js'
 import { diskFiles } from './disk.js'
@@ -142,6 +144,7 @@ const plugin: PluginManifest = {
     })
     reviewRoutes(app, ctx)
     uploadRoutes(app, ctx)
+    inspectRoutes(app, ctx)
     officeRoutes(app, ctx)
     libraryRoutes(app, ctx)
     fileRoutes(app, ctx, '/api/files')

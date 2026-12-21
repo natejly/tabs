@@ -1,4 +1,5 @@
 import { log } from './log.js';
+import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AuditEvent } from '@boathouse/protocol'
@@ -25,6 +26,8 @@ export class Audit {
     db.exec(`CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, ts INTEGER NOT NULL,
       kind TEXT NOT NULL, agent_id TEXT, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS audit_agent ON audit(agent_id, seq)`)
+    // Rejected-webhook rows come from unauthenticated callers: keep 30 days.
+    try { db.prepare("DELETE FROM audit WHERE kind='webhook_rejected' AND ts<?").run(Date.now() - 30 * 86_400_000) } catch { /* retention is best effort */ }
     if (dataRoot !== ':memory:') {
       this.file = path.join(dataRoot, 'audit.jsonl')
       fs.closeSync(fs.openSync(this.file, 'a', 0o600))
@@ -37,7 +40,7 @@ export class Audit {
     const ev: AuditEvent = { id: uid(), ts: Date.now(), kind, ...(agentId ? { agentId } : {}), data: scrub(currentVia() ? { ...data, viaDevice: currentVia() } : data) as Record<string, unknown> } // `viaDevice` is reserved: callers' own `via` labels ('tab', 'inbox') neither suppress nor spoof it
     try {
       this.db.prepare('INSERT INTO audit(id,ts,kind,agent_id,data) VALUES(?,?,?,?,?)').run(ev.id, ev.ts, kind, agentId ?? null, JSON.stringify(ev.data))
-      if (this.file) fs.appendFileSync(this.file, `${JSON.stringify(ev)}\n`)
+      if (this.file) { const line = `${JSON.stringify(ev)}\n`; fs.appendFileSync(this.file, line); trackIo('audit.append', 'write', line.length) }
     } catch (e) {
       log.warn('audit', '[audit] write failed:', { extra: e })
     }

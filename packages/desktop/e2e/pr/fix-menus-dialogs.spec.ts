@@ -1,11 +1,11 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 /** fix/menus-dialogs (F10, F11, F12, F24 + unslop 1): measured values from design-review-1115/decisions.md. */
 const css = (page: import('@playwright/test').Page, sel: string, props: string[]) =>
   page.locator(sel).first().evaluate((e, p) => { const c = getComputedStyle(e); return Object.fromEntries(p.map((k) => [k, c.getPropertyValue(k)])) }, props)
 
 test('halted banner overlays and shifts nothing; Resume is a 32px r8 primary', async ({ page, env }) => {
-  const top = () => page.locator('.composer').first().evaluate((e) => Math.round(e.getBoundingClientRect().top))
+  const top = () => page.locator(`${SHOWN_CHAT} .composer`).first().evaluate((e) => Math.round(e.getBoundingClientRect().top))
   const before = await top()
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('stop all')
@@ -31,7 +31,7 @@ test('model picker: bounded, above the composer, plain words, Esc closes', async
   const pop = page.locator('.mp-card')
   await expect(pop).toBeVisible()
   await page.waitForTimeout(300)
-  const m = await pop.evaluate((e) => { const r = e.getBoundingClientRect(); const c = document.querySelector('.composer')!.getBoundingClientRect(); return { w: r.width, h: r.height, gap: c.top - r.bottom, radius: getComputedStyle(e).borderTopLeftRadius } })
+  const m = await pop.evaluate((e) => { const r = e.getBoundingClientRect(); const c = document.querySelector('.cs-chat .chat:not([hidden] *) .composer')!.getBoundingClientRect(); return { w: r.width, h: r.height, gap: c.top - r.bottom, radius: getComputedStyle(e).borderTopLeftRadius } })
   expect(m.w).toBeLessThanOrEqual(560) // 420 + the effort column (#1076)
   expect(m.h).toBeLessThanOrEqual(360)
   expect(m.gap).toBeGreaterThanOrEqual(0) // not over the composer

@@ -1,6 +1,7 @@
 import type { Crew, Mission, MissionEvent, MissionEventKind, MissionStep, MissionView } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
+import { sessions as codeSessions } from '../claude-code/store.js'
 import { push as pushThreads, store as threadStore } from '../botthreads/threads.js'
 
 export const missions = (ctx: Ctx) => ctx.store<Mission>('missions')
@@ -19,7 +20,9 @@ const eventsOf = (ctx: Ctx, id: string): MissionEvent[] =>
   (ctx.db.prepare('SELECT data FROM mission_events WHERE substr(id,1,?)=? ORDER BY rowid DESC LIMIT 100').all(id.length + 1, `${id}.`) as { data: string }[]).map((r) => JSON.parse(r.data) as MissionEvent).reverse()
 
 /** Sessions whose usage counts against the mission: every step thread and the lead's. */
-const sessionsOf = (m: Mission): string[] => [...new Set([m.leadThreadId, ...m.plan.flatMap((s) => (s.sessionId ? [s.sessionId] : []))])]
+export const sessionsOf = (m: Mission): string[] => [...new Set([m.leadThreadId, ...m.plan.flatMap((s) => (s.sessionId ? [s.sessionId] : []))])]
+/** Coding sessions a mission thread started (`parent.sessionId` is the thread): their usage rows carry the coding session's own id. */
+export const codingOf = (ctx: Ctx, sid: string) => codeSessions(ctx).list().filter((c) => c.parent?.sessionId && baseSession(c.parent.sessionId) === sid)
 /** Workers (`task`, run_in_background) a mission thread started: a task row keeps its parent chat in `sessionId` and its own session is `sub:<worker id>`. */
 export const workersOf = (ctx: Ctx, sid: string): { taskId: string; session: string; running: boolean }[] =>
   ctx.tasks.list().filter((t) => t.kind === 'subagent' && t.sessionId && baseSession(t.sessionId) === sid).map((t) => ({ taskId: t.id, session: `sub:${t.worker ?? t.id}`, running: t.status === 'running' }))
@@ -27,7 +30,7 @@ export function spend(ctx: Ctx, m: Mission): { total: number; today: number } {
   const day = ctx.usage.today()
   let total = 0, today = 0
   const q = ctx.db.prepare("SELECT COALESCE(SUM(usd),0) AS t, COALESCE(SUM(CASE WHEN day=? THEN usd ELSE 0 END),0) AS d FROM usage_calls WHERE session_id=? OR substr(session_id,1,?)=?")
-  for (const sid of [...new Set(sessionsOf(m).flatMap((x) => [x, ...workersOf(ctx, x).map((w) => w.session)]))]) {
+  for (const sid of [...new Set(sessionsOf(m).flatMap((x) => [x, ...workersOf(ctx, x).map((w) => w.session), ...codingOf(ctx, x).map((c) => c.id)]))]) {
     const r = q.get(day, sid, sid.length + 1, `${sid}~`) as { t: number; d: number }
     total += r.t
     today += r.d
@@ -60,6 +63,9 @@ export function live(ctx: Ctx, agentId: string, sid: string): boolean {
   const l = ctx.loop.chatLoad(agentId)
   return l.running.some((s) => baseSession(s) === sid) || l.queued.some((s) => baseSession(s) === sid)
 }
+
+/** A background worker or coding session started from this thread is still running: its result will wake the thread, so a turn that ended before it is not a step that ended without a call. */
+export const hasWork = (ctx: Ctx, sid: string): boolean => ctx.tasks.list().some((t) => t.status === 'running' && t.sessionId && baseSession(t.sessionId) === sid)
 
 export const stepOfSession = (m: Mission, sid: string): MissionStep | undefined => m.plan.find((s) => s.sessionId === baseSession(sid))
 /** The active mission a model session belongs to (a step thread or the lead's), with which. */
