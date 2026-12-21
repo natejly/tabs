@@ -1,0 +1,83 @@
+[
+  {
+    "id": "notion", "name": "Notion", "description": "Search and edit your Notion pages and databases.", "category": "work", "icon": "file",
+    "homepage": "https://www.notion.com", "docs": "https://developers.notion.com/docs/mcp", "status": "unverified",
+    "server": { "url": "https://mcp.notion.com/mcp" },
+    "auth": { "kind": "oauth", "client": "dcr" },
+    "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
+  },
+  {
+    "id": "linear", "name": "Linear", "description": "Find, create and update your Linear issues and projects.", "category": "work", "icon": "tasks",
+    "homepage": "https://linear.app", "docs": "https://linear.app/docs/mcp", "status": "unverified",
+    "server": {
+      "url": "https://mcp.linear.app/mcp",
+      "variants": [
+        { "id": "full", "name": "Full access", "url": "https://mcp.linear.app/mcp" },
+        { "id": "readonly", "name": "Read only", "url": "https://mcp.linear.app/mcp/readonly" }
+      ]
+    },
+    "auth": { "kind": "oauth", "client": "dcr" },
+    "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
+  },
+  {
+    "id": "sentry", "name": "Sentry", "description": "Look into errors and crashes in your apps.", "category": "dev", "icon": "activity",
+    "homepage": "https://sentry.io", "docs": "https://docs.sentry.io/product/sentry-mcp/", "status": "unverified",
+    "server": { "url": "https://mcp.sentry.dev/mcp" },
+    "auth": { "kind": "oauth", "client": "dcr" },
+    "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
+  },
+  {
+    "id": "airtable", "name": "Airtable", "description": "Read and update the records in your Airtable bases.", "category": "data", "icon": "sheet",
+    "homepage": "https://www.airtable.com", "docs": "https://support.airtable.com/docs/airtable-mcp", "status": "unverified",
+    "server": { "url": "https://mcp.airtable.com/mcp" },
+    "auth": { "kind": "oauth", "client": "dcr" },
+    "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
+  },
+  {
+    "id": "context7", "name": "Context7", "description": "Give coding Bots current documentation for libraries and frameworks.", "category": "dev", "icon": "library",
+    "homepage": "https://context7.com", "status": "unverified",
+    "server": { "url": "https://mcp.context7.com/mcp" },
+    "auth": { "kind": "none" },
+    "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
+  },
+  {
+    "id": "deepwiki", "name": "DeepWiki", "description": "Ask questions about any public GitHub repository.", "category": "dev", "icon": "globe",
+    "homepage": "https://deepwiki.com", "status": "unverified",
+    "server": { "url": "https://mcp.deepwiki.com/mcp" },
+    "auth": { "kind": "none" },
+    "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
+  },
+  {
+    "id": "slack", "name": "Slack", "description": "Search and read your Slack messages, with your own Slack app.", "category": "comms", "icon": "chat",
+    "homepage": "https://slack.com", "docs": "https://docs.slack.dev/ai/mcp-server", "status": "unverified",
+    "needs": "vendor-app", "blocker": "Slack only lets apps it has listed connect, so you create your own Slack app and sign in with it.",
+    "server": { "url": "https://mcp.slack.com/mcp" },
+    "auth": { "kind": "oauth", "client": "byo" },
+    "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
+  },
+  {
+    "id": "atlassian", "name": "Jira and Confluence", "description": "Find, create and update Jira issues and Confluence pages.", "category": "work", "icon": "tasks",
+    "homepage": "https://www.atlassian.com/platform/remote-mcp-server", "status": "unverified",
+    "needs": "preview", "blocker": "Atlassian's server speaks a connection type Tabs cannot use yet."
+  },
+  {
+    "id": "figma", "name": "Figma", "description": "Read your Figma designs and components.", "category": "design", "icon": "canvas",
+    "homepage": "https://www.figma.com", "status": "unverified",
+    "needs": "vendor-listing", "blocker": "Figma only lets apps on its approved list connect, and Tabs is not on it."
+  },
+  {
+    "id": "microsoft-365", "name": "Microsoft 365", "description": "Work with your Microsoft mail, files and calendar.", "category": "work", "icon": "apps",
+    "homepage": "https://www.microsoft.com/microsoft-365", "status": "unverified",
+    "needs": "tenant-admin", "blocker": "Your organization's Microsoft admin has to approve the connection first."
+  },
+  {
+    "id": "asana", "name": "Asana", "description": "Find and update your Asana tasks and projects.", "category": "work", "icon": "tasks",
+    "homepage": "https://asana.com", "status": "unverified",
+    "needs": "vendor-listing", "blocker": "Asana only lets apps on its approved list connect, and Tabs is not on it."
+  },
+  {
+    "id": "hubspot", "name": "HubSpot", "description": "Look up and update your HubSpot contacts and deals.", "category": "work", "icon": "user",
+    "homepage": "https://www.hubspot.com", "status": "unverified",
+    "needs": "vendor-app", "blocker": "HubSpot needs an app registered with it before Tabs can connect."
+  }
+]

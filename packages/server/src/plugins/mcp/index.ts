@@ -115,7 +115,7 @@ const mcp: PluginManifest = {
     })
   },
   async connect(ctx, input) {
-    // This route is open to every principal (paired devices too): a local command can only come through the owner-only /local route.
+    // The route that calls this (POST /api/apps/:id/connect) is owner-only (apps.ts denyNonOwner). Local-command fields are refused here too, as defence in depth: a local command only comes through the owner-only /local route.
     if (['command', 'args', 'env', 'stdio', 'cwd', 'folders', 'unsandboxed'].some((k) => k in input) || (input.transport !== undefined && input.transport !== 'http')) throw new HttpError(403, 'A local command can only be added by the owner, from Add a custom app on the home device')
     const n = name(input.name)
     const url = checkUrl(input.url).toString()
