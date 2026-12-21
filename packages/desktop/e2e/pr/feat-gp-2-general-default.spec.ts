@@ -4,7 +4,7 @@ import { enableDevMode, openSettingsPage } from '../settingsNav'
 const SIX = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
 
 // GP-2: a new Bot starts general. The six coding plugins are opt-in; stored Bots and the Coding template keep them.
-test('a new Bot has no coding plugin, Apps says Off for new Bots, the Coding template still has it', async ({ page, env }) => {
+test('a new Bot has no coding plugin, Apps says Off for new Bots, the Coding template still has it', async ({ page, env }, info) => {
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`)
@@ -24,4 +24,18 @@ test('a new Bot has no coding plugin, Apps says Off for new Bots, the Coding tem
   await openSettingsPage(page, 'Connections')
   const card = page.locator('.app-card').filter({ has: page.locator('strong', { hasText: /^Claude Code$/ }) })
   await expect(card.locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible({ timeout: 30_000 })
+  await card.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath(`connections-${info.project.name}.png`) })
+})
+
+// The template chips keep their list; Coding is last (order only).
+test('the New Bot template picker lists Coding last', async ({ page }, info) => {
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  const chips = dlg.locator('button.chip')
+  await expect(chips.last()).toHaveText('Coding')
+  expect(await chips.count()).toBeGreaterThan(1)
+  await dlg.screenshot({ path: info.outputPath(`templates-${info.project.name}.png`) })
 })
