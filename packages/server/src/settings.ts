@@ -437,7 +437,7 @@ export class SettingsStore {
       updateChannel: s.updateChannel === 'nightly' ? 'nightly' : 'stable',
       providerUpdateChecks: s.providerUpdateChecks !== false,
       autoUpdateProviders: s.autoUpdateProviders === true,
-      warnBeforeQuit: s.warnBeforeQuit !== false,
+      warnBeforeQuit: s.warnBeforeQuit === true,
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',
       pauseWhenLocked: s.pauseWhenLocked !== false,
       pauseWhenLowPower: s.pauseWhenLowPower !== false,

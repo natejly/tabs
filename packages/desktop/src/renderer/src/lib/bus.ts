@@ -9,7 +9,7 @@ export type BusEvent = 'bookmarks' | 'open-history' | 'open-downloads' | 'open-t
 /** 'new-tab' carries { profile? } (the profile the New tab opens its page in). 'new-window' carries { private } (a browser window of its own, or a private one). */
 /** 'hand-page' carries { botId, itemId }: a page's icon was dropped on a Bot in the rail; that page opens its hand-off sheet with the Bot preselected. */
 /** 'page-handed-off' carries { botId, url }: a page was handed to a Bot (toolbar, drag); whatever shows that page swaps it for the Bot's view. */
-/** 'close-focus' (⌘W with no popover, menu or modal open): the focused split tile closes, else the open thread (Chat). See lib/closeKey.ts. */
+/** 'close-focus' (⌘W with no popover, menu or modal open) carries { web, handled }: a listener that closes or hides something sets `handled`; if none does, context.tsx closes the window. See lib/closeKey.ts and shared/closeAction.ts. */
 /** 'focus-composer' carries { agentId } (a widget's Revise button). */
 /** 'talk:toggle' carries a Bot id: start or end a Talk mode call with it (/talk, the palette). */
 /** 'dictate-toggle' / 'dictate-cancel' (⌘D / Esc in a message box, or its mic button) carry the composer's target id. */
