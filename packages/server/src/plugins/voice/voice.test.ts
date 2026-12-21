@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
 import { setTools } from '../transcription/whisper.js'
 import { slidingLimiter } from './limit.js'
 
@@ -52,5 +52,20 @@ test('POST /api/voice/speak: the mock plays a WAV, a missing key and bad input a
     assert.equal((await put({ talkWpm: 180, talkListen: 'ptt' })).status, 200)
     const got = await (await app.request('/api/settings', { headers: h })).json() as { talkWpm: number; talkListen: string; talkWake: boolean }
     assert.deepEqual([got.talkWpm, got.talkListen, got.talkWake], [180, 'ptt', false])
+  } finally { cleanup() }
+})
+
+test('speak and transcribe refuse a web or bridge device token and accept an app device (sec-8-08)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok')
+    const web = mintTestDevice(ctx, 'w', 'w', 'web')!.deviceToken, tg = mintTestDevice(ctx, 't', 't', 'telegram')!.deviceToken, ios = mintTestDevice(ctx, 'i', 'i', 'ios')!.deviceToken
+    const call = (tok: string, path: string, type: string, body: BodyInit) => app.request(path, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': type }, body })
+    const speak = (tok: string) => call(tok, '/api/voice/speak', 'application/json', JSON.stringify({ text: 'Hi', voice: 'marin' }))
+    const transcribe = (tok: string) => call(tok, '/api/voice/transcribe', 'audio/webm', new Uint8Array(4))
+    for (const tok of [web, tg]) { assert.equal((await speak(tok)).status, 403); assert.equal((await transcribe(tok)).status, 403) }
+    assert.equal((await speak(ios)).status, 200)
+    assert.equal((await transcribe(ios)).status, 200)
+    assert.equal((await speak('tok')).status, 200)
   } finally { cleanup() }
 })

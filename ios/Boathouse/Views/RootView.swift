@@ -72,6 +72,12 @@ struct RootView: View {
             .frame(width: 0, height: 0)
             if state.locked && state.phase == .ready { LockView() }
         }
+        .confirmationDialog("Start a call?", isPresented: Binding(get: { state.askTalk && !state.locked }, set: { if !$0 { state.askTalk = false } }), titleVisibility: .visible) {
+            Button("Start call") { state.confirmTalk() }
+            Button("Cancel", role: .cancel) { state.dropPendingTalk() }
+        } message: {
+            Text("A link asked to open the microphone and talk to your Bot.")
+        }
         .overlay(alignment: .bottom) {
             if let t = state.toast {
                 Text(t).font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)

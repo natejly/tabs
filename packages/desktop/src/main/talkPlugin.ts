@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { NATURAL_WPM } from '@boathouse/protocol'
-import { app, globalShortcut, shell, systemPreferences, ipcMain, type BrowserWindow } from 'electron'
+import { app, globalShortcut, powerMonitor, shell, systemPreferences, ipcMain, type BrowserWindow } from 'electron'
 import type { IpcHandle } from './ipc'
 import { voiceDesktop } from '../renderer/src/plugins/voice'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { createSpeaker, type ExecFileFn } from './sayVoice'
+import { onStateChange, state } from './state'
 import { startTalkInput } from './talkInput'
 
 const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
@@ -21,8 +22,20 @@ export function talkMainPlugin(d: { handle: IpcHandle; getWindow: () => BrowserW
   return {
     ...voiceDesktop,
     shortcuts: () => {
-      input = startTalkInput({ getWindow: d.getWindow, shortcut: globalShortcut })
-      return () => { input?.stop(); input = null }
+      const inp = startTalkInput({ getWindow: d.getWindow, shortcut: globalShortcut })
+      input = inp
+      // The wake phrase respects a locked screen, sleep and Stop all, like dictation and instant commands do. Separate flags: a Mac that wakes to a lock screen stays blocked until unlock.
+      let locked = false, asleep = false
+      const sync = () => inp.setBlocked(locked || asleep || state.halted)
+      const lock = () => { locked = true; sync() }, unlock = () => { locked = false; sync() }, sleep = () => { asleep = true; sync() }, resume = () => { asleep = false; sync() }
+      powerMonitor.on('lock-screen', lock); powerMonitor.on('unlock-screen', unlock); powerMonitor.on('suspend', sleep); powerMonitor.on('resume', resume)
+      const offState = onStateChange(sync)
+      sync()
+      return () => {
+        powerMonitor.removeListener('lock-screen', lock); powerMonitor.removeListener('unlock-screen', unlock); powerMonitor.removeListener('suspend', sleep); powerMonitor.removeListener('resume', resume)
+        offState()
+        inp.stop(); input = null
+      }
     },
     ipc: () => {
       let voice: string | undefined, wpm: number | undefined
