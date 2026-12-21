@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { convertColors, cssFiles, definedTokens, keepsOutlineNone, sweepCss, sweepFontShorthand, tokenForPx, unmappedColors } from './nm-s1-sweep.mjs'
+import { convertColors, cssFiles, definedTokens, keepsOutlineNone, sweepCss, tokenForPx, unmappedColors } from './nm-s1-sweep.mjs'
+import * as sweepModule from './nm-s1-sweep.mjs' // by namespace, so a parent without sweepFontShorthand fails the test and not the whole file
 
 const root = path.resolve(import.meta.dirname, '..', 'packages', 'desktop', 'src', 'renderer', 'src')
 const sweep = (css, defined) => sweepCss(css, 'x.css', new Set(defined ?? ['--control-border-hc']))
@@ -102,7 +103,7 @@ test('the font shorthand gets the weight and size rules (review NM-S1-1 item 6)'
   assert.equal(sweep('.a { font: 12px/1.4 var(--mono); }'), '.a { font: var(--t-12)/1.4 var(--mono); }')
   assert.equal(sweep('.a { font: inherit; }'), '.a { font: inherit; }')
   assert.equal(sweep('.a { font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); }'), '.a { font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); }', 'a calc() size is the user variable and stays')
-  assert.equal(sweepFontShorthand('400 var(--t-13)/16px var(--font)', '.a'), '400 var(--t-13)/16px var(--font)')
+  assert.equal(sweepModule.sweepFontShorthand('400 var(--t-13)/16px var(--font)', '.a'), '400 var(--t-13)/16px var(--font)')
 })
 
 test('the sweep is idempotent and keeps comments, at-rules and selectors', () => {
