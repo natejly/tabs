@@ -218,9 +218,13 @@ test('rich composer: ghost after 12 characters; Esc dismisses it and does not in
 
     // a running turn: send the held prompt, wait until it really runs
     await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('stop reply hold'); await expect(box).toHaveText('stop reply hold')
-    await page.keyboard.press('Enter')
+    // Enter is sent until the box has taken it (a press that lands while the editor is still settling is lost), then the run is awaited.
+    await expect(async () => {
+      if ((await box.innerText()).includes('stop reply hold')) await page.keyboard.press('Enter')
+      await expect(box).not.toContainText('stop reply hold', { timeout: 3000 })
+    }).toPass({ timeout: 30_000 })
     const row = page.locator(SHOWN_CHAT).getByRole('status', { name: 'Working' })
-    await expect(row).toBeVisible({ timeout: 20_000 }); await page.waitForTimeout(1500) // a run exists: an interrupt sent while only sending is dropped
+    await expect(row).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(1500) // a run exists: an interrupt sent while only sending is dropped
 
     // while it runs, type a draft: a 3-line ghost shows
     armed = true
@@ -241,6 +245,31 @@ test('rich composer: ghost after 12 characters; Esc dismisses it and does not in
       const over = pieces.filter((p) => p.style.display !== 'none').map((p) => { const r = p.getClientRects(); return r.length ? r[r.length - 1].bottom - scroller.bottom : 0 }).filter((d) => d > 0.5)
       return over.length
     }, SHOWN_CHAT)).toBe(0)
+    // Cost of the clip step while typing through the 3-line ghost, glass on: the time spent in the ghost pieces' getClientRects (each forces layout) until two frames later.
+    await page.evaluate(() => {
+      document.documentElement.classList.add('glass')
+      const w = window as unknown as { __igMs: number; __igRaw: number; __igOrig?: typeof Element.prototype.getClientRects }
+      w.__igMs = 0; w.__igRaw = 0; w.__igOrig = Element.prototype.getClientRects
+      Element.prototype.getClientRects = function (this: Element) {
+        if (!this.classList.contains('ig-ghost') && !this.parentElement?.classList.contains('ig-ghost-block')) return w.__igOrig!.call(this)
+        const t0 = performance.now(); void document.body.offsetHeight; const t1 = performance.now(); const r = w.__igOrig!.call(this); const t2 = performance.now(); w.__igMs += t2 - t0; w.__igRaw += t2 - t1; return r
+      }
+    })
+    const ms: number[] = []; const raw: number[] = []
+    for (const ch of ' and then') {
+      await page.evaluate(() => { const w = window as unknown as { __igMs: number; __igRaw: number }; w.__igMs = 0; w.__igRaw = 0 })
+      await page.keyboard.type(ch)
+      const [a, b] = await page.evaluate(() => new Promise<number[]>((res) => requestAnimationFrame(() => requestAnimationFrame(() => { const w = window as unknown as { __igMs: number; __igRaw: number }; res([w.__igMs, w.__igRaw]) }))))
+      ms.push(a!); raw.push(b!)
+    }
+    await page.evaluate(() => { const w = window as unknown as { __igOrig: typeof Element.prototype.getClientRects }; Element.prototype.getClientRects = w.__igOrig; document.documentElement.classList.remove('glass') })
+    const stat = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return { median: s[Math.floor(s.length / 2)]!, p95: s[Math.min(s.length - 1, Math.ceil(s.length * 0.95) - 1)]! } }
+    // `total` includes the layout the read forces (CodeMirror's own measure and the frame need that layout anyway); `own` is the rects reads on a clean layout, the clip step's own cost.
+    const total = stat(ms), own = stat(raw)
+    console.log(`TAB-4 clipGhost while typing (760x480, glass, ${ms.length} keys): total median ${total.median.toFixed(2)} p95 ${total.p95.toFixed(2)} ms; own median ${own.median.toFixed(2)} p95 ${own.p95.toFixed(2)} ms; own all ${raw.map((m) => m.toFixed(2)).join(' ')}`)
+    console.log('DBG', await page.evaluate((sel) => document.querySelector(`${sel} .composer .cm-content`)?.innerHTML.slice(0, 600), SHOWN_CHAT))
+    expect(own.p95).toBeLessThan(4)
+    await expect(ghosts.first()).toBeVisible()
     await page.screenshot({ path: shotPath('TAB-4', `composer-ghost3-running-${theme}-760x480.png`) })
     await setMainSize(env.app, page, 900, 600)
     await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([900, 600])

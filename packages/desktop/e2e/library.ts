@@ -14,6 +14,9 @@ export async function openLibraryTab(page: Page, bot: string): Promise<Locator> 
   if (await row.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await row.click()
   else await page.keyboard.press('Enter')
   await expect(page.locator(`${SHOWN_CHAT} .composer:visible textarea`)).toBeAttached() // a small window shows the Stage over the chat
+  // The palette's scrim fades out after the pick and would catch the click below: wait until no overlay is left (an overlay that stays is closed with Escape).
+  const scrim = page.locator('.ui-scrim')
+  if (!(await expect(scrim).toHaveCount(0, { timeout: 4000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await expect(scrim).toHaveCount(0) }
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   const pane = page.getByRole('region', { name: 'Library files' })
   await expect(pane).toBeVisible()
