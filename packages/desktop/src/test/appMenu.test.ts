@@ -55,9 +55,9 @@ test('Coding Actions items follow sessionFront; scope alone leaves them grey', (
   assert.deepEqual(en(MENU_STATE0), ids.map(() => false))
   assert.deepEqual(en({ ...MENU_STATE0, scope: 'coding' }), ids.map(() => false))
   assert.deepEqual(en({ ...MENU_STATE0, sessionFront: true }), ids.map(() => true))
-  const found = new Set<string>(); walk(tree(), (i) => { if (i.id && ids.includes(i.id)) found.add(i.id) })
+  const found = new Set<string>(); walk(tree(), (i) => { if (i.id && ids.includes(String(i.id))) found.add(String(i.id)) })
   assert.equal(found.size, ids.length) // each id exists in the built template, so a patch can find it
-  const out = applyPatches(tree(), menuPatches(MENU_STATE0, true).flags); let n = 0; walk(out, (i) => { if (i.id && ids.includes(i.id) && i.enabled === false) n++ })
+  const out = applyPatches(tree(), menuPatches(MENU_STATE0, true).flags); let n = 0; walk(out, (i) => { if (i.id && ids.includes(String(i.id)) && i.enabled === false) n++ })
   assert.equal(n, ids.length)
 })
 
