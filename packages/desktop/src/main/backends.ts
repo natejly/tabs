@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Backend, BackendView, PairGrant } from '@boathouse/protocol'
+import { isPairableUrl } from '@boathouse/protocol/joinlink'
 // The list of servers this computer is paired to. Pure (no electron, no fs) so it can be unit-tested; local-settings.ts persists it.
 
 export const LOCAL_ID = 'local'
@@ -78,7 +79,7 @@ export function toViews(list: readonly Backend[], activeId: string, runningId: s
 }
 
 export const MAX_ROUTES = 5
-/** A list of addresses for one server: http(s) only, no credentials, no repeats of the primary or each other, at most MAX_ROUTES. `error` names the first bad entry. */
+/** A list of addresses for one server: https, or http to this computer or a Tailscale address,  no credentials, no repeats of the primary or each other, at most MAX_ROUTES. `error` names the first bad entry. */
 export function cleanRoutes(primary: string, input: readonly unknown[]): { routes: string[]; error?: string } {
   const seen = new Set([keyOf(primary)])
   const routes: string[] = []
@@ -88,6 +89,7 @@ export function cleanRoutes(primary: string, input: readonly unknown[]): { route
     let u: URL
     try { u = new URL(t) } catch { return { routes, error: `"${t}" is not a web address.` } }
     if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return { routes, error: `"${t}" must be an http or https address without a sign-in in it.` }
+    if (!isPairableUrl(t)) return { routes, error: `"${t}" must use https (plain http works only for this computer or a Tailscale address).` } // the sign-in token goes to whatever answers there
     const k = keyOf(t)
     if (seen.has(k)) continue
     seen.add(k)
