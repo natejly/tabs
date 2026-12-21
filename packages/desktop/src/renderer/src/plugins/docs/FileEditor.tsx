@@ -150,6 +150,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   useEffect(() => {
     if (view === 'inplace') return
     const ext: Extension[] = [
+      fxSlot.of(fxRef.current), // first: a plugin's Prec.highest keymap then outranks the host's own Prec.highest keys below (same precedence orders by position)
       history(), theme, highlight, EditorView.lineWrapping, findExt,
       ...(isMd ? [markdown(), mdKeys()] : []),
       EditorView.contentAttributes.of({ 'aria-label': `Edit ${title}`, 'aria-multiline': 'true' }),
@@ -163,7 +164,6 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
         if (body === textRef.current) return // programmatic replace
         userText(body)
       }),
-      fxSlot.of(fxRef.current), // last: the host's own keys above keep their precedence unless a plugin sets its own
     ]
     const v = new EditorView({ state: EditorState.create({ doc: textRef.current, extensions: ext }), parent: host.current! })
     cm.current = v

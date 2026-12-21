@@ -5,6 +5,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } f
 import { runSel } from '../../plugins/docs/cm'
 import { wrapOver } from '../../lib/mdShortcuts'
 import { softEnter, tabKey } from '../../lib/mdLive'
+import { claimsKey } from '../../lib/fieldKeyClaim'
 import { mdLive } from './mdLiveView'
 import type { FieldHandle, FieldProps } from './ComposerField'
 
@@ -25,6 +26,7 @@ const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'> & { extension
       state: EditorState.create({
         doc: props.current.value,
         extensions: [
+          fx.of(props.current.extensions ?? []), // first: a plugin's Prec.highest keymap then outranks the host's own Prec.highest keys below (same precedence orders by position)
           // The app's chords (⌘1-6, ⌘I, ⌘K ...) stay the app's: only Enter, Shift+Enter and Tab are the editor's, and typing a marker over a selection wraps it.
           Prec.highest([
             keymap.of([
@@ -47,7 +49,6 @@ const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'> & { extension
             else if (u.selectionSet) props.current.onCaret(head)
           }),
           EditorView.domEventHandlers({ focus: () => { props.current.onFocus?.(); return false } }),
-          fx.of(props.current.extensions ?? []), // after the host's own Prec.highest keys; a plugin sets its own precedence
         ],
       }),
     })
@@ -79,7 +80,7 @@ const RichField = forwardRef<FieldHandle, Omit<FieldProps, 'rich'> & { extension
     get offsetParent() { return host.current?.offsetParent ?? null },
   }) as FieldHandle, [])
 
-  return <div ref={host} className="rich-field" data-rich="" onKeyDownCapture={p.onKeyDown} onPasteCapture={p.onPaste} />
+  return <div ref={host} className="rich-field" data-rich="" onKeyDownCapture={(e) => { const v = view.current; if (v && claimsKey(v.state, e.nativeEvent)) return; props.current.onKeyDown(e) }}onPasteCapture={p.onPaste} />
 })
 export default RichField
 
