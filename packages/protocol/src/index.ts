@@ -930,6 +930,12 @@ export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer'
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
+export const isRunOn = (v: unknown): v is RunOn => (RUN_ON as readonly unknown[]).includes(v)
+export const isCodeRunsOn = (v: unknown): v is CodeRunsOn => (CODE_RUNS_ON as readonly unknown[]).includes(v)
+/** Enum values that spell a plugin id. Server core asks these instead of comparing to the literal (the core-imports ratchet counts a literal as plugin knowledge). */
+export const isLocalRun = (v: unknown): boolean => v === 'local' // a run placement (`RunOn`, `RunMode`) or a model provider
+export const isMacWhere = (v: unknown): boolean => v === 'mac' // a turn's `whereOverride`: the owner's own computer
+export const isCodeScope = (v: unknown): boolean => v === 'code' // a pairing scope
 /** What a Bot that has not chosen gets: the macOS sandbox on a Mac server, the Bot's computer anywhere else. */
 export const defaultCodeRunsOn = (serverPlatform: string): CodeRunsOn => (serverPlatform === 'darwin' ? 'mac' : 'box')
 export const MIN_ROUTINE_INTERVAL_MIN = 15
@@ -2539,7 +2545,11 @@ export interface DesktopApi {
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>
   /** HTML files as web pages (main/htmlPages.ts): `open` registers a file or Library file and answers the address its webview loads; `served` lists the Library file ids a page has read (for live reload); `source` is a folder page's own html text (View source). */
   htmlPage?: {
-    open(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }): Promise<{ ok: true; url: string; name: string } | { ok: false; error: string }>
+    open(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }): Promise<{ ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }>
+    /** The owner's "Allow internet for this page" switch: the page's new address (it moves to its own origin when on), remembered by the page's content hash. */
+    net(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }, on: boolean): Promise<{ ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }>
+    /** Whether the page showing at this address may use the internet now (an edited page loses it). */
+    netState(token: string): Promise<boolean>
     served(token: string): Promise<string[]>
     source(token: string): Promise<string | null>
     /** A folder page's file (or one it loaded) changed on disk. */
@@ -2750,6 +2760,8 @@ export interface DesktopApi {
   exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string, assets?: { path: string; data: ArrayBuffer }[]): Promise<boolean>
   /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
   canvasPage(js: string): Promise<string | null>
+  /** An ```html preview block's page address in the sandboxed canvas scheme (scripts run, nothing goes out), or null when it cannot be shown that way. */
+  canvasSnippet(html: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Native file drag out (P25, T3 fileDrag): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
@@ -2997,7 +3009,7 @@ export interface PluginInfo extends PluginManifestDto {
 export const CORE_PLUGIN = 'core'
 
 /** `GET /api/apps`: one row per plugin, for the Apps page. */
-export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string }
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string; /** What the tool does, for grouping: read, write, send, or delete (Ask or Block only). Derived by the server. */ class?: 'read' | 'write' | 'send' | 'delete' }
 export interface AppRow {
   id: string
   name: string
