@@ -229,7 +229,7 @@ test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons
   assert.match(planCss, /\.sp-ico \{ width: 16px; height: 28px;/)
   assert.match(planCss, /\.sp-ico\.next::before, \.sp-ico\.skipped::before, \.sp-ico\.stopped::before \{[^}]*border: 1\.5px dashed/)
   assert.match(planCss, /\.sp-row\.st-skipped \.sp-text \{ text-decoration: line-through; \}/)
-  assert.match(planCss, /\.sp-ico\.run::before \{[^}]*animation: plan-spin/)
+  assert.match(planCss, /\.sp-ico\.run::before \{[^}]*content: ""/)
   assert.match(planCss, /prefers-reduced-motion: reduce\) \{[^}]*\.sp-ico\.run::before \{ animation: none/)
   assert.doesNotMatch(planCss, /border-(top|bottom):/)
 })
