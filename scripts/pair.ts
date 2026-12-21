@@ -12,9 +12,9 @@ import { dataRootId, resolveDataRoot } from '../packages/protocol/src/dataroot.j
 import { encodeJoin } from '../packages/protocol/src/joinlink.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
 
-export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
+export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; /** The code may pair an iPhone (the server never takes the redeemer's word for that). */ phone?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
 
-const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
+const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--phone] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --phone     the code may pair an iPhone (any other code refuses a phone)\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
 
 /** Flags only; a bad or unknown one is an error string, never a guess. */
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): Opts | { error: string } {
@@ -25,6 +25,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     if (a === '--owner') o.owner = true
     else if (a === '--secrets') o.secrets = true
     else if (a === '--code-only') o.codeOnly = true
+    else if (a === '--phone') o.phone = true
     else if (a === '--link') { o.link = true; o.owner = true }
     else if (a === '--bind') o.bind = true
     else if (a === '--yes') o.yes = true
@@ -127,7 +128,7 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   if (!bind.tailnetIp) throw new Fail('The server did not take a Tailscale address.')
   if (bind.restartRequired) throw new Fail(`The Tailscale address ${bind.tailnetIp} is saved but the running server is not listening on it yet. Restart the server, then run pnpm pair again.`)
   const address = `http://${bind.tailnetIp}${o.port === 80 ? '' : `:${o.port}`}`
-  const code = await call<PairStartResponse>('POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: o.secrets, ...(o.link ? { scope: 'mesh' } : o.codeOnly ? { scope: 'code' } : {}), ...(o.label ? { label: o.label } : {}) })
+  const code = await call<PairStartResponse>('POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: o.secrets, ...(o.phone ? { phone: true } : {}), ...(o.link ? { scope: 'mesh' } : o.codeOnly ? { scope: 'code' } : {}), ...(o.label ? { label: o.label } : {}) })
   const mins = Math.max(1, Math.round((code.expiresAt - d.now()) / 60_000))
   return [
     '',

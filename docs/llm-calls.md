@@ -42,9 +42,9 @@ Terms used below:
 | 19 | Meeting notes, summary, expand, ask | `plugins/meetings/model.ts:7` `askMarkdown` | lowModel's | `lowModel(agent)` | review | per provider | no |
 | 20 | Quick check (yes/no or pick-one) | `decisions.ts` `triage` / `triageChoice` | any (the Background model's) | `lowModel(agent)` | review, JSON `{answer, confidence}` | per provider | no |
 | 21-22 | (removed) OpenAI Decisions / Responses / local-logprobs engines | - | - | - | - | - | - |
-| 23 | Embeddings: OpenAI | `plugins/retrieval/openai.ts` | OpenAI | `text-embedding-3-small` @256 | `POST /v1/embeddings` | API key only | no |
-| 24 | Embeddings: Fireworks | `plugins/retrieval/fireworks.ts:19` | Fireworks | `fireworks/qwen3-embedding-8b` @256 | `POST /inference/v1/embeddings` | Fireworks key | no |
-| 25 | Embeddings: local (default, and the stand-in when the OpenAI or Fireworks key is missing) | `plugins/retrieval/llama.ts:218`, `plugins/local/runtime.ts:188` | llama-server / local runtime | EmbeddingGemma 2 270M Q8 | `/v1/embeddings` | free | no |
+| 23 | (removed) Embeddings: OpenAI, no API keys any more; a saved choice reads as local | - | - | - | - | - | - |
+| 24 | (removed) Embeddings: Fireworks, same | - | - | - | - | - | - |
+| 25 | Embeddings: local (default, and what a saved OpenAI or Fireworks choice reads as) | `plugins/retrieval/llama.ts:218`, `plugins/local/runtime.ts:188` | llama-server / local runtime | EmbeddingGemma 2 270M Q8 | `/v1/embeddings` | free | no |
 | 26 | Reranker (opt-in) | `plugins/retrieval/llama.ts:234` | llama-server | `$BOATHOUSE_LLAMA_RERANKER` | `/v1/rerank` | free | no |
 | 27 | Meeting question classifier | `plugins/meetings/qcheck.ts:36` `classify` | llama-server | EmbeddingGemma 2 | `/v1/embeddings` | free | no |
 | 28 | File/dictation transcription: OpenAI | `plugins/voice/transcriber.ts`, wrapped by `transcriberFor` in `plugins/voice/index.ts:25` | OpenAI | `gpt-transcribe`, fallback `gpt-4o-transcribe` | `POST /v1/audio/transcriptions` | API key only (local whisper stands in, see [Speech](#speech)) | no |
@@ -150,7 +150,7 @@ Custom providers have no tiers: a Bot on one keeps its own model (`tierModel`).
 4. **429, a usage-limit message, or a dead token.** The 429 arrives at once (`PLAN_POLICY`: no HTTP retry on the plan path), and the plan is marked out until its reset time. The API key is used only if `planFallback` is on, `planOnly` is off, and a key exists. Otherwise it throws `PlanStop` with a readable notice. `planFallback` defaults to on, `planOnly` to off.
 5. **The plan refuses a request with images (a 4xx that is not auth or a limit).** The key is used under the same conditions, else `PlanImageRejected`.
 
-Everything else is API key (or local, free) only. That covers embeddings (#23, #24), transcription (#28, #30), TTS (#31), Anthropic and Fireworks. A ChatGPT plan alone never pays for audio or embeddings. The Claude plan and OpenCode do not use payFor: their clients run under the owner's login. The ChatGPT sign-in package is `packages/siwc` (OAuth issuer `auth.openai.com`). The server uses its `accessToken`, `listModels`, `signIn` and `getSession`; `streamResponse` has no caller.
+Everything else is API key (or local, free) only. That covers transcription (#28, #30), TTS (#31), Anthropic and Fireworks. A ChatGPT plan alone never pays for audio or embeddings. The Claude plan and OpenCode do not use payFor: their clients run under the owner's login. The ChatGPT sign-in package is `packages/siwc` (OAuth issuer `auth.openai.com`). The server uses its `accessToken`, `listModels`, `signIn` and `getSession`; `streamResponse` has no caller.
 
 ## Generation calls
 
@@ -282,20 +282,18 @@ Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/p
   - the index queue, when files, memory or meetings are added;
   - every search: `file_search`, memory recall, meetings assist.
 - **Engines:**
-  - **#23 OpenAI:** `text-embedding-3-small`, `dimensions:256`, batches of 64. API key only, no plan path.
-  - **#24 Fireworks:** `fireworks/qwen3-embedding-8b`, 256 dimensions, normalized, with an `Instruct:` prefix on queries.
   - **#25 Local:** EmbeddingGemma 2 270M Q8. The GGUF is downloaded from a pinned HuggingFace commit with a sha256 check.
     - With the `llama` runtime: a spawned `llama-server --embeddings` (`plugins/retrieval/llama.ts:218`). Binary order: `BOATHOUSE_LLAMA_SERVER`, packaged `Resources/bin`, Homebrew, PATH.
     - With other local runtimes: `POST {base}/embeddings` with model `embeddinggemma` (`plugins/local/runtime.ts:188`).
   - **#26 Reranker:** only when `settings.rerank` is on and `BOATHOUSE_LLAMA_RERANKER` is set.
   - **#27 Meeting question classifier** (`plugins/meetings/qcheck.ts`): embeds about 50 exemplars plus each candidate line on local llama. It is the default `questionCheck:'local'` veto. A cold server returns null, and a regex is used instead.
-- **Status:** `GET /api/retrieval/status` now returns `provider` (the choice), `effective` and `fallback` (`effective !== provider`). The `retrieval` slot provision status shows the stand-in's state when the key is missing.
+- **Status:** `GET /api/retrieval/status` now returns `provider` (the choice), `effective` and `fallback` (`effective !== provider`). 
 - **Fallbacks:**
-  - a missing OpenAI or Fireworks key switches to local EmbeddingGemma (above);
+  - a saved OpenAI or Fireworks engine choice (API keys are gone, so neither is offered) reads as local EmbeddingGemma (above);
   - there is no provider chain for a key that is present: if its provider is down or rate-limited, the embed call is retried by `fetchWithPolicy` (2 retries on 429/5xx), then the batch is retried chunk by chunk, then the docs back off 1, 5 and 30 minutes and park as `failed` after 3 fails;
   - search falls back to keyword (FTS) when the embedder is down or not ready;
   - switching engines re-indexes.
-- **Ledger (new):** `counted()` wraps every embedder and records one row per embed call, source `embeddings`, with tokens estimated as characters / 4. Models: `openai:text-embedding-3-small` ($0.02 per 1M in `AUX`, `providers/models.ts:83`), `fireworks:qwen3-embedding` (no price, shows tokens only), `local:embeddinggemma` (billing `local`, $0). The reranker records source `rerank`, model `local:reranker`, billing `local`. The ledger never fails indexing.
+- **Ledger (new):** `counted()` wraps every embedder and records one row per embed call, source `embeddings`, with tokens estimated as characters / 4. Model: `local:embeddinggemma` (billing `local`, $0). The reranker records source `rerank`, model `local:reranker`, billing `local`. The ledger never fails indexing.
 
 ## Speech
 

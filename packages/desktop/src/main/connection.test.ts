@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { diagnose, raceRoutes, type DiagDeps } from './connection'
+import { createHash, createHmac } from 'node:crypto'
+import { diagnose, raceRoutes, verifyDevice, type DiagDeps } from './connection'
 import { cleanRoutes, setRoutes, toViews } from './backends'
 import type { Backend } from '@boathouse/protocol'
 
@@ -38,18 +39,46 @@ test('diagnose: a failed step skips the rest; a rejected token is named', async 
 })
 
 test('routes: validated, deduped, stored on remotes only; views list them and the MCP url', () => {
-  assert.deepEqual(cleanRoutes('http://a:1', ['http://b:2/', 'http://a:1', ' ', 'http://b:2']).routes, ['http://b:2'])
-  assert.ok(cleanRoutes('http://a', ['ftp://x']).error)
-  assert.ok(cleanRoutes('http://a', ['http://u:p@x']).error)
-  assert.ok(cleanRoutes('http://a', Array.from({ length: 7 }, (_, i) => `http://h${i}`)).error)
-  const l: Backend[] = [{ id: 'local', name: 'L', url: 'http://127.0.0.1:1', token: '', kind: 'local', pairedAt: 0, lastUsedAt: 0 }, { id: 'r', name: 'R', url: 'http://r:1/', token: 't', kind: 'remote', pairedAt: 0, lastUsedAt: 0 }]
-  assert.equal(setRoutes(l, 'local', ['http://x']), null)
+  assert.deepEqual(cleanRoutes('https://a:1', ['https://b:2/', 'https://a:1', ' ', 'https://b:2']).routes, ['https://b:2'])
+  assert.ok(cleanRoutes('https://a', ['ftp://x']).error)
+  assert.ok(cleanRoutes('https://a', ['https://u:p@x']).error)
+  assert.ok(cleanRoutes('https://a', Array.from({ length: 7 }, (_, i) => `https://h${i}`)).error)
+  const l: Backend[] = [{ id: 'local', name: 'L', url: 'https://127.0.0.1:1', token: '', kind: 'local', pairedAt: 0, lastUsedAt: 0 }, { id: 'r', name: 'R', url: 'https://r:1/', token: 't', kind: 'remote', pairedAt: 0, lastUsedAt: 0 }]
+  assert.equal(setRoutes(l, 'local', ['https://x']), null)
   assert.equal(setRoutes(l, 'r', ['nope']), null)
-  const next = setRoutes(l, 'r', ['http://r:1', 'http://r2:1'])!
+  const next = setRoutes(l, 'r', ['https://r:1', 'https://r2:1'])!
   const v = toViews(next, 'local', 'local')
-  assert.deepEqual(v.find((x) => x.id === 'r')!.routes, ['http://r2:1'])
-  assert.equal(v.find((x) => x.id === 'r')!.mcpUrl, 'http://r:1/mcp')
-  const swapped = toViews(setRoutes(l, 'r', ['http://r2:1', 'http://r:1'])!, 'local', 'local').find((x) => x.id === 'r')!
-  assert.equal(swapped.url, 'http://r2:1') // promoting a route makes it the preferred address
-  assert.deepEqual(swapped.routes, ['http://r:1'])
+  assert.deepEqual(v.find((x) => x.id === 'r')!.routes, ['https://r2:1'])
+  assert.equal(v.find((x) => x.id === 'r')!.mcpUrl, 'https://r:1/mcp')
+  const swapped = toViews(setRoutes(l, 'r', ['https://r2:1', 'https://r:1'])!, 'local', 'local').find((x) => x.id === 'r')!
+  assert.equal(swapped.url, 'https://r2:1') // promoting a route makes it the preferred address
+  assert.deepEqual(swapped.routes, ['https://r:1'])
+})
+
+test('sec-5-03: routes must be https, or http to this computer or a Tailscale address', () => {
+  for (const bad of ['http://192.168.1.20:4000', 'http://example.com', 'http://100.63.0.1', 'http://100.128.0.1', 'http://evil.ts.net']) assert.ok(cleanRoutes('https://a', [bad]).error, bad)
+  for (const good of ['https://a.b', 'http://127.0.0.1:4000', 'http://100.99.2.50:4000']) assert.deepEqual(cleanRoutes('https://z', [good]).error, undefined, good)
+  const l: Backend[] = [{ id: 'r', name: 'R', url: 'https://r:1/', token: 't', kind: 'remote', pairedAt: 0, lastUsedAt: 0 }]
+  assert.equal(setRoutes(l, 'r', ['https://r:1', 'http://192.168.1.20:4000']), null)
+})
+
+const proofServer = (token: string, ok = true): typeof fetch => async (url) => {
+  const u = new URL(String(url)), key = createHash('sha256').update(token).digest('hex')
+  if (u.pathname !== '/device-proof' || !ok) return new Response('{}', { status: 404 })
+  assert.equal(u.searchParams.get('k'), key.slice(0, 12)) // only a prefix of the hash is ever sent, never the token
+  return Response.json({ proof: createHmac('sha256', key).update(u.searchParams.get('nonce')!).digest('hex') })
+}
+
+test('sec-5-03: a route is chosen only if it proves it issued the token; a faster stranger is skipped', async () => {
+  assert.equal(await verifyDevice('https://a', 'tok', proofServer('tok')), true)
+  assert.equal(await verifyDevice('https://a', 'tok', proofServer('other')), false) // a server that issued some other token
+  assert.equal(await verifyDevice('https://a', 'tok', proofServer('tok', false)), false) // an old server or a stranger: no route
+  assert.equal(await verifyDevice('https://a', 'tok', async () => Response.json({ proof: 'ab'.repeat(32) })), false) // an echo
+  assert.equal(await verifyDevice('https://a', 'tok', async () => { throw new Error('down') }), false)
+  const probe = async (u: string) => ok(u === 'https://stranger' ? 5 : 80)
+  const verify = async (u: string) => u !== 'https://stranger'
+  const r = await raceRoutes(['https://home', 'https://stranger'], probe, 3000, verify)
+  assert.equal(r.best, 'https://home')
+  assert.equal(r.probes.find((p) => p.url === 'https://stranger')!.ok, false)
+  assert.equal((await raceRoutes(['https://stranger'], probe, 3000, verify)).best, undefined)
 })

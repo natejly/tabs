@@ -3687,7 +3687,7 @@
  "So it no longer shows in Claude Code's resume list. A session you imported keeps its original.": "これにより、Claude Code の再開リストには表示されなくなります。読み込んだセッションは元の状態のままです。",
  "Soft pop": "ソフトポップ",
  "Some areas have custom permissions{v0}. They are set under Approvals by area below.": "一部の領域にはカスタム権限があります{v0}。下の「領域ごとの承認」で設定します。",
- "Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.": "一部のモデルには価格が不明なものがあります。その呼び出しは数えられますがコストは $0 と表示され、1 日の上限は価格が分かっているモデルだけを対象にします。",
+ "Some models have no known price: their calls are counted and their cost shows as $0. With Stop at the limit on, they count at a frontier-class estimate against daily limits.": "一部のモデルには価格が不明なものがあります。その呼び出しは数えられ、コストは $0 と表示されます。「上限で停止」がオンの場合、1 日の上限に対しては最上位クラスのモデル相当の見積りで計上されます。",
  "Some settings are managed by your organization and cannot be changed here.": "一部の設定は組織によって管理されているため、ここでは変更できません。",
  "Some tools were skipped or limited:": "一部のツールはスキップまたは制限されました:",
  "Someone": "だれか",

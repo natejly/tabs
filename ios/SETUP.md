@@ -55,9 +55,9 @@ Check it from the phone: open that URL in Safari over Tailscale and add `/health
    TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.boathouse/server.json')))['token'])")
    curl -s -X POST http://127.0.0.1:4000/api/devices/pair/start \
      -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-     -d '{"url":"https://<mac-name>.<tailnet>.ts.net"}'
+     -d '{"url":"https://<mac-name>.<tailnet>.ts.net","phone":true}'
    ```
-   The reply contains `"code":"123456"`. The code is good for 5 minutes, works once, and is burned after 3 wrong tries.
+   `"phone":true` is what lets the code pair an iPhone: the server no longer takes the phone's own word for what it is. The reply contains `"code":"123456"`. The code is good for 5 minutes, works once, and is burned after 3 wrong tries.
 2. On the iPhone, open Boathouse, enter the serve URL and the 6-digit code, and tap Pair. The phone gets its own device token and keeps it in the Keychain. Your Mac's owner token never leaves the Mac.
 3. Turn on notifications by getting the phone's ntfy topic:
    ```sh
