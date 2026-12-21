@@ -8,6 +8,7 @@ import { useStage } from '../lib/stage'
 import { openFromOmnibox, webUrlOf } from '../lib/webTab'
 import { BookmarkManager } from './BookmarkManager'
 import { localeTag } from '../../../shared/i18n'
+import { dayText } from '../lib/timeFormat'
 
 /**
  * What the Bookmarks menu, ⌘D, ⌘⇧D, ⌘⇧B and ⌘⌥B ask for, on the bus ('bookmarks'): star the front page, bookmark every open page into a new folder, show or hide the bar,
@@ -26,7 +27,7 @@ export function BookmarksHost({ botId }: { botId?: string }) {
     if (e.act === 'star-front') { const front = pagesOf(s.st.items, webUrlOf).find((p) => p.kind === 'web' && p.tabId === s.st.current); if (front) emit('bookmarks', { act: 'star', tabId: front.tabId }) }
     else if (e.act === 'all') {
       const pages = pagesOf(s.st.items, webUrlOf).filter((p) => p.kind === 'web').map((p) => ({ title: p.title, url: p.url }))
-      void bookmarkAll(pages, `Bookmarks ${new Date().toLocaleDateString(localeTag())}`).then(() => { if (pages.length) toast(`Bookmarked ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`) }).catch(notifyError)
+      void bookmarkAll(pages, `Bookmarks ${dayText(Date.now())}`).then(() => { if (pages.length) toast(`Bookmarked ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`) }).catch(notifyError)
     } else if (e.act === 'bar') void patchSettings({ showBookmarksBar: !s.bar }).catch(notifyError)
     else if (e.act === 'open' && e.url && s.botId) openFromOmnibox(s.botId, e.url, 'tab')
   }), [toast, patchSettings])

@@ -107,6 +107,6 @@
 /* Snooze, settle sweep and archive (P15). */
 .ss-tile[data-sweep] { background: var(--surface-2); } /* rows a settle drag is sweeping over */
 .ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 130px; } /* snooze and more join the hover buttons */
-.ss-scope-body { display: flex; flex-direction: column; gap: var(--s-2); min-width: 220px; max-width: 300px; }
+.ss-scope-panel { display: flex; flex-direction: column; gap: var(--s-2); min-width: 220px; max-width: 300px; }
 .ss-scope-list { display: flex; flex-direction: column; gap: var(--s-1); max-height: 240px; overflow-y: auto; }
 .ss-scope-foot { display: flex; justify-content: space-between; gap: var(--s-2); }
