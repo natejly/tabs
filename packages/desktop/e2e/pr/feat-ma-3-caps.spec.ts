@@ -102,5 +102,14 @@ async function run(page: Page, env: { url: string; token: string }, theme: strin
     const cut = await details.locator('p.hint').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > (e.closest('[data-setting]')?.getBoundingClientRect().right ?? 1e9) + 1).map((e) => e.textContent))
     expect(cut, 'no hint line is clipped').toEqual([])
     expect(await spill()).toEqual([])
+    // the select's text stops before the chevron (drawn in the right 24px) and ellipsizes instead of being cut
+    const sty = await sel.evaluate((e) => { const c = getComputedStyle(e); return { pr: parseFloat(c.paddingRight), to: c.textOverflow, ws: c.whiteSpace, ov: c.overflow } })
+    expect(sty.pr, 'padding-right clears the chevron').toBeGreaterThanOrEqual(28)
+    expect([sty.to, sty.ws]).toEqual(['ellipsis', 'nowrap'])
+    expect(['hidden', 'clip']).toContain(sty.ov)
   }
+  // the card is one block: label and Hide/Edit button above, the form below at full width (no blank left half)
+  const box = await details.boundingBox()
+  const formBox = await page.getByLabel('Model to describe').boundingBox()
+  expect(formBox!.x - box!.x, 'form starts at the left of the card').toBeLessThan(box!.width / 3)
 }
