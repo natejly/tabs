@@ -9,10 +9,10 @@ import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { toolSurface } from '../../tools/types.js'
 import { controlFor } from './control.js'
 import type { DockerFn } from './docker.js'
-import { createDockerDisplay, releaseArgs, xdotoolArgs } from './docker-display.js'
+import { createDockerDisplay, releaseArgs, xdotoolArgs, xdotoolSteps } from './docker-display.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
-import { MAX_ACTIONS_PER_TURN, MAX_CLIPBOARD_CHARS, probes, timing, toDisplayAction } from './tool.js'
+import { MAX_ACTIONS_PER_TURN, MAX_CLIPBOARD_CHARS, keyTypesText, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
 timing.settleMs = 0
@@ -71,7 +71,7 @@ test('input: a failed hold runs a second keyup so no key stays down', async () =
   let n = 0
   const s = display((a) => (a.includes('xdotool') ? (n++, n === 1 ? { code: 1, stderr: 'boom' } : {}) : {}))
   await assert.rejects(s.d.input('a', { type: 'hold', key: 'w', seconds: 1 }), /Input failed/)
-  assert.deepEqual(xd(s.calls), [['keydown', 'w', 'sleep', '1', 'keyup', 'w'], ['keyup', 'w']])
+  assert.deepEqual(xd(s.calls), [['keydown', 'w'], ['keyup', 'w']])
 })
 
 test('input: a stopped (thrown) hold or modified click is released too; a drag gets a mouseup', async () => {
@@ -86,7 +86,7 @@ test('input: a stopped (thrown) hold or modified click is released too; a drag g
   assert.equal(releaseArgs({ type: 'click', x: 1, y: 1 }), undefined)
   const fine = display()
   await fine.d.input('a', { type: 'hold', key: 'w', seconds: 1 })
-  assert.equal(xd(fine.calls).length, 1) // no second call on success
+  assert.equal(xd(fine.calls).length, 3) // keydown, sleep, keyup; no extra release call on success
 })
 
 test('zoom: the five integers are positional parameters of sh -c, never inside the script', async () => {
@@ -300,6 +300,38 @@ test('password guard: a held shift or ctrl makes the next key a chord (shift+Ins
     })
     assert.deepEqual(f.inputs.map((x) => x.type), ['keydown', 'keyup', 'keydown', 'keyup', 'hold'])
   } finally { s.cleanup() }
+})
+
+test('password guard: left/right modifier keysyms are the same modifiers (Shift_L/Shift_R + Insert, Control_L + v)', async () => {
+  for (const k of ['Shift_L+Insert', 'Shift_R+Insert', 'SHIFT_L+KP_Insert', 'shift+KP_Insert', 'Control_L+v', 'Control_R+V', 'Control_L+Shift_R+Insert']) assert.equal(keyTypesText(k), true, k)
+  for (const k of ['Shift_L', 'Control_L+c', 'Shift_R+Tab', 'KP_Insert', 'Insert']) assert.equal(keyTypesText(k), false, k)
+  const f = fake({}, () => ({ output: '', exitCode: 0 }))
+  const s = setup(f.sb)
+  try {
+    await withGuard('password', async () => {
+      for (const [mod, ctrl] of [['Shift_L', 'Control_L'], ['Shift_R', 'Control_R']]) {
+        assert.match(await tool.run({ action: 'key_down', text: mod }, s.c), /Done/)
+        assert.match(await tool.run({ action: 'hold_key', text: 'Insert', duration: 0.2 }, s.c), /request_handoff/, mod)
+        assert.match(await tool.run({ action: 'hold_key', text: 'KP_Insert', duration: 0.2 }, s.c), /request_handoff/, mod)
+        assert.match(await tool.run({ action: 'key_up', text: mod }, s.c), /Done/)
+        assert.match(await tool.run({ action: 'key_down', text: ctrl }, s.c), /Done/)
+        assert.match(await tool.run({ action: 'hold_key', text: 'v', duration: 0.2 }, s.c), /request_handoff/, ctrl)
+        assert.match(await tool.run({ action: 'key_up', text: ctrl }, s.c), /Done/)
+      }
+    })
+    assert.deepEqual(f.inputs.map((x) => x.type), ['keydown', 'keyup', 'keydown', 'keyup', 'keydown', 'keyup', 'keydown', 'keyup'])
+  } finally { s.cleanup() }
+})
+
+test('xdotoolSteps: key commands never share a call with other commands', async () => {
+  assert.deepEqual(xdotoolSteps({ type: 'hold', key: 'w', seconds: 0.5 }), [['keydown', 'w'], ['sleep', '0.5'], ['keyup', 'w']])
+  assert.deepEqual(xdotoolSteps({ type: 'click', x: 1, y: 2, modifiers: ['ctrl', 'shift'] }), [['keydown', 'ctrl', 'shift'], ['mousemove', '1', '2', 'click', '--repeat', '1', '--delay', '60', '1'], ['keyup', 'ctrl', 'shift']])
+  assert.deepEqual(xdotoolSteps({ type: 'scroll', x: 1, y: 2, dir: 'up', amount: 2, modifiers: ['alt'] }), [['keydown', 'alt'], ['mousemove', '1', '2', 'click', '--repeat', '2', '4'], ['keyup', 'alt']])
+  assert.deepEqual(xdotoolSteps({ type: 'key', keys: 'ctrl+l' }), [['key', '--clearmodifiers', '--', 'ctrl+l']])
+  for (const a of [{ type: 'hold', key: 'w', seconds: 1 }, { type: 'click', x: 1, y: 2, modifiers: ['ctrl'] }] as DisplayAction[]) assert.deepEqual(xdotoolSteps(a).flat(), xdotoolArgs(a))
+  const f = display()
+  await f.d.input('a', { type: 'hold', key: 'w', seconds: 1 })
+  assert.deepEqual(xd(f.calls), [['keydown', 'w'], ['sleep', '1'], ['keyup', 'w']])
 })
 
 test('clipboard_read: redacted, capped, and a taint source (the tool is untrusted)', async () => {
