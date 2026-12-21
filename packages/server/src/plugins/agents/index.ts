@@ -9,6 +9,7 @@ import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
 import { backfillIdentity, botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, patchExchange, pruneExchanges, setMuted } from './exchange.js'
+import { rawCtx } from '../../rawctx.js'
 
 const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
 
@@ -62,7 +63,7 @@ const agents: PluginManifest = {
       const codingEngine = a.codingEngine && !knownEngine(a.codingEngine) ? ('' as const) : undefined // a removed engine (opencode, cursor) reads as unset
       let cur = a
       if (plugins || skills || codingEngine !== undefined) {
-        try { cur = ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}), ...(codingEngine !== undefined ? { codingEngine } : {}) }) } catch (e) { log.error('migrate', `[migrate] agents: ${a.id}: ${errMsg(e)}`) }
+        try { cur = rawCtx(ctx).agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}), ...(codingEngine !== undefined ? { codingEngine } : {}) }) } catch (e) { log.error('migrate', `[migrate] agents: ${a.id}: ${errMsg(e)}`) }
       }
       const unknown = (cur.plugins ?? []).filter((p) => !ctx.plugins.get(p) && p !== 'chromectl' && p !== 'deck')
       if (unknown.length) log.warn('migrate', `[migrate] agents: Bot "${cur.name}" (${cur.id}) lists unknown plugin id(s) ${unknown.join(', ')}; left as is, they are not removed plugins`)

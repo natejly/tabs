@@ -38,10 +38,12 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
 
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
- * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
+ * with `ctx.plugins.register(manifest)`.
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Installable apps are turned on for every Bot when first seen. `false` skips that: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
+  autoEnable?: false
   /** Slot implementations this plugin offers (built-in plugins only). */
   provides?: Provision[]
   /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */
