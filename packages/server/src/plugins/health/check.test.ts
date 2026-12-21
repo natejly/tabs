@@ -461,7 +461,7 @@ test('health: no model finding while the Claude plan covers the models; one that
   try {
     const f = collectHealth(ctx, bins).find((x) => x.id === 'model')
     assert.ok(f)
-    assert.match(f!.summary, /Claude plan or sign in with ChatGPT/)
+    assert.match(f!.summary, /Claude plan, sign in with ChatGPT/)
     assert.doesNotMatch(f!.title + f!.summary, /key/i)
     process.env.OPENAI_API_KEY = 'sk-test-ignored' // an env key is not a route any more
     try { assert.ok(collectHealth(ctx, bins).some((x) => x.id === 'model')) } finally { delete process.env.OPENAI_API_KEY }

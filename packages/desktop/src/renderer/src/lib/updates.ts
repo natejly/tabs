@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, req } from '../api'
 import { outdated, type SshEnvView } from '../plugins/sshenv/ssh'
 import { localeTag } from '../../../shared/i18n'
+import { clock } from './timeFormat'
 
 /** One line for the About page under "Check for updates". */
 export function updateLine(s: DesktopUpdateStatus | null): string {
@@ -15,7 +16,7 @@ export function updateLine(s: DesktopUpdateStatus | null): string {
     case 'ready': return `Tabs ${s.next ?? 'update'} is ready. Restart to install it.`
     case 'manual': return s.manual === 'unpackaged' ? 'This is a development build; it does not update itself.' : s.manual === 'track' ? 'This prerelease build has nothing newer on the Stable track yet.' : 'No update feed is set up for this copy. Get new builds from the releases page.'
     case 'error': return `Could not check: ${s.error ?? 'unknown error'}`
-    default: return s.checkedAt ? `Last checked ${new Date(s.checkedAt).toLocaleTimeString(localeTag())}.` : 'Not checked yet.'
+    default: return s.checkedAt ? `Last checked ${clock(s.checkedAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}.` : 'Not checked yet.'
   }
 }
 

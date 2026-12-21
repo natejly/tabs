@@ -89,8 +89,8 @@ public enum BrowserFit {
 public extension BoathouseAPI {
     /// `wss://…/api/boathouse-browser/:id/ws` and the bearer for its subprotocol (never a URL token).
     func browserSocket(_ agentId: String) -> (url: URL, token: String)? {
-        guard var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
-        c.scheme = c.scheme == "https" ? "wss" : "ws"
+        guard PairingInput.isAllowed(baseURL), var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        c.scheme = c.scheme?.lowercased() == "https" ? "wss" : "ws"
         let base = c.path.hasSuffix("/") ? String(c.path.dropLast()) : c.path
         c.path = base + "/api/boathouse-browser/\(agentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? agentId)/ws"
         return c.url.map { ($0, token) }

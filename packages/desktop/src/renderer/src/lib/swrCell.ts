@@ -64,7 +64,7 @@ export function swrCell<T>(name: string, fetcher: () => Promise<T>, o: { persist
 
 /** React: the cell's value (instant from the cache), re-rendering when a revalidation changes it. */
 export function useCell<T>(c: Cell<T>): { value: T | undefined; error: string | null } {
-  const value = useSyncExternalStore(c.subscribe, c.get)
-  const error = useSyncExternalStore(c.subscribe, c.error)
+  const value = useSyncExternalStore(c.subscribe, c.get, c.get)
+  const error = useSyncExternalStore(c.subscribe, c.error, c.error)
   return { value, error }
 }

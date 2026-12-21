@@ -281,12 +281,12 @@ h('code start from: "continue this on codex" works through intent.ts; fork with 
   await assert.rejects(prepare(x, { action: 'start', from: x.src.id, worktree: 'none' }), /worktree is 'new'/)
 })
 
-test('the code tool stays inside the strict optional-parameter budget: 15 optional parameters with from, machine and permissionMode', () => {
+test('the code tool stays inside the strict optional-parameter budget: 16 optional parameters with from, machine and permissionMode', () => {
   const d = codeTools.find((t) => t.name === 'code')!
   const props = Object.keys(d.properties)
   assert.ok(props.includes('from'))
   assert.ok(props.includes('permissionMode')) // the owner-gated bypass option (bypass.ts): one more of the 24 strict optional slots
-  assert.equal(props.filter((k) => !(d.required ?? []).includes(k)).length, 15) // 13 + machine (it was not counted here) + permissionMode
+  assert.equal(props.filter((k) => !(d.required ?? []).includes(k)).length, 16) // 13 + machine (it was not counted here) + permissionMode + sessions
 })
 
 h('red team: another Bot cannot move or fork a session it cannot see; a worker cannot make its own text look like an owner message', async (x) => {
