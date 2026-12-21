@@ -69,7 +69,7 @@ const SECTION_NAMES = [msg('Chat'), msg('Library'), msg('Settings')]
 
 /** Chords that have no menu item of their own and why: a second key for a command that has one (shown in the item), or a switcher key whose verbs are the Tab menu's. */
 export const MENU_EXEMPT: Record<string, string> = {
-  sidebar: 'alias of sidebar2 (⌘B stays; the item shows ⌃⌘S)', hidesidebar: 'second key of the sidebar toggle', chatonly: 'second key of chatkey (Chat Only)', splitlayout: 'second key of stage (Split)', fulllayout: 'second key of fullkey (Full)',
+  sidebar2: 'second key of the sidebar toggle (⌃⌘S, Mac only; the item shows ⌘B)', hidesidebar: 'second key of the sidebar toggle', chatonly: 'second key of chatkey (Chat Only)', splitlayout: 'second key of stage (Split)', fulllayout: 'second key of fullkey (Full)',
   ctrltab: 'recent-tab switcher key (Select Next Tab is the menu verb)', ctrltabback: 'recent-tab switcher key', pgprev: 'Control-PageUp step, same verb as Select Previous Tab', pgnext: 'Control-PageDown step, same verb as Select Next Tab',
   dev: 'Dev mode item shows the chord', back: 'History > Back shows the chord', forward: 'History > Forward shows the chord',
 }
@@ -147,7 +147,8 @@ export function buildAppMenu(d: AppMenuDeps): MenuItemConstructorOptions[] {
 
   const layout = (id: string, label: string, ch: string): MenuItemConstructorOptions => cmd(ch, label, { id, type: 'checkbox', checked: false })
   const view: MenuItemConstructorOptions = { label: msg('View'), submenu: [
-    cmd('sidebar2', 'Hide Sidebar', { id: ID.sidebar }),
+    // Shows ⌘B, but the click replays ⌘\ (hidesidebar): ⌘B is bold in the editors, ⌘\ works while typing.
+    cmd('sidebar', 'Hide Sidebar', { id: ID.sidebar, click: () => d.chord('hidesidebar') }),
     { id: ID.stage, label: msg('Show Stage'), click: () => d.chord(st().stage ? 'chatkey' : 'stage') },
     { label: msg('Layout'), submenu: [layout(ID.layoutChat, 'Chat Only', 'chatkey'), layout(ID.layoutSplit, 'Split', 'stage'), layout(ID.layoutFull, 'Full', 'fullkey'), sep(), cmd('layout', 'Cycle Layouts')] },
     { label: msg('Panes'), submenu: PANES.map(([id, l]) => cmd(id, l)) },
