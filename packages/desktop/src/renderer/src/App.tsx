@@ -81,6 +81,14 @@ function Shell() {
   useForwardedKeys()
   useMenuState()
   useEffect(() => installTextReplace(() => window.desktop?.textReplacements?.() ?? Promise.resolve([])), [])
+  // NM-023: a file dropped where nothing takes it must not navigate the window (main would open it in another app); drop zones and the composer preventDefault first.
+  useEffect(() => {
+    const has = (e: DragEvent) => e.dataTransfer?.types.includes('Files')
+    const over = (e: DragEvent) => { if (has(e) && !e.defaultPrevented) e.preventDefault() }
+    const drop = (e: DragEvent) => { if (has(e) && !e.defaultPrevented) e.preventDefault() }
+    window.addEventListener('dragover', over); window.addEventListener('drop', drop)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop) }
+  }, [])
   useEffect(() => { if (POP_APP) document.documentElement.setAttribute('data-rail-hidden', '') }, []) // no sidebar in a chat, session or tab window
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])

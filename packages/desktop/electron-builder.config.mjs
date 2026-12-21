@@ -40,11 +40,15 @@ export default {
   asar: true,
   // http and https make Tabs selectable as the default browser (Settings > Browser); html files open as a page tab. Nothing registers until the owner asks.
   protocols: [{ name: 'Tabs', schemes: ['boathouse', 'grokbot-clone'] }, { name: 'Web site URL', schemes: ['http', 'https'] }],
-  fileAssociations: [{ ext: ['html', 'htm'], name: 'HTML document', role: 'Viewer', rank: 'Alternate' }],
+  // html opens as a page tab; the rest are Alternate (never the default), so a file dropped on the Dock icon or sent with Open With attaches to the front chat (NM-023).
+  fileAssociations: [
+    { ext: ['html', 'htm'], name: 'HTML document', role: 'Viewer', rank: 'Alternate' },
+    { ext: ['pdf', 'txt', 'md', 'csv', 'json', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'docx', 'xlsx'], name: 'Attachment', role: 'Viewer', rank: 'Alternate' },
+  ],
   afterPack: 'build/afterPack.mjs',
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'zip', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
-    icon: 'build/icon.icns',
+    icon: 'build/icon.icns', // older systems; macOS 26 reads Assets.car (build/Tabs.icon, compiled in afterPack.mjs)
     category: 'public.app-category.productivity',
     // Off only for the self-signed local identity (see localSelfSigned): library validation needs a Team ID, which a self-signed cert lacks, so dyld rejects Electron Framework and every helper dies.
     hardenedRuntime: !localSelfSigned,
@@ -54,6 +58,7 @@ export default {
     binaries,
     notarize,
     extendInfo: {
+      CFBundleIconName: 'Tabs',
       NSMicrophoneUsageDescription: 'Tabs uses the microphone to record meetings, and for a website in a Browser tab when you allow it.',
       NSLocationUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',
       NSLocationWhenInUseUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',

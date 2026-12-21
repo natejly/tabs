@@ -26,19 +26,11 @@
   border: var(--hairline) solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
 }
-.quick-card { /* its own floating window over other apps: the only glass popup */
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  backdrop-filter: blur(24px) saturate(1.6);
-  border: var(--hairline) solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-}
 .glass-capsule { border-radius: var(--radius-full); }
 
 /* Concentric corners: outer radius minus the padding between it and the child. */
 .palette { border-radius: var(--radius-xl); }
 .bar-pop, .ctx-pop, .thread-menu, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest { border-radius: var(--radius-lg); }
-.quick-card { border-radius: var(--radius-xl); }
 .palette-list li { border-radius: calc(var(--radius-xl) - var(--s-2)); }
 .bot-picker li, .cmp-suggest li, .bar-pop button, .thread-opt { border-radius: calc(var(--radius-lg) - var(--s-2)); } /* menu 16, inset 8, item 8 */
 .composer { border-radius: var(--radius-xl); box-shadow: none; border-color: var(--control-border); /* the input's boundary stays >= 3:1 (WCAG 1.4.11) */ }

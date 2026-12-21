@@ -122,10 +122,11 @@ export function startHaltedPoll(): void {
         signal: AbortSignal.timeout(3000),
       })
       if (res.ok) {
-        const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; quitMode?: string; showFullUrls?: boolean; budget?: { ntfy?: boolean } }
+        const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; menuBarItem?: boolean; quitMode?: string; showFullUrls?: boolean; budget?: { ntfy?: boolean } }
         halted = halted || body.halted === true
         state.notify = body.budget?.ntfy !== false
         state.warnBeforeQuit = body.warnBeforeQuit === true
+        if (state.menuBarItem !== (body.menuBarItem === true)) { state.menuBarItem = body.menuBarItem === true; emitState() } // the tray follows
         state.quitMode = body.quitMode === 'double' ? 'double' : 'hold'
         state.showFullUrls = body.showFullUrls === true
         syncMenuChecks()

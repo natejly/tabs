@@ -356,6 +356,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
   const add = useRef(addFiles)
   add.current = addFiles
+  // NM-023: a file dropped on the Dock icon (or Open With) arrives from main; the chat in front attaches it.
+  useEffect(() => window.desktop?.onAttachFiles?.((fs) => { if (active.current) void add.current(fs.map((f) => new File([f.data as BlobPart], f.name, { type: f.type }))) }), [])
   const addTextRef = useRef(addToText)
   addTextRef.current = addToText
   const attachLibrary = async (id: string) => {

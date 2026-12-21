@@ -288,6 +288,8 @@ export interface Settings {
   autoUpdateProviders: boolean
   /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). Off by default: a Mac app quits on Cmd+Q. */
   warnBeforeQuit: boolean
+  /** Desktop: show the status item in the menu bar (NM-023). Off by default: the Dock icon and its menu carry the same commands. */
+  menuBarItem: boolean
   /** With the switch above on: `hold` = hold Cmd+Q or press it twice (today's behaviour), `double` = press it twice only. */
   quitMode: 'hold' | 'double'
   /** Seconds between reads of the Mac's power state (battery, Low Power Mode, screen lock) that background work follows. */
@@ -739,6 +741,7 @@ export const DEFAULT_SETTINGS: Settings = {
   providerUpdateChecks: true,
   autoUpdateProviders: false,
   warnBeforeQuit: false,
+  menuBarItem: false,
   quitMode: 'hold',
   powerCheckSeconds: 60,
   powerProfile: 'balanced',
@@ -2828,6 +2831,8 @@ export interface DesktopApi {
   dock?(item: PopOutItem): Promise<void>
   /** The main window: an item was docked from a pop-out. Returns an unsubscribe. */
   onDock?(cb: (item: PopOutItem) => void): () => void
+  /** Files the OS handed to the app (a file dropped on the Dock icon, Open With): they attach to the front chat's composer (NM-023). */
+  onAttachFiles?(cb: (files: { name: string; type: string; data: Uint8Array }[]) => void): () => void
   /** Fires when the main window is closed to the tray: anything holding the microphone must let go. Returns an unsubscribe. */
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */

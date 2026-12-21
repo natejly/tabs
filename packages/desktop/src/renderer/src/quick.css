@@ -1,0 +1,20 @@
+/* ---- quick entry (NM-022) ----
+   The #/quick window is one rounded vibrancy HUD panel: the OS draws the corner and shadow, so the page paints no card, no border, no blur and no focus ring (the caret is the focus cue). */
+html:has(.quick), body:has(.quick) { background: transparent; }
+.quick { padding: 0; -webkit-app-region: drag; }
+.quick-card { display: flex; flex-direction: column; background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+.quick-card > * { -webkit-app-region: no-drag; }
+.quick-row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); min-height: 56px; -webkit-app-region: drag; }
+.quick-row > * { -webkit-app-region: no-drag; }
+/* The Bot chip: an icon chip, no gloss. */
+.quick-bot { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 170px; height: 28px; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--fill-quaternary, var(--surface-2)); color: var(--label-2); font-size: var(--t-13); }
+.quick-bot:hover, .quick-bot:focus-within { background: var(--fill-tertiary, var(--surface-hover)); color: var(--label); }
+.quick-bot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-bot select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; appearance: none; }
+/* One search field with no inner box: 22/26 text, caret only. */
+.quick textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; box-shadow: none; padding: var(--s-1) 0; min-height: 28px; max-height: 130px; field-sizing: content; font-size: var(--t-22); line-height: 26px; color: var(--label); }
+.quick textarea:focus, .quick textarea:focus-visible { outline: 0; box-shadow: none; }
+.quick textarea::placeholder { color: var(--label-2); opacity: 1; } /* at least 4.5:1 on vibrancy */
+.quick-keys { flex: none; display: inline-flex; gap: var(--s-1); color: var(--label-2); }
+.quick-keys .kbd { height: 18px; min-width: 18px; font-size: var(--t-11); color: var(--label-2); }
+.quick-note { padding: 0 var(--s-4) var(--s-3); }

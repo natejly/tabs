@@ -409,6 +409,9 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.hold-to-quit" label={t('Warn before quitting')} desc={t('Off, ⌘Q quits at once. On, a single ⌘Q only shows a hint: hold it or press it twice to quit. The Quit menu item and the tray always quit at once.')}>
         <Switch checked={settings.warnBeforeQuit === true} label={t('Warn before quitting')} onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
+      <SettingRow setting="general.menu-bar-item" label={t('Show Tabs in the menu bar')} desc={t('Adds a status item with Stop all agents, Resume and Open Tabs. The Dock icon has the same commands.')}>
+        <Switch checked={settings.menuBarItem === true} label={t('Show Tabs in the menu bar')} onChange={(v) => void save({ menuBarItem: v })} />
+      </SettingRow>
       {settings.warnBeforeQuit === true && (
         <SettingRow setting="general.quit-mode" label={t('Quit shortcut')} desc={t('Hold ⌘Q or press it twice (default), or press it twice only. Turn the switch above off to quit on one press.')}>
           <Segmented<string> label={t('Quit shortcut')} value={settings.quitMode ?? 'hold'} options={[{ value: 'hold', label: t('Hold or press twice') }, { value: 'double', label: t('Press twice') }]} onChange={(v) => void save({ quitMode: v as SettingsT['quitMode'] })} />

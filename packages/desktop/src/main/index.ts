@@ -1,6 +1,6 @@
 import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell, systemPreferences, type MenuItemConstructorOptions } from 'electron'
 import { type MenuTpl } from './menuLogic'
@@ -17,7 +17,7 @@ import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
 import { installOnFirstLaunch, realDeps } from './cliCommand'
-import { osHtmlFile, osLinkTarget } from './links'
+import { OS_ATTACH_MAX, osAttachFile, osHtmlFile, osLinkTarget } from './links'
 import { askPairRequest, joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
@@ -199,6 +199,21 @@ function dock(item: unknown) {
   if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:dock', item), 1500)) // let React subscribe
   wc.send('desktop:dock', item)
 }
+/** A file dropped on the Dock icon (or Open With): read here (the renderer has no path access) and handed to the front chat's composer. */
+async function attachFromOs(a: { path: string; name: string; type: string }): Promise<void> {
+  try {
+    const s = await stat(a.path)
+    if (!s.isFile() || s.size > OS_ATTACH_MAX) return void showMain()
+    const data = new Uint8Array(await readFile(a.path))
+    if (!app.isReady()) await app.whenReady()
+    showMain()
+    const wc = mainWindow?.webContents
+    if (!wc) return
+    const send = () => wc.send('desktop:attachFiles', [{ name: a.name, type: a.type, data }])
+    if (wc.isLoading()) wc.once('did-finish-load', () => setTimeout(send, 1500)) // let React subscribe
+    else send()
+  } catch (e) { console.error('[desktop] attach from OS failed:', e) }
+}
 /** File > Open File…: an HTML file from disk opens as a page tab (the same path as opening one with Tabs from Finder; Browser tabs refuse file: addresses on purpose). */
 async function openHtmlFile(): Promise<void> {
   const o = { title: t('Open file'), properties: ['openFile' as const], filters: [{ name: t('HTML pages'), extensions: ['html', 'htm'] }] }
@@ -256,7 +271,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     else showMain()
   })
   // A local .html file opened with Tabs (Finder, or a browser choice): a page tab.
-  app.on('open-file', (e, file) => { const f = osHtmlFile(file); if (!f) return; e.preventDefault(); navigate(`htmlfile:${f}`) })
+  app.on('open-file', (e, file) => { const f = osHtmlFile(file); if (f) { e.preventDefault(); navigate(`htmlfile:${f}`); return } const a = osAttachFile(file); if (a) { e.preventDefault(); void attachFromOs(a) } }) // any other file: onto the front chat's composer (NM-023)
   if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
 
   installCrashReporting()
@@ -294,7 +309,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     if (pendingJoin) (void handleJoinLink(pendingJoin), (pendingJoin = null))
-    createTray(showMain, quit)
+    createTray({ showWindow: showMain, quit, newChat: () => { showMain(); replayChord(mainWindow, effectiveChord('new')) }, settings: () => navigate('settings') })
     // The menu bar (appMenu.ts): one explicit template; chord items replay their key into the window, the rest send the same IPC the old appends did. Bookmarks and rebinds rebuild it (appKeys.ts).
     const bm = (act: string) => navigate(`bookmarks:${act}`)
     const web = (d: string) => mainWindow?.webContents.send('web:nav', d)

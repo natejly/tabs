@@ -310,6 +310,7 @@ const api: DesktopApi = {
   popOut: (item) => ipcRenderer.invoke('desktop:popOut', item),
   dock: (item) => ipcRenderer.invoke('desktop:dock', item),
   onDock: (cb) => sub('desktop:dock', (raw: unknown) => { const item = parsePopItem(raw); if (item) cb(item) }),
+  onAttachFiles: (cb) => sub('desktop:attachFiles', cb),
   bookmarksMenu: (items, bar) => ipcRenderer.send('bookmarks:menu', items, bar),
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })

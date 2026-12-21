@@ -213,3 +213,47 @@ export function attachDecision(expected: string, served: string | undefined): 'a
   if (served === undefined) return 'attach-unverified'
   return served === expected ? 'attach' : 'refuse'
 }
+
+// ---- NM-024: banners carry actions and stack per Bot ----
+
+/** Banner options beyond title and body: an approval gets Approve and Deny buttons; every banner stacks under its Bot (macOS groupId). */
+export function bannerExtras(opts: { approval: boolean; agentId?: string }, labels: { approve: string; deny: string }): { actions?: { type: 'button'; text: string }[]; groupId?: string } {
+  return {
+    ...(opts.approval ? { actions: [{ type: 'button' as const, text: labels.approve }, { type: 'button' as const, text: labels.deny }] } : {}),
+    ...(opts.agentId ? { groupId: opts.agentId } : {}),
+  }
+}
+
+/** Only an approval bounces the Dock icon until answered; other news bounces once. */
+export const bounceKind = (approval: boolean): 'critical' | 'informational' => (approval ? 'critical' : 'informational')
+
+export type BannerAction = { kind: 'resolve'; approvalId: string; actionHash: string; resolution: 'allow-once' | 'deny' } | { kind: 'open' }
+/**
+ * What an `action` event (button index 0 = Approve, 1 = Deny) does. It resolves through the same endpoint and hash check as the card: the approval must still be
+ * pending, and a card whose text was cut offers Deny only (the owner has not seen what it would approve), so Approve opens the app instead.
+ */
+export function bannerAction(index: number, approvalId: string, pending: { approvalId: string; actionHash: string; detailCut?: boolean }[]): BannerAction | null {
+  if (index !== 0 && index !== 1) return null
+  const p = pending.find((x) => x.approvalId === approvalId)
+  if (!p) return null // already answered somewhere else
+  if (index === 1) return { kind: 'resolve', approvalId, actionHash: p.actionHash, resolution: 'deny' }
+  return p.detailCut ? { kind: 'open' } : { kind: 'resolve', approvalId, actionHash: p.actionHash, resolution: 'allow-once' }
+}
+
+/** Hooks a banner's `action` event (macOS: its Approve and Deny buttons) to `answer`; `done` gets what happened. Pure over the emitter so a test can drive it. */
+export function wireBannerActions(note: { on(event: 'action', fn: (e: unknown, index: number) => void): unknown }, approvalId: string, answer: (index: number, approvalId: string) => Promise<BannerAction | null>, done: (act: BannerAction | null) => void): void {
+  note.on('action', (_e, index) => { void answer(index, approvalId).then(done, () => done({ kind: 'open' })) })
+}
+
+// ---- NM-023: Dock menu ----
+
+export type DockItem = { id: 'new-chat' | 'stop-all' | 'resume' | 'settings'; label: string } | { type: 'separator' }
+/** The Dock menu (Messages: New Message): app commands only; Stop All Agents when running, Resume when halted. */
+export function dockMenuTemplate(s: { halted: boolean }, labels: { newChat: string; stopAll: string; resume: string; settings: string }): DockItem[] {
+  return [
+    { id: 'new-chat', label: labels.newChat },
+    { type: 'separator' },
+    s.halted ? { id: 'resume', label: labels.resume } : { id: 'stop-all', label: labels.stopAll },
+    { id: 'settings', label: labels.settings },
+  ]
+}

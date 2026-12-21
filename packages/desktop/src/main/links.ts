@@ -41,3 +41,14 @@ export function osLinkTarget(link: string): string | null {
 
 /** A local .html file macOS asked us to open (open-file): its absolute path, else null. */
 export const osHtmlFile = (p: string): string | null => (/^\//.test(p) && /\.html?$/i.test(p) ? p : null)
+
+/** Biggest file the app attaches from the OS (a drop on the Dock icon, Open With); the composer's own limit still applies. */
+export const OS_ATTACH_MAX = 25 * 1024 * 1024
+const ATTACH_TYPES: Record<string, string> = { pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+/** Any other file macOS asked us to open (open-file): attaches to the front chat. Its absolute path and MIME type, else null (HTML opens as a page tab instead). */
+export function osAttachFile(p: string): { path: string; name: string; type: string } | null {
+  if (!/^\//.test(p) || osHtmlFile(p)) return null
+  const name = p.slice(p.lastIndexOf('/') + 1)
+  const type = ATTACH_TYPES[name.slice(name.lastIndexOf('.') + 1).toLowerCase()]
+  return type ? { path: p, name, type } : null
+}
