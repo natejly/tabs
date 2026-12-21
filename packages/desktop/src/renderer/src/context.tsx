@@ -19,7 +19,7 @@ import { installKeyRules } from './lib/keyRules'
 import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
 import { getLocale, loadLocale, resolveLocale, setLocale, subscribeLocale } from '../../shared/i18n'
-import { openAppNext } from './lib/tour'
+import { openAppNext, openIntegrationNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
 import { createMoments } from './lib/moments'
@@ -31,7 +31,7 @@ import { parseHref } from './lib/href'
 import { isMock } from './lib/mock'
 import type { PanelItem } from './lib/panel'
 import { flashSetting } from './lib/settingsFocus'
-import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, settingsRow, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
+import { VIEWS, botTabOf, parseConnect, integrationTarget, resolvePage, settingsPage, settingsRow, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
 import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
@@ -427,7 +427,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return bot ? setEditor({ agent: bot, tab }) : undefined
     }
     const p = settingsPage(target)
-    if (p) { setPage(p); const row = settingsRow(target); if (row) flashSetting(row); return setView('settings') }
+    if (p) { const iid = integrationTarget(target); if (iid) { openIntegrationNext(iid); emit('integrations:open') } setPage(p); const row = settingsRow(target); if (row) flashSetting(row); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
   }, [select, setPage, openCodeSession, setEditor])
   const navRef = useRef(navigate)

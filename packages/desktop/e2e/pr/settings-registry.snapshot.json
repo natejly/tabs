@@ -82,6 +82,10 @@
       "devices.pair-phone",
       "devices.paired"
     ],
+    "Integrations": [
+      "integrations.add-server",
+      "integrations.list"
+    ],
     "Notifications": [
       "apps.notify",
       "apps.view.briefings",
@@ -220,6 +224,10 @@
       "devices.pair-phone",
       "devices.paired",
       "devices.phone-access"
+    ],
+    "Integrations": [
+      "integrations.add-server",
+      "integrations.list"
     ],
     "Notifications": [
       "apps.notify",

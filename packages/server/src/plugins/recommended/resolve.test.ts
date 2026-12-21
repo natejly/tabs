@@ -68,6 +68,16 @@ test('Recommended no longer lists the rows the integrations catalog replaces or 
   for (const r of CATALOG) if (r.how.kind === 'mcp') assert.ok(!/\/sse$/.test(r.how.url))
 })
 
+test('Context7 and DeepWiki open their Settings > Integrations card instead of the generic Add dialog (INT-5-2)', () => {
+  for (const id of ['context7', 'deepwiki']) {
+    const r = CATALOG.find((x) => x.id === `mcp-${id}`)!
+    assert.deepEqual(r.how, { kind: 'navigate', target: `settings:integrations/${id}`, label: 'Connect' })
+    assert.equal(r.integration, id)
+    assert.ok(hasMcp([{ url: 'https://x.example/mcp', integration: { id } }], r)) // a connected catalog server counts as done
+    assert.ok(!hasMcp([], r))
+  }
+})
+
 test('catalog ids are unique, MCP urls are https', () => {
   assert.equal(new Set(CATALOG.map((r) => r.id)).size, CATALOG.length)
   for (const r of CATALOG as Rec[]) if (r.how.kind === 'mcp') assert.match(r.how.url, /^https:\/\//)
