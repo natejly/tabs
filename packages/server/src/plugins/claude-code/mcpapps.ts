@@ -30,9 +30,10 @@ export async function uiTools(q: object): Promise<Map<string, UiMeta & { server:
 
 // ui/update-model-context from a session's view: held per session (the last one wins) and appended once to the owner's next message as labelled data.
 const pending = new Map<string, { server: string; text: string }>()
-export function setContext(sessionId: string, server: string, p: { content?: unknown; structuredContent?: unknown }): void {
+export function setContext(sessionId: string, server: string, p: { content?: unknown; structuredContent?: unknown }): boolean {
   const text = contextText(p)
   if (text) pending.set(sessionId, { server, text }); else pending.delete(sessionId)
+  return !!text
 }
 export function takeContext(sessionId: string): string {
   const c = pending.get(sessionId)

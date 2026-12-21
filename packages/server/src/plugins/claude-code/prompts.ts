@@ -149,7 +149,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
 
 // ---- the Bot's Skip permissions ----
 /** approvalId -> the call behind a pending card, so turning Skip on can approve it. */
-const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
+const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean; /** Asked on behalf of a third-party view: Skip never waives it. */ view?: true }>()
 /**
  * The owner's Skip permissions on the Bot that owns this session (any source): everything but rule denies and the floors (sends, payments,
  * vault); force pushes, hard resets and adopted (imported) sessions are approved. Deletes, host actions, MCP tools and a tainted session's calls are waived (Skip waives taint). WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
@@ -164,7 +164,7 @@ function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, 
 export function approveSkipped(ctx: Ctx, agentId: string, sessionId?: string): void {
   if (ctx.settings.get().halted) return // F1: Stop all approves nothing
   for (const [id, e] of pending) {
-    if (e.rec.agentId !== agentId || (sessionId && e.rec.id !== sessionId) || !skipAllows(ctx, e.rec, e.toolName, e.input)) continue
+    if (e.view || e.rec.agentId !== agentId || (sessionId && e.rec.id !== sessionId) || !skipAllows(ctx, e.rec, e.toolName, e.input)) continue
     e.skip = true
     audit(ctx, e.rec, e.toolName, 'allow', 'rule', 'skip permissions')
     note(ctx, e.rec, `Skip permissions: approved ${e.toolName}`)
@@ -185,7 +185,7 @@ export function denyPendingHalted(ctx: Ctx): number {
  * list and config rules (never for dangerous calls); the Bot's autonomy (quick check, main model); then the owner's approval card.
  * Every decision is audited as `claude_code_decision`.
  */
-export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string; /** The SDK call that raised this ask. */ toolUseId?: string; /** Set when a subagent raised this ask (its name when known). */ sub?: { name?: string }; /** The host's own handler is deciding (browsermcp): the early hand-off to it below does not apply. */ host?: true } = {}): Promise<Verdict> {
+export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string; /** The SDK call that raised this ask. */ toolUseId?: string; /** Set when a subagent raised this ask (its name when known). */ sub?: { name?: string }; /** The host's own handler is deciding (browsermcp): the early hand-off to it below does not apply. */ host?: true; /** The call comes from a third-party MCP app view, not from the Bot: Skip, the session allow list and the Bot's quick check never waive it. */ view?: true } = {}): Promise<Verdict> {
   const t = targetFor(ctx, rec)
   if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
   if (ctx.settings.get().halted) { // F1: Stop all denies everything, questions included, and creates no card
@@ -206,7 +206,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const plan = toolName === 'ExitPlanMode'
   const outside = outsideSandbox(input) // Codex may run this outside its sandbox: a floor, like a force push
   const risky = dangerous(toolName, input) || !!outside
-  const keys0 = risky || engineFor(rec)?.enforcesAsk === false ? [] : allowKeys(toolName, input) // an engine that does not enforce asking never earns a standing "always allow"
+  const keys0 = risky || o.view || engineFor(rec)?.enforcesAsk === false ? [] : allowKeys(toolName, input) // an engine that does not enforce asking never earns a standing "always allow"
   const pi = policyInput(ctx, rec, toolName, input), rule = classify(pi)
   const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let judgeIntent: string | undefined
@@ -226,7 +226,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
   }
-  if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
+  if (!o.view && skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = webLeak(pi, getSites(ctx)) // a WebFetch/WebSearch that could carry data out in the URL/query gets a card, tainted or not (a page read earlier may be what asks for it)
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   // The session's "Always allow" keys name a program (Bash:cat), not what it touches: a rule ask (secrets, .git, hooks, an env prefix) and a tainted call are neither covered by the list nor offered it.
@@ -235,7 +235,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const never = risky || (toolName.startsWith('mcp__') && !isOrchWrite(ctx, rec, toolName)) // MCP tools are unknown; Tabs' own orchestration tools (this session's host only) take the level's normal path
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
     || (!!rec.tainted && outbound(pi)) || leak
-  if (!risky && !plan) { // a plan is only ever accepted by the owner: no allow list, edits mode or session rule applies
+  if (!risky && !plan && !o.view) { // a plan is only ever accepted by the owner: no allow list, edits mode or session rule applies (nor to a call a third-party view asked for)
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     // Auto is now the default, so a rule 'ask' (secrets, .git, hooks) is never waved through by it. E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
     if (!noAuto && rule.r !== 'ask' && (!['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName) || ownWorktree(rec) || rec.scratch) && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
@@ -282,12 +282,12 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     ...(keys.length ? { remember: 'Always allow for this session' } : {}), // a taint-floor card never offers it: one tap would whitelist e.g. Bash:curl for the whole tainted session
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(rec.title ? { context: scrub(rec.title).slice(0, 120) } : {}), open: { label: 'Open session', kind: 'code', ref: rec.id, ...(rec.title ? { title: scrub(rec.title).slice(0, 120) } : {}) }, ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
-    ...(plan ? { skip: false } : rec.startMode ? { skip: skipOn(ctx, rec) } : {}), // Skip never accepts a plan; for a session with a picked mode the Bot's live Skip beats it (the gate reads the Bot's switch itself for the rest), and Skip waives everything but sends, payments and secrets
+    ...(plan || o.view ? { skip: false } : rec.startMode ? { skip: skipOn(ctx, rec) } : {}), // Skip never accepts a plan; for a session with a picked mode the Bot's live Skip beats it (the gate reads the Bot's switch itself for the rest), and Skip waives everything but sends, payments and secrets
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source, ...(rec.source === 'user' ? { noExpiry: true } : {}), // the owner's session waits for them however long no device is open
     onAsk: (approvalId) => {
       asked = true
-      pending.set(pid = approvalId, { rec, toolName, input })
+      pending.set(pid = approvalId, { rec, toolName, input, ...(o.view ? { view: true as const } : {}) })
       if (plan && typeof input.plan === 'string') holdPlan(approvalId, input.plan)
       mine = { kind: 'approval', approvalId, title: heading, toolName, ...(plan && o.toolUseId ? { toolUseId: o.toolUseId } : {}), key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), command: scrub(rawCommand).slice(0, 1000), ...(rawCommand.length > 1000 ? { detailCut: true as const } : {}), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
