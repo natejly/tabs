@@ -8,7 +8,8 @@
 .dl-title { flex: 1; font-weight: 600; }
 .dl-empty { margin: 0; padding: var(--s-5) var(--s-3); text-align: center; }
 .dl-list { list-style: none; margin: 0; padding: var(--s-1); max-height: 380px; overflow-y: auto; }
-.dl-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2); border-radius: var(--radius-md); }.dl-row.failed .dl-name, .dl-row.cancelled .dl-name, .dl-row.deleted .dl-name { color: var(--text-dim, var(--text)); }
+.dl-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2); border-radius: var(--radius-md); }
+.dl-row.failed .dl-name, .dl-row.cancelled .dl-name, .dl-row.deleted .dl-name { color: var(--text-dim, var(--text)); }
 .dl-ico { flex: none; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface); color: var(--text-dim, var(--text)); }
 .dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dl-name { font-weight: 500; }

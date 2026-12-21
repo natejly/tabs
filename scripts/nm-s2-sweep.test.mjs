@@ -53,6 +53,29 @@ test('keyframes and custom properties are left alone, and the sweep is idempoten
   assert.equal(sweepCss(once), once)
 })
 
+test('comments are kept whole, and rules stay on their own lines', () => {
+  assert.equal(sweepCss('.a { color: red; } /* c */ .b { cursor: pointer; }'), '.a { color: red; } /* c */\n')
+  assert.equal(
+    sweepCss('/* keep me */\n.row:hover { background: red; }\n/* other */\n.z{color:red}'),
+    '/* keep me */\n\n/* other */\n.z{color:red}',
+  )
+  assert.equal(sweepCss('/* note */\n.a { cursor: pointer; color: red; }\n.b { x: y; }'), '/* note */\n.a { color: red; }\n.b { x: y; }', 'a rewrite keeps the comment and the newline')
+  assert.equal(sweepCss('.q { a: b; }\n/* n */\n.row.sel, .row:hover { background: red; color: blue; }'), '.q { a: b; }\n/* n */\n.row.sel { background: red; color: blue; }\n.row:hover { color: blue; }')
+  assert.equal(sweepCss('.a { c: d; }\n.b { cursor: pointer; }\n.c { e: f; }'), '.a { c: d; }\n.c { e: f; }', 'a plain delete leaves no gap')
+  for (const css of ['/* keep me */\n.row:hover { background: red; }\n/* other */\n.z{color:red}', '.a { color: red; } /* c */ .b { cursor: pointer; }']) {
+    const out = sweepCss(css)
+    assert.equal((out.match(/\/\*/g) ?? []).length, (out.match(/\*\//g) ?? []).length, 'every comment opener has its closer')
+    assert.equal(sweepCss(out), out, 'idempotent')
+  }
+})
+
+test('no CSS file has a comment that opens inside a comment', () => {
+  for (const f of cssFiles(root)) {
+    const s = fs.readFileSync(f, 'utf8')
+    for (const c of s.matchAll(/\/\*([\s\S]*?)\*\//g)) assert.ok(!/(^|\s)\/\*/.test(c[1]),`${path.relative(root, f)}: nested comment opener near "${c[1].slice(0, 40)}"`)
+  }
+})
+
 test('the tree is swept: the script has nothing left to change', () => {
   const left = cssFiles(root).filter((f) => { const s = fs.readFileSync(f, 'utf8'); return sweepCss(s) !== s }).map((f) => path.relative(root, f))
   assert.deepEqual(left, [], 'run: node scripts/nm-s2-sweep.mjs')

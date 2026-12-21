@@ -203,6 +203,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .ntp-sec { margin-top: var(--s-6); }
 .ntp-head { display: flex; align-items: center; height: 28px; margin-bottom: var(--s-1); padding: 0 10px; }
 .ntp-head h3 { margin: 0; font-size: var(--t-17); font-weight: 600; color: var(--text-2); }
+/* A clickable heading (Library): same look as the others plus a chevron that nudges on hover. */
 .ntp-head-btn { display: inline-flex; align-items: center; gap: var(--s-1); margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: inherit; }
 .ntp-head-btn h3 { color: inherit; }
 .ntp-head-btn svg { transition: transform var(--dur-1) var(--ease); }
@@ -291,6 +292,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .ntp-prev .file-thumb-icon svg { width: 32px; height: 32px; }
 .ntp-prev .file-thumb-tag { display: none; }
 
+/* Full: a glass tab on the chat's edge (right, or left with the chat there), low in the window: hover brings the chat out, a click toggles the window. Avatar only. */
 .chat-edge { position: absolute; bottom: 96px; right: 0; z-index: 5; width: 40px; height: 72px; padding: 0; display: flex; align-items: center; justify-content: center; border: var(--hairline) solid var(--border-strong); border-right: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); box-shadow: var(--shadow-2); color: var(--text); transition: opacity var(--dur-hover) var(--ease-out), width var(--dur-hover) var(--ease-out); } /* width is fine here: absolutely placed, so only the tab itself lays out */
 .chat-edge:hover, .chat-edge:focus-visible { opacity: 1; width: 46px; }
 .chat-edge[data-open] { opacity: 1; width: 46px; } /* a toggle: it stays while the window is up */

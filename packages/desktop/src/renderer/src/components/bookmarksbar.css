@@ -16,6 +16,7 @@
 .ntp { position: relative; }
 .ntp > .bmbar { position: absolute; top: 0; left: 0; right: 0; }
 
+/* The star at the right end of the address pill and its bubble (BookmarkStar.tsx). */
 .ab-star { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); }
 /* Chrome's page-action icons: 20 px glyph in a 24 px circular hit area, 8 px apart (the star is rightmost) */
 .ab .wtb-blocked + .ab-star, .ab .wtb-zoom + .ab-star, .ab .wtb-popup + .ab-star { margin-left: 4px; }
@@ -31,7 +32,8 @@
 
 /* The manager (BookmarkManager.tsx). */
 .bm-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; max-height: 50vh; overflow: auto; }
-.bm-row { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-1); border-radius: var(--radius-sm); }.bm-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bm-row { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-1); border-radius: var(--radius-sm); }
+.bm-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bm-row-sub { font-size: var(--t-13); color: var(--text-3); }
 .bm-tools { display: flex; gap: var(--s-2); align-items: center; }
 .bm-tools > :first-child { flex: 1; }

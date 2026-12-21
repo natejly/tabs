@@ -123,7 +123,8 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 @media (prefers-reduced-motion: reduce) {
   @starting-style { html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { scale: none; } }
   /* styles.css stops every animation under reduce; these fades come back (gentler, not zero) */
-  .approval.settled .approval-line, .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation: fade var(--dur-reveal) var(--ease-out) backwards !important; }}
+  .approval.settled .approval-line, .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation: fade var(--dur-reveal) var(--ease-out) backwards !important; }
+}
 
 /* Viewer shell: pointer-opened surfaces ease in; keyboard-opened ones never animate (html[data-input]). */
 html[data-input='pointer'] .fullview { animation: fade var(--dur-window) var(--ease-out); }

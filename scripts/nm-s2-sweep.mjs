@@ -133,20 +133,24 @@ export function sweepCss(src) {
     const next = sweepRule(sel, body, x[2])
     const same = next === `${sel} {${body}}` || (next !== null && next.replace(/\s+/g, '') === `${sel}{${body}}`.replace(/\s+/g, '') )
     if (same) continue
-    // keep the comments and the whitespace in front of the selector
-    const lead = preludeAll.slice(0, preludeAll.length - preludeAll.replace(/\/\*[\s\S]*?\*\//g, '').split(';').pop().trimStart().length)
-    const head = preludeAll.match(/^[\s\S]*?(?=[^\s;}]|$)/)[0]
-    void lead
+    // `lead` is everything in front of the selector: whitespace, whole comments and `;` of earlier statements. It is copied whole, never cut inside a comment.
+    // The masked prelude has its comments blanked, so the selector starts after the last `;` and the blanks that follow it.
+    const maskedPre = m.slice(x.index, x.index + x[1].length)
+    const afterSemi = maskedPre.lastIndexOf(';') + 1
+    const selStart = afterSemi + maskedPre.slice(afterSemi).match(/^\s*/)[0].length
+    const lead = preludeAll.slice(0, selStart)
     if (next === null) {
-      out += src.slice(last, x.index) + (/\/\*/.test(preludeAll) ? preludeAll.replace(/[^/*\s][^]*$/, '').replace(/\s+$/, '') : '')
+      // the rule goes away; a comment that stood in front of it stays whole, on its own line, and the next rule keeps its own newline
+      const kept = lead.replace(/\s+$/, '')
+      out += src.slice(last, x.index) + (/\/\*|;/.test(kept) ? kept + '\n' : '')
       last = x.index + x[0].length
-      while (src[last] === '\n' && (out === '' || out.endsWith('\n') || out.endsWith('}'))) { last++; break }
       continue
     }
-    out += src.slice(last, x.index) + head + next
+    out += src.slice(last, x.index) + lead + next
     last = x.index + x[0].length
   }
-  return out + src.slice(last)
+  const res = out + src.slice(last)
+  return /^\s/.test(src) ? res : res.replace(/^\s+/, '') // a deleted first rule leaves no blank line at the top
 }
 
 // ---------------------------------------------------------------------------------------------------------------- driver

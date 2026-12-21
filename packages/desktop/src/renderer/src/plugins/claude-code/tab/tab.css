@@ -51,7 +51,8 @@
 
 /* Work-log rows: flat, one line, no border or fill */
 .ct-tool { min-width: 0; border-radius: var(--radius-sm); }
-.ct-tool > summary, .ct-tool-head, .ct-group > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; padding: 0 var(--s-1); font-size: var(--t-13); color: var(--text-3); list-style: none; border-radius: var(--radius-sm); min-width: 0; }.ct-tool > summary::-webkit-details-marker, .ct-group > summary::-webkit-details-marker { display: none; }
+.ct-tool > summary, .ct-tool-head, .ct-group > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; padding: 0 var(--s-1); font-size: var(--t-13); color: var(--text-3); list-style: none; border-radius: var(--radius-sm); min-width: 0; }
+.ct-tool > summary::-webkit-details-marker, .ct-group > summary::-webkit-details-marker { display: none; }
 .ct-tool > summary:hover, .ct-group > summary:hover { background: var(--surface-hover); }
 .ct-tool > summary:focus-visible, .ct-group > summary:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .ct-tool > summary > svg:last-child, .ct-group > summary > svg:last-child { flex: none; margin-left: auto; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }

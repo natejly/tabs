@@ -61,7 +61,8 @@
 .cg-link { background: none; border: 0; padding: 0 2px; color: var(--accent-text); font: inherit; font-size: var(--t-13); border-radius: var(--radius-sm); }
 .cg-link:focus-visible, .cg-day:focus-visible, .cg-ev:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .cg-cols { display: grid; grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); column-gap: 2px; }
-.cg-head .cg-day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 2px 0; background: none; border: 0; color: var(--text-2); font: inherit; font-size: var(--t-13); border-radius: var(--radius-sm); }button.cg-day:hover { background: var(--surface-hover); }
+.cg-head .cg-day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 2px 0; background: none; border: 0; color: var(--text-2); font: inherit; font-size: var(--t-13); border-radius: var(--radius-sm); }
+button.cg-day:hover { background: var(--surface-hover); }
 .cg-dom { min-width: 22px; text-align: center; border-radius: var(--radius-full); color: var(--text); font-weight: 600; }
 .cg-dom.today { background: var(--accent); color: var(--accent-fg); }
 .cg-strip { align-items: start; padding-bottom: 2px; border-bottom: var(--hairline) solid var(--border); }
@@ -79,7 +80,8 @@
 .cg-now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--bad); z-index: 3; pointer-events: none; }
 .cg-now::before { content: ''; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
 .cg-ev { position: absolute; z-index: 1; box-sizing: border-box; overflow: hidden; padding: 1px 4px; text-align: left; font: inherit; font-size: var(--t-12); line-height: 14px; color: var(--text); cursor: default;
-  background: color-mix(in srgb, var(--c, var(--accent)) 30%, var(--surface-2)); border: 0; border-left: 3px solid var(--c, var(--accent)); border-radius: var(--radius-sm); transition: box-shadow var(--dur-1) var(--ease); }button.cg-ev:hover { box-shadow: 0 0 0 var(--hairline) var(--border-strong); }
+  background: color-mix(in srgb, var(--c, var(--accent)) 30%, var(--surface-2)); border: 0; border-left: 3px solid var(--c, var(--accent)); border-radius: var(--radius-sm); transition: box-shadow var(--dur-1) var(--ease); }
+button.cg-ev:hover { box-shadow: 0 0 0 var(--hairline) var(--border-strong); }
 .cg-ev.hit { outline: 3px solid var(--bad); outline-offset: -1px; background: color-mix(in srgb, var(--bad) 22%, var(--surface-2)); }
 .cg-ev.hi { box-shadow: 0 0 0 2px var(--accent); z-index: 2; }
 .cg-ev.new { z-index: 2; background: color-mix(in srgb, var(--accent) 20%, var(--surface)); border: 1.5px dashed var(--accent); border-left-width: 1.5px; touch-action: none; }
