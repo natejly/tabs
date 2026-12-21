@@ -66,3 +66,20 @@ test('no accelerator repeats across the visible menu items, and no submenu share
   const go = tree().find((i) => i.label === 'Go')!.submenu as MenuTpl[]
   assert.equal(go.some((i) => i.label === 'Coding Actions'), true)
 })
+
+test('KB-1: View > Hide Sidebar shows ⌘B (Ctrl+B off the Mac) and replays the sidebar chord; ⌃⌘S and ⌘\\ are exempt second keys', () => {
+  for (const mac of [true, false]) {
+    const sent: string[] = []
+    const t = tree({ mac, chord: (id) => sent.push(id) })
+    let item: MenuTpl | undefined
+    walk(t, (i) => { if (i.id === 'view.sidebar') item = i })
+    assert.equal(item!.accelerator, 'CmdOrCtrl+B', `mac=${mac}`)
+    ;(item!.click as () => void)()
+    assert.deepEqual(sent, ['sidebar'])
+  }
+  assert.ok('sidebar2' in MENU_EXEMPT && 'hidesidebar' in MENU_EXEMPT && !('sidebar' in MENU_EXEMPT))
+  const shown = new Set<string>()
+  walk(tree(), (i) => { if (typeof i.accelerator === 'string') shown.add(i.accelerator) })
+  assert.equal(shown.has(toAccelerator(APP_CHORDS.sidebar2!)), false, 'the second keys are not shown')
+  assert.equal(shown.has(toAccelerator(APP_CHORDS.hidesidebar!)), false)
+})
