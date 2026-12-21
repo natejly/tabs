@@ -134,7 +134,7 @@ export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
   return runtimeRows(ctx)
 }
 
-type LocalModel = { id: string; label: string; contextWindow?: number }
+type LocalModel = { id: string; label: string; contextWindow?: number; vision?: boolean; tools?: boolean }
 const listed = new CtxWeakMap<{ at: number; models: LocalModel[] }>()
 /**
  * Models from every running local server (llama.cpp, Ollama, LM Studio, MLX, the saved or BOATHOUSE_LOCAL_URL server), shown in the picker under the Local group.
@@ -146,7 +146,7 @@ export async function listedLocal(ctx: Ctx, fresh = false): Promise<LocalModel[]
   const { models: found, status } = await discoverLocal({ chosen: ctx.slots.chosen('local-runtime'), endpoint: endpointOf(ctx) })
   for (const [id, st] of status) setCachedStatus(id, st)
   served.set(ctx, new Map(found.map((m) => [m.id, m.base])))
-  const models = found.map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}) }))
+  const models = found.map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}), ...(m.vision !== undefined ? { vision: m.vision } : {}), ...(m.tools !== undefined ? { tools: m.tools } : {}) }))
   listed.set(ctx, { at: Date.now(), models })
   return models
 }
