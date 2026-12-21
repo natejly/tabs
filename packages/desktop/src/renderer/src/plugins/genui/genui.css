@@ -28,12 +28,12 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-row > .gu-field { min-width: 120px; flex: 1 1 160px; } /* in a Row only: a column Stack would read 160px as a height */
 .gu-field > label { font-size: var(--t-13); font-weight: 500; color: var(--text-2); }
 .gu-val { color: var(--text); font-weight: 600; }
-.gu-check { display: inline-flex; align-items: center; gap: var(--s-2); cursor: pointer; }
+.gu-check { display: inline-flex; align-items: center; gap: var(--s-2); }
 .gu-button { display: inline-flex; align-items: center; gap: var(--s-2); }
 .gu-err { color: var(--bad); font-size: var(--t-13); }
 .gu-tabbar { margin-bottom: var(--s-3); }
 .gu-accordion { border: var(--hairline) solid var(--border); border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); }
-.gu-accordion > summary { cursor: pointer; font-weight: 500; } .gu-accordion[open] > summary { margin-bottom: var(--s-2); }
+.gu-accordion > summary { font-weight: 500; } .gu-accordion[open] > summary { margin-bottom: var(--s-2); }
 .gu-ph { padding: var(--s-3); border: var(--hairline) dashed var(--border-strong); border-radius: var(--radius-md); color: var(--text-3); font-size: var(--t-13); }
 .gu-skel { min-height: 16px; border-radius: var(--radius-sm); background: var(--surface-hover); animation: dot-pulse 1.4s ease-in-out infinite; }
 .gu-skel.tall { min-height: 96px; }
@@ -55,7 +55,7 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-table td { max-width: 36ch; }
 .gu-table tbody tr:last-child td { border-bottom: 0; }
 .gu-table th { background: var(--surface-2); font-weight: 400; white-space: nowrap; }
-.gu-table th button { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.gu-table th button { background: none; border: 0; padding: 0; font: inherit; color: inherit; }
 .gu-table .num { text-align: right; }
 .gu-chart { margin: 0; display: flex; flex-direction: column; gap: var(--s-2); width: 100%; }
 .gu-chart svg { width: 100%; height: auto; display: block; } /* the viewBox is the measured card width, so it draws 1:1 */
@@ -68,8 +68,7 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-stat-v.good { color: var(--ok); } .gu-stat-v.warn { color: var(--warn); } .gu-stat-v.bad { color: var(--bad); } .gu-stat-v.info { color: var(--info); } .gu-stat-v.muted { color: var(--text-3); }
 .gu-math { display: block; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
 
-/* links and images */
-.gu-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-text); text-decoration: underline; cursor: pointer; text-align: left; }
+.gu-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-text); text-decoration: underline; text-align: left; }
 .gu-host { color: var(--text-3); font-size: var(--t-13); margin-left: var(--s-1); overflow-wrap: anywhere; }
 .gu-link:focus-visible { border-radius: var(--radius-sm); }
 .gu-img { max-width: 100%; height: auto; border-radius: var(--radius-md); display: block; }

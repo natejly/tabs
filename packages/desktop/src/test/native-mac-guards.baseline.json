@@ -1,41 +1,6 @@
 {
- "G-01": {
-  "components/BotEditor.tsx": 1,
-  "components/addressbar.css": 2,
-  "components/bookmarksbar.css": 2,
-  "components/browserstrip.css": 6,
-  "components/editor-fidelity.css": 1,
-  "components/entries/approval-fidelity.css": 4,
-  "components/modelpicker.css": 4,
-  "components/onboarding/firstrun.css": 4,
-  "components/panepicker.css": 2,
-  "components/quicklook.css": 1,
-  "components/stage.css": 13,
-  "components/steerplan.css": 2,
-  "components/theme-editor.css": 1,
-  "components/toprail.css": 2,
-  "components/workitem.css": 4,
-  "plugins/boathouse-browser/browsertab.css": 2,
-  "plugins/claude-code/diff.css": 2,
-  "plugins/claude-code/tab/details.css": 1,
-  "plugins/claude-code/tab/tab.css": 9,
-  "plugins/claude-code/tab/timeline.css": 3,
-  "plugins/claude-code/tab/view.css": 3,
-  "plugins/devicepanel/devicepanel.css": 1,
-  "plugins/genui/genui.css": 4,
-  "plugins/pulls/pulls.css": 2,
-  "styles.css": 107,
-  "ui/primitives.css": 2,
-  "widgets/widgets.css": 12
- },
- "G-02": {
-  "components/browserstrip.css": 1,
-  "components/rail-sites.css": 1,
-  "components/toprail.css": 1,
-  "main/webGuard.ts#ts": 2,
-  "styles.css": 2,
-  "styles.css#none": 2
- },
+ "G-01": {},
+ "G-02": {},
  "G-03": {
   "components/MermaidBlock.tsx#ts": 1,
   "components/composer-shell.css#css": 1,
@@ -54,22 +19,10 @@
   "plugins/docs/cm.ts#ts": 1,
   "plugins/office/SheetEditor.tsx#ts": 1
  },
- "G-04": {
-  "components/chatStateFixtures.ts#ts": 1
- },
+ "G-04": {},
  "G-05": {},
  "G-06": {},
- "G-07": {
-  "components/rail-bots.css": 1,
-  "components/rail-sites.css": 2,
-  "glass.css": 4,
-  "motion.css": 5,
-  "structure.css": 1,
-  "plugins/avatar/avatar.css": 1,
-  "plugins/claude-code/tab/details.css": 2,
-  "styles.css": 1,
-  "ui/glass.css": 2
- },
+ "G-07": {},
  "G-08": {},
  "G-09": {},
  "G-10": {},
@@ -240,30 +193,18 @@
   "plugins/vault/VaultView.tsx": 1
  },
  "G-18": {
-  "components/addressbar.css#bg": 1,
-  "components/bookmarksbar.css#bg": 1,
   "components/browserstrip.css#bg": 1,
-  "components/chat-fidelity.css#bg": 1,
   "components/composer-shell.css#input": 1,
-  "components/downloads.css#bg": 1,
   "components/modelpicker.css#bg": 1,
-  "components/panepicker.css#bg": 1,
   "components/rail-fidelity.css#bg": 1,
   "components/stage.css#bg": 1,
   "components/stage.css#input": 1,
-  "glass.css#bg": 1,
   "glass.css#input": 1,
   "liquid-overlay.css#bg": 2,
-  "liquid-sidebar.css#bg": 1,
-  "structure.css#bg": 1,
-  "plugins/claude-code/tab/details.css#bg": 2,
-  "plugins/claude-code/tab/tab.css#bg": 1,
-  "plugins/claude-code/tab/timeline.css#bg": 1,
-  "plugins/claude-code/tab/view.css#bg": 1,
-  "plugins/pulls/pulls.css#bg": 1,
-  "styles.css#bg": 18,
+  "plugins/claude-code/tab/details.css#bg": 1,
+  "styles.css#bg": 4,
   "styles.css#input": 3,
-  "ui/primitives.css#bg": 3,
+  "ui/primitives.css#bg": 2,
   "ui/primitives.css#input": 3
  },
  "G-19": {
@@ -294,7 +235,6 @@
   "ui/primitives.css": 6
  },
  "G-21": {
-  "html-cursor-default": 1,
   "html-user-select-none": 1,
   "img-no-drag": 1,
   "selectable-opt-in": 1

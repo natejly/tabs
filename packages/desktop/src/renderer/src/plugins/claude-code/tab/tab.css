@@ -9,7 +9,7 @@
 .ct-title:hover { background: var(--surface-hover); }
 /* Model and effort: one compact chip, the same box running or idle (a disabled one only dims the chevron) */
 .ct-modelbox { display: inline-flex; align-items: center; min-width: 0; flex: 0 0 auto; }
-.ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: none; color: var(--text); font: inherit; font-size: var(--t-13); cursor: pointer; }
+.ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: none; color: var(--text); font: inherit; font-size: var(--t-13); }
 .ct-model > svg { flex: none; }
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
@@ -46,14 +46,12 @@
 .ct-owner-meta { font-size: var(--t-11); color: var(--text-3); padding-right: var(--s-1); }
 .ct-queued-actions { display: inline-flex; gap: var(--s-2); }
 .ct-queued-why { color: var(--text-2); }
-.ct-queued-act { background: none; border: 0; padding: 0; font: inherit; color: var(--text-2); cursor: pointer; text-decoration: underline; }
+.ct-queued-act { background: none; border: 0; padding: 0; font: inherit; color: var(--text-2); text-decoration: underline; }
 .ct-queued-act:hover, .ct-queued-act:focus-visible { color: var(--text-1); }
 
 /* Work-log rows: flat, one line, no border or fill */
 .ct-tool { min-width: 0; border-radius: var(--radius-sm); }
-.ct-tool > summary, .ct-tool-head, .ct-group > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; padding: 0 var(--s-1); font-size: var(--t-13); color: var(--text-3); list-style: none; border-radius: var(--radius-sm); min-width: 0; }
-.ct-tool > summary, .ct-group > summary { cursor: pointer; }
-.ct-tool > summary::-webkit-details-marker, .ct-group > summary::-webkit-details-marker { display: none; }
+.ct-tool > summary, .ct-tool-head, .ct-group > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; padding: 0 var(--s-1); font-size: var(--t-13); color: var(--text-3); list-style: none; border-radius: var(--radius-sm); min-width: 0; }.ct-tool > summary::-webkit-details-marker, .ct-group > summary::-webkit-details-marker { display: none; }
 .ct-tool > summary:hover, .ct-group > summary:hover { background: var(--surface-hover); }
 .ct-tool > summary:focus-visible, .ct-group > summary:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .ct-tool > summary > svg:last-child, .ct-group > summary > svg:last-child { flex: none; margin-left: auto; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
@@ -122,8 +120,8 @@
 .ct-att-notice { margin: var(--s-2) var(--s-3) 0; font-size: var(--t-12); }
 .ct-att-notice:not(.error-text) { color: var(--text-2); }
 .ct-pick { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: var(--s-1); max-height: 240px; overflow-y: auto; border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop, 0 4px 16px color-mix(in srgb, var(--black) 18%, transparent)); }
-.ct-pick-row { display: flex; align-items: baseline; gap: var(--s-3); padding: 5px var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); color: var(--text); cursor: pointer; min-width: 0; }
-.ct-pick-row[aria-selected='true'], .ct-pick-row:hover { background: var(--surface-2); }
+.ct-pick-row { display: flex; align-items: baseline; gap: var(--s-3); padding: 5px var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); color: var(--text); min-width: 0; }
+.ct-pick-row[aria-selected='true'] { background: var(--surface-2); }
 .ct-pick-label { min-width: 0; font-family: var(--mono); font-size: var(--t-12); }
 .ct-pick-desc { margin-left: auto; min-width: 0; font-size: var(--t-12); color: var(--text-3); }
 .ct-pick-group { padding: var(--s-2) var(--s-2) 2px; font-size: var(--t-11); color: var(--text-3); }
@@ -146,7 +144,7 @@
 
 .ct-askroot:focus { outline: none; border-color: var(--info); } /* the card the keys answer: its focus is the border */
 .ct-continued { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-2) auto var(--s-3); text-align: center; }
-.ct-pages { flex: none; border: 0; font: inherit; font-size: var(--t-13); cursor: pointer; }
+.ct-pages { flex: none; border: 0; font: inherit; font-size: var(--t-13); }
 .ct-pages:hover { color: var(--text); }
 .ct-head > .ct-row:first-child { flex-wrap: nowrap; } /* the title yields (it truncates); state, pages and cost chips keep their size, so the row never wraps at the small width */
 .ct-head > .ct-row:first-child > .hint { flex: 0 1 auto; min-width: 0; }
@@ -239,7 +237,7 @@
 .rc-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
 .rc-chip { max-width: 320px; }
 .rc-ref { font-family: var(--mono); }
-.ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
 .ct-picker { width: 340px; display: flex; flex-direction: column; gap: var(--s-2); }
 .ct-picker-wide { width: 520px; max-width: calc(100vw - 32px); flex-direction: row; align-items: stretch; }
 .ct-picker-rail { display: flex; flex-direction: column; gap: 2px; width: 150px; flex: none; padding-right: var(--s-2); border-right: var(--hairline) solid var(--border); }
@@ -259,7 +257,7 @@
 .ct-picker-id, .ct-picker-now { color: var(--text-3); font-size: var(--t-12); }
 .ct-picker-none { padding: var(--s-2); color: var(--text-3); font-size: var(--t-13); }
 .ct-fallback { font-size: var(--t-12); color: var(--text-3); margin-left: var(--s-2); }
-.ct-fallback-use { border: 0; background: none; padding: 0; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; }
+.ct-fallback-use { border: 0; background: none; padding: 0; color: var(--accent-text); font: inherit; text-decoration: underline; }
 .skill-body { white-space: pre-wrap; max-height: 60vh; overflow: auto; margin: 0; }
 .rc-open { min-width: 0; text-align: left; }
 .rc-inline { width: 100%; min-height: 0; }
@@ -272,7 +270,7 @@
 .ct-text:hover .rc-reply, .ct-text:focus-within .rc-reply { opacity: 1; }
 /* A comment waiting for its send: a bar in the gutter beside the line. */
 .cd-line.rc-mark .cd-no, .cd-cell.rc-mark .cd-no { box-shadow: inset 3px 0 0 var(--accent); }
-.ct-rail { position: absolute; top: 72px; bottom: var(--s-3); right: 0; width: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: var(--s-1) 0; z-index: 1; cursor: pointer; touch-action: none; outline: none; }
+.ct-rail { position: absolute; top: 72px; bottom: var(--s-3); right: 0; width: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: var(--s-1) 0; z-index: 1; touch-action: none; outline: none; }
 .ct-rail:focus-visible { border-radius: var(--radius-sm); }
 .ct-rail-mark { flex: none; width: 8px; height: 3px; border-radius: var(--r-tick); background: var(--border); }
 .ct-rail-mark.on { width: 12px; background: var(--text-2); }
@@ -292,7 +290,7 @@
 .ct-reqcard { display: flex; flex-direction: column; gap: var(--s-1); margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--t-12); }
 .ct-reqcard-head { display: flex; align-items: center; gap: var(--s-2); margin: 0; min-width: 0; }
 .ct-reqcard-head .ct-divider-detail { flex: 1; min-width: 0; }
-.ct-reqcard-log summary { cursor: pointer; color: var(--text-3); }
+.ct-reqcard-log summary { color: var(--text-3); }
 /* Header controls keep their own size and never stack over each other; below a pane width where they all fit with a readable title, the row wraps instead of squeezing the title to a glyph or clipping the last icon. */
 .ct-head .open-in-editor { display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
 .ct-head .env-picker { flex: none; white-space: nowrap; max-width: none; }

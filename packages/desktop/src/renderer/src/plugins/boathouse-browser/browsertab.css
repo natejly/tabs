@@ -1,7 +1,7 @@
 /* A Bot's page on the Stage (BrowserTab.tsx). Sizes follow Browser-Tabs: toolbar 40, controls 28-32 with radius 8, Steps drawer 280. Colors are the app's tokens. */
 .bt { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; height: 100%; background: var(--bg); color: var(--text); }
 .bt-toolbar { position: relative; height: 40px; flex: none; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-2); border-bottom: var(--hairline) solid var(--border); box-sizing: border-box; background: var(--bg); }
-.bt-icon { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+.bt-icon { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .bt-icon.sm { width: 24px; height: 24px; }
 .bt-icon:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
 .bt-icon:disabled { cursor: default; color: var(--label-3); }
@@ -10,7 +10,7 @@
 .bt-ctl { flex: none; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-1) 0 var(--s-2); border-radius: var(--radius-sm); background: var(--bot-tint); font-size: var(--t-13); }
 .bt-ctl.you { background: var(--surface); padding-left: var(--s-3); }
 .bt-ctl-t { font-weight: 600; white-space: nowrap; }
-.bt-btn { height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: var(--hairline) solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 400; cursor: pointer; white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: var(--s-2); }
+.bt-btn { height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: var(--hairline) solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 400; white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: var(--s-2); }
 .bt-btn:hover:not(:disabled) { background: var(--surface-hover); }
 .bt-btn:disabled { cursor: default; color: var(--label-3); }
 .bt-btn.primary { border: 0; background: var(--accent); color: var(--accent-fg); }
