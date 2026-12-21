@@ -6,7 +6,7 @@ test('device gates and re-pair keep the code', async ({ env }) => {
   const call = (method: string, path: string, headers: Record<string, string>, body?: unknown) =>
     fetch(env.url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   const pair = async (machineId?: string, code?: string) => {
-    code ??= ((await (await call('POST', '/api/devices/pair/start', owner, { url: env.url })).json()) as { code: string }).code
+    code ??= ((await (await call('POST', '/api/devices/pair/start', owner, { url: env.url, phone: true })).json()) as { code: string }).code
     return { code, res: await call('POST', '/pair/complete', { 'content-type': 'application/json' }, { code, label: 'Phone', platform: 'ios', ...(machineId ? { machineId } : {}) }) }
   }
   const pairAs = async (platform: string) => {
