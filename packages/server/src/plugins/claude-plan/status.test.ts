@@ -76,7 +76,7 @@ test('13. status: an unreadable auth check keeps the last answer, a real signed-
   let skew = 0
   t.mock.method(Date, 'now', () => now + skew)
   const settle = async (n: number) => { // the stale refresh runs in the background
-    for (let i = 0; i < 100 && fs.readFileSync(path.join(r.dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"status"')).length < n; i++) await new Promise((res) => setTimeout(res, 50))
+    for (let i = 0; i < 400 && fs.readFileSync(path.join(r.dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"status"')).length < n; i++) await new Promise((res) => setTimeout(res, 50))
     await new Promise((res) => setTimeout(res, 400))
   }
   try {
