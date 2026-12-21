@@ -3059,6 +3059,28 @@ export type RecommendedHow =
 /** One suggestion in Settings > Connections > Recommended (`GET /api/recommended`). `available: false` carries a plain `reason`. */
 export interface RecommendedItem { id: string; name: string; benefit: string; homepage?: string; icon: string; how: RecommendedHow; available: boolean; reason?: string; relevant?: boolean }
 export interface RecommendedResponse { items: RecommendedItem[]; /** Items the owner hid that would otherwise show. */ hidden: number }
+/** One service in the integrations catalog (`GET /api/integrations`). `needs` entries are listed with their `blocker`, never offered. Owner-only fields are absent for a paired device; no token, secret, query or stored server id is ever in it. */
+export interface IntegrationItem {
+  id: string
+  name: string
+  description: string
+  category: string
+  icon: string
+  homepage: string
+  status: 'verified' | 'unverified'
+  needs?: 'vendor-app' | 'vendor-listing' | 'tenant-admin' | 'preview'
+  blocker?: string
+  state: 'available' | 'connected' | 'needs'
+  /** Owner only: where it connects (host and path, no query). */
+  server?: { host: string; path: string; variants?: { id: string; name: string; path: string }[] }
+  /** Owner only. */
+  auth?: { kind: 'none' | 'oauth'; client?: 'dcr' | 'cimd' | 'byo' | 'public'; scopes?: string[] }
+  /** Owner only. */
+  tools?: { riskyCount: number; readsCount: number }
+  /** Owner only. */
+  docs?: string
+}
+export interface IntegrationsResponse { items: IntegrationItem[] }
 export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean; signed: boolean }
 export interface PackageOrigin { kind: 'url' | 'catalog' | 'local'; value: string }
 /** What the review dialog shows for a staged package (all text; nothing installed yet). */
