@@ -183,6 +183,21 @@ test('chatprefs: effort is a turn-only field: a Bot patch cannot store it', asyn
   } finally { cleanup() }
 })
 
+test('chatprefs: Start fresh drops the chat pick (its row is removed); another Bot\'s row is left alone', async () => {
+  const { ctx, app, cleanup } = setup()
+  try {
+    const a = ctx.agents.ensureMain()
+    const b = ctx.agents.create({ name: 'Other' })
+    for (const id of [a.id, b.id]) await app.request(`/api/agents/${id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ effort: 'low' }) })
+    const count = () => (ctx.db.prepare('SELECT COUNT(*) AS n FROM chat_prefs').get() as { n: number }).n
+    assert.equal(count(), 2)
+    const { startFresh } = await import('./plugins/botthreads/threads.js')
+    startFresh(ctx, a.id)
+    assert.equal(count(), 1)
+    assert.equal((ctx.db.prepare('SELECT agent_id AS a FROM chat_prefs').get() as { a: string }).a, b.id)
+  } finally { cleanup() }
+})
+
 test('chatprefs: signing out of the ChatGPT login drops the pick right away, with no Settings change', async () => {
   const { ctx, app, cleanup } = setup()
   try {
