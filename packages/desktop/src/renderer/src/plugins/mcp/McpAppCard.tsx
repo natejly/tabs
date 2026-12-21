@@ -8,6 +8,7 @@ import type { WidgetProps } from '../../widgets/kit'
 import { makeHost, MAX_HEIGHT, MIN_HEIGHT, styleVariables, type Host, type HostContext } from './host'
 import { t } from '../../../../shared/i18n'
 import './mcpapp.css'
+import { localZone } from '../../lib/timeFormat'
 
 interface AppDoc { agentId?: string; title: string; server: string; html: string; csp: string; allow: string; permissions: unknown; toolInput: Record<string, unknown>; toolResult: unknown; tool: { name: string } }
 
@@ -17,7 +18,7 @@ const context = (frame: HTMLElement | null, tool: string): HostContext => {
   return {
     theme: theme(), styles: { variables: styleVariables((n) => cs.getPropertyValue(n)) }, displayMode: 'inline', availableDisplayModes: ['inline'],
     containerDimensions: { width: Math.round(frame?.clientWidth || 600), maxHeight: MAX_HEIGHT }, platform: 'desktop',
-    locale: navigator.language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, toolInfo: { tool: { name: tool } },
+    locale: navigator.language, timeZone: localZone(), toolInfo: { tool: { name: tool } },
   }
 }
 
