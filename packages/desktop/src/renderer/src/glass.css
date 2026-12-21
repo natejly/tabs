@@ -13,24 +13,24 @@
 /* ---------- materials ---------- */
 .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .chat-float .ui-btn {
   background: var(--surface);
-  border: 1px solid var(--glass-border);
+  border: var(--hairline) solid var(--glass-border);
   box-shadow: none;
 }
 .glass-strong { /* floating, text-bearing: opaque body, glass only as a soft edge (highlight + shadow) */
   background: var(--overlay-bg);
-  border: 1px solid var(--overlay-border);
+  border: var(--hairline) solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
 }
 .palette, .bar-pop, .ctx-pop, .thread-menu, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .selection-quote, .thread-menu, .cc-menu {
   background: var(--overlay-bg);
-  border: 1px solid var(--overlay-border);
+  border: var(--hairline) solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
 }
 .quick-card { /* its own floating window over other apps: the only glass popup */
   background: var(--glass-bg-strong);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
   backdrop-filter: blur(24px) saturate(1.6);
-  border: 1px solid var(--glass-border);
+  border: var(--hairline) solid var(--glass-border);
   box-shadow: var(--glass-shadow);
 }
 .glass-capsule { border-radius: var(--radius-full); }
@@ -54,7 +54,7 @@ html.vibrant, html.vibrant body, html.vibrant #root { background: transparent; }
 /* The frame (the Bot rail and the margin around the inset panel) is one tint over the vibrancy, so the desktop shows through softly; the panel itself stays solid. Solid again under Reduce Transparency (below) and off macOS (no .vibrant). */
 html.vibrant .app { background: color-mix(in oklab, var(--glass-rail-bg) var(--frame-tint), transparent); }
 html.vibrant .main { background: var(--bg); }
-.rail { border-right: 1px solid var(--glass-border); }
+.rail { border-right: var(--hairline) solid var(--glass-border); }
 html.vibrant .rail { background: transparent; }
 html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--text); } /* full-strength text over a wallpaper: the dimmer greys fall under 4.5:1 on a bright or dark desktop */
 .rail-tile { border-radius: var(--radius-lg); transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy); }
@@ -94,7 +94,7 @@ html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--tex
 
 .seg { padding: 4px; gap: 2px; border-color: var(--glass-border); background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: none; }
 .seg > button { height: 26px; border-radius: var(--radius-sm); white-space: nowrap; flex: none; transition: background var(--dur-snap) var(--ease-out), color var(--dur-snap) var(--ease-out), box-shadow var(--dur-snap) var(--ease-out); }
-.seg > button[aria-pressed='true'], .seg > button[aria-checked='true'], .seg > button.active { background: var(--surface-2); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); }
+.seg > button[aria-pressed='true'], .seg > button[aria-checked='true'], .seg > button.active { background: var(--surface-2); box-shadow: 0 0 0 var(--hairline) color-mix(in srgb, var(--text) 10%, transparent); }
 
 input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='search']),
 .input, .select, select { border-radius: var(--radius-sm); padding-inline: var(--s-3); }

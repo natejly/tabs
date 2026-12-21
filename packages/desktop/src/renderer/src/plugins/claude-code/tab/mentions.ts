@@ -26,7 +26,7 @@ export const chatLinkId = (text: string): string | undefined => /^boathouse:\/\/
 /** The `#` list: open pull requests. */
 export const prRows = (prs: readonly CodeMentionPr[]): MentionRow[] => prs.map((p, i): MentionRow => ({ key: `pr:${p.number}`, label: `#${p.number}`, desc: p.title, ...(i === 0 ? { group: 'Pull requests' } : {}) }))
 
-/** The `#123` the caret is in (start of the box or after a space), or undefined. */
+/** The #123 reference the caret is in (start of the box or after a space), or undefined. */
 export function prAt(text: string, caret: number): { start: number; query: string } | undefined {
   const m = /(^|\s)#([^\s#]*)$/.exec(text.slice(0, caret))
   return m ? { start: caret - m[2]!.length - 1, query: m[2]! } : undefined

@@ -1,4 +1,5 @@
 import { REC_MAX_BYTES, glide, recMime } from '../../../shared/recording'
+import { REC_CURSOR, WHITE } from './artColors'
 
 /**
  * Screen recording of one page tab (the owner's, or a Bot's own). Main hands over JPEG frames of the page (main/webRecording.ts); they are drawn on a canvas
@@ -54,14 +55,14 @@ export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: t
     if (!showCursor) return
     g.save(); g.scale(scale, scale)
     if (ripple && now - ripple.at < 500) { const k = (now - ripple.at) / 500; g.strokeStyle = `rgba(255,255,255,${1 - k})`; g.lineWidth = 3; g.beginPath(); g.arc(ripple.x, ripple.y, 8 + 22 * k, 0, 7); g.stroke(); g.strokeStyle = `rgba(30,110,255,${1 - k})`; g.lineWidth = 1.5; g.stroke() }
-    if (o.bot || ripple) { g.translate(cur.x, cur.y); g.fillStyle = '#1e6eff'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 15); g.lineTo(4, 11.5); g.lineTo(7, 18.5); g.lineTo(9.6, 17.4); g.lineTo(6.6, 10.6); g.lineTo(12, 10.4); g.closePath(); g.fill(); g.stroke() }
+    if (o.bot || ripple) { g.translate(cur.x, cur.y); g.fillStyle = REC_CURSOR; g.strokeStyle = WHITE; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 15); g.lineTo(4, 11.5); g.lineTo(7, 18.5); g.lineTo(9.6, 17.4); g.lineTo(6.6, 10.6); g.lineTo(12, 10.4); g.closePath(); g.fill(); g.stroke() }
     g.restore()
     keys = keys.filter((k) => now - k.at < 1600).slice(-5)
     if (keys.length) {
       g.save(); g.font = '600 15px -apple-system, system-ui, sans-serif'; g.textBaseline = 'middle'
       const ws = keys.map((k) => g.measureText(k.label).width + 20), total = ws.reduce((a, b) => a + b + 6, -6)
       let x = (canvas.width - total) / 2
-      keys.forEach((k, i) => { g.fillStyle = 'rgba(20,20,24,.82)'; g.beginPath(); g.roundRect(x, canvas.height - 52, ws[i]!, 30, 8); g.fill(); g.fillStyle = '#fff'; g.fillText(k.label, x + 10, canvas.height - 37); x += ws[i]! + 6 })
+      keys.forEach((k, i) => { g.fillStyle = 'rgba(20,20,24,.82)'; g.beginPath(); g.roundRect(x, canvas.height - 52, ws[i]!, 30, 8); g.fill(); g.fillStyle = WHITE; g.fillText(k.label, x + 10, canvas.height - 37); x += ws[i]! + 6 })
       g.restore()
     }
   }

@@ -14,7 +14,7 @@ const plug = (id: string, o: Partial<PluginManifest> = {}): PluginManifest => ({
 const prov = (slot: SlotId, id: string, o: Partial<Provision> = {}): Provision => ({ slot, id, label: `L-${id}`, impl: {} as never, ...o })
 const notReady = (hint: string): (() => PluginStatus) => () => ({ state: 'needs_connection', hint })
 const mk = (plugins: PluginManifest[], defaults?: Partial<Record<SlotId, string>>) => makeCtx(new FakeClaude([]), undefined, plugins, defaults)
-const ids = (ctx: ReturnType<typeof mk>['ctx'], enabled: string[]) => ctx.plugins.activeFor(ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', ...enabled] })).map((m) => m.id).filter((i) => !ctx.plugins.get(i)?.partOfCore && i !== 'optmem' /* memory is always on, so its slot provider is too */ && i !== 'ctxtree' && i !== 'ambition' && i !== 'recovery' && i !== 'handoff' /* #658: alwaysOn */ && i !== 'insight' && i !== 'crew' && i !== 'botthreads' && i !== 'chatprefs' && i !== 'missions' && i !== 'steerplan' && i !== 'proactive')
+const ids = (ctx: ReturnType<typeof mk>['ctx'], enabled: string[]) => ctx.plugins.activeFor(ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', ...enabled] })).map((m) => m.id).filter((i) => i === 'core' || !ctx.plugins.get(i)?.alwaysOn /* every always-on plugin (bookmarks, workflows, ...) is in the baseline of any Bot: not listed here, so the next one does not break these tests */).filter((i) => !ctx.plugins.get(i)?.partOfCore &&i !== 'optmem' /* memory is always on, so its slot provider is too */ && i !== 'ctxtree' && i !== 'ambition' && i !== 'recovery' && i !== 'handoff' /* #658: alwaysOn */ && i !== 'insight' && i !== 'crew' && i !== 'botthreads' && i !== 'chatprefs' && i !== 'missions' && i !== 'steerplan' && i !== 'proactive')
 
 test('a duplicate (slot, id) across plugins throws naming both; a server slot with platforms throws', () => {
   assert.throws(() => mk([plug('p1', { provides: [prov('search', 'x')] }), plug('p2', { provides: [prov('search', 'x')] })]), /search.*"x".*p1.*p2/)
@@ -70,16 +70,16 @@ test('a provider plugin joins only while a consumer of its slot is enabled, and 
   const extra = plug('pa', { provides: [prov('transcriber', 'a')] })
   const other = plug('pb', { provides: [prov('transcriber', 'b')] })
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['transcriber'] }), extra, other], { transcriber: 'a' })
-  assert.deepEqual(ids(ctx, []), ['core', 'bookmarks']) // the bookmarks plugin is a Core consumer (P94)
-  assert.deepEqual(ids(ctx, ['cons']), ['core', 'bookmarks', 'cons', 'pa'])
+  assert.deepEqual(ids(ctx, []), ['core']) // always-on plugins (bookmarks, workflows) are filtered out by ids()
+  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pa'])
   ctx.settings.put({ capabilities: { transcriber: 'b' } }, 'owner')
-  assert.deepEqual(ids(ctx, ['cons']), ['core', 'bookmarks', 'cons', 'pb'])
+  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pb'])
   cleanup()
 })
 
 test('two consumers of one slot bring the provider in once', () => {
   const { ctx, cleanup } = mk([plug('c1', { consumes: ['transcriber'] }), plug('c2', { consumes: ['transcriber'] }), plug('pa', { provides: [prov('transcriber', 'a')] })], { transcriber: 'a' })
-  assert.deepEqual(ids(ctx, ['c1', 'c2']), ['core', 'bookmarks', 'c1', 'c2', 'pa'])
+  assert.deepEqual(ids(ctx, ['c1', 'c2']), ['core', 'c1', 'c2', 'pa'])
   cleanup()
 })
 
@@ -192,15 +192,15 @@ test('an agent-slot provider is available while a daemon of its platform is pair
   const { ctx, cleanup } = mk([]) // the real `mac` plugin consumes local-exec and provides zsh (darwin)
   const cons = ctx.plugins.get('mac')!
   assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Tabs desktop app on it" })
-  assert.deepEqual(ids(ctx, ['mac']), ['core', 'bookmarks'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core'])
   hello(ctx, 'm1', 'linux') // the sh provision runs on Linux
   assert.equal(ctx.plugins.status(cons).state, 'ready')
   hello(ctx, 'm2', 'darwin')
   assert.equal(ctx.plugins.status(cons).state, 'ready')
-  assert.deepEqual(ids(ctx, ['mac']), ['core', 'bookmarks', 'mac'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 }) // offline: still paired, so the Bot's tools (and its cached prefix) do not flap
   assert.equal(ctx.plugins.status(cons).state, 'ready')
-  assert.deepEqual(ids(ctx, ['mac']), ['core', 'bookmarks', 'mac'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
   cleanup()
 })
 

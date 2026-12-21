@@ -71,11 +71,13 @@ const READ_CAP = 8000
  * new output (and for `until` to match it, when given) up to that long, so a Bot can watch a build or a prompt without polling.
  */
 export async function readTerminal(botId: string, shells: OwnerShell[], id: string, o: { after?: number; waitSec?: number; until?: string; signal?: AbortSignal } = {}): Promise<{ text: string; next: number; ended: boolean; matched?: boolean }> {
+  // ponytail: a Bot-typed pattern runs on the server's thread: short, no nested quantifiers, tested on the tail only; a real time budget (worker) if this is ever not enough
+  if (o.until && (o.until.length > 200 || /\([^)]*[+*][^)]*\)[+*{]/.test(o.until))) throw new Error('until: use a short pattern without nested repeats')
   const sh = handed(botId, shells, id)
   const re = o.until ? new RegExp(o.until, 'i') : undefined
   const from = o.after ?? Math.max(sh.base, sh.base + sh.text.length - READ_CAP)
   const since = (): string => { const at = Math.max(from, sh.base) - sh.base; return sh.text.slice(at) }
-  const done = (): boolean => !shellLive(sh) || (re ? re.test(clean(since())) : since().length > 0)
+  const done = (): boolean => !shellLive(sh) || (re ? re.test(clean(since()).slice(-READ_CAP)) : since().length > 0)
   const wait = Math.min(Math.max(0, o.waitSec ?? 0), 120) * 1000
   if (wait && !done()) {
     await new Promise<void>((res) => {
@@ -87,5 +89,5 @@ export async function readTerminal(botId: string, shells: OwnerShell[], id: stri
   }
   const raw = since()
   const text = clean(raw)
-  return { text: text.length > READ_CAP ? `\u2026${text.slice(-READ_CAP)}` : text, next: sh.base + sh.text.length, ended: !shellLive(sh), ...(re ? { matched: re.test(text) } : {}) }
+  return { text: text.length > READ_CAP ? `\u2026${text.slice(-READ_CAP)}` : text, next: sh.base + sh.text.length, ended: !shellLive(sh), ...(re ? { matched: re.test(text.slice(-READ_CAP)) } : {}) }
 }

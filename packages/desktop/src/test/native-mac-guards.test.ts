@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { test } from 'node:test'
+import { DECORATIVE_OPACITY_RE, keepsOutlineNone, TITLE_RE } from '../../../../scripts/nm-s1-sweep.mjs'
 
 const SRC = new URL('../renderer/src/', import.meta.url).pathname
 const MAIN = new URL('../main/', import.meta.url).pathname
@@ -63,7 +64,7 @@ const merge = (...cs: Counts[]): Counts => { const c: Counts = {}; for (const x 
 const tsCount = (files: string[], re: RegExp, suffix = ''): Counts => { const c: Counts = {}; for (const f of files) add(c, f + suffix, (read(f).match(re) ?? []).length); return c }
 
 // ---------- the guards ----------
-const ART = /(^|\/)(tokens-art\.css|AvatarParts\.tsx|Pebble\.tsx|TermView\.tsx|CalendarGallery\.tsx)$/
+const ART = /(^|\/)(tokens-art\.css|artColors\.ts|AvatarParts\.tsx|Pebble\.tsx|TermView\.tsx|CalendarGallery\.tsx)$/
 const LINK = /(^|[\s,>+~(])a(\[|:|\.|,|\s|$)|\.link\b|link-btn|ext-link|\.md a/
 const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[] = [
   { id: 'G-01', what: 'cursor: pointer outside links', hint: 'NM-010: arrow everywhere except links', measure: () => merge(
@@ -85,20 +86,21 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
     countBy(decls((p, v) => /\b(rgba?|hsla?)\(/i.test(v), (r) => ART.test(r.f)), (x) => x.r.f + '#rgb'),
     (() => { const c: Counts = {}; for (const f of TS.filter((x) => x.endsWith('.tsx') || x.endsWith('.ts')).filter((x) => !ART.test(x))) add(c, f + '#ts', (read(f).match(/['"`]#[0-9a-f]{3,8}['"`]/gi) ?? []).length); return c })()) },
   { id: 'G-05', what: 'font-size that is not a --t-* token', hint: 'NM-002: var(--t-N)', measure: () => {
-    const bad = decls((p, v) => p === 'font-size' && !/^(var\(--t-\d+\)|inherit|initial|unset|0)$/.test(v) && !/^(xx?-)?(small|medium|large)|smaller|larger$/.test(v))
+    const bad = decls((p, v) => p === 'font-size' && !/^(var\(--t-\d+\)|var\(--prompt-fs, var\(--t-\d+\)\)|inherit|initial|unset|0)$/.test(v) && !/^(xx?-)?(small|medium|large)|smaller|larger$/.test(v))
     const kind = (v: string) => (/var\(--fs-/.test(v) ? 'fs' : /^[\d.]+px$/.test(v) && !v.includes('.') ? 'px' : 'other')
     return countBy(bad, (x) => `${x.r.f}#${kind(x.d.v)}`) } },
   { id: 'G-06', what: 'outline: 2px, outline: none|0, --info rings', hint: 'NM-006: one global focus ring', measure: () => merge(
     countBy(decls((p, v) => p === 'outline' && /^2px\b/.test(v)), (x) => x.r.f + '#2px'),
-    countBy(decls((p, v) => p === 'outline' && /^(none|0)\b/.test(v)), (x) => x.r.f + '#none'),
+    // outline none|0 stays on a :focus replacement rule, a text field in a bordered container and a container that takes programmatic focus (keepsOutlineNone, scripts/nm-s1-sweep.mjs)
+    countBy(decls((p, v) => p === 'outline' && /^(none|0)\b/.test(v), (r) => keepsOutlineNone(r.sel)), (x) => x.r.f + '#none'),
     countBy(decls((p, v) => p === 'outline' && /--info/.test(v)), (x) => x.r.f + '#info')) },
   { id: 'G-07', what: 'transform or scale inside an :active rule', hint: 'NM-013: press is a fill, not a scale', measure: () =>
     countBy(RULES.filter((r) => r.sel.includes(':active') && r.decls.some((d) => d.p === 'transform' || d.p === 'scale')).map((r) => ({ r }))) },
   { id: 'G-08', what: 'opacity dimming outside keyframes and image fades', hint: 'NM-062: --label-3/4 or --fill-disabled', measure: () =>
-    countBy(decls((p, v) => p === 'opacity' && /^0?\.\d+$/.test(v), (r) => inKeyframes(r) || /img|image|fade|avatar|crewmate/i.test(r.sel))) },
+    countBy(decls((p, v) => p === 'opacity' && /^0?\.\d+$/.test(v), (r) => inKeyframes(r) || DECORATIVE_OPACITY_RE.test(r.sel))) },
   { id: 'G-09', what: 'font weight 700+ and 600', hint: 'NM-002: 400, and 600 only on titles', measure: () => merge(
     countBy(decls((p, v) => p === 'font-weight' && /^(7|8|9)00$|^bold(er)?$/.test(v)), (x) => x.r.f + '#700'),
-    countBy(decls((p, v) => p === 'font-weight' && v === '600'), (x) => x.r.f + '#600')) },
+    countBy(decls((p, v) => p === 'font-weight' && v === '600', (r) => TITLE_RE.test(r.sel)), (x) => x.r.f + '#600')) }, // 600 stays on titles, section headers, strong/b and the selected row
   { id: 'G-10', what: 'letter-spacing and uppercase text in chrome', hint: 'NM-002', measure: () => merge(
     countBy(decls((p, v) => p === 'letter-spacing' && !/^(0|0px|normal|inherit)$/.test(v)), (x) => x.r.f + '#spacing'),
     countBy(decls((p, v) => p === 'text-transform' && v === 'uppercase'), (x) => x.r.f + '#uppercase')) },

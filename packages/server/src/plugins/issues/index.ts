@@ -7,7 +7,7 @@ const GUIDE = 'Issues: list_issues and read_issue read the owner\'s trackers (Gi
 /** Issues page, edits, connections and Bot issue tools (git-review-61..65). Linear and Jira run against their APIs with a saved key; unverified against real accounts. Off until enabled on a Bot. */
 const issues: PluginManifest = {
   id: 'issues', name: 'Issues', icon: 'branch', version: '1.0.0',
-  description: 'Issues across GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira: a page to browse, filter, edit and comment, issues linked to coding sessions, and tools for Bots. Needs gh, glab, tea or az signed in, or a saved Linear key or Jira token; unverified',
+  description: 'Issues across GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira: browse, edit, comment',
   tools: issueTools, hot: [], outbound: ['create_issue', 'comment_on_issue', 'set_issue_state'], untrusted: ['list_issues', 'read_issue', 'list_thread_issues'],
   defaultEnabled: false, guide: GUIDE, routes: issueRoutes,
 }

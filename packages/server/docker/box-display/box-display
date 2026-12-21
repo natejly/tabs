@@ -10,6 +10,7 @@ fail() { echo "$1" >&2; [ -n "$2" ] && tail -n 5 "$2" >&2 2>/dev/null; exit 1; }
 up Xvfb || { rm -f /tmp/.X1-lock /tmp/.X11-unix/X1; (nohup Xvfb :1 -screen 0 1280x800x24 -nolisten tcp -ac >$L/xvfb.log 2>&1 &); }
 for i in $(seq 1 300); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; [ $i -gt 10 ] && { up Xvfb || break; }; sleep 0.2; done
 xdotool getdisplaygeometry >/dev/null 2>&1 || fail "the display did not start ($(up Xvfb && echo 'Xvfb was still not answering after 60 s' || echo 'Xvfb exited'))" $L/xvfb.log
+box-a11y-bus >/dev/null 2>&1 || true # chrome's own accessibility bus (best effort; an image without it still runs)
 up openbox || (nohup openbox >$L/openbox.log 2>&1 &)
 xsetroot -solid '#3b4252' # a visible desktop: "nothing open" must not look like a broken (black) screen
 up tint2 || (nohup tint2 -c /etc/xdg/tint2/tint2rc >$L/tint2.log 2>&1 &)
