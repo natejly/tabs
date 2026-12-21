@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentForDigit, CHEAT_SHEET, shortcutLabel } from '../renderer/src/lib/shortcuts'
+import { agentForDigit, CHEAT_SHEET, shortcutLabel, sidebarKeyLabel } from '../renderer/src/lib/shortcuts'
 
 test('labels come from the registry', () => {
   assert.equal(shortcutLabel('stage'), 'I')
@@ -10,6 +10,12 @@ test('labels come from the registry', () => {
   assert.equal(shortcutLabel('dev'), null, 'Dev mode (⌘⌥⇧D) has Option: no badge')
   assert.equal(shortcutLabel('agent:3'), '3')
   assert.equal(shortcutLabel('agent:0'), null)
+})
+test('KB-1: the Settings sidebar line names every key of the platform', () => {
+  const mac = sidebarKeyLabel(true), other = sidebarKeyLabel(false)
+  for (const k of ['⌘B', '⌘\\', '⌃⌘S']) assert.ok(mac.includes(k), k)
+  assert.ok(other.includes('Ctrl+B') && other.includes('Ctrl+\\') && !other.includes('⌃⌘S'))
+  assert.ok(CHEAT_SHEET.flatMap((g) => g.rows).some(([k, d]) => k === 'Mod B / Mod \\' && d.includes('⌃⌘S')))
 })
 test('digit maps to sidebar position', () => {
   assert.equal(agentForDigit('1', ['a', 'b']), 'a')
@@ -35,6 +41,7 @@ test('every app chord has a description in the one registry the sheet, Settings,
   const sheetKey = (c: string) => c.replace(/\+(?=.)/g, ' ').replace(/\bAlt\b/, 'Opt').replace('ArrowUp', 'Up').replace('ArrowDown', 'Down')
   for (const [id, c] of Object.entries(APP_CHORDS)) {
     if (/^(agent|section):\d$/.test(id)) continue // ranges: Mod 1-9, Ctrl 1-3
+    if (id === 'sidebar2') continue // ⌃⌘S is Mac only: named in the description of the Mod B row (checked in the KB-1 test), not a key cap that would read "Ctrl Ctrl S" elsewhere
     assert.ok(keys.has(sheetKey(c)), `${id} (${c}) has no row in CHEAT_SHEET`)
   }
   assert.ok(keys.has('Mod 1-9') && keys.has('Ctrl 1-3'))

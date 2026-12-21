@@ -218,8 +218,7 @@ Use Cmd on Mac, Ctrl elsewhere.
 - Cmd+T: new tab, a blank page to pick a Bot, browser, file, canvas or local page.
 - Cmd+W: close the open tab (a file with unsaved changes asks first). A Bot's chat is not a tab: Cmd+W does nothing on it unless the window is split, where it closes the focused tile. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the tab. In a pop-out window Cmd+W closes that window.
 - Cmd+Shift+W: close the window (Cmd+W no longer does).
-- Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B steps the sidebar through full, icons only and hidden, then back to full.
-- Cmd+, : Settings.
+- Cmd+B or Cmd+\ : hide or show the sidebar (Ctrl+Cmd+S does the same; View > Hide Sidebar shows Cmd+B; also the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window.- Cmd+, : Settings.
 - Cmd+. : stop the current run.
 - Option+Space: quick entry from any app (change it in Settings > Voice).
 - Escape: end a `/talk` call while one is running.
