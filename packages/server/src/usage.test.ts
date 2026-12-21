@@ -98,3 +98,76 @@ test('an OpenAI cache write is billed at 1.25x input, a read at the model cr', (
   assert.equal(estimateUsd('openai:gpt-6.1-terra', { ...z, cacheWrite: 1e6 }), 1.25)
   assert.equal(estimateUsd('openai:gpt-6.1-terra', { ...z, cacheRead: 1e6 }), 0.05)
 })
+
+test('isPaused: a daily-cap pause lifts when the cap is raised or Stop at the limit is turned off; still over the cap stays paused', () => {
+  const cfg = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0, dailyUsdPerBot: 0.01 } }
+  const db = new Database(':memory:')
+  db.exec('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)') // the pause flags live in the key-value table
+  const u = new Usage(db as never, () => cfg)
+  u.now = () => Date.parse('2026-10-26T12:00:00Z')
+  u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
+  assert.equal(u.check('x', { source: 'routine' })?.scope, 'bot')
+  u.pause('x', { daily: true })
+  assert.equal(u.isPaused('x'), true) // still over its cap
+  cfg.budget = { ...cfg.budget, dailyUsdPerBot: 1_000_000 } // raised
+  assert.equal(u.isPaused('x'), false)
+  cfg.budget = { ...cfg.budget, dailyUsdPerBot: 0.01 }
+  assert.equal(u.isPaused('x'), false, 'cleared for good, not re-paused by a read')
+  u.pause('x', { daily: true })
+  assert.equal(u.isPaused('x'), true)
+  cfg.budget = { ...cfg.budget, hardStop: false }
+  assert.equal(u.isPaused('x'), false)
+  u.pause('x') // a Bot computer's own limit is not a daily-cap pause: it stays until tomorrow
+  assert.equal(u.isPaused('x'), true)
+})
+
+test('isPaused: a daily pause and a plain pause on one key never drop each other, in either order, per Bot and global', () => {
+  const cfg = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0.01, dailyUsdPerBot: 0.01 } }
+  const db = new Database(':memory:')
+  db.exec('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)')
+  const u = new Usage(db as never, () => cfg)
+  let now = Date.parse('2026-10-26T12:00:00Z')
+  u.now = () => now
+  u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
+  const lift = () => { cfg.budget = { ...cfg.budget, dailyUsdPerBot: 1_000_000, dailyUsdTotal: 1_000_000 } }
+  const raise = () => { cfg.budget = { ...cfg.budget, dailyUsdPerBot: 0.01, dailyUsdTotal: 0.01 } }
+  for (const key of ['x', '']) {
+    for (const order of ['plain-daily', 'daily-plain']) {
+      raise(); u.clearPauses(); now = Date.parse('2026-10-26T12:00:00Z')
+      if (order === 'plain-daily') { u.pause(key); u.pause(key, { daily: true }) } else { u.pause(key, { daily: true }); u.pause(key) }
+      assert.equal(u.isPaused('x'), true)
+      lift()
+      assert.equal(u.isPaused('x'), true, `${order} ${key || 'global'}: lifting the daily cap keeps the plain pause`)
+      raise()
+      assert.equal(u.isPaused('x'), true, 'the plain pause is not re-armed as a daily one: still paused')
+      now = Date.parse('2026-10-27T12:00:00Z')
+      assert.equal(u.isPaused('x'), false, 'next day both are clear')
+    }
+  }
+  raise(); u.clearPauses(); now = Date.parse('2026-10-26T12:00:00Z')
+  u.pause('x', { daily: true })
+  lift()
+  assert.equal(u.isPaused('x'), false, 'a daily pause alone lifts at once')
+})
+
+test('OpenAI-table pricing: openai:gpt-5.4 is priced from the OpenAI table; the bare id would be Opus', () => {
+  const u = make()
+  u.record({ agentId: 'a', source: 'codex', model: 'openai:gpt-5.4', tokens: t(1_000_000), billing: 'api_key' })
+  const bare = make()
+  bare.record({ agentId: 'a', source: 'codex', model: 'gpt-5.4', tokens: t(1_000_000), billing: 'api_key' })
+  assert.ok(u.spentToday().total > 0)
+  assert.notEqual(u.spentToday().total, bare.spentToday().total)
+})
+
+test('13: the first record of a day prunes per-call history past retention, and only once a day', () => {
+  const u = make()
+  u.record({ agentId: 'a', model: 'openai:gpt-5', tokens: t(10) })
+  const db = (u as any).db
+  db.prepare('UPDATE usage_calls SET at=?').run(Date.parse('2026-10-26T12:00:00Z') - 100 * 86_400_000)
+  u.record({ agentId: 'a', model: 'openai:gpt-5', tokens: t(10) }) // same day: no second prune
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM usage_calls').get() as { n: number }).n, 2)
+  u.now = () => Date.parse('2026-10-27T12:00:00Z')
+  u.record({ agentId: 'a', model: 'openai:gpt-5', tokens: t(10) }) // next day: the old row goes (the two recent ones stay)
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM usage_calls').get() as { n: number }).n, 2)
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM usage_calls WHERE at<?').get(Date.parse('2026-10-26T12:00:00Z') - 90 * 86_400_000) as { n: number }).n, 0)
+})

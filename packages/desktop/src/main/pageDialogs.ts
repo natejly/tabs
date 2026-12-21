@@ -1,12 +1,12 @@
 import { t, tn } from '../shared/i18n'
-import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { externalAllowed, externalAppName, externalDetail, externalRemembers, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { isGuestHanded } from './handedGuests'
 import { authTitle, dialogHeading, makeDialogGuard } from '../shared/pageDialogs'
 import { botAuth } from './botAuth'
-import { wantVibrancy } from './window'
+import { wantVibrancy, windowBg } from './window'
 import { isBotSession, isWebSession } from './web'
 import { isPrivateSession } from './privateSession'
 import { activeDownloads } from './downloads'
@@ -85,7 +85,7 @@ function sheet(wc: WebContents, height: number, title: string, body: string, scr
   return new Promise((resolve) => {
     const parent = winOf(wc), vibrant = wantVibrancy()
     const win = new BrowserWindow({ width: 380, height, resizable: false, minimizable: false, maximizable: false, modal: !!parent, ...(parent ? { parent } : {}), title, show: false,
-      backgroundColor: vibrant ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#2b2b2b' : '#f2f2f2', ...(vibrant && { vibrancy: 'popover' as const, visualEffectState: 'active' as const }),
+      backgroundColor: vibrant ? '#00000000' : windowBg(), ...(vibrant && { vibrancy: 'popover' as const, visualEffectState: 'active' as const }),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, javascript: true } })
     let done = false
     const finish = (v: unknown): void => { if (done) return; done = true; resolve(v); if (!win.isDestroyed()) win.destroy() }
@@ -98,7 +98,7 @@ function sheet(wc: WebContents, height: number, title: string, body: string, scr
       void win.webContents.executeJavaScript('window.__r').then((v: unknown) => finish(v ?? null), () => finish(null))
     })
     const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>:root{color-scheme:light dark}body{font:13px -apple-system,system-ui,sans-serif;margin:16px;color:CanvasText;background:${vibrant ? 'transparent' : 'Canvas'}}h1{font-size:13px;font-weight:600;margin:0 0 4px}p{margin:0 0 10px;opacity:.75;word-break:break-word;white-space:pre-wrap;max-height:90px;overflow:auto}
+<style>:root{color-scheme:light dark}body{font:13px system-ui;margin:16px;color:CanvasText;background:${vibrant ? 'transparent' : 'Canvas'}}h1{font-size:13px;font-weight:600;margin:0 0 4px}p{margin:0 0 10px;opacity:.75;word-break:break-word;white-space:pre-wrap;max-height:90px;overflow:auto}
 label{display:block;margin:8px 0 2px}input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:5px 7px;font:inherit;border-radius:6px;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);background:color-mix(in srgb,Canvas 70%,transparent);color:inherit}
 .chk{display:flex;gap:6px;align-items:center;margin-top:10px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}button{font:inherit;padding:4px 14px;border-radius:6px}button[type=submit]{background:AccentColor;color:AccentColorText;border:0}</style>
 ${body}<script>window.__r=null;const done=v=>{window.__r=v;document.title='DONE'};addEventListener('keydown',e=>{if(e.key==='Escape')done(null)});${script}</script>`

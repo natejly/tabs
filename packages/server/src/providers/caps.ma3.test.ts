@@ -104,3 +104,32 @@ test('MA-3 14: the family tables live in caps.ts only', () => {
     assert.ok(!/provider === 'cursor'|provider === 'grok'/.test(src) || !f.endsWith('computer/index.ts'), `${f} gates by provider name`)
   }
 })
+
+test('MA-3 16: gemma3 1b and 270m are text-only; 4b, 12b, 27b, gemma3n and bare gemma3 keep reading images', () => {
+  noteModels([{ id: 'local:gemma3:12b', label: 'g' }] as ModelInfo[]) // test 3 listed this id with vision false; the registry outlives a test
+  for (const id of ['gemma3:1b', 'gemma3:270m', 'gemma-3-1b-it', 'gemma-3-270m', 'gemma3:1b-it-qat']) {
+    assert.equal(capsOf(`local:${id}`).vision, false, id)
+    assert.equal(capsInfo(`local:${id}`).visionKnown, true, id)
+  }
+  for (const id of ['gemma3:4b', 'gemma3:12b', 'gemma3:27b', 'gemma-3-4b-it', 'gemma-3-27b', 'gemma3n:e4b', 'gemma3:latest', 'gemma3']) {
+    assert.equal(capsOf(`local:${id}`).vision, true, id)
+  }
+})
+
+test('MA-3 17: imageResults follows the resolved vision (override, then list), both directions', () => {
+  // owner says a vision model cannot read images: no images in tool results
+  setModelConfig(undefined, { 'local:llava:13b': { vision: false } })
+  assert.equal(capsOf('local:llava:13b').vision, false)
+  assert.equal(capsOf('local:llava:13b').imageResults, false)
+  // owner says an unknown model can: tool results carry them
+  setModelConfig(undefined, { 'local:some-new-model': { vision: true } })
+  assert.equal(capsOf('local:some-new-model').imageResults, true)
+  // the host list says vision: true, the owner corrects it to false
+  noteModels([{ id: 'local:listed-vlm', label: 'l', vision: true }] as ModelInfo[])
+  assert.equal(capsOf('local:listed-vlm').imageResults, true)
+  setModelConfig(undefined, { 'local:listed-vlm': { vision: false } })
+  assert.equal(capsOf('local:listed-vlm').imageResults, false)
+  // an explicit imageResults override still wins
+  setModelConfig(undefined, { 'local:listed-vlm': { vision: false, imageResults: true } })
+  assert.equal(capsOf('local:listed-vlm').imageResults, true)
+})

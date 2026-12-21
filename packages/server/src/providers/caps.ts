@@ -59,6 +59,7 @@ const tableWindow = (full: string, provider: string, id: string): number | undef
  */
 const W = '(?:$|[-_.:/0-9])' // a word edge: end of id or a separator, so `vl` never matches inside `shelvl`
 export const VISION_IDS: [RegExp, boolean][] = [
+  [/^gemma-?3[-:_](?:1b|270m)(?![0-9a-z])/, false], // the two text-only Gemma 3 sizes; 4b, 12b, 27b and gemma3n read images
   [/^gemma-?3/, true], [/^qwen[0-9p.]*-?vl(?![a-z])/, true], [/^(?:bak)?llava/, true], [/^llama-?v?3[.p]2-.*vision/, true], [/^llama-?4/, true],
   [/^pixtral/, true], [/^minicpm-?v/, true], [/^internvl/, true], [/^moondream/, true], [/^mistral-small-?(?:3\.[1-9]|[4-9])/, true],
   [/^gpt-4o/, true], [/^gpt-4\.1/, true], [/^gpt-[56]/, true], [/^claude/, true], [/^gemini/, true],
@@ -119,7 +120,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'];
   const pick = <K extends 'tools' | 'documents' | 'parallelTools' | 'imageResults' | 'structuredOutput'>(k: K, listed: boolean | undefined, dflt: boolean): { v: boolean; src: 'override' | 'provider' | 'built-in' } =>
     o?.[k] !== undefined ? { v: o[k]!, src: 'override' } : listed !== undefined ? { v: listed, src: 'provider' } : { v: dflt, src: 'built-in' }
   const tools = pick('tools', l?.tools, b.tools), documents = pick('documents', undefined, b.documents), parallel = pick('parallelTools', undefined, b.parallelTools)
-  const imageResults = pick('imageResults', b.imageResults === undefined ? l?.vision : undefined, b.imageResults ?? !!vision)
+  const imageResults = pick('imageResults', undefined,b.imageResults ?? !!vision)
   const structured = pick('structuredOutput', undefined, b.structuredOutput)
   const from: ModelCapsInfo['from'] = {
     contextWindow: o?.contextWindow ? 'override' : l?.contextWindow ? 'provider' : table ? 'built-in' : 'default',
