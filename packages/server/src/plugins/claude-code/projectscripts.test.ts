@@ -5,7 +5,8 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Hono } from 'hono'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { runAutomatic } from './projectactions.js'
+import { runAutomatic, setupPlan } from './projectactions.js'
+import { beginSetup, queueSetupActions, setupView } from './wtsetup.js'
 import { commandHash } from './projectfile.js'
 import { config, saveConfig, type Rec } from './store.js'
 import { sessionRoutes } from './routes.sessions.js'
@@ -49,6 +50,28 @@ test('sec-7-07: a pinned command runs; once the file changes the new text is ski
     assert.equal(fs.existsSync(marker), false, 'the changed command did not run')
     assert.equal(t.notes().filter((x) => /automatic command changed/.test(x)).length, 1)
   } finally { fs.rmSync(marker, { force: true }); t.cleanup() }
+})
+
+test('sec-7-07: the setup stage names the pinned command as running and the unpinned one as waiting', () => {
+  const t = setup('echo pinned', [commandHash('echo pinned')])
+  try {
+    fs.writeFileSync(path.join(t.root, '.tabs', 'project.json'), JSON.stringify({ actions: [
+      { id: 'a', name: 'Pinned', command: 'echo pinned', runOnWorktreeCreate: true },
+      { id: 'b', name: 'Unpinned', command: 'echo other', runOnWorktreeCreate: true },
+    ] }))
+    const plan = setupPlan(config(t.ctx).repos[0]!)
+    assert.deepEqual(plan, { run: ['Pinned'], waiting: ['Unpinned'] })
+    const c = {} as never
+    queueSetupActions(plan.run, beginSetup(c, 'qfm-stage-1'), plan.waiting)
+    const tail = setupView(c, 'qfm-stage-1')!.tail!
+    assert.match(tail, /Pinned: runs right after/)
+    assert.match(tail, /Unpinned: waiting for your approval in Settings > Projects/)
+    assert.doesNotMatch(tail, /Unpinned: runs/)
+    const none = setupPlan({ path: t.root })
+    assert.deepEqual(none.run, [])
+    queueSetupActions(none.run, beginSetup(c, 'qfm-stage-2'), none.waiting)
+    assert.match(setupView(c, 'qfm-stage-2')!.tail!, /waiting for your approval/)
+  } finally { t.cleanup() }
 })
 
 test('sec-7-07: the approve route pins what the file says now (owner only); a device is refused', async () => {

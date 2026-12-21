@@ -34,6 +34,13 @@ export async function runProjectAction(ctx: Ctx, s: Rec, a: ProjectAction, trigg
   return a.autoOpenPreview ? Promise.race([first, run]) : run
 }
 
+/** sec-7-07: which on-create commands will run by themselves (their exact command is pinned) and which wait for the owner's approval. Pure; runAutomatic applies the same test. */
+export function setupPlan(repo: { path: string; projectScriptHashes?: string[] }): { run: string[]; waiting: string[] } {
+  const pinned = new Set(repo.projectScriptHashes ?? [])
+  const autos = readProjectFile(repo.path).filter((a) => a.runOnWorktreeCreate)
+  return { run: autos.filter((a) => pinned.has(commandHash(a.command))).map((a) => a.name), waiting: autos.filter((a) => !pinned.has(commandHash(a.command))).map((a) => a.name) }
+}
+
 /** The automatic runs (`runOnWorktreeCreate` / `runOnSettle`), skipped unless the repo switched project scripts on and the owner started an untainted session. */
 export async function runAutomatic(ctx: Ctx, s: Rec, trigger: 'worktree-create' | 'settle'): Promise<void> {
   const repo = repoOf(ctx, s.repoId)

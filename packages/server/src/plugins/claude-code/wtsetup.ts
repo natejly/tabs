@@ -71,8 +71,10 @@ export async function nestedRefusal(dir: string): Promise<string | undefined> {
 }
 
 /** The project file's on-create actions run once the agent is up (their output lands in the session), so this stage only says which are queued; skipped when none are. */
-export function queueSetupActions(names: string[], setup: Setup): void {
-  if (names.length) setup.stage('script', `${names.join(', ')}: runs right after the agent starts, output in the session`)
+export function queueSetupActions(names: string[], setup: Setup, waiting: string[] = []): void {
+  const wait = waiting.length ? `${waiting.join(', ')}: waiting for your approval in Settings > Projects` : ''
+  if (names.length) setup.stage('script', `${names.join(', ')}: runs right after the agent starts, output in the session${wait ? `. ${wait}` : ''}`)
+  else if (wait) setup.stage('script', wait)
   else setup.skip('script')
 }
 
