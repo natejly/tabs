@@ -2503,8 +2503,10 @@ export interface DesktopApi {
   onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
   /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
   onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
+  /** NM-005: the window's key state from main (BrowserWindow focus and blur, which also see a focused <webview> guest). */
+  onWindowKey?(cb: (key: boolean) => void): () => void
   /** NM-003/NM-004: the macOS colours (`--sys-*`, `#rrggbb[aa]`) and accent, on load, on focus and when the system changes them. */
-  onSystemLook?(cb: (l: { colors: Record<string, string>; accent: { accent: string; fg: string; graphite: boolean; multicolor: boolean }; dark: boolean }) => void): () => void
+  onSystemLook?(cb: (l: { colors: Record<string, string>; accent: { accent: string; fg: string; graphite: boolean; multicolor: boolean }; dark: boolean; hour12?: boolean; locale?: string }) => void): () => void
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>

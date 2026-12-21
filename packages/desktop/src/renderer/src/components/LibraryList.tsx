@@ -13,13 +13,13 @@ import { FileMenu } from './FileMenu'
 import { Icon } from './icons'
 import { InlineName } from './InlineName'
 import { ExternalMenu } from './LibraryCard'
-import { clock } from '../lib/timeFormat'
+import { clock, dayText } from '../lib/timeFormat'
 import { t, tn, localeTag } from '../../../shared/i18n'
 
 const when = (ms: number): string => {
   if (!ms) return ''
   const d = new Date(ms), now = new Date()
-  const day = d.toLocaleDateString(localeTag(), { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+  const day = dayText(d, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
   return d.toDateString() === now.toDateString() ? clock(d) : day
 }
 
