@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
-import type { MeshJoinResponse, MeshView } from '@boathouse/protocol'
+import type { MeshJoinResponse, MeshServer, MeshView } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
@@ -101,6 +101,18 @@ test('link: only a mesh code links; a mesh token reaches only the peer routes; o
     assert.equal((await a.json('PUT', '/api/mesh/self', { main: true })).body.main, true)
     assert.equal((await b.json<MeshView>('GET', '/api/mesh')).body.servers[0]!.main, false)
   } finally { a.close(); b.close() }
+})
+
+test('self lists the https serve name before the plain-http tailnet addresses', async () => {
+  const a = await node('mac')
+  try {
+    setMeshEnv(a.ctx, { dns: 'mac.tail1234.ts.net', tailnetIp: '100.64.1.2', port: 4100 })
+    assert.equal((await a.json('POST', '/api/devices/pair/start', { url: 'https://mac.tail1234.ts.net' })).status, 200)
+    const res = await a.json<MeshView>('GET', '/api/mesh') // the owner reads its own entry here; /api/mesh/self takes a link token only
+    assert.equal(res.status, 200)
+    const self = res.body.servers.find((s) => s.self)!
+    assert.deepEqual(self.addresses.map((x) => x.kind), ['serve', 'magicdns', 'tailnet'])
+  } finally { a.close() }
 })
 
 test('discovery and join: the phone sees both servers, joins once, and revoking on either side kills every token', async () => {
