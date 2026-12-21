@@ -131,7 +131,7 @@ test('backdrop blur only on the named surfaces (Quick panel, top rail, plan dock
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|g-edge|settings-scrim|web-find|fp/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|settings-scrim|web-find|fp/, `${name}: ${d}`)
     }
 })
 
@@ -255,7 +255,7 @@ test('glass is gated: every rule in the glass files starts with html.glass, no -
   }
 })
 
-test('glass blur budget: only .g-surface, .g-edge and the Settings scrim blur, and the sidebar spends none', () => {
+test('glass blur budget: only .g-surface and the Settings scrim blur, and the sidebar spends none', () => {
   for (const f of glassFiles) for (const r of rules(f.css)) {
     if (!/backdrop-filter\s*:\s*blur/.test(r.body)) continue
     for (const s of r.sel.split(',')) assert.match(s.trim(), /\.(g-(surface|edge)|settings-scrim)\b/, `${f.name}: ${s}`)
