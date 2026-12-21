@@ -113,7 +113,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/apps/google/outbox/:id/send-now': 'owner',
   'POST /api/apps/mcp/local': 'owner',
   'PUT /api/apps/mcp/servers/:id': 'owner',
-  'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'POST /api/apps/mcp/servers/:id/restart': 'owner',
   // handler calls denyNonOwner(c) first (INT-2 trust switch)
   'PUT /api/apps/mcp/servers/:id/trust': 'owner',
