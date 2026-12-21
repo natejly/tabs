@@ -25,9 +25,11 @@ test('active rail tile: a soft Bot-tinted square, no ring, glow or bar', async (
   await page.locator('.rail-bot').first().click()
   const t = await page.locator('.rail-tile.rail-bot.active').first().evaluate((e) => {
     const b = getComputedStyle(e, '::before'); const c = getComputedStyle(e)
-    return { shadow: c.boxShadow, outline: c.outlineStyle, radius: c.borderTopLeftRadius, bar: b.content, bg: c.backgroundColor }
+    return { shadow: c.boxShadow, glass: document.documentElement.classList.contains('glass'), outline: c.outlineStyle, radius: c.borderTopLeftRadius, bar: b.content, bg: c.backgroundColor }
   })
-  expect(t).toMatchObject({ shadow: 'none', outline: 'none', radius: '16px', bar: 'none' })
+  // Liquid Glass (LG-RAIL) draws the plate with a 1 px keyline and the rim; classic has no ring at all.
+  if (t.glass) expect(t.shadow).toMatch(/ 0px 0px 0px 1px$/); else expect(t.shadow).toBe('none')
+  expect(t).toMatchObject({ outline: 'none', radius: '16px', bar: 'none' })
   expect(t.bg).not.toBe('rgba(0, 0, 0, 0)') // the tint
 })
 
