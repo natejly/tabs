@@ -39,6 +39,8 @@ test('over the real local client: max_tokens, stop, stream false, no tools and n
     let raw = ''
     req.on('data', (d) => (raw += d))
     req.on('end', () => {
+      // TAB-2b's client first probes the server with body-less GETs (/api/version, /props) and tries a native wire: only the chat wire is under test here.
+      if (req.method !== 'POST' || !req.url?.endsWith('/chat/completions')) { res.statusCode = 404; res.end('{}'); return }
       seen.push(JSON.parse(raw))
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify({ choices: [{ message: { content: 'bar(1)' }, finish_reason: 'stop' }], usage: { prompt_tokens: 9, completion_tokens: 3 } }))
