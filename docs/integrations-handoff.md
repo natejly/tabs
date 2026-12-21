@@ -7,9 +7,9 @@ Build `49c6c2cfd` includes the registry, tool risk checks, catalog, connection f
 | [Notion](https://developers.notion.com/docs/mcp) | Open Connect, review the requested access and choose Sign in. | Authorize a test workspace, read one shared page, disconnect and confirm access ends. |
 | [Slack](https://docs.slack.dev/ai/mcp-server/) | Open Setup and use the provided manifest for an internal app. Sign in stays disabled until the app credentials are configured. | Have the workspace owner approve the app, then test a permitted search and revoke access. |
 | [Gmail](https://developers.google.com/workspace/gmail/api/auth/scopes) | Open Gmail to reach Google Workspace. Use the existing Google account flow and grant only the needed access. | Check account selection and read a test thread. Keep send approval separate. |
-| [Apple container](apple-container-eval.md) | The optional Bot computer backend is separate from account integrations. Docker remains the default. This Mac has no `container` executable. | Use the current [signed release](https://github.com/apple/container/releases) if installing. Check startup, a disposable Bot computer, screen control and teardown before switching defaults. |
+| [Apple container](apple-container-eval.md) | Homebrew installed Apple container 1.8.0 on the development Mac. Tabs detected it as running and a disposable Alpine container ran and exited successfully. | Check the full Bot image, screen control and teardown on the intended host. |
 
-The isolated desktop tests open the Notion and Slack dialogs and navigate to Google Workspace. Server fixtures cover setup, Google mail, account selection and the integration lifecycle. No workspace was authorized and no container runtime was installed during these checks.
+The isolated desktop tests open the Notion and Slack dialogs and navigate to Google Workspace. Server fixtures cover setup, Google mail, account selection and the integration lifecycle. No workspace was authorized. The runtime smoke test was separate from the isolated tests and left no running containers.
 
 ## Which computer runs the container?
 
