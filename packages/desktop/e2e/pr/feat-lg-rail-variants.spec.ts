@@ -53,6 +53,8 @@ for (const v of VARIANTS) {
         expect(c.x >= b.rail.x - 0.5 && c.x + c.w <= b.rail.x + b.rail.w + 0.5, `${v.name} ${label}: ${c.name} inside the rail's width`).toBe(true)
         expect(c.y >= b.list.y + b.list.h - 0.5, `${v.name} ${label}: ${c.name} below the Bot list`).toBe(true)
       }
+      await expect(page.getByText('Starting Tabs…')).toHaveCount(0) // the start-up veil dims the whole window after a reload: shoot only once it is gone
+      await page.waitForTimeout(400)
       await page.screenshot({ path: shotPath('lg-rail', 'r4', `${v.name}-${label}-window.png`) })
       await page.screenshot({ path: shotPath('lg-rail', 'r4', `${v.name}-${label}-rail.png`), clip: { x: 0, y: 0, width: Math.min(b.rail.w + 40, 200), height: b.rail.y + b.rail.h } })
     })
