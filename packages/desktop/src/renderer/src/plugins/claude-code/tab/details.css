@@ -20,9 +20,11 @@
 .dp-row.ui-btn, .dp-srv.ui-btn, .dp-chev.ui-btn, .dp-icon-btn.ui-btn, .dp-row, .dp-srv, .dp-chev, .dp-icon-btn { font: inherit; border: 0; background: transparent; color: var(--text-2); text-align: left; }
 .dp-row.ui-btn, .dp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--t-13); font-weight: 500; }
 .dp-row > svg, .dp-srv > svg, .dp-chev > svg, .dp-icon-btn > svg, .dp-trail > svg { flex: none; color: var(--text-3); }
-.dp-srv:hover, .dp-chev:hover, .dp-icon-btn:hover { background: var(--surface-hover); }.dp-row:disabled { cursor: default; color: var(--text-3); }
+.dp-srv:hover, .dp-chev:hover, .dp-icon-btn:hover { background: var(--surface-hover); }
+.dp-row:disabled { cursor: default; color: var(--text-3); }
 .dp-row.static { cursor: default; }
-.dp-row.muted { color: var(--text-3); }.dp-label { flex: 1; min-width: 0; }
+.dp-row.muted { color: var(--text-3); }
+.dp-label { flex: 1; min-width: 0; }
 .dp-trail { display: inline-flex; align-items: center; flex: none; }
 .dp-base { margin-left: 4px; font-weight: 400; color: var(--text-3); }
 .dp-count { flex: none; font-size: var(--t-12); font-weight: 400; color: var(--text-3); }
