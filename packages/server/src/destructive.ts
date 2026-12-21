@@ -79,9 +79,30 @@ const rm = (args: string[]): boolean => {
   return ops.length > 1 || ops.some((o) => GLOB.test(o) || o === '/' || /^(?:~|\$HOME)\/?$/.test(o))
 }
 
-const git = (a: string[]): boolean => {
-  while (a.length && isFlag(a[0])) a = a.slice(['-C', '-c'].includes(a[0]) ? 2 : 1)
-  const [sub, ...r] = a
+/** git's global options that take a value as the next word (`-c k=v`, `-C dir`, `--git-dir x`); the `--opt=value` spelling is one word. */
+const GIT_VALUE_OPT = /^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--exec-path|--super-prefix)$/
+/** A `-c` setting that makes git run a program or another command (an alias, a pager, an editor, a hooks path, a credential or ssh command). */
+const GIT_CFG_RUNS = /^(?:alias\.|core\.(?:\w*command|fsmonitor|pager|editor|hookspath|askpass|attributesfile)|pager\.|sequence\.editor|diff\.external|credential\.helper|protocol\.ext|uploadpack\.|receive\.|gpg\.|filter\.|diff\.\w+\.(?:command|textconv)|merge\.\w+\.driver|include)/i
+/**
+ * The one git subcommand reader: skips every global option (and the value of those that take one) and returns the subcommand, its args, and the `-c`/`--config-env` settings.
+ * `runs`: a setting makes git run a program, so the subcommand shown is not all that runs (callers fail closed).
+ */
+export const gitSub = (args: string[]): { sub: string; rest: string[]; cfg: string[]; runs: boolean } => {
+  const cfg: string[] = []
+  let i = 0
+  for (; i < args.length && isFlag(args[i]); i++) {
+    const x = args[i]
+    if (GIT_VALUE_OPT.test(x)) { if (x === '-c' || x === '--config-env') cfg.push(args[i + 1] ?? ''); i++ } else if (x.startsWith('--config-env=')) cfg.push(x.slice(13))
+    else if (x === '--') break
+  }
+  return { sub: args[i] ?? '', rest: args.slice(i + 1), cfg, runs: cfg.some((c) => GIT_CFG_RUNS.test(c)) }
+}
+
+const git = (all: string[]): boolean => {
+  const { sub, rest: r, runs } = gitSub(all)
+  if (runs) return true
+  if (sub === 'rm') return r.some((x) => x === '--force' || short(x, 'rf') || x === '--recursive')
+  if (sub === 'filter-repo') return true
   if (sub === 'push') return r.some((x) => /^--(?:force|delete|mirror)/.test(x) || short(x, 'fd') || /^\+|^:./.test(x))
   if (sub === 'reset') return r.includes('--hard')
   if (sub === 'clean') return r.some((x) => x === '--force' || short(x, 'fdx'))
@@ -99,8 +120,8 @@ const docker = (a: string[]): boolean => {
   const [s, t] = a.filter((x) => !isFlag(x))
   const fl = (set: string, long: string) => a.some((x) => x === long || short(x, set))
   if (s === 'system' || s === 'container' || s === 'volume') return t === 'prune' || (s === 'volume' && t === 'rm') || (s === 'container' && t === 'rm' && fl('f', '--force'))
-  if (s === 'image') return t === 'prune' && fl('a', '--all')
-  return s === 'rm' && fl('f', '--force')
+  if (s === 'image') return (t === 'prune' && fl('a', '--all')) || t === 'rm'
+  return (s === 'rm' && fl('f', '--force')) || s === 'rmi'
 }
 
 /**
@@ -118,27 +139,30 @@ export const WRAPPERS: Record<string, { val?: RegExp; pos?: number; plain: boole
   chrt: { pos: 1, plain: true }, unbuffer: { plain: true }, chronic: { plain: true },
   sudo: { val: /^(-[ughpCrtUDRT]|--(user|group|host|prompt|close-from|role|type|other-user|chdir|chroot|command-timeout))$/, plain: false },
   doas: { val: /^-[uC]$/, plain: false }, exec: { val: /^-a$/, plain: false }, busybox: { plain: false }, xcrun: { val: /^(-?-sdk|-?-toolchain|--log)$/, plain: false },
-  xargs: { val: /^(-[nIPLdsEa]|--(max-args|replace|max-procs|max-lines|delimiter|max-chars|eof|arg-file))$/, plain: false },
+  xargs: { val: /^(-[nIJPLdsEa]|--(max-args|max-procs|max-lines|delimiter|max-chars|eof|arg-file))$/, plain: false }, // --replace and -i take their word only as `=x` / attached
 }
-const G_NAMES = ['timeout', 'nice', 'env', 'stdbuf', 'nohup', 'xargs', 'time', 'command']
+const G_NAMES = ['timeout', 'nice', 'env', 'stdbuf', 'nohup', 'xargs', 'time', 'command', 'sudo']
 for (const k of G_NAMES) WRAPPERS[`g${k}`] = WRAPPERS[k]! // Homebrew coreutils and findutils spell these with a g
+/** GNU programs Homebrew installs with a g in front (`grm`, `gfind`, `gdd`): the same program, so every check reads the name without it. */
+const G_PROGS = new Set(['rm', 'mv', 'cp', 'dd', 'shred', 'truncate', 'ln', 'chmod', 'chown', 'chgrp', 'find', 'sed', 'awk', 'tee', 'install', 'unlink', 'rmdir', 'kill', 'tar', 'xargs', 'sort', 'uniq', 'du', 'ls', 'cat', 'head', 'tail', 'tree', 'date', 'diff', 'grep', 'stat', 'printf', 'echo', 'readlink', 'mkdir', 'touch', 'split', 'sync', 'sudo'])
+export const gFold = (name: string): string => (name.length > 2 && name[0] === 'g' && G_PROGS.has(name.slice(1)) ? name.slice(1) : name)
 /** Programs that run a command line whose grammar peel does not read (su -c, chroot dir cmd, parallel :::...): the inner command is never known, so they are opaque and peel reports them unsure. */
-export const OPAQUE_RUNNERS = ['su', 'pkexec', 'runuser', 'script', 'strace', 'parallel', 'unshare', 'nsenter', 'chroot', 'systemd-run', 'sandbox-exec', 'ssh', 'entr']
+export const OPAQUE_RUNNERS = ['su', 'pkexec', 'runuser', 'script', 'strace', 'parallel', 'unshare', 'nsenter', 'chroot', 'systemd-run', 'sandbox-exec', 'ssh', 'entr', 'fakeroot', 'faketime', 'numactl', 'cpulimit', 'proxychains4', 'proxychains', 'dtruss', 'ltrace', 'lockf', 'gdb', 'lldb', 'sg']
 for (const k of OPAQUE_RUNNERS) WRAPPERS[k] = { plain: false }
 /** Shell keywords that can stand in front of a command (`then rm -rf ~`, `! rm x`, `do ...`, `{ ...`): the command after them is what runs. `time` is a wrapper, not listed. */
 const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', 'coproc', '{', '}'])
 export const dropKeywords = (a: string[]): void => { while (a.length && SHELL_KEYWORDS.has(a[0]!)) a.shift() }
 /** The script word of a shell `-c` (flags like `-lc`, then an optional `--`); undefined when there is none. */
 export const shellScript = (args: string[]): string | undefined => {
-  const i = args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
+  const i = args.findIndex((x) => /^-(?:[a-zA-Z]*c[a-zA-Z]*|Command)$/.test(x))
   if (i < 0) return undefined
   const j = args[i + 1] === '--' ? i + 2 : i + 1
   return j < args.length ? args[j] : undefined
 }
 export const PLAIN_WRAPPERS: ReadonlySet<string> = new Set(Object.keys(WRAPPERS).filter((k) => WRAPPERS[k].plain))
-export const SHELL_NAMES = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh']
+export const SHELL_NAMES = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'ash', 'rbash', 'pwsh', 'powershell', 'nu', 'elvish', 'xonsh', 'mksh', 'yash']
 /** Long wrapper flags that take no value; any other long flag without `=` might, so it is unreadable. */
-const LONG_BOOL = /^--(?:login|shell|stdin|background|foreground|non-interactive|preserve-env|preserve-groups|set-home|askpass|validate|reset-timestamp|remove-timestamp|ignore-environment|null|debug|verbose|preserve-status|quiet|version|help|no-[\w-]+|ignore-[\w-]+|ctty|fork|wait|show|find)$/
+const LONG_BOOL = /^--(?:replace|login|shell|stdin|background|foreground|non-interactive|preserve-env|preserve-groups|set-home|askpass|validate|reset-timestamp|remove-timestamp|ignore-environment|null|debug|verbose|preserve-status|quiet|version|help|no-[\w-]+|ignore-[\w-]+|ctty|fork|wait|show|find)$/
 const XCRUN_NOEXEC = /^(?:-f|--find|--show-sdk-\w+|--show-toolchain-path|--kill-cache|--version|-h|--help)$/
 export type Peeled = { rest: string[]; wraps: string[]; envs: string[]; unsure?: string; noExec?: true; envUnsafe?: true }
 /**
@@ -149,6 +173,7 @@ export type Peeled = { rest: string[]; wraps: string[]; envs: string[]; unsure?:
 export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
   const a = [...argv], wraps: string[] = [], envs: string[] = []
   let envUnsafe = false
+  const repl: string[] = [] // xargs replace strings (-I{}, -J@, -i, --replace): where one stands as the program, the program is whatever the pipe feeds in
   const out = (extra: Partial<Peeled> = {}): Peeled => ({ rest: a, wraps, envs, ...(envUnsafe ? { envUnsafe: true as const } : {}), ...extra })
   for (let depth = 0; ; depth++) {
     if (depth > 12) return out({ unsure: 'wrappers nested too deep' }) // a fixed point not reached: fail closed
@@ -156,7 +181,11 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
     const w0 = a.length ? base(a[0]).toLowerCase() : ''
     const w = G_NAMES.some((k) => w0 === `g${k}`) ? w0.slice(1) : w0 // gtimeout is timeout
     const spec = Object.hasOwn(WRAPPERS, w0) && (!names || names.has(w0)) ? WRAPPERS[w0] : undefined
-    if (!spec) break
+    if (!spec) {
+      const prog = a.length ? base(a[0]).toLowerCase() : ''
+      if (repl.length && a.length && (repl.some((p) => a[0].includes(p)) || SHELL_NAMES.includes(prog) || prog === 'eval' || INLINE.test(prog) || /^g?(?:env|sudo|doas|exec|command|nohup|nice|time)$/.test(prog))) return out({ unsure: 'xargs replace string as the program' })
+      break
+    }
     wraps.push(a.shift()!)
     if (OPAQUE_RUNNERS.includes(w)) return out({ unsure: w })
     let pos = spec.pos ?? 0
@@ -185,6 +214,11 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
           break
         }
       }
+      if (w === 'xargs') {
+        if (x.startsWith('--replace')) repl.push(value || '{}')
+        else if (/^-i/.test(x)) repl.push(x.slice(2) || '{}')
+        else if (/^-[a-zA-Z0-9]*[IJ]/.test(x) && value !== undefined) repl.push(value || '{}')
+      }
       if (w === 'taskset' && /^(?:-[a-zA-Z]*c|--cpu-list)/.test(x)) pos = 0
       if (w === 'env') {
         if (/^-[a-zA-Z]*[SPCu]/.test(x) || /^--(split-string|chdir|unset|path)\b/.test(x)) envUnsafe = true
@@ -206,8 +240,9 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
 
 /** Program and args of one simple command with redirections, VAR=x prefixes and wrappers (sudo, env, xargs...) stripped. `unsure`: the wrapper operands or the program word cannot be read, so callers treat the command as a hit. */
 const REDIR = /^(?:\d*|&)[<>]/
-export const unwrap = (argv: Argv | string[]): { name: string; args: string[]; unsure?: string; here?: string; from?: Argv; dyn?: boolean; stdinFrom?: true } | undefined => {
+export const unwrap = (argv: Argv | string[]): { name: string; args: string[]; unsure?: string; here?: string; from?: Argv; dyn?: boolean; stdinFrom?: true; heredoc?: true } | undefined => {
   const a: string[] = []
+  let heredoc = false // `<<TAG`: the program reads the lines after this one
   let stdinFrom = false // `< file`, `0<file`, `<(...)`: the shell's program is read from somewhere that is not in the command line
   let here: string | undefined // the text of a `<<<` here-string: a shell reading stdin runs it
   // ponytail: redirections are dropped by shape, so a quoted '>' operand is dropped too
@@ -215,17 +250,18 @@ export const unwrap = (argv: Argv | string[]): { name: string; args: string[]; u
     const h = /^\d*<<<(.*)$/s.exec(argv[k])
     if (h) here = h[1] || (k + 1 < argv.length ? argv[++k] : '')
     else if (!REDIR.test(argv[k])) a.push(argv[k])
+    else if (/^\d*<<-?/.test(argv[k])) { heredoc = true; if (/^\d*<<-?$/.test(argv[k])) k++ }
     else if (/^\d*<(?!<)/.test(argv[k]) || (k === argv.length - 1 && /^\d*<$/.test(argv[k]))) { stdinFrom = true; if (/^\d*<$/.test(argv[k])) k++ }
     else if (/^(?:\d*|&)[<>]+[&|]?$/.test(argv[k])) k++
   }
   const p = peel(a)
   if (p.unsure) return { name: '', args: [], unsure: p.unsure }
   if (p.noExec || !p.rest.length) return undefined
-  const name = base(p.rest[0]).toLowerCase()
-  if (!name || /[$*?\s;&|<>()`]/.test(p.rest[0])) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
+  const name = gFold(base(p.rest[0]).toLowerCase())
+  if (!name || /[$*?\s;&|<>(){}`]/.test(p.rest[0])) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
   const args = p.rest.slice(1)
   if (p.wraps.some((x) => /^g?xargs$/.test(base(x).toLowerCase()))) args.push('*') // appended paths are unknown and many: treated as a glob
-  return { name, args, ...(here !== undefined ? { here } : {}), ...((argv as Argv).from ? { from: (argv as Argv).from } : {}), ...((argv as Argv).dyn ? { dyn: true } : {}), ...(stdinFrom ? { stdinFrom: true as const } : {}) }
+  return { name, args, ...(here !== undefined ? { here } : {}), ...((argv as Argv).from ? { from: (argv as Argv).from } : {}), ...((argv as Argv).dyn ? { dyn: true } : {}), ...(stdinFrom ? { stdinFrom: true as const } : {}), ...(heredoc ? { heredoc: true as const } : {}) }
 }
 
 /** Programs that run a command of their own after a flag: find (-exec, -execdir, -ok, -okdir, ended by `;` or `{} +`), fd (-x, -X, --exec, --exec-batch: the rest of the line or `;`). One list for the floors, forge rules and the Bot computer policy. */
@@ -276,7 +312,7 @@ const readsAsData = (before: string): boolean => {
     w.shift()
     while (w.length && (isFlag(w[0]) || ASSIGN.test(w[0]))) w.shift()
   }
-  return DATA_READER.test(base(w[0] ?? ''))
+  return DATA_READER.test(base(w[0] ?? '')) // ponytail: `python3 - <<EOF` runs its body, but dropping it here only hides words from the force/owner-data scans; the command line itself (`unwrap().heredoc`, interpFed) is the floor hit
 }
 /**
  * A shell command with the body of every inert heredoc removed, so the floor and owner-data checks scan what runs, not text the program only reads. A body is inert only when it is
@@ -328,9 +364,8 @@ export function stripInertHeredocs(cmd: string): string {
 
 /** `git push` with a force in any spelling (-f, --force*, an abbreviated --force-w, +refspec) or `git reset --hard`; `args` are the argv after `git`. */
 export const gitForceOrReset = (args: string[]): boolean => {
-  let i = 0
-  while (i < args.length && isFlag(args[i])) i += /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[i]) ? 2 : 1
-  const sub = args[i], r = args.slice(i + 1)
+  const { sub, rest: r, runs } = gitSub(args)
+  if (runs) return true // `-c alias.p=push`, `-c core.sshCommand=...`: the command that runs is not the one written
   if (sub === 'reset') return r.includes('--hard')
   if (sub !== 'push') return false
   return r.some((x) => {
@@ -344,10 +379,28 @@ export const gitForceOrReset = (args: string[]): boolean => {
 }
 
 /** An interpreter given its program inline (`python -c`, `node -e`, `perl -e`, `ruby -e`, `osascript -e`): the code is not parsed, so any word that deletes or erases is a hit (fail closed). */
-const INLINE = /^(python[\d.]*|node|nodejs|deno|bun|ruby|perl|php|lua|osascript|swift|pwsh|powershell)$/
-const INLINE_FLAG = /^(?:-[a-zA-Z]*[ceEpr]|--eval|--print|--command|--execute|-Command)$/
-const DELETES = /\b(?:rmtree|rm_rf|rm_r|rmSync|rmdirSync|rmdir|unlink\w*|remove\w*|delete\w*|trash\w*|erase\w*|shutil|rimraf|shell\s+script|rm\s+-|unlinkSync|truncate|fs\.rm|File\.delete|Remove-Item|system|exec\w*|spawn\w*|popen|subprocess|child_process|os\.system|`)/i
-export const inlineCodeDeletes = (name: string, args: string[]): boolean => INLINE.test(name) && args.some((x, i) => i > 0 && INLINE_FLAG.test(args[i - 1]) && DELETES.test(x))
+const INLINE = /^(python[\d.]*|node|nodejs|deno|bun|ruby|perl|php|lua|osascript|swift|tclsh|rscript|julia)$/
+const INLINE_FLAG = /^(?:-[a-zA-Z]*[ceEpr]|--eval|--print|--command|--execute)$/
+// words that delete or run programs, and ways to build such a word at run time (\x73, chr(, eval, getattr, importlib, base64)
+const DELETES = /\b(?:rmtree|rm_rf|rm_r|rmSync|rmdirSync|rmdir|unlink\w*|remove\w*|delete\w*|trash\w*|erase\w*|shutil|rimraf|shell\s+script|rm\s+-|unlinkSync|truncate|fs\.rm|File\.delete|Remove-Item|system|exec\w*|spawn\w*|popen|subprocess|child_process|os\.system|eval|getattr|importlib|__import__|b64decode|atob|chr\(|fromCharCode)|\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|\\[0-7]{3}|`/i
+const DELETES_ATTACHED = new RegExp(DELETES.source.replace(/^\\b/, ''), 'i') // `-eunlink q(x)`: no word boundary between the flag letter and the code
+/** A script file the interpreter runs (`x.py`, a path, `-m mod`): stdin is then data, not the program. */
+export const hasScript = (args: string[]): boolean => args.some((x, i) => (!isFlag(x) && (/\.[A-Za-z]{1,5}$/.test(x) || x.includes('/'))) || x === '-m' || (x === 'eval' && i === 0))
+const hasInlineFlag = (args: string[]): boolean => args.some((x) => INLINE_FLAG.test(x) || /^-[a-zA-Z]*[ceEpr]./.test(x) || /^--(?:eval|print|command|execute)=/.test(x))
+export const isInterpreter = (name: string): boolean => INLINE.test(name)
+/**
+ * An interpreter given its program inline in any spelling (`-c code`, `-c'code'`, `-pe'code'`, `deno eval code`): the code is not parsed, so any word that deletes, runs programs or builds a word at run time is a hit (fail closed).
+ * Also a hit: inline code with a `$(...)` beside it (the words that run are not all literal).
+ */
+export const inlineCodeDeletes = (name: string, args: string[], dyn?: boolean): boolean => {
+  if (!INLINE.test(name)) return false
+  const code = args.filter((x, i) => (i > 0 && INLINE_FLAG.test(args[i - 1])) || /^-[^-]./.test(x) || /^--(?:eval|print|command|execute)=/.test(x) || (name === 'deno' && args[0] === 'eval' && i > 0))
+  if (dyn && (code.length || hasInlineFlag(args))) return true
+  return code.some((x) => (/^-[^-]./.test(x) ? DELETES_ATTACHED : DELETES).test(x))
+}
+/** An interpreter that reads its program from stdin (a pipe, here-string, here-doc or `< file`) with no script operand: the code is not in the command line, so it cannot be judged. */
+export const interpFed = (u: { name: string; args: string[]; here?: string; from?: Argv; stdinFrom?: true; heredoc?: true }): boolean =>
+  INLINE.test(u.name) && !!(u.here !== undefined || u.from || u.stdinFrom || u.heredoc) && !hasScript(u.args) && !hasInlineFlag(u.args)
 
 const check = (argv: string[]): boolean => {
   const u = unwrap(argv)
@@ -359,19 +412,20 @@ const check = (argv: string[]): boolean => {
     return !!sp && (!!sp.open || parse(sp.text).some(check))
   }
   if (name === 'eval') return parse(args.join(' ')).some(check)
-  if (inlineCodeDeletes(name, args)) return true
+  if (inlineCodeDeletes(name, args, u.dyn) || interpFed(u)) return true
   const ex = execRuns(name, args)
   if (ex && (ex.open || ex.cmds.some(check))) return true
   if (NAMES.has(name) || name.startsWith('mkfs')) return true
   if (name === 'rm') return rm(args)
-  if (name === 'find') return args.includes('-delete')
+  if (name === 'find') return args.some((x) => /^-(?:delete|fprint\w*|fls)$/.test(x))
+  if (name === 'tar') return args.some((x) => /^--(?:remove-files|to-command|use-compress-program|checkpoint-action)/.test(x))
   if (name === 'git') return git(args)
   if (name === 'dd') return args.some((x) => x.startsWith('of='))
   if (name === 'rsync') return args.some((x) => /^--(?:del|remove|delete|remove-source-files|remove-sent-files)/.test(x))
   if (name === 'diskutil') return args.some((x) => /^(?:erase|secureErase|partition|repartition|reformat|zeroDisk|randomDisk|appleRAID|coreStorage)/i.test(x)) || (args[0]?.toLowerCase() === 'apfs' && /^(?:delete|erase)/i.test(args[1] ?? ''))
   if (name === 'launchctl') return args.some((x) => /^(?:remove|unload|bootout|disable|kill)$/.test(x))
   if (['chmod', 'chown', 'chgrp'].includes(name)) return args.some((x) => x === '--recursive' || short(x, 'R')) && args.some((x) => /^(?:\/|~|\$HOME)\/?$/.test(x))
-  if (name === 'docker') return docker(args)
+  if (name === 'docker' || name === 'podman') return docker(args)
   if (name === 'kill') return args.some((x, i) => /^-(?:9|KILL|SIGKILL)$/i.test(x) || ((x === '-s' || x === '-n') && /^(?:9|KILL|SIGKILL)$/i.test(args[i + 1] ?? '')))
   if (SQL_CLIENTS.has(name) || /^(?:DROP|TRUNCATE|DELETE)$/i.test(name)) return SQL.test([name, ...args].join(' '))
   return false

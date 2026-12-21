@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { dropKeywords, execRuns, inlineCodeDeletes, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
+import { dropKeywords, execRuns, gFold, gitSub, hasScript, inlineCodeDeletes, isInterpreter, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -25,7 +25,43 @@ export const isProtectedBranch = (b: string, extra: string[] = []): boolean => {
 
 const READONLY = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'sort', 'uniq', 'stat', 'du', 'df', 'echo', 'pwd', 'diff', 'jq', 'tree', 'file', 'basename', 'dirname', 'date', 'true', 'false', 'cut', 'tr', 'less', 'which', 'test', '[', 'printf', 'sed', 'awk', 'find'])
 const READONLY_GIT = new Set(['log', 'show', 'diff', 'status', 'branch', 'rev-parse', 'ls-files', 'blame', 'ls-remote', 'remote', 'describe', 'shortlog', 'config', 'cat-file', 'rev-list', 'fetch', 'clone', 'tag', 'grep', 'stash'])
-const NETWORK = /^(curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|nmap|dig|nslookup|ping|http|httpie|aria2c)$/
+/** git subcommands in READONLY_GIT that only read in these forms: `branch`, `tag`, `remote` and `stash` also create, delete and change; `--output=f` writes; `-O`/`--open-files-in-pager` runs a program. */
+const gitReadOnly = (sub: string, a: string[]): boolean => {
+  if (a.some((x) => /^--output(=|$)|^--open-files-in-pager|^-O|^--ext-diff|^--textconv|^--upload-pack|^--receive-pack|^--exec/.test(x))) return false
+  const ops = a.filter((x) => !x.startsWith('-'))
+  if (sub === 'branch') return !a.some((x) => /^(-[a-zA-Z]*[dDmMcCuf]|--(delete|move|copy|set-upstream|unset-upstream|force|edit-description|track|no-track|create-reflog))/.test(x)) && (!ops.length || a.some((x) => /^(-l|--list|--contains|--no-contains|--merged|--no-merged|--points-at)$/.test(x)))
+  if (sub === 'tag') return !a.some((x) => /^(-[a-zA-Z]*[dasfumFe]|--(delete|annotate|sign|force|local-user|message|file|edit))/.test(x)) && (!ops.length || a.some((x) => /^(-l|--list|--contains|--no-contains|--merged|--no-merged|--points-at)$/.test(x)))
+  if (sub === 'remote') return !ops.length || ops[0] === 'show' || ops[0] === 'get-url'
+  if (sub === 'stash') return ops[0] === 'list' || ops[0] === 'show'
+  return true
+}
+/** Report mode: does this read-only program, with these args, write a file or run a program? Per-program, because sed, awk, sort, find, rg, tree and uniq each have a way to do both. */
+const reportWrites = (head: string, a: string[]): boolean => {
+  const flags = a.filter((x) => x.startsWith('-')), ops = a.filter((x) => !x.startsWith('-'))
+  if (head === 'find') return a.some((x) => /^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/.test(x))
+  if (head === 'sort' || head === 'tree') return flags.some((x) => /^-[a-zA-Z]*o|^--(output|compress-program)/.test(x))
+  if (head === 'uniq') return ops.length >= 2
+  if (head === 'rg') return flags.some((x) => /^--(pre|hostname-bin)(=|$)/.test(x))
+  if (head === 'date') return flags.some((x) => /^(-s|--set)/.test(x))
+  if (head === 'awk') return flags.some((x) => /^(-f|--file|-i|--include|--load)/.test(x)) || a.some((x) => /\bsystem\b|\||\bgetline\b|\bprintf?\b[^;}]*>|\bclose\b/.test(x) && !x.startsWith('-'))
+  if (head === 'sed') {
+    if (flags.some((x) => /^-[a-zA-Z]*[if]|^--(in-place|file)/.test(x))) return true
+    const scripts = a.flatMap((x, k) => (a[k - 1] === '-e' || a[k - 1] === '--expression' ? [x] : /^-e./.test(x) ? [x.slice(2)] : /^--expression=/.test(x) ? [x.slice(13)] : []))
+    const first = a.find((x) => !x.startsWith('-') && !['-e', '--expression'].includes(a[a.indexOf(x) - 1] ?? ''))
+    if (!scripts.length && first !== undefined) scripts.push(first)
+    return scripts.some(sedWrites)
+  }
+  return false
+}
+/** A sed script that writes or runs: the `w`/`W`/`e` commands, or the `w`/`e` flag of `s`. Anything after the s///, y/// and address parts is a command letter. */
+const sedWrites = (s: string): boolean => {
+  const rest = s
+    .replace(/s(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1([a-zA-Z0-9]*)/gs, (_m, _d, fl: string) => (/[we]/i.test(fl) ? ' W ' : ' s '))
+    .replace(/y(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1/gs, ' y ')
+    .replace(/\/(?:\\.|[^/])*\/[IM]*/g, ' ')
+  return /[weW]/.test(rest.replace(/\b(?:[sy])\b/g, ''))
+}
+const NETWORK =/^(curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|nmap|dig|nslookup|ping|http|httpie|aria2c)$/
 const MAIL = /^(sendmail|mail|mailx|msmtp|mutt|swaks|osascript|imsg|ssmtp|postfix|slackcat|telegram-send)$/
 const MONEY = /^(stripe|aws|gcloud|az|doctl|flyctl|fly|heroku|vercel|netlify|terraform|pulumi|kubectl|eksctl|railway|wrangler|ibmcloud)$/
 const DESTRUCTIVE = /^(rm|rmdir|mv|dd|truncate|shred|chmod|chown|chgrp|ln|unlink|cp|install|rsync|trash|srm|diskutil|wipefs|newfs_apfs|newfs_hfs|fdisk|gdisk|parted)$/
@@ -60,6 +96,17 @@ const REDIR_OP = /^(?:\d*|&)[<>]+[&|]?$/
 const redirTargets = (ts: string[]): string[] => ts.flatMap((t, k) => [...t.split(/[<>]+[&|]?/).slice(1), ...(REDIR_OP.test(t) && k + 1 < ts.length ? [ts[k + 1]!] : [])]).filter(Boolean)
 const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*=.*/, ''))
 const PATHISH = /^(~|\/|\.\.?\/|\.\.$)/
+/** Every path a word can carry: the word, what follows an `=` (`if=/p`, `of=/p`, `--dir=/p`), and what is attached to a short option (`-C/p`, `-o/p`, `-t/p`), twice over (`-o=/p`). */
+const pathValues = (a: string): string[] => {
+  const out = new Set<string>([a])
+  for (let n = 0; n < 2; n++) for (const x of [...out]) {
+    const eq = x.indexOf('=')
+    if (eq >= 0) out.add(x.slice(eq + 1))
+    const m = /^-[A-Za-z]([^\s=-].*)$/s.exec(x)
+    if (m) out.add(m[1]!)
+  }
+  return [...out]
+}
 
 export interface PolicyInput { ctx: Ctx; agentId: string; command: string; cwd: string; autonomy: Autonomy; tainted: boolean; extraProtected?: string[]; gitBranch?: (cwd: string) => string | undefined }
 
@@ -78,16 +125,17 @@ export function classify(i: PolicyInput): Verdict {
   // A path word outside home: `head` decides between asking (a destructive program) and denying
   const checkPaths = (items: string[], head: string): void => {
     for (const a of items) {
-      const m = /^(?:--?[\w-]+=)?(.+)$/.exec(a)
-      const p = m?.[1] ?? a
+      if (/\{[^{}]*,[^{}]*\}/.test(a)) set(unreadable('A brace list (`{a,b}`) that expands to paths')) // `ls {<other bot>,x}`
+      for (const p of pathValues(a)) {
+      if (/(^|\/)\.\.(\/|$)/.test(p)) { set({ v: 'deny', why: 'Paths with ".." are not allowed; stay inside your home folder.' }); continue } // also `$HOME/../x`
       if (!PATHISH.test(p) || /^[a-z]+:\/\//i.test(p)) continue
-      if (/(^|\/)\.\.(\/|$)/.test(p)) { set({ v: 'deny', why: 'Paths with ".." are not allowed; stay inside your home folder.' }); continue }
       const abs = p.startsWith('~') ? (p === '~' || p.startsWith('~/') ? path.join(home, p.slice(1)) : p) : path.resolve(i.cwd, p)
       if (under(abs, home)) continue
       if (under(abs, botsDir) || ownerSecret(ctx, abs)) { set({ v: 'deny', why: `${abs} belongs to the owner or to another Bot. Your computer is ${home}.` }); continue }
       if (SYSTEM_READ.some((s) => under(abs, s))) { if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` }); continue }
       if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` })
       else set({ v: 'deny', why: `${abs} is outside your computer (${home}).` })
+      }
     }
   }
   const unreadable = (what: string): Verdict => i.autonomy === 'report' ? { v: 'deny', why: `${what}; not allowed while you only report.` } : { v: 'queue', kind: 'untrusted_code', why: `${what}, which cannot be checked first` }
@@ -97,7 +145,7 @@ export function classify(i: PolicyInput): Verdict {
       n = toks.length; dropKeywords(toks)
       while (toks.length && (/^[A-Za-z_]\w*=/.test(toks[0]!) || REDIR.test(toks[0]!))) { const r = REDIR.test(toks[0]!) && REDIR_OP.test(toks[0]!); lead.push(toks.shift()!); if (r && toks.length) lead.push(toks.shift()!) }
     } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
-    const head = toks[0] ? word(toks[0]).toLowerCase() : ''
+    const head = toks[0] ? gFold(word(toks[0]).toLowerCase()) : '' // grm is rm, gsudo is sudo
     checkPaths(redirTargets(seg), head) // a redirect target is a path whatever program, or none (`>/etc/x`, `exec 3>/etc/x`), it belongs to
     if (!head) continue
     const args = toks.slice(1)
@@ -118,6 +166,8 @@ export function classify(i: PolicyInput): Verdict {
       for (const c of ex.cmds) set(classify({ ...i, command: c.map(shq).join(' ') }))
     }
     if (inlineCodeDeletes(head, args)) { set(unreadable('An interpreter running inline code that deletes or runs programs')); continue }
+    const plainArgs = args.filter((x, k) => !REDIR.test(x) && !REDIR_OP.test(args[k - 1] ?? '')) // not the redirects or their targets (a here-string's text is not a script name)
+    if (isInterpreter(head) && !hasScript(plainArgs) &&!args.some((x) => /^-[a-zA-Z]*[ceEpr]|^--(?:eval|print|command|execute)/.test(x)) && (/\|/.test(command) || toks.some((t) => /^\d*</.test(t)))) { set(unreadable('An interpreter reading its program from input')); continue } // `echo ... | python3`, `python3 <<< ...`, `python3 - <<EOF`
     if (SHELL_NAMES.includes(head)) {
       if (shellScript(args) !== undefined) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
       const operand = (x: string, k: number) => !x.startsWith('-') && !REDIR.test(x) && !/^[-+][oO]$/.test(args[k - 1] ?? '') && !REDIR_OP.test(args[k - 1] ?? '') // a script file; not a flag, a redirect or their values
@@ -148,8 +198,9 @@ export function classify(i: PolicyInput): Verdict {
       continue
     }
     if (head === 'git') {
-      const sub = args.find((a) => !a.startsWith('-')) ?? ''
-      const subArgs = args.slice(args.indexOf(sub) + 1)
+      const g = gitSub(args) // skips every global option and its value: `-c k=v`, `-C dir`, `--git-dir x`
+      const sub = g.sub, subArgs = g.rest
+      if (g.runs) { set(unreadable('A git setting (alias, pager, editor, hooks path, ...) that runs another program')); continue }
       if (sub === 'push') {
         const refs = subArgs.filter((a) => !a.startsWith('-'))
         const remote = refs[0], specs = refs.slice(1)
@@ -162,15 +213,14 @@ export function classify(i: PolicyInput): Verdict {
         else if (i.autonomy === 'workspace') set({ v: 'queue', kind: 'credentials', why: `Pushes ${targets.join(', ') || cur || 'the current branch'} to ${remote ?? 'its remote'}` })
         continue
       }
-      if (i.autonomy === 'report' && !READONLY_GIT.has(sub)) set({ v: 'deny', why: `"git ${sub}" changes things; while you only report you can read (log, show, diff, status, fetch, clone).` })
+      if (i.autonomy === 'report' && (!READONLY_GIT.has(sub) || !gitReadOnly(sub, subArgs))) set({ v: 'deny', why: `"git ${sub}" changes things; while you only report you can read (log, show, diff, status, fetch, clone).` })
       if (i.autonomy === 'report' && sub === 'config' && !subArgs.includes('--get')) set({ v: 'deny', why: 'git config can only be read while you only report.' })
       if (/^(clone|fetch|pull|ls-remote|submodule)$/.test(sub) && i.tainted && subArgs.some((a) => /^(https?|ssh|git):\/\//.test(a) || /^[\w.-]+@[\w.-]+:/.test(a))) set({ v: 'queue', kind: 'network', why: 'A new remote after reading untrusted content could carry data out' })
       continue
     }
     if (i.autonomy === 'report') {
       if (!READONLY.has(head)) { set({ v: 'deny', why: `"${head}" is not allowed while you only report. You can read: ls, cat, grep, git log, and similar.` }); continue }
-      if (head === 'find' && args.some((a) => /^-(delete|exec|execdir|ok|fprint\w*)$/.test(a))) set({ v: 'deny', why: 'find -delete and -exec are not allowed while you only report.' })
-      if ((head === 'sed' && args.some((a) => /^-[a-zA-Z]*i/.test(a))) || (head === 'awk' && /system\(|print\s*>/.test(args.join(' ')))) set({ v: 'deny', why: 'Editing in place is not allowed while you only report.' })
+      if (reportWrites(head, plainArgs)) set({ v: 'deny', why: `"${head}" with these options writes files or runs programs; not allowed while you only report.` })
     }
   }
   return worst
