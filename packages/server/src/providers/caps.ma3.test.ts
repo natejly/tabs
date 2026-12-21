@@ -133,3 +133,25 @@ test('MA-3 17: imageResults follows the resolved vision (override, then list), b
   setModelConfig(undefined, { 'local:listed-vlm': { vision: false, imageResults: true } })
   assert.equal(capsOf('local:listed-vlm').imageResults, true)
 })
+
+test('MA-3 18: imageResults follows a vision correction for openai, anthropic and claude-cli ids (override and list)', () => {
+  for (const id of ['openai:gpt-4o', 'anthropic:claude-sonnet-4-5', 'claude-cli:claude-sonnet-4-5']) {
+    setModelConfig(undefined, undefined)
+    assert.equal(capsOf(id).imageResults, true, id)
+    setModelConfig(undefined, { [id]: { vision: false } })
+    assert.equal(capsOf(id).vision, false, id)
+    assert.equal(capsOf(id).imageResults, false, id)
+    // explicit imageResults override wins
+    setModelConfig(undefined, { [id]: { vision: false, imageResults: true } })
+    assert.equal(capsOf(id).imageResults, true, id)
+    // the host list says text-only
+    setModelConfig(undefined, undefined)
+    noteModels([{ id, label: 'x', vision: false }] as ModelInfo[])
+    assert.equal(capsOf(id).vision, false, id)
+    assert.equal(capsOf(id).imageResults, false, id)
+    noteModels([{ id, label: 'x', vision: true }] as ModelInfo[])
+  }
+  // Cursor stays false even with a vision override
+  setModelConfig(undefined, { 'cursor:auto': { vision: true } })
+  assert.equal(capsOf('cursor:auto').imageResults, false)
+})
