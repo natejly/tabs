@@ -193,6 +193,14 @@ test('Responses: result images follow the last function_call_output as one user 
   assert.equal(r.input.at(-1).content.length, 1)
 })
 
+test('Responses: a computer screenshot reaches the model as input_image after its function_call_output', () => {
+  const r: any = toResponsesRequest(parallel(), 'gpt-5')
+  const out = r.input.findIndex((m: any) => m.type === 'function_call_output' && m.call_id === 'a')
+  assert.ok(out >= 0)
+  assert.deepEqual(r.input.at(-1).content, [{ type: 'input_image', image_url: 'data:image/png;base64,AAA' }])
+  assert.ok(r.input.indexOf(r.input.at(-1)) > out)
+})
+
 test('review passes a timeout signal to fetch', async () => {
   let signal: AbortSignal | undefined
   const f = (async (_u: string, init: any) => { signal = init.signal; return new Response(ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: '{}' }] } }) + ev('response.completed', { response: { output: [] } })) }) as unknown as typeof fetch

@@ -43,8 +43,9 @@ html.glass .rail-row-pre {
 }
 html.glass .rail-row:not(:last-child)::after, html.glass .rail-row::after { content: ''; position: absolute; left: 61px; right: 13px; bottom: 0; height: 1px; background: var(--glass-sep); pointer-events: none; }
 html.glass .rail-row.active::after, html.glass .rail-row:has(+ .rail-row.active)::after, html.glass .rail-group > :last-child > .rail-row::after, html.glass .rail-group > .rail-row:last-child::after { display: none; }
-html.glass .rail-row.active { background: var(--glass-accent); color: var(--glass-on-accent); }
-html.glass .rail-row.active .rail-row-time, html.glass .rail-row.active .rail-row-pre { color: color-mix(in srgb, var(--glass-on-accent) 85%, transparent); }
+html.glass .rail-row.active { background: var(--sel-bg); color: var(--sel-fg); } /* NM-005: grey when the window is not key */
+html.glass .rail-row.active .rail-row-time, html.glass .rail-row.active .rail-row-pre { color: color-mix(in srgb, var(--sel-fg) 85%, transparent); }
+html.glass.inactive .rail-row.active .rail-row-time, html.glass.inactive .rail-row.active .rail-row-pre { color: var(--label-2); }
 /* status dot and unread/approval count keep their meaning: ring the dot on the sidebar, put the count on the time line */
 html.glass .rail-row .row-dot { box-shadow: 0 0 0 2px var(--material-sidebar); }
 html.glass .rail-row .rail-count { position: absolute; top: 12px; right: 11px; left: auto; bottom: auto; }

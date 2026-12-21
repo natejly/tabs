@@ -150,11 +150,12 @@ export async function eventReview(ctx: Ctx, accountId: string, mode: 'create' | 
   const date = allDay ? start : new Date(Date.parse(start)).toLocaleDateString('en-CA', { timeZone: tz })
   const events = await dayEvents(ctx, accountId, date, tz, cals, calId, cur?.id)
   const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : undefined)
+  if ((strs(input.attendees)?.length ?? 0) > 20) throw new Error('Attendees must be email addresses (at most 20)')
   const proposed: Proposed = {
     ...(cur?.id ? { id: cur.id } : {}),
     title: clip(input.title, 300) || cur?.summary || '(no title)', start, end, allDay,
     ...((typeof input.location === 'string' && input.location ? clip(input.location, 200) : cur?.location) ? { location: clip(input.location, 200) || cur?.location?.slice(0, 200) } : {}),
-    attendees: (strs(input.attendees) ?? cur?.attendees?.map((a) => a.email) ?? []).slice(0, 20).map((a) => a.slice(0, 200)),
+    attendees: (strs(input.attendees) ?? cur?.attendees?.map((a) => a.email) ?? []).map((a) => a.slice(0, 200)),
     calendarId: calId, meet: input.meet === true || !!cur?.hangoutLink,
   }
   const data = {

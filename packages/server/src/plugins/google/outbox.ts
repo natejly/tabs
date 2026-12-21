@@ -156,6 +156,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
       if (h.status === 'sending') { if (!inflight.has(h.id)) setStatus(ctx, h, 'failed', 'Interrupted while sending: check Sent mail before resending'); continue } // died mid-send: unknown outcome, never auto-resent
       if (h.status !== 'held') continue
       if (ctx.settings.get().halted) { setStatus(ctx, h, 'cancelled'); ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'halted' }); continue }
+      if (ctx.plugins.policy('google', 'gmail_send') === 'block') { setStatus(ctx, h, 'cancelled'); ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'blocked' }); continue }
       if (h.dueAt > now) continue
       if (now - h.dueAt > STALE_MS) { setStatus(ctx, h, 'stale'); continue }
       const mine = claim(ctx, h.id)

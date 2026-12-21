@@ -1,4 +1,4 @@
-import { setTimeFormat } from './lib/timeFormat'
+import { setTimeFormat, subscribeSystemTime, systemTimeVersion } from './lib/timeFormat'
 import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
@@ -219,6 +219,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { let live = true; void loadLocale(wantLocale).then(() => { if (live) setLocale(wantLocale) }, () => {}); return () => { live = false } }, [wantLocale])
   const locale = useSyncExternalStore(subscribeLocale, getLocale)
   useEffect(() => { document.documentElement.lang = locale === 'en-XA' ? 'en' : locale; window.desktop.setLocale?.(locale)?.catch(() => {}) }, [locale])
+  const timeTick = useSyncExternalStore(subscribeSystemTime, systemTimeVersion) // a system 12/24-hour or region change re-renders every consumer below
   setTimeFormat(settings.timestampFormat) // every clock the app writes reads this (lib/timeFormat.ts)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
@@ -645,7 +646,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     editor, setEditor,
     refreshAgents, refreshRoutines, removeAgent, patchAgent,
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
+  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings, timeTick])
   besideRef.current = openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = openBeside }, [openBeside])

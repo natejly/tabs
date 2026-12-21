@@ -17,6 +17,7 @@ import { createDockerDisplay } from './docker-display.js'
 import { effectiveSandbox } from './runtime.js'
 import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, computerWanted, runSetup, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
+import { capsOf } from '../../providers/caps.js'
 import { computerTool } from './tool.js'
 import { handoffTool } from './handoff.js'
 import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
@@ -64,6 +65,13 @@ const marked = (t: ToolDef): ToolDef => guarded({ ...t, run: (i, c) => (usedBox.
 const base = [...boxTools, deliverTool].map(marked)
 const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
 
+/** Whether this turn's model gets the `computer` tool. Claude always. Cursor and grok never (nothing shows their CLIs pass images to the model, so an owner vision override cannot flip them). Anyone else by the model's vision flag; no model known means no screen. */
+function offersScreen(provider: string, model?: string): boolean {
+  if (provider === 'anthropic' || provider === 'claude-cli') return true
+  if (provider === 'cursor' || provider === 'grok') return false
+  return !!model && capsOf(model).vision
+}
+
 const computer: PluginManifest = {
   id: 'computer',
   capabilities: ['box', 'host_shell'], // host_shell: agent_desktop is a host_* surface (per-chat Mac card, Skip re-ask); the box tools' surfaces are not
@@ -72,9 +80,8 @@ const computer: PluginManifest = {
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
   tools: [...base, ...jobTools.map(guarded), guarded(computerTool), handoffTool, desktopTool],
-  // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools, handoff and desktop (model-agnostic; the Claude plan is every Bot's default since the API-key route was cut).
-  // `computer` is an ordinary function tool (its own schema, screenshots as image tool results), not Anthropic's native tool type: any Claude route can drive it. `claude-cli` is the Claude plan.
-  forProvider: (provider) => (provider === 'anthropic' || provider === 'claude-cli' ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
+  // `computer` is an ordinary function tool (its own schema, screenshots as image tool results), so any model that can see images can drive it: Claude always, other models when their vision flag is on (see offersScreen). A model that cannot see keeps the shell tools, handoff and desktop, with the shell text that does not mention the screen.
+  forProvider: (provider, _ctx, _agent, _readOnly, model) => (offersScreen(provider, model) ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
