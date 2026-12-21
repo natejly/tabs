@@ -103,8 +103,8 @@ export function codexVersion(bin: string, env: Record<string, string | undefined
   })
 }
 
-/** Codex 0.164 feature switches (`--disable`): the plugin-provided tools (computer use among them), the connector apps and hook scripts of the owner's setup. */
-export const ISOLATE = ['--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks']
+/** Codex 0.172 feature switches (computer_use is separate from plugins: checked live) (`--disable`): the plugin-provided tools (computer use among them), the connector apps and hook scripts of the owner's setup. */
+export const ISOLATE = ['--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks', '--disable', 'computer_use']
 /** The app-server command line, here and on another computer. */
 export const appServerArgs = (isolate?: boolean, extra: string[] = []): string[] => [...(isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false', ...extra]
 

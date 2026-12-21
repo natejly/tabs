@@ -5,6 +5,7 @@ import { ActionButton, Actions, Avatar, Card, Chip, dayLabel, Meta, OpenButton, 
 
 import { AccountChip, CardAccount as Acct } from './accounts'
 import { t } from '../../../../shared/i18n'
+import { localZone } from '../../lib/timeFormat'
 const MORE = 3
 const status = (s?: string) => ({ accepted: 'Going', declined: 'Declined', tentative: 'Maybe' } as Record<string, string>)[s ?? ''] ?? 'No reply'
 
@@ -34,10 +35,10 @@ const Event: FC<WidgetProps> = ({ data: d, state, act }) => {
 }
 
 const DATE = /^\d{4}-\d\d-\d\d$/
-const sysTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+const sysTz = localZone
 /** The owner's zone from the card, or the system zone when it is missing or not a real zone. */
 export const zoneOf = (tz: unknown): string => {
-  try { if (typeof tz === 'string' && tz) { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz } } catch { /* fall through */ }
+  try { if (typeof tz === 'string' && tz) { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz } } catch { /* fall through */ } // nm-time-ok: a zone check
   return sysTz()
 }
 const rangeLabel = (days: string[]) => `${dayLabel(days[0]!).replace(/^\w+, /, '')} – ${dayLabel(days.at(-1)!).replace(/^\w+, /, '')}`
