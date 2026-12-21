@@ -1,5 +1,5 @@
 import type { AnyProviderId, ModelCapsInfo } from '@boathouse/protocol'
-import { isBuiltin, OPENAI_MODELS, priceOf, splitModel } from './models.js'
+import { OPENAI_MODELS, priceOf, splitModel } from './models.js'
 import { listedModel, overrideOf } from './registry.js'
 
 /**
@@ -125,7 +125,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'];
     contextWindow: o?.contextWindow ? 'override' : l?.contextWindow ? 'provider' : table ? 'built-in' : 'default',
     vision: o?.vision !== undefined ? 'override' : l?.vision !== undefined ? 'provider' : visionKnown ? 'built-in' : 'unknown',
     reasoning: o?.reasoning !== undefined ? 'override' : 'built-in',
-    price: o?.priceIn !== undefined || o?.priceOut !== undefined ? 'override' : !price ? 'none' : (!isBuiltin(provider) || provider === 'local') && (l?.priceIn !== undefined || l?.priceOut !== undefined) ? 'provider' : 'built-in',
+    price: o?.priceIn !== undefined || o?.priceOut !== undefined ? 'override' : !price ? 'none' : (l?.priceIn !== undefined || l?.priceOut !== undefined) ? 'provider' : 'built-in',
     tools: tools.src, documents: documents.src, parallelTools: parallel.src, imageResults: imageResults.src, structuredOutput: structured.src,
   }
   const { vision: _v, imageResults: _i, ...rest } = b
