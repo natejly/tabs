@@ -42,6 +42,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/home-widgets/:id/edits': 'device', // a phone's ticks and counter taps, applied only to elements still unchanged
   'POST /api/home-widgets/:id/press': 'device', // a Home Screen button: the stored text goes to its own Bot, or its own routine runs
   'DELETE /api/home-widgets/:id': 'owner',
+  'POST /api/integrations/:id/disconnect': 'owner', // revokes and deletes a connection's tokens; handler refuses a device and a missing confirm
+  'POST /api/integrations/:id/retry': 'owner',
+  'GET /api/integrations/:id/manifest': 'owner',
   'POST /api/watches': 'owner', // what wakes a Bot, and what it may read
   'PATCH /api/watches/:id': 'owner',
   'DELETE /api/watches/:id': 'owner',
@@ -111,6 +114,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/apps/mcp/local': 'owner',
   'PUT /api/apps/mcp/servers/:id': 'owner',
   'POST /api/apps/mcp/servers/:id/restart': 'owner',
+  // handler calls denyNonOwner(c) first (INT-2 trust switch)
+  'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'DELETE /api/apps/notify': 'owner',
   'PUT /api/apps/notify': 'owner',
   'PUT /api/bind': 'owner',
@@ -445,7 +450,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/boathouse-browser/servers/stop': 'owner',
   'POST /api/bookmarks': 'owner',
   'POST /api/bookmarks/import': 'owner',
-  'POST /api/canvases/:id/export-pdf': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/complete': 'owner', // inline-complete plugin: denyNonOwner and denyCli
+  'POST /api/complete/test': 'owner', // inline-complete plugin: denyNonOwner and denyCli
+  'POST /api/canvases/:id/export-pdf':'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/canvases/:id/transfer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/claude-code/accept-session': 'owner',
   'POST /api/claude-code/cleanup/run': 'owner',
@@ -467,6 +474,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/repos/:id/folders/scan': 'owner',
   'POST /api/claude-code/repos/:id/init': 'owner',
   'POST /api/claude-code/repos/:id/layout/approve': 'owner',
+  'POST /api/claude-code/repos/:id/scripts/approve': 'owner',
   'POST /api/claude-code/repos/:id/publish': 'owner',
   'POST /api/claude-code/repos/clone': 'owner',
   'POST /api/claude-code/repos/clones/:id/cancel': 'owner',
@@ -889,6 +897,29 @@ test('review probes: modelOverrides, reviewer/fallback model, loop budgets and p
     assert.equal((await dev('PATCH', `/api/agents/${main}`, { proactivity: { heartbeat: { ...hb, everyMinutes: 120 }, activeHours: null, digestTime: null } })).status, 200)
     assert.equal(ctx.agents.get(main)?.proactivity?.heartbeat.decisionsGate, true)
     assert.equal(ctx.agents.get(main)?.proactivity?.heartbeat.everyMinutes, 120)
+  })
+})
+
+test('MA-3 12: the five new override fields validate as booleans, unknown keys and other types are refused, old rows still load', async () => {
+  await withServer(async ({ ctx, own }) => {
+    const model = 'local:qwen3-8b'
+    const put = (o: unknown) => own('PUT', '/api/settings', { modelOverrides: { [model]: o } })
+    assert.equal((await put({ tools: false, documents: true, parallelTools: true, imageResults: false, structuredOutput: true })).status, 200)
+    assert.deepEqual(ctx.settings.get().modelOverrides[model], { tools: false, documents: true, parallelTools: true, imageResults: false, structuredOutput: true })
+    for (const bad of [{ tools: 'yes' }, { imageResults: 1 }, { structuredOutput: null }, { toolz: true }]) assert.equal((await put(bad)).status, 400, JSON.stringify(bad))
+    assert.equal((await put({ vision: true, priceIn: 1 })).status, 200) // an old-shaped row
+  })
+})
+
+test('MA-3 13: the batch caps route is read-only, answers a device as the single-model route does, and lists the connected models', async () => {
+  await withServer(async ({ ctx, dev, own }) => {
+    const model = ctx.settings.get().model
+    const one = await dev('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`)
+    assert.equal(one.status, 200)
+    const all = await dev('GET', '/api/providers/caps')
+    assert.equal(all.status, 200)
+    assert.ok(Array.isArray(await all.json()))
+    assert.equal((await own('POST', '/api/providers/caps', {})).status === 200, false) // no write method on this path
   })
 })
 

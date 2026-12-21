@@ -420,8 +420,8 @@ test('a quoted heredoc that feeds a data-reading program is data: its words are 
   for (const c of [
     PY_EDIT,
     HD("python3 - <<'EOF'", 'x = "gh pr create; git push --force; stripe charges"', 'EOF'),
-    HD('env FOO=1 /usr/bin/python3 - <<"EOF"', 'mail -s hi a@b.co', 'EOF'),
-    HD('FOO=1 node <<\\EOF', 'mail -s hi a@b.co', 'EOF'),
+    HD('env CI=1 /usr/bin/python3 - <<"EOF"', 'mail -s hi a@b.co', 'EOF'),
+    HD('CI=1 node <<\\EOF', 'mail -s hi a@b.co', 'EOF'),
     HD("cat > notes.md <<'EOF'", 'run: gh pr create', 'EOF'),
     HD("python3 - <<-'EOF'", '\tgh pr create', '\tEOF'), // <<- lets the closing tag be tab-indented
     HD('tee out.txt <<EOF', 'plain text, no expansion', 'EOF'),

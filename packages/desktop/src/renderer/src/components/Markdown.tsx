@@ -194,7 +194,7 @@ export const headingComponent = (Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', n
 const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => {
   if (href && PR_LINK.test(href)) return <PrLink href={href}>{children}</PrLink> // a GitHub pull request: hover card, opens in-app
   const thread = parseThreadLink(href)
-  if (thread) return <button type="button" className="md-chip" title={tl('Open this thread')} onClick={() => emit('navigate', `code:${thread.agentId}/${thread.sessionId}`)}><Icon name="branch" size={12} />{children}</button>
+  if (thread) return <Button variant="ghost" className="md-chip" title={tl('Open this thread')} onClick={() => emit('navigate', `code:${thread.agentId}/${thread.sessionId}`)}><Icon name="branch" size={12} />{children}</Button>
   const cite = parseCitation(href)
   if (cite) return <span className="md-cite" title={cite.comment ?? tl('Quoted reply')}><Icon name="reply" size={12} /><span className="md-cite-text">{cite.text}</span>{cite.comment && <span className="md-cite-note">{cite.comment}</span>}</span>
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)

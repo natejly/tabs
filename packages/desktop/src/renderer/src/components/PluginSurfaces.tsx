@@ -20,13 +20,18 @@ export function PluginSyncGate({ children }: { children: ReactNode }) {
 }
 
 /** Every enabled panel in the slot. */
-export function PluginPanels({ slot, agentId, mood, thread, fallback }: { slot: string; agentId?: string; mood?: 'thinking' | 'working'; thread?: PanelProps['thread']; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode }) {
-  const panels = panelsIn(useDesktopPlugins(), slot).filter((s) => PANEL[s.pluginId]?.[s.id])
+export function PluginPanels({ slot, agentId, mood, thread, fallback, pick }: { slot: string; agentId?: string; mood?: 'thinking' | 'working'; thread?: PanelProps['thread']; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode; /** Only the panels this accepts (the rail foot splits the bell from the rest). */ pick?: (s: { pluginId: string; id: string }) => boolean }) {
+  const panels = panelsIn(useDesktopPlugins(), slot).filter((s) => PANEL[s.pluginId]?.[s.id] && (!pick || pick(s)))
   if (!panels.length) return <>{fallback}</>
   return <>{panels.map((s) => {
     const C = PANEL[s.pluginId]![s.id]!
     return <C key={`${s.pluginId}:${s.id}`} agentId={agentId} mood={mood} thread={thread} />
   })}</>
+}
+
+/** How many enabled panels in the slot pass `pick`. */
+export function usePanelCount(slot: string, pick: (s: { pluginId: string; id: string }) => boolean): number {
+  return panelsIn(useDesktopPlugins(), slot).filter((s) => PANEL[s.pluginId]?.[s.id] && pick(s)).length
 }
 
 export function PluginSettings({ place }: { place: string }) {

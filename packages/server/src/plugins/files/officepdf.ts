@@ -3,6 +3,7 @@ import JSZip from 'jszip'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { zipDirectory, zipReader } from './zipcrypt.js'
 
 /**
  * Where LibreOffice may live besides PATH. The Electron app and the daemon on macOS usually start with a PATH that lacks Homebrew
@@ -61,6 +62,7 @@ export const resetSofficeLookup = (): void => { found = undefined }
 
 export const PDF_INPUT_MAX = 50 * 1_048_576, PDF_TIMEOUT_MS = 60_000, PDF_CACHE_MAX = 300 * 1_048_576
 
+const RELS_MAX = 4 * 1_048_576
 /** One `<Relationship .../>` element, attribute values may contain `>`. */
 const REL = /<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>(?:\s*<\/Relationship>)?/gi
 const isExternal = (rel: string): boolean => /\bTargetMode\s*=\s*["']External["']/i.test(rel)
@@ -80,15 +82,17 @@ const remoteTarget = (rel: string): boolean => { const t = /\bTarget\s*=\s*(?:"(
 export async function stripExternalRels(bytes: Buffer): Promise<Buffer> {
   if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) return bytes
   try {
-    const zip = await JSZip.loadAsync(bytes)
-    let changed = false
-    for (const f of Object.values(zip.files)) {
-      if (f.dir || !/\.rels$/i.test(f.name)) continue
-      const xml = await f.async('string')
+    // Every .rels is read through the capped zip reader (its header size and the inflate are both limited), never JSZip's uncapped inflate; one past the cap leaves the file as it came.
+    const reader = zipReader(bytes), edits = new Map<string, string>()
+    for (const [name] of zipDirectory(bytes, 20_000).filter((e) => !e.dir && /\.rels$/i.test(e.name)).map((e) => [e.name] as const)) {
+      const xml = reader.read(name, RELS_MAX)!.toString('utf8')
       const out = xml.replace(REL, (rel) => (isExternal(rel) || remoteTarget(rel) ? '' : rel))
-      if (out !== xml) { zip.file(f.name, out); changed = true }
+      if (out !== xml) edits.set(name, out)
     }
-    return changed ? await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : bytes
+    if (!edits.size) return bytes
+    const zip = await JSZip.loadAsync(bytes)
+    for (const [name, out] of edits) zip.file(name, out)
+    return await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
   } catch { return bytes }
 }
 

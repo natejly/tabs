@@ -16,6 +16,12 @@ const ACTIONS: Record<MissionNeed['kind'], NeedCard['actions']> = {
   done_check: [{ id: 'done', label: 'Mark done' }, { id: 'not_yet', label: 'Not yet' }],
 }
 
+/** Where each step works, so the owner sees the folders a plan names before starting it (sec-7-09): "X works in ~/proj, new worktree off main". */
+export function workspaceLines(steps: readonly MissionStep[]): string {
+  const l = steps.filter((s) => s.workspace).map((s) => `"${s.title}" works in ${s.workspace}${s.baseRef ? `, new worktree off ${s.baseRef}` : ''}`)
+  return l.length ? `${l.join('; ')}.` : ''
+}
+
 /** One card in the crew thread for a Needs you; returns its entry id ('' when the crew is gone). */
 export function postCard(ctx: Ctx, m: Mission, need: MissionNeed): string {
   const crew = crewOf(ctx, m)
@@ -24,7 +30,8 @@ export function postCard(ctx: Ctx, m: Mission, need: MissionNeed): string {
   const asks = (m.draft?.steps ?? []).filter((s) => s.modeRequest)
   const ask = need.kind === 'plan' || need.kind === 'replan' ? asks : []
   const actions = ask.length ? ACTIONS[need.kind].flatMap((a) => (a.id === 'start' || a.id === 'replan_approve' ? [{ ...a, label: `${a.label} (normal approvals)` }, { id: a.id === 'start' ? 'start_grant' : 'replan_grant', label: 'Give the access they asked for' }] : [a])) : ACTIONS[need.kind]
-  const text = ask.length ? `${need.text} ${ask.map((s) => `"${s.title}" asks for ${STEP_MODE_LABEL[s.modeRequest!]}${s.modeRequest === 'full_access' ? ' (runs as under Skip permissions: only sending, payments and saved secrets still ask)' : ' (file edits inside its workspace need no approval)'}`).join('; ')}.` : need.text
+  const where = need.kind === 'plan' || need.kind === 'replan' ? workspaceLines(m.draft?.steps ?? []) : ''
+  const text = (ask.length ? `${need.text} ${ask.map((s) => `"${s.title}" asks for ${STEP_MODE_LABEL[s.modeRequest!]}${s.modeRequest === 'full_access' ? ' (runs as under Skip permissions: only sending, payments and saved secrets still ask)' : ' (file edits inside its workspace need no approval)'}`).join('; ')}.` : need.text) + (where ? ` ${where}` : '')
   const data: NeedCard = { missionId: m.id, kind: need.kind, ...(need.stepId ? { stepId: need.stepId } : {}), title: m.title, text, actions }
   return ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'widget', pluginId: 'missions', type: 'missions.need', data, fallback: `Mission "${m.title}" needs you: ${need.text} Open the crew's Mission tab.`.slice(0, 600), state: 'active' }, m.leadId).entryId
 }

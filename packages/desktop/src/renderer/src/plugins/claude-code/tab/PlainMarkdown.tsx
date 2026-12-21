@@ -9,6 +9,7 @@ import { Blockquote, CodeBlock, MdTable, TemplateCard, headingComponent, textOf 
 import { insightToAlert, splitTemplates, templatePrompt } from '../../../lib/mdActions'
 import { emit } from '../../../lib/bus'
 import { t as tl } from '../../../../../shared/i18n'
+import { Button } from '../../../ui'
 
 /**
  * Markdown for worker text. The chat Markdown turns links and images into chips that ask the server for favicons, and a hostile worker can put
@@ -32,8 +33,8 @@ export const PlainMarkdown = React.memo(function PlainMarkdown({ text, onCommit 
   // A link still draws as its text. With onCommit, a /commit/<sha> URL keeps its href only so the sha can be read from it: it is never rendered as a link.
   const parts = onCommit ? {
     ...plain,
-    a: ({ href, children }: { href?: string; children?: React.ReactNode }) => { const sha = href ? shaOfUrl(href) : undefined; return sha ? <button type="button" className="ct-link ct-sha" onClick={() => onCommit(sha)}>{children}</button> : <Anchor href={href}>{children}</Anchor> },
-    code: ({ children, className }: { children?: React.ReactNode; className?: string }) => { const t = typeof children === 'string' ? children.trim() : ''; return !className && SHA.test(t) ? <button type="button" className="ct-sha" title={tl('Open this commit in the Diff view')} onClick={() => onCommit(t)}><code>{children}</code></button> : <code className={className}>{children}</code> },
+    a: ({ href, children }: { href?: string; children?: React.ReactNode }) => { const sha = href ? shaOfUrl(href) : undefined; return sha ? <Button variant="ghost" className="ct-link ct-sha" onClick={() => onCommit(sha)}>{children}</Button> : <Anchor href={href}>{children}</Anchor> },
+    code: ({ children, className }: { children?: React.ReactNode; className?: string }) => { const t = typeof children === 'string' ? children.trim() : ''; return !className && SHA.test(t) ? <Button variant="ghost" className="ct-sha" title={tl('Open this commit in the Diff view')} onClick={() => onCommit(t)}><code>{children}</code></Button> : <code className={className}>{children}</code> },
   } : plain
   const sid = useContext(RowSession)
   return <div className="md">{splitTemplates(insightToAlert(text)).map((p, i) => typeof p !== 'string'

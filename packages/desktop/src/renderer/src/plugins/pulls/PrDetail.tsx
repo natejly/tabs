@@ -100,7 +100,8 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
     if ((b.action === 'merge' || b.action === 'auto-merge') && (await headMoved(url, toast))) return
     if (ask && !(await askConfirm({ title: ask, confirmLabel: t('Yes'), danger }))) return
     setBusy(true)
-    try { await pullsApi.act(url, b); await load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
+    const pinned = (b.action === 'merge' || b.action === 'auto-merge') && d?.sha ? { ...b, sha: d.sha } : b // a merge is for the head this page shows; GitHub refuses it when new commits landed
+    try { await pullsApi.act(url, pinned); await load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
   }
   const guarded = async (f: () => Promise<unknown>) => { setBusy(true); try { await f(); await load() } catch (e) { toast(errText(e)) } finally { setBusy(false) } }
   const react = (id: string, c: string, on: boolean) => void pullsApi.react(id, c, on).catch((e) => toast(errText(e)))
@@ -129,7 +130,7 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
   const title = (label: string, list: string[], remove: (v: string) => void, add: { options: string[]; onAdd(v: string): void; label: string }) => (
     <div className="pr-bar">
       <strong>{label}</strong>
-      {list.map((v) => <span key={v} className="pr-badge">{v} <button type="button" aria-label={`Remove ${v}`} className="pr-link" onClick={() => remove(v)}>x</button></span>)}
+      {list.map((v) => <span key={v} className="pr-badge">{v} <Button variant="ghost" aria-label={`Remove ${v}`} className="pr-link" onClick={() => remove(v)}>x</Button></span>)}
       {opts && add.options.length > 0 && <Combobox label={add.label} value="" options={add.options} onChange={(v) => v && add.onAdd(v)} />}
     </div>
   )

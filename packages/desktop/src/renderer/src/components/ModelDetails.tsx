@@ -5,19 +5,28 @@ import { useApp } from '../context'
 import { SettingRow } from '../pages/settingRow'
 import type { Save } from '../pages/common'
 import { Field, Button, Select } from '../ui'
-
-const TRI = [{ value: '', get label() { return t('Detected') } }, { value: 'yes', get label() { return t('Yes') } }, { value: 'no', get label() { return t('No') } }]
+import { buildOverride, FROM_LABEL, OVERRIDE_TRIS, tri, type Tri, type TriKey } from '../lib/capChips'
 import { groupModels, modelName } from './ModelSelect'
 import { ModelPicker } from './ModelPicker'
 import { t, localeTag } from '../../../shared/i18n'
 
-const FROM = { override: 'your value', provider: "from the provider's list", 'built-in': 'built in', default: 'default', none: 'unknown' } as const
-type Tri = '' | 'yes' | 'no'
-const tri = (v: boolean | undefined): Tri => (v === undefined ? '' : v ? 'yes' : 'no')
-const bool = (t: Tri): boolean | undefined => (t === '' ? undefined : t === 'yes')
+const TRI = [{ value: '', get label() { return t('Detected') } }, { value: 'yes', get label() { return t('Yes') } }, { value: 'no', get label() { return t('No') } }]
 const num = (s: string): number | undefined => { const n = Number(s); return s.trim() !== '' && Number.isFinite(n) && n >= 0 ? n : undefined }
+const EMPTY: Record<TriKey, Tri> = { vision: '', tools: '', documents: '', parallelTools: '', imageResults: '', structuredOutput: '', reasoning: '' }
 
-/** Dev mode: correct what Boathouse believes about one model (context window, vision, reasoning, price). Blank = use what it detected. */
+/** One tri-state line per owner-correctable ability, in the order shown. */
+const TRI_FIELDS: { key: TriKey; label: () => string }[] = [
+  { key: 'vision', label: () => t('Can read images') },
+  { key: 'imageResults', label: () => t('Gets images inside tool results') },
+  { key: 'tools', label: () => t('Can call tools') },
+  { key: 'parallelTools', label: () => t('Can call several tools at once') },
+  { key: 'documents', label: () => t('Reads PDFs natively') },
+  { key: 'structuredOutput', label: () => t('Can answer in a JSON schema') },
+  { key: 'reasoning', label: () => t('Takes a reasoning effort setting') },
+]
+const yn = (v: boolean) => (v ? t('yes') : t('no'))
+
+/** Dev mode: correct what Boathouse believes about one model (context window, abilities, price). "Detected" = use what it detected. */
 export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save: Save }) {
   const { settings, devMode } = useApp()
   const [open, setOpen] = useState(false)
@@ -25,13 +34,13 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
   const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
   const stored: ModelOverride = settings.modelOverrides?.[model] ?? {}
   const [ctx, setCtx] = useState('')
-  const [vision, setVision] = useState<Tri>('')
-  const [reasoning, setReasoning] = useState<Tri>('')
+  const [tris, setTris] = useState<Record<TriKey, Tri>>(EMPTY)
   const [pin, setPin] = useState('')
   const [pout, setPout] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    setCtx(stored.contextWindow?.toString() ?? ''); setVision(tri(stored.vision)); setReasoning(tri(stored.reasoning)); setPin(stored.priceIn?.toString() ?? ''); setPout(stored.priceOut?.toString() ?? '')
+    setCtx(stored.contextWindow?.toString() ?? ''); setPin(stored.priceIn?.toString() ?? ''); setPout(stored.priceOut?.toString() ?? '')
+    setTris(Object.fromEntries(OVERRIDE_TRIS.map((k) => [k, tri(stored[k])])) as Record<TriKey, Tri>)
     if (open) api.modelCaps(model).then(setCaps).catch(() => setCaps(null))
   }, [model, open, settings.modelOverrides]) // eslint-disable-line react-hooks/exhaustive-deps
   const write = async (next: ModelOverride | null) => {
@@ -42,20 +51,27 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
       await save({ modelOverrides: all })
     } finally { setBusy(false) }
   }
-  const submit = () => write({
-    ...(num(ctx) ? { contextWindow: Math.round(num(ctx)!) } : {}), ...(bool(vision) !== undefined ? { vision: bool(vision) } : {}), ...(bool(reasoning) !== undefined ? { reasoning: bool(reasoning) } : {}),
-    ...(num(pin) !== undefined ? { priceIn: num(pin) } : {}), ...(num(pout) !== undefined ? { priceOut: num(pout) } : {}),
-  })
+  const submit = () => write(buildOverride({ contextWindow: num(ctx), priceIn: num(pin), priceOut: num(pout), ...tris }))
+  const imagesNow = (c: ModelCapsInfo) => (!c.visionKnown ? t('unknown') : c.vision ? t('reads') : t('cannot read'))
   return (
-    <SettingRow setting="models.model-details" label={t('Model details')} desc={t('Correct the context window, image support, reasoning and price Tabs assumes for a model.')}>
+    <SettingRow block setting="models.model-details" label={t('Model details')} desc={t('Correct the context window, abilities, reasoning and price Tabs assumes for a model.')}>
+      <div className="stack gap" style={{ width: '100%', alignItems: 'flex-start' }}>
       <Button type="button" aria-label={t('Edit model details')} aria-expanded={open} onClick={() => setOpen(!open)} size="sm">{open ? t('Hide') : t('Edit')}</Button>
       {open && (
-        <div className="stack gap" style={{ marginTop: 'var(--s-3)' }}>
+        <div className="stack gap" style={{ width: '100%' }}>
           {list && <ModelPicker label={t('Model to describe')} value={model} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={setModel} />}
-          {caps && <p className="hint">{t('Now: {v0} tokens ({v1}), {v2} images, {v3}.', { v0: caps.contextWindow.toLocaleString(localeTag()), v1: FROM[caps.from.contextWindow], v2: caps.vision ? 'reads' : 'cannot read', v3: caps.priceIn !== undefined ? `$${caps.priceIn} in / $${caps.priceOut} out per 1M` : 'no price set' })}</p>}
+          {caps && (
+            <>
+              <p className="hint">{t('Now: {v0} tokens ({v1}), {v2} images ({v3}), {v4}.', { v0: caps.contextWindow.toLocaleString(localeTag()), v1: FROM_LABEL[caps.from.contextWindow], v2: imagesNow(caps), v3: FROM_LABEL[caps.from.vision], v4: caps.priceIn !== undefined ? `$${caps.priceIn} in / $${caps.priceOut} out per 1M` : 'no price set' })}</p>
+              <p className="hint">{t('Tools {v0} ({v1}), images in tool results {v2} ({v3}), several tools at once {v4} ({v5}), PDFs {v6} ({v7}), JSON schema {v8} ({v9}).', {
+                v0: yn(caps.tools), v1: FROM_LABEL[caps.from.tools], v2: yn(caps.imageResults), v3: FROM_LABEL[caps.from.imageResults], v4: yn(caps.parallelTools), v5: FROM_LABEL[caps.from.parallelTools],
+                v6: yn(caps.documents), v7: FROM_LABEL[caps.from.documents], v8: yn(caps.structuredOutput), v9: FROM_LABEL[caps.from.structuredOutput] })}</p>
+            </>
+          )}
           <Field label={t('Context window (tokens)')}>{(id) => <input id={id} inputMode="numeric" value={ctx} placeholder={t('Detected')} onChange={(e) => setCtx(e.target.value)} />}</Field>
-          <Field label={t('Can read images')}>{(id) => <Select id={id} label={t('Can read images')} value={vision} onChange={(v) => setVision(v as Tri)} options={TRI} />}</Field>
-          <Field label={t('Takes a reasoning effort setting')}>{(id) => <Select id={id} label={t('Takes a reasoning effort setting')} value={reasoning} onChange={(v) => setReasoning(v as Tri)} options={TRI} />}</Field>
+          {TRI_FIELDS.map((f) => (
+            <Field key={f.key} label={f.label()}>{(id) => <Select id={id} label={f.label()} value={tris[f.key]} onChange={(v) => setTris((s) => ({ ...s, [f.key]: v as Tri }))} options={TRI} />}</Field>
+          ))}
           <Field label={t('Price in (USD per 1M tokens)')}>{(id) => <input id={id} inputMode="decimal" value={pin} placeholder={t('Unknown')} onChange={(e) => setPin(e.target.value)} />}</Field>
           <Field label={t('Price out (USD per 1M tokens)')}>{(id) => <input id={id} inputMode="decimal" value={pout} placeholder={t('Unknown')} onChange={(e) => setPout(e.target.value)} />}</Field>
           <div className="row gap">
@@ -64,6 +80,7 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
           </div>
         </div>
       )}
+      </div>
     </SettingRow>
   )
 }

@@ -10,20 +10,6 @@ export interface BotTemplate {
 
 export const BOT_TEMPLATES: BotTemplate[] = [
   {
-    id: 'coding',
-    label: 'Coding',
-    description: 'Writes and fixes code in a git worktree',
-    input: {
-      name: 'Coding',
-      role: 'Writes and fixes code',
-      roleBy: 'auto',
-      instructions: 'Writes and fixes code with Claude Code sessions, each in its own git worktree.',
-      color: BLADE_COLORS.sky,
-      badge: 'code',
-      plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code'],
-    },
-  },
-  {
     id: 'inbox',
     label: 'Inbox',
     description: 'Reads mail and drafts replies',
@@ -49,6 +35,21 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       color: BLADE_COLORS.lilac,
       badge: 'research',
       plugins: ['memory', 'web', 'retrieval', 'files', 'docs', 'computer', 'mac', 'code'],
+    },
+  },
+  // Last: new Bots start general, so the coding preset is the opt-in one.
+  {
+    id: 'coding',
+    label: 'Coding',
+    description: 'Writes and fixes code in a git worktree',
+    input: {
+      name: 'Coding',
+      role: 'Writes and fixes code',
+      roleBy: 'auto',
+      instructions: 'Writes and fixes code with Claude Code sessions, each in its own git worktree.',
+      color: BLADE_COLORS.sky,
+      badge: 'code',
+      plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code'],
     },
   },
 ]

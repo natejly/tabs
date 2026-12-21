@@ -21,7 +21,7 @@ const botcomputer: PluginManifest = {
   name: 'Bot computer',
   icon: 'computer',
   version: '1.0.0',
-  description: 'A persistent computer of its own for each Bot: a home folder, its own clones, processes that keep running, autonomy levels, budgets and a "while you were away" digest',
+  description: 'A persistent computer of its own for each Bot: a home folder, clones, long-running processes',
   tools: botComputerTools,
   hot: ['computer_status', 'ws_run', 'ws_clone', 'ws_pr_open', 'computer_note'],
   outbound: [],
@@ -73,8 +73,9 @@ const botcomputer: PluginManifest = {
   }],
   start: (ctx) => { try { reconcile(ctx) } catch (e) { log.warn('botcomputer', `[botcomputer] reconcile: ${errMsg(e)}`) } return () => {} },
   inbox: {
+    approvalSummaryMax: 5000, // the owner reads the whole command they approve
     act: async (ctx, item, action) => { await decideAction(ctx, item.id.replace(/^botaction:/, ''), action.id === 'approve' ? 'approve' : 'deny') },
-    reconcile: (ctx) => actionsOf(ctx).list().filter((x) => x.status === 'pending').map(actionItem),
+    reconcile: (ctx) => actionsOf(ctx).list().filter((x) => x.status === 'pending').map((a) => actionItem(ctx, a)),
   },
 }
 export default botcomputer
