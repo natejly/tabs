@@ -26,6 +26,7 @@ const api: DesktopApi = {
   onA11y: (cb) => sub('desktop:a11y', cb),
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),
   onSystemLook: (cb) => sub('desktop:systemLook', cb),
+  onWindowKey: (cb) => sub('desktop:windowKey', cb),
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   appVersion: () => ipcRenderer.invoke('desktop:appVersion'),
   updates: { status: () => ipcRenderer.invoke('desktop:updateStatus'), check: () => ipcRenderer.invoke('desktop:updateCheck'), download: () => ipcRenderer.invoke('desktop:updateDownload'), install: () => ipcRenderer.invoke('desktop:updateInstall'), onStatus: (cb) => sub('desktop:updateStatus', cb) },

@@ -32,14 +32,9 @@ test('every Bot tile carries the avatar slot and the classic avatar sizes in gla
   assert.doesNotMatch(tsx, /glass \? 38/)
 })
 
-test('no native title on rail buttons; New Bot goes through Tip', () => {
+test('no native title on rail buttons; New Bot is a Tile (so it goes through Tip)', () => {
   assert.doesNotMatch(tsx, /\btitle=\{?['"`]/)
-  assert.match(tsx, /<Tip label=\{t\('New Bot'\)\} side="right"><button className="g-round lg rail-new"/)
-})
-
-test('the Search tile shows in glass too (the capsule filter is gone)', () => {
-  assert.doesNotMatch(tsx, /!glass && <Tile id="more"/)
-  assert.match(tsx, /<Tile id="more" shortcut="new"/)
+  assert.match(tsx, /<Tile id="new" label=\{t\('New Bot'\)\} className="rail-new"/)
 })
 
 test('glass keeps the classic rail width: no --rail-w override, no 304 sidebar tokens', () => {
@@ -94,12 +89,11 @@ test('classic parity: Tile renders the same button and Tip as origin/build with 
   assert.equal(norm(`${btn}\n${ret}`), norm(fx))
 })
 
-test('classic parity: glass-only markup in Sidebar.tsx is just the foot New Bot button', () => {
+test('classic parity: no glass-only markup is left in Sidebar.tsx (the foot is the same three buttons in both modes)', () => {
   const uses = tsx.split('\n').filter((l) => /\bglass\b/.test(l) && !/useGlass/.test(l))
-  // Round 3: glass also drops the name captions and the crew label (no text under any tile), and the foot list knows about the glass-only + for the More fit.
-  const rest = uses.filter((l) => !/names && !glass|!glass && <span className="rail-label|\.\.\.\(glass \? \['new'\]/.test(l))
-  assert.equal(rest.length, 1)
-  assert.match(rest[0]!, /rail-new/)
+  // Glass drops the name captions and the crew label (no text under any tile); nothing else differs.
+  const rest = uses.filter((l) => !/names && !glass|!glass && <span className="rail-label/.test(l))
+  assert.deepEqual(rest, [])
 })
 
 // ---- round 3 ----
@@ -125,13 +119,8 @@ test('round 3: the load notice is a rail-sized status tile; its text is the acce
   assert.match(css, /html\.glass \.rail \.rail-tile\.hp-tile\.warn/)
 })
 
-test('round 3: the foot fits the window: More tile in the app menu component, bell and Settings and Search never move, active Bot kept in view', () => {
-  assert.match(tsx, /<MenuTrigger label=\{t\('More'\)\}/)
-  assert.match(tsx, /fitFoot\(footIds, \['plugins', 'update'/)
-  assert.match(tsx, /const isBell = .*'waiting'.*'bell'/)
+test('round 3: a short window keeps the active Bot in view and the Bot list scrolls above the foot', () => {
   assert.match(tsx, /scrollIntoView\?\.\(\{ block: 'nearest' \}\)/)
-  const drop = tsx.match(/fitFoot\(footIds, (\[[^\]]*\])/)![1]!
-  assert.doesNotMatch(drop, /search|settings|bell/)
   const sites = strip(rd('components/rail-sites.css'))
   assert.match(sites, /\.rail-scroll \{ min-height: 112px; \}/)
 })

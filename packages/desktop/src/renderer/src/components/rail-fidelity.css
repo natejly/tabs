@@ -7,7 +7,7 @@
 /* Tile: 52px, radius 16 (size comes from rail-bots.css). Selected = a soft Bot-tinted rounded square (the light look the owner likes), same in dark; no outline, no glow, no bar. */
 .rail-tile.rail-bot, .rail-tile.rail-folder { border-radius: 16px; }
 .rail-tile.rail-bot.active:not([data-drop]) {
-  --halo: var(--tile-bot, var(--bot, var(--accent)));
+  --halo: var(--tile-bot, var(--bot, var(--sel-bg)));
   background: color-mix(in srgb, var(--halo) 14%, transparent);
   box-shadow: none;
 }
@@ -19,6 +19,8 @@
   font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; pointer-events: none;
 }
 .rail-count.dot { min-width: 0; width: 14px; height: 14px; padding: 0; border-radius: 6px; }
+/* The Settings button's badge while an update is ready: a dot, not a button. */
+.rail-update-dot { position: absolute; right: 6px; top: 6px; box-sizing: border-box; width: 12px; height: 12px; border-radius: 6px; border: 2px solid var(--rail-ground); background: var(--accent); pointer-events: none; }
 
 
 /* Bottom nav: 44px tiles, radius 14, two-tone 22px icons, no divider. */

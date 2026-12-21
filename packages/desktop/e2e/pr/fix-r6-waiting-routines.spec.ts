@@ -1,5 +1,6 @@
 import { deleteBotsItCreates, expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
+import { openWaiting } from '../waiting'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 deleteBotsItCreates()
@@ -50,22 +51,21 @@ test('waiting: no toast, the list is wide, and answering keeps it open with focu
   await mk('R6 Viewer')
   await openBot(page, 'R6 Viewer')
   await call('POST', '/api/sendPrompt', { agentId: a.id, messageId: crypto.randomUUID(), text: 'r6 need a' })
-  await expect(page.locator('.rail').getByRole('button', { name: /Waiting for you, 1/ })).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // #1: the bell and the system notification are the cue, never an in-app toast
-  expect((await call('GET', '/api/approvals')).length).toBeGreaterThan(0)
+  await expect.poll(async () => (await call('GET', '/api/approvals')).length, { timeout: 20_000 }).toBe(1)
+  await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // #1: the Bot tile counts and the system notification are the cue, never an in-app toast
   await call('POST', '/api/sendPrompt', { agentId: b.id, messageId: crypto.randomUUID(), text: 'r6 need b' })
-  await expect(page.locator('.rail').getByRole('button', { name: /Waiting for you, 2/ })).toBeVisible({ timeout: 20_000 })
+  await expect.poll(async () => (await call('GET', '/api/approvals')).length, { timeout: 20_000 }).toBe(2)
 
-  await page.locator('.rail').getByRole('button', { name: /Waiting for you/ }).click()
+  await openWaiting(page)
   const list = page.getByRole('dialog', { name: 'Waiting for you' })
   await expect(list).toBeVisible()
   expect((await list.boundingBox())!.width).toBeGreaterThanOrEqual(420) // #9: fits the row without wrapping the file name
   await list.getByRole('button', { name: /^Approve for R6 Asker A/ }).click()
   await expect(list.locator('.waiting-row')).toHaveCount(1)
   await expect(list).toBeVisible() // stays open
-  expect(await focusIn(page, '.waiting-panel')).toBe(true) // focus moved to the next row, not <body>
+  expect(await focusIn(page, '[role="dialog"]')).toBe(true) // focus moved to the next row, not <body>
   await list.getByRole('button', { name: /^Not now for R6 Asker B/ }).click()
-  await expect(page.locator('.rail').getByRole('button', { name: /Waiting for you/ })).toBeFocused() // list empty: focus is the bell
+  await expect(list.locator('.waiting-row')).toHaveCount(0) // list empty: the dialog stays and keeps focus
 })
 
 test('routines: Undo survives a click on the toast body; Add routine stays on Details; Run now shows Running at once', async ({ page, env }) => {

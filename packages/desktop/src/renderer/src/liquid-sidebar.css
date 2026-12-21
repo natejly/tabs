@@ -35,8 +35,7 @@ html.glass .rail-tile.rail-bot.active:not([data-drop]), html.glass .rail-tile.ra
 }
 html.glass .rail-tile.rail-bot.active:not([data-drop])::after, html.glass .rail-tile.rail-folder.active:not([data-drop])::after, html.glass .rail-tile.rail-site.active:not([data-drop])::after { border-radius: 16px; }
 
-/* the + at the foot: the same 44 px glass circle as the other foot buttons, from the g-round recipe */
-html.glass .rail-nav .rail-new { width: 44px; height: 44px; }
+/* the foot: +, Library, Settings, all 44 px glass circles (the classic .rail-nav .rail-tile size) */
 html.glass .rail-nav .rail-new svg { width: 18px; height: 18px; }
 
 /* the load notice: one status tile in the severity colour (tokens, no opacity); its text opens in a popover */
