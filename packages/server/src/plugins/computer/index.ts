@@ -18,8 +18,8 @@ import { effectiveSandbox } from './runtime.js'
 import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, computerWanted, runSetup, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
 import { capsOf } from '../../providers/caps.js'
-import { computerTool } from './tool.js'
-import { windowTool } from './windows.js'
+import { computerTool, forgetInput, releaseHeldKeys } from './tool.js'
+import { forgetWindows, windowTool } from './windows.js'
 import { handoffTool } from './handoff.js'
 import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
 import { deliveredIn, deliverTool } from './deliver.js'
@@ -138,6 +138,8 @@ const computer: PluginManifest = {
   },
   onAgentDelete: (ctx, id) => {
     closeViewers(id, 'Bot deleted')
+    forgetInput(id)
+    forgetWindows(id)
     const agent = ctx.agents.get(id)
     if (agent?.kind === 'bot') void Promise.resolve().then(() => ctx.slots.get('sandbox', { agent }).reset(id)).catch(() => {})
   },
@@ -162,6 +164,9 @@ const computer: PluginManifest = {
       if (act) {
         if (agent?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
         const box = ctx.slots.get('sandbox', { agent })
+        // Held keys, element numbers and window ids die with the box's processes.
+        forgetInput(id)
+        forgetWindows(id)
         if (act === 'reset') {
           try { await box.reset(id) } catch (e) { throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
           ctx.audit.log('box_reset', id, { agentId: id })
@@ -187,6 +192,9 @@ const computer: PluginManifest = {
   /** Quiet card for files the Bot made but did not deliver. One find, no daemon; skipped when the box is not running. */
   async turnEnd(ctx, t, turn, { finalText, startedAt, signal }) {
     const id = t.agent.id
+    // A key the Bot left down must not carry into the next turn, whether or not it used the box this turn otherwise.
+    await releaseHeldKeys(ctx, id)
+    forgetWindows(id)
     if (!usedBox.has(turn)) return
     const box = ctx.slots.get('sandbox', { agent: t.agent })
     if ((await box.state(id)) !== 'running' || !ctx.plugins.idsFor(t.agent).includes('files')) return

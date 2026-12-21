@@ -30,7 +30,7 @@ export const shellWithoutComputer = (t: ToolDef): ToolDef => (t.name === 'box_sh
 
 /** ponytail: substring heuristic, a renamed binary or script file slips past; upgrade to destructive.parse argv matching if the ceiling bites. */
 /** The screen's input tools: from the Bot's shell they drive the same X display the `computer` tool gates (the display has no auth), so after untrusted content they ask like the tool does. */
-export const DRIVES_SCREEN = /\b(xdotool|xte|xvfb-run|vncdo|vncdotool|x11vnc|xinput|xsendevent|xclip|xsel|wmctrl|xprop|xwininfo|gtk-launch|Atspi|pyatspi|gi\.repository|box-a11y|box-ax|ydotool|xdg-open|dbus-send)\b/
+export const DRIVES_SCREEN = /\b(xdotool|xte|xvfb-run|vncdo|vncdotool|x11vnc|xinput|xsendevent|xclip|xsel|wmctrl|xprop|xwininfo|gtk-launch|[Aa]tspi|pyatspi|at-spi|gi\.repository|box-a11y|box-ax|ydotool|xdg-open|dbus-send)\b/
 const EGRESS = /\b(curl|wget|nc|ncat|ssh|scp|rsync)\b|git\s+push|\/dev\/tcp|urllib|requests\.(post|put)|fetch\(/
 
 export const boxTools: ToolDef[] = [
