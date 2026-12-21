@@ -61,6 +61,24 @@ test('defaultIds still adds installed servers, and extraDefaults can ask for an 
   } finally { cleanup() }
 })
 
+test('autoEnable:false and optIn interact: an installable app with autoEnable:false is not in a new Bot, and optIn stays out whatever autoEnable says', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.plugins.extraDefaults = [] // production defaults, not the suite's
+  try {
+    ctx.plugins.register(app('mcp:manual', { autoEnable: false }))
+    ctx.plugins.register(app('mcp:auto'))
+    ctx.plugins.register(app('mcp:optin', { optIn: true }))
+    ctx.plugins.register(app('mcp:optin-auto', { optIn: true, autoEnable: false }))
+    ctx.plugins.register(app('mcp:optin-default', { optIn: true, defaultEnabled: true }))
+    const ids = ctx.plugins.defaultIds()
+    assert.ok(ids.includes('mcp:auto'))
+    for (const id of ['mcp:manual', 'mcp:optin', 'mcp:optin-auto', 'mcp:optin-default']) assert.ok(!ids.includes(id), `${id} must not start on`)
+    const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
+    assert.ok(bot.plugins!.includes('mcp:auto'))
+    for (const id of ['mcp:manual', 'mcp:optin', 'mcp:optin-auto', 'mcp:optin-default']) assert.ok(!bot.plugins!.includes(id), `${id} must not be on for a new Bot`)
+  } finally { cleanup() }
+})
+
 test('first boot: a Bot holding exactly the general set counts as untouched; a customized one does not', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   ctx.plugins.extraDefaults = [] // production defaults, not the suite's

@@ -63,8 +63,11 @@ const WAS_READY_KEY = 'plugins.wasReady'
 /** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
+/** Installable and not opted out with `autoEnable: false`: turned on for every Bot when first seen. */
+const autoInstalled = (m: PluginManifest): boolean => installable(m) && m.autoEnable !== false
+
 /** Whether the Apps page says a new Bot gets this by default: exactly what defaultIds() gives it. A package is on for every Bot once the owner switches the app on (it starts off for the whole app after install); that switch is the owner's step, not a per-Bot one. */
-export const defaultOn = (m: PluginManifest): boolean => !m.optIn && (!!m.alwaysOn || !!m.defaultEnabled || installable(m))
+export const defaultOn = (m: PluginManifest): boolean => !m.optIn && (!!m.alwaysOn || !!m.defaultEnabled || autoInstalled(m))
 
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
@@ -141,7 +144,7 @@ export class Plugins {
     checkSafety(m)
     checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
-    if (this.seen && installable(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); this.enableForAll(m) }
+    if (this.seen && installable(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); if (m.autoEnable !== false) this.enableForAll(m) }
   }
   unregister(id: string): void {
     this.map.delete(id)
@@ -167,7 +170,7 @@ export class Plugins {
     const same = (a: Agent, set: Set<string>) => !!a.plugins && a.plugins.filter((i) => i !== CORE_PLUGIN).length === set.size && a.plugins.every((i) => i === CORE_PLUGIN || set.has(i))
     const isOld = (a: Agent) => same(a, old) || same(a, oldGeneral)
     const untouched = new Set(raw ? [] : this.ctx.agents.list().filter(isOld).map((a) => a.id)) // decided before any list changes
-    for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
+    for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); if (m.autoEnable !== false) this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
     this.saveSeen()
   }
   private seen?: Set<string>
@@ -266,7 +269,7 @@ export class Plugins {
   /** Test seam (createCtx): ids a new Bot gets on top of the manifests' defaults. */
   extraDefaults: string[] = []
   defaultIds(): string[] {
-    return this.list().filter((m) => (!m.optIn && (m.defaultEnabled || installable(m))) || this.extraDefaults.includes(m.id)).map((m) => m.id)
+    return this.list().filter((m) => (!m.optIn && (m.defaultEnabled || autoInstalled(m))) || this.extraDefaults.includes(m.id)).map((m) => m.id)
   }
 
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */
@@ -300,13 +303,16 @@ export class Plugins {
     return this.list().map((m) => this.info(m, agent))
   }
 
-  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes and every MCP tool ask first). */
+  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes ask first; so does every MCP tool unless it is marked `readOnly`, which is allowed). */
   policy(pluginId: string | undefined, tool: string): ToolPolicy {
     return this.ctx.settings.get().toolPolicy[tool] ?? this.defaultPolicy(pluginId, tool)
   }
   defaultPolicy(pluginId: string | undefined, tool: string): ToolPolicy {
     const c = pluginId ? this.get(pluginId) : undefined
-    return c?.connection && (c.connection.provider === 'mcp' || outboundOf(c).includes(tool)) ? 'ask' : 'allow'
+    if (!c?.connection) return 'allow'
+    if (outboundOf(c).includes(tool)) return 'ask'
+    if (c.connection.provider === 'mcp') return c.tools.find((t) => t.name === tool)?.readOnly ? 'allow' : 'ask'
+    return 'allow'
   }
 
   /** Run every plugin's `start` (after migrate); `stop()` ends them. */
