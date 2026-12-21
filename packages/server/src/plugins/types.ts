@@ -307,6 +307,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
      * retracts any actionable item of this plugin that is not returned (stale after a restart, a crash or a missed event).
      */
     reconcile?(ctx: Ctx): InboxPublish[]
+    /**
+     * Built-in plugins only (ignored for any other): how many characters of an `approval` card's summary to keep, with line breaks, so the owner
+     * reads the whole command they approve. Clamped to 300..5000; the default (and every other card kind) is 300 on one line.
+     */
+    approvalSummaryMax?: number
   }
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => unknown
