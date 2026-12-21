@@ -3,6 +3,20 @@ import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 const SIX = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
 
+// The template chips keep their list; Coding is last (order only). First in the file: it needs the main window, and the next test leaves Settings open.
+test('the New Bot template picker lists Coding last', async ({ page }, info) => {
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill('New bot')
+  await page.getByRole('option', { name: /^New bot\b/ }).first().click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  const chips = dlg.locator('button.chip')
+  await expect(chips.last()).toHaveText('Coding')
+  expect(await chips.count()).toBeGreaterThan(1)
+  await dlg.screenshot({ path: info.outputPath(`templates-${info.project.name}.png`) })
+  await page.keyboard.press('Escape')
+})
+
 // GP-2: a new Bot starts general. The six coding plugins are opt-in; stored Bots and the Coding template keep them.
 test('a new Bot has no coding plugin, Apps says Off for new Bots, the Coding template still has it', async ({ page, env }, info) => {
   const call = async (method: string, path: string, body?: unknown) => {
@@ -26,16 +40,4 @@ test('a new Bot has no coding plugin, Apps says Off for new Bots, the Coding tem
   await expect(card.locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible({ timeout: 30_000 })
   await card.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath(`connections-${info.project.name}.png`) })
-})
-
-// The template chips keep their list; Coding is last (order only).
-test('the New Bot template picker lists Coding last', async ({ page }, info) => {
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
-  const dlg = page.getByRole('dialog')
-  await expect(dlg).toBeVisible()
-  const chips = dlg.locator('button.chip')
-  await expect(chips.last()).toHaveText('Coding')
-  expect(await chips.count()).toBeGreaterThan(1)
-  await dlg.screenshot({ path: info.outputPath(`templates-${info.project.name}.png`) })
 })
