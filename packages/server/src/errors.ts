@@ -65,11 +65,35 @@ export const eventCount = (name: string): number => counters.get(name) ?? 0
 export const startedAt = Date.now()
 let root = ''
 
+/** errors.jsonl moves to errors.jsonl.1 past this size at write time; startup reads at most the last TAIL bytes. */
+export const ERRORS_MAX_BYTES = 5 * 1024 * 1024
+export const ERRORS_TAIL_BYTES = 512 * 1024
+
+/** The last `max` bytes of a file as whole lines, '' when it does not exist. Other read errors are logged, not swallowed. */
+export function readTail(file: string, max: number): { text: string; size: number } {
+  let fd = -1
+  try {
+    fd = fs.openSync(file, 'r')
+    const size = fs.fstatSync(fd).size
+    const len = Math.min(size, max)
+    const buf = Buffer.alloc(len)
+    fs.readSync(fd, buf, 0, len, size - len)
+    const text = buf.toString('utf8')
+    return { text: size > max ? text.slice(text.indexOf('\n') + 1) : text, size } // a cut tail starts mid-line: drop that line
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('errors', `could not read ${path.basename(file)}: ${(e as Error).message}`)
+    return { text: '', size: 0 }
+  } finally { if (fd >= 0) try { fs.closeSync(fd) } catch { /* closed */ } }
+}
+
 export function initErrors(dataRoot: string): void {
   root = !dataRoot || dataRoot === ':memory:' ? '' : dataRoot
   if (!root) return
   try { // crashes from before a restart stay visible
-    const lines = fs.readFileSync(path.join(root, 'logs', 'errors.jsonl'), 'utf8').split('\n')
+    const f = path.join(root, 'logs', 'errors.jsonl')
+    const active = readTail(f, ERRORS_TAIL_BYTES)
+    const older = active.size < ERRORS_TAIL_BYTES ? readTail(`${f}.1`, ERRORS_TAIL_BYTES - active.size).text : '' // right after a rotation the active file is short
+    const lines = `${older}${older && !older.endsWith('\n') ? '\n' : ''}${active.text}`.split('\n')
     const seeded: ErrorRecord[] = []
     for (let i = lines.length - 1; i >= 0 && seeded.length < STATS_MAX; i--) {
       try {
@@ -131,7 +155,7 @@ function text(err: unknown): string {
   try { return JSON.stringify(err) } catch { return String(err) }
 }
 
-/** Never throws. Newest first, capped in memory; `logs/errors.jsonl` is append-only. ponytail: no rotation on the jsonl, cap the file if it grows. */
+/** Never throws. Newest first, capped in memory; `logs/errors.jsonl` is append-only. Rotates to errors.jsonl.1 past ERRORS_MAX_BYTES. */
 export function recordError(err: unknown, ctx: { source: string; scope?: string; level?: ErrorLevel; surface?: ErrorSurface; botId?: string; fields?: Record<string, unknown> }): void {
   const scope = ctx.scope ?? 'error'
   const d = classify(ctx.source, scope)
@@ -158,6 +182,7 @@ export function recordError(err: unknown, ctx: { source: string; scope?: string;
     const logs = path.join(root, 'logs')
     fs.mkdirSync(logs, { recursive: true, mode: 0o700 })
     const f = path.join(logs, 'errors.jsonl')
+    try { if (fs.statSync(f).size > ERRORS_MAX_BYTES) fs.renameSync(f, `${f}.1`) } catch { /* no file yet */ } // keeps one older generation
     if (!fs.existsSync(f)) { fs.closeSync(fs.openSync(f, 'a', 0o600)); fs.chmodSync(f, 0o600) }
     fs.appendFileSync(f, `${JSON.stringify({ ...rec, fields })}\n`)
   } catch { /* drop */ }

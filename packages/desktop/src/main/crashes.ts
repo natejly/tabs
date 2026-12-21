@@ -55,6 +55,18 @@ export function nextCrashDialog(err: Error, dev: boolean): string | null {
 }
 export const resetCrashDialogForTest = (): void => { dialogShown = false }
 
+/** Scheme and host only: a page's path and query can hold tokens or private ids. */
+export const originOf = (url: string): string => { try { const u = new URL(url); return u.origin === 'null' ? `${u.protocol}//` : u.origin } catch { return 'unknown' } }
+
+interface Emitter { on(ev: string, fn: (...a: any[]) => void): unknown }
+/** Browser-tab pages are webview guests, which `browser-window-created` never sees: a crashed guest left no errors.jsonl line or Health record (the tab's own "process ended" card is separate). Reports the guest's origin only. */
+export function hookGuestCrashes(app: Emitter, report: (msg: string) => void = (m) => void reportCrash('main', m)): void {
+  app.on('web-contents-created', (_e: unknown, wc: { getType(): string; getURL(): string; on: Emitter['on'] }) => {
+    if (wc.getType() !== 'webview') return
+    wc.on('render-process-gone', (_ev: unknown, d: { reason: string; exitCode: number }) => report(`guest-render-process-gone: ${d.reason} exit ${d.exitCode} (${originOf(wc.getURL())})`))
+  })
+}
+
 /** Report only: Electron's default uncaughtException dialog is replaced once a listener exists, so the dialog is shown here too. */
 export function installCrashReporting(): void {
   process.on('uncaughtException', (e) => {
@@ -70,6 +82,7 @@ export function installCrashReporting(): void {
     void reportCrash('main', `unhandledRejection: ${err.message}`, err.stack)
   })
   electron.app.on('child-process-gone', (_e, d) => void reportCrash('main', `child-process-gone: ${d.type} ${d.reason} exit ${d.exitCode}`))
+  hookGuestCrashes(electron.app)
   electron.app.on('browser-window-created', (_e, win) => {
     win.webContents.on('render-process-gone', (_ev, d) => void reportCrash('main', `render-process-gone: ${d.reason} exit ${d.exitCode}`))
   })
