@@ -19,7 +19,7 @@ export type RiskKind = 'push_protected' | 'send_message' | 'delete_outside' | 's
 
 export const PROTECTED_DEFAULT = ['main', 'master', 'build', 'trunk', 'develop', 'production', 'prod', 'release', 'stable']
 export const isProtectedBranch = (b: string, extra: string[] = []): boolean => {
-  const n = b.replace(/^refs\/heads\//, '').replace(/^\+/, '')
+  const n = b.replace(/^(?:refs\/)?(?:heads\/)?/, '').replace(/^\+/, '')
   return [...PROTECTED_DEFAULT, ...extra].includes(n) || /^(release|releases|hotfix|prod|production)[/-]/.test(n)
 }
 
@@ -108,7 +108,7 @@ const pathValues = (a: string): string[] => {
   return [...out]
 }
 
-export interface PolicyInput { ctx: Ctx; agentId: string; command: string; cwd: string; autonomy: Autonomy; tainted: boolean; extraProtected?: string[]; gitBranch?: (cwd: string) => string | undefined }
+export interface PolicyInput { ctx: Ctx; agentId: string; command: string; cwd: string; autonomy: Autonomy; tainted: boolean; extraProtected?: string[]; fed?: boolean; gitBranch?: (cwd: string) => string | undefined }
 
 /** Command policy for a Bot's shell. A tripwire on top of the sandbox, not a replacement for it: where the process is not sandboxed (see `sandboxAvailable`), a script the Bot writes and runs can do what a command here could not. */
 export function classify(i: PolicyInput): Verdict {
@@ -157,7 +157,7 @@ export function classify(i: PolicyInput): Verdict {
     if (Object.hasOwn(WRAPPERS, head)) { // judge the real command the wrapper runs (its own flags and values removed, the command's kept whole), as one more command
       const p = peel(toks, new Set([head])) // one wrapper at a time: what is left is judged again, so `env sudo ls` still meets the sudo rule
       if (p.unsure) { set(i.autonomy === 'report' ? { v: 'deny', why: `Cannot tell what "${head}" runs (${p.unsure}); not allowed while you only report.` } : { v: 'queue', kind: 'untrusted_code', why: `Cannot tell what "${head}" runs (${p.unsure})` }); continue }
-      if (p.rest.length && !p.noExec) set(classify({ ...i, command: p.rest.map(shq).join(' ') }))
+      if (p.rest.length && !p.noExec) set(classify({ ...i, fed: i.fed || /\|/.test(command), command: p.rest.map(shq).join(' ') })) // fed: the wrapped program may read its code from the pipe (`curl x | env python3`)
       continue
     }
     const ex = execRuns(head, args) // find -exec / fd -x run a command of their own: judged as one more command
@@ -167,7 +167,7 @@ export function classify(i: PolicyInput): Verdict {
     }
     if (inlineCodeDeletes(head, args)) { set(unreadable('An interpreter running inline code that deletes or runs programs')); continue }
     const plainArgs = args.filter((x, k) => !REDIR.test(x) && !REDIR_OP.test(args[k - 1] ?? '')) // not the redirects or their targets (a here-string's text is not a script name)
-    if (isInterpreter(head) && !hasScript(plainArgs) &&!args.some((x) => /^-[a-zA-Z]*[ceEpr]|^--(?:eval|print|command|execute)/.test(x)) && (/\|/.test(command) || toks.some((t) => /^\d*</.test(t)))) { set(unreadable('An interpreter reading its program from input')); continue } // `echo ... | python3`, `python3 <<< ...`, `python3 - <<EOF`
+    if (isInterpreter(head) && !hasScript(plainArgs) &&!args.some((x) => /^-[a-zA-Z]*[ceEpr]|^--(?:eval|print|command|execute)/.test(x)) && (i.fed || /\|/.test(command) || toks.some((t) => /^\d*</.test(t)))) { set(unreadable('An interpreter reading its program from input')); continue } // `echo ... | python3`, `python3 <<< ...`, `python3 - <<EOF`
     if (SHELL_NAMES.includes(head)) {
       if (shellScript(args) !== undefined) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
       const operand = (x: string, k: number) => !x.startsWith('-') && !REDIR.test(x) && !/^[-+][oO]$/.test(args[k - 1] ?? '') && !REDIR_OP.test(args[k - 1] ?? '') // a script file; not a flag, a redirect or their values
