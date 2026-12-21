@@ -15,7 +15,8 @@ const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true })
 /** Registry ids a source line marks: quoted ids on a `setting=`, `data-setting=`, `tag(` or `num(` line (the number-field helpers take the id as an argument), once per id per line. */
 const ID = /['"`]([a-z]+\.[a-z0-9._-]+(?:\$\{[^}]+\}[a-z0-9._-]*)?)['"`]/g
 const tags = (): string[] => walk(R).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').flatMap((line) => {
-  if (!/\bsetting=|data-setting=|\btag\(|\bnum\(/.test(line)) return []
+  // `setting:` is the object-key form (pages/DiagnosticsOtlp.tsx rows feed <SettingRow setting={row.setting}>)
+  if (!/\bsetting=|\bsetting:|data-setting=|\btag\(|\bnum\(/.test(line)) return []
   return [...new Set([...line.matchAll(ID)].map((m) => m[1]!))]
 }))
 const asRegex = (t: string) => new RegExp('^' + t.replace(/\$\{[^}]+\}/g, '[^.]+').replace(/\./g, '\\.') + '$')
