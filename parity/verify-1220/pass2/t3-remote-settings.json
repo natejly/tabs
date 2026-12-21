@@ -1,0 +1,90 @@
+[
+ {
+  "row": "remote-devices-12",
+  "title": "",
+  "pkg": "P60",
+  "evidence": "backends.ts:80-111 routes/setRoutes; connection.ts raceRoutes; Environments.tsx:74-81",
+  "test": "connection.test.ts 'raceRoutes: fastest wins...' and 'routes: validated, deduped...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-20",
+  "title": "",
+  "pkg": "P28",
+  "evidence": "main/local-settings.ts:38-39; main/server.ts:213 remoteOnly; SettingsAdvanced.tsx:232-238 switch",
+  "test": "desktop/src/test/workspace.test.ts 'remote only (thin client) never asks for the local server'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-25",
+  "title": "",
+  "pkg": "P26",
+  "evidence": "shared/remoteEditor.ts:16 vscode-remote ssh-remote URL; main/ipc.ts:328",
+  "test": "desktop/src/test/fileLink.test.ts:19 remoteEditorUrl",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-42",
+  "title": "",
+  "pkg": "P65",
+  "evidence": "devicepanel/tools.ts:25-39 device_list/open/screenshot/tap/type/swipe/home/inspect",
+  "test": "sim.test.ts 'devicepanel Tools drawer builds fixed simctl lines...'",
+  "note": "tap needs idb"
+ },
+ {
+  "row": "remote-devices-44",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "bin/tabs; daemon tabs/main.ts:62-63 app, serve",
+  "test": "tabs/tabs.test.ts doctor and global flags tests",
+  "note": "serve start path has no direct test"
+ },
+ {
+  "row": "remote-devices-48",
+  "title": "",
+  "pkg": "P28",
+  "evidence": "server plugins/recovery/service.ts launchd plist; SettingsSafety.tsx:311-320",
+  "test": "recovery/service.test.ts 'service plist, install and uninstall with a fake launchctl'",
+  "note": "off by default; real launchd not run"
+ },
+ {
+  "row": "remote-devices-54",
+  "title": "",
+  "pkg": "P75",
+  "evidence": "SettingsAbout.tsx:82-83 Update track; main/updater.ts:13,30",
+  "test": "updaterLogic.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-55",
+  "title": "",
+  "pkg": "P28",
+  "evidence": "claude-code/runner.ts:2304 autoResume",
+  "test": "runner.test.ts 'boot resumes a session cut off mid-turn...'; finishflow.test.ts 'boot after a restart...'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-10",
+  "title": "",
+  "pkg": "P127",
+  "evidence": "protocol themes.ts (11 presets + T3 five x2); lib/appearance.ts:111 themeAttrs System follows OS",
+  "test": "appearance.test.ts:69-70 System follows OS; protocol themes.test.ts WCAG AA",
+  "note": "palette look not settled by static check"
+ },
+ {
+  "row": "settings-misc-14",
+  "title": "",
+  "pkg": "P128",
+  "evidence": "customThemes.ts:137 custom CSS; lib/appearance.ts:144; ThemeEditor.tsx:128",
+  "test": "customThemes.test.ts 'theme css blocks every way to load a file'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-42",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "SettingsAbout.tsx:50-53 Reclaim; tabscli/storage.ts; tabs doctor --fix",
+  "test": "tabscli.test.ts 'database reclaim gives back freed pages and a dry run changes nothing'",
+  "note": ""
+ }
+]

@@ -1,0 +1,781 @@
+{
+ "Tabs": {
+  "t": "Tabs",
+  "note": "영어 유지"
+ },
+ "Bot": {
+  "t": "Bot",
+  "note": "영어 유지"
+ },
+ "Crew": {
+  "t": "Crew",
+  "note": "영어 유지"
+ },
+ "Dev mode": {
+  "t": "Dev mode",
+  "note": "영어 유지"
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass",
+  "note": "영어 유지"
+ },
+ "Claude Code": {
+  "t": "Claude Code",
+  "note": "영어 유지"
+ },
+ "Codex": {
+  "t": "Codex",
+  "note": "영어 유지"
+ },
+ "Cursor": {
+  "t": "Cursor",
+  "note": "영어 유지"
+ },
+ "OpenCode": {
+  "t": "OpenCode",
+  "note": "영어 유지"
+ },
+ "Claude": {
+  "t": "Claude",
+  "note": "영어 유지"
+ },
+ "GitHub": {
+  "t": "GitHub",
+  "note": "영어 유지"
+ },
+ "GitLab": {
+  "t": "GitLab",
+  "note": "영어 유지"
+ },
+ "Google Drive": {
+  "t": "Google Drive",
+  "note": "영어 유지"
+ },
+ "Google": {
+  "t": "Google",
+  "note": "영어 유지"
+ },
+ "1Password": {
+  "t": "1Password",
+  "note": "영어 유지"
+ },
+ "MCP": {
+  "t": "MCP",
+  "note": "영어 유지"
+ },
+ "Chrome": {
+  "t": "Chrome",
+  "note": "영어 유지"
+ },
+ "macOS": {
+  "t": "macOS",
+  "note": "영어 유지"
+ },
+ "Mac": {
+  "t": "Mac",
+  "note": "영어 유지"
+ },
+ "Keychain": {
+  "t": "Keychain",
+  "note": "영어 유지"
+ },
+ "iPhone": {
+  "t": "iPhone",
+  "note": "영어 유지"
+ },
+ "Settings": {
+  "t": "설정",
+  "note": "macOS 용어. 시스템 설정과 동일 계열"
+ },
+ "Library": {
+  "t": "보관함",
+  "note": "Apple 사진/음악의 '보관함'과 같은 용어"
+ },
+ "Stage": {
+  "t": "스테이지",
+  "note": "macOS 'Stage Manager'(스테이지 매니저) 용어와 일치; git stage와 구분"
+ },
+ "session": {
+  "t": "세션"
+ },
+ "settled": {
+  "t": "정리됨",
+  "note": "T3 용어"
+ },
+ "worktree": {
+  "t": "워크트리",
+  "note": "T3 용어"
+ },
+ "branch": {
+  "t": "브랜치"
+ },
+ "commit": {
+  "t": "커밋",
+  "note": "동사도 '커밋'"
+ },
+ "merge": {
+  "t": "병합"
+ },
+ "pull request": {
+  "t": "풀 리퀘스트"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "변경 사항",
+  "note": "T3 용어"
+ },
+ "checkout": {
+  "t": "체크아웃"
+ },
+ "push": {
+  "t": "푸시"
+ },
+ "pull": {
+  "t": "풀"
+ },
+ "repository": {
+  "t": "저장소",
+  "note": "약칭 repo는 '저장소'"
+ },
+ "remote": {
+  "t": "원격"
+ },
+ "stage (git)": {
+  "t": "스테이징",
+  "note": "동사: 스테이징하다. Stage 패널(스테이지)과 구분"
+ },
+ "stash": {
+  "t": "임시 저장",
+  "note": "T3는 프롬프트 임시 저장에 사용"
+ },
+ "rebase": {
+  "t": "리베이스"
+ },
+ "conflict": {
+  "t": "충돌"
+ },
+ "workspace": {
+  "t": "작업 영역",
+  "note": "T3 용어"
+ },
+ "project": {
+  "t": "프로젝트"
+ },
+ "thread": {
+  "t": "스레드",
+  "note": "T3 용어"
+ },
+ "chat": {
+  "t": "채팅"
+ },
+ "message": {
+  "t": "메시지"
+ },
+ "reply": {
+  "t": "답변",
+  "note": "봇이 하는 답은 '답변'; T3의 '답글'은 스레드 답장에만"
+ },
+ "composer": {
+  "t": "입력창",
+  "note": "T3 용어"
+ },
+ "prompt": {
+  "t": "프롬프트"
+ },
+ "agent": {
+  "t": "에이전트"
+ },
+ "subagent": {
+  "t": "서브에이전트"
+ },
+ "engine": {
+  "t": "엔진"
+ },
+ "model": {
+  "t": "모델"
+ },
+ "provider": {
+  "t": "제공자",
+  "note": "T3 용어"
+ },
+ "Background model": {
+  "t": "백그라운드 모델"
+ },
+ "API key": {
+  "t": "API 키"
+ },
+ "token": {
+  "t": "토큰",
+  "note": "자격 증명(access token)과 모델 단위 모두 '토큰'"
+ },
+ "tokens (usage)": {
+  "t": "토큰"
+ },
+ "context": {
+  "t": "컨텍스트",
+  "note": "T3 용어"
+ },
+ "approval": {
+  "t": "승인"
+ },
+ "approve": {
+  "t": "승인"
+ },
+ "deny": {
+  "t": "거부"
+ },
+ "allow": {
+  "t": "허용"
+ },
+ "Always allow": {
+  "t": "항상 허용"
+ },
+ "skip permissions": {
+  "t": "권한 확인 건너뛰기"
+ },
+ "permission": {
+  "t": "권한"
+ },
+ "sandbox": {
+  "t": "샌드박스"
+ },
+ "tool": {
+  "t": "도구"
+ },
+ "tool call": {
+  "t": "도구 호출"
+ },
+ "plugin": {
+  "t": "플러그인"
+ },
+ "skill": {
+  "t": "스킬",
+  "note": "T3 용어"
+ },
+ "routine": {
+  "t": "루틴"
+ },
+ "job": {
+  "t": "작업",
+  "note": "일정에 따라 도는 백그라운드 작업. task도 '작업'이므로 문맥 구분"
+ },
+ "schedule": {
+  "t": "일정",
+  "note": "명사. 동사(설정하다)는 '예약'"
+ },
+ "hook": {
+  "t": "훅"
+ },
+ "slash command": {
+  "t": "슬래시 명령"
+ },
+ "shortcut": {
+  "t": "단축키",
+  "note": "macOS는 '키보드 단축키'"
+ },
+ "terminal": {
+  "t": "터미널"
+ },
+ "command": {
+  "t": "명령",
+  "note": "T3 용어. 메뉴 명령도 동일"
+ },
+ "command palette": {
+  "t": "명령 팔레트"
+ },
+ "sidebar": {
+  "t": "사이드바"
+ },
+ "panel": {
+  "t": "패널"
+ },
+ "tab": {
+  "t": "탭"
+ },
+ "browser": {
+  "t": "브라우저"
+ },
+ "page": {
+  "t": "페이지"
+ },
+ "bookmark": {
+  "t": "북마크"
+ },
+ "download": {
+  "t": "다운로드"
+ },
+ "history": {
+  "t": "기록",
+  "note": "Safari의 '방문 기록'과 같은 계열"
+ },
+ "cookie": {
+  "t": "쿠키"
+ },
+ "address bar": {
+  "t": "주소 표시줄"
+ },
+ "omnibox": {
+  "t": "주소 및 검색 필드"
+ },
+ "link": {
+  "t": "링크",
+  "note": "T3는 'Link'(동사: 연결)를 '연결'로 번역했으나 웹 링크는 '링크'"
+ },
+ "URL": {
+  "t": "URL"
+ },
+ "site": {
+  "t": "사이트"
+ },
+ "sign in": {
+  "t": "로그인"
+ },
+ "sign out": {
+  "t": "로그아웃"
+ },
+ "login": {
+  "t": "로그인 정보",
+  "note": "저장된 사이트 자격 증명. 동작은 '로그인'"
+ },
+ "account": {
+  "t": "계정"
+ },
+ "password": {
+  "t": "암호",
+  "note": "Apple macOS 한국어는 '암호'(비밀번호 아님). T3는 '비밀번호'이나 macOS 사용자 기대치에 맞춰 '암호'"
+ },
+ "vault": {
+  "t": "보관소"
+ },
+ "secret": {
+  "t": "시크릿",
+  "note": "T3 용어"
+ },
+ "passkey": {
+  "t": "패스키"
+ },
+ "connect": {
+  "t": "연결"
+ },
+ "integration": {
+  "t": "연동"
+ },
+ "import": {
+  "t": "가져오기"
+ },
+ "export": {
+  "t": "내보내기"
+ },
+ "backup": {
+  "t": "백업"
+ },
+ "restore": {
+  "t": "복원"
+ },
+ "sync": {
+  "t": "동기화"
+ },
+ "device": {
+  "t": "기기"
+ },
+ "computer": {
+  "t": "컴퓨터"
+ },
+ "host": {
+  "t": "호스트"
+ },
+ "server": {
+  "t": "서버"
+ },
+ "local": {
+  "t": "로컬"
+ },
+ "cloud": {
+  "t": "클라우드"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "환경"
+ },
+ "container": {
+  "t": "컨테이너"
+ },
+ "daemon": {
+  "t": "데몬"
+ },
+ "notification": {
+  "t": "알림"
+ },
+ "toast": {
+  "t": "토스트",
+  "note": "짧은 알림 메시지"
+ },
+ "banner": {
+  "t": "배너"
+ },
+ "dialog": {
+  "t": "대화상자",
+  "note": "Apple 용어 '대화상자'"
+ },
+ "card": {
+  "t": "카드"
+ },
+ "widget": {
+  "t": "위젯"
+ },
+ "canvas": {
+  "t": "캔버스"
+ },
+ "artifact": {
+  "t": "아티팩트",
+  "note": "T3 용어"
+ },
+ "file": {
+  "t": "파일"
+ },
+ "folder": {
+  "t": "폴더"
+ },
+ "path": {
+  "t": "경로"
+ },
+ "attachment": {
+  "t": "첨부 파일"
+ },
+ "image": {
+  "t": "이미지"
+ },
+ "screenshot": {
+  "t": "스크린샷"
+ },
+ "preview": {
+  "t": "미리보기",
+  "note": "T3의 '미리 듣기'는 오디오 의미라 사용하지 않음; macOS는 '미리보기'"
+ },
+ "viewer": {
+  "t": "뷰어"
+ },
+ "editor": {
+  "t": "편집기"
+ },
+ "search": {
+  "t": "검색"
+ },
+ "filter": {
+  "t": "필터"
+ },
+ "sort": {
+  "t": "정렬"
+ },
+ "group": {
+  "t": "그룹"
+ },
+ "pin": {
+  "t": "고정"
+ },
+ "archive": {
+  "t": "보관"
+ },
+ "delete": {
+  "t": "삭제"
+ },
+ "remove": {
+  "t": "제거"
+ },
+ "trash": {
+  "t": "휴지통",
+  "note": "macOS 용어"
+ },
+ "undo": {
+  "t": "실행 취소",
+  "note": "macOS 용어"
+ },
+ "reset": {
+  "t": "재설정"
+ },
+ "default": {
+  "t": "기본값"
+ },
+ "enabled": {
+  "t": "사용"
+ },
+ "disabled": {
+  "t": "사용 안 함"
+ },
+ "on / off": {
+  "t": "켬 / 끔"
+ },
+ "optional": {
+  "t": "선택 사항"
+ },
+ "required": {
+  "t": "필수"
+ },
+ "unverified": {
+  "t": "미검증"
+ },
+ "draft": {
+  "t": "초안"
+ },
+ "Ready": {
+  "t": "준비됨"
+ },
+ "Running": {
+  "t": "실행 중"
+ },
+ "Waiting": {
+  "t": "대기 중"
+ },
+ "Failed": {
+  "t": "실패"
+ },
+ "Stopped": {
+  "t": "중지됨"
+ },
+ "Done": {
+  "t": "완료",
+  "note": "macOS 용어"
+ },
+ "Stop": {
+  "t": "중지"
+ },
+ "Run": {
+  "t": "실행"
+ },
+ "Resume": {
+  "t": "재개"
+ },
+ "Retry": {
+  "t": "다시 시도"
+ },
+ "Cancel": {
+  "t": "취소"
+ },
+ "Save": {
+  "t": "저장"
+ },
+ "Apply": {
+  "t": "적용"
+ },
+ "Open": {
+  "t": "열기"
+ },
+ "Close": {
+  "t": "닫기"
+ },
+ "Copy": {
+  "t": "복사"
+ },
+ "Paste": {
+  "t": "붙여넣기"
+ },
+ "Edit": {
+  "t": "편집"
+ },
+ "Rename": {
+  "t": "이름 변경"
+ },
+ "Add": {
+  "t": "추가"
+ },
+ "Create": {
+  "t": "만들기",
+  "note": "T3/macOS 용어"
+ },
+ "New": {
+  "t": "새로 만들기",
+  "note": "형용사 '새' (예: 새 세션)"
+ },
+ "Send": {
+  "t": "보내기"
+ },
+ "Review": {
+  "t": "검토"
+ },
+ "Plan": {
+  "t": "계획",
+  "note": "T3의 '요금제'는 구독 요금제 의미라 사용하지 않음"
+ },
+ "Plan first": {
+  "t": "먼저 계획"
+ },
+ "Ask": {
+  "t": "묻기"
+ },
+ "Auto": {
+  "t": "자동"
+ },
+ "mode": {
+  "t": "모드"
+ },
+ "turn": {
+  "t": "턴",
+  "note": "T3 용어"
+ },
+ "step": {
+  "t": "단계"
+ },
+ "run": {
+  "t": "실행",
+  "note": "명사"
+ },
+ "usage": {
+  "t": "사용량"
+ },
+ "limit": {
+  "t": "한도"
+ },
+ "cost": {
+  "t": "비용"
+ },
+ "cache": {
+  "t": "캐시"
+ },
+ "memory": {
+  "t": "메모리",
+  "note": "봇이 기억하는 내용. T3 용어. RAM 의미도 동일 단어"
+ },
+ "instructions": {
+  "t": "지침"
+ },
+ "persona": {
+  "t": "페르소나"
+ },
+ "avatar": {
+  "t": "아바타"
+ },
+ "theme": {
+  "t": "테마"
+ },
+ "appearance": {
+  "t": "모양",
+  "note": "macOS 시스템 설정의 '모양'"
+ },
+ "language": {
+  "t": "언어"
+ },
+ "font": {
+  "t": "글꼴"
+ },
+ "density": {
+  "t": "밀도"
+ },
+ "zoom": {
+  "t": "확대/축소",
+  "note": "macOS 용어"
+ },
+ "dark mode": {
+  "t": "다크 모드",
+  "note": "macOS 용어"
+ },
+ "light mode": {
+  "t": "라이트 모드",
+  "note": "macOS 용어"
+ },
+ "meeting": {
+  "t": "회의"
+ },
+ "transcript": {
+  "t": "대화 기록",
+  "note": "오디오 전사는 '전사본'"
+ },
+ "microphone": {
+  "t": "마이크"
+ },
+ "voice": {
+  "t": "음성"
+ },
+ "read aloud": {
+  "t": "소리 내어 읽기"
+ },
+ "calendar": {
+  "t": "캘린더"
+ },
+ "email": {
+  "t": "이메일"
+ },
+ "phone": {
+  "t": "전화기",
+  "note": "페어링된 iPhone은 'iPhone'으로 표기; 전화번호는 '전화번호'"
+ },
+ "notes": {
+  "t": "메모",
+  "note": "Apple 메모 앱 용어"
+ },
+ "Home": {
+  "t": "홈"
+ },
+ "onboarding": {
+  "t": "시작 안내"
+ },
+ "update": {
+  "t": "업데이트"
+ },
+ "version": {
+  "t": "버전"
+ },
+ "channel": {
+  "t": "채널"
+ },
+ "diagnostics": {
+  "t": "진단"
+ },
+ "log": {
+  "t": "로그"
+ },
+ "health": {
+  "t": "상태"
+ },
+ "error": {
+  "t": "오류"
+ },
+ "warning": {
+  "t": "경고"
+ },
+ "issue": {
+  "t": "이슈",
+  "note": "T3 용어"
+ },
+ "task": {
+  "t": "작업"
+ },
+ "checks": {
+  "t": "검사",
+  "note": "T3 용어"
+ },
+ "build": {
+  "t": "빌드",
+  "note": "T3는 'Build'를 영문 유지. 동사는 '빌드'"
+ },
+ "test": {
+  "t": "테스트"
+ },
+ "lint": {
+  "t": "린트"
+ },
+ "code": {
+  "t": "코드"
+ },
+ "snippet": {
+  "t": "스니펫"
+ },
+ "markdown": {
+  "t": "마크다운"
+ },
+ "slide": {
+  "t": "슬라이드"
+ },
+ "sheet": {
+  "t": "시트"
+ },
+ "column": {
+  "t": "열"
+ },
+ "row": {
+  "t": "행"
+ }
+}

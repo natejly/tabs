@@ -1,0 +1,65 @@
+[titled no toolbar] frame=(600.0, 432.0) contentView=(600.0, 400.0) contentLayoutRect=(0.0, 0.0, 600.0, 400.0) -> titlebar+toolbar height (frame-contentLayout)=32.0 frameForContent titlebar=32.0
+   close button frame in superview=(9.0, 9.0, 14.0, 14.0) superviewH=32.0 origin top-left in window coords: x=9.0 yFromTop=9.0 size=(14.0, 14.0)
+   mini button frame in superview=(32.0, 9.0, 14.0, 14.0) superviewH=32.0 origin top-left in window coords: x=32.0 yFromTop=9.0 size=(14.0, 14.0)
+   zoom button frame in superview=(55.0, 9.0, 14.0, 14.0) superviewH=32.0 origin top-left in window coords: x=55.0 yFromTop=9.0 size=(14.0, 14.0)
+[unified toolbar (default style)] frame=(600.0, 498.0) contentView=(600.0, 432.0) contentLayoutRect=(0.0, 0.0, 600.0, 432.0) -> titlebar+toolbar height (frame-contentLayout)=66.0 frameForContent titlebar=32.0
+   close button frame in superview=(19.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=19.0 yFromTop=19.0 size=(14.0, 14.0)
+   mini button frame in superview=(42.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=42.0 yFromTop=19.0 size=(14.0, 14.0)
+   zoom button frame in superview=(65.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=65.0 yFromTop=19.0 size=(14.0, 14.0)
+[toolbarStyle=expanded] frame=(600.0, 448.0) contentView=(600.0, 400.0) contentLayoutRect=(0.0, 0.0, 600.0, 400.0) -> titlebar+toolbar height (frame-contentLayout)=48.0 frameForContent titlebar=32.0
+   close button frame in superview=(9.0, 25.0, 14.0, 14.0) superviewH=48.0 origin top-left in window coords: x=9.0 yFromTop=9.0 size=(14.0, 14.0)
+   mini button frame in superview=(32.0, 25.0, 14.0, 14.0) superviewH=48.0 origin top-left in window coords: x=32.0 yFromTop=9.0 size=(14.0, 14.0)
+   zoom button frame in superview=(55.0, 25.0, 14.0, 14.0) superviewH=48.0 origin top-left in window coords: x=55.0 yFromTop=9.0 size=(14.0, 14.0)
+[toolbarStyle=preference] frame=(600.0, 488.0) contentView=(600.0, 400.0) contentLayoutRect=(0.0, 0.0, 600.0, 400.0) -> titlebar+toolbar height (frame-contentLayout)=88.0 frameForContent titlebar=32.0
+   close button frame in superview=(9.0, 65.0, 14.0, 14.0) superviewH=88.0 origin top-left in window coords: x=9.0 yFromTop=9.0 size=(14.0, 14.0)
+   mini button frame in superview=(32.0, 65.0, 14.0, 14.0) superviewH=88.0 origin top-left in window coords: x=32.0 yFromTop=9.0 size=(14.0, 14.0)
+   zoom button frame in superview=(55.0, 65.0, 14.0, 14.0) superviewH=88.0 origin top-left in window coords: x=55.0 yFromTop=9.0 size=(14.0, 14.0)
+[toolbarStyle=automatic] frame=(600.0, 498.0) contentView=(600.0, 432.0) contentLayoutRect=(0.0, 0.0, 600.0, 432.0) -> titlebar+toolbar height (frame-contentLayout)=66.0 frameForContent titlebar=32.0
+   close button frame in superview=(19.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=19.0 yFromTop=19.0 size=(14.0, 14.0)
+   mini button frame in superview=(42.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=42.0 yFromTop=19.0 size=(14.0, 14.0)
+   zoom button frame in superview=(65.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=65.0 yFromTop=19.0 size=(14.0, 14.0)
+[toolbarStyle=unified] frame=(600.0, 498.0) contentView=(600.0, 432.0) contentLayoutRect=(0.0, 0.0, 600.0, 432.0) -> titlebar+toolbar height (frame-contentLayout)=66.0 frameForContent titlebar=32.0
+   close button frame in superview=(19.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=19.0 yFromTop=19.0 size=(14.0, 14.0)
+   mini button frame in superview=(42.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=42.0 yFromTop=19.0 size=(14.0, 14.0)
+   zoom button frame in superview=(65.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=65.0 yFromTop=19.0 size=(14.0, 14.0)
+[toolbarStyle=unifiedCompact] frame=(600.0, 498.0) contentView=(600.0, 458.0) contentLayoutRect=(0.0, 0.0, 600.0, 458.0) -> titlebar+toolbar height (frame-contentLayout)=40.0 frameForContent titlebar=32.0
+   close button frame in superview=(12.0, 13.0, 14.0, 14.0) superviewH=40.0 origin top-left in window coords: x=12.0 yFromTop=13.0 size=(14.0, 14.0)
+   mini button frame in superview=(35.0, 13.0, 14.0, 14.0) superviewH=40.0 origin top-left in window coords: x=35.0 yFromTop=13.0 size=(14.0, 14.0)
+   zoom button frame in superview=(58.0, 13.0, 14.0, 14.0) superviewH=40.0 origin top-left in window coords: x=58.0 yFromTop=13.0 size=(14.0, 14.0)
+[fullSizeContent, hidden title] frame=(600.0, 400.0) contentView=(600.0, 400.0) contentLayoutRect=(0.0, 0.0, 600.0, 368.0) -> titlebar+toolbar height (frame-contentLayout)=32.0 frameForContent titlebar=0.0
+   close button frame in superview=(9.0, 9.0, 14.0, 14.0) superviewH=32.0 origin top-left in window coords: x=9.0 yFromTop=9.0 size=(14.0, 14.0)
+   mini button frame in superview=(32.0, 9.0, 14.0, 14.0) superviewH=32.0 origin top-left in window coords: x=32.0 yFromTop=9.0 size=(14.0, 14.0)
+   zoom button frame in superview=(55.0, 9.0, 14.0, 14.0) superviewH=32.0 origin top-left in window coords: x=55.0 yFromTop=9.0 size=(14.0, 14.0)
+sidebar item min=144.0 max=-1.0 canCollapse=true behavior=1
+contentList item min=200.0 max=-1.0
+inspector item min=270.0 max=270.0 behavior=3
+split dividerThickness=1.0 style=2 sidebar width=200.0 content=430.0 inspector=270.0
+[split window w/ toolbar] frame=(900.0, 598.0) contentView=(900.0, 532.0) contentLayoutRect=(0.0, 0.0, 900.0, 532.0) -> titlebar+toolbar height (frame-contentLayout)=66.0 frameForContent titlebar=32.0
+   close button frame in superview=(19.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=19.0 yFromTop=19.0 size=(14.0, 14.0)
+   mini button frame in superview=(42.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=42.0 yFromTop=19.0 size=(14.0, 14.0)
+   zoom button frame in superview=(65.0, 33.0, 14.0, 14.0) superviewH=66.0 origin top-left in window coords: x=65.0 yFromTop=19.0 size=(14.0, 14.0)
+sourceList rowSizeStyle=small rowHeight=24.0 effective=1
+sourceList rowSizeStyle=medium rowHeight=32.0 effective=2
+sourceList rowSizeStyle=large rowHeight=40.0 effective=3
+sourceList rowSizeStyle=default rowHeight=32.0 effective=2
+tableview style automatic rowHeight=24.0 intercell=(17.0, 0.0)
+tableview style fullWidth rowHeight=24.0 intercell=(17.0, 0.0)
+tableview style inset rowHeight=24.0 intercell=(17.0, 0.0)
+tableview style plain rowHeight=24.0 intercell=(17.0, 0.0)
+outline sourceList indentation=12.0 rowHeight=24.0
+menu size 3 items+sep = (87.0, 93.0) ; menuBarHeight=-1.0 statusBar thickness=22.0
+menu size 1 item = (87.0, 34.0)
+menu size 2 items = (87.0, 58.0)
+menu 1 item+sep = (87.0, 45.0)
+menu 1 icon item = (134.0, 34.0)
+scroller: legacy width=17.0 overlay=17.0 small legacy=13.0
+focusRing: NSFocusRingType default=0 maskBounds?
+toolbar items: NSToolbarItem minSize default; NSToolbar sizeMode
+windows ids:
+  2853 Plain
+  2854 Toolbar
+  2855 
+  2856 Untitled
+screencapture 0 status=0
+screencapture 1 status=0
+screencapture 2 status=0

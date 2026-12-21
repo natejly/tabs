@@ -1,0 +1,65 @@
+# ko review
+
+Reviewed: all glossary terms by grep across chunks, about 2,500 entries read (every 4th entry at two offsets plus all short and ambiguous keys), and the full set scanned by script for punctuation/whitespace/length mismatches. Tone (합쇼체 statements, 하세요 imperatives) is consistent and was left as is.
+
+## Changes (key | before | after | why)
+
+- `Advanced: use my own topic or server` | 고급: 내 주제 또는 서버 사용 | 고급: 내 토픽 또는 서버 사용 | consistency: 토픽 everywhere for ntfy topic
+- `Ambition` | 야망 | 의욕 | unnatural word choice
+- `Auto-show floating preview` | 플로팅 미리 보기 자동 표시 | 플로팅 미리보기 자동 표시 | glossary: 미리보기 (one word)
+- `Background model for Claude plan Bots` | Claude 플랜 Bot용 백그라운드 모델 | Claude 요금제 Bot용 백그라운드 모델 | glossary/consistency: 요금제 for subscription plan
+- `Bots think with a model. Sign in with a plan you already pay for.` | Bot은 모델로 생각합니다. 이미 결제 중인 플랜으로 로그인하세요. | Bot은 모델로 생각합니다. 이미 결제 중인 요금제로 로그인하세요. | glossary/consistency: 요금제 for subscription plan
+- `ChatGPT plan` | ChatGPT 플랜 | ChatGPT 요금제 | glossary/consistency: 요금제 for subscription plan
+- `Claude plan` | Claude 플랜 | Claude 요금제 | glossary/consistency: 요금제 for subscription plan
+- `Close Window` | 창 닫기 | 윈도우 닫기 | consistency: 윈도우 for app window (macOS term)
+- `Connect at least one plan. A plan costs a flat monthly fee. Your Bots can use an` | 플랜을 하나 이상 연결하세요. 플랜은 월 정액 요금입니다. Bot은 연결한 플랜의 모든 모델을 사용할 수 있습니다. | 요금제를 하나 이상 연결하세요. 요금제는 월 정액 요금입니다. Bot은 연결한 요금제의 모든 모델을 사용할 수 있습니다. | glossary/consistency: 요금제 for subscription plan
+- `Copy topic` | 주제 복사 | 토픽 복사 | consistency: 토픽 everywhere for ntfy topic
+- `Default account` | 모든 Bot의 기본값… (설정 › 안전) | 기본 계정 | rotated translations between three adjacent keys
+- `Default device size` | 기본 계정 | 기본 기기 크기 | rotated translations between three adjacent keys
+- `Default for all Bots… (Settings › Safety)` | 기본 기기 크기 | 모든 Bot의 기본값… (설정 › 안전) | rotated translations between three adjacent keys
+- `Discard` | 취소 | 폐기 | discard a draft/changes, not cancel
+- `Empty pane` | 빈 창 | 빈 패널 | pane is 패널, not 창 (avoids clash with window)
+- `Exact slides unavailable; showing a preview` | 정확한 슬라이드를 사용할 수 없어 미리 보기를 표시합니다 | 정확한 슬라이드를 사용할 수 없어 미리보기를 표시합니다 | glossary: 미리보기 (one word)
+- `File preview` | 파일 미리 보기 | 파일 미리보기 | glossary: 미리보기 (one word)
+- `Forward history` | 앞으로 기록 | 앞으로 가기 기록 | matches Back history wording
+- `HTML preview` | HTML 미리 보기 | HTML 미리보기 | glossary: 미리보기 (one word)
+- `HTML preview width` | HTML 미리 보기 너비 | HTML 미리보기 너비 | glossary: 미리보기 (one word)
+- `Link` | 연결 | 링크 | editor toolbar link button, glossary 링크
+- `Lock` | 자물쇠 | 잠금 | lock screen button, not a physical lock
+- `Main model` | 기본 모델 | 메인 모델 | was identical to Default model
+- `New private window` | 새 비공개 창 | 새 비공개 윈도우 | consistency: 윈도우 for app window (macOS term)
+- `New window` | 새 창 | 새 윈도우 | consistency: 윈도우 for app window (macOS term)
+- `Open preview` | 미리 보기 열기 | 미리보기 열기 | glossary: 미리보기 (one word)
+- `Panes` | 창 | 패널 | pane is 패널, not 창 (avoids clash with window)
+- `Phone access` | 전화기 접근 | 휴대폰 접근 | consistency: 휴대폰 (natural for phone, matches other entries)
+- `Phone access (Tailscale)` | 전화기 접근(Tailscale) | 휴대폰 접근(Tailscale) | consistency: 휴대폰 (natural for phone, matches other entries)
+- `Phone alerts` | 전화기 알림 | 휴대폰 알림 | consistency: 휴대폰 (natural for phone, matches other entries)
+- `Pop out` | 별도 창으로 열기 | 별도 윈도우로 열기 | consistency: 윈도우 for app window (macOS term)
+- `Preview` | 미리 보기 | 미리보기 | glossary: 미리보기 (one word)
+- `Preview a mood` | 분위기 미리 보기 | 분위기 미리보기 | glossary: 미리보기 (one word)
+- `Preview for` | 미리 보기 대상 | 미리보기 대상 | glossary: 미리보기 (one word)
+- `Preview how it will look` | 모양 미리 보기 | 모양 미리보기 | glossary: 미리보기 (one word)
+- `Preview needs LibreOffice, which is not installed on this machine.` | 미리 보기에는 LibreOffice가 필요하지만 이 컴퓨터에 설치되어 있지 않습니다. | 미리보기에는 LibreOffice가 필요하지만 이 컴퓨터에 설치되어 있지 않습니다. | glossary: 미리보기 (one word)
+- `Preview or source` | 미리 보기 또는 소스 | 미리보기 또는 소스 | glossary: 미리보기 (one word)
+- `Prompt size preview` | 프롬프트 크기 미리 보기 | 프롬프트 크기 미리보기 | glossary: 미리보기 (one word)
+- `Remove your phone address?` | 전화기 주소를 제거할까요? | 휴대폰 주소를 제거할까요? | consistency: 휴대폰 (natural for phone, matches other entries)
+- `Return to main window` | 메인 창으로 돌아가기 | 메인 윈도우로 돌아가기 | consistency: 윈도우 for app window (macOS term)
+- `Screen reader window title` | 화면 낭독기 창 제목 | 화면 낭독기 윈도우 제목 | consistency: 윈도우 for app window (macOS term)
+- `Show the effort as its name or as level bars.` | 노력 수준을 이름 또는 단계 막대로 표시합니다. | 추론 수준을 이름 또는 단계 막대로 표시합니다. | consistency with Effort = 추론 수준
+- `Show window` | 창 표시 | 윈도우 표시 | consistency: 윈도우 for app window (macOS term)
+- `Start the window title with the chat's status, like Needs approval, and its name` | 창 제목을 채팅 상태(예: 승인 필요)와 이름으로 시작해, 앱을 전환할 때 화면 읽기 프로그램이 먼저 읽도록 합니다. 작업 표 | 윈도우 제목을 채팅 상태(예: 승인 필요)와 이름으로 시작해, 앱을 전환할 때 화면 낭독기이 먼저 읽도록 합니다. Dock과  | consistency: 윈도우 for app window (macOS term)
+- `Streams a call to OpenAI over a socket for faster transcripts. Needs an OpenAI k` | 빠른 받아쓰기를 위해 소켓으로 통화를 OpenAI에 스트리밍합니다. Tabs가 아직 저장하지 않는 OpenAI 키가 필요해 여 | 빠른 받아쓰기를 위해 소켓으로 통화를 OpenAI에 스트리밍합니다. Tabs가 아직 저장하지 않는 OpenAI 키가 필요해 여 | consistency: 휴대폰 (natural for phone, matches other entries)
+- `Tabs to open in this pane` | 이 창에서 열 탭 | 이 패널에서 열 탭 | pane is 패널, not 창 (avoids clash with window)
+- `Take control?` | 제어하시겠습니까? | 제어할까요? | register: matches 할까요? questions
+- `Takes a reasoning effort setting` | 추론 노력 설정 사용 | 추론 수준 설정 사용 | consistency with Effort = 추론 수준
+- `Terminal screen-reader mode` | 터미널 화면 읽기 모드 | 터미널 화면 낭독기 모드 | consistency: 화면 낭독기
+- `Thinking effort` | 사고 강도 | 추론 수준 | consistency with Effort = 추론 수준
+- `Topic` | 주제 | 토픽 | consistency: 토픽 everywhere for ntfy topic
+- `Up to {MAX_PANES} panes` | 최대 {MAX_PANES}개 창 | 최대 패널 {MAX_PANES}개 | pane is 패널, not 창 (avoids clash with window)
+- `Webhook URL` | 웹후크 URL | 웹훅 URL | consistency: 웹훅
+- `Webhook deliveries` | 웹후크 전송 기록 | 웹훅 전송 기록 | consistency: 웹훅
+- `Webhook settings` | 웹후크 설정 | 웹훅 설정 | consistency: 웹훅
+- `Webhooks are off. Turn on "Let other apps start routines" in {advanced}.` | 웹후크가 꺼져 있습니다. {advanced}에서 "다른 앱이 루틴을 시작하도록 허용"을 켜세요. | 웹훅이 꺼져 있습니다. {advanced}에서 "다른 앱이 루틴을 시작하도록 허용"을 켜세요. | consistency: 웹훅
+- `When a web link is called (webhook)` | 웹 링크가 호출될 때(웹후크) | 웹 링크가 호출될 때(웹훅) | consistency: 웹훅
+- `Window` | 창 | 윈도우 | consistency: 윈도우 for app window (macOS term)
+- `ntfy topics are not private channels: anyone who guesses the topic can read it, ` | ntfy 주제는 비공개 채널이 아닙니다. 주제를 추측한 사람은 누구나 읽을 수 있고, 메시지는 종단 간 암호화되지 않습니다.  | ntfy 토픽은 비공개 채널이 아닙니다. 토픽을 추측한 사람은 누구나 읽을 수 있고, 메시지는 종단 간 암호화되지 않습니다.  | consistency: 토픽 everywhere for ntfy topic

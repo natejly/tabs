@@ -1,0 +1,39 @@
+{
+  "glass-on:html-classes": "darwin glass vibrant",
+  "glass-off:html-classes": "darwin vibrant",
+  "increase-contrast:html-classes": "darwin vibrant glass",
+  "reduce-transparency:html-classes": "darwin glass vibrant",
+  "prChipVisible": true,
+  "geometry": {
+    "oneLine": true,
+    "overlap": false,
+    "titleCut": true,
+    "titleEllipsis": "ellipsis",
+    "titleOverflow": "hidden",
+    "inside": true,
+    "rowW": 423,
+    "scrolled": [
+      "ct-title truncate|554>423|ellipsis=ellipsis"
+    ]
+  },
+  "computed": {
+    "row": {
+      "flexWrap": "wrap",
+      "flex": "0 1 auto",
+      "rowGap": "4px",
+      "matchingRulesInOrder": [
+        ".ct-row { flex-wrap:wrap; flex:; row-gap: }",
+        ".ct-head > .ct-row:first-child { flex-wrap:wrap; flex:; row-gap:var(--s-1) }",
+        "@(max-width: 760px) .ct-head > .ct-row:first-child { flex-wrap:wrap; flex:; row-gap: }"
+      ]
+    },
+    "actions": {
+      "flexWrap": "nowrap",
+      "flex": "0 0 auto",
+      "rowGap": "4px",
+      "matchingRulesInOrder": [
+        ".ct-actions { flex-wrap:nowrap; flex:0 0 auto; row-gap: }"
+      ]
+    }
+  }
+}

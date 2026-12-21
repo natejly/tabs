@@ -1,0 +1,12 @@
+G-05: font-size that is not a --t-* token
+G-09: font weight 700+ and 600
+chat status pulses all use dot-pulse; the status text shimmer is the only text-clipped gradient, neutral colours, off under reduced motion
+composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons
+composer: "+" Attach files button, no mic button, no talk mode, no read-aloud control, no attach caps
+literal durations are <=120ms except progress and ambient animations
+mode labels use theme tokens, no raw orange
+no focus rule in renderer CSS uses accent, warn or bad
+no new -pop or -menu popover classes: use Popover / Menu (class names ending in -pop or -menu)
+no new hand-rolled outside-press listeners: Popover, Menu and Dialog handle outside press, Escape and focus return
+no new raw <button> outside ui/: use Button (or MenuTrigger / PopoverTrigger for a popup trigger)
+padding, margin and gap px values sit on the 4px grid

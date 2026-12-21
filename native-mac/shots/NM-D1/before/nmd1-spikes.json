@@ -1,0 +1,46 @@
+{
+ "defaults": {
+  "AppleActionOnDoubleClick": "Maximize",
+  "AppleMiniaturizeOnDoubleClick": "0"
+ },
+ "dragPoint": {
+  "x": 992,
+  "y": 21,
+  "region": "drag"
+ },
+ "doubleClick": {
+  "before": {
+   "max": false,
+   "min": false,
+   "b": {
+    "x": 100,
+    "y": 72,
+    "width": 1600,
+    "height": 1000
+   },
+   "zoomable": true
+  },
+  "after": {
+   "max": false,
+   "min": false,
+   "b": {
+    "x": 100,
+    "y": 72,
+    "width": 1600,
+    "height": 1000
+   }
+  },
+  "note": "a synthetic input event goes to the renderer, not the title-bar hit test: unchanged means the spike cannot observe the system action (device-untested)"
+ },
+ "buttons": {
+  "position": {
+   "x": 12,
+   "y": 10
+  }
+ },
+ "pinchZoom": {
+  "before": 1,
+  "after": 1,
+  "visualZoom": 1
+ }
+}

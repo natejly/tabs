@@ -1,0 +1,10 @@
+# P128 Custom theme editor, import and custom CSS (full pass)
+Branch feat/parity-p128. Rows settings-misc-11, settings-misc-12, settings-misc-14.
+
+Built:
+- settings-misc-11: "Create theme" side editor (Settings > Appearance > Custom themes, or chord Mod+Alt+Shift+T): name, light/dark, start-from theme, Quick mode (background + accent, rest derived) or Advanced per-token colours in groups with a filter, live preview on the whole app, Inspect (click any element to see which theme tokens paint it), duplicate, export JSON (download), remove (falls back to the stock pair if in use). Custom themes appear in the Light/Dark theme pickers and the palette.
+- settings-misc-12: Add theme dialog: paste or drop a T3 Code theme file (version 1, canvas/accent seeds, colour roles, variants give a second theme) or a VS Code colour theme (JSONC; editor/workbench colours plus syntax colours from tokenColors). A name that matches an installed theme offers Update existing or Keep both. 256 KB limit.
+- settings-misc-14: per-theme custom CSS, saved with the theme and in exports, applied after the app's styles only while that theme paints. `@import`, `image-set()`, `src()`, non-data/non-#id `url()` and CSS escapes are refused on save (server) and at apply (client). Recovery: Mod+Alt+Shift+R switches to the stock Light/Dark (themes stay saved), plus the theme picker chord.
+Settings added: `customThemes` (default `[]`, max 40, validated server-side: hex colours, ids `custom-*`, css blocklist); registry row appearance.custom-themes. Chords: themeeditor Mod+Alt+Shift+T, themerescue Mod+Alt+Shift+R.
+Left out: none.
+QA: editor in light/dark and Liquid Glass on/off; Inspect over sidebar, chat, Settings; import of a real VS Code theme and a T3 export; Update/Keep both; CSS block messages; rescue chord with CSS that hides the UI; remove the active theme; iOS shows the fallback for a custom theme id (Swift unchanged, not compiled). Typecheck: protocol clean; server only the cli-chat/client.test.ts errors already on build; desktop only ModelSelect.tsx(45) already on build.

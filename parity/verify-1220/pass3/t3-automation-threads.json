@@ -1,0 +1,250 @@
+[
+ {
+  "row": "automation-01",
+  "title": "",
+  "pkg": "P82",
+  "evidence": "workflows/engine.ts:126 Engine journaled replay; loader.ts:176 watch hot reload",
+  "test": "workflows.test.ts replay after restart; new version beside old; loader keeps last good",
+  "note": "Labs flag, off by default"
+ },
+ {
+  "row": "automation-07",
+  "title": "",
+  "pkg": "P83",
+  "evidence": "workflows/pools.ts:5; engine.ts:57 within; :188 concurrency",
+  "test": "signals-pools.test.ts concurrency:1 queues; within is a lock",
+  "note": ""
+ },
+ {
+  "row": "automation-14",
+  "title": "",
+  "pkg": "P84",
+  "evidence": "workflows/skill.ts:6; authoring/grade.ts loads files into real engine",
+  "test": "workflows/authoring.test.ts skill valid; eval grades files",
+  "note": "model-graded eval needs a live model"
+ },
+ {
+  "row": "automation-21",
+  "title": "",
+  "pkg": "P76",
+  "evidence": "hookrules.ts:20-44 HMAC, :145 filters, :205 dedupe, :214 coalesce, :250 held replay",
+  "test": "hookrules.test.ts:49,:60,:77",
+  "note": ""
+ },
+ {
+  "row": "automation-25",
+  "title": "",
+  "pkg": "none",
+  "evidence": "routine-messages.test.ts covers 3h-late once and missed cron firing once at start(); triggers.ts:199-208 grace. Non-reminder once older than grace is rejected.",
+  "test": "boot.test.ts:37 only covers owner queue on missed cron",
+  "note": "no test of grace or repeat-fires-once"
+ },
+ {
+  "row": "automation-29",
+  "title": "",
+  "pkg": "P73",
+  "evidence": "health/background.ts:4,35; pages/Settings.tsx:417",
+  "test": "health/host.test.ts:36 pausedFor; :45 leases",
+  "note": ""
+ },
+ {
+  "row": "automation-37",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/subagentModel.ts; SubagentTab.tsx",
+  "test": "test/subagentModel.test.ts; subagentTab.test.ts",
+  "note": ""
+ },
+ {
+  "row": "automation-38",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/Tasks.tsx:31 Stop; Details.tsx:115 stopTask; SubagentTab.tsx",
+  "test": "codeTabParity.test.ts:154-160",
+  "note": ""
+ },
+ {
+  "row": "automation-43",
+  "title": "",
+  "pkg": "none",
+  "evidence": "claude-code runner background tasks hold",
+  "test": "bgtasks.test.ts:39",
+  "note": ""
+ },
+ {
+  "row": "automation-46",
+  "title": "",
+  "pkg": "none",
+  "evidence": "claude-code/outside.ts /mcp bho_ tokens scopes",
+  "test": "outside.test.ts:83,:98",
+  "note": "loopback only"
+ },
+ {
+  "row": "automation-48",
+  "title": "",
+  "pkg": "P59",
+  "evidence": "protocol OUTSIDE_LEVELS; claude-code/outsidetools.ts",
+  "test": "outsidetools.test.ts levels round-trip; pairing code works once",
+  "note": ""
+ },
+ {
+  "row": "automation-50",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "daemon/src/tabs/thread.ts:12 tabs thread start/send/show/list/configure",
+  "test": "tabs.test.ts:24",
+  "note": ""
+ },
+ {
+  "row": "automation-56",
+  "title": "",
+  "pkg": "P40",
+  "evidence": "code-mcp/model.ts:40 projects[]; protocol projectDefaults.ts:11",
+  "test": "code-mcp.test.ts:52 projects other/empty; projectdefaults.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-05",
+  "title": "",
+  "pkg": "none",
+  "evidence": "claude-code/scratch.ts; scratchops.ts:155",
+  "test": "scratch.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-08",
+  "title": "",
+  "pkg": "P38",
+  "evidence": "NewTabCoding extras fan-out",
+  "test": "SendVariants.test.ts shift-click toggles extras; group name",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-09",
+  "title": "",
+  "pkg": "P13",
+  "evidence": "sessions/ScopeMenu.tsx:9",
+  "test": "sessionScope.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-14",
+  "title": "",
+  "pkg": "P17",
+  "evidence": "lib/useCommands.ts:64; tab/Finder.tsx:19; filesearch.ts:9; grepjob.ts:8",
+  "test": "filesearch.test.ts; grepjob.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-20",
+  "title": "",
+  "pkg": "P15",
+  "evidence": "claude-code/lifesweep.ts:9-16",
+  "test": "lifecycle.test.ts:12 auto-settle",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-24",
+  "title": "",
+  "pkg": "none",
+  "evidence": "sessions/ActiveSessions.tsx; active.ts",
+  "test": "activeSessions.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-26",
+  "title": "",
+  "pkg": "P39",
+  "evidence": "sessions/model.ts; Folders.tsx",
+  "test": "codeSessionsList.test.ts project folders; project order",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-27",
+  "title": "",
+  "pkg": "P39",
+  "evidence": "repository-mode folders",
+  "test": "codeSessionsList.test.ts project folders",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-30",
+  "title": "",
+  "pkg": "P13",
+  "evidence": "tab/SideChat.tsx:47 MoveProjectDialog; sidechat.ts:30",
+  "test": "sidechat.test.ts missing folder pauses sending; move to project",
+  "note": "no separate Check again button"
+ },
+ {
+  "row": "threads-projects-33",
+  "title": "",
+  "pkg": "P13",
+  "evidence": "sidechat.ts merge back; routes.details.ts lineage",
+  "test": "sidechat.test.ts merge back needs a fork",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-36",
+  "title": "",
+  "pkg": "none",
+  "evidence": "claude-code/import.ts:38; sessions/ImportPane.tsx",
+  "test": "import.test.ts:120; importscan.test.ts",
+  "note": "no Pi"
+ },
+ {
+  "row": "threads-projects-40",
+  "title": "",
+  "pkg": "none",
+  "evidence": "SessionsPanel beside; Stage split",
+  "test": "stage.test.ts beside; stageGrid.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-42",
+  "title": "",
+  "pkg": "P63",
+  "evidence": "lib/popout.ts session windows; chord popout",
+  "test": "popOut.test.ts chat, session and tab windows",
+  "note": "adjacent red test: pop-out channel set covers every desktop method"
+ },
+ {
+  "row": "threads-projects-48",
+  "title": "",
+  "pkg": "P16",
+  "evidence": "lib/recentTabs.ts:2-5; recentnext chord",
+  "test": "recentTabs.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-49",
+  "title": "",
+  "pkg": "P53",
+  "evidence": "lib/stage.ts history; back/forward chords",
+  "test": "stageHistory.test.ts; stage.test.ts reopen",
+  "note": "Stage-wide, not whole-app"
+ },
+ {
+  "row": "threads-projects-57",
+  "title": "",
+  "pkg": "P105",
+  "evidence": "claude-code/multirepo.ts; RepositoriesField.tsx",
+  "test": "multirepo.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-58",
+  "title": "",
+  "pkg": "P107",
+  "evidence": "claude-code/wtlayout.ts:20; fastcheckout.ts:20",
+  "test": "wtlayout.test.ts approved command; fast checkout",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-59",
+  "title": "",
+  "pkg": "P37",
+  "evidence": "WorktreeSettings.tsx; wtcleanup.ts; wtsetup.ts",
+  "test": "wtlifecycle.test.ts sparse folders, sweepOld",
+  "note": ""
+ }
+]

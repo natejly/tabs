@@ -1,0 +1,2105 @@
+{
+ "applicationMenu": [
+  {
+   "label": "Tabs",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "About Tabs",
+     "role": "about",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Check for Updates…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.settings",
+     "label": "Settings…",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+,",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Clear Browsing Data…",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+Backspace",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Import Bookmarks and Settings…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Warn Before Quitting",
+     "role": null,
+     "type": "checkbox",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": true
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Services",
+     "role": "services",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Hide Tabs",
+     "role": "hide",
+     "type": "normal",
+     "accelerator": "Command+H",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Hide Others",
+     "role": "hideothers",
+     "type": "normal",
+     "accelerator": "Command+Alt+H",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Show All",
+     "role": "unhide",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Quit Tabs",
+     "role": null,
+     "type": "normal",
+     "accelerator": "Command+Q",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "File",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "id": "chord.new",
+     "label": "New Chat",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+N",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.newnote",
+     "label": "New Note",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+N",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "New Window",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+N",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "New Private Window",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+Shift+N",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.open",
+     "label": "Open…",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+K",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Open File…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Open Location…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.popout",
+     "label": "Pop Out",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+O",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.pinthread",
+     "label": "Pin Thread",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+P",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "file.close",
+     "label": "Close Window",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+W",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Close Window",
+     "role": "close",
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+W",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Save Page As…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Save as PDF…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Print…",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+P",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "Edit",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Undo",
+     "role": "undo",
+     "type": "normal",
+     "accelerator": "CommandOrControl+Z",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Redo",
+     "role": "redo",
+     "type": "normal",
+     "accelerator": "Shift+CommandOrControl+Z",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Cut",
+     "role": "cut",
+     "type": "normal",
+     "accelerator": "CommandOrControl+X",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Copy",
+     "role": "copy",
+     "type": "normal",
+     "accelerator": "CommandOrControl+C",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Paste",
+     "role": "paste",
+     "type": "normal",
+     "accelerator": "CommandOrControl+V",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Paste and Match Style",
+     "role": "pasteandmatchstyle",
+     "type": "normal",
+     "accelerator": "Cmd+Option+Shift+V",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Delete",
+     "role": "delete",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Select All",
+     "role": "selectall",
+     "type": "normal",
+     "accelerator": "CommandOrControl+A",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Find",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "Find…",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+F",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Find Next",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+G",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Find Previous",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+G",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Use Selection for Find",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+E",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "Spelling",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "id": "edit.spell",
+       "label": "Check Spelling While Typing",
+       "role": null,
+       "type": "checkbox",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": true
+      }
+     ]
+    },
+    {
+     "label": "Substitutions",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "Show Substitutions",
+       "role": "showsubstitutions",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "",
+       "role": null,
+       "type": "separator",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Smart Quotes",
+       "role": "togglesmartquotes",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Smart Dashes",
+       "role": "togglesmartdashes",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Text Replacement",
+       "role": "toggletextreplacement",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "Speech",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "Start Speaking",
+       "role": "startspeaking",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Stop Speaking",
+       "role": "stopspeaking",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Emoji & Symbols",
+     "role": null,
+     "type": "normal",
+     "accelerator": "Ctrl+Command+Space",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "View",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "id": "view.sidebar",
+     "label": "Hide Sidebar",
+     "role": null,
+     "type": "normal",
+     "accelerator": "Ctrl+CmdOrCtrl+S",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "view.stage",
+     "label": "Show Stage",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Layout",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "id": "layout.chat",
+       "label": "Chat Only",
+       "role": null,
+       "type": "checkbox",
+       "accelerator": "CmdOrCtrl+U",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": true
+      },
+      {
+       "id": "layout.split",
+       "label": "Split",
+       "role": null,
+       "type": "checkbox",
+       "accelerator": "CmdOrCtrl+I",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "layout.full",
+       "label": "Full",
+       "role": null,
+       "type": "checkbox",
+       "accelerator": "CmdOrCtrl+O",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "",
+       "role": null,
+       "type": "separator",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.layout",
+       "label": "Cycle Layouts",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+B",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "Panes",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "id": "chord.split",
+       "label": "Split with Previous Tab",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+\\",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.splitright",
+       "label": "Split Right",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+\\",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.splitdown",
+       "label": "Split Below",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+Shift+\\",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.prevpane",
+       "label": "Previous Pane",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+[",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.nextpane",
+       "label": "Next Pane",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+]",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "Appearance",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "id": "chord.theme",
+       "label": "Theme…",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+A",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.thememode",
+       "label": "Cycle Appearance",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+Shift+A",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.themeeditor",
+       "label": "Theme Editor…",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+Shift+T",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.themerescue",
+       "label": "Theme Rescue",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+Shift+R",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "view.stop",
+     "label": "Stop",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": false,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "view.reload",
+     "label": "Reload This Page",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+R",
+     "registerAccelerator": false,
+     "enabled": false,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "view.hardReload",
+     "label": "Hard Reload",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+R",
+     "registerAccelerator": false,
+     "enabled": false,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "view.zoom",
+     "label": "Actual Size",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+0",
+     "registerAccelerator": true,
+     "enabled": false,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Zoom In",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Plus",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Zoom Out",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+-",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Always Show Bookmarks Bar",
+     "role": null,
+     "type": "checkbox",
+     "accelerator": "CmdOrCtrl+Shift+B",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Always Show Full URLs",
+     "role": null,
+     "type": "checkbox",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Developer",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "View Source",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+U",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "JavaScript Console",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+J",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Inspect Elements",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+C",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "dev.only.sep",
+       "label": "",
+       "role": null,
+       "type": "separator",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "dev.only",
+       "label": "Reload Tabs Window",
+       "role": null,
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "dev.only.tools",
+       "label": "Toggle Tabs Developer Tools",
+       "role": null,
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "id": "chord.dev",
+     "label": "Dev mode",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+Shift+D",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "view.fullscreen",
+     "label": "Enter Full Screen",
+     "role": "togglefullscreen",
+     "type": "normal",
+     "accelerator": "Ctrl+Command+F",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "Go",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "id": "chord.files",
+     "label": "Library",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+E",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.details",
+     "label": "Details",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+I",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.code",
+     "label": "Coding",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+C",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Sections",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "id": "chord.section:1",
+       "label": "Chat",
+       "role": null,
+       "type": "normal",
+       "accelerator": "Ctrl+1",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.section:2",
+       "label": "Library",
+       "role": null,
+       "type": "normal",
+       "accelerator": "Ctrl+2",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.section:3",
+       "label": "Settings",
+       "role": null,
+       "type": "normal",
+       "accelerator": "Ctrl+3",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Bots",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "id": "chord.agent:1",
+       "label": "Bot 1",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+1",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:2",
+       "label": "Bot 2",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+2",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:3",
+       "label": "Bot 3",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+3",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:4",
+       "label": "Bot 4",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+4",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:5",
+       "label": "Bot 5",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+5",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:6",
+       "label": "Bot 6",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+6",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:7",
+       "label": "Bot 7",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+7",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:8",
+       "label": "Bot 8",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+8",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.agent:9",
+       "label": "Bot 9",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+9",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "id": "chord.prevbot",
+     "label": "Previous Bot",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+Up",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.nextbot",
+     "label": "Next Bot",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+Down",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.approval",
+     "label": "Next Approval",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+A",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.composer",
+     "label": "Focus Message Box",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+L",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.stop",
+     "label": "Stop Run",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+.",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.settle",
+     "label": "Settle Session",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+S",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Coding",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "id": "chord.openeditor",
+       "label": "Open in Editor",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+O",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.copypr",
+       "label": "Copy PR Link",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+C",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.copyprnum",
+       "label": "Copy PR Number",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+K",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.wsmode",
+       "label": "Switch Workspace Mode",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+X",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.wtthread",
+       "label": "New Worktree Thread",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+T",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.modelprev",
+       "label": "Previous Provider",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+Up",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "id": "chord.modelnext",
+       "label": "Next Provider",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+Down",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Tab",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "New Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+T",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "New Tab to the Right",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Reopen Closed Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+T",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Duplicate Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Pin Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Mute Site",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Reload Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Hard Reload Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Select Next Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+]",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Select Previous Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+[",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Move Tab Left",
+     "role": null,
+     "type": "normal",
+     "accelerator": "Ctrl+Shift+PageUp",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Move Tab Right",
+     "role": null,
+     "type": "normal",
+     "accelerator": "Ctrl+Shift+PageDown",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Close Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Close Other Tabs",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Close Tabs to the Right",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Clear Cookies for This Site",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Clear Cache",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Home",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+H",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "History",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "id": "history.back",
+     "label": "Back",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+[",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "history.forward",
+     "label": "Forward",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+]",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "id": "chord.history",
+     "label": "Show Full History",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Y",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Downloads",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+J",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "Bookmarks",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Bookmark Manager",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+B",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Bookmark This Tab",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+D",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Bookmark All Tabs",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+D",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Always Show Bookmarks Bar",
+     "role": null,
+     "type": "checkbox",
+     "accelerator": "CmdOrCtrl+Shift+B",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Other Bookmarks",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "(empty)",
+       "role": null,
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": false,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Window",
+   "role": "window",
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Minimize",
+     "role": "minimize",
+     "type": "normal",
+     "accelerator": "CommandOrControl+M",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Zoom",
+     "role": "zoom",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Task Manager",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Downloads",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Bring All to Front",
+     "role": "front",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "Help",
+   "role": "help",
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Tabs Help",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Keyboard Shortcuts",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Check for Updates…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Report an Issue…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Reveal Logs",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  }
+ ],
+ "topLevel": [
+  "Tabs",
+  "File",
+  "Edit",
+  "View",
+  "Go",
+  "Tab",
+  "History",
+  "Bookmarks",
+  "Window",
+  "Help"
+ ],
+ "labelWriteBack": {
+  "before": "Hide Sidebar",
+  "after": "Label write probe"
+ },
+ "closeLabelChat": "Close Window",
+ "sidebarLabelChat": "Hide Sidebar",
+ "closeLabelNewTab": "Close Tab",
+ "stageLabelWithTab": "Hide Stage",
+ "backEnabledWithTab": true,
+ "sidebarLabelAfterCtrlCmdS": "Show Sidebar",
+ "sidebarLabelAfterSecondCtrlCmdS": "Hide Sidebar",
+ "defaults": {
+  "NSWindowAllowsAutomaticTabbing": false,
+  "NSUserDictionaryReplacementItems": {
+   "count": 1,
+   "fields": [
+    "on",
+    "replace",
+    "with"
+   ]
+  }
+ },
+ "textReplace": {
+  "replacementsLoaded": 1,
+  "typedOmwThenSpaceLength": 11,
+  "replaced": true
+ },
+ "insertTextUndo": {
+  "ran": true,
+  "afterInsert": "hello WORLD",
+  "afterUndo": "hello world"
+ }
+}

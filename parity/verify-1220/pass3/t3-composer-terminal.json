@@ -1,0 +1,290 @@
+[
+ {
+  "row": "composer-chat-02",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/WorkRows.tsx, tab/ToolThumbs.tsx, tab/timeline.ts",
+  "test": "codeTabParity.test.ts",
+  "note": "static check only for look"
+ },
+ {
+  "row": "composer-chat-04",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/timeline.ts 'Worked for' fold; WorkRows Thinking/Thought",
+  "test": "codeTimeline.test.ts (Worked for tests, not the red one)",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-06",
+  "title": "",
+  "pkg": "P41",
+  "evidence": "Markdown.tsx:278 alerts, :90 dir=auto, :376 templates, heading anchors, thread chips",
+  "test": "mdActions.test.ts 'parses alerts', 'heading slugs and thread, citation links'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-10",
+  "title": "",
+  "pkg": "none",
+  "evidence": "Markdown.tsx loadMath, lib/mathBlocks.ts",
+  "test": "mdparity.test.ts 'display and bracket delimiters render as maths...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-12",
+  "title": "",
+  "pkg": "P41",
+  "evidence": "components/ImageViewer.tsx:28 zoom, pan, pinch, prev/next, Save, Copy, Add to chat",
+  "test": "mdActions.test.ts 'zoom keeps the point under the cursor and clamps'",
+  "note": "video playback untested"
+ },
+ {
+  "row": "composer-chat-17",
+  "title": "",
+  "pkg": "P19",
+  "evidence": "components/ThreadFind.tsx; tab/CodingFind.tsx, findRows.ts; server transcript find",
+  "test": "codeFind.test.ts 'findRows matches owner, reply and plan text...'; server transcript.test.ts 'find returns this session's matching...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-18",
+  "title": "",
+  "pkg": "P42",
+  "evidence": "tab/TurnRail.tsx; Transcript.tsx:320",
+  "test": "turnRail.test.ts 'turn marks pair each owner message...', 'rail maths'",
+  "note": "look not statically checkable"
+ },
+ {
+  "row": "composer-chat-22",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/AgentsRunning.tsx, Tasks.tsx, subagentModel.ts",
+  "test": "subagentModel.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-24",
+  "title": "",
+  "pkg": "none",
+  "evidence": "entries/ApprovalCard.tsx, ApprovalCardView.tsx, tab/keys.ts",
+  "test": "approvalCard.test.ts; codeCard.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-30",
+  "title": "",
+  "pkg": "none",
+  "evidence": "uploads.ts:18 checkUpload, image.ts:23 prepareImage, Composer.tsx",
+  "test": "uploads.test.ts 'checkUpload: type only; 25 files of any size are accepted'",
+  "note": "red composerUi test is stale, not the cover"
+ },
+ {
+  "row": "composer-chat-32",
+  "title": "",
+  "pkg": "P92",
+  "evidence": "ImageAnnotator, shared/imageMarks.ts, Lightbox Draw",
+  "test": "imageMarks.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-34",
+  "title": "",
+  "pkg": "P02",
+  "evidence": "reviewComments.ts:3 REVIEW_KINDS incl terminal/element/annotation, :122 addPageChip",
+  "test": "reviewComments.test.ts 'a removed chip comes back with Undo...'",
+  "note": "chips above box not at caret"
+ },
+ {
+  "row": "composer-chat-35",
+  "title": "",
+  "pkg": "P74",
+  "evidence": "tab/mentions.ts; coding @ list models, projects, computers",
+  "test": "mentions.test.ts 'coding @ list: projects and computers groups...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-36",
+  "title": "",
+  "pkg": "P74",
+  "evidence": "Sessions row drop, chatLinkId boathouse://chat paste",
+  "test": "mentions.test.ts 'coding @ list: ... pasted chat link'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-37",
+  "title": "",
+  "pkg": "P74",
+  "evidence": "# picker for GitHub, GitLab, Azure, Forgejo via allowlisted list commands",
+  "test": "mentions.test.ts '# trigger'; server mentionctx.test.ts",
+  "note": "live forge CLIs not exercised; Bitbucket none"
+ },
+ {
+  "row": "composer-chat-38",
+  "title": "",
+  "pkg": "none",
+  "evidence": "lib/commands.ts:19-85, tab/useCommands.ts",
+  "test": "commands.test.ts 'parseCommand: name, args, case, non-commands'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-41",
+  "title": "",
+  "pkg": "none",
+  "evidence": "lib/choiceKeys.ts enterSend, lib/outbox.ts",
+  "test": "choiceKeys.test.ts 'enterSend...'; outbox.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-42",
+  "title": "",
+  "pkg": "none",
+  "evidence": "lib/queuedEdit.ts, onSendQueued",
+  "test": "e2e/pr/fix-queued-edit-remove.spec.ts (not run); outbox.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-48",
+  "title": "",
+  "pkg": "P112",
+  "evidence": "lib/composerStash.ts, ComposerStash.tsx, Mod+S",
+  "test": "composerStash.test.ts 'stash: empty drafts are refused, newest first, 100 cap...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-49",
+  "title": "",
+  "pkg": "none",
+  "evidence": "lib/composerDrafts.ts, tab/draftKey.ts",
+  "test": "composerDrafts.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-51",
+  "title": "",
+  "pkg": "P06",
+  "evidence": "tab/compactChip.ts, coding composer chip",
+  "test": "composerPrefs2.test.ts 'compact chip shows only for a long idle Claude session...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-53",
+  "title": "",
+  "pkg": "P06",
+  "evidence": "composerPrefs.ts:61 redirectsToComposer, Composer.tsx:423",
+  "test": "composerPrefs2.test.ts 'typing on the transcript goes to the composer...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-64",
+  "title": "",
+  "pkg": "P68",
+  "evidence": "settings-registry.ts:155 chat-width, :158 timestamp-format, fonts, wrap",
+  "test": "display-settings.test.ts 'chat and preview width presets', 'time format...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-03",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "termParity.test.ts:44-47 asserts termCmdKey",
+  "test": "termParity.test.ts covers groups only",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-06",
+  "title": "",
+  "pkg": "P28",
+  "evidence": "shell.ts:39 SHELL_CAP, shellpersist.ts",
+  "test": "shellpersist.test.ts 'terminal scrollback survives a server restart as history'",
+  "note": "512 KiB replay vs T3 8 MiB; shell restarted only on ask"
+ },
+ {
+  "row": "terminal-files-14",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "termFind.ts:4, TermPane.tsx:73",
+  "test": "termParity.test.ts 'find: matches per row...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-19",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "procs.ts:43 foregroundCommand, viewroutes.ts:43, useTermRunning.ts",
+  "test": "server termlabel.test.ts 'a terminal is labelled by its foreground job...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-27",
+  "title": "",
+  "pkg": "P31",
+  "evidence": "Files.tsx (tree, hide column, prefs :34), filesTree.ts",
+  "test": "filesTree.test.ts 'flattens single-folder runs...', 'icons and width'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-31",
+  "title": "",
+  "pkg": "P17",
+  "evidence": "server ignorerules.test.ts:4,22 covers fuzzyMatch/rankMatches",
+  "test": "none for fuzzy ranking",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-32",
+  "title": "",
+  "pkg": "P17",
+  "evidence": "Finder.tsx, grepjob.ts, searchindex.ts",
+  "test": "grepjob.test.ts 'search job: first answer carries a job...'; searchindex.test.ts",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-33",
+  "title": "",
+  "pkg": "P102",
+  "evidence": "fileTab.ts, fileScroll.ts, preview vs kept",
+  "test": "panelSurfaces.test.ts 'a file remembers its scroll position per session'",
+  "note": "old cut overridden by DECISIONS answer 2"
+ },
+ {
+  "row": "terminal-files-37",
+  "title": "",
+  "pkg": "P02",
+  "evidence": "ReviewSelection.tsx, gutter marks",
+  "test": "reviewComments.test.ts 'comments become file:line context...'; fileReview.test.ts 'line range of a selection...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-57",
+  "title": "",
+  "pkg": "none",
+  "evidence": "revealPath, FileMenu, BotFiles",
+  "test": "openInEditor.test.ts 'terminal/xcode never get a file... finder reveals a file'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-58",
+  "title": "",
+  "pkg": "none",
+  "evidence": "viewroutes.ts /files, /file GET/PUT, /file/download",
+  "test": "viewroutes.test.ts; fileranges.test.ts",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-59",
+  "title": "",
+  "pkg": "P17",
+  "evidence": "searchindex.ts, ignorerules.ts",
+  "test": "searchindex.test.ts '.ignore hides tracked and new files...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-60",
+  "title": "",
+  "pkg": "P105",
+  "evidence": "multirepo.ts, taskfolder.ts, per-repo git routes",
+  "test": "multirepo.test.ts 'a plain folder of repositories...'",
+  "note": "old cut overridden by DECISIONS answer 2"
+ }
+]

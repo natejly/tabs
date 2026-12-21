@@ -1,0 +1,59 @@
+# Check of t3-drift-shared (36 items), Tabs at 68a506a21
+
+Method: every call re-checked from git objects (Tabs at 68a506a21, T3 through git show). Nothing run.
+
+Result: 29 calls stand, 7 change status (items 8, 11, 14, 16, 19, 32, 33). Items 9, 15, 18, 35 and 36 keep their status but their evidence was wrong or misplaced. Several of those errors were "Tabs lacks the subsystem" claims that were false (CSV viewer, PR search, project overrides, PR descriptions).
+
+## Status changes
+
+- Item 8 (reference-style file link labels with $): SAME_BUG becomes COVERED. mathBlocks.ts:104 already makes a `$` literal when a word character follows the would-be closer. That covers every shape in T3's tests (`[$a/$b.ts][r]`, shortcut and nested definitions): the opener `$a` pairs with the `$` before `b.ts`, a word char follows it, so both become `\$`. Only exotic labels like `[$a/$](x)` would still pair. No port needed.
+- Item 11 (Open VSX light/dark pairing): NEW_GAP becomes COVERED by design. Tabs has separate themeLight and themeDark slots (openvsx.ts afterRemoval), so each variant is its own pick for its slot. T3 pairs because it has one theme choice with two modes. Clash handling already exists (openvsx.ts:117-118).
+- Item 14 (PR /changes/<sha> links): NEW_GAP becomes SAME_BUG. Tabs has the equivalent: `shaOfUrl` (plugins/claude-code/tab/diffNav.ts:16) reads `/commit(s)/<sha>` from a forge link and opens the Diff view's Commits. It misses GitHub's `/pull/N/changes/<sha>`, so that link falls back to plain text. PR_LINK (plugins/pulls/PrLink.tsx:11) also requires an exact `/pull/N`.
+- Item 16 (full-width punctuation): NEW_GAP becomes SAME_BUG. Tabs has the same trigger code and the same flaw: `(^|\s)` in skillAt/skillExpandAt (codeCommands.ts:12,17), mentionAt (ComposerExtras.tsx:94), prAt (mentions.ts:36). A CJK comma before `$`, `:`, `@` or `#` does not open the picker.
+- Item 19 (@handles in PR author searches): NEW_GAP becomes SAME_BUG, and the evidence was wrong. Tabs does have a PR search with qualifiers: plugins/pulls/PullsTab.tsx:108 (placeholder "label:bug, author:me") and plugins/pulls/model.ts parseQuery/has. `has` compares `r.author.toLowerCase() === v` (model.ts:30), so `author:@octocat` matches nothing. The placeholder's `author:me` is also compared literally and matches only a user named "me".
+- Item 32 (commented-out media in PR descriptions): NOT_APPLICABLE becomes COVERED, and the evidence was wrong. Tabs does render PR descriptions (plugins/pulls/PrDetail.tsx:171-178, PlainMarkdown). PlainMarkdown renders no raw HTML, so comments never show, and images become alt text (PlainMarkdown.tsx:29). T3's media-attachment extraction does not exist here, so the bug cannot occur.
+- Item 33 (replacing an environment's connection keeps the open thread): NOT_APPLICABLE becomes COVERED. The iOS app re-pairs the same server URL with `keepData: creds?.url == url` (ios/Boathouse/App/AppState.swift:571, and 596 for join links), so the open data is kept on a replacement. The "no registry" search was the wrong test.
+- Items 15, 18 and 35 keep their status but the evidence was wrong (see below).
+
+## Per item
+
+1. 2c63f1cce1 dictation selection. SAME_BUG, agree. dictation.ts:17-21 replaces `[start,end)`; DictateButton.tsx:18 passes the live selection. T3's fix (controller.ts) keeps the draft when the selection covered all of it at start and the text is unchanged. Tabs has no such guard.
+2. 0f28c2ff06 d48c7e919b notebook output. SAME_BUG, agree. FileViews.tsx NotebookPreview writes `j(o.text) || j(o.data['text/plain'])` raw into a `pre`; no strip. Escape regexes exist only server-side (nativesessions.ts:49-52). Also covers 463f127759: no crash here, only raw junk.
+3. 4799360dd0 provider initials. SAME_BUG, agree. engineProfiles.ts:20 takes `[...w][0]`, a single code point, so a flag is halved and a keycap sequence gives a bare mark.
+4. c92561e7c7 exact project mentions. SAME_BUG, agree. mentionlists.ts:8-12 substring-matches `label path` and takes the first 6 in config order, with no exact-first rank.
+5. b125fd12cf zero-padded PR query. SAME_BUG, agree. mentionctx.ts:17-19 uses `String(p.number).startsWith(w)` for digit words, so `007` never matches 7.
+6. 19ef31b777 270ed1df96 Azure remotes. SAME_BUG, agree, and broader than stated. fallbackUrl (clonejobs.ts:47-51) maps https to ssh for github.com only, so an Azure HTTPS clone has no SSH retry at all. An Azure scp URL `git@ssh.dev.azure.com:v3/org/proj/repo` becomes `https://ssh.dev.azure.com/v3/org/proj/repo.git`, which is not a valid address. Only on an auth failure.
+7. 73cfeaa6d5 test.js and spec.ts. SAME_BUG, agree. isTestFile (diffModel.ts:80) needs a test or spec directory or a dotted `.test.`/`.spec.` suffix; a root `test.js` or `spec.ts` matches neither.
+8. a94a4684de. COVERED, see above.
+9. 0ec93e8f20 separators. SAME_BUG, agree but the cited sites were the wrong ones and the value is very low. undoDelete.ts:30 is a delete-toast list and widgets.tsx:19 a new-files card, neither a background work list. The real equivalents: runningLabel (plugins/claude-code/tab/claude.ts:164-169, "2 agents, 4 shells running") and summarizeAgents (tab/timeline.ts:293). Both hard-code `, ` and English words, and neither goes through t() or fmtList (shared/i18n.ts:114). Fixing the separator alone would change nothing visible until the words are translated.
+10. b3b92d51aa usage-limit window. NEW_GAP, agree. T3 picks the exhausted window for the current model (Cursor totalPercentUsed, single-pool Antigravity). Tabs shows windows (usage/limits.ts, Cursor windows come from an unverified CLI text parse, cursor-cli/status.ts:37) and times a snooze only from the error text (retry.ts, runner.ts:1134). No per-model window choice.
+11. a56ac90c0c 5b10584761 898029a430 theme pairing. COVERED by design, see above.
+12. 75a0add4f1 88d03ce99a Read Aloud. NEW_GAP, agree. speakable (readAloud.ts:32-39) keeps bare URLs whole and drops link targets.
+13. 098167be2f 34cb751696 bare file paths. NEW_GAP, agree. parseFileLink (shared/fileLink.ts) is only reached from the `a` renderer (Markdown.tsx:201-202); no remark pass or inline-code handler links a bare `src/a.ts:12`. Tabs would need a remark/rehype pass that links bare and inline-code paths with a line suffix, restricted to existing files under the session cwd.
+14. 7dcb36ef22. SAME_BUG, see above.
+15. 99bb134b09 f5bb42ca5a ab71cb6993 192e344af9 CSV. NEW_GAP stands, evidence wrong. Tabs has a CSV viewer: lib/csv.ts parseCsv(text, delim), plugins/docs/CsvView.tsx and TextPreview.tsx:23-25. But the delimiter comes only from the extension (`,` for csv, tab for tsv; DocCanvasView.tsx:243), so a semicolon CSV or a `sep=;` file shows as one column. The gap is delimiter sniffing (semicolon, `sep=;` first line, quoted delimiter) and the perf work, not a missing viewer.
+16. 328d137693 12d9101d4b a15ed59864. SAME_BUG, see above.
+17. 8663095077 File: prefix. NEW_GAP, agree. No grep output parser anywhere; ToolCard.tsx:55 shows only the pattern, output is the 2 KB tail (outputtail.ts). The edge case cannot occur until a structured grep view exists.
+18. be5f6cb97e underscore owners. NEW_GAP stands, reason corrected. T3's rule is in promptLinks (a new-thread deep link with `repo=` and `pr=` parameters). Tabs has `boathouse://draft?text=&agent=` (main/links.ts:8-19) with no repo or PR parameters, and no short owner/repo form, so the owner regex does not exist yet. The gap is the repo/pr launch parameters. The Link-PR box (SessionKeys.tsx:14) is a different feature.
+19. ce7aee4b82. SAME_BUG, see above.
+20. be27b27f1d relocated review comments. NEW_GAP, agree. Composer chips (tab/reviewComments.ts) store path/start/end/excerpt once; nothing re-anchors them when the diff changes. The clamp exists only at add time (reviewComments.ts:19). PrReview.tsx:120-126 lists outdated PR threads as "elsewhere", which is a different feature.
+21. a299781874 /btw. COVERED, agree. `/btw /btw x` resolves to side with arg `/btw x` (codeCommands.ts:54,136); sideChat (sidechat.ts:34,61) wraps the question inside sideSeed, so the engine never sees a leading /btw. Cosmetic only: the title becomes "Side: /btw x".
+22. b2e1e550a4 928b30b6d2 951c532082 6ad912b1c9 Find in Thread. COVERED, agree. findRows.ts:5-9 is lowercase includes, no Markdown parse, so none of T3's slow paths exist.
+23. fef6b219dc model picker search. COVERED, agree. ModelPicker.tsx searches one provider's short list.
+24. cf5b30db1d secret resolver. NOT_APPLICABLE, agree. plugins/secrets has only index.ts, providers.ts (derefSecret per call, 45 s limit) and tests; no cache, semaphore or plan step.
+25. 3ea78217d2 6c958e24f9 463f127759 command-output replay. NOT_APPLICABLE, agree. Tool output is stored as a raw 2 KB tail (outputtail.ts) and shown in a `pre`, where tabs are native; escapes are stripped by regex, so there is no emulator to crash or mis-handle C1 index.
+26. 8813212ec7 effect-acp. NOT_APPLICABLE, agree. `git grep` for effect imports finds none; ACP is the hand-rolled Rpc (acp-engine/rpc.ts); exit goes through agent.exited then rpc.failAll (query.ts:289).
+27. 26ce945180 subagent childThreadId. NOT_APPLICABLE, agree with medium confidence. Tabs has background tasks and subagent rows (CodeTask in protocol/codeClaude.ts:110, tab/Tasks.tsx) keyed by toolUseId, with no per-task child-thread link, so there is nothing to backfill. Chat Bots open worker threads by name (components/SubagentThread.tsx:17), a different mechanism.
+28. b8fdd10445 c722aceb8f relay. NOT_APPLICABLE, agree. A word search for "relay" finds only the peer approval relay and an address kind in iOS Mesh; no hosted relay discovery or token cache.
+29. 67d7c7b2db UNC shares. NOT_APPLICABLE, agree. Windows is not a shipped target; protocol Platform lists win32 but desktop builds mac and linux only.
+30. 2a616555ee 3d6064f982 Nitro. NOT_APPLICABLE, agree. The second is a patch to a React Native list renderer; Tabs iOS is SwiftUI with its own follow-the-bottom rules (BoathouseKit ScrollFollow.swift).
+31. 3385430eb3 3fe3797b2d. NOT_APPLICABLE, agree. Both are T3 effect-atom query internals (confirmedResumes, ordinal history merge). Tabs refetch behaviour on reconnect was not audited; perf only.
+32. 65e82ed870. COVERED, see above.
+33. 0345c2a4cb. COVERED, see above.
+34. ac8be544cf 0ced31f58b. NOT_APPLICABLE, agree. Guests exist only as browser webview "guest" in Tabs (no shared-session guest requests). The second commit belongs to T3's saved-copy prefetch of finished threads (introduced by df6bd40c36), a perf cache with no Tabs equivalent.
+35. 81255fdd1c disabled project overrides. NOT_APPLICABLE stands, evidence wrong. Tabs does have per-project overrides (plugins/claude-code/ProjectDefaults.tsx, protocol/projectDefaults.ts: model, fallbackModel, engines on/off and more). But the commit-writer and review models are global config (`writerModel`, `reviewModel`, routes.sessions.ts:83), not project-overridable, so T3's bug (a disabled project selection winning for those two) cannot occur. Whether a project `model` override survives an engine switched off for that project was not tested.
+36. 1a48eb7e5a 9b3426bc58 legacy terminal labels. NOT_APPLICABLE, agree, reason corrected. Tabs does have terminal-excerpt chips (reviewComments.ts REVIEW_KINDS 'terminal', quoteTerm line 118), but T3's change is the upgrader for old `@shell:N` text labels in stored messages; Tabs never stored that format.
+
+## Missed commits
+
+None found. All 74 hashes appear in t3-drift-shared.md. The 9 "internal" commits (57313e34df, d08e190761, f2d270310b, 62efaaf75b, ba721d1d6e, 2d7eb5a7ce, 79bf7b20af, 22ef9e6b79, b18496af77) read as perf or review config only. The first agent's COVERED calls for f43b708ef2, c18d2abb1f, c3b39196a7, 0640d70d47, a63537d790, 788f2986f8 and 2fc1cf069f were not in my sample and were not re-checked.

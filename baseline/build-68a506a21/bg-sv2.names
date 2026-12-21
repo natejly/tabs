@@ -1,0 +1,17 @@
+(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing capabilities; nothing is applied
+(e) the import closure of each plugin only touches approvals, gate, bridge and vault it is allowed to
+F the policy resolves ~ and $HOME to the session's private HOME and treats it as owner data (a write there asks even under Skip)
+Mac set to never: host_shell fails before the bridge with the setting named
+OAuth client from Settings: stored encrypted, never returned, used for sign-in; delete falls back to env
+a session whose Bot has the browser tool off gets the host with the orchestration tools only, never the browser
+a tainted or unfinished turn in the window is not written to shared memory
+approval table golden: gate outcome per built-in tool
+authority: a crew turn answering the owner is attended; a turn a crewmate handed over is a colleague request (unattended, expiring)
+box_shell and host_shell present the command verbatim plus cwd
+creation paths: a device token, the generic connect route, a package, a Bot tool and a package-owned record cannot make a local command
+crew: a routine payload is labelled by its initiator and taints the next owner-cause turn
+device settings writes: plugin fields are owner-only unless the schema says device:true (plugins[id][key] and the flat legacy alias, whole-object and partial); the owner is unchanged
+imessage: only messages_send defines skipApproval; packages and MCP servers cannot (their tools are built without it)
+off by default; only the owner can turn it on, run or restore; no Bot tool touches it
+wiring: SDK gets only the boathouse server next to strictMcpConfig; one tool restricted to the allow-list; the engine allow raises no second card
+without client credentials the app asks for them instead of connecting

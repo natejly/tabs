@@ -1,0 +1,50 @@
+[
+ {
+  "row": "chrome-visual-005",
+  "title": "Window corner radius",
+  "pkg": "none (audit: have)",
+  "evidence": "styles.css radius tokens window 21, panel concentric",
+  "test": "design-tokens.test.ts 'radius scale: xl is 16, the panel is concentric with the window corner (21 - 8 inset), bubbles 16'",
+  "note": "Tabs 21 vs Chrome 16/20."
+ },
+ {
+  "row": "chrome-visual-010",
+  "title": "Standard tab width",
+  "pkg": "P67",
+  "evidence": "toprail.css:44 flex 0 1 232px",
+  "test": "frame.test.ts 'tab strip metrics follow Chrome: 232 wide, 32 / 56 minimums, 6px gap, separators hide from 20 tabs'",
+  "note": "Feet drawn by flares toprail.css:81-82."
+ },
+ {
+  "row": "chrome-visual-014",
+  "title": "Width distribution",
+  "pkg": "P67",
+  "evidence": "toprail.css:44,47 equal share, cap 232, active holds 56",
+  "test": "frame.test.ts same test",
+  "note": "No pixel flooring."
+ },
+ {
+  "row": "chrome-visual-034",
+  "title": "Alert indicator timing",
+  "pkg": "P48",
+  "evidence": "browserstrip.css:93-97 200ms in, 1s out",
+  "test": "tabLive.test.ts 'alertPhase holds an ended alert 5 s, fades it for 1 s, then drops it'",
+  "note": "none"
+ },
+ {
+  "row": "chrome-visual-088",
+  "title": "Suggestion row text",
+  "pkg": "P69",
+  "evidence": "addressbar.css:30-33 bold match, URL --info, remove X; AddressSuggest.tsx:176",
+  "test": "omniSuggest.test.ts 'matchSplit splits around the first case-insensitive match and leaves a miss whole'; 'only history rows can be forgotten; bookmarks cannot; unusable addresses are dropped; the list is capped'",
+  "note": "Tabs colours."
+ },
+ {
+  "row": "chrome-visual-101",
+  "title": "Download bubble",
+  "pkg": "P70",
+  "evidence": "DownloadsButton.tsx auto-open, downloads.ts:76 AUTO_CLOSE_MS 5000; downloads.css 320 wide, list max 450",
+  "test": "downloads.test.ts 'the bubble opens only for a running download that began after the toolbar did'",
+  "note": "none"
+ }
+]

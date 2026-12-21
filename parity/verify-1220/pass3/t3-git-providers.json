@@ -1,0 +1,362 @@
+[
+ {
+  "row": "git-review-02",
+  "title": "",
+  "pkg": "P09",
+  "evidence": "S/checkpoint.ts diffTurns ignoreWs; CodeDiff.tsx:73 partial marker, :317 merged files marked",
+  "test": "S/checkpoint.test.ts:403 P09 turn ranges; :92 RT3; :417 plain folder",
+  "note": ""
+ },
+ {
+  "row": "git-review-09",
+  "title": "",
+  "pkg": "P08",
+  "evidence": "CodeDiff.tsx:150,:205-208 resizable tree, :153 hide tests",
+  "test": "d/test/diffModel.test.ts:25,:34",
+  "note": "folder expand-all not confirmed"
+ },
+ {
+  "row": "git-review-14",
+  "title": "",
+  "pkg": "P103",
+  "evidence": "WorktreeSettings.tsx:281 coding.proactive-panels; sessions/SessionAutoOpen.tsx:26-30",
+  "test": "d/test/SessionAutoOpen.test.ts pickProactive",
+  "note": "Diff open at turn end read from setting and SessionAutoOpen, not traced fully"
+ },
+ {
+  "row": "git-review-27",
+  "title": "",
+  "pkg": "P37",
+  "evidence": "S/wtsetup.ts:12-35 staged setup, cancel",
+  "test": "S/wtlifecycle.test.ts:65,:75",
+  "note": ""
+ },
+ {
+  "row": "git-review-34",
+  "title": "",
+  "pkg": "P105",
+  "evidence": "S/taskfolder.ts createTaskFolder/removeTaskRepos; multirepo.ts",
+  "test": "S/multirepo.test.ts:24",
+  "note": ""
+ },
+ {
+  "row": "git-review-35",
+  "title": "",
+  "pkg": "P107",
+  "evidence": "S/wtlayout.ts approved-only layout commands",
+  "test": "S/wtlayout.test.ts:21,:27,:39",
+  "note": ""
+ },
+ {
+  "row": "git-review-37",
+  "title": "",
+  "pkg": "P29",
+  "evidence": "s/plugins/pulls/pulls.ts rowOf, glabRow; r/plugins/pulls/PullsTab.tsx",
+  "test": "s/plugins/pulls/pulls.test.ts:7,:35,:58",
+  "note": "GitHub via gh; others read-only, fake only"
+ },
+ {
+  "row": "git-review-38",
+  "title": "",
+  "pkg": "P29",
+  "evidence": "r/plugins/pulls/model.ts saved views",
+  "test": "d/test/pulls.test.ts:24",
+  "note": ""
+ },
+ {
+  "row": "git-review-39",
+  "title": "",
+  "pkg": "P29",
+  "evidence": "PullsTab.tsx:30-59 row actions, Shift-drag close; pulls.ts:12",
+  "test": "s/plugins/pulls/pulls.test.ts:24",
+  "note": ""
+ },
+ {
+  "row": "git-review-40",
+  "title": "",
+  "pkg": "P29",
+  "evidence": "r/plugins/pulls/PrDetail.tsx; pulls.ts detailOf",
+  "test": "s/plugins/pulls/pulls.test.ts:12",
+  "note": ""
+ },
+ {
+  "row": "git-review-41",
+  "title": "",
+  "pkg": "P29",
+  "evidence": "pulls.ts detailOf timeline",
+  "test": "s/plugins/pulls/pulls.test.ts:12",
+  "note": ""
+ },
+ {
+  "row": "git-review-43",
+  "title": "",
+  "pkg": "P30",
+  "evidence": "r/plugins/pulls/PrReview.tsx; review.ts mutation",
+  "test": "s/plugins/pulls/review.test.ts:12",
+  "note": ""
+ },
+ {
+  "row": "git-review-46",
+  "title": "",
+  "pkg": "P108",
+  "evidence": "s/plugins/pulls/credits.ts",
+  "test": "s/plugins/pulls/credits.test.ts:5",
+  "note": ""
+ },
+ {
+  "row": "git-review-47",
+  "title": "",
+  "pkg": "P30",
+  "evidence": "S/prcheckout.ts; pull.ts:37-51 pull ref fetch",
+  "test": "S/prcheckout.test.ts:13; S/pull.test.ts:32",
+  "note": "fork PR case not tested"
+ },
+ {
+  "row": "git-review-53",
+  "title": "",
+  "pkg": "P04",
+  "evidence": "S/prtools.ts:75,:210 ci_logs, ci_rerun",
+  "test": "S/prwatch.test.ts:28,:47",
+  "note": ""
+ },
+ {
+  "row": "git-review-54",
+  "title": "",
+  "pkg": "P109",
+  "evidence": "s/plugins/pulls/stack.ts; PrStack.tsx",
+  "test": "s/plugins/pulls/stack.test.ts:9,:15,:19",
+  "note": ""
+ },
+ {
+  "row": "git-review-56",
+  "title": "",
+  "pkg": "P108",
+  "evidence": "pulls.ts artifacts; PrArtifacts.tsx",
+  "test": "s/plugins/pulls/pulls.test.ts:42",
+  "note": ""
+ },
+ {
+  "row": "git-review-61",
+  "title": "",
+  "pkg": "P79",
+  "evidence": "s/plugins/issues (index, routes, tools); issues UI",
+  "test": "s/plugins/issues/issues.test.ts:21; d/test/issues.test.ts:6,:11,:15",
+  "note": "fake REST only"
+ },
+ {
+  "row": "git-review-62",
+  "title": "",
+  "pkg": "P79",
+  "evidence": "issues routes edit/comment/state",
+  "test": "s/plugins/issues/issues.test.ts:21,:40,:109",
+  "note": ""
+ },
+ {
+  "row": "providers-07",
+  "title": "",
+  "pkg": "P75",
+  "evidence": "SettingsCliUpdates.tsx:27 Update all; providerupdates/index.ts",
+  "test": "providerupdates.test.ts:51,:79,:93,:135",
+  "note": ""
+ },
+ {
+  "row": "providers-08",
+  "title": "",
+  "pkg": "P75",
+  "evidence": "providerupdates advisory manifest",
+  "test": "providerupdates.test.ts:19,:29,:37",
+  "note": ""
+ },
+ {
+  "row": "providers-11",
+  "title": "",
+  "pkg": "P99",
+  "evidence": "acp-engine/agents.ts custom command, no shell",
+  "test": "acp.test.ts:284,:371",
+  "note": ""
+ },
+ {
+  "row": "providers-15",
+  "title": "",
+  "pkg": "P99",
+  "evidence": "acp-engine/perm.ts, query.ts gating",
+  "test": "acp.test.ts:82,:386,:431,:482",
+  "note": "Tabs gate, not T3 mode names"
+ },
+ {
+  "row": "providers-18",
+  "title": "",
+  "pkg": "P23",
+  "evidence": "idlecompact.ts modes never/on-return/before-expiry; CodingEngine.tsx:52,:55; runner.ts:956; settings-registry.ts:270; idlecompact.test.ts:5-13",
+  "test": "S/idlecompact.test.ts:5",
+  "note": "no auto-compact-after range, no background compaction, no Never/before-expiry modes found"
+ },
+ {
+  "row": "providers-29",
+  "title": "",
+  "pkg": "P23",
+  "evidence": "modelPrefs favorites, hidden, order",
+  "test": "d/test/modelPrefs.test.ts:7,:11",
+  "note": ""
+ },
+ {
+  "row": "providers-30",
+  "title": "",
+  "pkg": "P23",
+  "evidence": "modelPrefs custom ids with display name",
+  "test": "d/test/modelPrefs.test.ts:7,:11",
+  "note": "per-model options not checked"
+ },
+ {
+  "row": "providers-32",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/engines.ts, startengines.ts",
+  "test": "S/startengines.test.ts:27-120; cutengines.test.ts:51",
+  "note": ""
+ },
+ {
+  "row": "providers-35",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/modelswitch.ts",
+  "test": "S/modelswitch.test.ts:30,:42",
+  "note": ""
+ },
+ {
+  "row": "providers-36",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/handoff.ts, tab/Handoff.tsx",
+  "test": "S/handoff.test.ts:151,:189,:269",
+  "note": ""
+ },
+ {
+  "row": "providers-37",
+  "title": "",
+  "pkg": "P74",
+  "evidence": "mentions.test.ts:59-60 coding @ list models group tested",
+  "test": "none found",
+  "note": ""
+ },
+ {
+  "row": "providers-38",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/delegate.ts list_engines, delegate_task",
+  "test": "S/delegate.test.ts:319; handoff.test.ts:269",
+  "note": ""
+ },
+ {
+  "row": "providers-40",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/engines.ts enforcesAsk",
+  "test": "acp.test.ts:482; delegate.test.ts:237",
+  "note": ""
+ },
+ {
+  "row": "providers-41",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/prompts.ts, perms.ts",
+  "test": "S/prompts.test.ts; perms.test.ts",
+  "note": ""
+ },
+ {
+  "row": "providers-42",
+  "title": "",
+  "pkg": "P72",
+  "evidence": "S/plan.ts subagent labels; codex-cli/subagents.ts",
+  "test": "S/plan.test.ts:190,:202,:210",
+  "note": ""
+ },
+ {
+  "row": "providers-45",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/QuestionCard.tsx, S/elicit.ts",
+  "test": "S/plan.test.ts:127,:140,:157",
+  "note": ""
+ },
+ {
+  "row": "providers-47",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/delegate.ts owner card; outside.ts scopes",
+  "test": "S/delegate.test.ts:237,:201",
+  "note": ""
+ },
+ {
+  "row": "providers-48",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/plan.ts, tab/PlanCard.tsx",
+  "test": "S/plan.test.ts:49,:60,:69",
+  "note": ""
+ },
+ {
+  "row": "providers-49",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/delegate.ts task tools",
+  "test": "S/delegate.test.ts:105-299",
+  "note": ""
+ },
+ {
+  "row": "providers-50",
+  "title": "",
+  "pkg": "P104",
+  "evidence": "tab/SubagentTab.tsx, subagentRef.ts, subagentModel.ts; codex subagents.ts",
+  "test": "d/test/subagentTab.test.ts:8,:13; subagentModel.test.ts:8,:16",
+  "note": ""
+ },
+ {
+  "row": "providers-51",
+  "title": "",
+  "pkg": "P104",
+  "evidence": "tab/SubagentTab.tsx, AgentsRunning.tsx",
+  "test": "d/test/subagentTab.test.ts:8,:13",
+  "note": ""
+ },
+ {
+  "row": "providers-54",
+  "title": "",
+  "pkg": "P24",
+  "evidence": "usage price overrides, aliases, filter",
+  "test": "s/plugins/usage/range.test.ts:65,:85",
+  "note": ""
+ },
+ {
+  "row": "providers-60",
+  "title": "",
+  "pkg": "P116",
+  "evidence": "usage/sources.ts http kind, sealed bearer",
+  "test": "usage/quota.test.ts:14,:20,:41",
+  "note": "fully fakeable"
+ },
+ {
+  "row": "providers-62",
+  "title": "",
+  "pkg": "none",
+  "evidence": "providers/background.ts, S/autotitle.ts",
+  "test": "providers/background.test.ts:11,:17; autotitle.test.ts",
+  "note": ""
+ },
+ {
+  "row": "providers-64",
+  "title": "",
+  "pkg": "P43",
+  "evidence": "protocol skillPicker.ts; S/commands.ts",
+  "test": "skillPicker.test.ts:7,:14,:19; commands.test.ts",
+  "note": ""
+ },
+ {
+  "row": "providers-67",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/phase.ts, runner.ts s.step",
+  "test": "S/phase.test.ts:9,:18,:24",
+  "note": ""
+ }
+]

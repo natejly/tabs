@@ -1,0 +1,77 @@
+(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing capabilities; nothing is applied
+(e) the import closure of each plugin only touches approvals, gate, bridge and vault it is allowed to
+11. authentication_failed raises ConfigError and marks the sign-in expired until a run succeeds
+13. status: an unreadable auth check keeps the last answer, a real signed-out answer still flips it
+13. status: signed in reads only plan, method and version
+13. status: signed out (the CLI exits 1 but still prints its JSON)
+Claude Code on its own login is not ready until that sign-in says so
+F the policy resolves ~ and $HOME to the session's private HOME and treats it as owner data (a write there asks even under Skip)
+Mac set to never: host_shell fails before the bridge with the setting named
+OAuth client from Settings: stored encrypted, never returned, used for sign-in; delete falls back to env
+Stop all reaches the plugin: halt is 0 without a client, and counts and kills the live child when one exists
+Stop all: indexing pauses while halted (queue paused, sweep inert), resumes on Resume
+a Bot with no coding engine set stays on Claude Code, here and away; pickEngine reads the Bot and ignores a local-only gate away
+a provider plugin joins only while a consumer of its slot is enabled, and leaves when the slot is switched
+a remote session's terminal is a pty shell on that computer: header, cwd, input, resize, output and exit over the websocket
+a saved apple-container setting runs on Docker off macOS and is left alone on a Mac
+a session whose Bot has the browser tool off gets the host with the orchestration tools only, never the browser
+a tainted or unfinished turn in the window is not written to shared memory
+adopt refuses what it must: unknown or unapproved repo, a session of another folder, path-shaped or missing ids, a missing Bot
+an agent-slot provider is available while a daemon of its platform is paired (online or not); its consumer goes needs_connection, never throws
+an engine the cached list still shows as ready is refused clearly at start, and the list refreshes
+approval table golden: gate outcome per built-in tool
+attended-only: a agent turn cannot start a Cursor session through the Bot's code start
+attended-only: a heartbeat turn cannot start a Cursor session through the Bot's code start
+attended-only: a routine turn cannot start a Cursor session through the Bot's code start
+authority: a crew turn answering the owner is attended; a turn a crewmate handed over is a colleague request (unattended, expiring)
+b. "use codex": the engine word picks Codex for this session only; the Bot setting is untouched
+boot catch-up covers turns after the mark exactly once
+box_shell and host_shell present the command verbatim plus cwd
+caps: newest 6 turns per round, boot call budget, nothing older than 24 h
+catch-up
+choosing Apple containers persists in settings; the API refuses it while the CLI is missing
+container CLI: ready only when `container` is on PATH
+core imports no specific plugin and compares to no plugin id (ratchet: the allowlist may only shrink)
+creation paths: a device token, the generic connect route, a package, a Bot tool and a package-owned record cannot make a local command
+crew: a routine payload is labelled by its initiator and taints the next owner-cause turn
+d/e/f/g. one running session: follow-up, status, finish and stop need no id and no extra card
+device settings writes: plugin fields are owner-only unless the schema says device:true (plugins[id][key] and the flat legacy alias, whole-object and partial); the owner is unchanged
+embed model: downloaded to the models dir with progress before the server starts; -m replaces -hf
+every tool the prompt, a guide or a tool description names exists
+findCli: PATH first, then the extra bin dirs; BOATHOUSE_BIN_DIRS overrides; child PATH carries the extras
+global disable also works for built-ins (code; web is part of Core and refuses): tools gone, "not connected" index drops it
+imessage: only messages_send defines skipApproval; packages and MCP servers cannot (their tools are built without it)
+migration adds canvas to Bots with docs once
+migration adds files to existing Bots once
+no job resolves its own model: the removed settings and the FAST table are gone from the source
+no raw WeakMap<Ctx>/WeakSet<Ctx> in server source
+off by default; only the owner can turn it on, run or restore; no Bot tool touches it
+old records of every state map to the right phase, idempotently, without touching anything
+parity C10: GET /start-engines lists Claude Code's models from discovery, and a session's caps list them
+pdf and docx first page via Quick Look (macOS only)
+pending: Stop drops nothing from the transcript and starts nothing
+pending: a steer the dead CLI never read is not lost either
+plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index
+prepare maps the owner's words: effort and model words resolve, an unknown word falls back with one line, a vague repo is refused before any card
+prompt budget: all plugins + full memory stays under 16965 tokens (claude-cli)
+prompt budget: all plugins + full memory stays under 16965 tokens (openai)
+retired profile plugin id is stripped from Bots once; rooms untouched
+sandbox engine: Docker is only ready when the docker CLI is on PATH
+server-disk session routes answer a remote session plainly instead of failing in git
+sign-in: a failing CLI reports failed and stays signed out
+sign-in: a pasted code is written to the CLI only while it is waiting for one
+sign-in: keeps the printed URL for a manual open (never auto-opens) and reports signed in when the CLI exits
+sign-in: timeout makes the state recoverable even when the CLI ignores SIGTERM
+snapshot golden: params and system blocks per model provider
+status serves the get_usage windows from the CLI
+the Bot names an account by words: "work", "my work claude" as the engine; unknown and ambiguous names are refused before any card; the card names the account
+the code tool stays inside the strict optional-parameter budget: 15 optional parameters with from, machine and permissionMode
+the guide mentions every slash command
+the ratchet sees what it should: a real violation shape is matched, builtin.ts and plugin folders are exempt
+the removed tools are not in any plugin tool list
+touching a non-chosen engine never wipes the active index
+two consumers of one slot bring the provider in once
+verify: calendar_create and calendar_update read the event back and put verify in the result; never throw
+wiring: SDK gets only the boathouse server next to strictMcpConfig; one tool restricted to the allow-list; the engine allow raises no second card
+without a usage answer, status falls back to the rate_limit_events (newest per window, past-reset dropped)
+without client credentials the app asks for them instead of connecting

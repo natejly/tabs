@@ -1,0 +1,11 @@
+# content round 2 reverified at c097eee6
+- content-01 confirmed (high): htmlPages.ts headers() (l.60) sets no CSP; lock() l.119-129 allows public http(s)/ws; serveLib l.84-97 serves sibling Library files same-origin. Path: Bot-authored (possibly injection-tainted) HTML opened as a page fetches sibling files and posts them out, no approval.
+- content-02 confirmed (medium): FileViewer.tsx:87 loadBlob deps [blob] is a constant `${base}/blob`; PdfView.tsx:103 and ImageView.tsx:15 effects depend only on load; OfficeView gets version, PDF/image do not.
+- content-03 confirmed (medium): renderer/index.html:6 meta CSP script-src 'self' (+ window.ts:34 header); MdEmbed.tsx:89 srcDocOf appends inline HEIGHT_SCRIPT, :117 staticFrame sandbox="allow-scripts". srcdoc inherits, inline script blocked. Not run.
+- content-04 confirmed (low): genui/index.ts:15 hot: []; loop.ts:1976 refuses unloaded; docs.ts:54 UI_GUIDE names only ui_components. One wasted turn.
+- content-05 confirmed (low): plugins/files/thumb.ts:30 QL has html/htm, :116-119 qlmanage; canvas thumbs moved to the sandboxed renderer (canvas2), but file/doc items (l.171,187) still reach QL. QL network behaviour unverified.
+- content-06 refuted: stands from earlier sim.
+- content-07 confirmed (low): officeSandbox.ts:33-38 literal regexes, CSS escapes pass; meta CSP lacks style-src/font-src; reach unclear.
+- content-08 fixed (nit): documents.ts:54-55 run now throws when documentId is not a replaceable md file, never creates silently. present() (l.31-34) still says Replace for non-md files, then run errors. No PR found by search.
+- content-09 refuted: DocCanvasView.tsx:246 sandbox="" srcDoc inherits app CSP (img-src 'self' data: blob:); no scripts.
+- content-10 confirmed (low): thumb.ts:127,145 miss set never cleared until restart.

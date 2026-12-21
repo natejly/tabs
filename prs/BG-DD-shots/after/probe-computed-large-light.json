@@ -1,0 +1,26 @@
+{
+ "crumb": {
+  "fontSize": "13px",
+  "padding": "0px",
+  "color": "rgba(0, 0, 0, 0.847)",
+  "border": "0px none rgba(0, 0, 0, 0.847)",
+  "background": "rgba(0, 0, 0, 0)",
+  "height": "20px"
+ },
+ "crumbSib": {
+  "fontSize": "13px",
+  "padding": "0px",
+  "color": "rgba(0, 0, 0, 0.847)",
+  "border": "0px none rgba(0, 0, 0, 0.847)",
+  "background": "rgba(0, 0, 0, 0)",
+  "height": "20px"
+ },
+ "fallbackLink": {
+  "fontSize": "12px",
+  "padding": "0px",
+  "color": "rgb(255, 255, 255)",
+  "border": "0px none rgb(255, 255, 255)",
+  "background": "rgba(0, 0, 0, 0)",
+  "height": "20px"
+ }
+}

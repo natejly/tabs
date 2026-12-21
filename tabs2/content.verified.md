@@ -1,0 +1,11 @@
+# content verified (2026-12-19, origin/build fcaede318)
+- content-01 confirmed (high): htmlPages.ts headers() sets no CSP, no onHeadersReceived in main; serveLib serves sibling Library files same-origin; lock() permits public http(s).
+- content-02 confirmed (medium): loadBlob deps [blob] constant string; PdfView effect [load]; ImageView [load, mediaType]; FileViewer not keyed in Viewer.tsx.
+- content-03 confirmed (medium): app meta/header CSP script-src 'self'; srcdoc inherits. Also HEIGHT_SCRIPT (inline) is blocked, so preview auto-height is dead too. Not run in a browser by me (finder observed it).
+- content-04 confirmed, lowered to low: exact-name tool_search loads only ui_components; ui_render stays unloaded; error text tells the model to search again, so one wasted turn.
+- content-05 confirmed code path (medium->low): QL has html/htm; file/doc items carry no page, so they reach qlmanage. Quick Look network behaviour unverified.
+- content-06 refuted: sim shows listen callback and the sync code through spawn run before the race's finally, so child is set and killed. Mid-flight abort has child set too.
+- content-07 confirmed (low): regexes are literal; app meta CSP has no style-src/font-src (header version has), reach unclear.
+- content-08 confirmed (low).
+- content-09 refuted: srcdoc inherits app CSP (img-src 'self' data: blob:, frame-src canvas:, header adds style-src/font-src/default-src 'self'), so remote images/stylesheets/refresh navigation are blocked.
+- content-10 partly confirmed (low): miss set sticks until restart. evict() race refuted: all sync in one tick.

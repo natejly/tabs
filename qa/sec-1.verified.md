@@ -1,0 +1,12 @@
+# sec-1 verified (c097eee6)
+- sec-1-01 confirmed, medium (was high): htmlPages.ts headers() sets no CSP; lock() allows public http(s)/ws(s); serveLib serves same-agent same-ownerKind siblings. Sibling content is mostly what the Bot already holds, but the page gets silent internet that bypasses the approval gate.
+- sec-1-02 confirmed, medium: open-file -> navigate(htmlfile:) -> newFileTab({kind:'path'}) with no prompt; scopeOf roots at dirname(file), refuses only home itself and deny list; same session, same internet.
+- sec-1-03 confirmed, medium: take_owner_tab case passes only {ownerTab}; BotShim.takeTab re-checks sensitive host only, never compares lockOf(url) with the carded site.
+- sec-1-04 confirmed, low (was medium): JSON.stringify leaves </script> intact inside inline script of the sheet; CSP allows inline script. Page already controls the message text, so the gain is spoofing the origin heading.
+- sec-1-05 confirmed, low (was medium): web.ts nav() calls confirmExternal with no gesture check (doc comment says gesture required); Always-allow then calls shell.openExternal silently. Needs a prior Always-allow tick for that site.
+- sec-1-06 plausible, medium: lookup in main process, Chromium re-resolves; not traced further, known gap.
+- sec-1-07 plausible, low: hostPortKey gives 'localhost' for port 80; port-less bypass rule matches all ports in Chromium.
+- sec-1-08 confirmed, low: isAppLoopbackPort misses 'localhost.', mapped/unspecified IPv6; server still needs token.
+- sec-1-09 confirmed, low: only Content-Length checked; jsonLimit skipped for non-JSON content types; arrayBuffer buffers all.
+- sec-1-10 confirmed, low: refusal only when total known; no cap while writing after yes.
+- sec-1-11 confirmed, low: dialog names no site; docstring claims "a page that is not showing gets nothing" but no check exists.

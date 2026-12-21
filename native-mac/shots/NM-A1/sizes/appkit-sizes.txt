@@ -1,0 +1,123 @@
+== fonts
+systemFontSize(for:mini) = 9.0
+systemFontSize(for:small) = 11.0
+systemFontSize(for:regular/medium) = 13.0
+systemFontSize(for:large) = 13.0
+systemFontSize(for:extraLarge) = 13.0
+systemFontSize 13.0 small 11.0 label 10.0
+systemFont13: .AppleSystemUIFont size=13.0 asc=12.568359375 desc=-2.7421875 lead=0.0 lineH=15.310546875
+menuFont: .AppleSystemUIFont size=13.0 asc=12.568359375 desc=-2.7421875 lead=0.0 lineH=15.310546875
+menuBarFont: .AppleSystemUIFont size=13.0 asc=12.568359375 desc=-2.7421875 lead=0.0 lineH=15.310546875
+messageFont: .AppleSystemUIFont size=13.0 asc=12.568359375 desc=-2.7421875 lead=0.0 lineH=15.310546875
+titleBarFont: .AppleSystemUIFaceHeadline size=13.0 asc=12.568359375 desc=-2.7421875 lead=0.6894531250000009 lineH=16.0
+toolTipsFont: .AppleSystemUIFont size=11.0 asc=10.634765625 desc=-2.3203125 lead=0.0 lineH=12.955078125
+paletteFont: .AppleSystemUIFont size=11.0 asc=10.634765625 desc=-2.3203125 lead=0.0 lineH=12.955078125
+labelFont: .AppleSystemUIFont size=10.0 asc=9.66796875 desc=-2.109375 lead=0.0 lineH=11.77734375
+controlContentFont: .AppleSystemUIFont size=12.0 asc=11.6015625 desc=-2.53125 lead=0.0 lineH=14.1328125
+userFont: Helvetica size=12.0 asc=9.240234375 desc=-2.759765625 lead=0.0 lineH=12.0
+userFixedPitch: Menlo-Regular size=11.0 asc=10.21044921875 desc=-2.59423828125 lead=0.0 lineH=12.8046875
+monoSystem13: .AppleSystemUIFontMonospaced-Regular size=13.0 asc=12.568359375 desc=-2.7421875 lead=0.0 lineH=15.310546875
+boldSystem: .AppleSystemUIFontBold size=13.0 asc=12.568359375 desc=-2.7421875 lead=0.0 lineH=15.310546875
+preferredFont UICTFontTextStyleTitle0: .SFNS-Regular 26.0 lineH=32.0
+preferredFont UICTFontTextStyleTitle1: .SFNS-Regular 22.0 lineH=26.0
+preferredFont UICTFontTextStyleTitle2: .SFNS-Regular 17.0 lineH=22.0
+preferredFont UICTFontTextStyleTitle3: .SFNS-Regular 15.0 lineH=20.0
+preferredFont UICTFontTextStyleHeadline: .SFNS-Bold 13.0 lineH=16.0
+preferredFont UICTFontTextStyleSubhead: .SFNS-Regular 11.0 lineH=14.0
+preferredFont UICTFontTextStyleBody: .SFNS-Regular 13.0 lineH=16.0
+preferredFont UICTFontTextStyleCallout: .SFNS-Regular 12.0 lineH=15.0
+preferredFont UICTFontTextStyleFootnote: .SFNS-Regular 10.0 lineH=13.0
+preferredFont UICTFontTextStyleCaption1: .SFNS-Regular 10.0 lineH=13.0
+preferredFont UICTFontTextStyleCaption2: .SFNS-Medium 10.0 lineH=13.0
+== controls (frame height from fittingSize / intrinsic; alignment height)
+push [mini] fitting=46.0x16.0 alignRect h=16.0 intrinsic=(45.5, 16.0) drawn=46.0x16.0
+push default [mini] fitting=46.0x16.0 alignRect h=16.0 intrinsic=(45.5, 16.0) drawn=46.0x16.0
+glass [mini] fitting=46.0x13.0 alignRect h=13.0 intrinsic=(45.5, 13.0) drawn=28.0x7.0
+rounded [mini] fitting=46.0x16.0 alignRect h=16.0 intrinsic=(45.5, 16.0) drawn=46.0x16.0
+checkbox [mini] fitting=44.0x12.0 alignRect h=12.0 intrinsic=(44.0, 12.0) drawn=43.5x12.0
+radio [mini] fitting=41.0x12.0 alignRect h=12.0 intrinsic=(41.0, 12.0) drawn=40.5x12.0
+switch [mini] fitting=36.0x16.0 alignRect h=16.0 intrinsic=(36.0, 16.0) drawn=36.0x16.0
+textfield [mini] fitting=0.0x19.0 alignRect h=19.0 intrinsic=(-1.0, 19.0) drawn=82.0x21.0
+searchfield [mini] fitting=0.0x16.0 alignRect h=16.0 intrinsic=(-1.0, 16.0) drawn=82.0x18.0
+popup [mini] fitting=50.0x16.0 alignRect h=16.0 intrinsic=(49.5, 16.0) drawn=50.0x16.0
+pulldown [mini] fitting=60.0x16.0 alignRect h=16.0 intrinsic=(59.5, 16.0) drawn=60.0x16.0
+segmented [mini] fitting=110.0x16.0 alignRect h=16.0 intrinsic=(109.5, 16.0) drawn=110.0x16.0
+slider [mini] fitting=0.0x12.0 alignRect h=12.0 intrinsic=(-1.0, 12.0) drawn=80.0x13.0
+stepper [mini] fitting=13.0x16.0 alignRect h=16.0 intrinsic=(13.0, 16.0) drawn=13.0x16.0
+progress bar [mini] fitting=0.0x12.0 alignRect h=12.0 intrinsic=(-1.0, 12.0) drawn=80.0x6.0
+spinner [mini] fitting=10.0x10.0 alignRect h=10.0 intrinsic=(10.0, 10.0) drawn=10.0x10.0
+combo [mini] fitting=0.0x16.0 alignRect h=16.0 intrinsic=(-1.0, 16.0) drawn=82.0x18.0
+push [small] fitting=55.0x20.0 alignRect h=20.0 intrinsic=(55.0, 20.0) drawn=55.0x20.0
+push default [small] fitting=55.0x20.0 alignRect h=20.0 intrinsic=(55.0, 20.0) drawn=55.0x20.0
+glass [small] fitting=55.0x20.0 alignRect h=20.0 intrinsic=(55.0, 20.0) drawn=33.5x9.0
+rounded [small] fitting=55.0x20.0 alignRect h=20.0 intrinsic=(55.0, 20.0) drawn=55.0x20.0
+checkbox [small] fitting=52.0x14.0 alignRect h=14.0 intrinsic=(51.5, 14.0) drawn=51.0x14.0
+radio [small] fitting=48.0x14.0 alignRect h=14.0 intrinsic=(48.0, 14.0) drawn=47.0x14.0
+switch [small] fitting=44.0x20.0 alignRect h=20.0 intrinsic=(44.0, 20.0) drawn=44.0x20.0
+textfield [small] fitting=0.0x22.0 alignRect h=22.0 intrinsic=(-1.0, 22.0) drawn=82.0x24.0
+searchfield [small] fitting=0.0x22.0 alignRect h=22.0 intrinsic=(-1.0, 22.0) drawn=82.0x24.0
+popup [small] fitting=61.0x20.0 alignRect h=20.0 intrinsic=(61.0, 20.0) drawn=61.0x20.0
+pulldown [small] fitting=73.0x20.0 alignRect h=20.0 intrinsic=(73.0, 20.0) drawn=73.0x20.0
+segmented [small] fitting=134.0x20.0 alignRect h=20.0 intrinsic=(133.5, 20.0) drawn=134.0x20.0
+slider [small] fitting=0.0x14.0 alignRect h=14.0 intrinsic=(-1.0, 14.0) drawn=80.0x15.0
+stepper [small] fitting=17.0x20.0 alignRect h=20.0 intrinsic=(17.0, 20.0) drawn=17.0x20.0
+progress bar [small] fitting=0.0x12.0 alignRect h=12.0 intrinsic=(-1.0, 12.0) drawn=80.0x6.0
+spinner [small] fitting=16.0x16.0 alignRect h=16.0 intrinsic=(16.0, 16.0) drawn=16.0x16.0
+combo [small] fitting=0.0x20.0 alignRect h=20.0 intrinsic=(-1.0, 20.0) drawn=82.0x22.0
+push [regular/medium] fitting=65.0x24.0 alignRect h=24.0 intrinsic=(64.5, 24.0) drawn=65.0x24.0
+push default [regular/medium] fitting=65.0x24.0 alignRect h=24.0 intrinsic=(64.5, 24.0) drawn=65.0x24.0
+glass [regular/medium] fitting=65.0x24.0 alignRect h=24.0 intrinsic=(64.5, 24.0) drawn=38.5x10.0
+rounded [regular/medium] fitting=65.0x24.0 alignRect h=24.0 intrinsic=(64.5, 24.0) drawn=65.0x24.0
+checkbox [regular/medium] fitting=61.0x16.0 alignRect h=16.0 intrinsic=(60.5, 16.0) drawn=60.5x16.0
+radio [regular/medium] fitting=57.0x16.0 alignRect h=16.0 intrinsic=(56.5, 16.0) drawn=56.0x16.0
+switch [regular/medium] fitting=54.0x24.0 alignRect h=24.0 intrinsic=(54.0, 24.0) drawn=54.0x24.0
+textfield [regular/medium] fitting=0.0x24.0 alignRect h=24.0 intrinsic=(-1.0, 24.0) drawn=82.0x26.0
+searchfield [regular/medium] fitting=0.0x25.0 alignRect h=25.0 intrinsic=(-1.0, 24.5) drawn=82.0x27.0
+popup [regular/medium] fitting=73.0x24.0 alignRect h=24.0 intrinsic=(72.5, 24.0) drawn=73.0x24.0
+pulldown [regular/medium] fitting=87.0x24.0 alignRect h=24.0 intrinsic=(86.5, 24.0) drawn=87.0x24.0
+segmented [regular/medium] fitting=158.0x24.0 alignRect h=24.0 intrinsic=(157.5, 24.0) drawn=158.0x24.0
+slider [regular/medium] fitting=0.0x16.0 alignRect h=16.0 intrinsic=(-1.0, 16.0) drawn=80.0x17.0
+stepper [regular/medium] fitting=20.0x24.0 alignRect h=24.0 intrinsic=(20.0, 24.0) drawn=20.0x24.0
+progress bar [regular/medium] fitting=0.0x20.0 alignRect h=20.0 intrinsic=(-1.0, 20.0) drawn=80.0x8.0
+spinner [regular/medium] fitting=32.0x32.0 alignRect h=32.0 intrinsic=(32.0, 32.0) drawn=32.0x32.0
+combo [regular/medium] fitting=0.0x24.0 alignRect h=24.0 intrinsic=(-1.0, 24.0) drawn=82.0x26.0
+push [large] fitting=69.0x28.0 alignRect h=28.0 intrinsic=(68.5, 28.0) drawn=69.0x28.0
+push default [large] fitting=69.0x28.0 alignRect h=28.0 intrinsic=(68.5, 28.0) drawn=69.0x28.0
+glass [large] fitting=69.0x28.0 alignRect h=28.0 intrinsic=(68.5, 28.0) drawn=38.5x10.0
+rounded [large] fitting=69.0x28.0 alignRect h=28.0 intrinsic=(68.5, 28.0) drawn=69.0x28.0
+checkbox [large] fitting=63.0x18.0 alignRect h=18.0 intrinsic=(62.5, 18.0) drawn=62.5x18.0
+radio [large] fitting=59.0x18.0 alignRect h=18.0 intrinsic=(58.5, 18.0) drawn=58.0x18.0
+switch [large] fitting=64.0x28.0 alignRect h=28.0 intrinsic=(64.0, 28.0) drawn=64.0x28.0
+textfield [large] fitting=0.0x24.0 alignRect h=24.0 intrinsic=(-1.0, 24.0) drawn=82.0x26.0
+searchfield [large] fitting=0.0x28.0 alignRect h=28.0 intrinsic=(-1.0, 28.0) drawn=82.0x32.0
+popup [large] fitting=81.0x28.0 alignRect h=28.0 intrinsic=(80.5, 28.0) drawn=81.0x28.0
+pulldown [large] fitting=95.0x28.0 alignRect h=28.0 intrinsic=(94.5, 28.0) drawn=95.0x28.0
+segmented [large] fitting=170.0x28.0 alignRect h=28.0 intrinsic=(169.5, 28.0) drawn=170.0x28.0
+slider [large] fitting=0.0x20.0 alignRect h=20.0 intrinsic=(-1.0, 20.0) drawn=80.0x21.0
+stepper [large] fitting=23.0x28.0 alignRect h=28.0 intrinsic=(23.0, 28.0) drawn=23.0x28.0
+progress bar [large] fitting=0.0x20.0 alignRect h=20.0 intrinsic=(-1.0, 20.0) drawn=80.0x8.0
+spinner [large] fitting=32.0x32.0 alignRect h=32.0 intrinsic=(32.0, 32.0) drawn=32.0x32.0
+combo [large] fitting=0.0x28.0 alignRect h=28.0 intrinsic=(-1.0, 28.0) drawn=82.0x30.0
+push [extraLarge] fitting=77.0x36.0 alignRect h=36.0 intrinsic=(76.5, 36.0) drawn=77.0x36.0
+push default [extraLarge] fitting=77.0x36.0 alignRect h=36.0 intrinsic=(76.5, 36.0) drawn=77.0x36.0
+glass [extraLarge] fitting=77.0x36.0 alignRect h=36.0 intrinsic=(76.5, 36.0) drawn=38.5x10.0
+rounded [extraLarge] fitting=77.0x36.0 alignRect h=36.0 intrinsic=(76.5, 36.0) drawn=77.0x36.0
+checkbox [extraLarge] fitting=63.0x18.0 alignRect h=18.0 intrinsic=(62.5, 18.0) drawn=62.5x18.0
+radio [extraLarge] fitting=59.0x18.0 alignRect h=18.0 intrinsic=(58.5, 18.0) drawn=58.0x18.0
+switch [extraLarge] fitting=80.0x36.0 alignRect h=36.0 intrinsic=(80.0, 36.0) drawn=80.0x36.0
+textfield [extraLarge] fitting=0.0x24.0 alignRect h=24.0 intrinsic=(-1.0, 24.0) drawn=82.0x26.0
+searchfield [extraLarge] fitting=0.0x36.0 alignRect h=36.0 intrinsic=(-1.0, 36.0) drawn=82.0x44.0
+popup [extraLarge] fitting=95.0x36.0 alignRect h=36.0 intrinsic=(94.5, 36.0) drawn=95.0x36.0
+pulldown [extraLarge] fitting=109.0x36.0 alignRect h=36.0 intrinsic=(108.5, 36.0) drawn=109.0x36.0
+segmented [extraLarge] fitting=194.0x36.0 alignRect h=36.0 intrinsic=(193.5, 36.0) drawn=194.0x36.0
+slider [extraLarge] fitting=0.0x20.0 alignRect h=20.0 intrinsic=(-1.0, 20.0) drawn=80.0x21.0
+stepper [extraLarge] fitting=30.0x36.0 alignRect h=36.0 intrinsic=(30.0, 36.0) drawn=30.0x36.0
+progress bar [extraLarge] fitting=0.0x20.0 alignRect h=20.0 intrinsic=(-1.0, 20.0) drawn=80.0x8.0
+spinner [extraLarge] fitting=32.0x32.0 alignRect h=32.0 intrinsic=(32.0, 32.0) drawn=32.0x32.0
+combo [extraLarge] fitting=0.0x36.0 alignRect h=36.0 intrinsic=(-1.0, 36.0) drawn=82.0x38.0
+== cells
+buttonCell mini cellSize=(22.5, 16.0)
+buttonCell small cellSize=(27.5, 20.0)
+buttonCell regular/medium cellSize=(32.5, 24.0)
+buttonCell large cellSize=(36.5, 28.0)
+buttonCell extraLarge cellSize=(44.5, 36.0)

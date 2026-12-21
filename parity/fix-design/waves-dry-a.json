@@ -1,0 +1,2024 @@
+{
+ "cap": 14,
+ "waves": [
+  {
+   "wave": 0,
+   "packages": [
+    {
+     "id": "PAT-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-6",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-12",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-18",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 1,
+   "packages": [
+    {
+     "id": "PCV-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "BG-DD",
+      "QF-C1",
+      "NM-B2",
+      "NM-S2",
+      "NM-J2",
+      "LG-RAIL"
+     ],
+     "autoGates": [
+      "LG-RAIL (docs/ui/REFERENCE.md)"
+     ]
+    },
+    {
+     "id": "PCB-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "KB-1",
+      "BG-DD",
+      "BG-DL",
+      "NM-J2",
+      "NM-I2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "TAB-8"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "BG-DD",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "BG-DD",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-12",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "GP-5",
+      "TAB-1",
+      "GP-4",
+      "GP-6a",
+      "TAB-3",
+      "TAB-5",
+      "NM-F1",
+      "NM-J1",
+      "NM-B2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-13",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "GP-1",
+      "GP-5",
+      "NM-S1",
+      "NM-F3",
+      "NM-J2",
+      "TAB-5",
+      "GP-4"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-15",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "NM-J1",
+      "TAB-6",
+      "QF-C1",
+      "QF-F1",
+      "QF-E2",
+      "MA-3",
+      "NM-D1",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/protocol/src/index.ts)",
+      "QF-F1 (packages/protocol/src/index.ts)",
+      "QF-E2 (packages/protocol/src/index.ts)",
+      "MA-3 (packages/protocol/src/index.ts)",
+      "NM-D1 (packages/protocol/src/index.ts)",
+      "GP-2 (packages/protocol/src/index.ts)",
+      "INT-1 (packages/protocol/src/index.ts)",
+      "INT-2 (packages/protocol/src/index.ts)",
+      "NM-S1 (packages/protocol/src/index.ts)"
+     ]
+    },
+    {
+     "id": "PAT-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-M"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-7",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-E2",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "QF-M",
+      "BG-SV1",
+      "INT-7"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "MA-4"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-17",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "NM-D1",
+      "NM-S1",
+      "BG-DL",
+      "NM-H1",
+      "NM-I1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-3",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "NM-S1",
+      "BG-DD",
+      "NM-J1",
+      "NM-H1",
+      "BG-DL"
+     ],
+     "autoGates": [
+      "BG-DL (packages/desktop/src/test/codeTimeline.test.ts)"
+     ]
+    },
+    {
+     "id": "PGR-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-H",
+      "BG-DD"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 2,
+   "packages": [
+    {
+     "id": "PCB-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "NM-S1",
+      "BG-DD",
+      "NM-J2",
+      "NM-I2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-8",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "LG-TABS",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "NM-S2",
+      "NM-B2",
+      "NM-G2",
+      "NM-J2",
+      "NM-K",
+      "NM-I2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-14",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "KB-1",
+      "BG-DL",
+      "NM-F1",
+      "NM-I1",
+      "NM-D2",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-15",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "NM-D1",
+      "NM-S1",
+      "BG-DL",
+      "QF-C1",
+      "QF-F1",
+      "QF-E2",
+      "QF-M",
+      "MA-3",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "NM-I1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-8",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "GP-2",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-T4",
+     "kind": "test",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-H",
+      "BG-DD"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-6",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "NM-S1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-10",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "LG-RAIL",
+      "NM-D1",
+      "NM-S1",
+      "NM-D2",
+      "NM-G1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-E2",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "QF-H",
+      "QF-M",
+      "INT-7",
+      "MA-4"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-SV1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/schedtools.test.ts)"
+     ]
+    },
+    {
+     "id": "PAT-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-SV1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-T3",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-5",
+      "TAB-1",
+      "GP-4",
+      "GP-6a",
+      "NM-J1"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 3,
+   "packages": [
+    {
+     "id": "PBS-11",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "MA-3",
+      "NM-D1",
+      "NM-S1",
+      "QF-C1",
+      "QF-E2",
+      "QF-F1",
+      "QF-M"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-10",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "QF-F1",
+      "QF-M",
+      "NM-S2",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "GP-5",
+      "QF-A",
+      "QF-M",
+      "NM-S1",
+      "NM-H3",
+      "NM-F3",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-13",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-H",
+      "NM-D1",
+      "NM-S1",
+      "BG-DL",
+      "TAB-6",
+      "INT-5a",
+      "NM-S2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-9",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "GP-2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "NM-E",
+      "NM-K",
+      "NM-S2",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "MA-4"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-8",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-5",
+      "BG-DD",
+      "NM-S1",
+      "NM-H2",
+      "NM-S2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-D1",
+      "NM-S1",
+      "QF-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "NM-H3",
+      "TAB-5"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-S1",
+      "BG-DD",
+      "TAB-1",
+      "BG-DL",
+      "NM-H1",
+      "NM-J1",
+      "NM-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-18",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "INT-4"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 4,
+   "packages": [
+    {
+     "id": "PBS-T3",
+     "kind": "test",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "GP-1",
+      "GP-5",
+      "KB-1",
+      "NM-D1",
+      "NM-S1",
+      "QF-C1",
+      "QF-F1",
+      "QF-H",
+      "NM-E",
+      "NM-I2",
+      "NM-G2",
+      "NM-D2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-16",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "MA-3",
+      "NM-D1",
+      "NM-S1",
+      "BG-DL",
+      "QF-C1",
+      "QF-F1",
+      "QF-E2",
+      "QF-M",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "TAB-1",
+      "BG-DD",
+      "NM-I1",
+      "NM-H3"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "QF-M",
+      "GP-6a",
+      "NM-B2",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "NM-S1",
+      "NM-S2",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-10",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-14",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-I",
+      "TAB-2",
+      "GP-2",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-16",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "BG-SV1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-4",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "QF-E2",
+      "QF-M"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DD",
+      "NM-S1",
+      "NM-H1",
+      "NM-J1",
+      "NM-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-10",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "NM-S1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-7",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 5,
+   "packages": [
+    {
+     "id": "PCO-5",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "BG-DD",
+      "NM-S1",
+      "MA-3",
+      "NM-D1",
+      "BG-DL",
+      "QF-C1",
+      "QF-F1",
+      "QF-E2",
+      "QF-M",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "NM-H3",
+      "NM-H2",
+      "TAB-7"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-1",
+      "GP-5",
+      "KB-1",
+      "NM-D1",
+      "NM-S1",
+      "QF-C1",
+      "QF-H",
+      "NM-E",
+      "NM-I2",
+      "NM-G2",
+      "NM-D2",
+      "NM-S2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-17",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H",
+      "NM-F1",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H",
+      "BG-DD",
+      "GP-1",
+      "GP-3",
+      "GP-5"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "NM-S1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-17",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DD",
+      "LG-RAIL",
+      "NM-D1",
+      "NM-S1",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-12",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "NM-S1",
+      "BG-DD",
+      "GP-4",
+      "NM-H1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-16",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "GP-7",
+      "INT-8"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-R1",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "KB-1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-8",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "BG-SV1",
+      "NM-S1",
+      "NM-E"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-D1",
+      "LG-RAIL",
+      "BG-DD",
+      "NM-S2",
+      "NM-G2",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PTF-1"
+     ],
+     "gates": [
+      "TAB-8"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 6,
+   "packages": [
+    {
+     "id": "PRS-12",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "MA-3",
+      "NM-D1",
+      "NM-S1",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "NM-E",
+      "NM-J2",
+      "NM-K"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "BG-DD",
+      "GP-1",
+      "GP-5",
+      "GP-6a",
+      "NM-F1",
+      "NM-J1",
+      "NM-H3"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "TAB-4",
+      "NM-H3",
+      "QF-C1",
+      "QF-F1",
+      "QF-E2",
+      "QF-M",
+      "MA-3",
+      "NM-D1",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "NM-S1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H",
+      "QF-M"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-T1",
+     "kind": "test",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "QF-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-5",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "QF-C1",
+      "BG-DD",
+      "NM-D1",
+      "NM-S1",
+      "LG-TABS",
+      "QF-H",
+      "NM-G2",
+      "NM-J2",
+      "NM-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-1"
+     ],
+     "gates": [
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "NM-D2",
+      "NM-E"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCV-2"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-J2",
+      "NM-G2",
+      "BG-DD"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PTF-1",
+      "PTF-2"
+     ],
+     "gates": [
+      "QF-H",
+      "TAB-8"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 7,
+   "packages": [
+    {
+     "id": "PCB-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "BG-DL",
+      "TAB-6",
+      "NM-J2",
+      "NM-I2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-13",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "BG-DD",
+      "QF-A",
+      "NM-H3"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-15",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "MA-3",
+      "TAB-1",
+      "NM-F1",
+      "NM-J1",
+      "NM-H3",
+      "MA-5"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "QF-H",
+      "NM-F1",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-19",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "QF-H"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "LG-RAIL",
+      "MA-3",
+      "NM-D1",
+      "NM-S1",
+      "QF-C1",
+      "QF-E2",
+      "QF-F1",
+      "QF-M"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-3",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PTF-1"
+     ],
+     "gates": [
+      "QF-H",
+      "QF-M",
+      "QF-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-4",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-6"
+     ],
+     "gates": [
+      "QF-C1",
+      "NM-S1",
+      "BG-DD",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-4",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "NM-E",
+      "NM-S1",
+      "LG-TABS",
+      "BG-DD",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PBS-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PBS-11"
+     ],
+     "gates": [
+      "QF-C1",
+      "NM-S1",
+      "NM-S2",
+      "NM-J2",
+      "NM-B2",
+      "MA-4"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 8,
+   "packages": [
+    {
+     "id": "PCO-14",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "BG-DD",
+      "NM-H3"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-T3",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "QF-H",
+      "TAB-1",
+      "NM-F1",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "NM-D1",
+      "NM-S1",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "QF-M",
+      "NM-S1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "QF-C1",
+      "BG-DD",
+      "NM-S1",
+      "LG-TABS",
+      "NM-D1",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-T3",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-8"
+     ],
+     "gates": [
+      "LG-TABS",
+      "NM-S1",
+      "QF-C1",
+      "BG-DD",
+      "NM-J2",
+      "NM-G2",
+      "NM-S2",
+      "NM-B2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-5",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PTF-3",
+      "PTF-4"
+     ],
+     "gates": [
+      "QF-H",
+      "QF-F1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-4"
+     ],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "BG-DD",
+      "NM-J2",
+      "NM-D2"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 9,
+   "packages": [
+    {
+     "id": "PCO-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "BG-DD",
+      "QF-F1",
+      "NM-H3",
+      "NM-H2",
+      "NM-F1",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-13",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "NM-D1",
+      "NM-S1",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-7",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "QF-C1",
+      "BG-DD",
+      "NM-S1",
+      "LG-TABS",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-3",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PCV-1",
+      "PCV-2"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-D1",
+      "BG-DL",
+      "QF-C1",
+      "NM-B2",
+      "NM-S2",
+      "NM-J2",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "BG-DD (packages/desktop/src/renderer/src/motion.css)"
+     ]
+    },
+    {
+     "id": "PCV-T4",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCV-5"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-G2",
+      "NM-J2",
+      "NM-F1",
+      "QF-C1",
+      "BG-DD"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PTF-1",
+      "PTF-3",
+      "PTF-4",
+      "PTF-5"
+     ],
+     "gates": [
+      "QF-F1",
+      "QF-C1",
+      "BG-DD"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 10,
+   "packages": [
+    {
+     "id": "PCO-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "BG-DD",
+      "TAB-4",
+      "NM-H3"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-14",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "NM-D1",
+      "NM-S1",
+      "QF-I",
+      "TAB-2",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-T5",
+     "kind": "test",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "NM-F1",
+      "NM-J1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-2",
+      "PCB-1"
+     ],
+     "gates": [
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "NM-I2",
+      "NM-D2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T5",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCV-5"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-J2",
+      "BG-DD",
+      "QF-C1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T7",
+     "kind": "test",
+     "size": "S",
+     "deps": [
+      "PCV-4",
+      "PCV-6",
+      "PCV-7"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-J2",
+      "BG-DD",
+      "NM-B2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCV-2",
+      "PCV-3"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-J2",
+      "NM-B2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PTF-5"
+     ],
+     "gates": [
+      "QF-H",
+      "NM-S1"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 11,
+   "packages": [
+    {
+     "id": "PCO-8",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "NM-S1",
+      "BG-DD",
+      "QF-A",
+      "QF-M",
+      "NM-H3"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-15",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "NM-D1",
+      "NM-S1",
+      "QF-H",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-1",
+      "PCB-2"
+     ],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "NM-J2",
+      "NM-D2",
+      "NM-G2",
+      "NM-E"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T6",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCV-5"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-J2",
+      "BG-DD",
+      "QF-C1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/addressbar.css)"
+     ]
+    },
+    {
+     "id": "PCV-T3",
+     "kind": "test",
+     "size": "S",
+     "deps": [
+      "PCV-1",
+      "PCV-2",
+      "PCV-3"
+     ],
+     "gates": [
+      "NM-S1",
+      "LG-TABS",
+      "NM-J2",
+      "BG-DD"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 12,
+   "packages": [
+    {
+     "id": "PCO-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-1",
+      "QF-M",
+      "NM-H3"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "NM-D1",
+      "NM-S1",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-1",
+      "PCB-2",
+      "PCB-3"
+     ],
+     "gates": [
+      "BG-DL",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 13,
+   "packages": [
+    {
+     "id": "PRS-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "MA-3",
+      "NM-D1",
+      "NM-S1",
+      "NM-I1",
+      "NM-F3",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-T4",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-5",
+      "PCB-6",
+      "PCB-7"
+     ],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "NM-J2"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 14,
+   "packages": [
+    {
+     "id": "PRS-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "MA-3",
+      "NM-D1",
+      "NM-S1",
+      "QF-C1",
+      "QF-E2",
+      "QF-F1",
+      "QF-H",
+      "QF-M",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 15,
+   "packages": [
+    {
+     "id": "PRS-10",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "MA-3",
+      "NM-D1",
+      "NM-S1",
+      "QF-C1",
+      "QF-E2",
+      "QF-F1",
+      "QF-M",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 16,
+   "packages": [
+    {
+     "id": "PRS-8",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "BG-DL",
+      "NM-D1",
+      "NM-S1",
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    }
+   ]
+  }
+ ],
+ "unknownWaits": [
+  "PRS-5 -> MOS-8",
+  "PRS-7 -> MOS-8",
+  "PRS-8 -> MOS-8",
+  "PRS-9 -> MOS-8",
+  "PRS-10 -> MOS-8",
+  "PRS-11 -> MOS-8",
+  "PRS-12 -> MOS-8",
+  "PRS-13 -> MOS-8",
+  "PRS-14 -> MOS-8",
+  "PRS-14 -> MOS-5",
+  "PRS-15 -> MOS-8",
+  "PCV-5 -> PCB profiles menu (owner of chrome-behavior-032)"
+ ]
+}

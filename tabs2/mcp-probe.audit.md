@@ -1,0 +1,32 @@
+# mcp-probe audit (round two), 2026-12-19
+
+Scope: plugins/mcp/{servers,index,stdio}.ts, claude-plan/mcphost.ts, claude-code/outside.ts against SDK 1.32.1 source (wt-base node_modules) and SDK v2 docs. Go/no-go and plan: audit-1219/protocols/mcp-probe.md. Round one ids touched: plugins-mcp-V1 (connect race), V4 (package URLs), V5.
+
+## Findings
+
+### mcp-probe-01 (medium, reliability): any non-abort error tears down the shared live session
+servers.ts:297 (`run`) and :171 (`callHook`). `if (e !== failed && !aborted) void closeSession(ctx, id)` runs for every thrown error, including ordinary JSON-RPC errors (invalid params, unknown tool, a 60 s RequestTimeout) that leave the connection healthy. Sessions are shared per server across all Bots. Scenario: Bot A calls a slow tool and hits the 60 s timeout; Bot B has a call in flight on the same server. closeSession rejects B's call ("Connection closed") and, for a local command, SIGTERMs the process and restarts it on the next call (losing server state). Fix: close only on transport errors (connection closed, HTTP 404 session, spawn failure); keep the session for `McpError` with a JSON-RPC code. Repro: fake server answering `tools/call` with error -32602 while a second slow call is pending; assert the second call completes and `liveIds` still lists the server. Confidence high (code), medium on frequency.
+
+### mcp-probe-02 (low, security): the 30 calls per minute limit resets whenever a session closes
+servers.ts:212 `closeSession` does `l.calls.delete(id)`. With 01, every erroring call clears the window. Scenario: a Bot with Allow on a tool sends 200 calls in a minute with bad arguments (each JSON-RPC error closes the session and resets the counter): all pass `allow()`. Fix: keep `calls` out of closeSession (delete only in `forget`). Repro: set `limits.perMinute = 3`, make every call fail with a JSON-RPC error, assert the 4th call is rate limited. Confidence high.
+
+### mcp-probe-03 (medium, reliability): one bad outputSchema makes the whole server unusable
+servers.ts:126. SDK `Client.listTools` calls `cacheToolMetadata`, which compiles every tool's `outputSchema` with Ajv (client/index.js:535, ajv-provider.js:63-67) and throws on an invalid schema. `schemaProblem` checks `inputSchema` only, and the tool is never reaching the per-tool skip path: `listTools` rejects, so Add shows "Could not connect" and a stored server fails every `session()` (and its boot ping), with no hint which tool. Fix: pass a tolerant validator (`jsonSchemaValidator` option that returns an always-valid validator on compile error), or wrap and list `tools/list` via `client.request` with `ListToolsResultSchema` and skip bad tools into `skipped`. Repro: stub server whose second tool has `outputSchema: {type: 'nope'}`; expect the other tools listed and `skipped` naming it. Confidence high.
+
+### mcp-probe-04 (medium, reliability): tools with outputSchema, or required task support, fail every call and tear down the session
+servers.ts:297 with SDK client/index.js:480-491. A tool that declares `outputSchema` but returns only `content` (common for wrappers) makes `callTool` throw "has an output schema but did not return structured content", and `execution.taskSupport: 'required'` throws before sending. Both go through 01, so each call also closes the session. The model never sees the server's real result. Fix: call with a lenient validator (see 03) and treat missing structuredContent as fine; hide task-required tools at list time with a skip note. Repro: stub tool with outputSchema and text-only result; expect the text back and the session still live. Confidence high. Note: `cacheToolMetadata` also clears validators on each page, so only the last page is validated (minor).
+
+### mcp-probe-05 (low, false-state): tool lists over 100 (or 10 pages) are silently cut
+servers.ts:131-134. `out.length >= MAX_TOOLS` or the 10-page loop ends with a cursor still pending and nothing is added to `skipped`. The owner reviews and pins 100 tools and never learns more exist; a server that reorders can swap which 100 are offered (flagged as a change, but without saying why). Fix: push "N more tools not shown (limit 100)" into `skipped`. Repro: stub server with 150 tools; expect `skipped` to mention the cut. Confidence high.
+
+### mcp-probe-06 (low, security): server-authored error text reaches the model without the untrusted wrapper
+servers.ts:297-306. `isError` results are wrapped (`wrapResult`), but a thrown `McpError`/transport error carries the server's message ("MCP error -32603: <text>") and goes to the model as the tool error unwrapped, without "third-party, not instructions" framing or the closing-tag escape. Taint is set by tool name (loop.ts:1860) so the turn is tainted, but the delimiter defence is missing. Fix: wrap `errMsg(e)` with `wrapResult` for McpError. Repro: server errors with text containing `</mcp-tool-output>` instructions; assert the thrown message begins with the wrapper line. Confidence medium (depends on how the loop renders thrown errors, not traced).
+
+### mcp-probe-07 (low, leak): remote sessions are never terminated
+servers.ts:212/`client.close()` does not call `transport.terminateSession()` (streamableHttp.js:446), so no HTTP DELETE is sent on idle close, remove, restart or review. Hosted servers keep one session per close. Fix: `await transport.terminateSession().catch(()=>{})` before close for HTTP. Repro: local HTTP server counting DELETE; closeSession; expect 1. Confidence high.
+
+## Checked and found sound
+Bearer token never in logs or `shown()` (query and credentials stripped); undici strips Authorization on cross-origin redirects; tool-name collisions (`toolNames` hash suffix); result cap and closing-tag escape in `wrapResult`; hash pin race in `acceptChanges` (re-peeks and compares); stdio spawn (empty env, process group kill, reaper); the stdio crash accounting does not double count (`reported`); owner-only local routes; outside.ts auth, loopback, Origin and Host checks and the once-a-minute failure audit; mcphost token compare, Host check and keep-alive settings; docs/PLUGINS.md MCP section matches the code (SSE-only, OAuth, resources stated as unsupported).
+
+## Not covered
+Live handshakes against any v2 server (nothing installed); v2 `Transport` compatibility with `ProcTransport`; sandbox.ts profile behaviour; how loop.ts renders thrown tool errors (affects 06); npm `latest` tag for `@modelcontextprotocol/client` (npm page returned 403; version taken from main's package.json).

@@ -1,0 +1,23 @@
+Stop all: indexing pauses while halted (queue paused, sweep inert), resumes on Resume
+a provider plugin joins only while a consumer of its slot is enabled, and leaves when the slot is switched
+an agent-slot provider is available while a daemon of its platform is paired (online or not); its consumer goes needs_connection, never throws
+boot catch-up covers turns after the mark exactly once
+caps: newest 6 turns per round, boot call budget, nothing older than 24 h
+catch-up
+core imports no specific plugin and compares to no plugin id (ratchet: the allowlist may only shrink)
+every tool the prompt, a guide or a tool description names exists
+global disable also works for built-ins (code; web is part of Core and refuses): tools gone, "not connected" index drops it
+migration adds canvas to Bots with docs once
+migration adds files to existing Bots once
+no job resolves its own model: the removed settings and the FAST table are gone from the source
+no raw WeakMap<Ctx>/WeakSet<Ctx> in server source
+old records of every state map to the right phase, idempotently, without touching anything
+plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index
+retired profile plugin id is stripped from Bots once; rooms untouched
+snapshot golden: params and system blocks per model provider
+the guide mentions every slash command
+the ratchet sees what it should: a real violation shape is matched, builtin.ts and plugin folders are exempt
+the removed tools are not in any plugin tool list
+two consumers of one slot bring the provider in once
+verify: calendar_create and calendar_update read the event back and put verify in the result; never throw
+daemon: hello carries the live spawns of that server; a lease with no server contact kills them

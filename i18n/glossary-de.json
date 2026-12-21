@@ -1,0 +1,795 @@
+{
+ "Tabs": {
+  "t": "Tabs",
+  "note": "Bleibt englisch."
+ },
+ "Bot": {
+  "t": "Bot",
+  "note": "Bleibt englisch."
+ },
+ "Crew": {
+  "t": "Crew",
+  "note": "Bleibt englisch."
+ },
+ "Dev mode": {
+  "t": "Dev mode",
+  "note": "Bleibt englisch."
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass",
+  "note": "Bleibt englisch."
+ },
+ "Claude Code": {
+  "t": "Claude Code",
+  "note": "Bleibt englisch."
+ },
+ "Codex": {
+  "t": "Codex",
+  "note": "Bleibt englisch."
+ },
+ "Cursor": {
+  "t": "Cursor",
+  "note": "Bleibt englisch."
+ },
+ "OpenCode": {
+  "t": "OpenCode",
+  "note": "Bleibt englisch."
+ },
+ "Claude": {
+  "t": "Claude",
+  "note": "Bleibt englisch."
+ },
+ "GitHub": {
+  "t": "GitHub",
+  "note": "Bleibt englisch."
+ },
+ "GitLab": {
+  "t": "GitLab",
+  "note": "Bleibt englisch."
+ },
+ "Google Drive": {
+  "t": "Google Drive",
+  "note": "Bleibt englisch."
+ },
+ "Google": {
+  "t": "Google",
+  "note": "Bleibt englisch."
+ },
+ "1Password": {
+  "t": "1Password",
+  "note": "Bleibt englisch."
+ },
+ "MCP": {
+  "t": "MCP",
+  "note": "Bleibt englisch."
+ },
+ "Chrome": {
+  "t": "Chrome",
+  "note": "Bleibt englisch."
+ },
+ "macOS": {
+  "t": "macOS",
+  "note": "Bleibt englisch."
+ },
+ "Mac": {
+  "t": "Mac",
+  "note": "Bleibt englisch."
+ },
+ "Keychain": {
+  "t": "Keychain",
+  "note": "Bleibt englisch."
+ },
+ "iPhone": {
+  "t": "iPhone",
+  "note": "Bleibt englisch."
+ },
+ "Settings": {
+  "t": "Einstellungen",
+  "note": "macOS: Einstellungen (Systemeinstellungen)"
+ },
+ "Library": {
+  "t": "Bibliothek"
+ },
+ "Stage": {
+  "t": "Stage",
+  "note": "Panelname, bleibt englisch wie bei Stage Manager; im Satz ohne Flexion"
+ },
+ "session": {
+  "t": "Sitzung"
+ },
+ "settled": {
+  "t": "Abgeschlossen"
+ },
+ "worktree": {
+  "t": "Worktree",
+  "note": "Git-Fachbegriff, nicht übersetzt"
+ },
+ "branch": {
+  "t": "Branch",
+  "note": "Git-Fachbegriff"
+ },
+ "commit": {
+  "t": "Commit",
+  "note": "Substantiv; Verb: committen"
+ },
+ "merge": {
+  "t": "Zusammenführen",
+  "note": "Git-Aktion; Substantiv Merge ok"
+ },
+ "pull request": {
+  "t": "Pull-Request",
+  "note": "Git-Fachbegriff, Plural Pull-Requests"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "Diff",
+  "note": "Ansicht der Änderungen"
+ },
+ "checkout": {
+  "t": "Auschecken",
+  "note": "Verb; Substantiv Checkout"
+ },
+ "push": {
+  "t": "Pushen",
+  "note": "Verb; Schaltfläche: Push"
+ },
+ "pull": {
+  "t": "Pullen",
+  "note": "Verb; Schaltfläche: Pull"
+ },
+ "repository": {
+  "t": "Repository",
+  "note": "Kurzform Repo"
+ },
+ "remote": {
+  "t": "Remote"
+ },
+ "stage (git)": {
+  "t": "Stagen",
+  "note": "Git: für den nächsten Commit vormerken; nicht das Stage-Panel"
+ },
+ "stash": {
+  "t": "Stash"
+ },
+ "rebase": {
+  "t": "Rebase"
+ },
+ "conflict": {
+  "t": "Konflikt"
+ },
+ "workspace": {
+  "t": "Arbeitsbereich"
+ },
+ "project": {
+  "t": "Projekt"
+ },
+ "thread": {
+  "t": "Thread",
+  "note": "Konversationsstrang; Plural Threads"
+ },
+ "chat": {
+  "t": "Chat"
+ },
+ "message": {
+  "t": "Nachricht"
+ },
+ "reply": {
+  "t": "Antwort",
+  "note": "Verb: antworten"
+ },
+ "composer": {
+  "t": "Eingabefeld"
+ },
+ "prompt": {
+  "t": "Prompt"
+ },
+ "agent": {
+  "t": "Agent",
+  "note": "Plural Agents"
+ },
+ "subagent": {
+  "t": "Subagent"
+ },
+ "engine": {
+  "t": "Engine",
+  "note": "Plural Engines"
+ },
+ "model": {
+  "t": "Modell"
+ },
+ "provider": {
+  "t": "Anbieter"
+ },
+ "Background model": {
+  "t": "Hintergrundmodell"
+ },
+ "API key": {
+  "t": "API-Schlüssel"
+ },
+ "token": {
+  "t": "Token",
+  "note": "Zugriffstoken; bei Nutzung ebenfalls Token (Plural Tokens)"
+ },
+ "tokens (usage)": {
+  "t": "Tokens"
+ },
+ "context": {
+  "t": "Kontext"
+ },
+ "approval": {
+  "t": "Freigabe",
+  "note": "Anfrage; Verb freigeben"
+ },
+ "approve": {
+  "t": "Freigeben"
+ },
+ "deny": {
+  "t": "Ablehnen"
+ },
+ "allow": {
+  "t": "Erlauben"
+ },
+ "Always allow": {
+  "t": "Immer erlauben"
+ },
+ "skip permissions": {
+  "t": "Berechtigungen überspringen"
+ },
+ "permission": {
+  "t": "Berechtigung"
+ },
+ "sandbox": {
+  "t": "Sandbox"
+ },
+ "tool": {
+  "t": "Tool",
+  "note": "Plural Tools"
+ },
+ "tool call": {
+  "t": "Tool-Aufruf"
+ },
+ "plugin": {
+  "t": "Plug-in",
+  "note": "Plural Plug-ins (Duden/Apple-Schreibweise)"
+ },
+ "skill": {
+  "t": "Skill",
+  "note": "Plural Skills"
+ },
+ "routine": {
+  "t": "Routine"
+ },
+ "job": {
+  "t": "Job",
+  "note": "Plural Jobs"
+ },
+ "schedule": {
+  "t": "Zeitplan",
+  "note": "Verb: planen"
+ },
+ "hook": {
+  "t": "Hook"
+ },
+ "slash command": {
+  "t": "Slash-Befehl"
+ },
+ "shortcut": {
+  "t": "Tastenkurzbefehl",
+  "note": "macOS-Begriff; Plural Tastenkurzbefehle"
+ },
+ "terminal": {
+  "t": "Terminal",
+  "note": "macOS-Appname Terminal"
+ },
+ "command": {
+  "t": "Befehl"
+ },
+ "command palette": {
+  "t": "Befehlspalette"
+ },
+ "sidebar": {
+  "t": "Seitenleiste"
+ },
+ "panel": {
+  "t": "Bereich"
+ },
+ "tab": {
+  "t": "Tab",
+  "note": "Plural Tabs im Sinn von Reiter; Apple sagt Tab"
+ },
+ "browser": {
+  "t": "Browser"
+ },
+ "page": {
+  "t": "Seite"
+ },
+ "bookmark": {
+  "t": "Lesezeichen"
+ },
+ "download": {
+  "t": "Download",
+  "note": "Verb: laden/herunterladen; Plural Downloads"
+ },
+ "history": {
+  "t": "Verlauf"
+ },
+ "cookie": {
+  "t": "Cookie",
+  "note": "Plural Cookies"
+ },
+ "address bar": {
+  "t": "Adressleiste"
+ },
+ "omnibox": {
+  "t": "Adress- und Suchfeld"
+ },
+ "link": {
+  "t": "Link",
+  "note": "Plural Links"
+ },
+ "URL": {
+  "t": "URL"
+ },
+ "site": {
+  "t": "Website"
+ },
+ "sign in": {
+  "t": "Anmelden"
+ },
+ "sign out": {
+  "t": "Abmelden"
+ },
+ "login": {
+  "t": "Login",
+  "note": "Gespeicherte Anmeldedaten; Plural Logins"
+ },
+ "account": {
+  "t": "Konto",
+  "note": "T3 und macOS: Konto"
+ },
+ "password": {
+  "t": "Passwort"
+ },
+ "vault": {
+  "t": "Tresor"
+ },
+ "secret": {
+  "t": "Geheimnis",
+  "note": "Gespeicherter geheimer Wert; Plural Geheimnisse"
+ },
+ "passkey": {
+  "t": "Passkey"
+ },
+ "connect": {
+  "t": "Verbinden"
+ },
+ "integration": {
+  "t": "Integration"
+ },
+ "import": {
+  "t": "Importieren"
+ },
+ "export": {
+  "t": "Exportieren"
+ },
+ "backup": {
+  "t": "Backup",
+  "note": "Plural Backups"
+ },
+ "restore": {
+  "t": "Wiederherstellen"
+ },
+ "sync": {
+  "t": "Synchronisieren"
+ },
+ "device": {
+  "t": "Gerät"
+ },
+ "computer": {
+  "t": "Computer"
+ },
+ "host": {
+  "t": "Host"
+ },
+ "server": {
+  "t": "Server"
+ },
+ "local": {
+  "t": "Lokal"
+ },
+ "cloud": {
+  "t": "Cloud"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "Umgebung"
+ },
+ "container": {
+  "t": "Container"
+ },
+ "daemon": {
+  "t": "Daemon"
+ },
+ "notification": {
+  "t": "Mitteilung",
+  "note": "macOS-Begriff Mitteilungen; T3 nutzt Benachrichtigung, Apple Mitteilung"
+ },
+ "toast": {
+  "t": "Hinweis",
+  "note": "Kurze Einblendung"
+ },
+ "banner": {
+  "t": "Banner"
+ },
+ "dialog": {
+  "t": "Dialog"
+ },
+ "card": {
+  "t": "Karte"
+ },
+ "widget": {
+  "t": "Widget"
+ },
+ "canvas": {
+  "t": "Canvas"
+ },
+ "artifact": {
+  "t": "Artefakt"
+ },
+ "file": {
+  "t": "Datei"
+ },
+ "folder": {
+  "t": "Ordner"
+ },
+ "path": {
+  "t": "Pfad"
+ },
+ "attachment": {
+  "t": "Anhang"
+ },
+ "image": {
+  "t": "Bild"
+ },
+ "screenshot": {
+  "t": "Bildschirmfoto",
+  "note": "macOS-Begriff; Plural Bildschirmfotos"
+ },
+ "preview": {
+  "t": "Vorschau"
+ },
+ "viewer": {
+  "t": "Betrachter"
+ },
+ "editor": {
+  "t": "Editor"
+ },
+ "search": {
+  "t": "Suchen",
+  "note": "Suchfeld: Suche"
+ },
+ "filter": {
+  "t": "Filter"
+ },
+ "sort": {
+  "t": "Sortieren"
+ },
+ "group": {
+  "t": "Gruppe"
+ },
+ "pin": {
+  "t": "Anheften",
+  "note": "Angeheftet für pinned"
+ },
+ "archive": {
+  "t": "Archivieren",
+  "note": "Archiviert für archived"
+ },
+ "delete": {
+  "t": "Löschen"
+ },
+ "remove": {
+  "t": "Entfernen"
+ },
+ "trash": {
+  "t": "Papierkorb"
+ },
+ "undo": {
+  "t": "Widerrufen",
+  "note": "macOS: Widerrufen (Menü Bearbeiten)"
+ },
+ "reset": {
+  "t": "Zurücksetzen"
+ },
+ "default": {
+  "t": "Standard"
+ },
+ "enabled": {
+  "t": "Aktiviert"
+ },
+ "disabled": {
+  "t": "Deaktiviert"
+ },
+ "on / off": {
+  "t": "Ein / Aus"
+ },
+ "optional": {
+  "t": "Optional"
+ },
+ "required": {
+  "t": "Erforderlich"
+ },
+ "unverified": {
+  "t": "Ungetestet"
+ },
+ "draft": {
+  "t": "Entwurf"
+ },
+ "Ready": {
+  "t": "Bereit"
+ },
+ "Running": {
+  "t": "Läuft"
+ },
+ "Waiting": {
+  "t": "Wartet"
+ },
+ "Failed": {
+  "t": "Fehlgeschlagen"
+ },
+ "Stopped": {
+  "t": "Gestoppt"
+ },
+ "Done": {
+  "t": "Fertig",
+  "note": "macOS: Fertig"
+ },
+ "Stop": {
+  "t": "Stoppen",
+  "note": "T3; Schaltfläche"
+ },
+ "Run": {
+  "t": "Ausführen"
+ },
+ "Resume": {
+  "t": "Fortsetzen"
+ },
+ "Retry": {
+  "t": "Erneut versuchen"
+ },
+ "Cancel": {
+  "t": "Abbrechen"
+ },
+ "Save": {
+  "t": "Sichern",
+  "note": "macOS-Menü: Sichern; in Dialogen Sichern"
+ },
+ "Apply": {
+  "t": "Anwenden"
+ },
+ "Open": {
+  "t": "Öffnen"
+ },
+ "Close": {
+  "t": "Schließen"
+ },
+ "Copy": {
+  "t": "Kopieren"
+ },
+ "Paste": {
+  "t": "Einsetzen",
+  "note": "macOS: Einsetzen"
+ },
+ "Edit": {
+  "t": "Bearbeiten"
+ },
+ "Rename": {
+  "t": "Umbenennen"
+ },
+ "Add": {
+  "t": "Hinzufügen"
+ },
+ "Create": {
+  "t": "Erstellen"
+ },
+ "New": {
+  "t": "Neu"
+ },
+ "Send": {
+  "t": "Senden"
+ },
+ "Review": {
+  "t": "Prüfen",
+  "note": "Substantiv: Review"
+ },
+ "Plan": {
+  "t": "Plan"
+ },
+ "Plan first": {
+  "t": "Zuerst planen"
+ },
+ "Ask": {
+  "t": "Fragen"
+ },
+ "Auto": {
+  "t": "Automatisch"
+ },
+ "mode": {
+  "t": "Modus"
+ },
+ "turn": {
+  "t": "Runde"
+ },
+ "step": {
+  "t": "Schritt"
+ },
+ "run": {
+  "t": "Lauf",
+  "note": "Substantiv; Plural Läufe"
+ },
+ "usage": {
+  "t": "Nutzung"
+ },
+ "limit": {
+  "t": "Limit",
+  "note": "Plural Limits"
+ },
+ "cost": {
+  "t": "Kosten"
+ },
+ "cache": {
+  "t": "Cache"
+ },
+ "memory": {
+  "t": "Gedächtnis"
+ },
+ "instructions": {
+  "t": "Anweisungen"
+ },
+ "persona": {
+  "t": "Persona"
+ },
+ "avatar": {
+  "t": "Avatar"
+ },
+ "theme": {
+  "t": "Design",
+  "note": "macOS: Erscheinungsbild; Theme als Design"
+ },
+ "appearance": {
+  "t": "Erscheinungsbild",
+  "note": "macOS-Begriff"
+ },
+ "language": {
+  "t": "Sprache"
+ },
+ "font": {
+  "t": "Schrift"
+ },
+ "density": {
+  "t": "Dichte"
+ },
+ "zoom": {
+  "t": "Zoom"
+ },
+ "dark mode": {
+  "t": "Dunkel",
+  "note": "macOS: Dunkel (Erscheinungsbild)"
+ },
+ "light mode": {
+  "t": "Hell",
+  "note": "macOS: Hell (Erscheinungsbild)"
+ },
+ "meeting": {
+  "t": "Meeting",
+  "note": "Plural Meetings"
+ },
+ "transcript": {
+  "t": "Transkript"
+ },
+ "microphone": {
+  "t": "Mikrofon"
+ },
+ "voice": {
+  "t": "Sprache",
+  "note": "Spracheingabe/Sprachausgabe; nicht Interface-Sprache"
+ },
+ "read aloud": {
+  "t": "Vorlesen"
+ },
+ "calendar": {
+  "t": "Kalender"
+ },
+ "email": {
+  "t": "E-Mail"
+ },
+ "phone": {
+  "t": "Telefon",
+  "note": "Gekoppeltes iPhone"
+ },
+ "notes": {
+  "t": "Notizen"
+ },
+ "Home": {
+  "t": "Start"
+ },
+ "onboarding": {
+  "t": "Einrichtung"
+ },
+ "update": {
+  "t": "Update",
+  "note": "Verb: aktualisieren; Plural Updates"
+ },
+ "version": {
+  "t": "Version"
+ },
+ "channel": {
+  "t": "Kanal"
+ },
+ "diagnostics": {
+  "t": "Diagnose"
+ },
+ "log": {
+  "t": "Protokoll",
+  "note": "Verb: protokollieren"
+ },
+ "health": {
+  "t": "Zustand"
+ },
+ "error": {
+  "t": "Fehler"
+ },
+ "warning": {
+  "t": "Warnung"
+ },
+ "issue": {
+  "t": "Issue",
+  "note": "Tracker-Eintrag; Plural Issues"
+ },
+ "task": {
+  "t": "Aufgabe"
+ },
+ "checks": {
+  "t": "Prüfungen"
+ },
+ "build": {
+  "t": "Build",
+  "note": "Verb: erstellen"
+ },
+ "test": {
+  "t": "Test",
+  "note": "Verb: testen"
+ },
+ "lint": {
+  "t": "Lint"
+ },
+ "code": {
+  "t": "Code"
+ },
+ "snippet": {
+  "t": "Snippet"
+ },
+ "markdown": {
+  "t": "Markdown"
+ },
+ "slide": {
+  "t": "Folie"
+ },
+ "sheet": {
+  "t": "Tabelle"
+ },
+ "column": {
+  "t": "Spalte"
+ },
+ "row": {
+  "t": "Zeile"
+ },
+ "_register": {
+  "t": "Sie",
+  "note": "Formelle Anrede wie in macOS; Handlungsaufforderungen als Infinitiv/Imperativ nach Apple-Stil."
+ }
+}

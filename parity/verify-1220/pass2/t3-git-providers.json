@@ -1,0 +1,258 @@
+[
+ {
+  "row": "git-review-04",
+  "title": "",
+  "pkg": "P08",
+  "evidence": "S/routes.sessions.ts:308 scope=worktree; CodeDiff.tsx:404",
+  "test": "S/git.test.ts:81 (Uncommitted scope :112); :62 per-file failure",
+  "note": "retry is whole-view"
+ },
+ {
+  "row": "git-review-06",
+  "title": "",
+  "pkg": "P08",
+  "evidence": "CodeDiff.tsx:345-346,:378; tab/diffNav.ts shaOfUrl",
+  "test": "d/test/diffModel.test.ts:44; S/checkpoint.test.ts:172",
+  "note": ""
+ },
+ {
+  "row": "git-review-07",
+  "title": "",
+  "pkg": "P08",
+  "evidence": "tab/WorkRows.tsx:275-298 Changes card, Open diff, per-file open",
+  "test": "E/coding-tab-borrow-smooth-e2dd.spec.ts:76",
+  "note": "e2e only"
+ },
+ {
+  "row": "git-review-10",
+  "title": "",
+  "pkg": "P08",
+  "evidence": "CodeDiff.tsx:14,:183,:223 FindBar over parsed lines",
+  "test": "d/test/diffModel.test.ts:34 matchLines",
+  "note": ""
+ },
+ {
+  "row": "git-review-12",
+  "title": "",
+  "pkg": "P02",
+  "evidence": "CodeDiff.tsx:225, tab/Files.tsx:99 ReviewSelection; tab/reviewComments, ReviewChips",
+  "test": "d/test/reviewComments.test.ts:7,:14,:28",
+  "note": ""
+ },
+ {
+  "row": "git-review-13",
+  "title": "",
+  "pkg": "P106",
+  "evidence": "CodeDiff.tsx:369 repo picker, groupRepos; S/multirepo.ts",
+  "test": "d/test/diffModel.test.ts:56; S/multirepo.test.ts:24",
+  "note": ""
+ },
+ {
+  "row": "git-review-16",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/Details.tsx:227 split Commit/push/PR button",
+  "test": "S/routes.git.test.ts:213,:134",
+  "note": ""
+ },
+ {
+  "row": "git-review-18",
+  "title": "",
+  "pkg": "P11",
+  "evidence": "routes.git.ts:273 suggestPr; prtext.ts:6 template; projectdefaults.ts:21 commitStyle; branchname.ts",
+  "test": "S/prtext.test.ts:8,:19; S/branchname.test.ts:7,:12,:15",
+  "note": ""
+ },
+ {
+  "row": "git-review-19",
+  "title": "",
+  "pkg": "P11",
+  "evidence": "CommitSheet.tsx:28,:76-80 phase, hook, elapsed, Cancel; S/gitprogress.ts",
+  "test": "S/branchname.test.ts (gitprogress imports)",
+  "note": "progress tests live in branchname.test.ts"
+ },
+ {
+  "row": "git-review-21",
+  "title": "",
+  "pkg": "P10",
+  "evidence": "Details.tsx:215 Combobox, :133 copy branch; pull.ts create branch",
+  "test": "S/pull.test.ts:7",
+  "note": "shared-checkout refusal not verified"
+ },
+ {
+  "row": "git-review-22",
+  "title": "",
+  "pkg": "P25",
+  "evidence": "r/components/NewTabCoding.tsx:459 Initialize Git; S/addproject.ts initProject",
+  "test": "S/addproject.test.ts:19",
+  "note": ""
+ },
+ {
+  "row": "git-review-24",
+  "title": "",
+  "pkg": "P25",
+  "evidence": "S/clonejobs.ts progress, cancel, retry, fallback; routes.addproject.ts:25",
+  "test": "S/addproject.test.ts:11,:19,:38",
+  "note": ""
+ },
+ {
+  "row": "git-review-28",
+  "title": "",
+  "pkg": "P11",
+  "evidence": "S/branchname.ts:5-9 semantic kind with static fallback",
+  "test": "S/branchname.test.ts:7,:12,:15",
+  "note": ""
+ },
+ {
+  "row": "git-review-31",
+  "title": "",
+  "pkg": "P107",
+  "evidence": "S/fastcheckout.ts:12,:32 cp -c clonefile",
+  "test": "S/wtlayout.test.ts:58",
+  "note": "needs APFS"
+ },
+ {
+  "row": "git-review-32",
+  "title": "",
+  "pkg": "P37",
+  "evidence": "WorktreeSettings.tsx:27,:104,:195 rules editor, per-repo override",
+  "test": "S/wtlifecycle.test.ts:17,:29,:38",
+  "note": "Clean up now report not confirmed"
+ },
+ {
+  "row": "git-review-42",
+  "title": "",
+  "pkg": "P30",
+  "evidence": "PrDetail uses CodeDiff.tsx:241 PrDiffFiles; review.ts splitDiff, threads",
+  "test": "s/plugins/pulls/review.test.ts:7,:20",
+  "note": ""
+ },
+ {
+  "row": "git-review-44",
+  "title": "",
+  "pkg": "P08",
+  "evidence": "CodeDiff.tsx:162 viewKey, patchHash reopens as changed",
+  "test": "d/test/diffModel.test.ts:34 patchHash",
+  "note": "tick UI untested"
+ },
+ {
+  "row": "git-review-45",
+  "title": "",
+  "pkg": "P29",
+  "evidence": "pulls.ts:12 merge, auto-merge, ready, close, update-branch, revert; owner press",
+  "test": "s/plugins/pulls/pulls.test.ts:50",
+  "note": ""
+ },
+ {
+  "row": "git-review-48",
+  "title": "",
+  "pkg": "P30",
+  "evidence": "PrDetail.tsx:201-202 Fix failing checks, Resolve conflicts; PrCheckout.tsx:73; handoff.ts",
+  "test": "d/test/pulls.review.test.ts:11",
+  "note": ""
+ },
+ {
+  "row": "git-review-51",
+  "title": "",
+  "pkg": "P04",
+  "evidence": "S/prwatch.ts:2-30 diffs checks, reviews, conflicts, queue; wakes Bots; stops on merge/close",
+  "test": "S/prwatch.test.ts:12,:20,:38",
+  "note": "wake-count stop rule not confirmed"
+ },
+ {
+  "row": "git-review-52",
+  "title": "",
+  "pkg": "P04",
+  "evidence": "S/prtools.ts:12 code_pr actions",
+  "test": "S/prwatch.test.ts:47; S/oneguide.test.ts:17",
+  "note": ""
+ },
+ {
+  "row": "providers-01",
+  "title": "",
+  "pkg": "P99",
+  "evidence": "protocol index.ts:105 CODE_ENGINES; acp-engine/agents.ts:14-21; profiles.ts:11",
+  "test": "s/plugins/acp-engine/acp.test.ts:276; cutengines.test.ts:38",
+  "note": "vendor drivers fake-tested"
+ },
+ {
+  "row": "providers-03",
+  "title": "",
+  "pkg": "P72",
+  "evidence": "S/enginelaunch.ts; engineProfiles.ts:30-42 env, args, binary path, sealed values",
+  "test": "S/enginelaunch.test.ts:12,:20,:30,:38",
+  "note": ""
+ },
+ {
+  "row": "providers-05",
+  "title": "",
+  "pkg": "P75",
+  "evidence": "providerupdates/index.ts:80 install job; antigravity.ts managed runtime",
+  "test": "providerupdates.test.ts:51,:101,:108; antigravity.test.ts:46,:62",
+  "note": ""
+ },
+ {
+  "row": "providers-09",
+  "title": "",
+  "pkg": "P40",
+  "evidence": "S/projectdefaults.ts:60 engineProblem; protocol projectEngineOn",
+  "test": "packages/protocol/src/projectDefaults.test.ts:15-16",
+  "note": ""
+ },
+ {
+  "row": "providers-16",
+  "title": "",
+  "pkg": "none",
+  "evidence": "S/runner.ts, profiles.ts, climgmt.ts; codeClaude.ts:21 auto refused on purpose",
+  "test": "S/runner.test.ts; profiles.test.ts:42",
+  "note": ""
+ },
+ {
+  "row": "providers-28",
+  "title": "",
+  "pkg": "P23",
+  "evidence": "tab/modelPickerModel.ts:7,:21; ComposerModel.tsx:87 shortcut Mod+Shift+L",
+  "test": "tab/modelPickerModel.test.ts:6,:15,:19,:24",
+  "note": "shortcut differs from T3"
+ },
+ {
+  "row": "providers-33",
+  "title": "",
+  "pkg": "P23",
+  "evidence": "S/limitpolicy.ts:14; ModelChip.tsx:101 chip; runner pauseUntilReset",
+  "test": "S/limitpolicy.test.ts:8",
+  "note": ""
+ },
+ {
+  "row": "providers-34",
+  "title": "",
+  "pkg": "P38",
+  "evidence": "NewTabCoding.tsx:202,:383",
+  "test": "d/test/SendVariants.test.ts",
+  "note": ""
+ },
+ {
+  "row": "providers-39",
+  "title": "",
+  "pkg": "none",
+  "evidence": "protocol index.ts:293 Ask first/Auto/Act/Skip",
+  "test": "packages/protocol/src/codeMode.test.ts",
+  "note": "not T3's four names"
+ },
+ {
+  "row": "providers-52",
+  "title": "",
+  "pkg": "P24",
+  "evidence": "pages/Usage.tsx:208 cache hit; usage/range.ts",
+  "test": "s/plugins/usage/range.test.ts:25,:58,:65",
+  "note": "Tabs's own ledger, not CLI transcripts"
+ },
+ {
+  "row": "providers-57",
+  "title": "",
+  "pkg": "P24",
+  "evidence": "plugins/usage/slash.ts:8; CcDetails.tsx CcUsage, ContextDial",
+  "test": "d/test/usageLimitsText.test.ts:6",
+  "note": ""
+ }
+]

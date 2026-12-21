@@ -1,0 +1,753 @@
+{
+ "Tabs": {
+  "t": "Tabs",
+  "note": "keep in English"
+ },
+ "Bot": {
+  "t": "Bot",
+  "note": "keep in English"
+ },
+ "Crew": {
+  "t": "Crew",
+  "note": "keep in English"
+ },
+ "Dev mode": {
+  "t": "Dev mode",
+  "note": "keep in English"
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass",
+  "note": "keep in English"
+ },
+ "Claude Code": {
+  "t": "Claude Code",
+  "note": "keep in English"
+ },
+ "Codex": {
+  "t": "Codex",
+  "note": "keep in English"
+ },
+ "Cursor": {
+  "t": "Cursor",
+  "note": "keep in English"
+ },
+ "OpenCode": {
+  "t": "OpenCode",
+  "note": "keep in English"
+ },
+ "Claude": {
+  "t": "Claude",
+  "note": "keep in English"
+ },
+ "GitHub": {
+  "t": "GitHub",
+  "note": "keep in English"
+ },
+ "GitLab": {
+  "t": "GitLab",
+  "note": "keep in English"
+ },
+ "Google Drive": {
+  "t": "Google Drive",
+  "note": "keep in English"
+ },
+ "Google": {
+  "t": "Google",
+  "note": "keep in English"
+ },
+ "1Password": {
+  "t": "1Password",
+  "note": "keep in English"
+ },
+ "MCP": {
+  "t": "MCP",
+  "note": "keep in English"
+ },
+ "Chrome": {
+  "t": "Chrome",
+  "note": "keep in English"
+ },
+ "macOS": {
+  "t": "macOS",
+  "note": "keep in English"
+ },
+ "Mac": {
+  "t": "Mac",
+  "note": "keep in English"
+ },
+ "Keychain": {
+  "t": "Keychain",
+  "note": "keep in English"
+ },
+ "iPhone": {
+  "t": "iPhone",
+  "note": "keep in English"
+ },
+ "Settings": {
+  "t": "設定",
+  "note": "Apple: システム設定 / 設定"
+ },
+ "Library": {
+  "t": "ライブラリ"
+ },
+ "Stage": {
+  "t": "ステージ",
+  "note": "Side panel; Apple's Stage Manager is ステージマネージャ"
+ },
+ "session": {
+  "t": "セッション"
+ },
+ "settled": {
+  "t": "完了済み",
+  "note": "Session finished and idle; list heading 完了済み"
+ },
+ "worktree": {
+  "t": "ワークツリー",
+  "note": "Loanword; git term"
+ },
+ "branch": {
+  "t": "ブランチ"
+ },
+ "commit": {
+  "t": "コミット"
+ },
+ "merge": {
+  "t": "マージ"
+ },
+ "pull request": {
+  "t": "プルリクエスト"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "差分"
+ },
+ "checkout": {
+  "t": "チェックアウト"
+ },
+ "push": {
+  "t": "プッシュ",
+  "note": "git push; not the button 'Pin'"
+ },
+ "pull": {
+  "t": "プル"
+ },
+ "repository": {
+  "t": "リポジトリ",
+  "note": "short: リポジトリ"
+ },
+ "remote": {
+  "t": "リモート"
+ },
+ "stage (git)": {
+  "t": "ステージ",
+  "note": "git verb: ステージに追加; not the Stage panel (also ステージ), keep context clear"
+ },
+ "stash": {
+  "t": "スタッシュ"
+ },
+ "rebase": {
+  "t": "リベース"
+ },
+ "conflict": {
+  "t": "競合"
+ },
+ "workspace": {
+  "t": "ワークスペース"
+ },
+ "project": {
+  "t": "プロジェクト"
+ },
+ "thread": {
+  "t": "スレッド"
+ },
+ "chat": {
+  "t": "チャット"
+ },
+ "message": {
+  "t": "メッセージ"
+ },
+ "reply": {
+  "t": "返信"
+ },
+ "composer": {
+  "t": "入力欄",
+  "note": "Text box at bottom of chat"
+ },
+ "prompt": {
+  "t": "プロンプト"
+ },
+ "agent": {
+  "t": "エージェント"
+ },
+ "subagent": {
+  "t": "サブエージェント"
+ },
+ "engine": {
+  "t": "エンジン"
+ },
+ "model": {
+  "t": "モデル"
+ },
+ "provider": {
+  "t": "プロバイダ",
+  "note": "Apple style drops trailing ー"
+ },
+ "Background model": {
+  "t": "バックグラウンドモデル"
+ },
+ "API key": {
+  "t": "API キー"
+ },
+ "token": {
+  "t": "トークン",
+  "note": "Credential or usage unit"
+ },
+ "tokens (usage)": {
+  "t": "トークン"
+ },
+ "context": {
+  "t": "コンテキスト"
+ },
+ "approval": {
+  "t": "承認"
+ },
+ "approve": {
+  "t": "承認"
+ },
+ "deny": {
+  "t": "拒否"
+ },
+ "allow": {
+  "t": "許可"
+ },
+ "Always allow": {
+  "t": "常に許可"
+ },
+ "skip permissions": {
+  "t": "権限確認をスキップ"
+ },
+ "permission": {
+  "t": "権限"
+ },
+ "sandbox": {
+  "t": "サンドボックス"
+ },
+ "tool": {
+  "t": "ツール"
+ },
+ "tool call": {
+  "t": "ツール呼び出し"
+ },
+ "plugin": {
+  "t": "プラグイン"
+ },
+ "skill": {
+  "t": "スキル"
+ },
+ "routine": {
+  "t": "ルーティン"
+ },
+ "job": {
+  "t": "ジョブ"
+ },
+ "schedule": {
+  "t": "スケジュール"
+ },
+ "hook": {
+  "t": "フック"
+ },
+ "slash command": {
+  "t": "スラッシュコマンド"
+ },
+ "shortcut": {
+  "t": "ショートカット"
+ },
+ "terminal": {
+  "t": "ターミナル"
+ },
+ "command": {
+  "t": "コマンド"
+ },
+ "command palette": {
+  "t": "コマンドパレット"
+ },
+ "sidebar": {
+  "t": "サイドバー"
+ },
+ "panel": {
+  "t": "パネル"
+ },
+ "tab": {
+  "t": "タブ"
+ },
+ "browser": {
+  "t": "ブラウザ"
+ },
+ "page": {
+  "t": "ページ"
+ },
+ "bookmark": {
+  "t": "ブックマーク"
+ },
+ "download": {
+  "t": "ダウンロード"
+ },
+ "history": {
+  "t": "履歴"
+ },
+ "cookie": {
+  "t": "Cookie"
+ },
+ "address bar": {
+  "t": "アドレスバー"
+ },
+ "omnibox": {
+  "t": "アドレスバー"
+ },
+ "link": {
+  "t": "リンク"
+ },
+ "URL": {
+  "t": "URL"
+ },
+ "site": {
+  "t": "サイト"
+ },
+ "sign in": {
+  "t": "サインイン",
+  "note": "Apple uses サインイン"
+ },
+ "sign out": {
+  "t": "サインアウト"
+ },
+ "login": {
+  "t": "ログイン情報",
+  "note": "Saved credentials; the act is サインイン"
+ },
+ "account": {
+  "t": "アカウント"
+ },
+ "password": {
+  "t": "パスワード"
+ },
+ "vault": {
+  "t": "保管庫"
+ },
+ "secret": {
+  "t": "シークレット"
+ },
+ "passkey": {
+  "t": "パスキー"
+ },
+ "connect": {
+  "t": "接続"
+ },
+ "integration": {
+  "t": "連携"
+ },
+ "import": {
+  "t": "読み込む",
+  "note": "Apple: 読み込む/読み込み; noun インポート ok"
+ },
+ "export": {
+  "t": "書き出す",
+  "note": "Apple: 書き出す/書き出し"
+ },
+ "backup": {
+  "t": "バックアップ"
+ },
+ "restore": {
+  "t": "復元"
+ },
+ "sync": {
+  "t": "同期"
+ },
+ "device": {
+  "t": "デバイス"
+ },
+ "computer": {
+  "t": "コンピュータ"
+ },
+ "host": {
+  "t": "ホスト"
+ },
+ "server": {
+  "t": "サーバ"
+ },
+ "local": {
+  "t": "ローカル"
+ },
+ "cloud": {
+  "t": "クラウド"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "環境"
+ },
+ "container": {
+  "t": "コンテナ"
+ },
+ "daemon": {
+  "t": "デーモン"
+ },
+ "notification": {
+  "t": "通知"
+ },
+ "toast": {
+  "t": "トースト通知"
+ },
+ "banner": {
+  "t": "バナー"
+ },
+ "dialog": {
+  "t": "ダイアログ"
+ },
+ "card": {
+  "t": "カード"
+ },
+ "widget": {
+  "t": "ウィジェット"
+ },
+ "canvas": {
+  "t": "キャンバス"
+ },
+ "artifact": {
+  "t": "アーティファクト"
+ },
+ "file": {
+  "t": "ファイル"
+ },
+ "folder": {
+  "t": "フォルダ"
+ },
+ "path": {
+  "t": "パス"
+ },
+ "attachment": {
+  "t": "添付ファイル"
+ },
+ "image": {
+  "t": "画像",
+  "note": "Apple uses 画像"
+ },
+ "screenshot": {
+  "t": "スクリーンショット"
+ },
+ "preview": {
+  "t": "プレビュー"
+ },
+ "viewer": {
+  "t": "ビューア"
+ },
+ "editor": {
+  "t": "エディタ"
+ },
+ "search": {
+  "t": "検索"
+ },
+ "filter": {
+  "t": "フィルタ"
+ },
+ "sort": {
+  "t": "並べ替え"
+ },
+ "group": {
+  "t": "グループ"
+ },
+ "pin": {
+  "t": "ピン留め"
+ },
+ "archive": {
+  "t": "アーカイブ"
+ },
+ "delete": {
+  "t": "削除"
+ },
+ "remove": {
+  "t": "取り除く",
+  "note": "Remove from a list without deleting data; use 削除 for delete"
+ },
+ "trash": {
+  "t": "ゴミ箱"
+ },
+ "undo": {
+  "t": "取り消す",
+  "note": "Apple: 取り消す"
+ },
+ "reset": {
+  "t": "リセット"
+ },
+ "default": {
+  "t": "デフォルト"
+ },
+ "enabled": {
+  "t": "オン",
+  "note": "State; also 有効 when a feature is enabled"
+ },
+ "disabled": {
+  "t": "オフ",
+  "note": "State; also 無効 when unavailable"
+ },
+ "on / off": {
+  "t": "オン / オフ"
+ },
+ "optional": {
+  "t": "任意"
+ },
+ "required": {
+  "t": "必須"
+ },
+ "unverified": {
+  "t": "未検証"
+ },
+ "draft": {
+  "t": "下書き"
+ },
+ "Ready": {
+  "t": "準備完了"
+ },
+ "Running": {
+  "t": "実行中"
+ },
+ "Waiting": {
+  "t": "待機中"
+ },
+ "Failed": {
+  "t": "失敗"
+ },
+ "Stopped": {
+  "t": "停止済み"
+ },
+ "Done": {
+  "t": "完了"
+ },
+ "Stop": {
+  "t": "停止"
+ },
+ "Run": {
+  "t": "実行"
+ },
+ "Resume": {
+  "t": "再開"
+ },
+ "Retry": {
+  "t": "再試行"
+ },
+ "Cancel": {
+  "t": "キャンセル"
+ },
+ "Save": {
+  "t": "保存"
+ },
+ "Apply": {
+  "t": "適用"
+ },
+ "Open": {
+  "t": "開く"
+ },
+ "Close": {
+  "t": "閉じる"
+ },
+ "Copy": {
+  "t": "コピー"
+ },
+ "Paste": {
+  "t": "ペースト",
+  "note": "Apple macOS ja uses ペースト"
+ },
+ "Edit": {
+  "t": "編集"
+ },
+ "Rename": {
+  "t": "名前を変更"
+ },
+ "Add": {
+  "t": "追加"
+ },
+ "Create": {
+  "t": "作成"
+ },
+ "New": {
+  "t": "新規"
+ },
+ "Send": {
+  "t": "送信"
+ },
+ "Review": {
+  "t": "レビュー"
+ },
+ "Plan": {
+  "t": "プラン"
+ },
+ "Plan first": {
+  "t": "先にプランを作成"
+ },
+ "Ask": {
+  "t": "確認"
+ },
+ "Auto": {
+  "t": "自動"
+ },
+ "mode": {
+  "t": "モード"
+ },
+ "turn": {
+  "t": "ターン"
+ },
+ "step": {
+  "t": "ステップ"
+ },
+ "run": {
+  "t": "実行"
+ },
+ "usage": {
+  "t": "使用量"
+ },
+ "limit": {
+  "t": "上限"
+ },
+ "cost": {
+  "t": "コスト"
+ },
+ "cache": {
+  "t": "キャッシュ"
+ },
+ "memory": {
+  "t": "メモリ",
+  "note": "T3 choice; for a Bot remembering facts 記憶 is acceptable"
+ },
+ "instructions": {
+  "t": "指示"
+ },
+ "persona": {
+  "t": "ペルソナ"
+ },
+ "avatar": {
+  "t": "アバター"
+ },
+ "theme": {
+  "t": "テーマ"
+ },
+ "appearance": {
+  "t": "外観"
+ },
+ "language": {
+  "t": "言語"
+ },
+ "font": {
+  "t": "フォント"
+ },
+ "density": {
+  "t": "密度"
+ },
+ "zoom": {
+  "t": "ズーム"
+ },
+ "dark mode": {
+  "t": "ダークモード"
+ },
+ "light mode": {
+  "t": "ライトモード"
+ },
+ "meeting": {
+  "t": "ミーティング"
+ },
+ "transcript": {
+  "t": "文字起こし"
+ },
+ "microphone": {
+  "t": "マイク"
+ },
+ "voice": {
+  "t": "音声"
+ },
+ "read aloud": {
+  "t": "読み上げ"
+ },
+ "calendar": {
+  "t": "カレンダー"
+ },
+ "email": {
+  "t": "メール"
+ },
+ "phone": {
+  "t": "電話",
+  "note": "Paired iPhone: iPhone stays English"
+ },
+ "notes": {
+  "t": "メモ"
+ },
+ "Home": {
+  "t": "ホーム"
+ },
+ "onboarding": {
+  "t": "セットアップ"
+ },
+ "update": {
+  "t": "アップデート"
+ },
+ "version": {
+  "t": "バージョン"
+ },
+ "channel": {
+  "t": "チャネル"
+ },
+ "diagnostics": {
+  "t": "診断"
+ },
+ "log": {
+  "t": "ログ"
+ },
+ "health": {
+  "t": "状態"
+ },
+ "error": {
+  "t": "エラー"
+ },
+ "warning": {
+  "t": "警告"
+ },
+ "issue": {
+  "t": "イシュー"
+ },
+ "task": {
+  "t": "タスク"
+ },
+ "checks": {
+  "t": "チェック"
+ },
+ "build": {
+  "t": "ビルド"
+ },
+ "test": {
+  "t": "テスト"
+ },
+ "lint": {
+  "t": "Lint"
+ },
+ "code": {
+  "t": "コード"
+ },
+ "snippet": {
+  "t": "スニペット"
+ },
+ "markdown": {
+  "t": "Markdown"
+ },
+ "slide": {
+  "t": "スライド"
+ },
+ "sheet": {
+  "t": "シート"
+ },
+ "column": {
+  "t": "列"
+ },
+ "row": {
+  "t": "行"
+ }
+}

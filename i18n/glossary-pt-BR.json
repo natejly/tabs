@@ -1,0 +1,817 @@
+{
+ "Tabs": {
+  "t": "Tabs",
+  "note": "Stays in English"
+ },
+ "Bot": {
+  "t": "Bot",
+  "note": "Stays in English"
+ },
+ "Crew": {
+  "t": "Crew",
+  "note": "Stays in English"
+ },
+ "Dev mode": {
+  "t": "Dev mode",
+  "note": "Stays in English"
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass",
+  "note": "Stays in English"
+ },
+ "Claude Code": {
+  "t": "Claude Code",
+  "note": "Stays in English"
+ },
+ "Codex": {
+  "t": "Codex",
+  "note": "Stays in English"
+ },
+ "Cursor": {
+  "t": "Cursor",
+  "note": "Stays in English"
+ },
+ "OpenCode": {
+  "t": "OpenCode",
+  "note": "Stays in English"
+ },
+ "Claude": {
+  "t": "Claude",
+  "note": "Stays in English"
+ },
+ "GitHub": {
+  "t": "GitHub",
+  "note": "Stays in English"
+ },
+ "GitLab": {
+  "t": "GitLab",
+  "note": "Stays in English"
+ },
+ "Google Drive": {
+  "t": "Google Drive",
+  "note": "Stays in English"
+ },
+ "Google": {
+  "t": "Google",
+  "note": "Stays in English"
+ },
+ "1Password": {
+  "t": "1Password",
+  "note": "Stays in English"
+ },
+ "MCP": {
+  "t": "MCP",
+  "note": "Stays in English"
+ },
+ "Chrome": {
+  "t": "Chrome",
+  "note": "Stays in English"
+ },
+ "macOS": {
+  "t": "macOS",
+  "note": "Stays in English"
+ },
+ "Mac": {
+  "t": "Mac",
+  "note": "Stays in English"
+ },
+ "Keychain": {
+  "t": "Keychain",
+  "note": "Stays in English"
+ },
+ "iPhone": {
+  "t": "iPhone",
+  "note": "Stays in English"
+ },
+ "Settings": {
+  "t": "Ajustes",
+  "note": "macOS pt-BR word (Ajustes do Sistema); T3 used Configurações, Apple wins"
+ },
+ "Library": {
+  "t": "Biblioteca"
+ },
+ "Stage": {
+  "t": "Stage",
+  "note": "Panel name kept in English like the Spanish catalog; describe as painel when needed"
+ },
+ "session": {
+  "t": "sessão"
+ },
+ "settled": {
+  "t": "concluída",
+  "note": "Feminine, agrees with sessão (T3: Concluída)"
+ },
+ "worktree": {
+  "t": "worktree",
+  "note": "Loanword, as T3"
+ },
+ "branch": {
+  "t": "branch",
+  "note": "Loanword, as T3"
+ },
+ "commit": {
+  "t": "commit",
+  "note": "Noun; verb phrase: fazer commit"
+ },
+ "merge": {
+  "t": "merge",
+  "note": "Loanword; verb: fazer merge"
+ },
+ "pull request": {
+  "t": "pull request",
+  "note": "Loanword, as T3"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "diff",
+  "note": "Loanword, as T3"
+ },
+ "checkout": {
+  "t": "checkout",
+  "note": "Loanword; verb: fazer checkout"
+ },
+ "push": {
+  "t": "push",
+  "note": "Verb phrase: fazer push"
+ },
+ "pull": {
+  "t": "pull",
+  "note": "Verb phrase: fazer pull"
+ },
+ "repository": {
+  "t": "repositório"
+ },
+ "remote": {
+  "t": "remoto",
+  "note": "Noun use: servidor remoto / origin"
+ },
+ "stage (git)": {
+  "t": "preparar",
+  "note": "Git: preparar alterações (noun: área de preparação); not the Stage panel"
+ },
+ "stash": {
+  "t": "stash",
+  "note": "Loanword; verb: guardar no stash"
+ },
+ "rebase": {
+  "t": "rebase",
+  "note": "Loanword; verb: fazer rebase"
+ },
+ "conflict": {
+  "t": "conflito"
+ },
+ "workspace": {
+  "t": "workspace",
+  "note": "Loanword, as T3"
+ },
+ "project": {
+  "t": "projeto"
+ },
+ "thread": {
+  "t": "thread",
+  "note": "Loanword; T3 conversation sense may also say conversa"
+ },
+ "chat": {
+  "t": "chat",
+  "note": "As T3"
+ },
+ "message": {
+  "t": "mensagem"
+ },
+ "reply": {
+  "t": "resposta",
+  "note": "Noun; verb: responder (T3)"
+ },
+ "composer": {
+  "t": "campo de mensagem",
+  "note": "T3 says Editor de mensagens; prefer the shorter descriptive term"
+ },
+ "prompt": {
+  "t": "prompt",
+  "note": "Loanword, as T3"
+ },
+ "agent": {
+  "t": "agente"
+ },
+ "subagent": {
+  "t": "subagente"
+ },
+ "engine": {
+  "t": "mecanismo",
+  "note": "Coding engine; alt motor if it reads better"
+ },
+ "model": {
+  "t": "modelo"
+ },
+ "provider": {
+  "t": "provedor",
+  "note": "pt-BR form (not fornecedor), as T3"
+ },
+ "Background model": {
+  "t": "Modelo em segundo plano"
+ },
+ "API key": {
+  "t": "chave de API"
+ },
+ "token": {
+  "t": "token"
+ },
+ "tokens (usage)": {
+  "t": "tokens"
+ },
+ "context": {
+  "t": "contexto"
+ },
+ "approval": {
+  "t": "aprovação"
+ },
+ "approve": {
+  "t": "aprovar"
+ },
+ "deny": {
+  "t": "negar"
+ },
+ "allow": {
+  "t": "permitir"
+ },
+ "Always allow": {
+  "t": "Sempre permitir"
+ },
+ "skip permissions": {
+  "t": "ignorar permissões",
+  "note": "Risky mode label"
+ },
+ "permission": {
+  "t": "permissão"
+ },
+ "sandbox": {
+  "t": "sandbox",
+  "note": "Loanword"
+ },
+ "tool": {
+  "t": "ferramenta"
+ },
+ "tool call": {
+  "t": "chamada de ferramenta"
+ },
+ "plugin": {
+  "t": "plug-in",
+  "note": "Apple pt-BR spelling"
+ },
+ "skill": {
+  "t": "skill",
+  "note": "Loanword, lowercase; plural skills (T3)"
+ },
+ "routine": {
+  "t": "rotina"
+ },
+ "job": {
+  "t": "tarefa agendada",
+  "note": "Scheduled or background task; plain tarefa when not scheduled"
+ },
+ "schedule": {
+  "t": "agendamento",
+  "note": "Verb: agendar (T3)"
+ },
+ "hook": {
+  "t": "hook",
+  "note": "Loanword"
+ },
+ "slash command": {
+  "t": "comando de barra"
+ },
+ "shortcut": {
+  "t": "atalho"
+ },
+ "terminal": {
+  "t": "terminal"
+ },
+ "command": {
+  "t": "comando"
+ },
+ "command palette": {
+  "t": "paleta de comandos"
+ },
+ "sidebar": {
+  "t": "barra lateral",
+  "note": "Apple term"
+ },
+ "panel": {
+  "t": "painel"
+ },
+ "tab": {
+  "t": "aba",
+  "note": "pt-BR browsers and macOS use aba"
+ },
+ "browser": {
+  "t": "navegador"
+ },
+ "page": {
+  "t": "página"
+ },
+ "bookmark": {
+  "t": "favorito",
+  "note": "Safari pt-BR uses Favoritos"
+ },
+ "download": {
+  "t": "download",
+  "note": "Noun; verb: baixar (T3)"
+ },
+ "history": {
+  "t": "histórico",
+  "note": "Safari pt-BR says Histórico"
+ },
+ "cookie": {
+  "t": "cookie"
+ },
+ "address bar": {
+  "t": "barra de endereço"
+ },
+ "omnibox": {
+  "t": "barra de endereço",
+  "note": "Same field as address bar"
+ },
+ "link": {
+  "t": "link",
+  "note": "Noun; T3's Vincular is the verb sense only"
+ },
+ "URL": {
+  "t": "URL"
+ },
+ "site": {
+  "t": "site"
+ },
+ "sign in": {
+  "t": "fazer login",
+  "note": "Verb phrase; button short: Entrar"
+ },
+ "sign out": {
+  "t": "sair",
+  "note": "Apple pt-BR: Sair"
+ },
+ "login": {
+  "t": "login",
+  "note": "Saved site credentials; the act is fazer login"
+ },
+ "account": {
+  "t": "conta"
+ },
+ "password": {
+  "t": "senha",
+  "note": "Apple pt-BR uses Senha"
+ },
+ "vault": {
+  "t": "cofre"
+ },
+ "secret": {
+  "t": "segredo",
+  "note": "As T3"
+ },
+ "passkey": {
+  "t": "chave de acesso",
+  "note": "Apple pt-BR term"
+ },
+ "connect": {
+  "t": "conectar"
+ },
+ "integration": {
+  "t": "integração"
+ },
+ "import": {
+  "t": "importar"
+ },
+ "export": {
+  "t": "exportar"
+ },
+ "backup": {
+  "t": "backup"
+ },
+ "restore": {
+  "t": "restaurar"
+ },
+ "sync": {
+  "t": "sincronizar",
+  "note": "Noun: sincronização"
+ },
+ "device": {
+  "t": "dispositivo"
+ },
+ "computer": {
+  "t": "computador"
+ },
+ "host": {
+  "t": "host",
+  "note": "As T3"
+ },
+ "server": {
+  "t": "servidor"
+ },
+ "local": {
+  "t": "local"
+ },
+ "cloud": {
+  "t": "nuvem"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "ambiente"
+ },
+ "container": {
+  "t": "contêiner",
+  "note": "pt-BR spelling with circumflex"
+ },
+ "daemon": {
+  "t": "daemon",
+  "note": "Loanword"
+ },
+ "notification": {
+  "t": "notificação"
+ },
+ "toast": {
+  "t": "aviso",
+  "note": "Short pop-up message; not a loanword"
+ },
+ "banner": {
+  "t": "banner"
+ },
+ "dialog": {
+  "t": "caixa de diálogo",
+  "note": "Apple term"
+ },
+ "card": {
+  "t": "cartão",
+  "note": "Chat card; alt card if layout is tight"
+ },
+ "widget": {
+  "t": "widget",
+  "note": "Apple pt-BR keeps widget"
+ },
+ "canvas": {
+  "t": "canvas"
+ },
+ "artifact": {
+  "t": "artefato",
+  "note": "As T3"
+ },
+ "file": {
+  "t": "arquivo"
+ },
+ "folder": {
+  "t": "pasta"
+ },
+ "path": {
+  "t": "caminho"
+ },
+ "attachment": {
+  "t": "anexo"
+ },
+ "image": {
+  "t": "imagem"
+ },
+ "screenshot": {
+  "t": "captura de tela",
+  "note": "Apple term"
+ },
+ "preview": {
+  "t": "pré-visualização",
+  "note": "Apple term (T3: Prévia)"
+ },
+ "viewer": {
+  "t": "visualizador"
+ },
+ "editor": {
+  "t": "editor"
+ },
+ "search": {
+  "t": "pesquisar",
+  "note": "Verb/label; noun field: pesquisa. Apple pt-BR uses Pesquisar"
+ },
+ "filter": {
+  "t": "filtro",
+  "note": "Verb: filtrar"
+ },
+ "sort": {
+  "t": "ordenar"
+ },
+ "group": {
+  "t": "grupo"
+ },
+ "pin": {
+  "t": "fixar"
+ },
+ "archive": {
+  "t": "arquivar",
+  "note": "Adjective archived: arquivado"
+ },
+ "delete": {
+  "t": "excluir",
+  "note": "Apple uses Apagar/Excluir; Excluir as T3, permanent removal"
+ },
+ "remove": {
+  "t": "remover"
+ },
+ "trash": {
+  "t": "lixo",
+  "note": "macOS pt-BR: Lixo"
+ },
+ "undo": {
+  "t": "desfazer"
+ },
+ "reset": {
+  "t": "redefinir"
+ },
+ "default": {
+  "t": "padrão"
+ },
+ "enabled": {
+  "t": "ativado"
+ },
+ "disabled": {
+  "t": "desativado"
+ },
+ "on / off": {
+  "t": "ativado / desativado",
+  "note": "Switch state; Apple pt-BR Ativado/Desativado"
+ },
+ "optional": {
+  "t": "opcional"
+ },
+ "required": {
+  "t": "obrigatório"
+ },
+ "unverified": {
+  "t": "não verificado"
+ },
+ "draft": {
+  "t": "rascunho"
+ },
+ "Ready": {
+  "t": "Pronto",
+  "note": "T3"
+ },
+ "Running": {
+  "t": "Em execução"
+ },
+ "Waiting": {
+  "t": "Aguardando"
+ },
+ "Failed": {
+  "t": "Falhou"
+ },
+ "Stopped": {
+  "t": "Parado"
+ },
+ "Done": {
+  "t": "Concluído",
+  "note": "Masculine default; agree with noun when needed"
+ },
+ "Stop": {
+  "t": "Parar"
+ },
+ "Run": {
+  "t": "Executar",
+  "note": "Verb"
+ },
+ "Resume": {
+  "t": "Retomar"
+ },
+ "Retry": {
+  "t": "Tentar novamente"
+ },
+ "Cancel": {
+  "t": "Cancelar"
+ },
+ "Save": {
+  "t": "Salvar"
+ },
+ "Apply": {
+  "t": "Aplicar"
+ },
+ "Open": {
+  "t": "Abrir"
+ },
+ "Close": {
+  "t": "Fechar"
+ },
+ "Copy": {
+  "t": "Copiar"
+ },
+ "Paste": {
+  "t": "Colar"
+ },
+ "Edit": {
+  "t": "Editar"
+ },
+ "Rename": {
+  "t": "Renomear"
+ },
+ "Add": {
+  "t": "Adicionar"
+ },
+ "Create": {
+  "t": "Criar"
+ },
+ "New": {
+  "t": "Novo",
+  "note": "Agree gender with noun: Nova"
+ },
+ "Send": {
+  "t": "Enviar"
+ },
+ "Review": {
+  "t": "Revisar",
+  "note": "Noun: revisão"
+ },
+ "Plan": {
+  "t": "Plano",
+  "note": "Verb: planejar"
+ },
+ "Plan first": {
+  "t": "Planejar primeiro"
+ },
+ "Ask": {
+  "t": "Perguntar",
+  "note": "Mode label: Perguntar"
+ },
+ "Auto": {
+  "t": "Automático"
+ },
+ "mode": {
+  "t": "modo"
+ },
+ "turn": {
+  "t": "turno"
+ },
+ "step": {
+  "t": "etapa"
+ },
+ "run": {
+  "t": "execução",
+  "note": "Noun"
+ },
+ "usage": {
+  "t": "uso"
+ },
+ "limit": {
+  "t": "limite"
+ },
+ "cost": {
+  "t": "custo"
+ },
+ "cache": {
+  "t": "cache"
+ },
+ "memory": {
+  "t": "memória"
+ },
+ "instructions": {
+  "t": "instruções"
+ },
+ "persona": {
+  "t": "persona"
+ },
+ "avatar": {
+  "t": "avatar"
+ },
+ "theme": {
+  "t": "tema"
+ },
+ "appearance": {
+  "t": "aparência"
+ },
+ "language": {
+  "t": "idioma"
+ },
+ "font": {
+  "t": "fonte"
+ },
+ "density": {
+  "t": "densidade"
+ },
+ "zoom": {
+  "t": "zoom"
+ },
+ "dark mode": {
+  "t": "modo escuro",
+  "note": "Apple term"
+ },
+ "light mode": {
+  "t": "modo claro",
+  "note": "Apple term"
+ },
+ "meeting": {
+  "t": "reunião"
+ },
+ "transcript": {
+  "t": "transcrição"
+ },
+ "microphone": {
+  "t": "microfone"
+ },
+ "voice": {
+  "t": "voz"
+ },
+ "read aloud": {
+  "t": "ler em voz alta"
+ },
+ "calendar": {
+  "t": "calendário"
+ },
+ "email": {
+  "t": "e-mail",
+  "note": "Apple pt-BR hyphenated"
+ },
+ "phone": {
+  "t": "telefone",
+  "note": "Paired iPhone stays iPhone"
+ },
+ "notes": {
+  "t": "notas"
+ },
+ "Home": {
+  "t": "Início",
+  "note": "T3; Apple uses Início"
+ },
+ "onboarding": {
+  "t": "introdução",
+  "note": "First-run setup flow"
+ },
+ "update": {
+  "t": "atualização",
+  "note": "Noun; verb: atualizar"
+ },
+ "version": {
+  "t": "versão"
+ },
+ "channel": {
+  "t": "canal"
+ },
+ "diagnostics": {
+  "t": "diagnóstico",
+  "note": "Plural diagnósticos where a list"
+ },
+ "log": {
+  "t": "registro",
+  "note": "Noun; verb: registrar"
+ },
+ "health": {
+  "t": "integridade",
+  "note": "Status of the app; alt estado"
+ },
+ "error": {
+  "t": "erro"
+ },
+ "warning": {
+  "t": "aviso"
+ },
+ "issue": {
+  "t": "issue",
+  "note": "Tracker item, loanword as T3 (Issues); problem sense: problema"
+ },
+ "task": {
+  "t": "tarefa"
+ },
+ "checks": {
+  "t": "verificações",
+  "note": "As T3"
+ },
+ "build": {
+  "t": "build",
+  "note": "Loanword, as T3"
+ },
+ "test": {
+  "t": "testar",
+  "note": "Verb; noun: teste"
+ },
+ "lint": {
+  "t": "lint",
+  "note": "Loanword"
+ },
+ "code": {
+  "t": "código"
+ },
+ "snippet": {
+  "t": "trecho",
+  "note": "Alt snippet in dev contexts"
+ },
+ "markdown": {
+  "t": "Markdown"
+ },
+ "slide": {
+  "t": "slide"
+ },
+ "sheet": {
+  "t": "planilha",
+  "note": "As T3"
+ },
+ "column": {
+  "t": "coluna"
+ },
+ "row": {
+  "t": "linha"
+ }
+}

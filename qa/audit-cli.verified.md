@@ -1,0 +1,12 @@
+# audit-cli verified (c097eee6)
+- cli-01 confirmed, medium: manifest.ts and docs/cli-manifest.json hold codex min 0.100.0, testedThrough 0.999.0 etc.; advisory() in compat.ts can never reach 'limited'; broken is [].
+- cli-02 plausible, low-medium: thread/rollback used at codex-cli/query.ts:412; absent from T3's generated schema (thread/revert present), but still in T3's fake client and a 0.124 live fixture, so may be experimental-only. Failure is caught and goes to stderr only. Needs one live schema diff.
+- cli-03 plausible, medium: accessOf returns 'default' with no --mode/--force (args.ts), comment claims shell is rejected; not verifiable here (no live run). Tripwire only detects.
+- cli-04 plausible, low: hidden alias risk, not provable by reading.
+- cli-05 plausible, low: unverifiable from code alone.
+- cli-06 plausible, low: ccopts systemPromptSnapshot not set; behavior depends on CLI.
+- cli-07 plausible, low: onNote has no default branch (query.ts 284-325).
+- cli-08 plausible, low.
+- cli-09 plausible, low: cli.ts:107 ISOLATE uses --disable only.
+- cli-10 plausible, low: unverifiable, grok not installed.
+- cli-11 confirmed, nit: profile.ts:27 says verified on 0.174.

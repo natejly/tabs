@@ -1,0 +1,36 @@
+# Audit: UI chat and app shell (wt-graph, origin/build fcaede318)
+
+Scope read: App.tsx, context.tsx, Chat.tsx, Composer.tsx, ComposerModel.tsx, entries/{EntryView,ApprovalCardView,ApprovalCard,ToolCard,reactions}.tsx, Markdown.tsx, MdEmbed.tsx, JumpToLatest, TypingIndicator, KeepAlive, useEvents.ts, lib/{pendingSends,chatSend,outbox,chatCache,composerDrafts,sseController,transcriptScroll,followScroll,visibility(part),image,drop,choiceKeys}, ui/{Button,Tooltip}, reduced-motion CSS, uiRatchet test. None of the findings is fixed by open PRs #1512/#1513/#1517/#1518/#1519 (diffs checked).
+
+## Findings (most severe first)
+
+1. ui-chat-shell-01 (medium, bug) Chat.tsx:118. `load(true)` (SSE resync, `refresh-chat` after an approval) does `setEntries([])` while `loaded` stays true. The transcript blanks, the empty/greet state fires, scrollTop clamps to 0, and the reader lands at the top of the newest 101 rows. `entriesRef` is `[]` so `since` is 0 for a reconnect during the fetch. Fix: on force, keep the current entries and merge the fetch (or only drop on `gap`).
+2. ui-chat-shell-02 (medium, reliability) outbox.ts:140 + chatSend.ts startOutboxReplay. Unsent messages replay forever with no age cap (`force` ignores MAX_AUTO_ATTEMPTS; only `sent` entries expire). A message typed offline on Friday is delivered to the Bot on Monday, under a bubble that says "Not sent ... Retry/Edit". OFFLINE_ERROR copy ("send it again") contradicts the auto-replay. Fix: stop auto-replay after about 5 minutes (require Retry), update copy.
+3. ui-chat-shell-03 (medium, security) ApprovalCardView.tsx:334-343. ⌘↵ from document.body or an empty composer approves the newest pending card with no `e.repeat` guard, no "card on screen" check and no minimum age. Holding ⌘↵ to send makes the auto-repeat approve a card that just arrived. Fix: ignore `e.repeat`, require `cardInView` and about 600 ms since mount.
+4. ui-chat-shell-04 (medium, reliability) Chat.tsx:157. Per-chat SSE uses `enabled: vis` instead of `useStreamActive()`. Read-only old-thread tabs (tabKinds HistoryView) and any visible chat each hold an EventSource, so splits plus coding tabs can pass the 6 connections per origin and stall every fetch. Fix: `enabled: useStreamActive()`; a read-only Chat needs no stream.
+5. ui-chat-shell-05 (medium, bug) Composer.tsx:281-285 (+ drop.ts chipState). Pasted or dropped images are not part of the `uploading` gate. `prepareImage` is async (decode, resize, re-encode); Enter during it sends the text without the image, which then appears in the box afterwards. One failing image rejects `Promise.all` and drops all. Fix: `preparing` counter in the gate (T3 ComposerHeldSendBanner) and `allSettled`.
+6. ui-chat-shell-06 (low-medium, bug) Chat.tsx:141 (effect order with :135). On a thread switch inside a mounted Chat, the putChat effect runs in the same commit as `load()` with the old thread's `stored`, writing the old entries under the new session key. If the fetch fails or is slow, the cache (and localStorage) holds the wrong thread's rows. Fix: key `stored` by the (agent, session) it was loaded for, or skip putChat until `load` settles.
+7. ui-chat-shell-07 (low-medium, bug) Chat.tsx:113-119. On a thread switch with no cache, `loaded` and `hasMore` stay from the previous thread: no skeleton, the greet moment and a "Load earlier" button show over a blank transcript. Fix: `setLoaded(!!c)` and `setHasMore` in `load`.
+8. ui-chat-shell-08 (low-medium, bug) Chat.tsx:488. Composer is never given `queuedTail`, so ArrowUp in an empty box (editUp) is dead in Bot chat; the docs and tests describe it. Fix: pass the newest queued user entry.
+9. ui-chat-shell-09 (low-medium, ux) ComposerModel.tsx:168. `pick` closes the popover before the PUT settles; `fail` writes `err` into a closed popover, which the next open clears. A failed model switch has no feedback. Fix: close in `.then`, or toast.
+10. ui-chat-shell-10 (low, ux) ApprovalCardView.tsx:263-267. Client clock decides 'expired' for a pending card and removes Approve/Deny, while the server (a remote backend, clock skew) may still be waiting. Fix: use a server-time offset, or keep the buttons until the entry updates.
+11. ui-chat-shell-11 (low-medium, security) ApprovalCardView.tsx:412. The Undo link on a denied card sends a user-initiated prompt that interpolates the card title, which derives from engine and tool text (untrusted), as owner text. Fix: fixed wording keyed by approvalId, no embedded title.
+12. ui-chat-shell-12 (low, perf) Markdown.tsx:225. `html = /<[a-z!/?]/i.test(src)` turns raw HTML on for the whole reply, and generics or code fences containing `<` trip it. The reply is then one block, so every streamed token re-parses the entire reply (the per-block memo is defeated). Fix: test outside fences, or keep splitting and pass html per block.
+13. ui-chat-shell-13 (low, a11y) ComposerModel.tsx:239. Favorite star is `tabIndex={-1}` inside a role="option": favorites cannot be toggled from the keyboard, and it is nested-interactive ARIA.
+14. ui-chat-shell-14 (low, a11y) styles.css:215/552. The global reduced-motion kill removes the only cue of `entry-flash`, so a notification deep link shows no highlight. Fix: a static outline under reduced motion.
+15. ui-chat-shell-15 (low, a11y) ToolCard.tsx:142. The tool thumbnail `<img onClick>` is mouse-only (no button, no key). Fix: wrap in Button with aria-label.
+16. ui-chat-shell-16 (low, perf) Chat.tsx:310-313 + EntryView selectors. No virtualization (T3 uses LegendList in MessagesTimeline); each delta re-runs the O(n) feed pipeline and per-row `useChatSelect` scans (findIndex/slice, JSON.stringify) for every row. Only `content-visibility: auto` mitigates. Not measured.
+17. ui-chat-shell-17 (test_gap, medium) The outbox tests have no age or stale-replay case; no test for `load(true)` blanking, thread-switch cache keying, or approve-key repeat. uiRatchet checks raw `<button>` counts but not aria-label on icon-only controls.
+
+## Checked and sound
+- Per-Bot Chat/Composer isolation (KeepAlive per Bot id, CrewView keyed by crew id): no draft/attachment leak across chats.
+- Outbox durability and dedupe by messageId; pending/echo reconcile; restored sends shown as Not sent.
+- SSE controller: generation guard, stall timer, delta decoder mismatch resync, ticket/401 handling.
+- Approval card: server-cut preview shows the tail, hash sent on resolve, resilient resolve (404 = handled), Touch ID path, pending card scrolled clear of the composer.
+- Markdown: sanitize schema, no style/script, id clobber guard, task-input filter, html frames sandboxed with CSP.
+- Scroll follow logic (wheel/touch up-intent, parked long replies, resize observer), JumpToLatest labelled.
+- Reduced motion: global `animation/transition: none`, spinner kept.
+- Button/Tooltip primitives: icon-only requires aria-label, Escape handling.
+
+## Not covered
+Layout at 900x600 and very wide (CSS not read for overflow), contrast values in light/dark, pages/** (Settings), Sidebar/TopRail/Stage layout code, BotPillMenu and thread switching internals, SteerPlan/todo dock, notifications/toast layer, ContextBar/ContextPanel, ui.tsx legacy components, glass.css, docs/*.md, most of lib/** and plugins/** renderer code, CodeSessionTab.

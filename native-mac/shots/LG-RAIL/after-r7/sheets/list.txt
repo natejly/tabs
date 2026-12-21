@@ -1,0 +1,12 @@
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-default-plain-chat-main.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-default-plain-chat-main-narrow.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-default-plain-a11y.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-default-notice-chat-main.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-default-notice-chat-main-narrow.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-default-notice-a11y.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-760x480-plain-chat-main.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-760x480-plain-chat-main-narrow.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-760x480-plain-a11y.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-760x480-notice-chat-main.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-760x480-notice-chat-main-narrow.png
+/Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/LG-RAIL/after-r7/sheets/after-760x480-notice-a11y.png

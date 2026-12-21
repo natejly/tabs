@@ -1,0 +1,354 @@
+[
+ {
+  "row": "browser-preview-02",
+  "title": "Navigation chrome",
+  "pkg": "none",
+  "evidence": "R/components/WebToolbar.tsx, AddressBar.tsx, WebTab.tsx",
+  "test": "D/test/webNav.test.ts; E/feat-browser-tabs.spec.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-04",
+  "title": "New-tab start page",
+  "pkg": "none",
+  "evidence": "R/components/NewTabPage.tsx",
+  "test": "openBox.test.ts New tab, empty; E/fix-newtab-page.spec.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-06",
+  "title": "Favicons",
+  "pkg": "none",
+  "evidence": "D/main/favicon.ts",
+  "test": "favicon.test.ts only http(s) icon addresses without credentials are taken",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-08",
+  "title": "Stop a dev server from the list",
+  "pkg": "P57",
+  "evidence": "servers.ts stop route with shared-group refusal",
+  "test": "servers.test.ts stop kills the group, but refuses one shared with the server",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-10",
+  "title": "Find on page",
+  "pkg": "none",
+  "evidence": "R/lib/find.ts, WebTab find bar",
+  "test": "find.test.ts step wraps both ways",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-16",
+  "title": "Browser profiles",
+  "pkg": "P87",
+  "evidence": "D/shared/webProfiles.ts; main/webProfiles.ts; privateSession.ts",
+  "test": "webProfiles.test.ts; privateProfile.test.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-17",
+  "title": "Import signed-in sessions from other browsers",
+  "pkg": "P55",
+  "evidence": "D/main/browserSources.ts; chromeOwner.ts",
+  "test": "browserSources.test.ts reads Firefox expiry in ms for schema 16+",
+  "note": "Real Keychain per browser and Safari FDA unverified live"
+ },
+ {
+  "row": "browser-preview-20",
+  "title": "Pages opened by terminal commands",
+  "pkg": "P93",
+  "evidence": "protocol browsershim.ts; daemon/src/browsershim.ts",
+  "test": "daemon browsershim.test.ts on Linux the marker becomes BROWSER and is removed",
+  "note": "Linux only, default off"
+ },
+ {
+  "row": "browser-preview-22",
+  "title": "Tab management",
+  "pkg": "P47",
+  "evidence": "BrowserStrip.tsx:271-279,450-460; lib/closeItem.ts",
+  "test": "browserTabs.test.ts tabsToClose; closeItem.test.ts; stage.test.ts reopen",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-24",
+  "title": "New tabs and popups from pages",
+  "pkg": "none",
+  "evidence": "D/main/popups.ts; shared/popupPolicy.ts",
+  "test": "webGuard.test.ts popups: window.open with features is a popup window; E/fix-browser-popups.spec.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-27",
+  "title": "Downloads",
+  "pkg": "none",
+  "evidence": "D/main/downloads.ts",
+  "test": "downloads.test.ts unique name: never overwrites; E/feat-browser-downloads.spec.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-28",
+  "title": "Page context menu and spellcheck",
+  "pkg": "none",
+  "evidence": "D/main/webMenu.ts, webMenuLogic.ts",
+  "test": "webMenuLogic.test.ts editable: spelling, then edit items",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-32",
+  "title": "Floating preview over chat",
+  "pkg": "P89",
+  "evidence": "R/components/FloatingPreview.tsx; lib/floatPreview.ts; floatGeometry.ts",
+  "test": "floatGeometry.test.ts default is 320 wide, bottom-right, above the composer",
+  "note": "Only geometry unit tested"
+ },
+ {
+  "row": "browser-preview-35",
+  "title": "Screen recording",
+  "pkg": "P90",
+  "evidence": "D/main/webRecording.ts; R/lib/tabRecorder.ts",
+  "test": "recording.test.ts recording picks MP4 when the browser can write it",
+  "note": "Only pure helpers tested"
+ },
+ {
+  "row": "browser-preview-36",
+  "title": "Element picker and annotations",
+  "pkg": "P62",
+  "evidence": "D/shared/annotate.ts; PickOverlay.tsx",
+  "test": "annotate.test.ts erase drops the stroke near the point; crop is the padded union",
+  "note": "Closed shadow roots unreadable; PDF not specifically handled"
+ },
+ {
+  "row": "browser-preview-37",
+  "title": "Picked-element context for the agent",
+  "pkg": "P03",
+  "evidence": "D/shared/pickElement.ts:15-20,80",
+  "test": "pickElement.test.ts styles keep only known keys and component is bounded",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-38",
+  "title": "Live style tweaks in the annotation editor",
+  "pkg": "P91",
+  "evidence": "D/shared/styleTweak.ts; StyleTweakPanel.tsx",
+  "test": "annotate.test.ts style tweak block line 34",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-41",
+  "title": "Agent page snapshot",
+  "pkg": "none",
+  "evidence": "tool.ts read_page, find, get_text",
+  "test": "tool.test.ts snapshot from tab A cannot be used through tab B; slim.test.ts get_text is capped",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-42",
+  "title": "Agent page actions",
+  "pkg": "none",
+  "evidence": "tool.ts click type key scroll hover select drag upload",
+  "test": "parity.test.ts hover, select, drag: each drives the page through plain CDP",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-45",
+  "title": "Agent viewport and appearance control",
+  "pkg": "none",
+  "evidence": "tool.ts resize, appearance",
+  "test": "E/feat-browser-tool-parity.spec.ts:176",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-46",
+  "title": "Agent screen recordings",
+  "pkg": "P90",
+  "evidence": "tool.ts:43 recording_start/stop",
+  "test": "botRelayShim.test.ts recStart and recStop run the recorder on the Bot's own tab only",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-47",
+  "title": "Shared control between person and agent",
+  "pkg": "none",
+  "evidence": "S/plugins/boathouse-browser/control.ts",
+  "test": "control.test.ts a hold is per tab; tool.test.ts soft hold",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-48",
+  "title": "Agent browser access switch and usage rules",
+  "pkg": "none",
+  "evidence": "policy.ts, permission.ts",
+  "test": "policy.test.ts policy: classify and decide; permission.test.ts allow-once raises a card",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-49",
+  "title": "Agent works on tabs that are not on screen",
+  "pkg": "none",
+  "evidence": "D/main/botRelay.ts, botRelayShim.ts",
+  "test": "E/feat-bot-browser-tabs.spec.ts Bot tab: tab_new opens a background tab; botRelayShim.test.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-53",
+  "title": "Visual replies (HTML renders)",
+  "pkg": "P44",
+  "evidence": "S/plugins/canvas/tools.ts:73 html_render; genui html_preview",
+  "test": "canvas.test.ts:251 html_render publishes an html canvas; genui.test.ts:192 html_preview",
+  "note": "Red canvas.test.ts migration test is a different test"
+ },
+ {
+  "row": "browser-preview-54",
+  "title": "MCP Apps inline",
+  "pkg": "P80 and P110",
+  "evidence": "S/plugins/mcp/app.ts; R/plugins/mcp/McpAppCard.tsx; claude-code/mcpapps.ts",
+  "test": "S/mcp-apps.test.ts pure: the three resourceUri spellings; claude-code/mcpapps.test.ts",
+  "note": "Live MCP Apps server in coding sessions unverified"
+ },
+ {
+  "row": "desktop-shell-05",
+  "title": "Reload, DevTools and mod+W target the app",
+  "pkg": "none",
+  "evidence": "D/main/appMenu.ts:93-94,151",
+  "test": "appMenu.test.ts G-22 packaged menu has no dev roles",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-09",
+  "title": "Thread pop-out windows",
+  "pkg": "P63",
+  "evidence": "R/lib/popout.ts:6,16,25; popFront.ts",
+  "test": "popOut.test.ts chat, session and tab windows; popFront.test.ts",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-13",
+  "title": "Maximize the right panel",
+  "pkg": "none",
+  "evidence": "R/lib/stage.ts:508-512",
+  "test": "layoutKeys.test.ts; stageLayout.test.ts",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-14",
+  "title": "Resizable split between chat and right panel",
+  "pkg": "none",
+  "evidence": "Stage splitter",
+  "test": "splitter.test.ts below the snap point collapses to min",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-17",
+  "title": "Preview tabs versus kept file tabs",
+  "pkg": "P102",
+  "evidence": "R/lib/stage.ts:364",
+  "test": "stage.test.ts a preview tab is replaced by the next preview until it is kept",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-19",
+  "title": "Proactive panels",
+  "pkg": "P103",
+  "evidence": "coding plugin proactivePanels setting",
+  "test": "SessionAutoOpen.test.ts pickProactive",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-20",
+  "title": "Collapsible, resizable sidebar",
+  "pkg": "P115",
+  "evidence": "R/components/RailResizer.tsx; lib/railWidth.ts",
+  "test": "railWidth.test.ts dragging clamps, and past the minimum by the slack hides",
+  "note": "Stale E/fix-sidebar-no-resize.spec.ts contradicts"
+ },
+ {
+  "row": "desktop-shell-21",
+  "title": "Panel animation setting",
+  "pkg": "P115",
+  "evidence": "R/lib/appearance.ts:69; Settings.tsx:269",
+  "test": "appearance.test.ts panel animation: the default emits nothing",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-26",
+  "title": "File context menu and open in editor",
+  "pkg": "P26",
+  "evidence": "D/shared/remoteEditor.ts:16",
+  "test": "fileLink.test.ts remoteEditorUrl",
+  "note": "Needs real SSH host to prove"
+ },
+ {
+  "row": "desktop-shell-32",
+  "title": "Bundled command install and PATH setup",
+  "pkg": "P64",
+  "evidence": "protocol clishim.ts; D/main/cliCommand.ts",
+  "test": "cliCommand.test.ts install, status and uninstall",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-33",
+  "title": "Native pickers and dialogs",
+  "pkg": "none",
+  "evidence": "D/main/ipc.ts:254-286",
+  "test": "pkgpick.test.ts readPackage",
+  "note": "Only package reader tested"
+ },
+ {
+  "row": "desktop-shell-34",
+  "title": "OS theme and locale integration",
+  "pkg": "none",
+  "evidence": "D/main/systemPrefs.ts; shared/systemLook.ts",
+  "test": "systemLook.test.ts; appleLocale.test.ts",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-38",
+  "title": "SnapShots: shortcut, sound, flash and animation settings",
+  "pkg": "P58",
+  "evidence": "snapShotLogic.ts; SettingsSnapShots.tsx",
+  "test": "snapShot.test.ts settings default to off; patch validation rejects unknown keys",
+  "note": "Modifier-pair shortcut not possible"
+ },
+ {
+  "row": "desktop-shell-39",
+  "title": "SnapShots: per-platform setup",
+  "pkg": "P58",
+  "evidence": "SettingsSnapShots.tsx:57; permsProbe.ts",
+  "test": "permsProbe.test.ts files: readable TCC db = granted",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-43",
+  "title": "Bundled local server and login-shell environment",
+  "pkg": "none",
+  "evidence": "D/main/paths.ts; server.ts; acp -lc",
+  "test": "paths.test.ts packaged children run outside the bundle",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-44",
+  "title": "Startup splash, failure and recovery windows",
+  "pkg": "P07",
+  "evidence": "D/main/startupWindow.ts",
+  "test": "windowLifecycleLogic.test.ts splash and failure text",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-50",
+  "title": "Media and clipboard helpers",
+  "pkg": "P36",
+  "evidence": "D/main/mediaFetch.ts",
+  "test": "mediaFetch.test.ts http(s) only; returns bytes and type",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-51",
+  "title": "Window-aware toasts and dialogs",
+  "pkg": "none",
+  "evidence": "app toasts; window-parented dialogs",
+  "test": "chatToasts.test.ts a status notice is a toast",
+  "note": ""
+ }
+]

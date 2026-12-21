@@ -1,0 +1,362 @@
+[
+ {
+  "row": "chrome-behavior-003",
+  "title": "",
+  "pkg": "none",
+  "evidence": "shared/appChords.ts:9; lib/stage.ts:106,198",
+  "test": "test/stage.test.ts reopen brings back the newest closed tab",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-004",
+  "title": "",
+  "pkg": "P97",
+  "evidence": "shared/appChords.ts webMeaning; Stage.tsx:280; WebTab.tsx:448",
+  "test": "test/webChords.test.ts",
+  "note": "context-sensitive per DECISIONS"
+ },
+ {
+  "row": "chrome-behavior-005",
+  "title": "",
+  "pkg": "P97",
+  "evidence": "webMeaning jump; Stage.tsx:280",
+  "test": "test/webChords.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-012",
+  "title": "",
+  "pkg": "P47",
+  "evidence": "WebTab.tsx:264-267,437,442; appChords.ts OWNER_TAB_CHORDS",
+  "test": "main/webGuard.test.ts R is the owner Browser tab's only",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-016",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "webMenu.ts:40; appMenu.ts:126-127; webBar.ts:57,66",
+  "test": "main/webMenuLogic.test.ts print chord; P36 groups",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-019",
+  "title": "",
+  "pkg": "P34",
+  "evidence": "shared/webZoom.ts:3; webGuard.ts zoomedLevel",
+  "test": "main/webGuard.test.ts zoom keys step through Chrome's list",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-021",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "webMenuLogic.ts devKeyAction; webMenu.ts; appMenu.ts:157",
+  "test": "main/webMenuLogic.test.ts devtools shortcut; devKeyAction maps F12",
+  "note": "DevTools stay detached"
+ },
+ {
+  "row": "chrome-behavior-022",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "appMenu.ts:109-118",
+  "test": "test/appMenu.test.ts G-22 packaged menu",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-025",
+  "title": "",
+  "pkg": "P07",
+  "evidence": "main/windowLifecycle.ts:52; appMenu.ts:114",
+  "test": "main/windowLifecycleLogic.test.ts hold-to-quit",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-027",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "appMenu.ts:120-129",
+  "test": "test/appMenu.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-028",
+  "title": "",
+  "pkg": "P33",
+  "evidence": "appMenu.ts:131-141",
+  "test": "test/appMenu.test.ts every APP_CHORDS id has a menu item",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-029",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "appMenu.ts:144-162",
+  "test": "test/appMenu.test.ts; main/menuLogic.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-031",
+  "title": "",
+  "pkg": "P94",
+  "evidence": "lib/bookmarks.ts; main/bookmarksMenuLogic.ts; appMenu.ts:184",
+  "test": "test/bookmarksMenu.test.ts; test/bookmarks.test.ts",
+  "note": "built per DECISIONS Q7"
+ },
+ {
+  "row": "chrome-behavior-033",
+  "title": "",
+  "pkg": "P47",
+  "evidence": "appMenu.ts:172-179; BrowserStrip.tsx:260-287",
+  "test": "test/appMenu.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-034",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "appMenu.ts:185-187",
+  "test": "test/appMenu.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-038",
+  "title": "",
+  "pkg": "P96",
+  "evidence": "browserstrip.css:132; lib/pinnedSites.ts",
+  "test": "test/browserTabs.test.ts pinned tabs lead the strip; test/pinnedSites.test.ts",
+  "note": "pinned width 64px"
+ },
+ {
+  "row": "chrome-behavior-041",
+  "title": "",
+  "pkg": "P67",
+  "evidence": "toprail.css:36-37,54-58",
+  "test": "e2e/pr/feat-chrome-tabs.spec.ts:38",
+  "note": "e2e only"
+ },
+ {
+  "row": "chrome-behavior-044",
+  "title": "",
+  "pkg": "P49",
+  "evidence": "BrowserStrip.tsx:204,249,256",
+  "test": "test/stripMotion.test.ts; test/browserTabs.test.ts planTabDrop; e2e feat-stage-tab-drag",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-046",
+  "title": "",
+  "pkg": "P48",
+  "evidence": "BrowserStrip.tsx:110,153,275; WebTab.tsx:639; sitePermsMain.ts:83",
+  "test": "test/tabLive.test.ts alertPhase",
+  "note": "mute click untested"
+ },
+ {
+  "row": "chrome-behavior-047",
+  "title": "",
+  "pkg": "P48",
+  "evidence": "BrowserStrip.tsx:146; browserstrip.css:83; lib/tabLive.ts",
+  "test": "test/tabLive.test.ts; test/faviconStore.test.ts; main/favicon.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-048",
+  "title": "",
+  "pkg": "P32",
+  "evidence": "BrowserStrip.tsx:69-79,120,145; lib/hoverCard.ts",
+  "test": "test/hoverCard.test.ts",
+  "note": "card body untested"
+ },
+ {
+  "row": "chrome-behavior-050",
+  "title": "",
+  "pkg": "P95",
+  "evidence": "lib/tabGroups.ts; BrowserStrip.tsx:37,349,418",
+  "test": "test/tabGroups.test.ts",
+  "note": "DECISIONS Q7"
+ },
+ {
+  "row": "chrome-behavior-052",
+  "title": "",
+  "pkg": "P47",
+  "evidence": "lib/stage.ts:55-56,198",
+  "test": "test/stage.test.ts closed stack; persistence round-trips",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-055",
+  "title": "",
+  "pkg": "P36",
+  "evidence": "webMenuLogic.ts:42",
+  "test": "main/webMenuLogic.test.ts",
+  "note": "no Lens"
+ },
+ {
+  "row": "chrome-behavior-059",
+  "title": "",
+  "pkg": "P36",
+  "evidence": "webMenuLogic.ts:43-44",
+  "test": "main/webMenuLogic.test.ts P36 groups",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-065",
+  "title": "",
+  "pkg": "P50",
+  "evidence": "AddressBar.tsx:71,82; shared/siteInfo.ts",
+  "test": "test/browserTab.test.ts; test/siteInfo.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-067",
+  "title": "",
+  "pkg": "P50",
+  "evidence": "lib/omniSuggest.ts; main/omnibox.ts; addressbar.css:27",
+  "test": "test/omniSuggest.test.ts; test/omniEnter.test.ts search suggestions",
+  "note": "no entity rows"
+ },
+ {
+  "row": "chrome-behavior-069",
+  "title": "",
+  "pkg": "P50",
+  "evidence": "shared/webUrl.ts:22-28; AddressSuggest.tsx:51,117,133",
+  "test": "test/omniEnter.test.ts keywords",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-071",
+  "title": "",
+  "pkg": "none",
+  "evidence": "AddressSuggest.tsx:106-109",
+  "test": "test/omniSuggest.test.ts forgotten rows; e2e feat-omnibox-row:55",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-074",
+  "title": "",
+  "pkg": "P51",
+  "evidence": "SiteInfo.tsx; shared/siteInfo.ts; AddressBar.tsx:78",
+  "test": "test/siteInfo.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-075",
+  "title": "",
+  "pkg": "P51",
+  "evidence": "WebToolbar.tsx:106-111; BookmarkStar; BlockedPerms",
+  "test": "test/siteInfo.test.ts blocked kinds; test/popupPolicy.test.ts",
+  "note": "no translate/install icons"
+ },
+ {
+  "row": "chrome-behavior-083",
+  "title": "",
+  "pkg": "P35",
+  "evidence": "WebTab.tsx:355,721; lib/linkBubble.ts",
+  "test": "test/linkBubble.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-086",
+  "title": "",
+  "pkg": "P34",
+  "evidence": "shared/webZoom.ts:3-8",
+  "test": "main/webGuard.test.ts zoom keys",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-090",
+  "title": "",
+  "pkg": "P70",
+  "evidence": "DownloadsButton.tsx:28-46",
+  "test": "test/downloads.test.ts bubble opens only for a running download",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-094",
+  "title": "",
+  "pkg": "P70",
+  "evidence": "main/downloads.ts:69-72",
+  "test": "test/downloads.test.ts chosen folder",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-095",
+  "title": "",
+  "pkg": "P51",
+  "evidence": "WebTab.tsx:665; sitePermsMain.ts",
+  "test": "main/sitePerms.test.ts; e2e feat-browser-permissions",
+  "note": "allow-once untested directly"
+ },
+ {
+  "row": "chrome-behavior-098",
+  "title": "",
+  "pkg": "P51",
+  "evidence": "BrowserSettings.tsx; sitePermsMain.ts:126",
+  "test": "main/sitePerms.test.ts storage; e2e harden-4-permissions-settings",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-099",
+  "title": "",
+  "pkg": "P52",
+  "evidence": "main/pageDialogs.ts:136-158",
+  "test": "test/pageDialogs.test.ts dialogHeading; dialog guard",
+  "note": "wording needs live check"
+ },
+ {
+  "row": "chrome-behavior-104",
+  "title": "",
+  "pkg": "P52",
+  "evidence": "WebTab.tsx:154,375",
+  "test": "test/pageDialogs.test.ts errCode; failHost",
+  "note": "no dino or details toggle"
+ },
+ {
+  "row": "chrome-behavior-107",
+  "title": "",
+  "pkg": "P48",
+  "evidence": "WebTab.tsx:357-362; lib/tabLive.ts:15",
+  "test": "test/tabLive.test.ts crashPlan",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-109",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "webMenu.ts:119; webMenuLogic.ts:5,43",
+  "test": "main/webMenuLogic.test.ts P36 groups",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-111",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "webMenu.ts print and savePage; appMenu.ts:127",
+  "test": "main/webMenuLogic.test.ts print chord",
+  "note": "no in-app preview"
+ },
+ {
+  "row": "chrome-behavior-115",
+  "title": "",
+  "pkg": "none",
+  "evidence": "lib/stage.ts:346-352; lib/pinnedSites.ts",
+  "test": "test/stage.test.ts persistence; test/pinnedSites.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-117",
+  "title": "",
+  "pkg": "P36",
+  "evidence": "webMenu.ts:118; webMenuLogic.ts:61",
+  "test": "main/webMenuLogic.test.ts P36 rest",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-119",
+  "title": "",
+  "pkg": "P67",
+  "evidence": "main/frame.ts:34-35; lib/stripHit.ts",
+  "test": "test/frame.test.ts; test/stripHit.test.ts",
+  "note": ""
+ }
+]

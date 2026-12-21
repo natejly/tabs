@@ -1,0 +1,322 @@
+[
+ {
+  "row": "composer-chat-03",
+  "title": "",
+  "pkg": "P06",
+  "evidence": "lib/visibility.ts:77 zenEntries; server settings.ts:162 toolCallFilter all|failures|zen",
+  "test": "composerPrefs2.test.ts 'zen keeps only the last reply of each turn'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-05",
+  "title": "",
+  "pkg": "P06",
+  "evidence": "settings-registry.ts:146; settings.ts:170; Chat.tsx:352; composerPrefs.ts:14 finishedBlocks",
+  "test": "composerPrefs.test.ts 'finishedBlocks keeps whole paragraphs and closed fences only'",
+  "note": "no per-project override on Bot side"
+ },
+ {
+  "row": "composer-chat-09",
+  "title": "",
+  "pkg": "P41",
+  "evidence": "Markdown.tsx:130 tableCsv, :389-393 Copy as Markdown/CSV/image",
+  "test": "mdActions.test.ts 'formats a table'",
+  "note": "Copy as image untested"
+ },
+ {
+  "row": "composer-chat-11",
+  "title": "",
+  "pkg": "P26",
+  "evidence": "Markdown.tsx:216-222 link menu Open file/Open diff/Copy relative path",
+  "test": "fileLink.test.ts 'reply file links...', 'relative reply links resolve under the session folder...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-15",
+  "title": "",
+  "pkg": "P09",
+  "evidence": "tab/rewind.ts, RewindDialog.tsx:13, server rewind.ts",
+  "test": "CodeRewind.test.ts 'rewound ranges void the rows...'; server rewind.test.ts, checkpoint.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-16",
+  "title": "",
+  "pkg": "P02",
+  "evidence": "ReviewSelection.tsx, ReviewChips.tsx:49, palette.ts:56 Ask in side chat, reactions.tsx:132 Read aloud",
+  "test": "reviewComments.test.ts 'reply chips name the response by its opening; terminal output and side chats...'",
+  "note": "chips above box, not inline"
+ },
+ {
+  "row": "composer-chat-19",
+  "title": "",
+  "pkg": "none",
+  "evidence": "lib/followScroll.ts:3, JumpToLatest.tsx, lib/scrollKeep.ts",
+  "test": "followScroll.test.ts; tabKeep.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-20",
+  "title": "",
+  "pkg": "P42",
+  "evidence": "model.ts:70 Divider; Compacting -> Context compacted rows",
+  "test": "turnRail.test.ts 'Compacting folds into the compaction result with its reason'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-26",
+  "title": "",
+  "pkg": "P21",
+  "evidence": "QuestionCard.tsx:71-72; server answerfiles.ts, prompts.ts:23",
+  "test": "server answerfiles.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-28",
+  "title": "",
+  "pkg": "P111",
+  "evidence": "composer/RichField.tsx, ComposerField.tsx:25-38, protocol index.ts:360",
+  "test": "mdLive.test.ts 'softEnter: list, quote, exit, fence indent, plain'",
+  "note": "richComposer default false (index.ts:777)"
+ },
+ {
+  "row": "composer-chat-29",
+  "title": "",
+  "pkg": "P06",
+  "evidence": "composerPrefs.ts:8 enterSends, :25 MAX_PROMPT_CHARS 120000",
+  "test": "composerPrefs.test.ts 'send shortcut'; composerPrefs2.test.ts 'a paste past the cap always attaches...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-31",
+  "title": "",
+  "pkg": "P06/P25",
+  "evidence": "Composer.tsx:4 folderPathText, folder drop and Attach > Folder",
+  "test": "composerPrefs2.test.ts (folderPathText)",
+  "note": "local server only"
+ },
+ {
+  "row": "composer-chat-33",
+  "title": "",
+  "pkg": "P113",
+  "evidence": "Composer.tsx:628 chip Preview, FileViewer.tsx:52 Load anyway, InspectView, server files/unlock.ts",
+  "test": "server inspect.test.ts 'lists a zip...'; unlock.test.ts 'decrypts an agile Office package...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-39",
+  "title": "",
+  "pkg": "P43",
+  "evidence": "$ picker, SkillChips.tsx, Composer.tsx:615",
+  "test": "protocol skillPicker.test.ts 'dollar and colon words...'; server skillfiles.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-40",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/GoalSection.tsx:16, Composer goal parse",
+  "test": "server goal.test.ts; goalresend.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-43",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/Composer.tsx:97 stop, Force stop",
+  "test": "server robust.test.ts (force stop section)",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-46",
+  "title": "",
+  "pkg": "P06",
+  "evidence": "composerPrefs.ts:40 recallStep",
+  "test": "composerPrefs2.test.ts 'prompt recall walks older prompts and back to the draft'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-50",
+  "title": "",
+  "pkg": "P20",
+  "evidence": "usePastedSecrets.tsx; Composer.tsx:110; tab/Composer.tsx:141",
+  "test": "secretPaste.test.ts 'keys are found bare or as NAME=value...'",
+  "note": "server sanitiser not built"
+ },
+ {
+  "row": "composer-chat-52",
+  "title": "",
+  "pkg": "P06",
+  "evidence": "ComposerBanners.tsx:15, Chat.tsx:537",
+  "test": "composerPrefs2.test.ts 'banner stack: most urgent first, dismissed stay closed'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-59",
+  "title": "",
+  "pkg": "P44",
+  "evidence": "server canvas/tools.ts:52,73 html_render, html_preview, canvas card",
+  "test": "server canvas.test.ts:251 'html_render publishes an html canvas...'; genui.test.ts",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-61",
+  "title": "",
+  "pkg": "P61",
+  "evidence": "main/links.ts:8 boathouse://draft",
+  "test": "links.test.ts 'a draft link only fills text...'",
+  "note": ""
+ },
+ {
+  "row": "composer-chat-63",
+  "title": "",
+  "pkg": "P68",
+  "evidence": "ThreadAnnouncer.tsx, lib/screenReader.ts, Chat.tsx:501",
+  "test": "display-settings.test.ts 'screen reader: status only says status...'",
+  "note": "VoiceOver not run"
+ },
+ {
+  "row": "terminal-files-01",
+  "title": "",
+  "pkg": "none",
+  "evidence": "server shell.ts:164 shellStart, term.ts",
+  "test": "term.test.ts 'spawnNodePty is a real pty...'; remoteshell.test.ts",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-02",
+  "title": "",
+  "pkg": "none",
+  "evidence": "tab/DockTerm.tsx, dock.ts:10 DOCK_MIN",
+  "test": "e2e feat-coding-terminal-cmdj.spec.ts (not run); termKeys.test.ts Mod+J",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-04",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "termGroups.ts:14 addSplit",
+  "test": "termParity.test.ts 'groups: up to four share a pane...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-09",
+  "title": "",
+  "pkg": "P45/P68",
+  "evidence": "CodingEngine.tsx:37 terminalFontSize, TermPane.tsx:70",
+  "test": "display-settings.test.ts 'typography: ... terminal shares the code font unless separate'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-10",
+  "title": "",
+  "pkg": "none",
+  "evidence": "termKeys.ts:8 termClipboardKey",
+  "test": "termKeys.test.ts 'Ctrl+Shift+C copies and Ctrl+Shift+V pastes...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-15",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "termKeys.ts:26 termPromptKey, TermView.tsx:169",
+  "test": "termParity.test.ts 'prompt keys: Mac chords edit the line...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-16",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "termLinks.ts:13, TermPane.tsx:46",
+  "test": "termParity.test.ts 'links: URLs lose trailing punctuation...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-17",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "termLinks.ts, TermPane.tsx:53",
+  "test": "termParity.test.ts 'links: paths resolve against the terminal folder, home and file://'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-20",
+  "title": "",
+  "pkg": "P45",
+  "evidence": "Terminal.tsx:95,109; shell.ts:159",
+  "test": "termlabel.test.ts 'closing hangs the shell up, then kills...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-22",
+  "title": "",
+  "pkg": "P120",
+  "evidence": "sharedterm.ts:18 shareRole, sharedGrid, read-only viewers, off by default",
+  "test": "sharedterm.test.ts; termroutes.test.ts 'terminal websocket: replay, live output, input only when it may drive'",
+  "note": "paired phone not tested live"
+ },
+ {
+  "row": "terminal-files-23",
+  "title": "",
+  "pkg": "P12",
+  "evidence": "projectactions.ts:15,38 create/settle triggers; Details.tsx:196; Terminal.tsx:81",
+  "test": "projectactions.test.ts 'runs a command with the TABS_ variables...'",
+  "note": "non-terminal runner per DECISIONS Q3"
+ },
+ {
+  "row": "terminal-files-29",
+  "title": "",
+  "pkg": "P31",
+  "evidence": "Files.tsx:373-374 menu; viewroutes.ts:157 download",
+  "test": "openInEditor.test.ts 'the tree's Open hands the OS only data files...'",
+  "note": "other entries untested"
+ },
+ {
+  "row": "terminal-files-30",
+  "title": "",
+  "pkg": "P31",
+  "evidence": "Files.tsx:347 startFileDrag, :392 draggable",
+  "test": "filesTree.test.ts 'a drop on the composer: many rows, one row...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-35",
+  "title": "",
+  "pkg": "P46",
+  "evidence": "FileViews.tsx LargeText, fileWrap setting, Files.tsx:88 :line reveal",
+  "test": "fileText.test.ts 'peaks scales...; shebangLang'; fileranges.test.ts 'legacy encodings...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-36",
+  "title": "",
+  "pkg": "P46",
+  "evidence": "Files.tsx:141 autosave, 409 guard, CRLF restore",
+  "test": "fileText.test.ts 'restoreEndings...'; fileReview.test.ts 'editor state: ... conflict...'",
+  "note": "autosave untested"
+ },
+ {
+  "row": "terminal-files-43",
+  "title": "",
+  "pkg": "P46",
+  "evidence": "FileViews.tsx:40-56 audio waveform, video, No preview card",
+  "test": "fileText.test.ts 'peaks scales to the loudest bar...'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-52",
+  "title": "",
+  "pkg": "P46",
+  "evidence": "FileViews.tsx:292-338 LargeText Load anyway; server fileranges",
+  "test": "fileranges.test.ts 'slices never split a multi-byte character...', 'flags binary and serves media only by extension'",
+  "note": ""
+ },
+ {
+  "row": "terminal-files-55",
+  "title": "",
+  "pkg": "P26",
+  "evidence": "openInEditor.ts:40,60; appChords.ts openeditor; picker",
+  "test": "openInEditor.test.ts 'a named editor opens through open -a...'; fileLink.test.ts 'JetBrains and Gateway links...'",
+  "note": "chord Mod+Shift+O not Cmd+O"
+ }
+]

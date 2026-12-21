@@ -1,0 +1,15 @@
+QF-J round 1: integrations fixes 02-11 and 13
+
+- 02 real settings path in the not-allowed message
+- 03 purge voiceprints on meeting and Bot delete (kept if another meeting uses them)
+- 04 own-mail skip compares the parsed From address
+- 05 avatars always on: stored preference module removed
+- 06 card send runs the account-allowed and Full-level gates
+- 07 outbox sweep cancels held sends when gmail_send is blocked
+- 08 timeouts on revoke, userinfo and the transcription call
+- 09 loopback ignores a callback whose state differs
+- 10 byte cap on text reads from Google
+- 11 upload queue drops non-retryable 4xx at once
+- 13 calendar_create rejects more than 20 attendees; preview no longer slices
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

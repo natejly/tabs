@@ -1,0 +1,34 @@
+{
+ "buttonPosition": {
+  "x": 12,
+  "y": 12
+ },
+ "dom": {
+  "windowRow": {
+   "x": 0,
+   "y": 0,
+   "w": 1600,
+   "h": 41
+  },
+  "topRail": {
+   "x": 84,
+   "y": 0,
+   "w": 1508,
+   "h": 41
+  },
+  "firstRailRow": {
+   "x": 12,
+   "y": 41,
+   "w": 52,
+   "h": 52
+  },
+  "vars": {
+   "--traffic-x": "12px",
+   "--traffic-cy": "19px",
+   "--traffic-w": "60px",
+   "--traffic-inset": "12px",
+   "--top-rail-cy": "19px",
+   "--rail-w": "76px"
+  }
+ }
+}

@@ -1,0 +1,506 @@
+[
+ {
+  "row": "remote-devices-01",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "desktop/src/main/backends.ts, plugins/devices/mesh.ts, ios ServersView",
+  "test": "desktop/src/main/backends.test.ts 'an old remoteServer migrates into the list...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-03",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "server plugins/devices/mesh.ts POST /api/mesh/join",
+  "test": "plugins/devices/mesh.test.ts; ios MeshTests",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-04",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "daemon/src/join.ts, cli.ts join; scripts/pair.ts",
+  "test": "daemon/src/join.test.ts 'enroll: redeems as this computer...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-05",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "plugins/devices/pairing.ts TTL/tries/limiter; revoke cascade",
+  "test": "devices/pairflow.test.ts; devices.test.ts 'devices: pairing, device-token scope, revoke...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-07",
+  "title": "",
+  "pkg": "P60",
+  "evidence": "desktop/src/main/connection.ts diagnose + Trace id; Environments.tsx:50-66 Check connection dialog",
+  "test": "desktop/src/main/connection.test.ts 'diagnose: all stages pass...' and 'a failed step skips the rest...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-09",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "devices/pairing.ts, SettingsDevices QR, joinlink, scripts/pair.ts",
+  "test": "scripts/pair.test.ts; ios JoinLinkTests",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-10",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "server/src/bind.ts listenExtra tailnet only",
+  "test": "server/src/bind.test.ts 'listenExtra reports restart required...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-14",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "devices/index.ts DeviceRow; SettingsDevices.tsx list Rename/Remove",
+  "test": "devices/devices.test.ts 'devices: pairing, device-token scope, revoke...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-17",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "PUT /api/devices/:id/name; SettingsDevices Rename",
+  "test": "devices/instances.test.ts 'routes: instance info, rename...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-21",
+  "title": "",
+  "pkg": "P81",
+  "evidence": "claude-code/balance.ts pickFreest; protocol LoadWeight; registry devices.load-balancing (unverified, off)",
+  "test": "claude-code/balance.test.ts 'picks the most free cpu and memory' and 'weights: prefer doubles...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-22",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "claude-code/machines.ts online/OFFLINE_REASON, peers.ts",
+  "test": "claude-code/peers.alwayson.integration.test.ts; machines.test.ts",
+  "note": "no measured-uptime flag"
+ },
+ {
+  "row": "remote-devices-23",
+  "title": "",
+  "pkg": "P73",
+  "evidence": "components/HostPressure.tsx heaviest list + Force stop + MachineLoad; health/host.ts",
+  "test": "health/host.test.ts 'heaviest ranks sessions by memory...'; desktop hostPressure.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-24",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "lib/sseController.ts, daemon transport.ts",
+  "test": "desktop connReliability.test.ts; daemon transport.reliability.test.ts; ios ReliabilityTests",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-26",
+  "title": "",
+  "pkg": "P77",
+  "evidence": "boathouse-browser/peek.ts; renderer lib/browserPeek.ts; ios BrowserWatchView.swift",
+  "test": "ios BrowserStreamTests; boathouse-browser/phonepeek.test.ts",
+  "note": "read-only view; coding sessions on other machines still have no browser tools"
+ },
+ {
+  "row": "remote-devices-27",
+  "title": "",
+  "pkg": "P57",
+  "evidence": "devices/ports.ts forward to 127.0.0.1, off by default",
+  "test": "devices/ports.test.ts 'a forwarded local port reaches the far end...'",
+  "note": "ports.ts:55 documents known DNS-rebinding gap sec-1-06"
+ },
+ {
+  "row": "remote-devices-28",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "claude-code/peers.ts, routes.peers.ts, devices/mesh.ts",
+  "test": "claude-code/peers.test.ts; peers.integration.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-29",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "peers.ts relay, routes.machines.ts",
+  "test": "claude-code/peers.integration.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-30",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "claude-code/move.ts, movecode.ts, handoff.ts",
+  "test": "movecode.test.ts; handoff.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-31",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "claude-code/outside.ts, outsidetools.ts",
+  "test": "outside.test.ts; outsidetools.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-34",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "plugins/notify ntfy, codenotify.ts, ownerphone.ts",
+  "test": "server/src/notify.test.ts 'push: url, headers, priority...'; codenotify.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-40",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "desktop main/notify.ts, logic.ts",
+  "test": "desktop notifyDup.test.ts 'dueNotes: ready ones go now...'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-46",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "daemon tabs/{thread,project,workflow,usage}.ts",
+  "test": "tabs.test.ts project lookup, question answers, workflow routes, since",
+  "note": "thread start/send not directly tested"
+ },
+ {
+  "row": "remote-devices-47",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "daemon tabs/misc.ts doctor, trace, theme, feedback; server plugins/tabscli",
+  "test": "tabs.test.ts doctor; tabscli.test.ts 'trace summary...'",
+  "note": "theme and feedback untested"
+ },
+ {
+  "row": "remote-devices-49",
+  "title": "",
+  "pkg": "P119",
+  "evidence": "daemon/src/memprotect.ts",
+  "test": "daemon memprotect.test.ts 'deprioritize...' and 'protect writes then removes the drop-ins...'",
+  "note": "audit called it not_applicable; built per DECISIONS"
+ },
+ {
+  "row": "remote-devices-50",
+  "title": "",
+  "pkg": "P01",
+  "evidence": "desktop main/keepAwake.ts, keepAwakeLogic.ts",
+  "test": "main/keepAwake.test.ts 'holds once while runs exist and releases when idle or disabled'",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-52",
+  "title": "",
+  "pkg": "P75",
+  "evidence": "components/UpdateEverything.tsx, Sidebar.tsx:584, lib/updates.ts",
+  "test": "desktop updates.test.ts; updaterLogic.test.ts",
+  "note": ""
+ },
+ {
+  "row": "remote-devices-53",
+  "title": "",
+  "pkg": "P78",
+  "evidence": "daemon/src/update.ts; sshenv update stages",
+  "test": "daemon update.test.ts; sshenv.test.ts 'update: installs the new runtime...'",
+  "note": "client trigger only via SSH environment"
+ },
+ {
+  "row": "remote-devices-56",
+  "title": "",
+  "pkg": "P75",
+  "evidence": "server plugins/providerupdates/*; pages/SettingsCliUpdates.tsx",
+  "test": "providerupdates.test.ts 'versions parse from CLI output...'",
+  "note": "actual update run untested"
+ },
+ {
+  "row": "settings-misc-03",
+  "title": "",
+  "pkg": "P40",
+  "evidence": "plugins/claude-code/ProjectDefaults.tsx scope + chain + Inherit; server projectdefaults.ts",
+  "test": "claude-code/projectdefaults.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-04",
+  "title": "",
+  "pkg": "P40",
+  "evidence": "settingRow.tsx:22-34 Reset to default; Settings.tsx:69-78 Restore defaults; ProjectDefaults.tsx:51-60",
+  "test": "protocol settingsDefaults.test.ts 'defaults diff: ... Restore skips Safety'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-05",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "server/src/settings.ts, secrets.ts AES-256-GCM",
+  "test": "settings.test.ts; settingsSync.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-07",
+  "title": "",
+  "pkg": "P14",
+  "evidence": "NotifySettings.tsx; registry coding.notify*; claude-code/codenotify.ts",
+  "test": "codenotify.test.ts 'a change of state says one thing...'; desktop notifyDup.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-08",
+  "title": "",
+  "pkg": "P68",
+  "evidence": "registry appearance.timestamp-format, general.timezone, bot-names, confirm-* toggles",
+  "test": "display-settings.test.ts 'time format: 24-hour and 12-hour override the locale'",
+  "note": "confirm toggles have no test"
+ },
+ {
+  "row": "settings-misc-09",
+  "title": "",
+  "pkg": "P130,P131,P132",
+  "evidence": "shared/i18n.ts, locales/*.json (10 languages), scripts/i18n.mjs; i18n/baseline.json is {}",
+  "test": "desktop i18n.test.ts 'every key a shipped locale has keeps the English placeholders...'; scripts/i18n.test.mjs",
+  "note": "translation quality not judged"
+ },
+ {
+  "row": "settings-misc-11",
+  "title": "",
+  "pkg": "P128",
+  "evidence": "components/ThemeEditor.tsx, lib/themeEditor.ts, protocol customThemes.ts",
+  "test": "customThemes.test.ts 'quick mode keeps text readable...'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-12",
+  "title": "",
+  "pkg": "P128",
+  "evidence": "protocol customThemes.ts T3 and VS Code import",
+  "test": "customThemes.test.ts 'imports a T3 file with a variant, a VS Code file, and round-trips an export'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-13",
+  "title": "",
+  "pkg": "P129",
+  "evidence": "server plugins/themes/openvsx.ts; ThemeSources.tsx",
+  "test": "themes/themes.test.ts 'Open VSX: search keeps only valid names...' (fake)",
+  "note": "real Open VSX not contacted"
+ },
+ {
+  "row": "settings-misc-15",
+  "title": "",
+  "pkg": "P129",
+  "evidence": "themes/envtheme.ts; registry appearance.environment-themes; tabs theme command",
+  "test": "themes.test.ts 'themes folder: minimal T3 file lists...'",
+  "note": "CLI command untested"
+ },
+ {
+  "row": "settings-misc-16",
+  "title": "",
+  "pkg": "P129",
+  "evidence": "themes plugin restyle tool",
+  "test": "themes.test.ts 'restyle tool: builds a theme file from few inputs and refuses external CSS'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-17",
+  "title": "",
+  "pkg": "P68",
+  "evidence": "registry appearance.chat-width, html-preview-width, text-size",
+  "test": "display-settings.test.ts 'chat and preview width presets'",
+  "note": "corner radius not a setting by P68 resolution (BACKLOG-2 section 2); the rest built"
+ },
+ {
+  "row": "settings-misc-18",
+  "title": "",
+  "pkg": "P68",
+  "evidence": "registry appearance.font, separate-fonts, prompt/code/terminal fonts",
+  "test": "display-settings.test.ts 'typography: defaults emit nothing...'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-19",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "components/Markdown.tsx remark-math + rehype-katex",
+  "test": "mathBlocks.test.ts; katexVersion.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-21",
+  "title": "",
+  "pkg": "P14",
+  "evidence": "claude-code/RowLayoutSettings.tsx; registry coding.row-layout",
+  "test": "desktop rowLayoutSettings.test.ts 'row layout editor: move between lines...'",
+  "note": "audit said not_applicable but a coding-session row editor exists"
+ },
+ {
+  "row": "settings-misc-23",
+  "title": "",
+  "pkg": "P68",
+  "evidence": "SettingsDisplay.tsx:88-96; lib/screenReader.ts",
+  "test": "display-settings.test.ts 'screen reader: status only says status...'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-26",
+  "title": "",
+  "pkg": "P15",
+  "evidence": "registry coding.auto-settle-*, coding.snooze-presets, tools.* MCP rows",
+  "test": "claude-code/lifecycle.test.ts 'auto-settle: idle days, merged PR...'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-27",
+  "title": "",
+  "pkg": "P40",
+  "evidence": "ReposSettings.tsx, WorktreeSettings.tsx, ProjectDefaults.tsx",
+  "test": "worktreesettings.test.ts; projectdefaults.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-28",
+  "title": "",
+  "pkg": "P60",
+  "evidence": "Environments.tsx, SettingsDevices.tsx Tailscale + load weights",
+  "test": "connection.test.ts; balance.test.ts",
+  "note": "no tunnel service by design"
+ },
+ {
+  "row": "settings-misc-29",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "feature built (models.reviewer, coding.writer-model, custom providers) but cited caps.loop.test.ts:20 tests PDF attachments; real coverage branchname.test.ts writerModel",
+  "test": "server providers/caps.loop.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-32",
+  "title": "",
+  "pkg": "existing",
+  "evidence": "vault/tools.ts vault_request; claude-code/secrettool.ts",
+  "test": "claude-code/secrettool.test.ts; desktop vault.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-33",
+  "title": "",
+  "pkg": "P20",
+  "evidence": "lib/secretPaste.ts, usePastedSecrets.tsx; registry chat.secret-paste",
+  "test": "desktop secretPaste.test.ts 'looksPastedKey...'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-34",
+  "title": "",
+  "pkg": "P24",
+  "evidence": "pages/Usage*.tsx; plugins/usage/{thread,range,limits,quota}.ts",
+  "test": "usage/range.test.ts; thread.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-36",
+  "title": "",
+  "pkg": "P24",
+  "evidence": "usage/limits.ts, cliLimits.ts, PlanMeter",
+  "test": "usage/limits.test.ts 'pool: the same account counts once...'; desktop usageLimitsText.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-37",
+  "title": "",
+  "pkg": "P24",
+  "evidence": "tested: usage/range.test.ts:79-96 price overrides, aliases, retention; settings.ts:479 applies prices",
+  "test": "none found",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-38",
+  "title": "",
+  "pkg": "P116",
+  "evidence": "usage/quota.ts, sources.ts, UsageSources.tsx",
+  "test": "usage/quota.test.ts 'an HTTP source on a fake server...'",
+  "note": "fake only"
+ },
+ {
+  "row": "settings-misc-39",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "daemon tabs/usage.ts; server tabscli/usage.ts",
+  "test": "tabscli.test.ts 'daily usage groups by day and model...'",
+  "note": "CLI front end itself untested"
+ },
+ {
+  "row": "settings-misc-40",
+  "title": "",
+  "pkg": "P01",
+  "evidence": "registry general.keep-awake, power-profile, pause-*; health/background.ts PROFILE_SCALE",
+  "test": "health/host.test.ts 'pausedFor...'; keepAwake.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-41",
+  "title": "",
+  "pkg": "P37",
+  "evidence": "wtcleanup tested in wtlifecycle.test.ts:17,29,38,52,59 (matchRule, rulesFor, sweepOld, sparse); runCleanup/cleanupTick untested",
+  "test": "finishflow.test.ts covers autoCleanup after merge only; wtcleanup.ts has no test",
+  "note": "sweep and retention untested"
+ },
+ {
+  "row": "settings-misc-43",
+  "title": "",
+  "pkg": "P73",
+  "evidence": "pages/Health.tsx, health/{check,summary,host,digest}.ts",
+  "test": "health/check.test.ts; host.test.ts",
+  "note": "page stays behind Dev mode per BACKLOG-2 section 2"
+ },
+ {
+  "row": "settings-misc-44",
+  "title": "",
+  "pkg": "P118",
+  "evidence": "server plugins/health/resources.ts",
+  "test": "health/resources.test.ts 'breakdown splits server side from desktop side...'",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-45",
+  "title": "",
+  "pkg": "P118",
+  "evidence": "health/otlp.ts, otlpproto.ts",
+  "test": "health/otlp.test.ts 'a fake collector receives the three payloads...'",
+  "note": "fake collector only"
+ },
+ {
+  "row": "settings-misc-50",
+  "title": "",
+  "pkg": "P123",
+  "evidence": "registry voice.models/device/idle-unload/streaming; transcription/whisper.ts download",
+  "test": "whisper.test.ts 'download: progress while streaming...'; models.test.ts",
+  "note": ""
+ },
+ {
+  "row": "settings-misc-54",
+  "title": "",
+  "pkg": "S1 (BACKLOG-2 section 0)",
+  "evidence": "pages/SettingsLabs.tsx; registry labs.*",
+  "test": "nav.test.ts 'the everyday pages, Advanced, Labs and About...'; personas.test.ts",
+  "note": "section 0 gives it no package of its own but the page exists"
+ },
+ {
+  "row": "settings-misc-55",
+  "title": "",
+  "pkg": "P75",
+  "evidence": "tested: updates.test.ts:18 'About line names each outcome', notices.test.ts; SettingsAbout.tsx has version, update, track, tabs command, database, licenses",
+  "test": "none found",
+  "note": ""
+ }
+]

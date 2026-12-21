@@ -1,0 +1,3 @@
+QF-J round 1: typecheck fix in the meetings test, spec and PR notes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

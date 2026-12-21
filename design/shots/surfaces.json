@@ -1,0 +1,2240 @@
+[
+ {
+  "id": "chat-states-message-user",
+  "group": "chat-cards",
+  "what": "Chat states gallery: User message",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-message-user.png",
+  "files": [
+   "small-light/chat-states-message-user.png",
+   "small-dark/chat-states-message-user.png",
+   "large-light/chat-states-message-user.png",
+   "large-dark/chat-states-message-user.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-message-assistant",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Assistant message",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-message-assistant.png",
+  "files": [
+   "small-light/chat-states-message-assistant.png",
+   "small-dark/chat-states-message-assistant.png",
+   "large-light/chat-states-message-assistant.png",
+   "large-dark/chat-states-message-assistant.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-message-assistant-long",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Assistant message, long Markdown with code and table",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-message-assistant-long.png",
+  "files": [
+   "small-light/chat-states-message-assistant-long.png",
+   "small-dark/chat-states-message-assistant-long.png",
+   "large-light/chat-states-message-assistant-long.png",
+   "large-dark/chat-states-message-assistant-long.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-message-assistant-streaming",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Assistant message, streaming (caret on)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-message-assistant-streaming.png",
+  "files": [
+   "small-light/chat-states-message-assistant-streaming.png",
+   "small-dark/chat-states-message-assistant-streaming.png",
+   "large-light/chat-states-message-assistant-streaming.png",
+   "large-dark/chat-states-message-assistant-streaming.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-thinking-streaming",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Thinking, streaming",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-thinking-streaming.png",
+  "files": [
+   "small-light/chat-states-thinking-streaming.png",
+   "small-dark/chat-states-thinking-streaming.png",
+   "large-light/chat-states-thinking-streaming.png",
+   "large-dark/chat-states-thinking-streaming.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-thinking-done",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Thinking, done",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-thinking-done.png",
+  "files": [
+   "small-light/chat-states-thinking-done.png",
+   "small-dark/chat-states-thinking-done.png",
+   "large-light/chat-states-thinking-done.png",
+   "large-dark/chat-states-thinking-done.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-tool-group-running",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Tool group, running",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-tool-group-running.png",
+  "files": [
+   "small-light/chat-states-tool-group-running.png",
+   "small-dark/chat-states-tool-group-running.png",
+   "large-light/chat-states-tool-group-running.png",
+   "large-dark/chat-states-tool-group-running.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-tool-group-done",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Tool group, all done",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-tool-group-done.png",
+  "files": [
+   "small-light/chat-states-tool-group-done.png",
+   "small-dark/chat-states-tool-group-done.png",
+   "large-light/chat-states-tool-group-done.png",
+   "large-dark/chat-states-tool-group-done.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-tool-group-failed",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Tool group, one failed",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-tool-group-failed.png",
+  "files": [
+   "small-light/chat-states-tool-group-failed.png",
+   "small-dark/chat-states-tool-group-failed.png",
+   "large-light/chat-states-tool-group-failed.png",
+   "large-dark/chat-states-tool-group-failed.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-tool-card-long-command",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Single tool card, long command",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-tool-card-long-command.png",
+  "files": [
+   "small-light/chat-states-tool-card-long-command.png",
+   "small-dark/chat-states-tool-card-long-command.png",
+   "large-light/chat-states-tool-card-long-command.png",
+   "large-dark/chat-states-tool-card-long-command.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-tool-group-failed-many",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Tool group, two failed",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-tool-group-failed-many.png",
+  "files": [
+   "small-light/chat-states-tool-group-failed-many.png",
+   "small-dark/chat-states-tool-group-failed-many.png",
+   "large-light/chat-states-tool-group-failed-many.png",
+   "large-dark/chat-states-tool-group-failed-many.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-tool-group-red-bot",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Red Bot: done group, then a failed group (the dots differ)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-tool-group-red-bot.png",
+  "files": [
+   "small-light/chat-states-tool-group-red-bot.png",
+   "small-dark/chat-states-tool-group-red-bot.png",
+   "large-light/chat-states-tool-group-red-bot.png",
+   "large-dark/chat-states-tool-group-red-bot.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-pending",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, pending",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-pending.png",
+  "files": [
+   "small-light/chat-states-approval-pending.png",
+   "small-dark/chat-states-approval-pending.png",
+   "large-light/chat-states-approval-pending.png",
+   "large-dark/chat-states-approval-pending.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-approved",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, approved",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-approved.png",
+  "files": [
+   "small-light/chat-states-approval-approved.png",
+   "small-dark/chat-states-approval-approved.png",
+   "large-light/chat-states-approval-approved.png",
+   "large-dark/chat-states-approval-approved.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-denied",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, denied",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-denied.png",
+  "files": [
+   "small-light/chat-states-approval-denied.png",
+   "small-dark/chat-states-approval-denied.png",
+   "large-light/chat-states-approval-denied.png",
+   "large-dark/chat-states-approval-denied.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-expired",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, expired",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-expired.png",
+  "files": [
+   "small-light/chat-states-approval-expired.png",
+   "small-dark/chat-states-approval-expired.png",
+   "large-light/chat-states-approval-expired.png",
+   "large-dark/chat-states-approval-expired.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-browser-named",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, approved browser click (server form)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-browser-named.png",
+  "files": [
+   "small-light/chat-states-approval-browser-named.png",
+   "small-dark/chat-states-approval-browser-named.png",
+   "large-light/chat-states-approval-browser-named.png",
+   "large-dark/chat-states-approval-browser-named.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-browser-legacy",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, approved browser click (saved row with a ref)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-browser-legacy.png",
+  "files": [
+   "small-light/chat-states-approval-browser-legacy.png",
+   "small-dark/chat-states-approval-browser-legacy.png",
+   "large-light/chat-states-approval-browser-legacy.png",
+   "large-dark/chat-states-approval-browser-legacy.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-browser-legacy-chrome",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, approved Chrome click (saved row with a bare number ref)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-browser-legacy-chrome.png",
+  "files": [
+   "small-light/chat-states-approval-browser-legacy-chrome.png",
+   "small-dark/chat-states-approval-browser-legacy-chrome.png",
+   "large-light/chat-states-approval-browser-legacy-chrome.png",
+   "large-dark/chat-states-approval-browser-legacy-chrome.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-placeholder",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, placeholder while the card loads",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-placeholder.png",
+  "files": [
+   "small-light/chat-states-approval-placeholder.png",
+   "small-dark/chat-states-approval-placeholder.png",
+   "large-light/chat-states-approval-placeholder.png",
+   "large-dark/chat-states-approval-placeholder.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-placeholder-resolved",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, placeholder (resolved one-liner)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-placeholder-resolved.png",
+  "files": [
+   "small-light/chat-states-approval-placeholder-resolved.png",
+   "small-dark/chat-states-approval-placeholder-resolved.png",
+   "large-light/chat-states-approval-placeholder-resolved.png",
+   "large-dark/chat-states-approval-placeholder-resolved.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-approval-browser",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Approval, browser step",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-approval-browser.png",
+  "files": [
+   "small-light/chat-states-approval-browser.png",
+   "small-dark/chat-states-approval-browser.png",
+   "large-light/chat-states-approval-browser.png",
+   "large-dark/chat-states-approval-browser.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-plan-record",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Plan card in the transcript",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-plan-record.png",
+  "files": [
+   "small-light/chat-states-plan-record.png",
+   "small-dark/chat-states-plan-record.png",
+   "large-light/chat-states-plan-record.png",
+   "large-dark/chat-states-plan-record.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-dock-collapsed",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Todo dock, collapsed",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-dock-collapsed.png",
+  "files": [
+   "small-light/chat-states-dock-collapsed.png",
+   "small-dark/chat-states-dock-collapsed.png",
+   "large-light/chat-states-dock-collapsed.png",
+   "large-dark/chat-states-dock-collapsed.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-dock-expanded",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Todo dock, expanded",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-dock-expanded.png",
+  "files": [
+   "small-light/chat-states-dock-expanded.png",
+   "small-dark/chat-states-dock-expanded.png",
+   "large-light/chat-states-dock-expanded.png",
+   "large-dark/chat-states-dock-expanded.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-dock-running",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Todo dock, running (first step)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-dock-running.png",
+  "files": [
+   "small-light/chat-states-dock-running.png",
+   "small-dark/chat-states-dock-running.png",
+   "large-light/chat-states-dock-running.png",
+   "large-dark/chat-states-dock-running.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-dock-done",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Todo dock, done (shows for 4 seconds)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-dock-done.png",
+  "files": [
+   "small-light/chat-states-dock-done.png",
+   "small-dark/chat-states-dock-done.png",
+   "large-light/chat-states-dock-done.png",
+   "large-dark/chat-states-dock-done.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-dock-needs-you",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Todo dock, needs you",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-dock-needs-you.png",
+  "files": [
+   "small-light/chat-states-dock-needs-you.png",
+   "small-dark/chat-states-dock-needs-you.png",
+   "large-light/chat-states-dock-needs-you.png",
+   "large-dark/chat-states-dock-needs-you.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-dock-stopped",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Todo dock, stopped",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-dock-stopped.png",
+  "files": [
+   "small-light/chat-states-dock-stopped.png",
+   "small-dark/chat-states-dock-stopped.png",
+   "large-light/chat-states-dock-stopped.png",
+   "large-dark/chat-states-dock-stopped.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-status-thinking",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Bot status, thinking",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-status-thinking.png",
+  "files": [
+   "small-light/chat-states-status-thinking.png",
+   "small-dark/chat-states-status-thinking.png",
+   "large-light/chat-states-status-thinking.png",
+   "large-dark/chat-states-status-thinking.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-status-working",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Bot status, working (shimmer)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-status-working.png",
+  "files": [
+   "small-light/chat-states-status-working.png",
+   "small-dark/chat-states-status-working.png",
+   "large-light/chat-states-status-working.png",
+   "large-dark/chat-states-status-working.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-status-typing",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Bot status, typing",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-status-typing.png",
+  "files": [
+   "small-light/chat-states-status-typing.png",
+   "small-dark/chat-states-status-typing.png",
+   "large-light/chat-states-status-typing.png",
+   "large-dark/chat-states-status-typing.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-status-presence",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Bot presence (Dev mode), working",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-status-presence.png",
+  "files": [
+   "small-light/chat-states-status-presence.png",
+   "small-dark/chat-states-status-presence.png",
+   "large-light/chat-states-status-presence.png",
+   "large-dark/chat-states-status-presence.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-status-watching",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Bot presence, watching a coding session (no shimmer, eyes scan)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-status-watching.png",
+  "files": [
+   "small-light/chat-states-status-watching.png",
+   "small-dark/chat-states-status-watching.png",
+   "large-light/chat-states-status-watching.png",
+   "large-dark/chat-states-status-watching.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-status-children",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Bot status, turn over while its work runs (calm, links to tasks)",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-status-children.png",
+  "files": [
+   "small-light/chat-states-status-children.png",
+   "small-dark/chat-states-status-children.png",
+   "large-light/chat-states-status-children.png",
+   "large-dark/chat-states-status-children.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-status-idle",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Bot status, idle",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-status-idle.png",
+  "files": [
+   "small-light/chat-states-status-idle.png",
+   "small-dark/chat-states-status-idle.png",
+   "large-light/chat-states-status-idle.png",
+   "large-dark/chat-states-status-idle.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-card-digest",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Digest card",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-card-digest.png",
+  "files": [
+   "small-light/chat-states-card-digest.png",
+   "small-dark/chat-states-card-digest.png",
+   "large-light/chat-states-card-digest.png",
+   "large-dark/chat-states-card-digest.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-states-card-suggestion",
+  "group": "chat-cards",
+  "what": "Chat states gallery: Suggestion card",
+  "how": "dev #chat-states gallery (ChatStatesGallery, fixtures through the real chat components)",
+  "status": "ok",
+  "file": "chat-states-card-suggestion.png",
+  "files": [
+   "small-light/chat-states-card-suggestion.png",
+   "small-dark/chat-states-card-suggestion.png",
+   "large-light/chat-states-card-suggestion.png",
+   "large-dark/chat-states-card-suggestion.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "approvals-gallery-a",
+  "group": "chat-cards",
+  "what": "Approval cards gallery (#approvals-a): email archive, calendar event, file edit",
+  "how": "dev #approvals-a gallery (ApprovalGallery)",
+  "status": "ok",
+  "file": "approvals-gallery-a.png",
+  "files": [
+   "small-light/approvals-gallery-a.png",
+   "small-dark/approvals-gallery-a.png",
+   "large-light/approvals-gallery-a.png",
+   "large-dark/approvals-gallery-a.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "approvals-gallery-b",
+  "group": "chat-cards",
+  "what": "Approval cards gallery (#approvals-b): shell command, outbound tool, delete event, fallback",
+  "how": "dev #approvals-b gallery (ApprovalGallery)",
+  "status": "ok",
+  "file": "approvals-gallery-b.png",
+  "files": [
+   "small-light/approvals-gallery-b.png",
+   "small-dark/approvals-gallery-b.png",
+   "large-light/approvals-gallery-b.png",
+   "large-dark/approvals-gallery-b.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "approvals-gallery-b-dev",
+  "group": "chat-cards",
+  "what": "Approval cards gallery (#approvals-b-dev): shell command, outbound tool, delete event, fallback, Dev mode technical details",
+  "how": "dev #approvals-b-dev gallery (ApprovalGallery)",
+  "status": "ok",
+  "file": "approvals-gallery-b-dev.png",
+  "files": [
+   "small-light/approvals-gallery-b-dev.png",
+   "small-dark/approvals-gallery-b-dev.png",
+   "large-light/approvals-gallery-b-dev.png",
+   "large-dark/approvals-gallery-b-dev.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "calendar-cal-day",
+  "group": "chat-cards",
+  "what": "Calendar day grid widget",
+  "how": "dev #calendar gallery (CalendarGallery)",
+  "status": "ok",
+  "file": "calendar-cal-day.png",
+  "files": [
+   "small-light/calendar-cal-day.png",
+   "small-dark/calendar-cal-day.png",
+   "large-light/calendar-cal-day.png",
+   "large-dark/calendar-cal-day.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "calendar-cal-week",
+  "group": "chat-cards",
+  "what": "Calendar week grid widget",
+  "how": "dev #calendar gallery (CalendarGallery)",
+  "status": "ok",
+  "file": "calendar-cal-week.png",
+  "files": [
+   "small-light/calendar-cal-week.png",
+   "small-dark/calendar-cal-week.png",
+   "large-light/calendar-cal-week.png",
+   "large-dark/calendar-cal-week.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "calendar-cal-approval",
+  "group": "chat-cards",
+  "what": "Calendar write approval card",
+  "how": "dev #calendar gallery (CalendarGallery)",
+  "status": "ok",
+  "file": "calendar-cal-approval.png",
+  "files": [
+   "small-light/calendar-cal-approval.png",
+   "small-dark/calendar-cal-approval.png",
+   "large-light/calendar-cal-approval.png",
+   "large-dark/calendar-cal-approval.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "imessage-threads",
+  "group": "chat-cards",
+  "what": "iMessage widget: threads",
+  "how": "dev #mock-imessage-threads gallery (ImsgGallery)",
+  "status": "ok",
+  "file": "imessage-threads.png",
+  "files": [
+   "small-light/imessage-threads.png",
+   "small-dark/imessage-threads.png",
+   "large-light/imessage-threads.png",
+   "large-dark/imessage-threads.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "imessage-thread",
+  "group": "chat-cards",
+  "what": "iMessage widget: thread",
+  "how": "dev #mock-imessage-thread gallery (ImsgGallery)",
+  "status": "ok",
+  "file": "imessage-thread.png",
+  "files": [
+   "small-light/imessage-thread.png",
+   "small-dark/imessage-thread.png",
+   "large-light/imessage-thread.png",
+   "large-dark/imessage-thread.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "imessage-permissions",
+  "group": "chat-cards",
+  "what": "iMessage widget: permissions",
+  "how": "dev #mock-imessage-permissions gallery (ImsgGallery)",
+  "status": "ok",
+  "file": "imessage-permissions.png",
+  "files": [
+   "small-light/imessage-permissions.png",
+   "small-dark/imessage-permissions.png",
+   "large-light/imessage-permissions.png",
+   "large-dark/imessage-permissions.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "crew-gallery",
+  "group": "shell",
+  "what": "Crewmate characters gallery (Bot avatars in every state)",
+  "how": "dev #crew gallery (CrewGallery)",
+  "status": "ok",
+  "file": "crew-gallery.png",
+  "files": [
+   "small-light/crew-gallery.png",
+   "small-dark/crew-gallery.png",
+   "large-light/crew-gallery.png",
+   "large-dark/crew-gallery.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "botid-gallery",
+  "group": "shell",
+  "what": "Bot identity pieces (picker, pills, ids) from fixtures",
+  "how": "dev #botid gallery (BotIdGallery)",
+  "status": "ok",
+  "file": "botid-gallery.png",
+  "files": [
+   "small-light/botid-gallery.png",
+   "small-dark/botid-gallery.png",
+   "large-light/botid-gallery.png",
+   "large-dark/botid-gallery.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "botid-overlap-dialog",
+  "group": "overlays-states",
+  "what": "Overlap dialog: a Bot with this job already exists",
+  "how": "dev #botid-dialog gallery (OverlapDialog)",
+  "status": "ok",
+  "file": "botid-overlap-dialog.png",
+  "files": [
+   "small-light/botid-overlap-dialog.png",
+   "small-dark/botid-overlap-dialog.png",
+   "large-light/botid-overlap-dialog.png",
+   "large-dark/botid-overlap-dialog.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "marks-gallery",
+  "group": "shell",
+  "what": "Rail mark and Crewmate in every status plus animation frame strips",
+  "how": "dev #marks gallery (MarkGallery)",
+  "status": "ok",
+  "file": "marks-gallery.png",
+  "files": [
+   "small-light/marks-gallery.png",
+   "small-dark/marks-gallery.png",
+   "large-light/marks-gallery.png",
+   "large-dark/marks-gallery.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-all",
+  "group": "overlays-states",
+  "what": "Shared primitives: buttons, selects, tabs, segmented controls, switches",
+  "how": "dev #primitives gallery (PrimitivesGallery)",
+  "status": "ok",
+  "file": "primitives-all.png",
+  "files": [
+   "small-light/primitives-all.png",
+   "small-dark/primitives-all.png",
+   "large-light/primitives-all.png",
+   "large-dark/primitives-all.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-menu",
+  "group": "overlays-states",
+  "what": "Menu opened from a button",
+  "how": "dev #primitives gallery, click [data-testid=p-menu-btn]",
+  "status": "ok",
+  "file": "primitives-menu.png",
+  "files": [
+   "small-light/primitives-menu.png",
+   "small-dark/primitives-menu.png",
+   "large-light/primitives-menu.png",
+   "large-dark/primitives-menu.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-menutrigger",
+  "group": "overlays-states",
+  "what": "Menu trigger (icon button menu)",
+  "how": "dev #primitives gallery, click [data-testid=p-menutrigger]",
+  "status": "ok",
+  "file": "primitives-menutrigger.png",
+  "files": [
+   "small-light/primitives-menutrigger.png",
+   "small-dark/primitives-menutrigger.png",
+   "large-light/primitives-menutrigger.png",
+   "large-dark/primitives-menutrigger.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-popover",
+  "group": "overlays-states",
+  "what": "Popover",
+  "how": "dev #primitives gallery, click [data-testid=p-pop-btn]",
+  "status": "ok",
+  "file": "primitives-popover.png",
+  "files": [
+   "small-light/primitives-popover.png",
+   "small-dark/primitives-popover.png",
+   "large-light/primitives-popover.png",
+   "large-dark/primitives-popover.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-confirm-danger",
+  "group": "overlays-states",
+  "what": "Destructive confirm dialog",
+  "how": "dev #primitives gallery, click [data-testid=p-confirm-danger]",
+  "status": "ok",
+  "file": "primitives-confirm-danger.png",
+  "files": [
+   "small-light/primitives-confirm-danger.png",
+   "small-dark/primitives-confirm-danger.png",
+   "large-light/primitives-confirm-danger.png",
+   "large-dark/primitives-confirm-danger.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-confirm",
+  "group": "overlays-states",
+  "what": "Confirm dialog",
+  "how": "dev #primitives gallery, click [data-testid=p-confirm]",
+  "status": "ok",
+  "file": "primitives-confirm.png",
+  "files": [
+   "small-light/primitives-confirm.png",
+   "small-dark/primitives-confirm.png",
+   "large-light/primitives-confirm.png",
+   "large-dark/primitives-confirm.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-dialog-bare",
+  "group": "overlays-states",
+  "what": "Bare dialog",
+  "how": "dev #primitives gallery, click [data-testid=p-dlg-bare]",
+  "status": "ok",
+  "file": "primitives-dialog-bare.png",
+  "files": [
+   "small-light/primitives-dialog-bare.png",
+   "small-dark/primitives-dialog-bare.png",
+   "large-light/primitives-dialog-bare.png",
+   "large-dark/primitives-dialog-bare.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-toast",
+  "group": "overlays-states",
+  "what": "Toast with Undo",
+  "how": "dev #primitives gallery, click [data-testid=p-toast]",
+  "status": "ok",
+  "file": "primitives-toast.png",
+  "files": [
+   "small-light/primitives-toast.png",
+   "small-dark/primitives-toast.png",
+   "large-light/primitives-toast.png",
+   "large-dark/primitives-toast.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-toast-error",
+  "group": "overlays-states",
+  "what": "Error toast",
+  "how": "dev #primitives gallery, click [data-testid=p-toast-err]",
+  "status": "ok",
+  "file": "primitives-toast-error.png",
+  "files": [
+   "small-light/primitives-toast-error.png",
+   "small-dark/primitives-toast-error.png",
+   "large-light/primitives-toast-error.png",
+   "large-dark/primitives-toast-error.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-toast-long",
+  "group": "overlays-states",
+  "what": "Long toast",
+  "how": "dev #primitives gallery, click [data-testid=p-toast-long]",
+  "status": "ok",
+  "file": "primitives-toast-long.png",
+  "files": [
+   "small-light/primitives-toast-long.png",
+   "small-dark/primitives-toast-long.png",
+   "large-light/primitives-toast-long.png",
+   "large-dark/primitives-toast-long.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-toast-long-error",
+  "group": "overlays-states",
+  "what": "Long error toast",
+  "how": "dev #primitives gallery, click [data-testid=p-toast-long-err]",
+  "status": "ok",
+  "file": "primitives-toast-long-error.png",
+  "files": [
+   "small-light/primitives-toast-long-error.png",
+   "small-dark/primitives-toast-long-error.png",
+   "large-light/primitives-toast-long-error.png",
+   "large-dark/primitives-toast-long-error.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-tooltip",
+  "group": "overlays-states",
+  "what": "Tooltip with shortcut badge",
+  "how": "dev #primitives gallery, hover [data-testid=p-tip-btn]",
+  "status": "ok",
+  "file": "primitives-tooltip.png",
+  "files": [
+   "small-light/primitives-tooltip.png",
+   "small-dark/primitives-tooltip.png",
+   "large-light/primitives-tooltip.png",
+   "large-dark/primitives-tooltip.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "primitives-context-menu",
+  "group": "overlays-states",
+  "what": "Context menu at the pointer",
+  "how": "dev #primitives gallery, right-click the context area",
+  "status": "ok",
+  "file": "primitives-context-menu.png",
+  "files": [
+   "small-light/primitives-context-menu.png",
+   "small-dark/primitives-context-menu.png",
+   "large-light/primitives-context-menu.png",
+   "large-dark/primitives-context-menu.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-main-chat-empty",
+  "group": "shell",
+  "what": "Main chat right after boot: empty transcript, composer, rail, top rail",
+  "how": "default window after boot (Main chat opens by itself)",
+  "status": "ok",
+  "file": "shell-main-chat-empty.png",
+  "files": [
+   "small-light/shell-main-chat-empty.png",
+   "small-dark/shell-main-chat-empty.png",
+   "large-light/shell-main-chat-empty.png",
+   "large-dark/shell-main-chat-empty.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-empty-bot",
+  "group": "overlays-states",
+  "what": "A Bot chat with no messages",
+  "how": "palette: open Bot 10",
+  "status": "ok",
+  "file": "chat-empty-bot.png",
+  "files": [
+   "small-light/chat-empty-bot.png",
+   "small-dark/chat-empty-bot.png",
+   "large-light/chat-empty-bot.png",
+   "large-dark/chat-empty-bot.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-conversation",
+  "group": "shell",
+  "what": "Bot chat with a user message and a streamed reply",
+  "how": "Bot 02, send a message to the scripted fake model",
+  "status": "ok",
+  "file": "chat-conversation.png",
+  "files": [
+   "small-light/chat-conversation.png",
+   "small-dark/chat-conversation.png",
+   "large-light/chat-conversation.png",
+   "large-dark/chat-conversation.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-streaming",
+  "group": "overlays-states",
+  "what": "A reply mid-stream: typing row and the stop control",
+  "how": "send a message and capture straight away",
+  "status": "unreachable",
+  "file": null,
+  "note": "TimeoutError: locator.waitFor: Timeout 5000ms exceeded.",
+  "files": [],
+  "bad": [
+   "small-light: TimeoutError: locator.waitFor: Timeout 5000ms exceeded.",
+   "small-dark: TimeoutError: locator.waitFor: Timeout 5000ms exceeded.",
+   "large-light: TimeoutError: locator.waitFor: Timeout 5000ms exceeded.",
+   "large-dark: TimeoutError: locator.waitFor: Timeout 5000ms exceeded."
+  ]
+ },
+ {
+  "id": "composer-focused-draft",
+  "group": "shell",
+  "what": "Composer with a multi-line draft",
+  "how": "fill the composer textarea",
+  "status": "ok",
+  "file": "composer-focused-draft.png",
+  "files": [
+   "small-light/composer-focused-draft.png",
+   "small-dark/composer-focused-draft.png",
+   "large-light/composer-focused-draft.png",
+   "large-dark/composer-focused-draft.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "composer-slash-menu",
+  "group": "overlays-states",
+  "what": "Slash command menu",
+  "how": "type / in the composer",
+  "status": "ok",
+  "file": "composer-slash-menu.png",
+  "files": [
+   "small-light/composer-slash-menu.png",
+   "small-dark/composer-slash-menu.png",
+   "large-light/composer-slash-menu.png",
+   "large-dark/composer-slash-menu.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "composer-attach-menu",
+  "group": "overlays-states",
+  "what": "Composer Attach menu",
+  "how": "click Attach",
+  "status": "unreachable",
+  "file": null,
+  "note": "TimeoutError: locator.click: Timeout 30000ms exceeded.",
+  "files": [],
+  "bad": [
+   "small-light: TimeoutError: locator.click: Timeout 30000ms exceeded.",
+   "small-dark: TimeoutError: locator.click: Timeout 30000ms exceeded.",
+   "large-light: TimeoutError: locator.click: Timeout 30000ms exceeded.",
+   "large-dark: TimeoutError: locator.click: Timeout 30000ms exceeded."
+  ]
+ },
+ {
+  "id": "composer-mode-menu",
+  "group": "overlays-states",
+  "what": "Composer mode menu (Auto / Plan / Skip permissions / Normal)",
+  "how": "click the mode button in the composer",
+  "status": "ok",
+  "file": "composer-mode-menu.png",
+  "files": [
+   "small-light/composer-mode-menu.png",
+   "small-dark/composer-mode-menu.png",
+   "large-light/composer-mode-menu.png",
+   "large-dark/composer-mode-menu.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "composer-model-picker",
+  "group": "overlays-states",
+  "what": "Model picker popover",
+  "how": "click the model button in the composer",
+  "status": "ok",
+  "file": "composer-model-picker.png",
+  "files": [
+   "small-light/composer-model-picker.png",
+   "small-dark/composer-model-picker.png",
+   "large-light/composer-model-picker.png",
+   "large-dark/composer-model-picker.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "composer-context-ring",
+  "group": "overlays-states",
+  "what": "Context ring tooltip/popover",
+  "how": "click the Context ring in the composer",
+  "status": "ok",
+  "file": "composer-context-ring.png",
+  "files": [
+   "small-light/composer-context-ring.png",
+   "small-dark/composer-context-ring.png",
+   "large-light/composer-context-ring.png",
+   "large-dark/composer-context-ring.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "chat-message-actions",
+  "group": "overlays-states",
+  "what": "Hover state of a message (actions, per-message tooltip)",
+  "how": "hover the last assistant message",
+  "status": "ok",
+  "file": "chat-message-actions.png",
+  "files": [
+   "small-light/chat-message-actions.png",
+   "small-dark/chat-message-actions.png",
+   "large-light/chat-message-actions.png",
+   "large-dark/chat-message-actions.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-approval-pending",
+  "group": "chat-cards",
+  "what": "Approval card raised by a real tool call (file write), pending",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds approval please\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-approval-pending.png",
+  "files": [
+   "small-light/card-approval-pending.png",
+   "small-dark/card-approval-pending.png",
+   "large-light/card-approval-pending.png",
+   "large-dark/card-approval-pending.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-approval-denied",
+  "group": "chat-cards",
+  "what": "The same approval after it was denied and the turn finished (resolved one-liner)",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds approval again\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-approval-denied.png",
+  "files": [
+   "small-light/card-approval-denied.png",
+   "small-dark/card-approval-denied.png",
+   "large-light/card-approval-denied.png",
+   "large-dark/card-approval-denied.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-plan-dock",
+  "group": "chat-cards",
+  "what": "Plan card in the transcript and the todo dock above the composer",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds plan now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-plan-dock.png",
+  "files": [
+   "small-light/card-plan-dock.png",
+   "small-dark/card-plan-dock.png",
+   "large-light/card-plan-dock.png",
+   "large-dark/card-plan-dock.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-typed-reply",
+  "group": "chat-cards",
+  "what": "Typed reply card (ask_owner with options)",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds ask now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-typed-reply.png",
+  "files": [
+   "small-light/card-typed-reply.png",
+   "small-dark/card-typed-reply.png",
+   "large-light/card-typed-reply.png",
+   "large-dark/card-typed-reply.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-connect-suggestion",
+  "group": "chat-cards",
+  "what": "Connect card (suggest integration)",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds connect now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-connect-suggestion.png",
+  "files": [
+   "small-light/card-connect-suggestion.png",
+   "small-dark/card-connect-suggestion.png",
+   "large-light/card-connect-suggestion.png",
+   "large-dark/card-connect-suggestion.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-tool-error",
+  "group": "chat-cards",
+  "what": "Tool row / error footer from a tool that fails (calendar with no account)",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds calendar now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-tool-error.png",
+  "files": [
+   "small-light/card-tool-error.png",
+   "small-dark/card-tool-error.png",
+   "large-light/card-tool-error.png",
+   "large-dark/card-tool-error.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-subagent",
+  "group": "chat-cards",
+  "what": "Subagent card (spawn_subagent)",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds subagent now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-subagent.png",
+  "files": [
+   "small-light/card-subagent.png",
+   "small-dark/card-subagent.png",
+   "large-light/card-subagent.png",
+   "large-dark/card-subagent.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-file-created",
+  "group": "chat-cards",
+  "what": "File-created card (file_create)",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds file now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-file-created.png",
+  "files": [
+   "small-light/card-file-created.png",
+   "small-dark/card-file-created.png",
+   "large-light/card-file-created.png",
+   "large-dark/card-file-created.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-routine-created",
+  "group": "chat-cards",
+  "what": "Routine card (routine_create), usually behind an approval",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds routine now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-routine-created.png",
+  "files": [
+   "small-light/card-routine-created.png",
+   "small-dark/card-routine-created.png",
+   "large-light/card-routine-created.png",
+   "large-dark/card-routine-created.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-canvas",
+  "group": "chat-cards",
+  "what": "Canvas created by the Bot: card in chat (the artifact opens on the Stage)",
+  "how": "Shots Bot (genui, computer, canvas on); send \"ds canvas now\" to the scripted fake model",
+  "status": "ok",
+  "file": "card-canvas.png",
+  "files": [
+   "small-light/card-canvas.png",
+   "small-dark/card-canvas.png",
+   "large-light/card-canvas.png",
+   "large-dark/card-canvas.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "stage-canvas-artifact",
+  "group": "shell",
+  "what": "Canvas artifact open as a Stage tab",
+  "how": "left open by the previous canvas card",
+  "status": "ok",
+  "file": "stage-canvas-artifact.png",
+  "files": [
+   "small-light/stage-canvas-artifact.png",
+   "small-dark/stage-canvas-artifact.png",
+   "large-light/stage-canvas-artifact.png",
+   "large-dark/stage-canvas-artifact.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-flight-comparison",
+  "group": "chat-cards",
+  "what": "Generative UI card: Flights to Lisbon",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Compare these six flights from Boston to Lisbon and let me pick one\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-flight-comparison.png",
+  "files": [
+   "small-light/card-genui-flight-comparison.png",
+   "small-dark/card-genui-flight-comparison.png",
+   "large-light/card-genui-flight-comparison.png",
+   "large-dark/card-genui-flight-comparison.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-budget-calculator",
+  "group": "chat-cards",
+  "what": "Generative UI card: Lisbon trip budget",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Build me a trip budget calculator for Lisbon with hotel, food and transport\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-budget-calculator.png",
+  "files": [
+   "small-light/card-genui-budget-calculator.png",
+   "small-dark/card-genui-budget-calculator.png",
+   "large-light/card-genui-budget-calculator.png",
+   "large-dark/card-genui-budget-calculator.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-sales-bar-chart",
+  "group": "chat-cards",
+  "what": "Generative UI card: Sales by region",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Chart our monthly sales by region as a bar chart\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-sales-bar-chart.png",
+  "files": [
+   "small-light/card-genui-sales-bar-chart.png",
+   "small-dark/card-genui-sales-bar-chart.png",
+   "large-light/card-genui-sales-bar-chart.png",
+   "large-dark/card-genui-sales-bar-chart.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-feedback-form",
+  "group": "chat-cards",
+  "what": "Generative UI card: Send feedback",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Give me a feedback form for the app that sends my answers to you\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-feedback-form.png",
+  "files": [
+   "small-light/card-genui-feedback-form.png",
+   "small-dark/card-genui-feedback-form.png",
+   "large-light/card-genui-feedback-form.png",
+   "large-dark/card-genui-feedback-form.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-big-table",
+  "group": "chat-cards",
+  "what": "Generative UI card: Inventory",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Show the whole inventory in one table\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-big-table.png",
+  "files": [
+   "small-light/card-genui-big-table.png",
+   "small-dark/card-genui-big-table.png",
+   "large-light/card-genui-big-table.png",
+   "large-dark/card-genui-big-table.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-bad-data",
+  "group": "chat-cards",
+  "what": "Generative UI card: Account summary",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Summarize my account from this data, some of it may be missing\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-bad-data.png",
+  "files": [
+   "small-light/card-genui-bad-data.png",
+   "small-dark/card-genui-bad-data.png",
+   "large-light/card-genui-bad-data.png",
+   "large-dark/card-genui-bad-data.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-code-snippet",
+  "group": "chat-cards",
+  "what": "Generative UI card: Dedupe script",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Show me a Python script that removes duplicate lines from a file\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-code-snippet.png",
+  "files": [
+   "small-light/card-genui-code-snippet.png",
+   "small-dark/card-genui-code-snippet.png",
+   "large-light/card-genui-code-snippet.png",
+   "large-dark/card-genui-code-snippet.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "card-genui-deploy-diagram",
+  "group": "chat-cards",
+  "what": "Generative UI card: Deploy pipeline",
+  "how": "Shots Bot (genui, computer, canvas on); send \"Draw a diagram of our deployment pipeline\" to the scripted fake model (genui golden prompt through ui_render)",
+  "status": "ok",
+  "file": "card-genui-deploy-diagram.png",
+  "files": [
+   "small-light/card-genui-deploy-diagram.png",
+   "small-dark/card-genui-deploy-diagram.png",
+   "large-light/card-genui-deploy-diagram.png",
+   "large-dark/card-genui-deploy-diagram.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-rail",
+  "group": "shell",
+  "what": "Sidebar / rail: Bot tiles, crew, library, settings entries",
+  "how": "crop of .rail",
+  "status": "ok",
+  "file": "shell-rail.png",
+  "files": [
+   "small-light/shell-rail.png",
+   "small-dark/shell-rail.png",
+   "large-light/shell-rail.png",
+   "large-dark/shell-rail.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-top-rail",
+  "group": "shell",
+  "what": "Top rail: Bot pill, tab strip, layout buttons",
+  "how": "crop of .top-rail",
+  "status": "ok",
+  "file": "shell-top-rail.png",
+  "files": [
+   "small-light/shell-top-rail.png",
+   "small-dark/shell-top-rail.png",
+   "large-light/shell-top-rail.png",
+   "large-dark/shell-top-rail.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-bot-context-menu",
+  "group": "overlays-states",
+  "what": "Rail Bot context menu",
+  "how": "right-click a rail Bot",
+  "status": "ok",
+  "file": "shell-bot-context-menu.png",
+  "files": [
+   "small-light/shell-bot-context-menu.png",
+   "small-dark/shell-bot-context-menu.png",
+   "large-light/shell-bot-context-menu.png",
+   "large-dark/shell-bot-context-menu.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-bot-pill-menu",
+  "group": "overlays-states",
+  "what": "Bot pill menu in the top rail",
+  "how": "right-click the Bot pill",
+  "status": "ok",
+  "file": "shell-bot-pill-menu.png",
+  "files": [
+   "small-light/shell-bot-pill-menu.png",
+   "small-dark/shell-bot-pill-menu.png",
+   "large-light/shell-bot-pill-menu.png",
+   "large-dark/shell-bot-pill-menu.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "overlay-palette-empty",
+  "group": "overlays-states",
+  "what": "Command palette (⌘K), empty query",
+  "how": "⌘K",
+  "status": "ok",
+  "file": "overlay-palette-empty.png",
+  "files": [
+   "small-light/overlay-palette-empty.png",
+   "small-dark/overlay-palette-empty.png",
+   "large-light/overlay-palette-empty.png",
+   "large-dark/overlay-palette-empty.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "overlay-palette-query",
+  "group": "overlays-states",
+  "what": "Command palette with a query and results",
+  "how": "⌘K then type \"Bot 0\"",
+  "status": "ok",
+  "file": "overlay-palette-query.png",
+  "files": [
+   "small-light/overlay-palette-query.png",
+   "small-dark/overlay-palette-query.png",
+   "large-light/overlay-palette-query.png",
+   "large-dark/overlay-palette-query.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "overlay-palette-nomatch",
+  "group": "overlays-states",
+  "what": "Command palette with no match",
+  "how": "⌘K then type gibberish",
+  "status": "ok",
+  "file": "overlay-palette-nomatch.png",
+  "files": [
+   "small-light/overlay-palette-nomatch.png",
+   "small-dark/overlay-palette-nomatch.png",
+   "large-light/overlay-palette-nomatch.png",
+   "large-dark/overlay-palette-nomatch.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "stage-panel-details",
+  "group": "shell",
+  "what": "Stage panel: Details",
+  "how": "⌘⇧I",
+  "status": "ok",
+  "file": "stage-panel-details.png",
+  "files": [
+   "small-light/stage-panel-details.png",
+   "small-dark/stage-panel-details.png",
+   "large-light/stage-panel-details.png",
+   "large-dark/stage-panel-details.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "stage-panel-library",
+  "group": "shell",
+  "what": "Stage panel: Library",
+  "how": "New tab (⌘T), Show library",
+  "status": "ok",
+  "file": "stage-panel-library.png",
+  "files": [
+   "small-light/stage-panel-library.png",
+   "small-dark/stage-panel-library.png",
+   "large-light/stage-panel-library.png",
+   "large-dark/stage-panel-library.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "stage-panel-computer",
+  "group": "shell",
+  "what": "Stage panel: Computer",
+  "how": "New tab (⌘T), Bot's computer",
+  "status": "ok",
+  "file": "stage-panel-computer.png",
+  "files": [
+   "small-light/stage-panel-computer.png",
+   "small-dark/stage-panel-computer.png",
+   "large-light/stage-panel-computer.png",
+   "large-dark/stage-panel-computer.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "stage-panel-context",
+  "group": "shell",
+  "what": "Stage panel: Context (Dev mode)",
+  "how": "Dev mode on, click the context ring",
+  "status": "ok",
+  "file": "stage-panel-context.png",
+  "files": [
+   "small-light/stage-panel-context.png",
+   "small-dark/stage-panel-context.png",
+   "large-light/stage-panel-context.png",
+   "large-dark/stage-panel-context.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "stage-library-empty",
+  "group": "overlays-states",
+  "what": "Library panel for a Bot with no files (empty state)",
+  "how": "Bot 11, Library panel",
+  "status": "ok",
+  "file": "stage-library-empty.png",
+  "files": [
+   "small-light/stage-library-empty.png",
+   "small-dark/stage-library-empty.png",
+   "large-light/stage-library-empty.png",
+   "large-dark/stage-library-empty.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "stage-new-tab-page",
+  "group": "browser",
+  "what": "New tab page (in the Stage) with its rows: start coding, library, computer, search field",
+  "how": "⌘T",
+  "status": "ok",
+  "file": "stage-new-tab-page.png",
+  "files": [
+   "small-light/stage-new-tab-page.png",
+   "small-dark/stage-new-tab-page.png",
+   "large-light/stage-new-tab-page.png",
+   "large-dark/stage-new-tab-page.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "layout-full",
+  "group": "shell",
+  "what": "Layout: full with the New tab showing",
+  "how": "top rail layout button (full)",
+  "status": "ok",
+  "file": "layout-full.png",
+  "files": [
+   "small-light/layout-full.png",
+   "small-dark/layout-full.png",
+   "large-light/layout-full.png",
+   "large-dark/layout-full.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "layout-hidden",
+  "group": "shell",
+  "what": "Layout: hidden with the New tab showing",
+  "how": "top rail layout button (hidden)",
+  "status": "ok",
+  "file": "layout-hidden.png",
+  "files": [
+   "small-light/layout-hidden.png",
+   "small-dark/layout-hidden.png",
+   "large-light/layout-hidden.png",
+   "large-dark/layout-hidden.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "layout-split",
+  "group": "shell",
+  "what": "Layout: split with the New tab showing",
+  "how": "top rail layout button (split)",
+  "status": "ok",
+  "file": "layout-split.png",
+  "files": [
+   "small-light/layout-split.png",
+   "small-dark/layout-split.png",
+   "large-light/layout-split.png",
+   "large-dark/layout-split.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-crew-chat",
+  "group": "shell",
+  "what": "Crew (group chat)",
+  "how": "rail crew tile",
+  "status": "ok",
+  "file": "shell-crew-chat.png",
+  "files": [
+   "small-light/shell-crew-chat.png",
+   "small-dark/shell-crew-chat.png",
+   "large-light/shell-crew-chat.png",
+   "large-dark/shell-crew-chat.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-bot-editor-general",
+  "group": "settings",
+  "what": "Bot editor, General tab",
+  "how": "rail Bot menu, Bot settings",
+  "status": "ok",
+  "file": "shell-bot-editor-general.png",
+  "files": [
+   "small-light/shell-bot-editor-general.png",
+   "small-dark/shell-bot-editor-general.png",
+   "large-light/shell-bot-editor-general.png",
+   "large-dark/shell-bot-editor-general.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-bot-editor-proactivity",
+  "group": "settings",
+  "what": "Bot editor, Proactivity tab",
+  "how": "Bot editor tab",
+  "status": "ok",
+  "file": "shell-bot-editor-proactivity.png",
+  "files": [
+   "small-light/shell-bot-editor-proactivity.png",
+   "small-dark/shell-bot-editor-proactivity.png",
+   "large-light/shell-bot-editor-proactivity.png",
+   "large-dark/shell-bot-editor-proactivity.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-bot-editor-memory",
+  "group": "settings",
+  "what": "Bot editor, Memory tab",
+  "how": "Bot editor tab",
+  "status": "ok",
+  "file": "shell-bot-editor-memory.png",
+  "files": [
+   "small-light/shell-bot-editor-memory.png",
+   "small-dark/shell-bot-editor-memory.png",
+   "large-light/shell-bot-editor-memory.png",
+   "large-dark/shell-bot-editor-memory.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-bot-editor-routines",
+  "group": "settings",
+  "what": "Bot editor, Routines tab",
+  "how": "Bot editor tab",
+  "status": "ok",
+  "file": "shell-bot-editor-routines.png",
+  "files": [
+   "small-light/shell-bot-editor-routines.png",
+   "small-dark/shell-bot-editor-routines.png",
+   "large-light/shell-bot-editor-routines.png",
+   "large-dark/shell-bot-editor-routines.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "shell-bot-editor-spending",
+  "group": "settings",
+  "what": "Bot editor, Spending tab",
+  "how": "Bot editor tab",
+  "status": "ok",
+  "file": "shell-bot-editor-spending.png",
+  "files": [
+   "small-light/shell-bot-editor-spending.png",
+   "small-dark/shell-bot-editor-spending.png",
+   "large-light/shell-bot-editor-spending.png",
+   "large-dark/shell-bot-editor-spending.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-general",
+  "group": "settings",
+  "what": "Settings page: General",
+  "how": "Settings nav, General",
+  "status": "ok",
+  "file": "settings-general.png",
+  "files": [
+   "small-light/settings-general.png",
+   "small-dark/settings-general.png",
+   "large-light/settings-general.png",
+   "large-dark/settings-general.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-backends",
+  "group": "settings",
+  "what": "Settings page: Serving",
+  "how": "Settings nav, Serving",
+  "status": "ok",
+  "file": "settings-backends.png",
+  "files": [
+   "small-light/settings-backends.png",
+   "small-dark/settings-backends.png",
+   "large-light/settings-backends.png",
+   "large-dark/settings-backends.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-models",
+  "group": "settings",
+  "what": "Settings page: Models",
+  "how": "Settings nav, Models",
+  "status": "ok",
+  "file": "settings-models.png",
+  "files": [
+   "small-light/settings-models.png",
+   "small-dark/settings-models.png",
+   "large-light/settings-models.png",
+   "large-dark/settings-models.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-safety",
+  "group": "settings",
+  "what": "Settings page: Safety",
+  "how": "Settings nav, Safety",
+  "status": "ok",
+  "file": "settings-safety.png",
+  "files": [
+   "small-light/settings-safety.png",
+   "small-dark/settings-safety.png",
+   "large-light/settings-safety.png",
+   "large-dark/settings-safety.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-connections",
+  "group": "settings",
+  "what": "Settings page: Connections",
+  "how": "Settings nav, Connections",
+  "status": "ok",
+  "file": "settings-connections.png",
+  "files": [
+   "small-light/settings-connections.png",
+   "small-dark/settings-connections.png",
+   "large-light/settings-connections.png",
+   "large-dark/settings-connections.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-shortcuts",
+  "group": "settings",
+  "what": "Settings page: Shortcuts",
+  "how": "Settings nav, Shortcuts",
+  "status": "ok",
+  "file": "settings-shortcuts.png",
+  "files": [
+   "small-light/settings-shortcuts.png",
+   "small-dark/settings-shortcuts.png",
+   "large-light/settings-shortcuts.png",
+   "large-dark/settings-shortcuts.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-advanced",
+  "group": "settings",
+  "what": "Settings page: Advanced",
+  "how": "Settings nav, Advanced",
+  "status": "ok",
+  "file": "settings-advanced.png",
+  "files": [
+   "small-light/settings-advanced.png",
+   "small-dark/settings-advanced.png",
+   "large-light/settings-advanced.png",
+   "large-dark/settings-advanced.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-models-coding-agents",
+  "group": "settings",
+  "what": "Settings > Models with Coding agents expanded",
+  "how": "Models, open Coding agents",
+  "status": "ok",
+  "file": "settings-models-coding-agents.png",
+  "files": [
+   "small-light/settings-models-coding-agents.png",
+   "small-dark/settings-models-coding-agents.png",
+   "large-light/settings-models-coding-agents.png",
+   "large-dark/settings-models-coding-agents.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-models-usage",
+  "group": "settings",
+  "what": "Settings > Models usage view",
+  "how": "Models, See usage",
+  "status": "ok",
+  "file": "settings-models-usage.png",
+  "files": [
+   "small-light/settings-models-usage.png",
+   "small-dark/settings-models-usage.png",
+   "large-light/settings-models-usage.png",
+   "large-dark/settings-models-usage.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-search",
+  "group": "overlays-states",
+  "what": "Settings search results",
+  "how": "type in the Search settings box",
+  "status": "ok",
+  "file": "settings-search.png",
+  "files": [
+   "small-light/settings-search.png",
+   "small-dark/settings-search.png",
+   "large-light/settings-search.png",
+   "large-dark/settings-search.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-search-empty",
+  "group": "overlays-states",
+  "what": "Settings search with no results",
+  "how": "type nonsense in the Search settings box",
+  "status": "ok",
+  "file": "settings-search-empty.png",
+  "files": [
+   "small-light/settings-search-empty.png",
+   "small-dark/settings-search-empty.png",
+   "large-light/settings-search-empty.png",
+   "large-dark/settings-search-empty.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-advanced-tuning",
+  "group": "settings",
+  "what": "Settings page (Dev mode): Agent tuning",
+  "how": "Dev mode on, Settings nav, Agent tuning",
+  "status": "ok",
+  "file": "settings-advanced-tuning.png",
+  "files": [
+   "small-light/settings-advanced-tuning.png",
+   "small-dark/settings-advanced-tuning.png",
+   "large-light/settings-advanced-tuning.png",
+   "large-dark/settings-advanced-tuning.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-advanced-engines",
+  "group": "settings",
+  "what": "Settings page (Dev mode): Engines & Macs",
+  "how": "Dev mode on, Settings nav, Engines & Macs",
+  "status": "ok",
+  "file": "settings-advanced-engines.png",
+  "files": [
+   "small-light/settings-advanced-engines.png",
+   "small-dark/settings-advanced-engines.png",
+   "large-light/settings-advanced-engines.png",
+   "large-dark/settings-advanced-engines.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-advanced-server",
+  "group": "settings",
+  "what": "Settings page (Dev mode): Server & logs",
+  "how": "Dev mode on, Settings nav, Server & logs",
+  "status": "ok",
+  "file": "settings-advanced-server.png",
+  "files": [
+   "small-light/settings-advanced-server.png",
+   "small-dark/settings-advanced-server.png",
+   "large-light/settings-advanced-server.png",
+   "large-dark/settings-advanced-server.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "settings-general-dev",
+  "group": "settings",
+  "what": "Settings > General with Dev mode on (extra rows)",
+  "how": "Dev mode on, General",
+  "status": "ok",
+  "file": "settings-general-dev.png",
+  "files": [
+   "small-light/settings-general-dev.png",
+   "small-dark/settings-general-dev.png",
+   "large-light/settings-general-dev.png",
+   "large-dark/settings-general-dev.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "onboarding-step-1",
+  "group": "overlays-states",
+  "what": "First-run setup wizard, step 1",
+  "how": "Settings > General > Run setup again, then the primary button each step",
+  "status": "ok",
+  "file": "onboarding-step-1.png",
+  "files": [
+   "small-light/onboarding-step-1.png",
+   "small-dark/onboarding-step-1.png",
+   "large-light/onboarding-step-1.png",
+   "large-dark/onboarding-step-1.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "onboarding-step-2",
+  "group": "overlays-states",
+  "what": "First-run setup wizard, step 2",
+  "how": "Settings > General > Run setup again, then the primary button each step",
+  "status": "ok",
+  "file": "onboarding-step-2.png",
+  "files": [
+   "small-light/onboarding-step-2.png",
+   "small-dark/onboarding-step-2.png",
+   "large-light/onboarding-step-2.png",
+   "large-dark/onboarding-step-2.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-new-tab-typing",
+  "group": "browser",
+  "what": "New tab page with a query typed: omnibox suggestions list",
+  "how": "⌘T, type \"tabs\" in the address field",
+  "status": "ok",
+  "file": "browser-new-tab-typing.png",
+  "files": [
+   "small-light/browser-new-tab-typing.png",
+   "small-dark/browser-new-tab-typing.png",
+   "large-light/browser-new-tab-typing.png",
+   "large-dark/browser-new-tab-typing.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-web-tab",
+  "group": "browser",
+  "what": "A web tab with the address bar, toolbar and page",
+  "how": "New tab field, type a local URL, Enter",
+  "status": "ok",
+  "file": "browser-web-tab.png",
+  "files": [
+   "small-light/browser-web-tab.png",
+   "small-dark/browser-web-tab.png",
+   "large-light/browser-web-tab.png",
+   "large-dark/browser-web-tab.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-address-focused",
+  "group": "browser",
+  "what": "Address bar focused with the URL selected",
+  "how": "click the omnibox in the web toolbar",
+  "status": "ok",
+  "file": "browser-address-focused.png",
+  "files": [
+   "small-light/browser-address-focused.png",
+   "small-dark/browser-address-focused.png",
+   "large-light/browser-address-focused.png",
+   "large-dark/browser-address-focused.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-address-suggestions",
+  "group": "browser",
+  "what": "Address bar with a typed query and suggestions dropdown",
+  "how": "type \"sample\" in the web toolbar omnibox",
+  "status": "ok",
+  "file": "browser-address-suggestions.png",
+  "files": [
+   "small-light/browser-address-suggestions.png",
+   "small-dark/browser-address-suggestions.png",
+   "large-light/browser-address-suggestions.png",
+   "large-dark/browser-address-suggestions.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-tab-strip-multi",
+  "group": "browser",
+  "what": "Tab strip with several tabs (web, Library, New tab)",
+  "how": "open a Library tab and a New tab beside the web tab",
+  "status": "ok",
+  "file": "browser-tab-strip-multi.png",
+  "files": [
+   "small-light/browser-tab-strip-multi.png",
+   "small-dark/browser-tab-strip-multi.png",
+   "large-light/browser-tab-strip-multi.png",
+   "large-dark/browser-tab-strip-multi.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-tab-strip-window",
+  "group": "browser",
+  "what": "Whole window with several tabs open",
+  "how": "same as browser-tab-strip-multi",
+  "status": "ok",
+  "file": "browser-tab-strip-window.png",
+  "files": [
+   "small-light/browser-tab-strip-window.png",
+   "small-dark/browser-tab-strip-window.png",
+   "large-light/browser-tab-strip-window.png",
+   "large-dark/browser-tab-strip-window.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-load-error",
+  "group": "overlays-states",
+  "what": "Web tab that cannot load (connection refused)",
+  "how": "navigate to 127.0.0.1:9 in a new tab",
+  "status": "ok",
+  "file": "browser-load-error.png",
+  "files": [
+   "small-light/browser-load-error.png",
+   "small-dark/browser-load-error.png",
+   "large-light/browser-load-error.png",
+   "large-dark/browser-load-error.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-tab-menu",
+  "group": "overlays-states",
+  "what": "Tab context menu",
+  "how": "right-click a tab chip",
+  "status": "ok",
+  "file": "browser-tab-menu.png",
+  "files": [
+   "small-light/browser-tab-menu.png",
+   "small-dark/browser-tab-menu.png",
+   "large-light/browser-tab-menu.png",
+   "large-dark/browser-tab-menu.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-layout-full",
+  "group": "browser",
+  "what": "Web tab in the full layout",
+  "how": "layout button (full)",
+  "status": "ok",
+  "file": "browser-layout-full.png",
+  "files": [
+   "small-light/browser-layout-full.png",
+   "small-dark/browser-layout-full.png",
+   "large-light/browser-layout-full.png",
+   "large-dark/browser-layout-full.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-layout-hidden",
+  "group": "browser",
+  "what": "Web tab in the hidden layout",
+  "how": "layout button (hidden)",
+  "status": "ok",
+  "file": "browser-layout-hidden.png",
+  "files": [
+   "small-light/browser-layout-hidden.png",
+   "small-dark/browser-layout-hidden.png",
+   "large-light/browser-layout-hidden.png",
+   "large-dark/browser-layout-hidden.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "browser-layout-split",
+  "group": "browser",
+  "what": "Web tab in the split layout",
+  "how": "layout button (split)",
+  "status": "ok",
+  "file": "browser-layout-split.png",
+  "files": [
+   "small-light/browser-layout-split.png",
+   "small-dark/browser-layout-split.png",
+   "large-light/browser-layout-split.png",
+   "large-dark/browser-layout-split.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "coding-sessions-panel",
+  "group": "coding",
+  "what": "Sessions panel listing the stubbed session",
+  "how": "New tab, Start coding session (fetch stub for session s1; no engine)",
+  "status": "ok",
+  "file": "coding-sessions-panel.png",
+  "files": [
+   "small-light/coding-sessions-panel.png",
+   "small-dark/coding-sessions-panel.png",
+   "large-light/coding-sessions-panel.png",
+   "large-dark/coding-sessions-panel.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "coding-session-tab",
+  "group": "coding",
+  "what": "Coding session tab (header, timeline, composer, statusline)",
+  "how": "click the session row in the Sessions panel (stubbed idle session: empty event list)",
+  "status": "ok",
+  "file": "coding-session-tab.png",
+  "files": [
+   "small-light/coding-session-tab.png",
+   "small-dark/coding-session-tab.png",
+   "large-light/coding-session-tab.png",
+   "large-dark/coding-session-tab.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "coding-panes",
+  "group": "coding",
+  "what": "Timeline / diff / files panes inside the coding session",
+  "how": "role=tab inside code-session",
+  "status": "unreachable",
+  "file": null,
+  "note": "the stubbed session exposes no role=tab control",
+  "files": [],
+  "bad": [
+   "small-light: the stubbed session exposes no role=tab control",
+   "small-dark: the stubbed session exposes no role=tab control",
+   "large-light: the stubbed session exposes no role=tab control",
+   "large-dark: the stubbed session exposes no role=tab control"
+  ]
+ },
+ {
+  "id": "coding-terminal-dock",
+  "group": "coding",
+  "what": "Docked terminal in the coding tab",
+  "how": "⌘J (stubbed shell answers with a prompt)",
+  "status": "ok",
+  "file": "coding-terminal-dock.png",
+  "files": [
+   "small-light/coding-terminal-dock.png",
+   "small-dark/coding-terminal-dock.png",
+   "large-light/coding-terminal-dock.png",
+   "large-dark/coding-terminal-dock.png"
+  ],
+  "bad": []
+ },
+ {
+  "id": "coding-details",
+  "group": "coding",
+  "what": "Session details (machine, branch, changes)",
+  "how": "details toggle in the coding tab",
+  "status": "ok",
+  "file": "coding-details.png",
+  "files": [
+   "small-light/coding-details.png",
+   "small-dark/coding-details.png",
+   "large-light/coding-details.png",
+   "large-dark/coding-details.png"
+  ],
+  "bad": []
+ }
+]

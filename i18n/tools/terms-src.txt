@@ -1,0 +1,236 @@
+Tabs|K|The product name; the app itself, never translated or inflected.
+Bot|K|A user-made AI assistant in Tabs, with its own chat, Library, tools and settings. Kept in English per C11 and the Spanish catalog; plural Bots.
+Crew|K|A group of Bots chatting together as one group chat; kept in English. A member is a Crewmate (character name, not a UI label).
+Dev mode|K|The power-user switch in Settings that reveals raw output, errors and advanced options; always written Dev mode (CLAUDE.md).
+Liquid Glass|K|The frosted, translucent window look (Apple's design name); a theme/appearance option.
+Claude Code|K|Anthropic's coding agent CLI that Tabs can run as a coding engine; product name.
+Codex|K|OpenAI's coding agent CLI available as a coding engine; product name.
+Cursor|K|Cursor's coding agent, an engine option; product name.
+OpenCode|K|An open-source coding agent used as an engine; product name.
+Claude|K|Anthropic's model family and the provider name.
+GitHub|K|Git hosting service; product name.
+GitLab|K|Git hosting service; product name.
+Google Drive|K|Google's cloud file storage, used for Library backup; product name.
+Google|K|Account and service provider name (sign-in, Calendar, Gmail).
+1Password|K|Password manager Tabs can read secrets from; product name.
+MCP|K|Model Context Protocol, the standard for plugging tools and servers into an agent; acronym stays.
+Chrome|K|Google's browser (import of cookies and logins); product name.
+macOS|K|Apple's operating system name.
+Mac|K|The user's computer as a product name.
+Keychain|K|macOS secret store that seals saved tokens.
+iPhone|K|The phone app companion platform; product name.
+Settings|The preferences area of the app (opened with the comma shortcut), with pages such as Appearance and Models.
+Library|Per-Bot shelf of saved files, canvases and notes; also a segment of the Stage panel. Es: Biblioteca.
+Stage|The side panel next to the chat that holds browser tabs, files, canvases and previews. Spanish kept it English; a native word is acceptable if clear.
+session|One coding task conversation with an agent, in a folder or worktree; has a status (running, waiting, settled).
+settled|A finished session nobody touched for a while, moved out of the active list (Es: Cerradas).
+worktree|A separate git working folder for a branch so an agent's edits do not touch the main checkout. Loanword usually fine.
+branch|A git branch.
+commit|A git commit (noun) or to commit changes (verb).
+merge|Combine a branch into another in git.
+pull request|A proposed change on GitHub/GitLab to review and merge; abbreviation PR.
+PR|Short for pull request.
+diff|The view of line changes between two versions of a file.
+checkout|Switch the working folder to a branch (git checkout).
+push|Send commits to the remote (git push).
+pull|Fetch and merge remote commits (git pull).
+repository|A git project folder with history; short form repo.
+remote|The server copy of a repository, such as origin.
+stage (git)|Mark changes to be included in the next commit; not the Stage panel.
+stash|Set changes aside in git temporarily.
+rebase|Replay commits on another base in git.
+conflict|Overlapping edits git cannot merge on its own.
+workspace|The folder or project area an agent may read and write; a workspace-only sandbox cannot leave it.
+project|A folder of code registered in Tabs, with its own engines, MCP servers and skills.
+thread|A conversation line in chat; a Bot has one main chat, and replies can branch into threads.
+chat|The conversation view with a Bot or Crew.
+message|One item in a chat; also an email or text in connected apps.
+reply|An answer from a Bot, or to reply to a message.
+composer|The text box at the bottom of the chat where the user types and attaches things.
+prompt|The instruction text sent to a model.
+agent|An AI worker that takes steps with tools; Bot is the user-facing name, agent is used for coding engines and subagents.
+subagent|A helper agent a Bot or session starts for a sub-task.
+engine|The coding agent that runs a session (Claude Code, Codex, Cursor, OpenCode).
+model|The AI language model that answers (e.g. Sonnet); picked in a model picker.
+provider|The company or service that serves models (Anthropic, OpenAI, Fireworks) or other integrations.
+Background model|The cheap model used for small jobs such as titles and checks; a Settings label.
+API key|A secret string that identifies the user to a provider's API.
+token|A secret credential (access token); also a unit of model text for usage and limits. Meaning depends on context: see usages.
+tokens (usage)|Units of text counted for model use and cost.
+context|How much conversation the model can hold at once (context window); also surrounding information passed to a model.
+approval|A request that pauses a Bot until the user allows or denies an action.
+approve|Allow a requested action to run.
+deny|Refuse a requested action.
+allow|Permit an action, sometimes always for that kind.
+Always allow|Approve an action now and automatically for future requests of the same kind.
+skip permissions|Run an agent without asking for approval before each action; risky, shown with a warning.
+permission|A right a Bot or session has (read files, use network, etc.).
+sandbox|A restricted environment that limits file and network access for commands.
+tool|A capability a Bot can call (read a file, browse, run a command).
+tool call|One use of a tool by an agent.
+plugin|An add-on that gives Tabs a feature (integrations, routines, memory).
+skill|A reusable instruction pack an agent can load; kept lowercase, loanword ok.
+routine|A scheduled or triggered recurring job a Bot runs on its own (Es: rutina).
+job|A scheduled or background task.
+schedule|When a routine runs; also to set that time.
+hook|A script or action run on an event such as a tool call.
+slash command|A command typed with / in the composer.
+shortcut|A keyboard shortcut.
+terminal|The built-in command line panel.
+command|A shell command or a menu/palette command (check usage).
+command palette|The searchable list of actions opened by a shortcut.
+sidebar|The left list of Bots, sessions and chats.
+panel|A side area in a window.
+tab|A page or document tab in the Stage or browser strip (not the product Tabs).
+browser|The built-in web browser inside Tabs where Bots and the user open pages.
+page|A web page, or a Settings page.
+bookmark|A saved web address.
+download|A file saved from the web; also to save one.
+history|Past pages visited or past conversation.
+cookie|Small site data kept by the browser; imported from Chrome.
+address bar|The omnibox field where a web address or search is typed.
+omnibox|The combined address and search field.
+link|A web link.
+URL|A web address.
+site|A website.
+sign in|Authenticate to an account (Es: Iniciar sesión).
+sign out|End the account session.
+login|Saved website credentials, or the act of signing in.
+account|A user's identity with a service (Google, GitHub).
+password|A secret used to sign in; never typed by Bots.
+vault|Sealed local store for secrets and passwords.
+secret|A stored credential value that Bots never see.
+passkey|A passwordless sign-in credential.
+connect|Link Tabs to an account or service.
+integration|A connected outside service (Gmail, Calendar, Linear).
+import|Bring data in, such as cookies or settings.
+export|Save data out to a file.
+backup|A copy of data kept elsewhere (Library backup to Drive).
+restore|Bring data back from a backup, or reopen something closed.
+sync|Keep data matched across devices.
+device|A phone or computer paired with Tabs.
+computer|The user's Mac, or a machine a Bot controls.
+host|The computer running the server; also a git host.
+server|The Tabs process that runs Bots and holds data.
+local|On this computer, not in the cloud.
+cloud|Hosted remotely.
+SSH|Secure shell remote login; acronym stays.
+environment|A place where code runs (local, SSH, container).
+container|An isolated runtime environment (Apple container).
+daemon|A background helper process.
+notification|A system alert from the app.
+toast|A short pop-up message that disappears by itself.
+banner|A strip of text across the top of a view.
+dialog|A pop-up window that asks or informs.
+card|A boxed item in chat (approval card, delivered card).
+widget|A small live panel in Stage or Home.
+canvas|A document-like board a Bot draws or writes on in the Library.
+artifact|A generated document or page saved from a chat.
+file|A document on disk.
+folder|A directory on disk.
+path|A file or folder location.
+attachment|A file added to a message.
+image|A picture.
+screenshot|An image of the screen.
+preview|A rendered view of a file or page before opening it.
+viewer|The panel that shows a file (image, PDF, Office).
+editor|The place where text or code is edited.
+search|Find text or items; also a search field.
+filter|Narrow a list.
+sort|Order a list.
+group|A set of items shown together.
+pin|Keep an item at the top; pinned items.
+archive|Move out of the way without deleting (archived).
+delete|Remove permanently or to trash; check usage.
+remove|Take an item out of a list without deleting its data.
+trash|The recoverable place where deleted items go.
+undo|Reverse the last action.
+reset|Return a setting to its default.
+default|The standard value used unless changed.
+enabled|Turned on.
+disabled|Turned off or unavailable.
+on / off|The state of a switch.
+optional|Not required.
+required|Must be filled in.
+unverified|Built but not yet tested against a real account.
+draft|An unsent or unfinished message or document.
+Ready|A status word: nothing running, waiting for you.
+Running|A status: work in progress.
+Waiting|A status: paused for the user, often for an approval.
+Failed|A status: stopped by an error.
+Stopped|A status: halted by the user.
+Done|A status: finished.
+Stop|The button that halts a running reply or session.
+Run|Start a command, session or routine.
+Resume|Continue a paused or interrupted session.
+Retry|Try again after a failure.
+Cancel|Close without applying.
+Save|Store changes.
+Apply|Put changes into effect.
+Open|Open an item (verb); also state open.
+Close|Close a window or tab (verb); not near.
+Copy|Copy to the clipboard (verb).
+Paste|Insert from the clipboard.
+Edit|Change an item.
+Rename|Change a name.
+Add|Add an item to a list.
+Create|Make a new item.
+New|A new item.
+Send|Send a message.
+Review|Look over changes (verb), or the review view; also status Reviewed.
+Plan|A step list written before work starts (noun), or plan mode.
+Plan first|A setting: the agent writes a plan and waits for approval before acting.
+Ask|Mode where a Bot asks before acting; also to ask a question.
+Auto|Mode where a Bot acts without asking for allowed actions.
+mode|A way of working (Ask, Plan, Auto).
+turn|One exchange: the user's message and the Bot's whole reply; a run that ends.
+step|One action within a turn.
+run|One execution of a Bot's work (noun).
+usage|How much model use and cost has been spent.
+limit|A cap on use or size.
+cost|Money spent on model use.
+cache|Stored copy that speeds repeated model calls.
+memory|Facts a Bot keeps about the user or work between chats.
+instructions|Standing guidance given to a Bot.
+persona|A Bot's character and style.
+avatar|The animated character shown for a Bot.
+theme|A color and style scheme (light, dark, custom).
+appearance|Settings page for theme, density and language.
+language|The interface language.
+font|Typeface.
+density|How tightly the interface is spaced.
+zoom|Scale of a page or the interface.
+dark mode|Dark appearance.
+light mode|Light appearance.
+meeting|A live call a Bot joins or records, with notes.
+transcript|The written text of audio or of a chat.
+microphone|Audio input device.
+voice|Speech input or spoken replies.
+read aloud|Speaking a reply out loud.
+calendar|A schedule of events (Google Calendar).
+email|Mail messages (Gmail).
+phone|The paired iPhone, or the phone number.
+notes|Written notes or meeting notes.
+Home|The start view with widgets and Bots.
+onboarding|The first-run setup flow.
+update|A new app version (noun); to install it (verb).
+version|A release number.
+channel|An update stream such as stable or beta.
+diagnostics|Self-check pages and logs for troubleshooting.
+log|A record of events; also to record.
+health|Status of the app and its parts.
+error|A failure message.
+warning|A caution message.
+issue|A tracker item (Linear, GitHub issues); also a problem.
+task|A unit of work given to an agent.
+checks|Automated test and build results on a pull request.
+build|Compile a project, or a numbered app build.
+test|Run tests, or a test case.
+lint|Automatic style checks of code.
+code|Source code.
+snippet|A short piece of code or text.
+markdown|A lightweight text format used in replies and documents.
+slide|A presentation page.
+sheet|A spreadsheet.
+column|A table column.
+row|A table row.

@@ -1,0 +1,36 @@
+{
+ "main": {
+  "force24": false,
+  "force12": false,
+  "force24str": "",
+  "languages": [
+   "en-US"
+  ],
+  "locale": "en-US",
+  "reducedTransparency": false,
+  "highContrast": false
+ },
+ "dom": {
+  "htmlClass": "darwin vibrant",
+  "forceKey": "true",
+  "hasFocus": true,
+  "times": [],
+  "activeRow": {
+   "cls": "rail-tile rail-bot active",
+   "bg": "color(srgb 0.952941 0.552941 0.760784 / 0.14)",
+   "color": "rgba(0, 0, 0, 0.847)"
+  },
+  "tokens": {
+   "--sel-bg": "#0071ed",
+   "--sel-fg": "#ffffff",
+   "--sel-bg-inactive": "#dcdcdc",
+   "--ctl-accent": "#007aff",
+   "--accent": "#007aff",
+   "--border": "#0000001a",
+   "--sys-separator": "#0000001a"
+  },
+  "mediaRT": false,
+  "mediaContrast": false,
+  "backdropFilters": []
+ }
+}

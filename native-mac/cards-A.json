@@ -1,0 +1,642 @@
+[
+ {
+  "id": "A-01",
+  "shot": "native-mac/shots/before/quick-entry__glass-light.png",
+  "region": "whole Quick entry window",
+  "issue": "Window is an opaque grey frame with a second lighter rectangle inside it: vibrancy panel plus an inset square card with its own square corners. The input has a hard rectangular focus ring, the Bot chip is a glossy pill, and the card does not fill the window. Reads as a web page in a window, not Spotlight.",
+  "nativeTarget": "Spotlight/Raycast style: one rounded vibrancy HUD panel, a single search field with no inner box, large 22pt system text, no focus ring, small kbd hints.",
+  "fix": "Make .quick-card transparent and padding-free in glass mode so the window is the only surface; remove the inner rectangle and the input outline (focus is the caret only); flatten .quick-bot to an icon chip; size the window to the card.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-overlay.css",
+   "packages/desktop/src/renderer/src/glass.css",
+   "packages/desktop/src/renderer/src/components/QuickEntry.tsx",
+   "packages/desktop/src/main/quick-entry.ts"
+  ],
+  "severity": "high",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-02",
+  "shot": "native-mac/shots/before/quick-entry__glass-dark.png",
+  "region": "whole Quick entry window",
+  "issue": "In dark the frame is a mid grey slab (about #666) with a darker rim and a lighter inner rectangle: three nested greys, and the placeholder (about 3:1) fails contrast against the inner fill.",
+  "nativeTarget": "Dark HUD vibrancy with the system placeholder colour (secondaryLabel on dark vibrancy, at least 4.5:1).",
+  "fix": "Use the popover vibrancy material with no extra tint layer; placeholder to rgba(255,255,255,.55) minimum; drop the inner border.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-overlay.css",
+   "packages/desktop/src/renderer/src/glass.css"
+  ],
+  "severity": "high",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "A-03",
+  "shot": "native-mac/shots/before/toast__glass-light.png",
+  "region": "toast bottom right",
+  "issue": "Toast is drawn directly over a chat row and the toast fill is translucent, so the bubble text 'nmerr try the vendor sync once more' and the '3.6 s' time show through the toast title and buttons (text on text, unreadable). Toast is also wider than content with a lopsided bottom padding, buttons are heavy pills.",
+  "nativeTarget": "macOS notification banner: opaque-enough material (regular vibrancy), 14-16pt radius, icon, bold title, secondary line, small bordered buttons, top right, stacked above content with a real shadow.",
+  "fix": "Raise the toast fill to a blurred material (backdrop-filter plus 0.92 alpha floor) so content never shows through; reposition top right under the toolbar; use ui Button size sm bordered.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-overlay.css",
+   "packages/desktop/src/renderer/src/lib/toast.tsx",
+   "packages/desktop/src/renderer/src/components/stage.css",
+   "packages/desktop/src/renderer/src/openbot.css"
+  ],
+  "severity": "high",
+  "variant": "glass-light"
+ },
+ {
+  "id": "A-04",
+  "shot": "native-mac/shots/before/toast__glass-dark.png",
+  "region": "toast bottom right",
+  "issue": "Same translucent toast: the underlying transcript shows through the title area, and the toast sits on top of the Failed row instead of clear of the transcript.",
+  "nativeTarget": "Notification banners never reveal content behind their text.",
+  "fix": "Same fix as the light toast card; verify in dark that the fill is #2c2c2e-class opaque.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-overlay.css",
+   "packages/desktop/src/renderer/src/lib/toast.tsx"
+  ],
+  "severity": "high",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "A-05",
+  "shot": "native-mac/shots/before/popover-model-picker__glass-light.png",
+  "region": "model picker popover",
+  "issue": "The popover is positioned past the right window edge: the Effort column and the 'Reset to Bot default' link are clipped at x=2420 (window edge) and the check mark is half cut. Three columns in a popover is a desktop-web pattern.",
+  "nativeTarget": "A macOS pop-up menu or popover that always stays fully inside the window (collision padding 8pt), single column with submenu for effort.",
+  "fix": "Add collision padding and flip/shift to the shared Popover; set max-width to 100vw minus 16px; consider making effort a submenu of the model row.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/Popover.tsx",
+   "packages/desktop/src/renderer/src/components/ModelPicker.tsx",
+   "packages/desktop/src/renderer/src/components/modelpicker.css"
+  ],
+  "severity": "high",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-06",
+  "shot": "native-mac/shots/before/popover-model-picker__glass-light.png",
+  "region": "model picker search field and rows",
+  "issue": "Search field has a heavy 2px indigo rectangular focus outline with square-ish corners, rows use radio circles plus a star outline, left rail has a hard-bordered selected 'Cursor' chip. None of this is native listbox styling.",
+  "nativeTarget": "NSSearchField style: rounded capsule field with system focus ring (accent at 3pt, 40% alpha), rows with check mark for selection and no radio circles.",
+  "fix": "Restyle the field via the shared Input primitive with the system focus ring token; replace radios by trailing checkmark; selected provider uses the sidebar selection style.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/modelpicker.css",
+   "packages/desktop/src/renderer/src/ui/primitives.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light"
+ },
+ {
+  "id": "A-07",
+  "shot": "native-mac/shots/before/ctx-bot-row__glass-light.png",
+  "region": "Bot row context menu",
+  "issue": "Menu rows are 32px (about 48 device px) tall with 15pt text and 8px item radius; macOS menus use about 22pt rows, 13pt text, 5pt item radius and a 6pt menu radius. Menu is 315px wide with large icons that macOS menus do not show in a context menu. Submenu chevron is a thin web chevron.",
+  "nativeTarget": "NSMenu: 13pt, 22pt rows, 4px inset, highlighted row is solid accent with white text (not a grey tint), no leading icons except where Finder shows them (none), standard chevron.",
+  "fix": "Set .ui-menu-item height 22px, font 13px, radius 5px; hover state is the accent fill with on-accent text; drop leading icons in context menus; shadow like NSMenu.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/primitives.css",
+   "packages/desktop/src/renderer/src/ui/Menu.tsx",
+   "packages/desktop/src/renderer/src/glass.css"
+  ],
+  "severity": "high",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-08",
+  "shot": "native-mac/shots/before/ctx-bot-row__glass-light.png",
+  "region": "hovered row under menu",
+  "issue": "The right-clicked row (Pixel) is shown as a pale rounded highlight that bleeds under the menu and has no text contrast cue; menu overlaps the row text so 'Mock reply...' collides with the menu edge. Native right-click highlights the row with an accent outline ring.",
+  "nativeTarget": "Finder sidebar/list right-click: row gets a 2px accent rounded outline while the menu is open.",
+  "fix": "Add a .ctx-target state (accent ring, transparent fill) on the row while its menu is open.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/liquid-sidebar.css"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-09",
+  "shot": "native-mac/shots/before/ctx-message__glass-dark.png",
+  "region": "message context menu",
+  "issue": "The screenshot shows no context menu at all: the menu failed to appear (only a scroll-to-bottom button and a blue glow under the bubble are visible). Either the capture missed it or right-click on a message does not open the menu in this state.",
+  "nativeTarget": "Right-click on a message must show Copy, Select All, Look Up, Share like Messages.",
+  "fix": "Check the message contextmenu handler opens when the target is a bubble; if it is a capture miss, recapture.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Chat.tsx",
+   "packages/desktop/src/renderer/src/components/ChatMenu.tsx",
+   "packages/desktop/src/renderer/src/components/entries/BubbleWrap.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark,glass-light"
+ },
+ {
+  "id": "A-10",
+  "shot": "native-mac/shots/before/chat-main__glass-light.png",
+  "region": "top of transcript, header fade",
+  "issue": "The scroll-edge strip under the toolbar is a smeared blurred blob (red/blue smudge at x=700-1500) that sits over the first transcript lines and clips the text 'Done' above at an angle: it reads as a rendering bug, not a scroll-edge effect. A full-width hard band at y=167 cuts the first visible line in half.",
+  "nativeTarget": "macOS 26 scroll edge effect: a faint uniform blur that starts under the toolbar and fades smoothly, never tinted by bubble colours.",
+  "fix": "Make .g-edge a uniform progressive blur with mask-image gradient from the toolbar bottom, no colour bleed (saturate 1), and 1:1 with the toolbar height; drop the hard cut.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-chat.css",
+   "packages/desktop/src/renderer/src/ui/glass.css",
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css"
+  ],
+  "severity": "high",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-11",
+  "shot": "native-mac/shots/before/popover-slash__glass-dark.png",
+  "region": "blue glow below the user bubble",
+  "issue": "User bubble at the top is cut off by the edge strip and its blue colour bleeds as a glow (about 40px blur) outside the bubble; same blue haze sits above the composer at the bottom right. Looks like a bug.",
+  "nativeTarget": "Bubbles never glow; the edge blur only softens.",
+  "fix": "Exclude the colour from the edge layer (backdrop-filter: blur() saturate(1) brightness(1)) or set mask so bubbles stay crisp.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-chat.css",
+   "packages/desktop/src/renderer/src/ui/glass.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark,glass-light"
+ },
+ {
+  "id": "A-12",
+  "shot": "native-mac/shots/before/chat-main__glass-light.png",
+  "region": "user bubbles",
+  "issue": "Bubbles are a saturated flat blue pill with no tail and a fully round radius; Messages uses an 18pt radius with a tail and 17pt text. Bubble text is 15pt on a 3.5pt bubble pad. Assistant replies are unboxed text, so one side is bubbled and one is not (in solid mode both are bubbled, in glass only the owner is).",
+  "nativeTarget": "Messages-style bubbles with accent blue (#0a84ff dark / #007aff light), 18px radius, tail on the last in a run, assistant grey bubble.",
+  "fix": "Use one bubble treatment across glass and solid: accent fill, tail, 18px radius; assistant bubble grey-5 fill in both variants.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-chat.css",
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css",
+   "packages/desktop/src/renderer/src/components/entries/BubbleWrap.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark,solid-light,solid-dark"
+ },
+ {
+  "id": "A-13",
+  "shot": "native-mac/shots/before/chat-main__solid-light.png",
+  "region": "bubble colours in solid mode",
+  "issue": "In solid mode owner bubbles are a pale grey-blue (#dce3ea) with dark text while in glass mode they are saturated blue with white text: the same object has two unrelated looks and the pale one has no accent identity.",
+  "nativeTarget": "Same accent bubble in both variants.",
+  "fix": "Drive both from --accent; keep solid only changing the container background.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css",
+   "packages/desktop/src/renderer/src/liquid-chat.css"
+  ],
+  "severity": "medium",
+  "variant": "solid-light,solid-dark"
+ },
+ {
+  "id": "A-14",
+  "shot": "native-mac/shots/before/chat-main__solid-light.png",
+  "region": "sidebar (icon rail)",
+  "issue": "With Liquid Glass off the sidebar becomes a 120px icon-only rail with a truncated 'Launch ...' label and no Bot names, Library/Search/Settings as bare icons: an entirely different navigation than the glass build. Users cannot read Bot names, and the selection is a pale blue square. Native source-list sidebars do not change structure with a visual option.",
+  "nativeTarget": "Finder/Mail sidebar: the same source list (icon+label, 28pt rows, accent selection) in both modes; Liquid Glass only changes material.",
+  "fix": "Render the wide Bot list in solid mode too (opaque sidebar material instead of glass), keep the rail as a collapsed state only.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/components/rail-bots.css",
+   "packages/desktop/src/renderer/src/components/rail-fidelity.css",
+   "packages/desktop/src/renderer/src/liquid-sidebar.css"
+  ],
+  "severity": "high",
+  "variant": "solid-light,solid-dark"
+ },
+ {
+  "id": "A-15",
+  "shot": "native-mac/shots/before/chat-main__glass-light.png",
+  "region": "sidebar Bot rows",
+  "issue": "Selected row is a full-width saturated blue slab 118px tall (three text lines) with a white-on-blue timestamp; Finder/Mail source-list rows are 28-32pt with an accent selection that dims to grey when the window is inactive. Here the unfocused window still shows full blue. Row separators are drawn as hairlines inside the list; avatar is 40px inside a lighter ring that looks like a rendering artefact in the selected row.",
+  "nativeTarget": "NSOutlineView source list: inactive window selection is grey (selectedContentBackgroundColor unemphasized), compact row, no inner ring on the avatar.",
+  "fix": "Switch .rail-row.active to the unemphasized grey when the window is not key (:not(:focus-within) or a body.blurred class from the main process); remove the avatar halo ring on active.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-sidebar.css",
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/components/rail-bots.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-16",
+  "shot": "native-mac/shots/before/chat-main__glass-light.png",
+  "region": "sidebar search field and top group",
+  "issue": "Search is a 56px tall capsule with an outline border; NSSearchField is 22pt tall, rounded, no heavy border and uses the system focus ring. The Launch crew card sits with a 90px empty band beneath it before the Bot list, wasting space.",
+  "nativeTarget": "Mail/Finder sidebar search field 28px, bezel style rounded.",
+  "fix": "Reduce height and border, remove spacer below the crew row.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/liquid-sidebar.css"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-17",
+  "shot": "native-mac/shots/before/chat-main__glass-light.png",
+  "region": "toolbar traffic lights and window controls",
+  "issue": "Traffic lights are the inactive grey (expected) but the sidebar toggle, plus button and right toolbar glyphs are 26px outline glyphs of mixed weights (thick plus in a circle at left, thin plus at right). SF Symbols weights and the 3pt hit areas differ between left and right groups.",
+  "nativeTarget": "One toolbar: SF Symbols regular weight, 28pt hit targets, bordered grouping like Mail.",
+  "fix": "Unify the toolbar icon weight and size via one Icon size token; group the right-hand buttons in one segmented pill.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/TopRail.tsx",
+   "packages/desktop/src/renderer/src/components/toprail.css"
+  ],
+  "severity": "low",
+  "variant": "all"
+ },
+ {
+  "id": "A-18",
+  "shot": "native-mac/shots/before/chat-main__glass-light.png",
+  "region": "approval card",
+  "issue": "The approval card has a heavy brown 4px left bar, a white code well, mixed grey backgrounds and four different text sizes. 'More', 'Allow for this chat' and the buttons have unequal visual weight (Allow for this chat is a bare text with no affordance). Dark default button is near black; macOS default button is accent blue with a pulsing look.",
+  "nativeTarget": "NSAlert / Mail sheet: accent default button, equal-size buttons, no coloured side bar.",
+  "fix": "Make Approve the accent default button, Not now the standard bordered button, 'Allow for this chat' a menu button with chevron; replace the left bar by a subtle yellow warning icon.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/entries/ApprovalCardView.tsx",
+   "packages/desktop/src/renderer/src/components/entries/approval-fidelity.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark,solid-light,solid-dark"
+ },
+ {
+  "id": "A-19",
+  "shot": "native-mac/shots/before/chat-main__glass-dark.png",
+  "region": "approval row contrast",
+  "issue": "The 'Write' word in the tool row is in a muted red (#b3403a on dark about 3.2:1) and the waiting dot is yellow; the tool kind label is coloured red which reads as an error although the call is only pending.",
+  "nativeTarget": "Pending actions use secondary label colour and a neutral spinner.",
+  "fix": "Colour the verb with --text-2, show a spinner not a coloured dot, keep red for failures.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/entries/approval-fidelity.css",
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark,glass-light"
+ },
+ {
+  "id": "A-20",
+  "shot": "native-mac/shots/before/chat-main__glass-light.png",
+  "region": "tool and Failed rows",
+  "issue": "The 'Made a file' row in olive-brown and 'Failed' in red use 14pt plain text with an emoji-like x; durations ('2 ms', '10.5 s') and a cancel glyph sit at the far right, 1400px from the label: scanning is hard. The wrench glyph is a different stroke from the other icons.",
+  "nativeTarget": "Xcode build log style: compact row, status icon at the left, time right-aligned next to the label (max 600px line).",
+  "fix": "Cap the row width to the text column and put the status glyph first; unify the icon set.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css",
+   "packages/desktop/src/renderer/src/components/entries/BubbleWrap.tsx"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-21",
+  "shot": "native-mac/shots/before/composer__glass-light.png",
+  "region": "composer in glass",
+  "issue": "Composer grows upward as three free-floating separate controls: a left + circle, an outline 'Act on its own' pill, the multi-line field with a 2px blue rectangle ring, then 'New request' and send as separate items. The field pushes up and the controls stay on the bottom line, leaving the field misaligned (text box bottom at y=1488 versus buttons at y=1462). Nothing is grouped in one rounded container like Messages.",
+  "nativeTarget": "Messages composer: one rounded container with the field growing inside it, accent send button inside at the right.",
+  "fix": "Wrap all parts in one .composer container in glass as in solid; the field has no ring of its own, the container takes the system focus ring.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/ComposerShell.tsx",
+   "packages/desktop/src/renderer/src/components/composer-shell.css",
+   "packages/desktop/src/renderer/src/components/composer-fidelity.css",
+   "packages/desktop/src/renderer/src/liquid-chat.css"
+  ],
+  "severity": "high",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-22",
+  "shot": "native-mac/shots/before/composer__solid-dark.png",
+  "region": "composer in solid",
+  "issue": "In solid the composer is one rounded card but the glass build differs completely (flat row of loose controls): two layouts for one component. 'Act on its own' is a plain text label with no affordance and 'Opus 5.5 Medium' reads as static text.",
+  "nativeTarget": "One layout, controls that look like popup buttons (label plus chevron).",
+  "fix": "Unify the structure across variants; render mode and model as popup-button chips with a chevron.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/ComposerShell.tsx",
+   "packages/desktop/src/renderer/src/components/ComposerMode.tsx",
+   "packages/desktop/src/renderer/src/components/ComposerModel.tsx",
+   "packages/desktop/src/renderer/src/components/composer-shell.css"
+  ],
+  "severity": "medium",
+  "variant": "solid-light,solid-dark,glass-light,glass-dark"
+ },
+ {
+  "id": "A-23",
+  "shot": "native-mac/shots/before/composer__glass-light.png",
+  "region": "composer focus ring",
+  "issue": "Focus is a 2px solid indigo (#3b3bb0) rectangle-with-radius outline, not the macOS accent focus ring (3px, accent at 40% alpha, no inner line). Indigo is also not the system accent used in the selection.",
+  "nativeTarget": "NSTextField focus ring from accent colour.",
+  "fix": "Define --focus-ring as 0 0 0 3px color-mix(accent 40%) and apply to every field and button; drop the indigo.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/primitives.css",
+   "packages/desktop/src/renderer/src/glass.css",
+   "packages/desktop/src/renderer/src/components/composer-fidelity.css"
+  ],
+  "severity": "medium",
+  "variant": "all"
+ },
+ {
+  "id": "A-24",
+  "shot": "native-mac/shots/before/composer__glass-light.png",
+  "region": "hint above composer",
+  "issue": "'Replying will skip the pending card' sits in a 12pt grey pill that is 3.9:1 against its fill and hangs off the card edge; model row (circle, Opus 5.5, Medium) floats above the composer at a different x than the card.",
+  "nativeTarget": "Mail-style inline banner in secondary label colour (4.5:1 or better).",
+  "fix": "Darken text to --text-2 and align to the composer left edge.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/ComposerBanners.tsx",
+   "packages/desktop/src/renderer/src/components/composer-shell.css"
+  ],
+  "severity": "low",
+  "variant": "glass-light"
+ },
+ {
+  "id": "A-25",
+  "shot": "native-mac/shots/before/palette__glass-light.png",
+  "region": "command palette",
+  "issue": "Palette is a 420pt popover with a 2px indigo ring on the field, the filter chips ('All Sessions Old threads ...') as web tabs, rows with \u23182-\u23185 pills and a three-row keyboard legend: dense and not Spotlight. The sparkle glyph is used for five unrelated result kinds. Result row 4 is a different x offset (text starts at 876 versus 883) and its title is not vertically aligned with the others.",
+  "nativeTarget": "Spotlight: wide single field, large type, result groups with section headers and kind icons, no legend rows.",
+  "fix": "Drop the chip strip into a segmented control or scope on Tab; use per-kind icons (bot avatar, file, folder); fix row 4 padding; hide the legend after first use.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/OpenBox.tsx",
+   "packages/desktop/src/renderer/src/glass.css",
+   "packages/desktop/src/renderer/src/liquid-overlay.css",
+   "packages/desktop/src/renderer/src/lib/palette.ts"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-26",
+  "shot": "native-mac/shots/before/palette__glass-light.png",
+  "region": "palette placement",
+  "issue": "The palette is anchored left of centre (x about 790-1630 of 2420, centre 1210 not 1210+?) with the window dimming applied to the sidebar and title bar too, which Spotlight never does; scrim is a grey wash that kills the Atlas selection colour.",
+  "nativeTarget": "Spotlight floats at 1/4 height centred on screen with no scrim.",
+  "fix": "Remove the full-window scrim for the palette; centre horizontally in the window.",
+  "files": [
+   "packages/desktop/src/renderer/src/glass.css",
+   "packages/desktop/src/renderer/src/liquid-overlay.css"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-27",
+  "shot": "native-mac/shots/before/palette-empty__glass-light.png",
+  "region": "empty palette",
+  "issue": "With an empty query the list shows New bot/New crew/New routine plus a stray 'TODO add punctuation ...' coding session and files (plan.txt, notes.md): an unsorted mix with no section headers. Row 4 has the code glyph in a different weight.",
+  "nativeTarget": "Spotlight 'Suggestions' / 'Recents' headers.",
+  "fix": "Add section headers (Create, Recent) with 11pt secondary uppercase-less labels.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/OpenBox.tsx",
+   "packages/desktop/src/renderer/src/lib/palette.ts"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-28",
+  "shot": "native-mac/shots/before/confirm-delete-bot__glass-light.png",
+  "region": "delete confirmation dialog",
+  "issue": "Dialog is a web modal: a top-right close x, left-aligned title and body, a plain 'Cancel' link and a dark-red pill. macOS alert: centred icon, bold title, centred body, two equal buttons with the destructive one on the right, default button is Cancel with the keyboard ring, no close x. Dialog also floats without a sheet attach (should drop from the window title bar as a sheet).",
+  "nativeTarget": "NSAlert sheet attached under the toolbar, 260pt wide, centred.",
+  "fix": "Create an 'alert' variant of ui Dialog: centre layout, no close button, equal buttons, slide-down sheet motion; use it for all confirm dialogs.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/Dialog.tsx",
+   "packages/desktop/src/renderer/src/ui/primitives.css",
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx"
+  ],
+  "severity": "high",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-29",
+  "shot": "native-mac/shots/before/confirm-delete-bot__glass-light.png",
+  "region": "scrim behind dialog",
+  "issue": "The scrim covers the whole window including the toolbar and the traffic-light zone with a grey-lilac wash that changes the selection blue to purple and lowers body text contrast; macOS sheets dim only the window content lightly (about 12% black).",
+  "nativeTarget": "Light neutral 10-15% black dim.",
+  "fix": "Set .modal-backdrop to rgba(0,0,0,.12) light / .32 dark with no blur.",
+  "files": [
+   "packages/desktop/src/renderer/src/glass.css",
+   "packages/desktop/src/renderer/src/liquid-overlay.css"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-30",
+  "shot": "native-mac/shots/before/tooltip__glass-light.png",
+  "region": "tooltip capture",
+  "issue": "No tooltip is visible in the capture (the shot is the plain chat), so tooltip rendering cannot be checked; in popover-attach the 'context' popover on the toolbar is shown instead. Elsewhere a stuck 'Attach' tooltip stays visible next to a focused + button (popover-slash dark) after the slash menu opened.",
+  "nativeTarget": "Tooltips disappear on any pointer move or key press.",
+  "fix": "Recapture the tooltip on a toolbar button; make ui/Tooltip close on keydown and on popover open.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/Tooltip.tsx",
+   "packages/desktop/src/renderer/src/components/toprail.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-31",
+  "shot": "native-mac/shots/before/popover-slash__glass-dark.png",
+  "region": "slash command menu",
+  "issue": "The menu is a 1450px wide rectangular sheet with 19 rows in a 2-column monospace layout; no scrolling cue, bottom row cut off ('/job save <name> | <...'). Rows are 48px tall, the selection is a faint grey, monospace command names and dim descriptions are not native. Panel radius is 14px with a 1px light stroke.",
+  "nativeTarget": "Messages/Notes style: narrow (320pt) popover, max 8 rows, sans-serif command names, accent selection.",
+  "fix": "Cap width at 360px, rows at 28px, scroll after 8; use system font for names; selection is accent fill.",
+  "files": [
+   "packages/desktop/src/renderer/src/glass.css",
+   "packages/desktop/src/renderer/src/components/Composer.tsx",
+   "packages/desktop/src/renderer/src/components/composer-shell.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark,glass-light"
+ },
+ {
+  "id": "A-32",
+  "shot": "native-mac/shots/before/popover-attach__glass-light.png",
+  "region": "context usage popover",
+  "issue": "The popover that opened ('Context 0% full' with progress bars) is anchored mid-window, overlapping the code block and the scroll-to-bottom button; the anchor is the tiny circle at the composer, but the card appears 380px above and 270px left of it with no arrow. It also covers the user's bubble and has bars with differing track colours.",
+  "nativeTarget": "NSPopover with arrow pointing to the anchor.",
+  "fix": "Anchor to the trigger with an arrow (or place directly above it); add collision padding.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/ComposerBanners.tsx",
+   "packages/desktop/src/renderer/src/ui/Popover.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-33",
+  "shot": "native-mac/shots/before/popover-attach__glass-light.png",
+  "region": "attach menu capture",
+  "issue": "The captured popover is the context-usage popover, not the Attach menu: the attach menu shot misses its subject.",
+  "nativeTarget": "The Attach menu should be visible.",
+  "fix": "Recapture after clicking the + button.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Composer.tsx"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-34",
+  "shot": "native-mac/shots/before/empty-bot__glass-light.png",
+  "region": "empty Bot chat",
+  "issue": "A Bot with no messages shows a blank white pane with only the composer: no icon, no greeting, no suggested prompts; the sidebar selects Blank but the transcript area is dead white. Only a blurred smudge at the top. Native empty states (Notes, Messages) show centred secondary text.",
+  "nativeTarget": "Centred avatar, 'Blank' name, one-line description and 2-3 suggestion chips in secondary colour.",
+  "fix": "Add an EmptyState in Chat when entries.length is 0: avatar 72px, name, hint 'Ask anything', suggestion chips.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Chat.tsx",
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css",
+   "packages/desktop/src/renderer/src/ui/EmptyState.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-35",
+  "shot": "native-mac/shots/before/stage-details__glass-light.png",
+  "region": "Stage tab strip",
+  "issue": "The Stage tabs (New tab, Details) are stretched across 1400px with huge gaps between the icon and the close x, the active tab is a white rounded rectangle taller than the strip, and the strip is not aligned with the left chat tab (Atlas pill) baseline (Atlas y=30, tabs y=34). Close buttons are always visible.",
+  "nativeTarget": "Safari/Chrome tab bar: equal-width tabs capped at 240pt, close x on hover only, active tab is a raised pill the same height as the strip.",
+  "fix": "Cap tab width, align baselines, show close only on hover/active.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Stage.tsx",
+   "packages/desktop/src/renderer/src/components/stage.css",
+   "packages/desktop/src/renderer/src/components/browserstrip.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark,solid-light,solid-dark"
+ },
+ {
+  "id": "A-36",
+  "shot": "native-mac/shots/before/stage-details__glass-light.png",
+  "region": "Details panel content",
+  "issue": "Details is a long web form: bold section headings, full-width outline selects with chevrons, a dashed empty box ('Nothing running'), a black 'Add routine' button and a wrapping monospace path; disk bar thin and a red/gray control clipped at the bottom edge ('Running now' row cut at y=1500). Not System Settings grouped forms.",
+  "nativeTarget": "System Settings inset grouped list: rounded grouped rows, labels left and values right, popup buttons.",
+  "fix": "Rebuild with the ui Form group primitive (rounded grouped rows, label left/value right); no dashed border; fix the clipped last row (add bottom padding to the scroll area).",
+  "files": [
+   "packages/desktop/src/renderer/src/components/StagePanels.tsx",
+   "packages/desktop/src/renderer/src/components/stagepanels.css",
+   "packages/desktop/src/renderer/src/components/Stage.tsx"
+  ],
+  "severity": "high",
+  "variant": "glass-light,glass-dark,solid-light,solid-dark"
+ },
+ {
+  "id": "A-37",
+  "shot": "native-mac/shots/before/stage-details__glass-light.png",
+  "region": "chat column narrow in split view",
+  "issue": "When the Stage opens the chat shrinks to 800px and the bubbles/text wrap at 3 lines but the composer shrinks to a loose row of controls; the top-left Atlas pill is no longer centred over the chat (it sits left at x=665 while the title bar centre is at 1210).",
+  "nativeTarget": "Toolbar title centres over its column.",
+  "fix": "Centre the Bot pill within the chat column width, not the window.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/TopRail.tsx",
+   "packages/desktop/src/renderer/src/components/toprail.css"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-38",
+  "shot": "native-mac/shots/before/stage-library__glass-dark.png",
+  "region": "Library panel",
+  "issue": "Toolbar icons (new file, folder, upload, trash) are four unlabeled glyph buttons while the solid variant shows labelled buttons: variant mismatch. The file cards are bright cream thumbnails (#faf8f3) on a dark panel: glaring, no dark-mode treatment; the '...' badge sits on the thumbnail as a dark square.",
+  "nativeTarget": "Finder icon view: icons with names below, selection halo, previews respect appearance.",
+  "fix": "Render previews on a dark page tone in dark mode; same toolbar (icon with tooltips) in both variants; use a bare ellipsis button.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/stagepanels.css",
+   "packages/desktop/src/renderer/src/components/StagePanels.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark,solid-dark"
+ },
+ {
+  "id": "A-39",
+  "shot": "native-mac/shots/before/stage-library__solid-light.png",
+  "region": "Library toolbar and tooltip",
+  "issue": "Hovered card shows a 'plan.txt' tooltip as a bordered white capsule floating under the card with a soft shadow, but it is 40px from the card and overlaps nothing; macOS tooltips are yellow-less dark/light rounded rectangles of 11pt. Also the card has a heavy 1px outline plus rounded 18px corners.",
+  "nativeTarget": "Finder quick-look tile.",
+  "fix": "Tooltip: 11pt, 4px radius, material fill, attached at cursor+16.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/Tooltip.tsx",
+   "packages/desktop/src/renderer/src/components/stagepanels.css"
+  ],
+  "severity": "low",
+  "variant": "solid-light"
+ },
+ {
+  "id": "A-40",
+  "shot": "native-mac/shots/before/stage-computer__solid-light.png",
+  "region": "Computer panel empty state",
+  "issue": "'No computer or coding sessions yet.' is a dashed-border box 100px tall with centred black text at the top of an otherwise blank 1300px panel: no icon, no action, dashed web border.",
+  "nativeTarget": "Native empty state (centred symbol, title, secondary line, button).",
+  "fix": "Use EmptyState with a Computer glyph and a 'Start a coding session' button.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/StagePanels.tsx",
+   "packages/desktop/src/renderer/src/components/stagepanels.css"
+  ],
+  "severity": "medium",
+  "variant": "solid-light,solid-dark,glass-light,glass-dark"
+ },
+ {
+  "id": "A-41",
+  "shot": "native-mac/shots/before/chat-main-narrow__glass-light.png",
+  "region": "narrow window 900x600",
+  "issue": "The shortcut tooltip 'Full \u2318\u23253' is stuck open overlapping the toolbar corner and its keycap pill is clipped by the window corner; sidebar takes 528 of 1800 px (29%) so the chat gets under 70%, and sidebar rows 'Mock reply:' show raw wrapped text. Window corner radius shows a white ring at the bottom-right.",
+  "nativeTarget": "Sidebar collapses automatically below 900pt like Mail.",
+  "fix": "Auto-collapse the sidebar under 960px wide; clamp tooltips inside the window.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/components/TopRail.tsx",
+   "packages/desktop/src/renderer/src/ui/Tooltip.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-light,glass-dark"
+ },
+ {
+  "id": "A-42",
+  "shot": "native-mac/shots/before/crew-chat__glass-dark.png",
+  "region": "crew chat transcript",
+  "issue": "Juniper's reply shows the model's raw system prompt and routing text ('If your reply is a report or a plan, call share_page...', 'New messages since your last turn') as a message, and two bare 'Failed' lines with no detail; the header title pill 'Launch crew 3 Bots' is tight. Also Juniper's avatar is 28px beside a name in pink (3.1:1 on black).",
+  "nativeTarget": "Group chat like Messages: sender name in secondary colour 11pt above the bubble, bubble per message.",
+  "fix": "Strip prompt scaffolding from displayed text (server fake-provider artefact, verify real provider); give crew messages bubbles and neutral sender label; add an error detail to Failed.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/GroupBubble.tsx",
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark,glass-light"
+ },
+ {
+  "id": "A-43",
+  "shot": "native-mac/shots/before/crew-chat__glass-dark.png",
+  "region": "blue haze at top right",
+  "issue": "A solid blue blurred rectangle sits at the top right of the transcript (x 1700-2150) like the user bubble fell under the edge strip; same bug as the single-Bot chat.",
+  "nativeTarget": "No colour bleed.",
+  "fix": "Same fix as the edge-strip card.",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-chat.css",
+   "packages/desktop/src/renderer/src/ui/glass.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark,glass-light"
+ },
+ {
+  "id": "A-44",
+  "shot": "native-mac/shots/before/chat-main-top__glass-light.png",
+  "region": "markdown table and code block",
+  "issue": "(Reviewed from the top-scroll shots) The table has hard black 1px gridlines and a grey header, the 'Copy table / Save table' links float right below it with small icons at a 12pt size, and the code block header uses 'Wrap Save Copy' as plain text links. Notes/Xcode show tables with light separators and a single copy control.",
+  "nativeTarget": "Notes table: hairline separators, rounded outer border, copy on hover.",
+  "fix": "Lighten gridlines to separator colour, group copy/save into a hover toolbar.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Markdown.tsx",
+   "packages/desktop/src/renderer/src/components/chat-fidelity.css"
+  ],
+  "severity": "low",
+  "variant": "glass-light,glass-dark,solid-light,solid-dark"
+ }
+]

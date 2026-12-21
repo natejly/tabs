@@ -1,0 +1,16 @@
+BG-SV3: fix the stale plugin, ratchet, migration and golden tests; move core's plugin knowledge behind hooks
+
+Stale tests updated with the commit that changed the behavior: loop.ts left the lowModel list, 'code' left the stored plugin lists (Core union), always-on plugins left the slot baselines, request_link_machine, set_title, the BUILTIN catalog, a pinned zone for the calendar verify test, the status-as-notice audit row, mac instead of code for the global-disable test.
+
+Product fixes:
+- /hooks/:id moved from core hooks.ts to plugins/routines/hookroute.ts, mounted through publicRoutes (same position, before the owner-token guard).
+- providers/keys.ts no longer imports the Cursor and Grok CLI plugins: setCliChatStatus registration, like setPlanModels.
+- binDirs moved to sandbox/bindirs.ts; the sandbox runtime no longer imports the computer plugin.
+- data enums that spell a plugin id go through predicates in protocol (isRunOn, isCodeRunsOn, isLocalRun, isMacWhere, isCodeScope).
+- the ratchet scanner exempts every folder under plugins/ (cli-chat is a library folder); the allowlist only lost lines.
+- CtxWeakMap for ctx-keyed state in claude-code automove and startengines.
+- the guide documents /screen (alias /computer) and /btw.
+- eleven plugin catalog descriptions shortened to the 100-character rule.
+- snapshot golden regenerated: html_render tool and its prompt line (P44), the tool count, the Issues plugin in the not-connected list (P79).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

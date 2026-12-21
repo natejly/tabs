@@ -1,0 +1,1102 @@
+[
+ {
+  "chunk": "mobile",
+  "commits": "5b8ded7516",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Move to project dialog shows project icons beside titles",
+  "evidence": "MoveProjectDialog tab/SideChat.tsx:47 lists projects without icons; server has repoicon.ts",
+  "proposal": "Show the project icon in MoveProjectDialog rows"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "f49e1f1163",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Accepted review comments kept across failed send; per-message cap counts in-flight comments",
+  "evidence": "tab/Composer.tsx:289 restores chips via addReview ignoring its false return; reviewComments.ts:8,37-41 cap REVIEW_MAX=200 drops restored chips if new ones were added meanwhile",
+  "proposal": "Merge restore by id and reserve in-flight count against the cap"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "dea9d7332e",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "PR reaction toggles preserved across stale polls",
+  "evidence": "pulls/PrDetail.tsx Reactions component adds optimistic extra count on top of server count and never clears it (double count after reload); failed react only toasts (PrDetail.tsx:28), no rollback",
+  "proposal": "Drop overlay when server list changes; roll back on failure"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "4cd2f0fcee",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "No duplicate side chat after unknown start-turn outcome",
+  "evidence": "server/plugins/claude-code/sidechat.ts:43-61 creates session with new uid() each call, no idempotency key; renderer tab/askSideChat.ts:10, tab/SideChat.tsx:24",
+  "proposal": "Accept a client request id on side-chat start and return the existing session on repeat"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "7170b6bf34",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Archived thread search finds threads when query words are separated",
+  "evidence": "claude-code/ArchivedSessions.tsx:13-15 archivedMatch tests whole query as one substring per field",
+  "proposal": "Split query on whitespace and require every word in joined title/project/engine/branch text"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "431cfeb14f",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "medium",
+  "change": "Add a secret to a message from the composer (secure field, owner-only file, chip)",
+  "evidence": "Only agent-initiated request_secret card exists (server/plugins/claude-code/secrettool.ts:15-30); no owner composer action or pasted-key detection",
+  "proposal": "Composer Add a secret action: store in vault, write owner-only temp file, send only the path"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "3e68467487",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Command palette lists projects in sidebar order",
+  "evidence": "claude-code/palette.ts:34 uses cfg.repos config order; Sessions list uses prefs.projectOrder (SessionsPanel.tsx:349-357)",
+  "proposal": "Sort palette projects with the same order helper as the list"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "a18bb574b5",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "MCP gateway switch in Labs on mobile",
+  "evidence": "Desktop has it (pages/SettingsLabs.tsx:46-47); iOS settings pages have no Labs or gateway toggle",
+  "proposal": "Add the switch to iOS settings through the same settings patch"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "202d1247e8,c5a0f723eb",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Suggest next prompt setting; accept suggestion with Space incl. full-width space",
+  "evidence": "Per-session promptSuggestions start option (CcStartOptions.tsx:72) and chip (tab/Composer.tsx:331, CcParts.tsx:24-27) exist, but no global setting and no keyboard accept",
+  "proposal": "Global setting plus Tab/Space accept, treating U+3000 as Space"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "9f2280b0af",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Model switches shown under the message that changed models",
+  "evidence": "modelswitch.ts switches mid-session but no transcript marker is written (git grep empty)",
+  "proposal": "Add a small note row under the message after a switch"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "2408ae32fc",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Show detached HEAD instead of the thread's old branch",
+  "evidence": "server runner.ts:640 keeps ...s.result when branch is HEAD (old branch stays); routes.details.ts:40 returns literal HEAD; RowLines.tsx:19,43 shows record branch; branchOf git.ts:201 unused",
+  "proposal": "Resolve the live ref and show Detached HEAD (sha) in rows, details and card"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "4e5b93afcf",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Thread headers name a scratch project the same way everywhere",
+  "evidence": "Scratch session is 'scratch' in list (SessionsPanel.tsx:294), 'scratch folder, no project' in tab hint (CodeSessionTab.tsx:341), 'Scratch' (scratch.ts:8), 'No Repo' (NewTabCoding.tsx:452)",
+  "proposal": "One shared translated label constant"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "cec986fd79",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "PR actions follow the same rules on every client (allowed merge methods, mergeability)",
+  "evidence": "pulls/PrDetail.tsx:16,158-160 always offers squash/merge/rebase; Merge and Auto-merge disabled only by busy||d.draft, not conflicts, failing checks or required reviews",
+  "proposal": "Read allowed methods and mergeability from the host; disable or hide accordingly"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "6d840bd2e1",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Empty Scheduled tasks screen offers example tasks",
+  "evidence": "routines/ UI and iOS LibraryView have no example/template list (git grep empty)",
+  "proposal": "Empty-state example routines that prefill the editor"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "666a16d6bc",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Relative times read the same on every client",
+  "evidence": "Desktop localised t('{n}m ago') (renderer/lib/format.ts:20-28) vs iOS hardcoded English 'min ago' (Parity.swift:222) and different formatter style (:364)",
+  "proposal": "Route iOS strings through the catalog or RelativeDateTimeFormatter; align thresholds"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "2f5ad6d58b",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Bare file paths in prose read aloud as file chips",
+  "evidence": "renderer lib/readAloud.ts:32-40 speakable and iOS Talk.plain (Talk.swift:156-166) read paths literally",
+  "proposal": "Speak a bare path as its file name"
+ },
+ {
+  "chunk": "mobile",
+  "commits": "54086c62a5",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Webhook filter paths reject empty or trailing dot segments",
+  "evidence": "server routines/hookrules.ts:41 accepts any 1-200 char path; getPaths hookrules.ts:113-126 treats empty segment as stay-here so 'body.' always exists-passes and typos never match",
+  "proposal": "Validate ^(body|headers|query)(\\.[^.\\s][^.]*)*$ on save, keep legacy paths readable"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "82f3d8f9c2",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "GitLab issue detail shows newest comments and pages back to older ones",
+  "evidence": "issues/gitlab.ts:64 reads notes?per_page=100&sort=asc once (shape allowed at :13); issues over 100 notes (system notes included) miss the newest comments, no paging",
+  "proposal": "Read newest-first (sort=desc, only_comments), reverse for display, page back on demand, widen SHAPES at gitlab.ts:13"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "9ec833e707",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "fx Stop also ends the subagents fx started",
+  "evidence": "acp-engine/agents.ts:22 runs fx as generic ACP; query.ts:347-354 interrupt only sends session/cancel and kills only if the prompt does not settle; fx cancel just stops waiting so subagents keep running",
+  "proposal": "For fx, close the session or end the agent process after cancel settles, with kill fallback"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "3169fb78fd",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Cursor Origin: ignore stale viewer/session cache writes after reset",
+  "evidence": "sourcecontrol/tokens.ts:87,101-103 caches Origin CLI token 5 min; forgetOrigin (tokens.ts:107) has no caller; gateway.ts:59 401 only throws",
+  "proposal": "Call forgetOrigin on a 401 for kind origin and on Origin login change"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "2c3ffc10da",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Cursor discovered models resolve by exact id before alias",
+  "evidence": "cursor-engine/worker.mjs:110 single find predicate (id || alias) so earlier-listed alias match beats exact id",
+  "proposal": "Look up by id first then alias"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "42c8ba140f",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Recognize GitHub /pull/<n>/changes/<sha> commit URLs",
+  "evidence": "desktop claude-code/tab/diffNav.ts:16 shaOfUrl matches only /commit(s)/; PlainMarkdown.tsx:41 urlTransform drops the link so it shows as plain text",
+  "proposal": "Add changes to the pattern; reject .. ranges and /files/"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "7fdaf2604f",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Jira: preserve table headers when editing descriptions",
+  "evidence": "issues/jira.ts:12-28 flattens ADF to text, :95 writes textAdf paragraphs back, so any description edit destroys tables and structure",
+  "proposal": "Detect non-text ADF before PUT and refuse or skip description unless body changed"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "e8238f9fd6",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Azure DevOps PR template search continues past empty files",
+  "evidence": "claude-code/prtext.ts:10-16 returns first existing template even when empty after trim, hiding later real templates",
+  "proposal": "Continue when trimmed template is empty"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "d8969ece1f, cefa122571",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "ACP registry: cleared agent commands stay out of refreshed snapshots; stale watcher updates filtered by revision",
+  "evidence": "searched available_commands/availableCommands across whole build tree: no hit; Tabs ignores ACP available commands so agent slash commands never appear",
+  "proposal": "Parse available_commands_update in acp-engine/query.ts, expose to composer, clear on runtime change"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "5db2c42f9e",
+  "kind": "behaviour",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Reuse a valid sudo password file in the same thread (worker instruction)",
+  "evidence": "request_secret card exists (policy.ts:804, prompts.ts:201); no reuse guidance found searching password, askpass in prompts, policy, secrets (a search for the sudo word was blocked by tool-guard T2 and not worked around)",
+  "proposal": "Add one worker instruction line and a thread-scoped note of the supplied file"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "66899b9720",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Linear: report failed reaction removals",
+  "evidence": "issues/linear.ts:6 caps has no reactions (Forgejo does, forgejo.ts:46); no Linear reaction code",
+  "proposal": "Add Linear reaction read/add/remove and surface removal failures"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "b758532882, 1affce7817",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "TanStack Source and Cursor Origin web page URLs normalize to the repository for cloning/lookup",
+  "evidence": "claude-code/addproject.ts:19-24 cloneUrl passes any https URL as given so tree/pull/commit page URLs fail git clone; forge/tanstack.ts:11 only drops @ for remotes",
+  "proposal": "Per-forge page-path to repository mapping in cloneUrl"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "18a09fd550",
+  "kind": "behaviour",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Only request Tab suggestions for human prompts",
+  "evidence": "ccopts.ts:135,161 and CcStartOptions.tsx:72 promptSuggestions is a per-session launch option defaulting off; no per-prompt human-only gate",
+  "proposal": "Gate per prompt source and relaunch idle session when option changes"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "a824de05e4",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Forgejo: ignore null requested_reviewers entries when listing PRs",
+  "evidence": "pulls/hosts.ts:43 reviewers [] and :96 tea lists no reviewers; crash absent because field is never read, but review-requested grouping missing",
+  "proposal": "Use Forgejo REST pull list requested_reviewers tolerating null to fill review group"
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "aa0541eeec, 5bea5a61bf, e9706b797d",
+  "kind": "",
+  "tabs": "NEW_GAP",
+  "value": "unrated",
+  "change": "(raised by the checker; see evidence)",
+  "evidence": "Interrupt guard and compaction middleware are NOT_APPLICABLE (OpenCode only as ACP preset, agents.ts:14; engines.ts:59 plugin removed). The spend fix reads OpenCode's usage database; Tabs has no reader and acp-engine/query.ts:103 reports total_cost_usd 0, so OpenCode spend is a gap.",
+  "proposal": ""
+ },
+ {
+  "chunk": "providers-forge",
+  "commits": "0a94ef3cb3",
+  "kind": "",
+  "tabs": "NEW_GAP",
+  "value": "unrated",
+  "change": "(raised by the checker; see evidence)",
+  "evidence": "providerupdates/service.ts:44 refetches whenever latest is missing; registry.ts:9 returns undefined on failure and never caches it, so a failed lookup has no retry wait and every GET /api/provider-updates (index.ts:78) repeats the 15 s request.",
+  "proposal": ""
+ },
+ {
+  "chunk": "terminal-desktop",
+  "commits": "33b8f11731 540ca82c80 4f3eb66d4e d50e17d4cb 2719012a22 4709c22d70 b4fc3210fb ed1bbb508a cf41a802fe e40e7def8a b6d017c9ad dcbac32c38 e8a66f3993 cb6e605b09 388327cc29 e42ac9a633 d87c8b5e07 277fd0ff1b 2ce0dfc3ba d56b975a14",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Terminal links keep file paths containing spaces whole (Verilog, codespell, cpplint, Docutils, pydocstyle, mandoc, groff, SWIG, hadolint, git config, checkbashisms, Raku, PowerShell, groovyc, valgrind, PHP, dash, gtest, MSVC/C#), with bare shorter paths as fallbacks",
+  "evidence": "Tabs packages/desktop/src/renderer/src/plugins/coding/termLinks.ts:6-7 allows only backslash-escaped spaces in a name; for '/Users/dev/My App/main.c:7' the match starts at 'App/main.c:7' (lines 24-33) and absPath (38-47) joins it to the cwd, opening the wrong file or none; 'my dir/a.cc:2' links only 'dir/a.cc:2'. Only the Python File \"...\" form handles spaces (line 8).",
+  "proposal": "In findLinks try a spaced candidate (absolute, ~ or ./ path up to :line or (line,col), plus the terminal cwd prefix when it has spaces), check the file exists, keep the bare path as fallback; cover gcc/clang, tsc, bash, PHP, Python, MSVC first."
+ },
+ {
+  "chunk": "terminal-desktop",
+  "commits": "56a56d7a27",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "A late download-progress event no longer overwrites the downloaded update state; progress and download-lost updates are serialized",
+  "evidence": "Tabs updaterLogic.ts:42 maps download-progress to phase 'downloading' from any state and updater.ts:45 applies it unguarded, so a stray event after update-downloaded (phase 'ready', line 43) hides Restart; downloadUpdate (updater.ts:69-72) has no cancellation token.",
+  "proposal": "Ignore download-progress when phase is 'ready' in reduce; pass a CancellationToken to downloadUpdate if downloads can overlap."
+ },
+ {
+  "chunk": "terminal-desktop",
+  "commits": "f108796404",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "medium",
+  "change": "Bot browser types into contenteditable editors inside hidden cross-origin iframes (focus emulation also set on iframe sessions)",
+  "evidence": "Not a SAME_BUG: relay rejects Target.setAutoAttach (botRelayShim.test.ts:60), and session.ts:281-305 reads each frame's AX tree through the top session, so a cross-process iframe is 'unread' and its editor never gets a ref. Same-process iframes type through the top session, which has focus emulation (botRelayShim.ts:401). Real gap: out-of-process iframe editors unreachable; would need frame-session auto-attach, per-frame focus emulation, and typeInto on the frame session.",
+  "proposal": "Track iframe sessions, apply focus emulation to them, select the editing host on replace; test with a hidden tab and a rich-text iframe."
+ },
+ {
+  "chunk": "terminal-desktop",
+  "commits": "fa1236bb44",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "SnapShot accessibility tree omits bounds for elements Chromium reports as 1-point slivers when scrolled out of view",
+  "evidence": "Tabs snap helper (native/snap/main.swift) reads only window bounds (line 18) and returns window text; it has no per-element bounds.",
+  "proposal": "Only if SnapShot later returns element bounds, add the sliver filter."
+ },
+ {
+  "chunk": "terminal-desktop",
+  "commits": "84f3cbc994",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Inline data: favicons with wrapped base64, whitespace or fragments are captured",
+  "evidence": "Tabs favicon.ts:13-17 accepts only http(s) icon addresses, so a page whose only icon is a data: URL has no favicon.",
+  "proposal": "Accept data:image URLs, strip whitespace and fragment, validate base64 and the 64 KB cap, store in the origin cache (web.ts:295-305)."
+ },
+ {
+  "chunk": "shared",
+  "commits": "2c63f1cce1",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Dictation no longer replaces a whole selected draft",
+  "evidence": "Tabs insertAt replaces the live selection (packages/desktop/src/renderer/src/lib/dictation.ts:17-21), fed by selectionStart/End at insert time (components/DictateButton.tsx:18). After Cmd+A the whole draft is selected, so a dictated clip wipes it.",
+  "proposal": "When the selection covers the whole non-empty draft and was unchanged since recording began, insert at the end and keep the draft."
+ },
+ {
+  "chunk": "shared",
+  "commits": "0f28c2ff06 d48c7e919b",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Saved notebook stream output hides ESC c and terminal control strings",
+  "evidence": "NotebookPreview prints o.text or text/plain raw into a pre (plugins/claude-code/tab/FileViews.tsx:238), so escapes and CR progress redraws show as junk.",
+  "proposal": "Strip OSC/DCS/CSI and collapse CR redraws before drawing; reuse the strip regexes in server nativesessions.ts:49-52."
+ },
+ {
+  "chunk": "shared",
+  "commits": "4799360dd0",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Provider initials skip empty keycap marks",
+  "evidence": "profileInitials takes [...w][0] of the first two words (packages/protocol/src/engineProfiles.ts:20): one code point, so a flag is cut in half and a keycap name gives a bare mark.",
+  "proposal": "Use grapheme clusters (Intl.Segmenter) and skip words with no visible glyph."
+ },
+ {
+  "chunk": "shared",
+  "commits": "c92561e7c7",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Exact project mentions listed before partial matches",
+  "evidence": "projectRows does substring match on label+path, first 6 in config order, no exact-first ranking (server/src/plugins/claude-code/mentionlists.ts:8-12); an exact project can be cut off past 6 partial hits.",
+  "proposal": "Rank exact label/folder matches first before the slice."
+ },
+ {
+  "chunk": "shared",
+  "commits": "b125fd12cf",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Zero-padded pull request reference queries match (#007)",
+  "evidence": "filterPrs uses String(p.number).startsWith(w) for digit words and skips titles (server/src/plugins/claude-code/mentionctx.ts:17-19), so #007 matches nothing.",
+  "proposal": "Strip leading zeros from digit-only words."
+ },
+ {
+  "chunk": "shared",
+  "commits": "19ef31b777 270ed1df96",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Azure DevOps clone URL SSH/HTTPS switch for project-less remotes and trailing slash",
+  "evidence": "fallbackUrl (server/src/plugins/claude-code/clonejobs.ts:47-51) maps any ssh URL to https on the same host: git@ssh.dev.azure.com:v3/org/proj/repo becomes https://ssh.dev.azure.com/v3/org/proj/repo.git, invalid. Only on auth failure.",
+  "proposal": "Add Azure (dev.azure.com, vs-ssh.visualstudio.com, org.visualstudio.com) both-way mapping tolerating a missing project and trailing slash."
+ },
+ {
+  "chunk": "shared",
+  "commits": "73cfeaa6d5",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Standalone test.js and spec.ts hidden as tests in reviews",
+  "evidence": "isTestFile (plugins/claude-code/diffModel.ts:80, used by hide-tests at CodeDiff.tsx:153) needs a test/spec directory or a dotted .test./.spec. suffix, so root test.js or spec.ts still shows; also misses .e2e, .stories, FooTest.java.",
+  "proposal": "Add ^(test|spec)\\.[cm]?[jt]sx?$ and the other T3 test names."
+ },
+ {
+  "chunk": "shared",
+  "commits": "0ec93e8f20",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Separators localized in background work lists",
+  "evidence": "Tabs has fmtList (shared/i18n.ts:114) but hard-codes English joins at renderer/src/lib/undoDelete.ts:30 and plugins/computer/widgets.tsx:19.",
+  "proposal": "Route both through fmtList."
+ },
+ {
+  "chunk": "shared",
+  "commits": "b3b92d51aa",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Usage-limit window choice honors Cursor totalPercentUsed and single-pool Antigravity",
+  "evidence": "Tabs shows quota windows (server/src/plugins/usage/limits.ts:50-55) but picks no exhausted window to time a snooze; reset timing comes from provider fields only (plugins/claude-code/runner.ts:1134).",
+  "proposal": "Map the exhausted cursorStatus window to a reset time for the Cursor engine."
+ },
+ {
+  "chunk": "shared",
+  "commits": "75a0add4f1 88d03ce99a",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Read Aloud speaks code-host URLs and reference file links as decoded words",
+  "evidence": "speakable (renderer/src/lib/readAloud.ts:32-39) keeps bare URLs whole with percent escapes and drops link targets.",
+  "proposal": "Speak GitHub/GitLab blob/pull/issue URLs as name in repo with decoded names."
+ },
+ {
+  "chunk": "shared",
+  "commits": "098167be2f 34cb751696",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "medium",
+  "change": "Bare file paths with #L or :line anchors become links, including extensionless files",
+  "evidence": "Tabs opens only explicit Markdown links (parseFileLink, desktop/src/shared/fileLink.ts:2-26, used at components/Markdown.tsx:201-202); no pass links a bare or inline-code src/a.ts:12 in reply prose.",
+  "proposal": "Add a remark pass linking bare paths with a line suffix."
+ },
+ {
+  "chunk": "shared",
+  "commits": "7dcb36ef22",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "GitHub pull/N/changes/<sha> links keep commit scope",
+  "evidence": "Tabs has equivalent shaOfUrl (tab/diffNav.ts:16) reading /commit(s)/<sha> from forge links; it misses GitHub /pull/N/changes/<sha>. PR_LINK (pulls/PrLink.tsx:11) also exact /pull/N.",
+  "proposal": "Accept those forms and carry the commit into diff scope."
+ },
+ {
+  "chunk": "shared",
+  "commits": "99bb134b09 f5bb42ca5a ab71cb6993 192e344af9",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "CSV preview delimiter detection (ragged semicolon, SEP=;, quoted delimiter) and parser speed",
+  "evidence": "No delimited-text viewer: csv is a text thumbnail (components/FileThumb.tsx:51-56) and xlsx goes to the Office viewer.",
+  "proposal": "Add a CSV/TSV table viewer with delimiter sniffing."
+ },
+ {
+  "chunk": "shared",
+  "commits": "328d137693 12d9101d4b a15ed59864",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Skill, PR and comment completion open after full-width punctuation",
+  "evidence": "Same triggers and same flaw: (^|\\s) in codeCommands.ts:12,17, ComposerExtras.tsx:94, mentions.ts:36; full-width punctuation does not open the pickers.",
+  "proposal": "Treat full-width and script punctuation as a boundary in those four regexes."
+ },
+ {
+  "chunk": "shared",
+  "commits": "8663095077",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Literal File: prefix kept in single-file ripgrep results",
+  "evidence": "No grep output parser in renderer or server; results are the raw 2 KB tail (server/src/plugins/claude-code/outputtail.ts:2).",
+  "proposal": "Structured grep result view first, then this edge case."
+ },
+ {
+  "chunk": "shared",
+  "commits": "be5f6cb97e",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Underscore GitHub owners accepted in short prompt links",
+  "evidence": "No owner/repo/123 short form; the only PR link input is a full URL (SessionKeys.tsx:14,32).",
+  "proposal": "Add short-form PR/repo links, then accept underscore owners."
+ },
+ {
+  "chunk": "shared",
+  "commits": "ce7aee4b82",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "@handles match in pull request author searches",
+  "evidence": "Tabs has PR search with qualifiers (pulls/PullsTab.tsx:108, pulls/model.ts parseQuery/has line 30); author:@octocat compares r.author === '@octocat' and matches nothing; author:me also literal.",
+  "proposal": "PR search box with author: qualifier."
+ },
+ {
+  "chunk": "shared",
+  "commits": "be27b27f1d",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Relocated review comment diffs and labels clamped to schema limits",
+  "evidence": "Review comments are fixed when added (tab/ReviewChips.tsx, REVIEW_TEXT_MAX) and never re-anchored, so no relocation exists.",
+  "proposal": "Re-anchor review comments when the diff changes, with the clamp."
+ },
+ {
+  "chunk": "web-a",
+  "commits": "69409ef27a",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Spreadsheet preview: Ctrl/Cmd+Arrow/Home jumps land on the first cell of a merged cell, also at the used-range edge",
+  "evidence": "SheetEditor.tsx:348-364 routes Ctrl+Arrow through ctrlJump then moveTo(p) with no merge handling; only mouse clicks snap to a merge origin (321-322), so keyboard moves can land on a covered cell",
+  "proposal": "After ctrlJump and plain steps, map the target into merges.list and select its top-left cell; step past the merge you started in"
+ },
+ {
+  "chunk": "web-a",
+  "commits": "110b80c2a4, 67ee179b5b, b1cdc6e21c, a84a7d40ce, d1a872624f",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Sizes, durations, token counts and sampling intervals formatted with the app language's digits and separators",
+  "evidence": "Tabs ships 10 UI languages and has fmtNumber/localeTag (shared/i18n.ts:109-111) but formatters use raw digits and toFixed(1): lib/resources.ts:24-29, pages/Diagnostics.tsx:15, lib/uploads.ts:41, lib/composer.ts:213, components/ContextBar.tsx:12, lib/format.ts:98, tab/claude.ts:82-83, BotFiles.tsx:25, TrashList.tsx:11, WorktreeSettings.tsx:30, MediaRow.tsx:12, Files.tsx:39, botDownloads.ts:20, SettingsVoice.tsx:110. German/French/Russian show '1.5 MB' with a dot",
+  "proposal": "One fmtBytes/fmtCompact helper on fmtNumber (Intl.NumberFormat with localeTag), replace those formatters, add a ratchet test banning toFixed in user text"
+ },
+ {
+  "chunk": "web-a",
+  "commits": "ba550fd805, 72a576c31d",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "PDF find: regular hyphen finds nonbreaking hyphens; chained line-wrap hyphens stay aligned",
+  "evidence": "plugins/docs/PdfView.tsx:116-118 find is text.toLowerCase().includes(q) over the server extraction: no U+2010/U+2011 folding, no join of line-end hyphenated words, no quote folding",
+  "proposal": "Fold dash and quote variants on both sides and join /(\\p{L})-\\n(?=\\p{L})/ before matching"
+ },
+ {
+  "chunk": "web-a",
+  "commits": "1328ce0d33",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Read aloud keeps words apart across a raw or markdown hard line break",
+  "evidence": "lib/readAloudText.ts:8-23 domTextMap walks SHOW_TEXT only; a <br> between two text nodes in one block adds no separator and the following newline text node is skipped as whitespace (line 15), so 'line one<br>line two' is read and highlighted as 'line oneline two'",
+  "proposal": "Walk elements too; on BR set a flag that inserts a newline before the next text node, excluding BRs inside SKIP"
+ },
+ {
+  "chunk": "web-a",
+  "commits": "f10e4bcd05",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Keybindings search finds unassigned shortcuts by the word Unassigned",
+  "evidence": "pages/SettingsShortcuts.tsx:55 filters on label and key only; unbound rows show t('Unbound') (line 90) which is not searched, so typing 'unbound' finds nothing",
+  "proposal": "Add the localized Unbound label to the haystack for rows with no binding"
+ },
+ {
+  "chunk": "web-a",
+  "commits": "6894b2eea8",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Notebook preview shows saved Markdown output instead of the IPython Markdown object label",
+  "evidence": "tab/FileViews.tsx:238 picks j(o.text) || j(o.data['text/plain']); display(Markdown(...)) outputs carry the label in text/plain and the text in data['text/markdown'], which is never read (only images and text/html, 232-237)",
+  "proposal": "When text/plain is the IPython Markdown label or text/markdown exists with no text, render data['text/markdown'] through Markdown"
+ },
+ {
+  "chunk": "web-a",
+  "commits": "b4ee75e7fb, 89404fd409, d71edb43df, b03898f0f2",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Truncated user-text labels (PR filter labels, task text, subagent titles, profile names) keep the start of RTL text visible",
+  "evidence": "dir=auto only on Markdown blocks (Markdown.tsx:87-91) and iMessage rows (imessage/messages.tsx:27-72); no other dir=auto, unicode-bidi or :dir() in renderer. Truncated labels such as tl-target (WorkRows.tsx:30), agent rows, session titles inherit LTR so RTL titles are cut at the start",
+  "proposal": "dir=auto plus text-align:start on truncated spans holding user/model text (session/task titles, subagent names, PR labels, profile and bookmark names)"
+ },
+ {
+  "chunk": "web-a",
+  "commits": "60ced788c2",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Code block header shows the filename from the fence (title=/filename= or bare path token), including Unicode names",
+  "evidence": "Markdown.tsx:137 CodeBlock takes only lang; Pre (262-275) reads language from className and ignores fence meta, header (156) shows language only",
+  "proposal": "Read fence meta (data-meta already kept, Markdown.tsx:272) for title/filename/path tokens with a Unicode-aware pattern and show it in the header"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "7817305181",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "EPUB chapter picker leaves aria-hidden icon text out of titles",
+  "evidence": "packages/server/src/plugins/files/inspect.ts:199-200 builds titles from plain(link inner text) with no aria-hidden skip, so an icon span becomes part of the title",
+  "proposal": "drop aria-hidden=true nodes before taking the title text"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "35614a3276",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "An edited paste is kept next to a file restored after reload (restored file never counts as a repeat)",
+  "evidence": "No repeat-paste dedupe in components/Composer.tsx or usePastedSecrets.tsx",
+  "proposal": "only if dedupe is added: files without bytes must never count as repeats"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "d29d98dc16, 7bd151fc2e",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Nested ordered list items stay aligned and renumber after Shift+Tab, and restart after Enter lifts an empty item",
+  "evidence": "Composer is CodeMirror (components/composer/RichField.tsx) using lib/mdLive.ts and lib/mdShortcuts.ts:73 indent (shifts the line only) and :85 enter (drops empty marker); no renumbering of siblings",
+  "proposal": "renumber following ordered siblings after a lift and restart lifted item's children"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "a5ee470f16",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Find in thread counts what answered question cards show",
+  "evidence": "packages/server/src/transcript.ts:109 find scans only user_message, assistant_text and plan rows; lib/threadFind.ts:5 paints any visible text",
+  "proposal": "index answered question card text in server find"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "28d84c0cac",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Attach images with generic MIME types as images",
+  "evidence": "components/Composer.tsx:338 isImg needs IMAGE_TYPES.includes(f.type); plugins/claude-code/tab/ComposerExtras.tsx:13 guess needs type.startsWith('image/'); a png with empty or octet-stream type becomes a document or text upload with no thumbnail",
+  "proposal": "fall back to the file extension when the type is empty or generic, in both places"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "3d39b55f54",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Skip pairing link and QR on loopback and wildcard IPs",
+  "evidence": "packages/desktop/src/main/join.ts:8,33 LOOPBACK is only localhost, 127.0.0.1, [::1]; 0.0.0.0, 127.0.0.2, *.localhost, IPv4-mapped forms get a code in the QR; fuller check exists at main/previewGuard.ts:42",
+  "proposal": "reuse isLoopbackHost and add wildcard hosts in join.ts"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "556edda61d",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Find shortcuts by their Always label in Keybindings",
+  "evidence": "pages/SettingsShortcuts.tsx RuleEditor filters label and key only; no Always label, when text not searched",
+  "proposal": "search the when condition and show Always for unconditional rows"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "ed50ba785b",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Show dotfile names in chat code block headers",
+  "evidence": "components/Markdown.tsx:160-168 header shows only the language label; no fence filename title",
+  "proposal": "read title/filename from fence meta and show it, dotfiles included"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "5ee2fad260",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Command palette shows latest thread activity time",
+  "evidence": "plugins/claude-code/sessions/model.ts:18 at = endedAt ?? startedAt ?? createdAt, used by components/Omnibox.tsx:46 for order and recency, not last activity",
+  "proposal": "use latest message or run activity time"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "78b39fa536",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Follow Word preview links using the preview window selection (no open when text is selected)",
+  "evidence": "plugins/office/DocxViewer.tsx:138-144 opens the link on every click with no collapsed-selection check; selecting text inside a link opens the browser",
+  "proposal": "skip when getSelection().isCollapsed is false"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "e3932dcd99",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Save tooltip no longer covers a fresh citation comment (tip waits for pointer move)",
+  "evidence": "ui/Tooltip.tsx:85 onPointerEnter starts the open timer without any pointermove, so a trigger appearing under a resting pointer gets a covering tip",
+  "proposal": "arm on pointerenter, open only after the next pointermove over the trigger"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "6a6d2f17db",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Split diff scroll restore anchors to the top visible line",
+  "evidence": "plugins/claude-code/CodeDiff.tsx:29 has split layout but no scroll restore or top-line anchor (none in CodeDiff.tsx or tab/diffNav.ts)",
+  "proposal": "restore diff scroll by top visible line across re-render"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "bacacfbcb3, a32321ec40",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Copied tables keep spaces between badge image labels; copied details summary keeps its line break",
+  "evidence": "lib/mdActions.ts:111-148 fragmentToMarkdown has no img or details case and copies table cells via textContent (:137), losing image alt text and flattening details",
+  "proposal": "serialise img alt, details and summary"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "aa893fc2cc",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Show provider sign-in progress on the Welcome screen",
+  "evidence": "components/onboarding/CodingAgents.tsx:48-52 shows a button then URL and code only; ProfileLogin (packages/protocol/src/engineProfiles.ts:26) has no progress message",
+  "proposal": "add optional progress message to the login state and show it"
+ },
+ {
+  "chunk": "web-b",
+  "commits": "fc867678f5, 08e1622ba2, f550fc1b38, aa0de7423c",
+  "kind": "",
+  "tabs": "SAME_BUG",
+  "value": "unrated",
+  "change": "(raised by the checker; see evidence)",
+  "evidence": "Not N/A: server files/thumb.ts mdPlainLines (line 48) turns '- [x] done' into a bullet, losing the check, and line 50 turns adjacent '![a](u)![b](u)' into 'ab' with no space. Used for .md file thumbnails. Low value.",
+  "proposal": ""
+ },
+ {
+  "chunk": "server-a",
+  "commits": "fea0b309ad 9ed7a43470 9a18eb312c 37491ea6dd 332bff2502 615eca3d97 d5dbb11a20 e798ca5683 ec7ac5d746 29d5adbaa5",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "medium",
+  "change": "Attachment text for RTF, ODT/ODS/ODP, EPUB and ipynb files, with their parsing quirks",
+  "evidence": "uploads/detect.ts files epub, odt, ods, odp as other with no text; rtf not listed; no ipynb extractor",
+  "proposal": "Add RTF, ODF, EPUB and ipynb extractors to uploads/parse.ts and port the quirks"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "cb038ea3f0 c4cf149bd5 5adda9b2be 98bac8e1ae 8d394896d6 8ed3065892",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "DOCX/PPTX/XLSX text keeps super/subscripts, check boxes, symbol glyphs",
+  "evidence": "uploads/parse.ts:73-80 mammoth HTML with tags stripped; parse.ts:172-173 plain a:t runs",
+  "proposal": "Map sup/sub and check box state in docx() and runs()"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "ae3a66a81c fec207e353",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Dictation clock and time-range cleanup",
+  "evidence": "plugins/transcription/whisper.ts inserts cloud Whisper text as is; no rule-based cleanup",
+  "proposal": "Nothing unless a local speech engine is added"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "f522f52209",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Versioned Ruby shebang detection",
+  "evidence": "desktop lib/fileText.ts:54-62 SHEBANG knows only sh, python, node family",
+  "proposal": "Add ruby, perl, php patterns"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "1207078db5 447ef92d59 c8d5e8f2c0",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Thread search speed plus accent and CJK matching",
+  "evidence": "plugins/claude-code/search.ts FTS5 unicode61 remove_diacritics 2 covers accents; CJK run is one token",
+  "proposal": "Index CJK bigrams or use trigram"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "e3e811cf64",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Detect SSH device source that is this computer",
+  "evidence": "devicepanel/sources.ts has no local-address check (search networkInterfaces: none)",
+  "proposal": "Warn or refuse when host is local"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "ecd58acbcb",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Workflow issue polling treats partial tracker listing as incomplete",
+  "evidence": "plugins/workflows has only an issue step, no issue trigger",
+  "proposal": "If a trigger is built, treat scope errors as incomplete"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "4d8b4dbf1a",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "MCP OAuth refresh versus sign-out race",
+  "evidence": "plugins/mcp/oauth.ts:304-306 refresh writes sealed tokens unconditionally; signOut at :347-352 clears them first, so tokens come back",
+  "proposal": "Write only if stored refresh token is unchanged"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "65285474f4 dbc079265d 7e7d9b63b8",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Symlink-canonical shared worktree detection",
+  "evidence": "claude-code/finish.ts:21-22 sharedWorktree compares o.cwd === s.cwd without realpath (control.ts already uses real())",
+  "proposal": "Compare realpaths"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "e4e81c31c1",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Cleanup no longer removes live checkpoints or folders after re-import",
+  "evidence": "claude-code/finish.ts:25-47 checks sharedWorktree then awaits gather and settle scripts before removeWorktree and prune with no re-check",
+  "proposal": "Re-check live and shared state just before removal"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "c4b146bbc9",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Settle versus new PR watch",
+  "evidence": "claude-code/lifestate.ts:16-26 autoSettleDue ignores watched PRs while prwatch.ts:147-160 keeps polling",
+  "proposal": "Skip auto-settle while a watch is on"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "e8727667a6",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Device close when power-off fails",
+  "evidence": "devicepanel/sim.ts:22 shutdown swallows errors; tools.ts:41-42 clears opened.udid first and reports closed",
+  "proposal": "Propagate the error and keep the entry"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "b082c8812c 88dd2b8920 5a4a5920ec",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Continue-on-another-computer when the reply is lost",
+  "evidence": "claude-code/movecode.ts:172-190 single POST, failure says unchanged; acceptContinue :107-155 not idempotent on h.id",
+  "proposal": "Receiver dedupes by sender session id"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "a5799bfd89",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Webhook replay key saved before delivery succeeds",
+  "evidence": "routines/hookrules.ts:206-221 coalesce timer ignores fire() result and seen key blocks retry for 7 days",
+  "proposal": "Save the key when fire succeeds"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "3261011ea2",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Probes of macOS protected folders can block",
+  "evidence": "Cited existsSync calls are stat and fail fast (T3's own test stalls only readdir), so they do not reproduce it. Real analogue is claude-code/multirepo.ts:38-57 discoverInside, synchronous readdir over a chosen folder and its children (blocks the event loop on TCC folders). Pattern only, not reproduced.",
+  "proposal": "Async stat with a small permit pool"
+ },
+ {
+  "chunk": "server-a",
+  "commits": "776ba4e3bf",
+  "kind": "",
+  "tabs": "SAME_BUG",
+  "value": "unrated",
+  "change": "(raised by the checker; see evidence)",
+  "evidence": "Premise wrong: Tabs has plugins/issues with linear.ts, jira.ts and account tokens. issues/service.ts addAccount reads config, awaits derefSecret and viewer probe, then setConfig({...c, accounts:[...c.accounts,a]}) with stale c, so a removeAccount (service.ts:72) during the probe is undone and the removed account plus sealed token return. INT-4 (PACKAGES-R1.md:470-476) is MCP OAuth lifecycle and does not cover plugins/issues.",
+  "proposal": ""
+ },
+ {
+  "chunk": "server-a",
+  "commits": "8b66aa9c29 9fc81c7a4b f5b0910400 afc2d1a659 5f87471233",
+  "kind": "",
+  "tabs": "SAME_BUG",
+  "value": "unrated",
+  "change": "(raised by the checker; see evidence)",
+  "evidence": "Tabs has the subsystems: runner.ts:2303 autoResume, delegatemachine.ts:97-130 remoteTick (ticking guard), prwatch.ts (watchPr synchronous, pollWatches busy flag), projectactions.ts:38 settle. PR watch dispatch and remote wakes are COVERED by sync design; no settle slot queue exists. Plausible SAME_BUG (low, unreproduced) for f5b0910400: autoResume checks only waiting/sdkSessionId, then resume() runner.ts:2095 reactivate(s) clears settledAt and snoozedUntil.",
+  "proposal": ""
+ },
+ {
+  "chunk": "server-a",
+  "commits": "82ce7cbb3e 7bc4535534",
+  "kind": "",
+  "tabs": "NEW_GAP",
+  "value": "unrated",
+  "change": "(raised by the checker; see evidence)",
+  "evidence": "Codex half N/A (search auth.json: Tabs never touches Codex auth files). Antigravity half: Tabs has the same managed installer providerupdates/antigravity.ts installManaged with no cross-process lock; service.ts run() is single-flight only in one process; rmSync(dest), active.json rename and delete-other-versions loop can race across two Tabs processes. Low.",
+  "proposal": ""
+ },
+ {
+  "chunk": "server-b",
+  "commits": "6d59d14f04",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "medium",
+  "change": "Branch switch refused while a thread works in a subfolder or symlink of the checkout",
+  "evidence": "packages/server/src/plugins/claude-code/finish.ts:21-22 sharedWorktree matches only o.cwd === s.cwd; used by pull.ts:23 assertCanMove and routes.details.ts:70. A session in repo/sub or via a symlink is not seen, so a branch switch moves its files.",
+  "proposal": "Compare realpaths and treat a cwd inside the same checkout/repo root as shared."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "92faad2271, 34bb4ed832",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "EPUB chapters with literal % in file names; missing chapter falls back to manifest fallback item",
+  "evidence": "packages/server/src/plugins/files/inspect.ts:192-193,199 unguarded decodeURIComponent on manifest hrefs throws URIError and the book will not open; no fallback handling (line 209 throws Chapter missing).",
+  "proposal": "Guard decode, try decoded then literal zip entry, follow fallback items."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "fa5043560b, 0237b8470a",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "MCP discovery from other agents: tilde in CLAUDE_CONFIG_DIR, blank Codex env/header names, case-insensitive duplicate headers",
+  "evidence": "packages/server/src/plugins/code-mcp/found.ts:192,194 only trim CLAUDE_CONFIG_DIR/CODEX_HOME (no ~ expansion); pairs() lines 38-44 keeps blank names and no case-insensitive dedupe for JSON headers; env_http_headers line 180 keeps blank names.",
+  "proposal": "Expand leading ~, skip blank names, dedupe headers case-insensitively in pairs()."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "986a2d46db",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Review/PR branch created from the fetched remote ref, not the short name",
+  "evidence": "packages/server/src/plugins/claude-code/prcheckout.ts:41-42 uses short origin/<head> or <owner>/<head> as startRef; a local branch or tag of that name wins and starts from the wrong commit.",
+  "proposal": "Use refs/remotes/<remote>/<head> or the fetched sha as startRef."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "63468145ee",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "Worktree base branch kept when a tag shares its name",
+  "evidence": "packages/server/src/plugins/claude-code/git.ts:286,296 resolveBase rev-parse --verify <name> then worktree add -b (git.ts:162); with no origin/offline, a same-named tag wins over the branch.",
+  "proposal": "Qualify as refs/heads/<name> when the branch exists."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "48d6635b1d, 1c7f143cb8, 3d45936ba5",
+  "kind": "fix",
+  "tabs": "SAME_BUG",
+  "value": "low",
+  "change": "CLI launcher detection across symlinked home paths and chained symlinks; shadowed-launcher warning uses real paths",
+  "evidence": "packages/protocol/src/clishim.ts:30-35 shimStatus compares PATH entries with resolve() not realpath; through a symlinked dir it reports not on PATH and shadowedBy names its own launcher.",
+  "proposal": "Compare realpathSync of PATH entries and launcher."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "6ef04dc1ec",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "medium",
+  "change": "Branch Picker pages/filters the full ref list with current first, locals before remotes, query",
+  "evidence": "packages/server/src/plugins/claude-code/routes.details.ts:56-61 returns alphabetical for-each-ref output cut at 200 locals and 200 remotes, no query or paging; locals past 200 reappear in the remote list.",
+  "proposal": "Sort by recency, current first, add ?q= and offset, test locals against the uncut list."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "57b87a87d8",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "A rebuilt thread folder runs the project's setup again",
+  "evidence": "packages/server/src/plugins/claude-code/wtsafe.ts:33-52 recreateWorktree (called runner.ts:2107) never re-queues setup; queueSetupActions only at create runner.ts:1776, wtsetup.ts:74.",
+  "proposal": "Run prepareWorktree/queueSetupActions after a successful recreate."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "b4e17566f9",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Single-commit review shows submodule pointer updates",
+  "evidence": "packages/server/src/plugins/claude-code/checkpoint.ts:235 NESTED note: submodule changes are not covered; git.ts:60 diff args lack --ignore-submodules=none.",
+  "proposal": "Pass --ignore-submodules=none and render gitlink rows as text."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "9a08a3d00b",
+  "kind": "behaviour",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Local git status uses Git's built-in fsmonitor/untracked cache when safe",
+  "evidence": "packages/server/src/plugins/claude-code/git.ts:91,110 and routes.git.ts:63 force core.fsmonitor=false for safety; no status fast path.",
+  "proposal": "Allow only the boolean built-in monitor on git 2.37+ with no gitlinks; low priority."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "63a124aa14, 554a0fdabe, 1660039089, 19c44db7b1, 62da8d8e7c, 7fea651170",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Text extracted from attached ODT (form controls), DOCX (embedded OLE) and notebook (terminal control strings) files",
+  "evidence": "packages/server/src/uploads/detect.ts:22 says ODT/EPUB are kept with no extracted text; parse.ts:73 extracts only PDF/DOCX(mammoth)/XLSX/PPTX/CSV/text; limits.ts:27 SUPPORTED_TYPES.",
+  "proposal": "Add ODT/EPUB/ipynb extractors in the uploads worker with control-string stripping for notebooks."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "8b5ff313ad, 86cd0d47f9, 10f21c43a8, 987b235c0f",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Dictation cleanup: dotted/military clock times anchored by a timezone, faster CRF/BPE decode",
+  "evidence": "packages/desktop/src/main/dictationLogic.ts:11 cleanDictation only strips control characters; no crf/bpe/tokenizer code in packages or ios.",
+  "proposal": "Skip unless Apple recognizer output shows these time formats badly."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "a0138b02ba",
+  "kind": "fix",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Review guide input includes resolved/outdated overview PR threads",
+  "evidence": "packages/server/src/plugins/claude-code/reviewguide.ts:12-14 narrative is built from git facts and a capped diff only; no PR threads.",
+  "proposal": "Optionally feed resolved/outdated PR threads (path or overview) to the narrative."
+ },
+ {
+  "chunk": "server-b",
+  "commits": "e973890169",
+  "kind": "feature",
+  "tabs": "NEW_GAP",
+  "value": "low",
+  "change": "Agents can rename an environment through an MCP preferences tool",
+  "evidence": "packages/server/src/plugins/devices/index.ts:322 and bridge.ts:249 rename a computer only from the owner's UI; no agent tool.",
+  "proposal": "Do not copy without an owner decision (owner-only by design)."
+ }
+]

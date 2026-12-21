@@ -1,0 +1,388 @@
+447
+63 PL | PL
+64 Conversations not on this diff | Conversations absentes de ce d
+65 Convert to draft | T3
+66 Copied | T3
+67 Copied {what} | {what} copié
+68 Copies each Bot's Library (fil | Copie la Bibliothèque de chaqu
+69 Copy | T3
+70 Copy ID | T3
+71 Copy JSON | Copier le JSON
+72 Copy MCP URL | T3
+73 Copy URL | T3
+74 Copy a line to say | Copier une phrase à dire
+75 Copy absolute path | Copier le chemin absolu
+76 Copy address | T3
+77 Copy all | Tout copier
+78 Copy as CSV | T3
+79 Copy as HTML | T3
+80 Copy as Markdown | T3
+81 Copy as image | Copier comme image
+82 Copy as text | Copier comme texte
+83 Copy audio address | Copier l’adresse de l’audio
+84 Copy branch name | T3
+85 Copy build command | Copier la commande de build
+86 Copy checkout command | T3
+87 Copy code | T3
+88 Copy command | T3
+89 Copy email address | Copier l’adresse e-mail
+90 Copy full path | T3
+91 Copy image | T3
+92 Copy image address | Copier l’adresse de l’image
+93 Copy link | T3
+94 Copy link address | Copier l’adresse du lien
+95 Copy link to highlight | Copier le lien vers la sélecti
+96 Copy loaded text | Copier le texte chargé
+97 Copy logins from my Chrome | Copier les identifiants depuis
+98 Copy logins from my Chrome… | Copier les identifiants depuis
+99 Copy mention | T3
+100 Copy message | T3
+101 Copy number | Copier le numéro
+102 Copy path | T3
+103 Copy prompt | Copier le prompt
+104 Copy relative path | T3
+105 Copy report | Copier le rapport
+106 Copy request for admin | T3
+107 Copy source | Copier la source
+108 Copy table | T3
+109 Copy to | Copier vers
+110 Copy topic | Copier le sujet
+111 Copy update command | T3
+112 Copy video address | Copier l’adresse de la vidéo
+113 Copy webhook URL | Copier l’URL du webhook
+114 Correct the context window, im | Corrigez la fenêtre de context
+115 Corrections | Corrections
+116 Corrections only | Corrections uniquement
+117 Cost | T3
+118 Cost by type | T3
+119 Could not ask macOS | Impossible d’interroger macOS
+120 Could not capture this page | Impossible de capturer cette p
+121 Could not change the page appe | Impossible de modifier l’appar
+122 Could not clear the cache | Impossible de vider le cache
+123 Could not clear the list | Impossible de vider la liste
+124 Could not clear the site data | Impossible d’effacer les donné
+125 Could not compare with the ses | Impossible de comparer avec le
+126 Could not copy the request. | Impossible de copier la demand
+127 Could not copy {what} | Impossible de copier {what}
+128 Could not download | Impossible de télécharger
+129 Could not load artifacts: {err | Impossible de charger les arte
+130 Could not load the whole file. | Impossible de charger le fichi
+131 Could not open Chrome | Impossible d’ouvrir Chrome
+132 Could not open the Downloads f | Impossible d’ouvrir le dossier
+133 Could not open the page | Impossible d’ouvrir la page
+134 Could not pin this page | Impossible d’épingler cette pa
+135 Could not play this {kind} | Impossible de lire ce fichier 
+136 Could not play {name} | Impossible de lire {name}
+137 Could not read issues | Impossible de lire les tickets
+138 Could not read pull requests | Impossible de lire les pull re
+139 Could not read that transcript | Impossible de lire cette trans
+140 Could not read what Claude Cod | Impossible de lire ce que Clau
+141 Could not save | T3
+142 Could not sign in | T3
+143 Could not stash the draft: sto | Impossible de remiser le broui
+144 Couldn't cancel that job | Impossible d’annuler cette tâc
+145 Couldn't load the log. | Impossible de charger le journ
+146 Count as | Compter comme
+147 Count: {v0} | Nombre : {v0}
+148 Counts as | Compte comme
+149 Create | T3
+150 Create PR | Créer une PR
+151 Create a Bot | Créer un Bot
+152 Create a merge commit | Créer un commit de fusion
+153 Create a routine | Créer une routine
+154 Create a routine? | Créer une routine ?
+155 Create another Bot with its ow | Créez un autre Bot avec ses pr
+156 Create anyway | Créer quand même
+157 Create or change a routine | Créer ou modifier une routine
+158 Create or change a routine? | Créer ou modifier une routine 
+159 Create private repository | T3
+160 Create public repository | Créer un dépôt public
+161 Create routine | Créer la routine
+162 Create theme | T3
+163 Create token | Créer un jeton
+164 Created | Créé
+165 Creates the repository with gh | Crée le dépôt avec gh, ajoute 
+166 Crew | Crew
+167 Crew (shared) files | Fichiers (partagés) de la Crew
+168 Crew name | Nom de la Crew
+169 Crew settings | Réglages de la Crew
+170 Crew settings… | Réglages de la Crew…
+171 Crews | Crews
+172 Ctrl+T | Ctrl+T
+173 Ctrl+Tab lists your tabs by la | Ctrl+Tab liste vos onglets par
+174 Ctrl+Tab switches by recent us | Ctrl+Tab bascule selon l’utili
+175 Current | T3
+176 Current checkout | T3
+177 Current folder | T3
+178 Cursor | Cursor
+179 Cursor API key | Clé API Cursor
+180 Cursor SDK | SDK Cursor
+181 Cursor sign-in | Connexion à Cursor
+182 Cursor {version}{v1}{v2} | Cursor {version}{v1}{v2}
+183 Custom | T3
+184 Custom (set earlier) | Personnalisé (défini auparavan
+185 Custom (the switches below) | Personnalisé (les interrupteur
+186 Custom CSS | T3
+187 Custom command | Commande personnalisée
+188 Custom context for this Bot | Contexte personnalisé pour ce 
+189 Custom order | Ordre personnalisé
+190 Custom search address | Adresse de recherche personnal
+191 Custom settings | Réglages personnalisés
+192 Custom themes | Thèmes personnalisés
+193 Customize keybindings | Personnaliser les raccourcis c
+194 Custom… | T3
+195 Cut | Couper
+196 Cut: the middle of {v0} is not | Coupé : le milieu de {v0} n’es
+197 Daily | Quotidien
+198 Daily brief and meeting cards | Brief quotidien et cartes de r
+199 Daily digest | Résumé quotidien
+200 Daily limit | Limite quotidienne
+201 Daily limit, all Bots | Limite quotidienne, tous les B
+202 Daily limit, each Bot | Limite quotidienne, chaque Bot
+203 Dark | T3
+204 Dark mode | Mode sombre
+205 Dark theme | Thème sombre
+206 Database space | Espace de la base de données
+207 Date and time | T3
+208 Day | T3
+209 Day in progress | Journée en cours
+210 Days | T3
+211 Days after settled | Jours après la fin de la sessi
+212 Days to keep browser captures  | Nombre de jours pendant lesque
+213 Debug log | Journal de débogage
+214 Decisions | Décisions
+215 Decline | T3
+216 Default | T3
+217 Default (Inter) | Par défaut (Inter)
+218 Default Bot for meeting notes | Bot par défaut pour les notes 
+219 Default Bot for sessions start | Bot par défaut pour les sessio
+220 Default account | T3
+221 Default device size | Taille d’appareil par défaut
+222 Default for all Bots… (Setting | Par défaut pour tous les Bots…
+223 Default merge method | T3
+224 Default microphone | Microphone par défaut
+225 Default model | T3
+226 Default page appearance | Apparence de page par défaut
+227 Default page zoom | Zoom de page par défaut
+228 Default web browser | Navigateur web par défaut
+229 Defaults | Valeurs par défaut
+230 Defines nothing loaded | Ne définit rien de chargé
+231 Definitions | T3
+232 Delegated by {name} | Délégué par {name}
+233 Delete | T3
+234 Delete a routine | Supprimer une routine
+235 Delete a routine? | Supprimer une routine ?
+236 Delete after this many inactiv | Supprimer après ce nombre de j
+237 Delete branch after | Supprimer la branche après
+238 Delete column | Supprimer la colonne
+239 Delete crew | Supprimer la Crew
+240 Delete crew… | Supprimer la Crew…
+241 Delete everything in Trash for | Supprimer définitivement tout 
+242 Delete folder | Supprimer le dossier
+243 Delete forever | Supprimer définitivement
+244 Delete now | T3
+245 Delete routine | Supprimer la routine
+246 Delete row | Supprimer la ligne
+247 Delete scratch folder | Supprimer le dossier temporair
+248 Delete sheet | Supprimer la feuille
+249 Delete slide | Supprimer la diapositive
+250 Delete table | Supprimer le tableau
+251 Delete this UI? | Supprimer cette interface ?
+252 Delete this many days after it | Supprimer ce nombre de jours a
+253 Delete when it has no commits  | Supprimer quand elle n’a aucun
+254 Delete when its pull request i | Supprimer quand sa pull reques
+255 Delete worktree with its sessi | Supprimer le worktree avec sa 
+256 Delete {name} | Supprimer {name}
+257 Deleted | Supprimé
+258 Deleted Bot | Bot supprimé
+259 Deleted files and canvases sta | Les fichiers et canevas suppri
+260 Deletes the package, its skill | Supprime l’extension, ses skil
+261 Delete… | T3
+262 Deliver all | Tout livrer
+263 Deliver selected | Livrer la sélection
+264 Delivered | Livré
+265 Deliveries | T3
+266 Deny | T3
+267 Description | T3
+268 Description mode | Mode de description
+269 Details | T3
+270 Detect from the remote (defaul | Détecter depuis le dépôt dista
+271 Detected | Détecté
+272 Dev and Nightly marker | Repère Dev et Nightly
+273 Dev mode | T3
+274 Developer | Développement
+275 Developer setup | Configuration développeur
+276 Device | T3
+277 Device pools (Labs) | Pools d’appareils (Labs)
+278 Device source | Source de l’appareil
+279 Device sources | T3
+280 Device toolbar | Barre d’outils d’appareil
+281 Device width | Largeur de l’appareil
+282 Diagram | Diagramme
+283 Dictate | Dicter
+284 Dictate anywhere | Dicter partout
+285 Dictate anywhere shortcut | Raccourci de dictée partout
+286 Dictation | Dictée
+287 Didn't catch anything. Try aga | Rien n’a été capté. Réessayez 
+288 Diff | T3
+289 Diff layout | T3
+290 Diff options | T3
+291 Digest time | Heure du résumé
+292 Disable slash commands | Désactiver les commandes slash
+293 Disabled | T3
+294 Discard | T3
+295 Discard the session when a run | Abandonner la session quand un
+296 Discard your changes? | Abandonner vos modifications ?
+297 Disconnect | T3
+298 Disk | T3
+299 Disk I/O | E/S disque par seconde
+300 Disk I/O per second | Lectures et écritures disque d
+301 Disk reads and writes of the s | Disque utilisé
+302 Disk used | T3
+303 Dismiss | T3
+304 Dismissed | À faire plus tard
+305 Do this later | Ancrer
+306 Dock | Ancrer comme barre latérale
+307 Dock as sidebar | Réancrer dans la Scène
+308 Dock back to the Stage | Ancrer dans la Scène
+309 Dock in the Stage | Docker
+310 Docker | Doctor a trouvé des problèmes
+311 Doctor found problems | Sortie de Doctor
+312 Doctor output | Document
+313 Document | Pages du document
+314 Document pages | Gère les petites tâches : titr
+315 Does small jobs: titles, safet | Non
+316 Don't | T3
+317 Don't send | T3
+318 Done | Terminé la modification
+319 Done editing | Terminé.
+320 Done. | Hors service
+321 Down | T3
+322 Download | Télécharger et réviser
+323 Download and review | Téléchargement de Tabs {next}…
+324 Downloading Tabs {next}… | Téléchargement unique du modèl
+325 Downloading the search model o | Téléchargements
+326 Downloads | Les téléchargements sont listé
+327 Downloads are listed in the de | Brouillon abandonné
+328 Draft discarded | Brouillon de réponse
+329 Draft reply | Brouillons
+330 Drafts | Brouillons et prêtes
+331 Drafts and ready | Glisser pour déplacer
+332 Drag to move | Glisser pour redimensionner, d
+333 Drag to resize, double-click t | T3
+334 Draw | Dessiner sur l’image
+335 Draw on picture | Affiche les touches que vous p
+336 Draw the keys you press and wh | Dessin du diagramme…
+337 Drawing diagram… | Dessin…
+338 Drawing… | Déposez une session ici, ou ut
+339 Drop a session here, or use it | Déposer pour ajouter à la bibl
+340 Drop to add to {name}'s librar | Dupliquer
+341 Duplicate | Dupliquer la diapositive
+342 Duplicate slide | Chapitre EPUB
+343 EPUB chapter | Chaque profil a ses propres id
+344 Each profile has its own login | Chaque exécution va vers
+345 Each run goes to | Plus ancien
+346 Earlier | Sessions précédentes dans {rep
+347 Earlier sessions in {repoLabel | La version précédente n’est pl
+348 Earlier version no longer kept | T3
+349 Edit | Modifier un fichier sur votre 
+350 Edit a file on your computer | Modifier un fichier sur votre 
+351 Edit a file on your computer? | Modifier un fichier sur l’ordi
+352 Edit a file on {bot}'s compute | Modifier un fichier sur l’ordi
+353 Edit a file on {bot}'s compute | Modifier en JSON
+354 Edit as JSON | Modifier le signet
+355 Edit bookmark | T3
+356 Edit comment | Modifier le dossier
+357 Edit folder | Modifier la formule
+358 Edit formula | T3
+359 Edit from here | Modifier à partir d’ici : reve
+360 Edit from here: rewind to befo | T3
+361 Edit from here? | T3
+362 Edit group | Modifier les détails du modèle
+363 Edit model details | Modifier le notebook
+364 Edit notebook | Modifier le commentaire en att
+365 Edit pending comment | T3
+366 Edit queued message | Modifier les diapositives
+367 Edit slides | Modifier la source
+368 Edit source | Modifier le groupe d’onglets
+369 Edit tab group | Modifier le texte
+370 Edit text | Modifier le brouillon
+371 Edit the draft | Modifier le plan
+372 Edit the plan | T3
+373 Edit theme | Modifier ce signet
+374 Edit this bookmark | Modifier le titre et la descri
+375 Edit title and description | Modifié
+376 Edited | Éditorial
+377 Editorial | Les modifications s’affichent 
+378 Edits show on the page and are | Modifier…
+379 Edit… | T3
+380 Effort | Effort dans la pastille du mod
+381 Effort in the model chip | Élément
+382 Element | Éléments
+383 Elements | E-mail
+384 Email | Zone de rédaction d’e-mail
+385 Email composer | T3
+386 Emoji | Emoji et symboles
+387 Emoji & Symbols | T3
+388 Empty | Vide = aucune vérification de 
+389 Empty = no signature check | Vide = le corps de la requête.
+390 Empty = the request body. Slot | Vider la corbeille
+391 Empty Trash | Vider le cache et recharger co
+392 Empty cache and hard reload | Fichier vide.
+393 Empty file. | Panneau vide
+394 Empty pane | T3
+395 Enabled | T3
+396 Encoding | Copies chiffrées et versionnée
+397 Encrypted, versioned copies of | Terminer
+398 End | Terminer la réunion
+399 End meeting | Terminer le processus
+400 End process | Terminer la session
+401 End session | Terminée
+402 Ended | Fin
+403 Ends | Moteur
+404 Engine | Compte du moteur
+405 Engine account | Comptes du moteur
+406 Engine accounts | Moteur par défaut
+407 Engine default | Moteur : {label}
+408 Engine: {label} | Moteurs
+409 Engines | Moteurs et Mac
+410 Engines & Macs | Moteurs pour ce projet
+411 Engines for this project | Les moteurs que vous seul pouv
+412 Engines that only you may driv | Anglais uniquement
+413 English only | Les modèles en anglais uniquem
+414 English-only models always use | Entrée
+415 Enter | Passer en plein écran
+416 Enter Full Screen | T3
+417 Environment | T3
+418 Environment variables | T3
+419 Environments | T3
+420 Erase | Erreurs par surface
+421 Error | Échap
+422 Errors by surface | Tokens estimés avant la conver
+423 Esc | Toutes les 10 secondes
+424 Estimated tokens before the co | Toutes les 15 minutes
+425 Every 10 seconds | Toutes les 15 secondes
+426 Every 15 minutes | Toutes les 2 minutes
+427 Every 15 seconds | Toutes les 30 minutes
+428 Every 2 minutes | Toutes les 30 secondes
+429 Every 30 minutes | Toutes les 30 secondes (par dé
+430 Every 30 seconds | Toutes les 5 minutes
+431 Every 30 seconds (default) | Toutes les 5 minutes (par défa
+432 Every 5 minutes | Chaque compte, y compris ceux 
+433 Every 5 minutes (default) | Chaque route connectée
+434 Every account, including ones  | Chaque ligne qui ressemble à u
+435 Every connected route | Toutes les minutes
+436 Every hour | Toutes les minutes (par défaut
+437 Every line that looks like a q | Tous les projets
+438 Every minute | Chaque étape demande comme d’h
+439 Every minute (default) | Chaque session {engine} reçoit
+440 Every project | Toutes les {v0} minutes
+441 Every step asks as usual. | T3
+442 Every {engine} session gets th | Tout est un onglet. Discutez a
+443 Every {v0} minutes | Tout est à jour.
+444 Everything | Exact
+445 Everything is a tab. Chat with | Commande exacte :
+446 Everything is up to date. | Pages exactes indisponibles ; 
+447 Exact | UNDEF
+448 Exact command: | UNDEF
+449 Exact pages unavailable; showi | UNDEF

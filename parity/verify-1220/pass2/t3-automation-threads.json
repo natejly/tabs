@@ -1,0 +1,426 @@
+[
+ {
+  "row": "automation-02",
+  "title": "",
+  "pkg": "P82",
+  "evidence": "workflows/engine.ts:50-71 step/agent/ask/wait/sleep/invoke/title/tags/subject/stop/skip/onEnd",
+  "test": "workflows.test.ts step.try and retry; stop and skip; onEnd retries",
+  "note": ""
+ },
+ {
+  "row": "automation-03",
+  "title": "",
+  "pkg": "P71",
+  "evidence": "missions/plan.ts:19-35,84 typed returns, workspace, baseRef, model; workflows/agent.ts:37",
+  "test": "missions/contracts.test.ts typed returns: parsed from name:type",
+  "note": "workflow agent steps lack project/continue-thread options"
+ },
+ {
+  "row": "automation-06",
+  "title": "",
+  "pkg": "P83",
+  "evidence": "workflows/engine.ts:275-321 signal/signalAll/buffer; store.ts",
+  "test": "signals-pools.test.ts channel signal buffered; store atomic",
+  "note": ""
+ },
+ {
+  "row": "automation-10",
+  "title": "",
+  "pkg": "P84",
+  "evidence": "plugins/workflows/WorkflowsPage.tsx:17 Needs you/All runs/Definitions",
+  "test": "desktop test/workflowsLib.test.ts Needs you lists open questions...; after an answer selection moves",
+  "note": "look not judged statically"
+ },
+ {
+  "row": "automation-11",
+  "title": "",
+  "pkg": "P84",
+  "evidence": "plugins/workflows/Definitions.tsx:22",
+  "test": "workflows/files.test.ts Definitions editor refuses file with its line",
+  "note": ""
+ },
+ {
+  "row": "automation-12",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "daemon/src/tabs/workflow.ts:7-14 run/answer/signal/signal-all/store/list/show/cancel/logs",
+  "test": "tabs.test.ts:109 tabs workflow list, show, answer, cancel and logs",
+  "note": "no hooks subcommand"
+ },
+ {
+  "row": "automation-18",
+  "title": "",
+  "pkg": "none",
+  "evidence": "routinerun.ts:71 wantsSettle; routines/triggers.ts stripNoReply",
+  "test": "claude-code/routinerun.test.ts:9 quiet scheduled run settles only when NO_REPLY",
+  "note": "session is discarded rather than moved to Settled"
+ },
+ {
+  "row": "automation-19",
+  "title": "",
+  "pkg": "P22",
+  "evidence": "routines/index.ts:29-31 gate script behind routineGateScripts",
+  "test": "routines/gate.test.ts:6 gate script lets a timed run go only on exit 0",
+  "note": ""
+ },
+ {
+  "row": "automation-20",
+  "title": "",
+  "pkg": "P76",
+  "evidence": "routines/hookrules.ts:18,136 templating",
+  "test": "hookrules.test.ts:14,:24",
+  "note": ""
+ },
+ {
+  "row": "automation-22",
+  "title": "",
+  "pkg": "P76",
+  "evidence": "hookrules.ts:47 Outcome set; routines/index.ts:126",
+  "test": "hookrules.test.ts:105 deliveries appended, rotates",
+  "note": "log UI not checked"
+ },
+ {
+  "row": "automation-27",
+  "title": "",
+  "pkg": "none",
+  "evidence": "daemon/src/memprotect.ts; cli.ts:240 service protect --undo",
+  "test": "memprotect.test.ts deprioritize; protect writes then removes drop-ins",
+  "note": "Linux only, fake writers"
+ },
+ {
+  "row": "automation-28",
+  "title": "",
+  "pkg": "P73",
+  "evidence": "components/HostPressure.tsx:49",
+  "test": "test/hostPressure.test.ts; health/host.test.ts:22,:30",
+  "note": ""
+ },
+ {
+  "row": "automation-30",
+  "title": "",
+  "pkg": "P01",
+  "evidence": "desktop/src/main/keepAwake.ts:7 powerSaveBlocker; keepawake/awake.ts",
+  "test": "main/keepAwake.test.ts:7; keepawake/awake.test.ts:5",
+  "note": ""
+ },
+ {
+  "row": "automation-31",
+  "title": "",
+  "pkg": "none",
+  "evidence": "claude-code/runner.ts:2304 autoResume; :2144 recoverSessions",
+  "test": "finishflow.test.ts:370 boot after a restart; thinflow.test.ts:194",
+  "note": ""
+ },
+ {
+  "row": "automation-32",
+  "title": "",
+  "pkg": "P64",
+  "evidence": "daemon/src/tabs/misc.ts:52-61 doctor --fix; tabscli/storage.ts reclaim",
+  "test": "tabscli.test.ts:24 database reclaim",
+  "note": ""
+ },
+ {
+  "row": "automation-34",
+  "title": "",
+  "pkg": "none",
+  "evidence": "delegate.ts:47 list_engines",
+  "test": "delegate.test.ts:319 list_engines names ready engines",
+  "note": ""
+ },
+ {
+  "row": "automation-35",
+  "title": "",
+  "pkg": "P74",
+  "evidence": "tab/mentions.ts:10,:37 model mentions; claude-code/mentionctx.ts:6",
+  "test": "mentionctx.test.ts:5 mentionTail names models and PRs",
+  "note": "coding composer only"
+ },
+ {
+  "row": "automation-39",
+  "title": "",
+  "pkg": "P85",
+  "evidence": "tab/WorkflowBlock.tsx:13-33; claude-code/sdkmsgs.ts:33",
+  "test": "claude-code/workflowtask.test.ts:11",
+  "note": ""
+ },
+ {
+  "row": "automation-42",
+  "title": "",
+  "pkg": "P59",
+  "evidence": "typedoutput.ts:12-55; delegate.ts:51; outside.ts:98 outputSchema",
+  "test": "typedoutput.test.ts:6",
+  "note": ""
+ },
+ {
+  "row": "automation-44",
+  "title": "",
+  "pkg": "P21",
+  "evidence": "claude-code/secrettool.ts:18 request_secret",
+  "test": "secrettool.test.ts:6",
+  "note": ""
+ },
+ {
+  "row": "automation-51",
+  "title": "",
+  "pkg": "P27",
+  "evidence": "plugins/code-mcp/index.ts; model.ts:40",
+  "test": "code-mcp.test.ts:52",
+  "note": ""
+ },
+ {
+  "row": "automation-52",
+  "title": "",
+  "pkg": "P27",
+  "evidence": "code-mcp/model.ts expand/lookupEnv; lift.ts:20",
+  "test": "code-mcp.test.ts:8,:133",
+  "note": ""
+ },
+ {
+  "row": "automation-53",
+  "title": "",
+  "pkg": "P27",
+  "evidence": "code-mcp/found.ts:50",
+  "test": "code-mcp.test.ts:17,:43",
+  "note": ""
+ },
+ {
+  "row": "automation-57",
+  "title": "",
+  "pkg": "P86",
+  "evidence": "code-mcp/agentadd.ts:17-18",
+  "test": "gateway.test.ts:51 agent-added servers credential never plain",
+  "note": "owner card applies"
+ },
+ {
+  "row": "automation-60",
+  "title": "",
+  "pkg": "P80",
+  "evidence": "claude-code/mcpapps.ts:23,65; routes.mcpapps.ts",
+  "test": "mcpapps.test.ts:5,:17,:25",
+  "note": "real Claude Code render not run"
+ },
+ {
+  "row": "threads-projects-01",
+  "title": "",
+  "pkg": "P15",
+  "evidence": "sessions/SessionsPanel.tsx:55,181; sessions/model.ts",
+  "test": "codeSessionsList.test.ts snoozed sessions leave the list; created sort",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-02",
+  "title": "",
+  "pkg": "P14",
+  "evidence": "sessions/pills.ts:10; RowLines.tsx:41; main/logic.ts:145",
+  "test": "sessionPills.test.ts",
+  "note": "window title mirror not found; no Limited/Guest pill"
+ },
+ {
+  "row": "threads-projects-03",
+  "title": "",
+  "pkg": "P14",
+  "evidence": "RowLayoutSettings.tsx:13",
+  "test": "rowLayoutSettings.test.ts; codeRowLayout.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-06",
+  "title": "",
+  "pkg": "P14",
+  "evidence": "sessions/UnsentDrafts.tsx:15; lib/composerDrafts.ts:41",
+  "test": "composerDrafts.test.ts listDrafts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-07",
+  "title": "",
+  "pkg": "P38",
+  "evidence": "shared/keybindings.ts:7 sendnext; start box background start",
+  "test": "SendVariants.test.ts start box mod+Enter; session box send and open next",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-10",
+  "title": "",
+  "pkg": "none",
+  "evidence": "claude-code/search.ts:18",
+  "test": "searchindex.test.ts",
+  "note": "recent searches not checked"
+ },
+ {
+  "row": "threads-projects-11",
+  "title": "",
+  "pkg": "P16",
+  "evidence": "lib/omnibox.ts:18,82",
+  "test": "omnibox.test.ts empty box lists 12 newest sessions; typing matches sessions plus full text",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-13",
+  "title": "",
+  "pkg": "P25",
+  "evidence": "claude-code/addproject.ts; clonejobs.ts; lib/sidebarFolderDrop.ts:10; daemon tabs/project.ts",
+  "test": "addproject.test.ts clone URLs, create, clone job, github picker",
+  "note": "no WSL"
+ },
+ {
+  "row": "threads-projects-15",
+  "title": "",
+  "pkg": "P19",
+  "evidence": "tab/CodingFind.tsx:8",
+  "test": "codeFind.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-18",
+  "title": "",
+  "pkg": "P39",
+  "evidence": "sessions/model.ts:13 pinKey",
+  "test": "codeSessionsList.test.ts pinned rows follow dragged order",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-19",
+  "title": "",
+  "pkg": "P15",
+  "evidence": "sessions/settleAdvance.ts:10; offlineQueue.ts",
+  "test": "offlineQueue.test.ts; codeSessionsList.test.ts sweep range",
+  "note": "idle-terminal closing not verified"
+ },
+ {
+  "row": "threads-projects-21",
+  "title": "",
+  "pkg": "P15",
+  "evidence": "lifecycle.ts:19; CustomSnooze.tsx:13",
+  "test": "codeSnooze.test.ts; lifecycle.test.ts:24",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-22",
+  "title": "",
+  "pkg": "P15",
+  "evidence": "lifecycle.ts:33; ArchivedSessions.tsx:19",
+  "test": "lifecycle.test.ts:24 archived refuses messages",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-28",
+  "title": "",
+  "pkg": "none",
+  "evidence": "autotitle.ts:5; tab/RenameTitle.tsx; SessionsPanel.tsx:258",
+  "test": "autotitle.test.ts; renametool.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-29",
+  "title": "",
+  "pkg": "P14",
+  "evidence": "claude-code/unread.ts:9; sessions/pills.ts isUnread",
+  "test": "lifecycle.test.ts:24; sessionPills.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-32",
+  "title": "",
+  "pkg": "none",
+  "evidence": "claude-code/handoff.ts:307 fork",
+  "test": "handoff.test.ts eventsUntil; digest tests",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-34",
+  "title": "",
+  "pkg": "none",
+  "evidence": "handoff.ts:161 buildDigest",
+  "test": "handoff.test.ts digest tests",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-37",
+  "title": "",
+  "pkg": "P25",
+  "evidence": "onboarding/CodingAgents.tsx:12; codingAgentsLogic.ts",
+  "test": "codingAgents.test.ts stepOf",
+  "note": "real sign-in needs real accounts"
+ },
+ {
+  "row": "threads-projects-41",
+  "title": "",
+  "pkg": "P13",
+  "evidence": "tab/SideChat.tsx:30; sidechat.ts",
+  "test": "sidechat.test.ts side chat shares the folder, stays out of the list",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-43",
+  "title": "",
+  "pkg": "none",
+  "evidence": "runner.ts:756 pauseUntilReset; limitpolicy.ts:5",
+  "test": "limitpolicy.test.ts; codeResumeLowMemory.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-44",
+  "title": "",
+  "pkg": "P18",
+  "evidence": "desktop/src/shared/keybindings.ts:21,53,58",
+  "test": "keybindings.test.ts rebind, unbind, reset and conflicts; when clauses",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-45",
+  "title": "",
+  "pkg": "P18",
+  "evidence": "pages/SettingsShortcuts.tsx:27",
+  "test": "keybindings.test.ts",
+  "note": "UI look unchecked"
+ },
+ {
+  "row": "threads-projects-50",
+  "title": "",
+  "pkg": "P18",
+  "evidence": "keybindings.ts:7 F6/F2/Shift+F10; KeyNav.tsx; ThreadAnnouncer.tsx",
+  "test": "keynav.test.ts regions; keybindings.test.ts",
+  "note": "background announcements partly checked"
+ },
+ {
+  "row": "threads-projects-51",
+  "title": "",
+  "pkg": "P115",
+  "evidence": "components/RailResizer.tsx:9; Sidebar.tsx:502-505 footer links",
+  "test": "railWidth.test.ts; rail.test.ts",
+  "note": "resize cut earlier, overridden by DECISIONS answer 2"
+ },
+ {
+  "row": "threads-projects-54",
+  "title": "",
+  "pkg": "P40",
+  "evidence": "projectDefaults.ts:43 resolveRow chain; ProjectDefaults.tsx",
+  "test": "projectDefaults.test.ts project override wins, then environment, then default",
+  "note": "single environment, no Mixed state"
+ },
+ {
+  "row": "threads-projects-55",
+  "title": "",
+  "pkg": "P12",
+  "evidence": "claude-code/projectfile.ts:19-30; projectactions.ts:9",
+  "test": "projectactions.test.ts",
+  "note": "no stopOnSettle or icon"
+ },
+ {
+  "row": "threads-projects-63",
+  "title": "",
+  "pkg": "P114",
+  "evidence": "claude-code/tags.ts:8; tagfilter.ts:6",
+  "test": "tagfilter.test.ts; threadTags.test.ts",
+  "note": ""
+ },
+ {
+  "row": "threads-projects-64",
+  "title": "",
+  "pkg": "P73",
+  "evidence": "components/HostPressure.tsx:49",
+  "test": "hostPressure.test.ts; health/host.test.ts:22,:30",
+  "note": ""
+ }
+]

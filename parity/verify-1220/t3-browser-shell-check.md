@@ -1,0 +1,84 @@
+# Independent check: t3 browser-preview and desktop-shell rows, build 68a506a21
+
+Read-only check from git objects. 73 rows. Format: id | agree or not | my status | evidence.
+Disagreements: browser-preview-21 (PARTIAL), browser-preview-31 and desktop-shell-42 (DONE_RED), desktop-shell-04 (PARTIAL, not MISSING), desktop-shell-22 (PARTIAL).
+Paths: D = packages/desktop/src, R = D/renderer/src, S = packages/server/src, E = packages/desktop/e2e/pr (the cited e2e files live under e2e/pr/).
+
+## browser-preview
+
+- browser-preview-01 | agree | PARTIAL | P77-full.md "Left out": the T3 mod+shift+j key is not built (Mod+Shift+J is Downloads, appChords.ts), and owner tabs are not streamed to the phone. Bot tabs and the iOS BrowserWatchView are built. iPhone unverified.
+- browser-preview-02 | agree | DONE | WebToolbar, AddressBar and WebTab exist. webNav.test.ts and the e2e spec exist. The thumb buttons are covered by window.ts:131-134 (app-command and swipe send web:nav).
+- browser-preview-04 | agree | DONE | NewTabPage.tsx has recents and a Local servers list (line 85) with a Stop button (line 192). The gap file's "no live local-server list" is wrong. openBox.test.ts and E/fix-newtab-page.spec.ts exist.
+- browser-preview-06 | agree | DONE | main/favicon.ts and favicon.test.ts "only http(s) icon addresses" exist. Used by NewTabPage and BrowserStrip.
+- browser-preview-08 | agree | DONE | servers.ts stopServer ends the process group and refuses when it is shared with the server or a shell (lines 51-64). The UI is NewTabPage:192 and api.stopLocalServer. Test name confirmed.
+- browser-preview-10 | agree | DONE | R/lib/find.ts, the find bar, and the find.test.ts "wraps both ways" test.
+- browser-preview-12 | agree | DONE_UNTESTED | web.ts:371-377 webAppearance sets prefers-color-scheme through CDP (system, light, dark). The per-tab menu is webBar.ts:63. The default is BrowserSettings:141 and WebTab:566. No test for the owner menu.
+- browser-preview-14 | agree | DONE_UNTESTED | The tab menu and the Tab menu have Hard reload, Clear cookies and site data, and Clear cache (BrowserStrip:283,454-455; sitePermsMain web:clearSiteData and web:clearCache take a profile). WebTab has Inspect (openDevTools). No tests.
+- browser-preview-16 | agree | DONE | shared/webProfiles.ts, main/webProfiles.ts and privateSession.ts exist. webProfiles.test.ts (3 tests) and privateProfile.test.ts (4 tests) exist.
+- browser-preview-17 | agree | DONE | protocol/browsersources.ts lists Chrome, Chromium, Edge, Brave, Vivaldi, Opera, Arc, Helium, Firefox, Zen and Safari. browserSources.ts handles Firefox (ms expiry from schema 16) and Safari (FDA). Real Keychain and FDA flows unverified live.
+- browser-preview-18 | agree | NEEDS_REAL_ACCOUNT | electron-builder.config.mjs:42-43 declares http/https; ipc.ts:365-366 isDefaultBrowser and setDefaultBrowser; index.ts open-url routes http(s) via osLinkTarget. It needs a packaged app.
+- browser-preview-19 | agree | DONE_UNTESTED | useChatLinks.ts honours openLinksIn, and Alt-click or middle-click flips it. TermPane.tsx:46 emits the same open-link event, so terminal links follow it. The separate PR-link setting is not part of this row. No tests.
+- browser-preview-20 | agree | DONE | protocol browsershim.ts (OSC 7777 shim) and daemon browsershim.test.ts (Linux only, as in T3's own row).
+- browser-preview-21 | DISAGREE | PARTIAL | HTML works: htmlScope, htmlPage.ts, and the e2e spec has an HTML-only test. The PDF half is weak: a workspace PDF link goes to the Library or doc viewer, not a browser tab. Only a Finder drop of a PDF on the tab strip is routed (isDropPageName), and htmlPage.ts:17 says "unverified in a webview". No test and no e2e step mentions pdf.
+- browser-preview-22 | agree | DONE | BrowserStrip act() has duplicate, close, close-others, close-right and reopen. closeItem.ts asks before closing a tab a Bot is driving. Tests confirmed (tabsToClose, reopen, closeItem).
+- browser-preview-23 | agree | DONE_UNTESTED | BrowserStrip:153 is a speaker button with aria-pressed and a mute action. WebTab tracks media-started-playing. P48 says Mute site is not persisted across reloads. No tests.
+- browser-preview-24 | agree | DONE | main/popups.ts and shared/popupPolicy.ts; the webGuard.test.ts popup test and fix-browser-popups.spec exist.
+- browser-preview-26 | agree | PARTIAL | pageDialogs.ts:121 app.on('login') shows a Basic Auth sheet; the client-certificate picker and sign-in offer exist. Passkeys are only the web:passkeyStatus probe. Nothing creates or uses a passkey.
+- browser-preview-27 | agree | DONE | main/downloads.ts, downloads.test.ts "never overwrites" and the downloads e2e exist.
+- browser-preview-28 | agree | DONE | webMenu.ts and webMenuLogic.test.ts exist (12 "editable" hits).
+- browser-preview-31 | DISAGREE | DONE_RED | forwardsKey in webGuard.ts is implemented. But the headline test "every app shortcut leaves a page for the app" is red at the build commit (i21-m-desktop.names, webGuard.test.ts:107). By reading, the cause is a stale test: it replays Ctrl+Mod+S (sidebar2) with only Control held, while isAppChord needs Control and Meta. This looks like a test defect, not a product bug, but the core test is red. The "editing keys, zoom, Esc stay with the page" test and webChords.test.ts are green.
+- browser-preview-32 | agree | DONE | FloatingPreview.tsx has drag, resize from any edge, Dock and Close. autoFloatPreview is a setting (default off per the DECISIONS reversal) and is read in Stage and BotWebHost. Only floatGeometry.test.ts covers it.
+- browser-preview-34 | agree | DONE_UNTESTED | web.ts webCapture uses capturePage (visible page). The toast has Reveal, Copy path, Add to coding session and Attach to chat (WebTab:619-625). No test.
+- browser-preview-35 | agree | DONE | webRecording.ts and tabRecorder.ts have MP4 or WebM, 30 or 60 fps, key overlays, a 50 MiB cap and Attach to chat. recording.test.ts covers the pure helpers only.
+- browser-preview-36 | agree | DONE | PickOverlay has the four tools V R D E, multi-target, comment and crop. annotate.test.ts "erase" and "padded union" confirmed. Closed shadow roots are unreadable, as noted.
+- browser-preview-37 | agree | DONE | shared/pickElement.ts and pickElement.test.ts ("styles keep only known keys", bounded).
+- browser-preview-38 | agree | DONE | styleTweak.ts and StyleTweakPanel; annotate.test.ts "style tweaks" test at line 33.
+- browser-preview-39 | agree | DONE_UNTESTED | PickOverlay.tsx header says the comment is typed or dictated (P91). No test.
+- browser-preview-41 | agree | DONE | tool.ts has read_page, find and get_text. tool.test.ts line 46 is "a snapshot from tab A cannot be used ... tab B". slim.test.ts covers the get_text cap.
+- browser-preview-42 | agree | DONE | tool.ts cases click, type, key, scroll, hover, select, drag and upload. parity.test.ts covers hover, select and drag.
+- browser-preview-45 | agree | DONE | tool.ts:619-620 resize and appearance. The cited e2e is E/feat-browser-tool-parity.spec.ts (under e2e/pr, not e2e/).
+- browser-preview-46 | agree | DONE | tool.ts recording_start and recording_stop; botRelayShim.test.ts has recStart and recStop.
+- browser-preview-47 | agree | DONE | control.ts, control.test.ts "per tab", tool.test.ts soft-hold tests.
+- browser-preview-48 | agree | DONE | policy.ts and permission.ts with their tests. Red siblings (not the cited tests): claude-code/browsermcp.test.ts "a session whose Bot has the browser tool off ..." and "wiring ..." are in i21-m-server.names. They assert full tool-name lists that now carry device_* tools, so probably stale. Worth a look because they test the off-switch for coding sessions.
+- browser-preview-49 | agree | DONE | botRelay.ts and botRelayShim.ts; the bot-browser-tabs e2e and botRelayShim.test.ts exist.
+- browser-preview-50 | agree | NEEDS_REAL_ACCOUNT | phonepeek.ts, phonegate.ts and setup.ts; BrowserWatchView.swift. It needs a paired iPhone and a Chromium download. P77 notes "Not run on a device". Owner Electron tabs are not streamed (reason 5).
+- browser-preview-51 | agree | NEEDS_REAL_ACCOUNT | R/lib/previewTunnel.ts and its test are fake-based. It needs two linked computers.
+- browser-preview-52 | agree | NEEDS_REAL_ACCOUNT | devices/ports.ts has anyPort and mayTunnel, and ports.test.ts covers them with fakes. It needs two linked computers.
+- browser-preview-53 | agree | DONE | canvas/tools.ts:73 html_render; genui/htmlpreview.ts html_preview; canvas.test.ts:251 and genui.test.ts:192 confirmed. The cited canvas.test.ts is S/canvas.test.ts. The red "migration adds canvas" test is a different test.
+- browser-preview-54 | agree | DONE | S/mcp-apps.test.ts (resourceUri spellings) and claude-code/mcpapps.test.ts exist. Live MCP Apps server unverified.
+- browser-preview-55 | agree | DONE_UNTESTED | webCapture deletes old PNGs and recSave deletes old mp4 and webm using browserArtifactsAfterDays (default 30, max 365). The setting is in BrowserSettings:148. No test.
+
+## desktop-shell
+
+- desktop-shell-03 | agree | DONE_UNTESTED | appMenu.ts has Check for Updates (lines 110 and 189), Paste and Match Style (133), a localised msg() and an Edit/View/Window/Help menu. appMenu.test.ts never mentions Check for Updates or Paste. The gap file's "no Paste as Text item" is out of date. There is no Alt-tap menu, which matters only off the Mac.
+- desktop-shell-04 | DISAGREE | PARTIAL | Not fully missing. appearance.ts:15,61 applies a CSS zoom of 0.93, 1 or 1.07 to the whole app from the Text size setting (Settings.tsx:296). There is no setZoomFactor or zoom level for the app, and no Cmd+=, Cmd+- or Cmd+0 or Ctrl+wheel for the app UI. appMenu.ts:153 sends the zoom items to the web tab only (WebTab:270). P34-full.md:20 confirms the regression. So three coarse steps exist and the chords are gone.
+- desktop-shell-05 | agree | DONE | Cmd+W is the app close chord (G-22 test checks CmdOrCtrl+W on file.close) and Close Window moves to Cmd+Shift+W. Reload is d.key('Mod+R') (the front web tab). The app reload and DevTools items exist but only in Dev mode or unpackaged builds (appMenu.ts:44,158). This differs from T3's always-available items. Judged acceptable by design.
+- desktop-shell-09 | agree | DONE | popout.ts, popOut.test.ts "chat, session and tab windows" and popFront.test.ts. Red sibling in the same file: "pop-out channel set covers every desktop method the viewer tree calls". Baseline log says EISDIR because plugins/docs/inplace is a subdirectory, so the test is stale, not the product.
+- desktop-shell-13 | agree | DONE | stage.ts cycleLayout and toggleStage; layoutKeys.test.ts and stageLayout.test.ts. Full layout is Mod+O or Mod+Shift+B, not T3's mod+alt+E.
+- desktop-shell-14 | agree | DONE | Splitter.tsx is an ARIA separator with keys and a double-click reset. splitter.test.ts has the snap-point tests.
+- desktop-shell-17 | agree | DONE | stage.ts preview tab replacement; stage.test.ts "a preview tab is replaced by the next preview until it is kept" exists.
+- desktop-shell-19 | agree | DONE | WorktreeSettings has the proactivePanels switch; SessionAutoOpen uses pickProactive; the test file has 8 hits.
+- desktop-shell-20 | agree | DONE | RailResizer.tsx; railWidth.ts has min, max, hide-slack and per-mode storage; railWidth.test.ts "past the minimum". The e2e/pr/fix-sidebar-no-resize.spec.ts asserts a fixed 76px rail with no handle, so it is stale and contradicts the feature.
+- desktop-shell-21 | agree | DONE | appearance.ts:69 --panel-ms clamps to 0..400. Settings.tsx has a range slider. appearance.test.ts "panel animation" confirmed.
+- desktop-shell-22 | DISAGREE | PARTIAL | F6 and Shift+F6 are bound (keybindings EXTRA_CHORDS), forwarded from pages, and cycleArea (keyRules.ts:20) moves focus through .rail, chat, terminal and Stage. Missing against the T3 row: no per-area memory of the last focused control (it always focuses the first or current item); no Settings section list and content cycle; the focus chord order is a fixed list. Tests only check the binding, not cycleArea.
+- desktop-shell-23 | agree | DONE_UNTESTED | window.ts:131-134 handles swipe and app-command and sends web:nav. Stage.tsx:243 steps the stage history. Mod+[ and Mod+] are chords. stageHistory.test.ts covers stepping only. Needs hardware.
+- desktop-shell-26 | agree | DONE | shared/remoteEditor.ts and fileLink.test.ts remoteEditorUrl (7 hits). A real SSH host would be needed to prove it.
+- desktop-shell-27 | agree | PARTIAL | appMenu.ts:133 is the Edit item with role pasteAndMatchStyle (Electron's own chord, not Mod+Shift+V). Mod+Shift+V in the composer means "paste inline, skip the key check". Web menu has paste-plain. The gap file's "no Edit menu item" is stale, but the chord differs.
+- desktop-shell-29 | agree | NEEDS_REAL_ACCOUNT | Same code as browser-preview-18. It needs a packaged app.
+- desktop-shell-31 | agree | DONE_UNTESTED | The gap file is wrong in both ways. Folder drop on the sidebar is lib/sidebarFolderDrop.ts (Sidebar.tsx:511). Drag out is ipc.ts:300-305 desktop:startFileDrag (webContents.startDrag, up to 50 files) with lib/fileDragOut.ts. No test mentions either; drop.test.ts is files only.
+- desktop-shell-32 | agree | DONE | cliCommand.ts has status, install, uninstall, add-to-PATH and first-launch install (never over a foreign file). cliCommand.test.ts has 13 install hits.
+- desktop-shell-33 | agree | DONE | ipc.ts:254-286 has a folder picker, a package picker, save dialogs and message boxes. No image picker for project favicons and no VS Code theme file picker (themes use paste or drop, and project icons use a path field). Judged acceptable because the equivalents exist.
+- desktop-shell-34 | agree | DONE | systemPrefs.ts and shared/systemLook.ts; systemLook.test.ts and appleLocale.test.ts exist.
+- desktop-shell-36 | agree | NEEDS_REAL_ACCOUNT | snapShot.ts:40-75 capture() uses the screencapture CLI and a native snap helper; it needs the Screen Recording grant. macOS only, by P58.
+- desktop-shell-37 | agree | NEEDS_REAL_ACCOUNT | snapShot.ts includeText calls the snap helper with a 32k cap (capText). It needs the Accessibility grant.
+- desktop-shell-38 | agree | DONE | snapShotLogic.ts has sound, flash and animation; SettingsSnapShots.tsx has the rows; the "settings default to off" and patch-validation tests exist. The T3 default (both Shift keys) and modifier pairs are not built (P58 reason 2: Electron globalShortcut needs a key). Chord only.
+- desktop-shell-39 | agree | DONE | SettingsSnapShots.tsx and permsProbe.ts; permsProbe.test.ts "readable TCC db". Only macOS setup applies.
+- desktop-shell-40 | agree | DONE_UNTESTED | permHelper.ts:26-45 is a floating draggable helper that follows System Settings. The drag is "unverified on a real Settings window". No test. The gap file's "no helper window" is stale.
+- desktop-shell-42 | DISAGREE | DONE_RED | The same red sibling as browser-preview-31 (webGuard.test.ts:107 is red at the build commit, with a stale Ctrl+Mod+S replay). webChords.test.ts "in a web tab Chrome keys win" and the editing-keys test are green.
+- desktop-shell-43 | agree | DONE | paths.ts and server.ts fork the packaged server with scrubbed env. Provider CLIs are found with login-shell lookups (claude/cli.ts:21 -ilc, acp-engine/agents.ts:164 -lc). paths.test.ts "packaged children run outside the bundle" confirmed. A client-only mode with no local server was not confirmed, so treat that as a small gap.
+- desktop-shell-44 | agree | DONE | startupWindow.ts has a splash after 1.5s with upgrade step n of m, and a failure dialog with log tail, Open logs, Copy details and Quit. No Update or Open releases buttons. windowLifecycleLogic.test.ts "splash and failure text".
+- desktop-shell-47 | agree | NO_PACKAGE_BY_DESIGN | Searched customFrontend, custom frontend, ELECTRON_RENDERER_URL and loadURL in D/main. Only the dev URL exists. The gap file says not_applicable. The row appears in neither backlog nor DECISIONS, so this is an unrecorded cut rather than an owner decision.
+- desktop-shell-49 | agree | NEEDS_REAL_ACCOUNT | appleSpeech.ts, appleStt.ts, appleSttWire.ts and native/apple-speech exist; tests use fakes. It needs macOS 26 with Apple Intelligence.
+- desktop-shell-50 | agree | DONE | mediaFetch.ts and its tests (http(s) only, bytes and type). The Linux primary-paste part is left out (P36 reason 3), and the app is Mac-first.
+- desktop-shell-51 | agree | DONE | Toasts are app-level (showToast). Dialogs are window-parented (pageDialogs, windowLifecycle). chatToasts.test.ts has "a status notice is a toast". There is no per-thread stacking.
+- desktop-shell-52 | agree | NEEDS_REAL_ACCOUNT | server/plugins/sshenv (ssh.ts, tunnel.ts, hosts.ts, sshenv.test.ts) with an askpass and known_hosts discovery, and the desktop SshEnvironments.tsx. Tests use fakes. It needs a real SSH host. WSL is not applicable.

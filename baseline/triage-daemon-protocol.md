@@ -1,0 +1,6 @@
+# Triage: daemon + protocol (origin/build fcaede318)
+No open PR (#1512/1513/1517/1518/1519) touches daemon, protocol or clients/browser-extension.
+
+1. watchdog.test.ts "startWatchdog: one helper in its own session" - env (macOS). `ps -o sid=` is not a BSD ps keyword. Test added a75586b71 (2026-12-02, Linux-assumed). Product is fine (spawn detached:true = setsid). Fix: on darwin assert `ps -o pgid= -p pid` equals pid (setsid also makes it group leader), keep sid= on linux; or skip session check on darwin with that reason.
+2. spawnreg.test.ts "processIdentity: stable..." - flaky. macOS identity is `ps lstart` (1 s resolution); the test's sleeper starts in the same second as the test process, so `notEqual(before, processIdentity(process.pid))` fails. Fix: `await new Promise(r => setTimeout(r, 1100))` before sleeper(), or compare against a fake ps stub. (Product caveat: pid reuse within 1 s on macOS is undetectable.)
+3. displayWeb.test.ts "checked-in display.js matches generator" - stale generated file. 26572403e (2026-12-02, library_export; scrub keeps file paths) changed protocol scrubSecrets but display.js was last regenerated d22e7f546 (12-01). Fix: run `pnpm --filter @boathouse/desktop exec tsx scripts/display-web.ts` and commit clients/browser-extension/display.js. Test is right; do not loosen it.

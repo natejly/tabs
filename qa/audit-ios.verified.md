@@ -1,0 +1,14 @@
+# audit-ios verified (c097eee6)
+- ios-01 confirmed high: handle(.pair) -> pendingPair -> PairingView.takePending -> pair(makeActive default true), no prompt, no lock check; Inline markdown links use default openURL so boathouse://pair in Bot text routes to onOpenURL.
+- ios-02 confirmed medium: needs-you Approve has options []; isSensitive only host_*/outbound or keywords.
+- ios-03 confirmed medium: ApprovalBody has no detailCut/command/folded; detail.prefix(400) with no marker.
+- ios-04 confirmed, lowered to low: handle(.widgetPress) and drainShares have no lock check, but the id must be known and the widget path needs the URL scheme.
+- ios-05 confirmed medium: URLComponents.path setter encodes "?" to %3F.
+- ios-06 confirmed, lowered to low: connect/ and code/ hit default nil.
+- ios-07 plausible medium: entitlements lack aps-environment; BOATHOUSE_ENTITLEMENTS is empty by default and only a paid team passes the file; not device-verified.
+- ios-08 moot/low: default build has empty entitlements (project.yml), so no applinks unless a paid team passes the placeholder; handler host-agnostic is real but unreachable without the domain.
+- ios-09 confirmed low (partial): REST is guarded by isAllowed in url(); websockets (Terminal.swift:133, BrowserStream.swift:93) are not, Keychain load not re-validated; two diverging rules real.
+- ios-10 confirmed low: read() returns nil on decode failure, load() returns empty, pair() saves over it.
+- ios-11 confirmed low: negative Content-Length passes the distance check, end precedes body, slice traps; needs hostile server.
+- ios-12 plausible nit: audio background mode declared, mic string says foreground only.
+- ios-13 confirmed nit: no hiddenPreviewsBodyPlaceholder anywhere.

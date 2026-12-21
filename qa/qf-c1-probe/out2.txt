@@ -1,0 +1,4 @@
+sandbox_extension_issue_file_to_process failed for /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1/packages/desktop/node_modules/electron/dist/Electron.app: 1 (Operation not permitted)
+(node:80847) electron: Failed to load URL: http://127.0.0.1:46202/iframe with error: ERR_BLOCKED_BY_CSP
+(Use `Electron --trace-warnings ...` to show where the warning was created)
+RESULT csp conns=0 hits=["NAV http://127.0.0.1:46202/loc","WINDOWOPEN http://127.0.0.1:46202/open"]

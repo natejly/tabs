@@ -1,0 +1,40 @@
+== AppleAccentColor -1
+keyboardFocusIndicatorColor | light #99999E a=1.000 | dark #C3C3C3 a=0.498
+selectedContentBackgroundColor | light #808080 a=1.000 | dark #696969 a=1.000
+selectedTextBackgroundColor | light #E0E0E0 a=1.000 | dark #696969 a=1.000
+controlAccentColor | light #989898 a=1.000 | dark #8C8C8C a=1.000
+== AppleAccentColor 0
+keyboardFocusIndicatorColor | light #D32127 a=0.498 | dark #FF7A80 a=0.498
+selectedContentBackgroundColor | light #C4262B a=1.000 | dark #D13539 a=1.000
+selectedTextBackgroundColor | light #F6C4C5 a=1.000 | dark #8B5759 a=1.000
+controlAccentColor | light #E0383E a=1.000 | dark #FF5257 a=1.000
+== AppleAccentColor 1
+keyboardFocusIndicatorColor | light #EC7002 a=0.498 | dark #FFB33A a=0.498
+selectedContentBackgroundColor | light #D96B0A a=1.000 | dark #C96003 a=1.000
+selectedTextBackgroundColor | light #FDDABB a=1.000 | dark #896647 a=1.000
+controlAccentColor | light #F7821B a=1.000 | dark #F7821B a=1.000
+== AppleAccentColor 2
+keyboardFocusIndicatorColor | light #F4B90E a=0.498 | dark #FFFF1A a=0.498
+selectedContentBackgroundColor | light #E1AC15 a=1.000 | dark #D19E00 a=1.000
+selectedTextBackgroundColor | light #FFEEBE a=1.000 | dark #8B7A3F a=1.000
+controlAccentColor | light #FFC726 a=1.000 | dark #FFC600 a=1.000
+== AppleAccentColor 3
+keyboardFocusIndicatorColor | light #4EAB30 a=0.498 | dark #8DF56C a=0.498
+selectedContentBackgroundColor | light #4DA033 a=1.000 | dark #43932A a=1.000
+selectedTextBackgroundColor | light #D0EAC8 a=1.000 | dark #5C7654 a=1.000
+controlAccentColor | light #62BA46 a=1.000 | dark #62BA46 a=1.000
+== AppleAccentColor 4
+keyboardFocusIndicatorColor | light #0067F4 a=0.498 | dark #1AA9FF a=0.498
+selectedContentBackgroundColor | light #0064E1 a=1.000 | dark #0059D1 a=1.000
+selectedTextBackgroundColor | light #B3D7FF a=1.000 | dark #3F638B a=1.000
+controlAccentColor | light #007AFF a=1.000 | dark #007AFF a=1.000
+== AppleAccentColor 5
+keyboardFocusIndicatorColor | light #842685 a=0.498 | dark #DC78DE a=0.498
+selectedContentBackgroundColor | light #7D2A7E a=1.000 | dark #803482 a=1.000
+selectedTextBackgroundColor | light #DFC5E0 a=1.000 | dark #705771 a=1.000
+controlAccentColor | light #953D96 a=1.000 | dark #A550A7 a=1.000
+== AppleAccentColor 6
+keyboardFocusIndicatorColor | light #EC398D a=0.498 | dark #FF77D4 a=0.498
+selectedContentBackgroundColor | light #D93B86 a=1.000 | dark #C93379 a=1.000
+selectedTextBackgroundColor | light #FDCBE2 a=1.000 | dark #89576E a=1.000
+controlAccentColor | light #F74F9E a=1.000 | dark #F74F9E a=1.000

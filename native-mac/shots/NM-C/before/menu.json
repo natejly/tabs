@@ -1,0 +1,1736 @@
+{
+ "applicationMenu": [
+  {
+   "label": "Tabs",
+   "role": "appmenu",
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "About Tabs",
+     "role": "about",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Settings…",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+,",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Services",
+     "role": "services",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Hide Tabs",
+     "role": "hide",
+     "type": "normal",
+     "accelerator": "Command+H",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Hide Others",
+     "role": "hideothers",
+     "type": "normal",
+     "accelerator": "Command+Alt+H",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Show All",
+     "role": "unhide",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Quit Tabs",
+     "role": "quit",
+     "type": "normal",
+     "accelerator": "CommandOrControl+Q",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "File",
+   "role": "filemenu",
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Close Window",
+     "role": "close",
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+W",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Open Location…",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Print…",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+P",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "Edit",
+   "role": "editmenu",
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Undo",
+     "role": "undo",
+     "type": "normal",
+     "accelerator": "CommandOrControl+Z",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Redo",
+     "role": "redo",
+     "type": "normal",
+     "accelerator": "Shift+CommandOrControl+Z",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Cut",
+     "role": "cut",
+     "type": "normal",
+     "accelerator": "CommandOrControl+X",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Copy",
+     "role": "copy",
+     "type": "normal",
+     "accelerator": "CommandOrControl+C",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Paste",
+     "role": "paste",
+     "type": "normal",
+     "accelerator": "CommandOrControl+V",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Paste and Match Style",
+     "role": "pasteandmatchstyle",
+     "type": "normal",
+     "accelerator": "Cmd+Option+Shift+V",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Delete",
+     "role": "delete",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Select All",
+     "role": "selectall",
+     "type": "normal",
+     "accelerator": "CommandOrControl+A",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Substitutions",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "Show Substitutions",
+       "role": "showsubstitutions",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "",
+       "role": null,
+       "type": "separator",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Smart Quotes",
+       "role": "togglesmartquotes",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Smart Dashes",
+       "role": "togglesmartdashes",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Text Replacement",
+       "role": "toggletextreplacement",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "Speech",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "Start Speaking",
+       "role": "startspeaking",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Stop Speaking",
+       "role": "stopspeaking",
+       "type": "normal",
+       "accelerator": null,
+       "registerAccelerator": true,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "Find",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "Find…",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+F",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Find Next",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+G",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Find Previous",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Shift+G",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "Use Selection for Find",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+E",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "Paste as Text",
+     "role": "pasteandmatchstyle",
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+V",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "View",
+   "role": "viewmenu",
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Reload",
+     "role": "reload",
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+R",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Force Reload",
+     "role": "forcereload",
+     "type": "normal",
+     "accelerator": "Shift+CmdOrCtrl+R",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Toggle Developer Tools",
+     "role": "toggledevtools",
+     "type": "normal",
+     "accelerator": "Alt+Command+I",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Actual Size",
+     "role": "resetzoom",
+     "type": "normal",
+     "accelerator": "CommandOrControl+0",
+     "registerAccelerator": true,
+     "enabled": false,
+     "visible": false,
+     "checked": false
+    },
+    {
+     "label": "Zoom In",
+     "role": "zoomin",
+     "type": "normal",
+     "accelerator": "CommandOrControl+Plus",
+     "registerAccelerator": true,
+     "enabled": false,
+     "visible": false,
+     "checked": false
+    },
+    {
+     "label": "Zoom Out",
+     "role": "zoomout",
+     "type": "normal",
+     "accelerator": "CommandOrControl+-",
+     "registerAccelerator": true,
+     "enabled": false,
+     "visible": false,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Toggle Full Screen",
+     "role": "togglefullscreen",
+     "type": "normal",
+     "accelerator": "Control+Command+F",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Dev mode",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Alt+Shift+D",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Toggle Sidebar",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+B",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Stop",
+     "role": null,
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Hard Reload",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Shift+R",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Developer",
+     "role": null,
+     "type": "submenu",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false,
+     "submenu": [
+      {
+       "label": "View Source",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+U",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      },
+      {
+       "label": "JavaScript Console",
+       "role": null,
+       "type": "normal",
+       "accelerator": "CmdOrCtrl+Alt+J",
+       "registerAccelerator": false,
+       "enabled": true,
+       "visible": true,
+       "checked": false
+      }
+     ]
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Actual Size",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+0",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Zoom In",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Plus",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Zoom Out",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+-",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "Window",
+   "role": "windowmenu",
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Minimize",
+     "role": "minimize",
+     "type": "normal",
+     "accelerator": "CommandOrControl+M",
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Zoom",
+     "role": "zoom",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Bring All to Front",
+     "role": "front",
+     "type": "normal",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  },
+  {
+   "label": "History",
+   "role": null,
+   "type": "submenu",
+   "accelerator": null,
+   "registerAccelerator": true,
+   "enabled": true,
+   "visible": true,
+   "checked": false,
+   "submenu": [
+    {
+     "label": "Back",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+[",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Forward",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+]",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "",
+     "role": null,
+     "type": "separator",
+     "accelerator": null,
+     "registerAccelerator": true,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    },
+    {
+     "label": "Show Full History",
+     "role": null,
+     "type": "normal",
+     "accelerator": "CmdOrCtrl+Y",
+     "registerAccelerator": false,
+     "enabled": true,
+     "visible": true,
+     "checked": false
+    }
+   ]
+  }
+ ],
+ "popupTemplates": [
+  {
+   "at": 1797772491634,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772491635,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772491636,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772491759,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772491759,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772491760,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772492723,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772492755,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772492760,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772492761,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772492765,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772492765,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772493245,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772497615,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772497616,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772497616,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772497801,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772497801,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772497802,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772498330,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772498331,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772498331,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772498416,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772498417,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772498418,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772498419,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772500754,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772500755,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772500755,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772503340,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772503341,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772503341,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772503429,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772505505,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772505506,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772505507,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772505649,
+   "items": [
+    {
+     "label": "Running",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772505652,
+   "items": [
+    {
+     "label": "1 waiting for approval",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772505654,
+   "items": [
+    {
+     "label": "1 waiting for approval",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  },
+  {
+   "at": 1797772505698,
+   "items": [
+    {
+     "label": "1 waiting for approval",
+     "enabled": false
+    },
+    {
+     "label": "Stop all agents"
+    },
+    {
+     "label": "Resume"
+    },
+    {
+     "label": "Open Tabs"
+    },
+    {
+     "type": "separator"
+    },
+    {
+     "label": "Quit"
+    }
+   ]
+  }
+ ]
+}

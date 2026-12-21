@@ -1,0 +1,807 @@
+{
+ "Tabs": {
+  "t": "Tabs"
+ },
+ "Bot": {
+  "t": "Bot"
+ },
+ "Crew": {
+  "t": "Crew"
+ },
+ "Dev mode": {
+  "t": "Dev mode"
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass"
+ },
+ "Claude Code": {
+  "t": "Claude Code"
+ },
+ "Codex": {
+  "t": "Codex"
+ },
+ "Cursor": {
+  "t": "Cursor"
+ },
+ "OpenCode": {
+  "t": "OpenCode"
+ },
+ "Claude": {
+  "t": "Claude"
+ },
+ "GitHub": {
+  "t": "GitHub"
+ },
+ "GitLab": {
+  "t": "GitLab"
+ },
+ "Google Drive": {
+  "t": "Google Drive"
+ },
+ "Google": {
+  "t": "Google"
+ },
+ "1Password": {
+  "t": "1Password"
+ },
+ "MCP": {
+  "t": "MCP"
+ },
+ "Chrome": {
+  "t": "Chrome"
+ },
+ "macOS": {
+  "t": "macOS"
+ },
+ "Mac": {
+  "t": "Mac"
+ },
+ "Keychain": {
+  "t": "Keychain"
+ },
+ "iPhone": {
+  "t": "iPhone"
+ },
+ "Settings": {
+  "t": "Réglages",
+  "note": "macOS fr uses Réglages (Réglages…, Réglages Système); T3 chose Paramètres, Apple wins"
+ },
+ "Library": {
+  "t": "Bibliothèque"
+ },
+ "Stage": {
+  "t": "Scène",
+  "note": "Side panel; if a short label is needed, Scène. Keep consistent with git 'stage' being distinct (indexer)"
+ },
+ "session": {
+  "t": "session"
+ },
+ "settled": {
+  "t": "terminée",
+  "note": "Sessions finished and idle; section label 'Terminées'"
+ },
+ "worktree": {
+  "t": "worktree",
+  "note": "Loanword, no common French term; keep lowercase"
+ },
+ "branch": {
+  "t": "branche"
+ },
+ "commit": {
+  "t": "commit",
+  "note": "Noun: un commit; verb: valider (« Valider les modifications »). Button may use Valider"
+ },
+ "merge": {
+  "t": "fusionner",
+  "note": "Noun: fusion"
+ },
+ "pull request": {
+  "t": "pull request",
+  "note": "Loanword; plural pull requests"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "diff",
+  "note": "Loanword; may also say « différences » in prose"
+ },
+ "checkout": {
+  "t": "basculer",
+  "note": "Switch to a branch: « Basculer vers la branche »"
+ },
+ "push": {
+  "t": "pousser",
+  "note": "Button: « Pousser »; noun push stays"
+ },
+ "pull": {
+  "t": "tirer",
+  "note": "Button: « Tirer »; or « Récupérer » when fetch+merge is clear"
+ },
+ "repository": {
+  "t": "dépôt",
+  "note": "Short form: dépôt"
+ },
+ "remote": {
+  "t": "distant",
+  "note": "« dépôt distant »; remote name origin stays"
+ },
+ "stage (git)": {
+  "t": "indexer",
+  "note": "Git fr: indexer / zone d'index; distinct from the Stage panel (Scène)"
+ },
+ "stash": {
+  "t": "remisage",
+  "note": "Verb: remiser; git fr term"
+ },
+ "rebase": {
+  "t": "rebaser",
+  "note": "Loanword verb; noun rebase"
+ },
+ "conflict": {
+  "t": "conflit"
+ },
+ "workspace": {
+  "t": "espace de travail"
+ },
+ "project": {
+  "t": "projet"
+ },
+ "thread": {
+  "t": "fil",
+  "note": "Reply threads: « fil de discussion » / « fil »"
+ },
+ "chat": {
+  "t": "discussion",
+  "note": "Noun for the conversation view; « chat » acceptable for the Bot's main chat if shorter"
+ },
+ "message": {
+  "t": "message"
+ },
+ "reply": {
+  "t": "réponse",
+  "note": "Verb: répondre"
+ },
+ "composer": {
+  "t": "zone de saisie",
+  "note": "Text box at the bottom of chat"
+ },
+ "prompt": {
+  "t": "prompt",
+  "note": "Loanword common in AI software; « instruction » when explaining"
+ },
+ "agent": {
+  "t": "agent"
+ },
+ "subagent": {
+  "t": "sous-agent"
+ },
+ "engine": {
+  "t": "moteur"
+ },
+ "model": {
+  "t": "modèle"
+ },
+ "provider": {
+  "t": "fournisseur"
+ },
+ "Background model": {
+  "t": "Modèle d’arrière-plan"
+ },
+ "API key": {
+  "t": "Clé API",
+  "note": "T3 match"
+ },
+ "token": {
+  "t": "jeton",
+  "note": "Credential: jeton d’accès"
+ },
+ "tokens (usage)": {
+  "t": "tokens",
+  "note": "Usage units: keep « tokens » in usage/limits (or « jetons »); consistent with credential 'jeton' only in auth contexts"
+ },
+ "context": {
+  "t": "contexte"
+ },
+ "approval": {
+  "t": "approbation",
+  "note": "Verb forms: approuver"
+ },
+ "approve": {
+  "t": "Approuver"
+ },
+ "deny": {
+  "t": "Refuser"
+ },
+ "allow": {
+  "t": "Autoriser"
+ },
+ "Always allow": {
+  "t": "Toujours autoriser"
+ },
+ "skip permissions": {
+  "t": "ignorer les autorisations",
+  "note": "Warning-labelled mode"
+ },
+ "permission": {
+  "t": "autorisation"
+ },
+ "sandbox": {
+  "t": "bac à sable"
+ },
+ "tool": {
+  "t": "outil"
+ },
+ "tool call": {
+  "t": "appel d’outil"
+ },
+ "plugin": {
+  "t": "extension",
+  "note": "Apple/Safari fr says extension; « plug-in » acceptable. Use extension"
+ },
+ "skill": {
+  "t": "skill",
+  "note": "Loanword, lowercase"
+ },
+ "routine": {
+  "t": "routine"
+ },
+ "job": {
+  "t": "tâche planifiée",
+  "note": "Scheduled/background task"
+ },
+ "schedule": {
+  "t": "planification",
+  "note": "Verb: planifier"
+ },
+ "hook": {
+  "t": "hook",
+  "note": "Loanword; « crochet » only in prose"
+ },
+ "slash command": {
+  "t": "commande slash"
+ },
+ "shortcut": {
+  "t": "raccourci",
+  "note": "Keyboard: raccourci clavier"
+ },
+ "terminal": {
+  "t": "Terminal",
+  "note": "Capitalised like Apple's Terminal when a panel title"
+ },
+ "command": {
+  "t": "commande"
+ },
+ "command palette": {
+  "t": "palette de commandes"
+ },
+ "sidebar": {
+  "t": "barre latérale",
+  "note": "Apple term"
+ },
+ "panel": {
+  "t": "panneau"
+ },
+ "tab": {
+  "t": "onglet"
+ },
+ "browser": {
+  "t": "navigateur"
+ },
+ "page": {
+  "t": "page"
+ },
+ "bookmark": {
+  "t": "signet",
+  "note": "Safari fr uses signet"
+ },
+ "download": {
+  "t": "téléchargement",
+  "note": "Verb: télécharger"
+ },
+ "history": {
+  "t": "historique"
+ },
+ "cookie": {
+  "t": "cookie"
+ },
+ "address bar": {
+  "t": "barre d’adresse"
+ },
+ "omnibox": {
+  "t": "barre d’adresse",
+  "note": "Same as address bar"
+ },
+ "link": {
+  "t": "lien"
+ },
+ "URL": {
+  "t": "URL",
+  "note": "T3 match"
+ },
+ "site": {
+  "t": "site"
+ },
+ "sign in": {
+  "t": "se connecter",
+  "note": "Button: « Se connecter » (Apple fr: ouvrir une session in older macOS; modern: se connecter)"
+ },
+ "sign out": {
+  "t": "se déconnecter"
+ },
+ "login": {
+  "t": "identifiant",
+  "note": "Saved website credentials"
+ },
+ "account": {
+  "t": "compte"
+ },
+ "password": {
+  "t": "mot de passe"
+ },
+ "vault": {
+  "t": "coffre-fort"
+ },
+ "secret": {
+  "t": "secret"
+ },
+ "passkey": {
+  "t": "clé d’accès",
+  "note": "Apple fr term"
+ },
+ "connect": {
+  "t": "connecter"
+ },
+ "integration": {
+  "t": "intégration"
+ },
+ "import": {
+  "t": "importer",
+  "note": "Noun: importation"
+ },
+ "export": {
+  "t": "exporter",
+  "note": "Noun: exportation"
+ },
+ "backup": {
+  "t": "sauvegarde"
+ },
+ "restore": {
+  "t": "restaurer"
+ },
+ "sync": {
+  "t": "synchroniser",
+  "note": "Noun: synchronisation"
+ },
+ "device": {
+  "t": "appareil"
+ },
+ "computer": {
+  "t": "ordinateur"
+ },
+ "host": {
+  "t": "hôte"
+ },
+ "server": {
+  "t": "serveur"
+ },
+ "local": {
+  "t": "local"
+ },
+ "cloud": {
+  "t": "cloud"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "environnement"
+ },
+ "container": {
+  "t": "conteneur"
+ },
+ "daemon": {
+  "t": "démon",
+  "note": "Or « processus d’arrière-plan » in prose"
+ },
+ "notification": {
+  "t": "notification"
+ },
+ "toast": {
+  "t": "notification",
+  "note": "Brief pop-up; do not literally translate"
+ },
+ "banner": {
+  "t": "bannière"
+ },
+ "dialog": {
+  "t": "dialogue",
+  "note": "Apple fr: dialogue / fenêtre de dialogue"
+ },
+ "card": {
+  "t": "carte"
+ },
+ "widget": {
+  "t": "widget",
+  "note": "Apple fr uses widget"
+ },
+ "canvas": {
+  "t": "canevas"
+ },
+ "artifact": {
+  "t": "artefact"
+ },
+ "file": {
+  "t": "fichier"
+ },
+ "folder": {
+  "t": "dossier"
+ },
+ "path": {
+  "t": "chemin"
+ },
+ "attachment": {
+  "t": "pièce jointe"
+ },
+ "image": {
+  "t": "image"
+ },
+ "screenshot": {
+  "t": "capture d’écran"
+ },
+ "preview": {
+  "t": "aperçu"
+ },
+ "viewer": {
+  "t": "visionneuse"
+ },
+ "editor": {
+  "t": "éditeur"
+ },
+ "search": {
+  "t": "rechercher",
+  "note": "Noun/field: recherche"
+ },
+ "filter": {
+  "t": "filtre",
+  "note": "Verb: filtrer"
+ },
+ "sort": {
+  "t": "trier"
+ },
+ "group": {
+  "t": "groupe"
+ },
+ "pin": {
+  "t": "épingler",
+  "note": "Pinned: épinglé"
+ },
+ "archive": {
+  "t": "archiver",
+  "note": "Archived: archivé"
+ },
+ "delete": {
+  "t": "supprimer"
+ },
+ "remove": {
+  "t": "retirer"
+ },
+ "trash": {
+  "t": "corbeille"
+ },
+ "undo": {
+  "t": "annuler",
+  "note": "Apple: Annuler (Édition menu)"
+ },
+ "reset": {
+  "t": "réinitialiser"
+ },
+ "default": {
+  "t": "par défaut",
+  "note": "T3 match"
+ },
+ "enabled": {
+  "t": "activé"
+ },
+ "disabled": {
+  "t": "désactivé"
+ },
+ "on / off": {
+  "t": "activé / désactivé"
+ },
+ "optional": {
+  "t": "facultatif"
+ },
+ "required": {
+  "t": "obligatoire"
+ },
+ "unverified": {
+  "t": "non vérifié"
+ },
+ "draft": {
+  "t": "brouillon"
+ },
+ "Ready": {
+  "t": "Prêt",
+  "note": "T3 match"
+ },
+ "Running": {
+  "t": "En cours",
+  "note": "T3 match"
+ },
+ "Waiting": {
+  "t": "En attente",
+  "note": "T3 match"
+ },
+ "Failed": {
+  "t": "Échec",
+  "note": "T3 match"
+ },
+ "Stopped": {
+  "t": "Arrêté",
+  "note": "T3 gave feminine Arrêtée; masculine default for status of a session/run"
+ },
+ "Done": {
+  "t": "Terminé",
+  "note": "T3 match"
+ },
+ "Stop": {
+  "t": "Arrêter",
+  "note": "T3 match"
+ },
+ "Run": {
+  "t": "Exécuter",
+  "note": "Apple style; « Lancer » for starting a session if needed"
+ },
+ "Resume": {
+  "t": "Reprendre",
+  "note": "T3 match"
+ },
+ "Retry": {
+  "t": "Réessayer",
+  "note": "T3 match"
+ },
+ "Cancel": {
+  "t": "Annuler",
+  "note": "T3 match"
+ },
+ "Save": {
+  "t": "Enregistrer",
+  "note": "T3 match; Apple term"
+ },
+ "Apply": {
+  "t": "Appliquer"
+ },
+ "Open": {
+  "t": "Ouvrir",
+  "note": "T3 match"
+ },
+ "Close": {
+  "t": "Fermer",
+  "note": "T3 match"
+ },
+ "Copy": {
+  "t": "Copier",
+  "note": "T3 match"
+ },
+ "Paste": {
+  "t": "Coller",
+  "note": "T3 match"
+ },
+ "Edit": {
+  "t": "Modifier",
+  "note": "T3 match"
+ },
+ "Rename": {
+  "t": "Renommer",
+  "note": "T3 match"
+ },
+ "Add": {
+  "t": "Ajouter",
+  "note": "T3 match"
+ },
+ "Create": {
+  "t": "Créer",
+  "note": "T3 match"
+ },
+ "New": {
+  "t": "Nouveau",
+  "note": "Adjust gender/number to the noun (Nouvelle, Nouveaux)"
+ },
+ "Send": {
+  "t": "Envoyer",
+  "note": "T3 match"
+ },
+ "Review": {
+  "t": "Réviser",
+  "note": "T3 chose Consulter; for reviewing changes, Réviser. Status: Révisé"
+ },
+ "Plan": {
+  "t": "Plan",
+  "note": "T3 gave Forfait (a subscription plan); here Plan = step list"
+ },
+ "Plan first": {
+  "t": "Planifier d’abord"
+ },
+ "Ask": {
+  "t": "Demander",
+  "note": "Mode label: « Demander »; the Bot asks before acting"
+ },
+ "Auto": {
+  "t": "Auto",
+  "note": "T3 match"
+ },
+ "mode": {
+  "t": "mode"
+ },
+ "turn": {
+  "t": "tour",
+  "note": "Or « échange »; label as tour"
+ },
+ "step": {
+  "t": "étape"
+ },
+ "run": {
+  "t": "exécution",
+  "note": "Noun"
+ },
+ "usage": {
+  "t": "utilisation"
+ },
+ "limit": {
+  "t": "limite"
+ },
+ "cost": {
+  "t": "coût"
+ },
+ "cache": {
+  "t": "cache"
+ },
+ "memory": {
+  "t": "mémoire"
+ },
+ "instructions": {
+  "t": "instructions"
+ },
+ "persona": {
+  "t": "personnalité"
+ },
+ "avatar": {
+  "t": "avatar"
+ },
+ "theme": {
+  "t": "thème"
+ },
+ "appearance": {
+  "t": "Apparence",
+  "note": "Apple term"
+ },
+ "language": {
+  "t": "langue"
+ },
+ "font": {
+  "t": "police"
+ },
+ "density": {
+  "t": "densité"
+ },
+ "zoom": {
+  "t": "zoom"
+ },
+ "dark mode": {
+  "t": "mode sombre",
+  "note": "Apple: Sombre"
+ },
+ "light mode": {
+  "t": "mode clair",
+  "note": "Apple: Clair"
+ },
+ "meeting": {
+  "t": "réunion"
+ },
+ "transcript": {
+  "t": "transcription"
+ },
+ "microphone": {
+  "t": "microphone"
+ },
+ "voice": {
+  "t": "voix"
+ },
+ "read aloud": {
+  "t": "lecture à voix haute",
+  "note": "Apple: Énoncer / Lire à voix haute"
+ },
+ "calendar": {
+  "t": "calendrier",
+  "note": "Apple app: Calendrier"
+ },
+ "email": {
+  "t": "e-mail",
+  "note": "Apple fr: e-mail"
+ },
+ "phone": {
+  "t": "téléphone",
+  "note": "Paired iPhone: iPhone"
+ },
+ "notes": {
+  "t": "notes"
+ },
+ "Home": {
+  "t": "Accueil",
+  "note": "T3 match"
+ },
+ "onboarding": {
+  "t": "premiers pas"
+ },
+ "update": {
+  "t": "mise à jour",
+  "note": "Verb: mettre à jour"
+ },
+ "version": {
+  "t": "version"
+ },
+ "channel": {
+  "t": "canal"
+ },
+ "diagnostics": {
+  "t": "diagnostics"
+ },
+ "log": {
+  "t": "journal",
+  "note": "Verb: consigner"
+ },
+ "health": {
+  "t": "état de santé",
+  "note": "Or « état » in short labels"
+ },
+ "error": {
+  "t": "erreur"
+ },
+ "warning": {
+  "t": "avertissement"
+ },
+ "issue": {
+  "t": "ticket",
+  "note": "Tracker item; problème for a problem"
+ },
+ "task": {
+  "t": "tâche"
+ },
+ "checks": {
+  "t": "vérifications"
+ },
+ "build": {
+  "t": "build",
+  "note": "Verb: compiler; numbered app build: build"
+ },
+ "test": {
+  "t": "test"
+ },
+ "lint": {
+  "t": "lint",
+  "note": "Loanword"
+ },
+ "code": {
+  "t": "code"
+ },
+ "snippet": {
+  "t": "extrait"
+ },
+ "markdown": {
+  "t": "Markdown"
+ },
+ "slide": {
+  "t": "diapositive",
+  "note": "Apple Keynote fr"
+ },
+ "sheet": {
+  "t": "feuille de calcul"
+ },
+ "column": {
+  "t": "colonne"
+ },
+ "row": {
+  "t": "ligne"
+ }
+}

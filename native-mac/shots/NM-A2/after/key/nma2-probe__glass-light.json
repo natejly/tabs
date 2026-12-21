@@ -1,0 +1,48 @@
+{
+ "main": {
+  "force24": false,
+  "force12": false,
+  "force24str": "",
+  "languages": [
+   "en-US"
+  ],
+  "locale": "en-US",
+  "reducedTransparency": false,
+  "highContrast": false
+ },
+ "dom": {
+  "htmlClass": "glass darwin vibrant",
+  "forceKey": "true",
+  "hasFocus": true,
+  "times": [
+   "",
+   "2:20 PM",
+   "2:21 PM",
+   "2:20 PM",
+   "2:20 PM",
+   "2:20 PM",
+   "2:20 PM",
+   "2:20 PM"
+  ],
+  "activeRow": {
+   "cls": "rail-row rail-bot active",
+   "bg": "rgb(0, 113, 237)",
+   "color": "rgb(255, 255, 255)"
+  },
+  "tokens": {
+   "--sel-bg": "#0071ed",
+   "--sel-fg": "#ffffff",
+   "--sel-bg-inactive": "#dcdcdc",
+   "--ctl-accent": "#007aff",
+   "--accent": "#007aff",
+   "--border": "#0000001a",
+   "--sys-separator": "#0000001a"
+  },
+  "mediaRT": false,
+  "mediaContrast": false,
+  "backdropFilters": [
+   "div.g-edge.top: blur(20px) saturate(1.6)",
+   "div.g-edge.bottom: blur(20px) saturate(1.6)"
+  ]
+ }
+}

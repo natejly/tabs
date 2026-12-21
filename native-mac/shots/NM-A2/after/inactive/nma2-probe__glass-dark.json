@@ -1,0 +1,45 @@
+{
+ "main": {
+  "force24": false,
+  "force12": false,
+  "force24str": "",
+  "languages": [
+   "en-US"
+  ],
+  "locale": "en-US",
+  "reducedTransparency": false,
+  "highContrast": false
+ },
+ "dom": {
+  "htmlClass": "glass darwin vibrant inactive",
+  "forceKey": "false",
+  "hasFocus": true,
+  "times": [
+   "",
+   "2:59 PM",
+   "2:59 PM",
+   "2:59 PM",
+   "2:59 PM",
+   "2:59 PM",
+   "2:59 PM",
+   "2:59 PM"
+  ],
+  "activeRow": {
+   "cls": "rail-row rail-bot active",
+   "bg": "rgb(70, 70, 70)",
+   "color": "rgba(255, 255, 255, 0.847)"
+  },
+  "tokens": {
+   "--sel-bg": "#464646",
+   "--sel-fg": "#ffffffd8",
+   "--sel-bg-inactive": "#464646",
+   "--ctl-accent": "#6c6c70",
+   "--accent": "#6c6c70",
+   "--border": "#ffffff1f",
+   "--sys-separator": "#ffffff1f"
+  },
+  "mediaRT": false,
+  "mediaContrast": false,
+  "backdropFilters": []
+ }
+}

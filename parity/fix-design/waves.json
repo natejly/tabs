@@ -1,0 +1,2829 @@
+{
+ "cap": 14,
+ "waves": [
+  {
+   "wave": 0,
+   "packages": [
+    {
+     "id": "PAT-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-11",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-16",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-12",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-9",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-18",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 1,
+   "packages": [
+    {
+     "id": "PRC-4",
+     "kind": "precursor",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "MA-3",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "MA-3 (packages/server/src/settings.ts)",
+      "NM-D1 (packages/server/src/settings.ts)",
+      "NM-S1 (packages/server/src/settings.ts)"
+     ]
+    },
+    {
+     "id": "PRC-2",
+     "kind": "precursor",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-J2",
+      "NM-E",
+      "NM-K",
+      "NM-S2",
+      "QF-C1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/WebTab.tsx)"
+     ]
+    },
+    {
+     "id": "PRC-1",
+     "kind": "precursor",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-H3",
+      "NM-H2",
+      "TAB-4",
+      "TAB-5",
+      "TAB-7",
+      "TAB-1"
+     ],
+     "autoGates": [
+      "TAB-1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/Composer.tsx)"
+     ]
+    },
+    {
+     "id": "PRC-3",
+     "kind": "precursor",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-J2",
+      "NM-S2",
+      "NM-G2",
+      "NM-D2",
+      "QF-C1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/web.ts)"
+     ]
+    },
+    {
+     "id": "PCV-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-B2",
+      "NM-S2",
+      "NM-J2",
+      "QF-C1",
+      "LG-RAIL",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/addressbar.css)",
+      "LG-RAIL (docs/ui/REFERENCE.md)",
+      "NM-S1 (docs/ui/REFERENCE.md, packages/desktop/src/renderer/src/components/addressbar.css, packages/desktop/src/renderer/src/components/browserstrip.css, …)",
+      "BG-DD (packages/desktop/src/renderer/src/components/addressbar.css, packages/desktop/src/renderer/src/motion.css)"
+     ]
+    },
+    {
+     "id": "PGR-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-H",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-H (packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx, packages/server/src/plugins/pulls/ghrun.ts, packages/server/src/plugins/pulls/pulls.ts, …)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx)"
+     ]
+    },
+    {
+     "id": "PTF-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "TAB-8",
+      "QF-F1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/server/src/plugins/claude-code/viewroutes.ts)"
+     ]
+    },
+    {
+     "id": "PAT-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/missions/runner.ts)"
+     ]
+    },
+    {
+     "id": "PGR-8",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "GP-2",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "GP-2 (packages/server/src/plugins/acp-engine/index.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx)"
+     ]
+    },
+    {
+     "id": "PAT-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/delegate.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/runner.ts)"
+     ]
+    },
+    {
+     "id": "PCB-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-J2",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/popups.ts, packages/desktop/src/renderer/src/components/WebToolbar.tsx)",
+      "NM-D1 (packages/desktop/src/main/popups.ts)",
+      "NM-S1 (packages/desktop/src/main/popups.ts)"
+     ]
+    },
+    {
+     "id": "PGR-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-2"
+     ],
+     "autoGates": [
+      "GP-2 (packages/server/src/plugins/cursor-cli/index.ts, packages/server/src/plugins/grok-cli/index.ts)"
+     ]
+    },
+    {
+     "id": "PCO-3",
+     "kind": "fix",
+     "size": "L",
+     "deps": [],
+     "gates": [
+      "NM-J1",
+      "NM-H1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/timeline.css)"
+     ]
+    },
+    {
+     "id": "PBS-12",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-6a",
+      "NM-J2",
+      "QF-C1",
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/e2e/pr/feat-html-files-as-pages.spec.ts, packages/desktop/src/main/htmlPages.ts, packages/desktop/src/shared/htmlPage.ts)",
+      "QF-M (packages/server/src/plugins/boathouse-browser/index.ts)"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": 2,
+   "packages": [
+    {
+     "id": "PGR-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-F1",
+      "NM-J1",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/checkpoint.ts, packages/server/src/plugins/claude-code/git.ts)"
+     ]
+    },
+    {
+     "id": "PBS-13",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "NM-E",
+      "NM-I2",
+      "NM-G2",
+      "NM-D2",
+      "QF-C1",
+      "QF-F1",
+      "QF-H",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/preload/index.ts)",
+      "QF-F1 (packages/desktop/src/main/server.ts)",
+      "QF-H (packages/desktop/src/main/ipc.ts)",
+      "NM-D1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/preload/index.ts)",
+      "NM-S1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/preload/index.ts, packages/desktop/src/renderer/src/components/ThemeEditor.tsx)"
+     ]
+    },
+    {
+     "id": "PBS-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "MA-4"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-16",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/delegate.ts)"
+     ]
+    },
+    {
+     "id": "PRS-17",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-J1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/lib/downloads.ts, packages/desktop/src/renderer/src/lib/format.ts, packages/desktop/src/test/native-mac-guards.test.ts)"
+     ]
+    },
+    {
+     "id": "PRS-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/server/src/bridge.ts)"
+     ]
+    },
+    {
+     "id": "PTF-10",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/projectactions.ts, packages/server/src/plugins/claude-code/projectfile.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/shell.ts)"
+     ]
+    },
+    {
+     "id": "PAT-13",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-F3",
+      "NM-J2",
+      "TAB-5",
+      "GP-4",
+      "GP-1",
+      "GP-5"
+     ],
+     "autoGates": [
+      "GP-1 (packages/desktop/src/renderer/src/plugins/claude-code/palette.ts)",
+      "GP-5 (packages/desktop/src/renderer/src/plugins/claude-code/palette.ts)"
+     ]
+    },
+    {
+     "id": "PAT-14",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-F1",
+      "NM-I1",
+      "NM-D2",
+      "TAB-6",
+      "KB-1"
+     ],
+     "autoGates": [
+      "KB-1 (packages/desktop/src/shared/keybindings.ts)"
+     ]
+    },
+    {
+     "id": "PBS-8",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-H2",
+      "NM-S2",
+      "GP-5",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "GP-5 (packages/desktop/src/renderer/src/plugins/claude-code/tab/surfaces.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/styles.css)",
+      "BG-DD (packages/desktop/src/renderer/src/lib/toast.tsx, packages/desktop/src/renderer/src/styles.css)"
+     ]
+    },
+    {
+     "id": "PBS-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/desktop/src/main/updater.ts)",
+      "NM-D1 (packages/desktop/src/main/snapShot.ts)",
+      "NM-S1 (packages/desktop/src/main/snapShot.ts)"
+     ]
+    },
+    {
+     "id": "PCO-10",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/mentions.ts)"
+     ]
+    },
+    {
+     "id": "PGR-10",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "GP-2"
+     ],
+     "autoGates": [
+      "GP-2 (packages/server/src/plugins/acp-engine/index.ts)"
+     ]
+    },
+    {
+     "id": "PGR-18",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "INT-4"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 3,
+   "packages": [
+    {
+     "id": "PGR-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/git.ts)"
+     ]
+    },
+    {
+     "id": "PRS-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/desktop/src/main/backends.ts, packages/desktop/src/main/connection.ts, packages/desktop/src/main/join.ts, …)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/devices/SettingsDevices.tsx)"
+     ]
+    },
+    {
+     "id": "PTF-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/server/src/plugins/claude-code/viewroutes.ts)"
+     ]
+    },
+    {
+     "id": "PAT-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "MA-4",
+      "INT-7",
+      "QF-E2",
+      "QF-M",
+      "QF-H",
+      "GP-2",
+      "INT-1",
+      "INT-2"
+     ],
+     "autoGates": [
+      "QF-E2 (packages/server/src/plugins/claude-code/browsermcp.ts)",
+      "QF-M (packages/server/src/plugins/claude-code/delegate.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/runner.ts)",
+      "GP-2 (packages/server/src/plugins/claude-code/browsermcp.ts, packages/server/src/plugins/code-mcp/index.ts)",
+      "INT-1 (packages/server/src/plugins/claude-code/browsermcp.ts)",
+      "INT-2 (packages/server/src/plugins/claude-code/browsermcp.ts)"
+     ]
+    },
+    {
+     "id": "PBS-T3a",
+     "kind": "test",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-E",
+      "NM-I2",
+      "NM-G2",
+      "NM-D2",
+      "QF-C1",
+      "QF-H",
+      "NM-D1",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/window.ts, packages/desktop/src/preload/index.ts)",
+      "QF-H (packages/desktop/src/main/ipc.ts)",
+      "NM-D1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/window.ts, packages/desktop/src/main/windowLifecycle.ts, …)",
+      "KB-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-5 (packages/desktop/src/main/appMenu.ts)",
+      "NM-S1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/window.ts, packages/desktop/src/main/windowLifecycle.ts, …)"
+     ]
+    },
+    {
+     "id": "PCO-4",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-J1",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "GP-5 (packages/desktop/src/renderer/src/plugins/claude-code/tab/CodeSessionTab.tsx)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/plan.css)"
+     ]
+    },
+    {
+     "id": "PRS-4",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-E2",
+      "QF-M",
+      "GP-2",
+      "INT-1",
+      "INT-2"
+     ],
+     "autoGates": [
+      "QF-E2 (packages/server/src/plugins/devicepanel/backends.ts, packages/server/src/plugins/devicepanel/index.ts, packages/server/src/plugins/devicepanel/routes.ts)",
+      "QF-M (packages/server/src/plugins/devicepanel/backends.ts, packages/server/src/plugins/devicepanel/index.ts, packages/server/src/plugins/devicepanel/routes.ts)",
+      "GP-2 (packages/server/src/plugins/devicepanel/backends.ts, packages/server/src/plugins/devicepanel/index.ts, packages/server/src/plugins/devicepanel/routes.ts)",
+      "INT-1 (packages/server/src/plugins/devicepanel/backends.ts, packages/server/src/plugins/devicepanel/index.ts, packages/server/src/plugins/devicepanel/routes.ts)",
+      "INT-2 (packages/server/src/plugins/devicepanel/backends.ts, packages/server/src/plugins/devicepanel/index.ts, packages/server/src/plugins/devicepanel/routes.ts)"
+     ]
+    },
+    {
+     "id": "PTF-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/uploads/extract.worker.ts)"
+     ]
+    },
+    {
+     "id": "PTF-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "NM-H1",
+      "NM-J1",
+      "NM-F1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/Markdown.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Markdown.tsx, packages/desktop/src/renderer/src/plugins/claude-code/tab/PlainMarkdown.tsx, packages/desktop/src/renderer/src/plugins/pulls/PrLink.tsx)"
+     ]
+    },
+    {
+     "id": "PGR-7",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/addproject.ts, packages/server/src/plugins/claude-code/clonejobs.ts)"
+     ]
+    },
+    {
+     "id": "PRS-16",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "GP-7",
+      "INT-8"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-8",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "NM-E",
+      "QF-C1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/server/src/plugins/files/thumb.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/office/SheetEditor.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-2",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "NM-S2",
+      "NM-G2",
+      "NM-J2",
+      "LG-RAIL",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "LG-RAIL (packages/desktop/src/renderer/src/openbot.css)",
+      "NM-D1 (packages/desktop/src/main/frame.ts, packages/desktop/src/renderer/src/openbot.css)",
+      "NM-S1 (packages/desktop/src/main/frame.ts, packages/desktop/src/renderer/src/components/browserstrip.css, packages/desktop/src/renderer/src/components/toprail.css, …)"
+     ]
+    },
+    {
+     "id": "PCO-15",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "NM-I1"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 4,
+   "packages": [
+    {
+     "id": "PGR-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-M",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-M (packages/desktop/src/renderer/src/plugins/claude-code/api.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/addproject.ts, packages/server/src/plugins/claude-code/git.ts, packages/server/src/plugins/claude-code/routes.git.ts, …)"
+     ]
+    },
+    {
+     "id": "PCO-12",
+     "kind": "fix",
+     "size": "S",
+     "deps": [],
+     "gates": [
+      "GP-4",
+      "NM-H1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/Markdown.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Markdown.tsx)"
+     ]
+    },
+    {
+     "id": "PCB-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-2",
+      "PRC-3"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-I2",
+      "BG-DL",
+      "NM-D1",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-D1 (packages/desktop/src/renderer/src/components/Stage.tsx)",
+      "KB-1 (packages/desktop/src/main/appMenu.ts, packages/desktop/src/renderer/src/lib/shortcuts.ts, packages/desktop/src/test/appChords.test.ts)",
+      "GP-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-5 (packages/desktop/src/main/appMenu.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/Stage.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/AddressBar.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-3",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "NM-B2",
+      "NM-S2",
+      "NM-J2",
+      "NM-D1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-D1 (packages/desktop/src/main/popout.ts)",
+      "NM-S1 (packages/desktop/src/main/popout.ts, packages/desktop/src/renderer/src/components/browserstrip.css, packages/desktop/src/renderer/src/components/toprail.css)",
+      "BG-DD (packages/desktop/src/renderer/src/motion.css)"
+     ]
+    },
+    {
+     "id": "PTF-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PTF-11"
+     ],
+     "gates": [
+      "NM-J1",
+      "QF-C1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/plugins/docs/FileViewer.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/claude-code/tab/Files.tsx)"
+     ]
+    },
+    {
+     "id": "PAT-15",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "NM-J1",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PAT-4"
+     ],
+     "gates": [
+      "BG-SV1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/stage.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/stage.css)"
+     ]
+    },
+    {
+     "id": "PRS-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "INT-5a",
+      "INT-5b",
+      "TAB-6",
+      "NM-I1",
+      "NM-F3",
+      "MA-3",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "MA-3 (packages/server/src/settings.ts)",
+      "NM-D1 (packages/server/src/settings.ts)",
+      "NM-S1 (packages/server/src/settings.ts)"
+     ]
+    },
+    {
+     "id": "PBS-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-B2",
+      "NM-J2",
+      "QF-C1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/WebToolbar.tsx)"
+     ]
+    },
+    {
+     "id": "PCB-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-5"
+     ],
+     "gates": [
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/desktop/src/main/ipc.ts)"
+     ]
+    },
+    {
+     "id": "PCO-14",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1",
+      "PRC-4"
+     ],
+     "gates": [
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "TAB-1 (packages/desktop/src/renderer/src/components/Composer.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Composer.tsx)"
+     ]
+    },
+    {
+     "id": "PGR-19",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PGR-3",
+      "PGR-4"
+     ],
+     "gates": [
+      "QF-H",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-H (packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx, packages/server/src/plugins/claude-code/prtools.ts)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx)"
+     ]
+    },
+    {
+     "id": "PTF-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PTF-1"
+     ],
+     "gates": [
+      "TAB-8"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 5,
+   "packages": [
+    {
+     "id": "PRS-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [],
+     "gates": [
+      "QF-F1",
+      "QF-M",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/server/src/bridge.ts, packages/server/src/plugins/claude-code/peers.ts, packages/server/src/plugins/devices/index.ts)",
+      "QF-M (packages/desktop/src/renderer/src/plugins/claude-code/api.ts, packages/server/src/plugins/claude-code/delegate.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/devices/SettingsDevices.tsx)"
+     ]
+    },
+    {
+     "id": "PGR-13",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PRC-4",
+      "PGR-11"
+     ],
+     "gates": [
+      "TAB-6",
+      "INT-5a",
+      "NM-S2",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/runner.ts)"
+     ]
+    },
+    {
+     "id": "PCB-4",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-J2",
+      "QF-C1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/addressbar.css)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/addressbar.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/AddressBar.tsx, packages/desktop/src/renderer/src/components/addressbar.css)"
+     ]
+    },
+    {
+     "id": "PGR-15",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4",
+      "PCO-3"
+     ],
+     "gates": [
+      "MA-5",
+      "NM-H3",
+      "NM-F1",
+      "NM-J1",
+      "MA-3",
+      "TAB-1"
+     ],
+     "autoGates": [
+      "MA-3 (packages/desktop/src/renderer/src/components/ComposerModel.tsx)",
+      "TAB-1 (packages/desktop/src/renderer/src/components/NewTabCoding.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-7",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PCV-1",
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/stage.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/stage.css)"
+     ]
+    },
+    {
+     "id": "PAT-10",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRS-3",
+      "PRC-4"
+     ],
+     "gates": [
+      "NM-D2",
+      "NM-G1",
+      "LG-RAIL",
+      "MA-3",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "LG-RAIL (packages/desktop/src/renderer/src/components/HostPressure.tsx)",
+      "MA-3 (packages/server/src/settings.ts)",
+      "NM-D1 (packages/desktop/src/main/events.ts, packages/desktop/src/main/state.ts, packages/desktop/src/main/windowLifecycle.ts, …)",
+      "NM-S1 (packages/desktop/src/main/events.ts, packages/desktop/src/main/state.ts, packages/desktop/src/main/windowLifecycle.ts, …)"
+     ]
+    },
+    {
+     "id": "PBS-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-E",
+      "NM-K",
+      "NM-S2",
+      "NM-J2",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/popups.ts)",
+      "NM-D1 (packages/desktop/src/main/popups.ts)",
+      "NM-S1 (packages/desktop/src/main/popups.ts)"
+     ]
+    },
+    {
+     "id": "PGR-5",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PGR-4"
+     ],
+     "gates": [
+      "QF-H",
+      "GP-1",
+      "GP-5",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-H (packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx, packages/desktop/src/renderer/src/plugins/pulls/PullsTab.tsx)",
+      "GP-1 (packages/desktop/src/renderer/src/plugins/pulls/PullsTab.tsx)",
+      "GP-5 (packages/desktop/src/renderer/src/plugins/pulls/PullsTab.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx, packages/desktop/src/renderer/src/plugins/pulls/PullsTab.tsx)"
+     ]
+    },
+    {
+     "id": "PBS-10",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PRC-3"
+     ],
+     "gates": [
+      "NM-S2",
+      "NM-J2",
+      "QF-F1",
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/server/src/plugins/boathouse-browser/view.ts)",
+      "QF-M (packages/server/src/plugins/boathouse-browser/index.ts)"
+     ]
+    },
+    {
+     "id": "PBS-4",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PBS-3"
+     ],
+     "gates": [
+      "MA-4"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PGR-9",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PGR-8",
+      "PRC-4"
+     ],
+     "gates": [
+      "GP-2"
+     ],
+     "autoGates": [
+      "GP-2 (packages/server/src/plugins/acp-engine/index.ts)"
+     ]
+    },
+    {
+     "id": "PAT-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PAT-4",
+      "PAT-1"
+     ],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PAT-1",
+      "PAT-2"
+     ],
+     "gates": [
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/schedtools.test.ts)"
+     ]
+    },
+    {
+     "id": "PBS-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-3"
+     ],
+     "gates": [
+      "NM-S2",
+      "NM-J2",
+      "QF-C1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/server/src/plugins/mcp/app.ts, packages/server/src/plugins/mcp/approutes.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/mcp/McpAppCard.tsx)"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": 6,
+   "packages": [
+    {
+     "id": "PCB-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-I2",
+      "QF-C1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/addressbar.css)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/addressbar.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/addressbar.css)"
+     ]
+    },
+    {
+     "id": "PAT-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PAT-2"
+     ],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/runner.ts)"
+     ]
+    },
+    {
+     "id": "PCO-22",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1",
+      "PRC-4"
+     ],
+     "gates": [
+      "NM-H2",
+      "TAB-7",
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "TAB-1 (packages/desktop/src/renderer/src/components/Composer.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Composer.tsx, packages/desktop/src/renderer/src/components/ComposerBanners.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-4",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCV-1"
+     ],
+     "gates": [
+      "NM-E",
+      "NM-J2",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/ui/primitives.css)"
+     ]
+    },
+    {
+     "id": "PRS-24",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRS-1",
+      "PRS-2"
+     ],
+     "gates": [
+      "QF-F1",
+      "NM-S1",
+      "QF-E2",
+      "QF-I",
+      "QF-M",
+      "MA-2",
+      "MA-3",
+      "BC-3",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "TAB-2"
+     ],
+     "autoGates": [
+      "QF-E2 (packages/server/src/http.ts, packages/server/src/plugins/types.ts)",
+      "QF-I (packages/desktop/src/renderer/src/api.ts)",
+      "QF-M (packages/server/src/http.ts)",
+      "MA-2 (packages/desktop/src/renderer/src/api.ts)",
+      "MA-3 (packages/desktop/src/renderer/src/api.ts)",
+      "BC-3 (packages/server/src/plugins/types.ts)",
+      "GP-2 (packages/server/src/http.ts, packages/server/src/plugins/types.ts)",
+      "INT-1 (packages/server/src/http.ts, packages/server/src/plugins/types.ts)",
+      "INT-2 (packages/server/src/http.ts, packages/server/src/plugins/types.ts)",
+      "TAB-2 (packages/desktop/src/renderer/src/api.ts)"
+     ]
+    },
+    {
+     "id": "PBS-11",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "MA-3",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "MA-3 (packages/server/src/settings.ts)",
+      "NM-D1 (packages/desktop/src/renderer/src/components/Stage.tsx, packages/server/src/settings.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/BotWebHost.tsx, packages/desktop/src/renderer/src/components/Stage.tsx, packages/server/src/settings.ts)"
+     ]
+    },
+    {
+     "id": "PBS-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-E",
+      "NM-I2",
+      "NM-G2",
+      "NM-D2",
+      "NM-S2",
+      "QF-C1",
+      "QF-H",
+      "NM-D1",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/window.ts)",
+      "QF-H (packages/desktop/src/main/ipc.ts)",
+      "NM-D1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/popout.ts, packages/desktop/src/main/window.ts, …)",
+      "KB-1 (packages/desktop/src/main/appMenu.ts, packages/desktop/src/shared/keybindings.ts)",
+      "GP-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-5 (packages/desktop/src/main/appMenu.ts)",
+      "NM-S1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/popout.ts, packages/desktop/src/main/window.ts, …)"
+     ]
+    },
+    {
+     "id": "PCB-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-I2",
+      "TAB-6",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/index.ts)",
+      "NM-D1 (packages/desktop/src/main/index.ts, packages/desktop/src/renderer/src/context.tsx)",
+      "NM-S1 (packages/desktop/src/main/index.ts, packages/desktop/src/renderer/src/context.tsx)"
+     ]
+    },
+    {
+     "id": "PCO-1",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "TAB-5"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "TAB-4",
+      "NM-H3",
+      "TAB-1"
+     ],
+     "autoGates": [
+      "TAB-1 (packages/desktop/src/renderer/src/components/composer/RichField.tsx)"
+     ]
+    },
+    {
+     "id": "PCO-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "NM-H2",
+      "MA-3",
+      "NM-S1",
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "MA-3 (packages/desktop/src/renderer/src/components/ComposerModel.tsx)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx)",
+      "TAB-1 (packages/desktop/src/shared/fieldChords.ts)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx)"
+     ]
+    },
+    {
+     "id": "PCO-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/routes.sessions.ts)"
+     ]
+    },
+    {
+     "id": "PGR-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PGR-2"
+     ],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/addproject.ts, packages/server/src/plugins/claude-code/routes.git.ts)"
+     ]
+    },
+    {
+     "id": "PRS-9",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "INT-5a",
+      "INT-5b",
+      "TAB-6",
+      "QF-M",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/wtlayout.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/git.ts)"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": 7,
+   "packages": [
+    {
+     "id": "PBS-T3b",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PBS-13"
+     ],
+     "gates": [
+      "NM-E",
+      "NM-I2",
+      "NM-G2",
+      "NM-D2",
+      "QF-C1",
+      "QF-H",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/window.ts)",
+      "QF-H (packages/desktop/src/main/ipc.ts)",
+      "NM-D1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/permHelper.ts, packages/desktop/src/main/window.ts, …)",
+      "NM-S1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/main/permHelper.ts, packages/desktop/src/main/systemPrefs.ts, …)"
+     ]
+    },
+    {
+     "id": "PCO-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "TAB-1",
+      "GP-6a",
+      "NM-F1",
+      "NM-J1",
+      "GP-1",
+      "GP-5",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "GP-1 (packages/desktop/src/renderer/src/plugins/claude-code/palette.ts)",
+      "GP-5 (packages/desktop/src/renderer/src/plugins/claude-code/palette.ts)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Composer.tsx)"
+     ]
+    },
+    {
+     "id": "PCO-23",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "NM-H3",
+      "NM-F3",
+      "QF-A",
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-A (packages/server/src/plugins/claude-code/prompts.ts)",
+      "QF-M (packages/server/src/plugins/claude-code/routes.sessions.ts)"
+     ]
+    },
+    {
+     "id": "PCO-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "TAB-4",
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "TAB-1 (packages/desktop/src/renderer/src/components/composer/ComposerField.tsx, packages/desktop/src/renderer/src/components/composer/RichField.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/ComposerStash.tsx)"
+     ]
+    },
+    {
+     "id": "PGR-14",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PGR-8"
+     ],
+     "gates": [
+      "QF-I",
+      "GP-2",
+      "NM-S1",
+      "TAB-2",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-I (packages/server/src/plugins/codex-cli/query.ts)",
+      "GP-2 (packages/server/src/plugins/codex-cli/index.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx)",
+      "TAB-2 (packages/server/src/plugins/codex-cli/query.ts)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx)"
+     ]
+    },
+    {
+     "id": "PRS-11",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-14",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "INT-5a",
+      "INT-5b",
+      "TAB-6",
+      "QF-I",
+      "NM-S1",
+      "TAB-2"
+     ],
+     "autoGates": [
+      "QF-I (packages/desktop/src/renderer/src/lib/usageView.ts, packages/desktop/src/renderer/src/pages/Usage.tsx, packages/server/src/plugins/usage/range.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/pages/Usage.tsx)",
+      "TAB-2 (packages/desktop/src/renderer/src/lib/usageView.ts, packages/desktop/src/renderer/src/pages/Usage.tsx, packages/server/src/plugins/usage/range.ts)"
+     ]
+    },
+    {
+     "id": "PGR-20",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PGR-11"
+     ],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PRS-10",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "INT-5a",
+      "INT-5b",
+      "TAB-6",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-D1 (packages/desktop/src/renderer/src/lib/appearance.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/ThemeEditor.tsx, packages/desktop/src/renderer/src/lib/appearance.ts)"
+     ]
+    },
+    {
+     "id": "PRS-8",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PRC-4"
+     ],
+     "gates": [
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T1a",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCV-2"
+     ],
+     "gates": [
+      "NM-G2",
+      "NM-J2",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/toprail.css)"
+     ]
+    },
+    {
+     "id": "PCB-3",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-1",
+      "PRC-2"
+     ],
+     "gates": [
+      "NM-I2",
+      "NM-D2",
+      "QF-C1",
+      "NM-D1",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/index.ts)",
+      "NM-D1 (packages/desktop/src/main/index.ts, packages/desktop/src/renderer/src/components/Stage.tsx)",
+      "KB-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-5 (packages/desktop/src/main/appMenu.ts)",
+      "NM-S1 (packages/desktop/src/main/index.ts, packages/desktop/src/renderer/src/components/Stage.tsx)"
+     ]
+    },
+    {
+     "id": "PCO-16",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4",
+      "PCO-15"
+     ],
+     "gates": [
+      "BG-DD",
+      "NM-I1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-7",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PAT-6"
+     ],
+     "gates": [
+      "INT-7",
+      "BG-SV1",
+      "QF-E2",
+      "QF-M",
+      "GP-2",
+      "INT-1",
+      "INT-2"
+     ],
+     "autoGates": [
+      "QF-E2 (packages/server/src/plugins/claude-code/browsermcp.ts)",
+      "QF-M (packages/server/src/plugins/claude-code/delegate.ts)",
+      "GP-2 (packages/server/src/plugins/claude-code/browsermcp.ts)",
+      "INT-1 (packages/server/src/plugins/claude-code/browsermcp.ts)",
+      "INT-2 (packages/server/src/plugins/claude-code/browsermcp.ts)"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": 8,
+   "packages": [
+    {
+     "id": "PCO-13",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "QF-A",
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-A (packages/server/src/plugins/claude-code/policy.ts, packages/server/src/plugins/claude-code/prompts.ts)",
+      "TAB-1 (packages/desktop/src/renderer/src/components/Composer.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Composer.tsx)"
+     ]
+    },
+    {
+     "id": "PGR-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PGR-3"
+     ],
+     "gates": [
+      "NM-F1",
+      "NM-J1",
+      "QF-M",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/routes.sessions.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/checkpoint.ts, packages/server/src/plugins/claude-code/git.ts)"
+     ]
+    },
+    {
+     "id": "PCB-2",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-1",
+      "PRC-3",
+      "PRC-4"
+     ],
+     "gates": [
+      "NM-D2",
+      "NM-E",
+      "QF-C1",
+      "NM-D1",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/index.ts, packages/desktop/src/main/window.ts)",
+      "NM-D1 (packages/desktop/src/main/index.ts, packages/desktop/src/main/window.ts)",
+      "KB-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-5 (packages/desktop/src/main/appMenu.ts)",
+      "NM-S1 (packages/desktop/src/main/index.ts, packages/desktop/src/main/window.ts)"
+     ]
+    },
+    {
+     "id": "PTF-5",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PTF-4"
+     ],
+     "gates": [
+      "QF-F1",
+      "QF-H",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/server/src/plugins/claude-code/viewroutes.ts)",
+      "QF-H (packages/server/src/plugins/files/inspect.ts, packages/server/src/plugins/files/inspectroutes.ts, packages/server/src/plugins/files/unlock.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/docs/InspectView.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/claude-code/tab/Files.tsx)"
+     ]
+    },
+    {
+     "id": "PRS-19",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRS-7"
+     ],
+     "gates": [
+      "QF-F1",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/desktop/src/main/updater.ts, packages/server/src/plugins/claude-code/peers.ts, packages/server/src/plugins/devices/index.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/runner.ts)"
+     ]
+    },
+    {
+     "id": "PGR-T4",
+     "kind": "test",
+     "size": "L",
+     "deps": [
+      "PGR-4",
+      "PGR-5",
+      "PGR-19",
+      "PGR-6"
+     ],
+     "gates": [
+      "QF-H",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/prtools.ts, packages/server/src/plugins/pulls/ghrun.ts)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/pulls/PrLink.tsx)"
+     ]
+    },
+    {
+     "id": "PAT-17",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PTF-10",
+      "PAT-15"
+     ],
+     "gates": [
+      "NM-J1",
+      "TAB-6",
+      "QF-M"
+     ],
+     "autoGates": [
+      "QF-M (packages/desktop/src/renderer/src/plugins/claude-code/ReposSettings.tsx, packages/server/src/plugins/claude-code/projectactions.ts, packages/server/src/plugins/claude-code/projectfile.ts)"
+     ]
+    },
+    {
+     "id": "PBS-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PRC-2",
+      "PBS-2"
+     ],
+     "gates": [
+      "NM-E",
+      "NM-J2",
+      "NM-K",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/pageDialogs.ts)",
+      "NM-D1 (packages/desktop/src/main/pageDialogs.ts)",
+      "NM-S1 (packages/desktop/src/main/pageDialogs.ts)"
+     ]
+    },
+    {
+     "id": "PBS-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PBS-11",
+      "PRC-3"
+     ],
+     "gates": [
+      "NM-S2",
+      "NM-J2",
+      "NM-B2",
+      "MA-4",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/BotWebHost.tsx, packages/desktop/src/renderer/src/lib/tabRecorder.ts)"
+     ]
+    },
+    {
+     "id": "PCO-19",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCO-15"
+     ],
+     "gates": [
+      "NM-I1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCO-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCO-22"
+     ],
+     "gates": [
+      "NM-H1",
+      "NM-J1",
+      "NM-F1",
+      "NM-S1",
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/ImageAnnotator.tsx, packages/desktop/src/renderer/src/components/Markdown.tsx)",
+      "TAB-1 (packages/desktop/src/renderer/src/components/NewTabCoding.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/ImageAnnotator.tsx, packages/desktop/src/renderer/src/components/Markdown.tsx, packages/desktop/src/renderer/src/components/entries/EntryView.tsx)"
+     ]
+    },
+    {
+     "id": "PRS-15",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PRC-4",
+      "PGR-13"
+     ],
+     "gates": [
+      "INT-5a",
+      "INT-5b",
+      "TAB-6"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-12",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PAT-7",
+      "PRC-4"
+     ],
+     "gates": [
+      "GP-4",
+      "GP-6a",
+      "TAB-5",
+      "NM-F1",
+      "NM-J1",
+      "NM-B2",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "GP-5 (packages/desktop/src/renderer/src/plugins/claude-code/sessions/SessionsPanel.tsx)",
+      "NM-S1 (packages/desktop/src/renderer/src/App.tsx)"
+     ]
+    },
+    {
+     "id": "PAT-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PAT-6",
+      "PAT-7"
+     ],
+     "gates": [],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 9,
+   "packages": [
+    {
+     "id": "PCO-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "NM-H2",
+      "NM-F1",
+      "NM-J1",
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "TAB-1 (packages/desktop/src/renderer/src/components/Composer.tsx, packages/desktop/src/renderer/src/components/NewTabCoding.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Composer.tsx)"
+     ]
+    },
+    {
+     "id": "PRS-20",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRS-17",
+      "PAT-10"
+     ],
+     "gates": [
+      "NM-J1",
+      "LG-RAIL",
+      "NM-D1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "LG-RAIL (packages/desktop/src/renderer/src/components/HostPressure.tsx)",
+      "NM-D1 (packages/desktop/src/renderer/src/pages/Settings.tsx)",
+      "NM-S1 (packages/desktop/src/renderer/src/pages/Diagnostics.tsx, packages/desktop/src/renderer/src/pages/DiagnosticsResources.tsx, packages/desktop/src/renderer/src/pages/Settings.tsx, …)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/claude-code/tab/Files.tsx)"
+     ]
+    },
+    {
+     "id": "PCB-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-4",
+      "PRC-3"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-D2",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/window.ts, packages/desktop/src/renderer/src/components/WebToolbar.tsx)",
+      "NM-D1 (packages/desktop/src/main/window.ts)",
+      "NM-S1 (packages/desktop/src/main/window.ts)",
+      "BG-DD (packages/desktop/src/renderer/src/components/AddressBar.tsx, packages/desktop/src/renderer/src/components/BookmarkStar.tsx)"
+     ]
+    },
+    {
+     "id": "PTF-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PTF-1",
+      "PTF-2"
+     ],
+     "gates": [
+      "TAB-8",
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/claude-code/shell.ts)"
+     ]
+    },
+    {
+     "id": "PCO-24",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PCO-14"
+     ],
+     "gates": [
+      "QF-H",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-H (packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/ImageAnnotator.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/ImageAnnotator.tsx, packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx)"
+     ]
+    },
+    {
+     "id": "PRS-22",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRS-6",
+      "PRS-7",
+      "PRS-19"
+     ],
+     "gates": [
+      "QF-H"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/recovery/index.ts)"
+     ]
+    },
+    {
+     "id": "PCV-T1b",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-T1a",
+      "PCV-2"
+     ],
+     "gates": [
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/browserstrip.css, packages/desktop/src/renderer/src/components/toprail.css)"
+     ]
+    },
+    {
+     "id": "PTF-6",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PTF-5"
+     ],
+     "gates": [
+      "QF-H",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-H (packages/server/src/plugins/files/inspect.ts, packages/server/src/plugins/files/unlock.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/docs/InspectView.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-T7",
+     "kind": "test",
+     "size": "S",
+     "deps": [
+      "PCV-4",
+      "PCV-6",
+      "PCV-7",
+      "PCV-T1a"
+     ],
+     "gates": [
+      "NM-B2",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PAT-T3",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PAT-3",
+      "PAT-12",
+      "PAT-15"
+     ],
+     "gates": [
+      "GP-4",
+      "GP-6a",
+      "NM-J1"
+     ],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 10,
+   "packages": [
+    {
+     "id": "PCO-8",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-1"
+     ],
+     "gates": [
+      "QF-A",
+      "QF-M",
+      "NM-S1",
+      "TAB-1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-A (packages/server/src/plugins/claude-code/goal.ts)",
+      "QF-M (packages/server/src/plugins/claude-code/routes.sessions.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/plugins/claude-code/tab/GoalSection.tsx)",
+      "TAB-1 (packages/desktop/src/renderer/src/components/Composer.tsx)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Composer.tsx)"
+     ]
+    },
+    {
+     "id": "PGR-T3",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PGR-1"
+     ],
+     "gates": [
+      "NM-F1",
+      "NM-J1",
+      "QF-M",
+      "QF-H",
+      "TAB-1"
+     ],
+     "autoGates": [
+      "QF-M (packages/server/src/plugins/claude-code/projectactions.ts)",
+      "QF-H (packages/server/src/plugins/claude-code/git.ts, packages/server/src/plugins/claude-code/runner.ts)",
+      "TAB-1 (packages/desktop/src/renderer/src/components/NewTabCoding.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-5",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCB-3",
+      "PCB-2"
+     ],
+     "gates": [
+      "NM-G2",
+      "NM-J2",
+      "NM-F1",
+      "QF-C1",
+      "QF-H",
+      "NM-D1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/preload/index.ts, packages/desktop/src/renderer/src/components/WebToolbar.tsx, …)",
+      "QF-H (packages/desktop/src/main/ipc.ts)",
+      "NM-D1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/preload/index.ts)",
+      "NM-S1 (packages/desktop/src/main/ipc.ts, packages/desktop/src/preload/index.ts, packages/desktop/src/renderer/src/components/addressbar.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/AddressBar.tsx, packages/desktop/src/renderer/src/components/addressbar.css)"
+     ]
+    },
+    {
+     "id": "PCB-7",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-1",
+      "PCB-2",
+      "PRC-2",
+      "PRC-3",
+      "PRC-4"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-D2",
+      "NM-G2",
+      "NM-E",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/index.ts, packages/desktop/src/main/window.ts)",
+      "NM-D1 (packages/desktop/src/main/index.ts, packages/desktop/src/main/window.ts)",
+      "NM-S1 (packages/desktop/src/main/index.ts, packages/desktop/src/main/window.ts, packages/desktop/src/renderer/src/components/toprail.css)"
+     ]
+    },
+    {
+     "id": "PCO-17",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PRC-4",
+      "PCO-16"
+     ],
+     "gates": [
+      "BG-DD",
+      "NM-H1",
+      "NM-I1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PTF-T2",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PTF-4",
+      "PTF-5",
+      "PTF-11",
+      "PTF-1",
+      "PTF-3"
+     ],
+     "gates": [
+      "QF-C1",
+      "QF-F1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/plugins/docs/FileViewer.tsx)",
+      "QF-F1 (packages/server/src/plugins/claude-code/viewroutes.ts)",
+      "BG-DD (packages/desktop/src/renderer/src/plugins/claude-code/tab/Files.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-T3",
+     "kind": "test",
+     "size": "S",
+     "deps": [
+      "PCV-3",
+      "PCV-T1a"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/browserstrip.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/GroupBubble.tsx)"
+     ]
+    },
+    {
+     "id": "PRS-23",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PRS-22",
+      "PRS-19"
+     ],
+     "gates": [
+      "QF-F1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/desktop/src/main/updater.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/lib/updates.ts)"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": 11,
+   "packages": [
+    {
+     "id": "PGR-17",
+     "kind": "fix",
+     "size": "S",
+     "deps": [
+      "PGR-13",
+      "PGR-15",
+      "PRC-4"
+     ],
+     "gates": [
+      "QF-M",
+      "TAB-1"
+     ],
+     "autoGates": [
+      "QF-M (packages/desktop/src/renderer/src/plugins/claude-code/api.ts, packages/server/src/plugins/claude-code/routes.projectdefaults.ts)",
+      "TAB-1 (packages/desktop/src/renderer/src/components/NewTabCoding.tsx)"
+     ]
+    },
+    {
+     "id": "PCO-20",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PRC-4",
+      "PCO-16"
+     ],
+     "gates": [
+      "QF-E2",
+      "QF-I",
+      "MA-3",
+      "BC-3",
+      "GP-2",
+      "INT-1",
+      "INT-2",
+      "TAB-1",
+      "TAB-2",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-E2 (packages/server/src/loop.ts)",
+      "QF-I (packages/server/src/loop.ts)",
+      "MA-3 (packages/server/src/providers/caps.ts, packages/server/src/providers/fireworks.ts, packages/server/src/providers/openai.ts, …)",
+      "BC-3 (packages/server/src/loop.ts)",
+      "GP-2 (packages/server/src/loop.ts)",
+      "INT-1 (packages/server/src/loop.ts)",
+      "INT-2 (packages/server/src/loop.ts)",
+      "TAB-1 (packages/desktop/src/renderer/src/components/Composer.tsx)",
+      "TAB-2 (packages/server/src/loop.ts, packages/server/src/providers/fireworks.ts, packages/server/src/providers/openai.ts, …)",
+      "BG-DD (packages/desktop/src/renderer/src/components/Composer.tsx, packages/desktop/src/renderer/src/components/entries/EntryView.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-T2b",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-T1a",
+      "PCV-3"
+     ],
+     "gates": [
+      "NM-B2",
+      "NM-J2",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/browserstrip.css, packages/desktop/src/renderer/src/components/toprail.css)"
+     ]
+    },
+    {
+     "id": "PRS-T1",
+     "kind": "test",
+     "size": "S",
+     "deps": [
+      "PRS-24",
+      "PRS-20"
+     ],
+     "gates": [
+      "QF-F1"
+     ],
+     "autoGates": [
+      "QF-F1 (packages/server/src/plugins/devices/devices.test.ts)"
+     ]
+    },
+    {
+     "id": "PCB-10",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCB-1",
+      "PCB-3",
+      "PCV-5",
+      "PBS-12",
+      "PRC-2",
+      "PRC-3"
+     ],
+     "gates": [
+      "QF-C1",
+      "BG-DL",
+      "NM-J2",
+      "NM-D1",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-D1 (packages/desktop/src/main/index.ts, packages/desktop/src/renderer/src/components/Stage.tsx)",
+      "KB-1 (packages/desktop/src/main/appMenu.ts, packages/desktop/src/test/appChords.test.ts)",
+      "GP-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-5 (packages/desktop/src/main/appMenu.ts)",
+      "NM-S1 (packages/desktop/src/main/index.ts, packages/desktop/src/renderer/src/components/Stage.tsx)"
+     ]
+    },
+    {
+     "id": "PCO-21",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCO-17"
+     ],
+     "gates": [
+      "NM-H1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-8",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PCV-5",
+      "PCB-6",
+      "PCB-4"
+     ],
+     "gates": [
+      "QF-C1",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/addressbar.css)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/addressbar.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/AddressBar.tsx, packages/desktop/src/renderer/src/components/addressbar.css)"
+     ]
+    },
+    {
+     "id": "PCB-T4a",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-5",
+      "PCB-6",
+      "PCB-7",
+      "PCB-11"
+     ],
+     "gates": [
+      "NM-J2",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/pageDialogs.ts)",
+      "NM-D1 (packages/desktop/src/main/pageDialogs.ts)",
+      "NM-S1 (packages/desktop/src/main/pageDialogs.ts)"
+     ]
+    },
+    {
+     "id": "PCB-T4b",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-7",
+      "PCV-6",
+      "PCV-7",
+      "PRC-2"
+     ],
+     "gates": [
+      "QF-C1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/renderer/src/components/WebToolbar.tsx)"
+     ]
+    },
+    {
+     "id": "PCV-T4a",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-5",
+      "PCV-T1a"
+     ],
+     "gates": [
+      "NM-G2",
+      "NM-J2",
+      "NM-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T4b",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-5",
+      "PCV-T1a"
+     ],
+     "gates": [
+      "NM-G2",
+      "NM-J2",
+      "NM-F1"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T5a",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-5",
+      "PCV-T1a"
+     ],
+     "gates": [
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T6",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-5",
+      "PCV-1",
+      "PCV-T1a"
+     ],
+     "gates": [
+      "NM-J2",
+      "NM-S1",
+      "BG-DD"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/bookmarksbar.css)",
+      "BG-DD (packages/desktop/src/renderer/src/components/BookmarksBar.tsx, packages/desktop/src/renderer/src/components/bookmarksbar.css)"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": 12,
+   "packages": [
+    {
+     "id": "PGR-T5",
+     "kind": "test",
+     "size": "S",
+     "deps": [
+      "PGR-15",
+      "PGR-16"
+     ],
+     "gates": [
+      "NM-F1",
+      "NM-J1",
+      "TAB-1"
+     ],
+     "autoGates": [
+      "TAB-1 (packages/desktop/src/renderer/src/components/NewTabCoding.tsx)"
+     ]
+    },
+    {
+     "id": "PCB-8",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PBS-1",
+      "PCV-2",
+      "PCB-10",
+      "PRC-3"
+     ],
+     "gates": [
+      "NM-S2",
+      "NM-B2",
+      "NM-G2",
+      "NM-J2",
+      "NM-K",
+      "NM-I2",
+      "QF-C1",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "QF-C1 (packages/desktop/src/main/window.ts)",
+      "NM-D1 (packages/desktop/src/main/window.ts, packages/desktop/src/renderer/src/components/Stage.tsx)",
+      "NM-S1 (packages/desktop/src/main/window.ts, packages/desktop/src/renderer/src/components/Stage.tsx, packages/desktop/src/renderer/src/components/browserstrip.css, …)"
+     ]
+    },
+    {
+     "id": "PCO-18",
+     "kind": "fix",
+     "size": "L",
+     "deps": [
+      "PCO-15",
+      "PCO-16",
+      "PCO-17",
+      "PCO-21"
+     ],
+     "gates": [
+      "MA-2",
+      "MA-3"
+     ],
+     "autoGates": [
+      "MA-2 (packages/server/src/plugins/local/runtime.ts)",
+      "MA-3 (packages/server/src/plugins/local/runtime.ts)"
+     ]
+    },
+    {
+     "id": "PCV-T5b",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-T1a",
+      "PCV-8"
+     ],
+     "gates": [],
+     "autoGates": []
+    }
+   ]
+  },
+  {
+   "wave": 13,
+   "packages": [
+    {
+     "id": "PAT-18",
+     "kind": "fix",
+     "size": "M",
+     "deps": [
+      "PAT-12"
+     ],
+     "gates": [
+      "GP-5",
+      "TAB-1",
+      "GP-4",
+      "GP-6a",
+      "TAB-5",
+      "NM-F1",
+      "NM-J1",
+      "NM-B2",
+      "NM-D1",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-D1 (packages/desktop/src/main/popout.ts)",
+      "NM-S1 (packages/desktop/src/main/popout.ts)"
+     ]
+    },
+    {
+     "id": "PCB-T1",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-1",
+      "PCB-2",
+      "PCB-3",
+      "PCB-10"
+     ],
+     "gates": [
+      "BG-DL",
+      "NM-D1",
+      "KB-1",
+      "GP-1",
+      "GP-5",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-D1 (packages/desktop/src/renderer/src/components/Stage.tsx)",
+      "KB-1 (packages/desktop/src/main/appMenu.ts, packages/desktop/src/test/appChords.test.ts)",
+      "GP-1 (packages/desktop/src/main/appMenu.ts)",
+      "GP-5 (packages/desktop/src/main/appMenu.ts)",
+      "NM-S1 (packages/desktop/src/renderer/src/components/Stage.tsx)"
+     ]
+    },
+    {
+     "id": "PCB-T3a",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-8",
+      "PCV-2"
+     ],
+     "gates": [
+      "NM-G2",
+      "NM-S2",
+      "NM-B2",
+      "NM-J2"
+     ],
+     "autoGates": []
+    },
+    {
+     "id": "PCB-T3b",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCB-8",
+      "PCV-3"
+     ],
+     "gates": [],
+     "autoGates": []
+    },
+    {
+     "id": "PCV-T2a",
+     "kind": "test",
+     "size": "M",
+     "deps": [
+      "PCV-1",
+      "PCV-2",
+      "PCV-3",
+      "PCV-T1a",
+      "PCB-8"
+     ],
+     "gates": [
+      "NM-B2",
+      "NM-J2",
+      "NM-S1"
+     ],
+     "autoGates": [
+      "NM-S1 (packages/desktop/src/renderer/src/components/browserstrip.css, packages/desktop/src/renderer/src/components/toprail.css)"
+     ]
+    }
+   ]
+  }
+ ],
+ "unknownWaits": []
+}

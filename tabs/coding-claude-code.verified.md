@@ -1,0 +1,5 @@
+# coding-claude-code verified (2026-12-19)
+Confirmed by reading code (nothing run): 01 (medium), 02, 03 (medium), 04, 05, 06 (low), 07 (low), 08, 09, 10, 12 (low), 13 (low).
+Uncertain: 11 (E17 accepted decision; needs a live CLI run to see whether settings allow rules answer before canUseTool).
+Refuted: none. New verifier findings: none. Sound spot checks: DENY_RULES -> disallowedTools (runner.ts options); shipself.ts secret scan fails closed (patch/name read errors stop the push).
+Key traces: runner.ts:297/316/1233 userMcpServers() no args vs profileEnv CLAUDE_CONFIG_DIR (1209); perms.ts:166 auto edits inside cwd, checkpoints only for ownWorktree; policy.ts:385-391 git rules; prompts.ts:223 leak needs rec.tainted; prompts.ts:217 rec.once before skip/taint, resumeQuestion uses lines[1] (cardDetail is "In cwd\ncmd\n\nSteps"); routes.sessions.ts:290 delete only prunes checkpoint refs; index.ts ORCHESTRATE says 4 sessions, admit has memory check only; tools.ts:103 startApproved keyed without agent.

@@ -1,0 +1,212 @@
+[
+ {
+  "id": "C01",
+  "surface": "coding-details",
+  "screenshot": "small-light/coding-details.png",
+  "title": "Floating Bot avatar tab overlaps the details panel's Shared-with row",
+  "severity": "major",
+  "issue": "At 900x600 a clipped rounded tab holding the Bot avatar sits at x 1705-1800, y 850-990 (1800x1200 image, so 2x) and covers the right edge of the details panel beside the Shared-with chip and 'Hand to...' select. It is cut off by the window edge, so it reads as a rendering bug. Same in small-dark/coding-session-tab, small-dark/coding-sessions-panel and small-light/coding-session-tab; it is absent at 1600x1000.",
+  "fix": "Hide the edge tab whenever the details panel or the window is under ~1100 px wide, or reserve a gutter so it never overlaps panel content; give it a full visible shape (not a half-clipped pill).",
+  "reference": "Tabs rule: no overlapping chrome; HIG Layout (keep controls from colliding)"
+ },
+ {
+  "id": "C02",
+  "surface": "coding-details",
+  "screenshot": "large-dark/coding-details.png",
+  "title": "Details panel has no surface in dark: same #202020 as the page",
+  "severity": "major",
+  "issue": "Sampled pixels: panel background (32,32,32) equals the pane behind it (32,32,32) at (2900,300), (3000,1100) and (1500,500). The light card is #f0eee9 on #fff with a visible rounded edge; the dark one has no edge, no divider between Goal / Mac / main / More, and the 'Throwaway home' chip loses its border. The sections run together.",
+  "fix": "Give the dark panel a distinct fill (about #2a2a2a, +8 L) or a 1px rgba(255,255,255,.08) hairline, restore the section dividers and the chip border in dark.",
+  "reference": "HIG Materials (separate layers); Tabs REFERENCE light/dark parity"
+ },
+ {
+  "id": "C03",
+  "surface": "coding-details",
+  "screenshot": "large-light/coding-session-tab.png",
+  "title": "Details panel is an opaque card, not frosted glass, and ends mid-height",
+  "severity": "polish",
+  "issue": "The right panel is a flat #f0eee9 rounded card (x 1966-2388, y 80-806 of 2420 px) with no blur or translucency, and stops at 53% of the window height, leaving a blank column under it. Owner direction is frosted glass in every theme; T3's right panel runs full height and is a tabbed surface.",
+  "fix": "Make the panel a full-height sidebar material (NSVisualEffect sidebar style, translucent with vibrancy) attached to the window edge, not a floating card; keep content layer opaque.",
+  "reference": "apple-glass.md section 1 (layering); T3 desktop-shell-11/12"
+ },
+ {
+  "id": "C04",
+  "surface": "coding-details",
+  "screenshot": "large-light/coding-session-tab.png",
+  "title": "Details rows are misaligned and inconsistent in weight",
+  "severity": "minor",
+  "issue": "'Goal' and 'No goal' start at x=1994, but 'Set goal' is at x=2002, 8 px (4 px at 1x) in. 'Set goal' is full-black medium text with no button shape, while 'Fork session' and 'Mac' are lighter rows with icons. 'Hand to...' is the only control with a hard 1px black outline; the chip above it has a pale outline. Three styles for the same kind of row.",
+  "fix": "Align 'Set goal' to the 1994 text edge, give it an icon or tertiary-button style; use one control style (border rgba(0,0,0,.15), 8px radius) for the select and the chip.",
+  "reference": "Tabs ui-rules (one control style); HIG Buttons"
+ },
+ {
+  "id": "C05",
+  "surface": "coding-details",
+  "screenshot": "small-dark/coding-details.png",
+  "title": "Inactive tab and secondary text contrast is low in dark",
+  "severity": "minor",
+  "issue": "The inactive 'Coding' tab label is grey (about #8c8c8c) on the tab strip (102,102,102), roughly 2:1. The titlebar strip itself is mid-grey #666 against a #202020 pane, a harsh jump; the unselected tab has no glass or hover affordance.",
+  "fix": "Raise inactive label to at least 4.5:1 (about #e6e6e6 at 70% on the strip) or darken the strip to match a dark window material (#2b2b2b with blur).",
+  "reference": "WCAG 1.4.3; apple-glass.md Dark Mode (S12)"
+ },
+ {
+  "id": "C06",
+  "surface": "coding-session-tab",
+  "screenshot": "large-light/coding-session-tab.png",
+  "title": "Active tab has a heavy black top rule",
+  "severity": "polish",
+  "issue": "The active 'Survey map' tab carries a 2px near-black arc along its top edge (white in dark). Chrome's selected tab has no outline: it is distinguished by fill merging into the toolbar. The black rule is the heaviest stroke in the window.",
+  "fix": "Remove the top rule; use a 1px low-contrast outline or just the lighter fill that merges with the content area as in Chrome.",
+  "reference": "chrome-visual.spec (selected tab merges with toolbar)"
+ },
+ {
+  "id": "C07",
+  "surface": "coding-session-tab",
+  "screenshot": "large-light/coding-session-tab.png",
+  "title": "Empty timeline is one grey sentence with no structure",
+  "severity": "minor",
+  "issue": "Timeline shows only 'Nothing yet. It starts writing here.' at top-left, 15 px grey, with the composer 1100 px below. No icon, no suggestion row, no repo/branch header, and its left edge (x=1108) does not match the title 'Survey map' (x=1114). T3 shows a centred empty thread with context.",
+  "fix": "Centre an empty state (icon, one line, 2-3 starter prompts or the working directory), and align its left edge to the title.",
+  "reference": "T3 composer-chat inventory (empty thread); Tabs ui-rules empty states"
+ },
+ {
+  "id": "C08",
+  "surface": "coding-session-tab",
+  "screenshot": "large-light/coding-session-tab.png",
+  "title": "Header toolbar mixes text buttons and tiny icons with no state",
+  "severity": "minor",
+  "issue": "Right of the title: 'Diff' and 'Files' are text, then a terminal glyph about 16 px and an info glyph about 20 px. Sizes differ, none shows an active/pressed state (terminal is open in coding-terminal-dock but its icon looks identical), and there are no tooltips or shortcut hints visible. Terminal glyph is also far smaller than the info glyph.",
+  "fix": "Use one 18 px icon set with labels as tooltips (Diff, Files, Terminal, Details) and an accent fill when the panel is open; show Cmd+J style shortcuts in the tooltip.",
+  "reference": "T3 desktop-shell-12 (panel layout toggles with shortcut tooltips)"
+ },
+ {
+  "id": "C09",
+  "surface": "coding-session-tab",
+  "screenshot": "small-light/coding-session-tab.png",
+  "title": "Titlebar uses three overlapping rows; Bot pill floats top-right",
+  "severity": "minor",
+  "issue": "At 900 wide the Bot pill 'Throwaway' (x 1465-1700) sits in the tab strip beside a single icon, while the left strip has sidebar toggle, Coding tab, Survey map tab and '+'. The pill is in the same row as tabs but is not a tab; its meaning is unclear and the window controls row is 80px tall for 40px content.",
+  "fix": "Move Bot identity into the content header or the sidebar; keep the tab strip for tabs only, 36-40 px high.",
+  "reference": "chrome-visual.spec (tab strip contents)"
+ },
+ {
+  "id": "C10",
+  "surface": "coding-session-tab",
+  "screenshot": "small-light/coding-session-tab.png",
+  "title": "Composer send button changes colour with the Bot and looks disabled",
+  "severity": "minor",
+  "issue": "The send button is a Bot-tinted disc (pink at (1115,592) 900x600, blue large-light, olive in dark) with a pale arrow. Tint at about 25% alpha gives the arrow roughly 1.6:1 contrast, so it reads as disabled even when it would send; it also borrows the Bot colour in the Claude Code pane.",
+  "fix": "Use one accent for send, solid fill with a white arrow when enabled, a neutral 40% grey when empty.",
+  "reference": "HIG Buttons; WCAG 1.4.11 non-text contrast"
+ },
+ {
+  "id": "C11",
+  "surface": "coding-session-tab",
+  "screenshot": "large-dark/coding-session-tab.png",
+  "title": "Chat and coding panes use different dark greys with no divider",
+  "severity": "polish",
+  "issue": "Left Throwaway pane is (21,21,21), right coding pane (32,32,32); the only separation is the step in colour. The composers are also different widths and sit at identical y, so the pair looks like two apps tiled side by side. In light they are both white.",
+  "fix": "Same base fill for both panes plus a 1px hairline split (or glass sidebar for the Bot chat); keep composer widths in sync.",
+  "reference": "Tabs REFERENCE light/dark parity"
+ },
+ {
+  "id": "C12",
+  "surface": "coding-terminal-dock",
+  "screenshot": "large-light/coding-terminal-dock.png",
+  "title": "Terminal dock has no header, tabs, close or split controls",
+  "severity": "major",
+  "issue": "The terminal is a bare block starting at y=1107 with a 1px top line. No title strip, no new/split/close buttons, no shell name or cwd, so the user cannot close or add a terminal except through the toolbar icon. The first line '/repo/wt' is also repeated at every prompt, which looks like stub output.",
+  "fix": "Add a 28-32 px terminal strip with tab names, + / split / close, and drag handle to resize; show the resize grip on the top edge.",
+  "reference": "T3 terminal-files inventory (terminal drawer tabs, splits, close); desktop-shell-12 (Cmd+J toggle)"
+ },
+ {
+  "id": "C13",
+  "surface": "coding-terminal-dock",
+  "screenshot": "small-dark/coding-terminal-dock.png",
+  "title": "Terminal text runs larger than UI text and touches the pane edge",
+  "severity": "minor",
+  "issue": "Terminal text sits at x=192 (the pane left edge is 168), a 24 px (12 px at 1x) inset against 40 px used by the composer; line pitch is 36 px at 2x i.e. 18px line height, about 14 px mono, above T3's default terminal 12 px. The terminal is also a different black (23,23,23) from the pane (30,30,30), producing an inner box with 16 px margins in dark but a flush full-bleed block in light.",
+  "fix": "Inset 16 px to match the composer, use 12-13 px mono, and use one treatment (inner box or full-bleed) for both themes.",
+  "reference": "T3 settings-misc-18 (terminal font 12 default)"
+ },
+ {
+  "id": "C14",
+  "surface": "coding-terminal-dock",
+  "screenshot": "large-dark/coding-terminal-dock.png",
+  "title": "Terminal dock steals the timeline and squeezes the composer",
+  "severity": "minor",
+  "issue": "With the dock open the timeline shrinks to a 370 px strip (y 135-950) and the composer jumps from y 1345 to y 953, but the terminal is a fixed 50% of height with no visible splitter. The composer floats mid-window between two panes of equal weight.",
+  "fix": "Show a draggable splitter with a grip; default dock height 30-35%; keep the composer pinned above the dock.",
+  "reference": "T3 desktop-shell-12 (terminal drawer)"
+ },
+ {
+  "id": "C15",
+  "surface": "coding-sessions-panel",
+  "screenshot": "small-dark/coding-sessions-panel.png",
+  "title": "New-session header repeats the machine name and truncates its state",
+  "severity": "major",
+  "issue": "Breadcrumb 'No Repo > Nates-MacBook-Pro-645.local >' and the select below say the same machine; the select text is cut at 'Nates-MacBook-Pro-645.local \u00b7 Mac \u00b7 onli\u2026' (x 1537 of 1610) so the online state, the only useful part, is lost. The select is right-aligned under the breadcrumb, off the composer's left edge (x=336).",
+  "fix": "Show the machine once; shorten the label to 'This Mac' with a status dot; left-align the controls with the composer.",
+  "reference": "T3 remote-devices inventory (environment picker); Tabs ui-rules truncation"
+ },
+ {
+  "id": "C16",
+  "surface": "coding-sessions-panel",
+  "screenshot": "large-light/coding-sessions-panel.png",
+  "title": "Recent list: weak row fill, misaligned labels and unequal action styles",
+  "severity": "minor",
+  "issue": "The row fill (240,238,233) on white has about 1.1:1 contrast and no border or hover cue. 'Today' starts at x=1274 while 'Recent' and the row start at 1262. 'Search' is grey plain text and 'Import' is black plain text; neither looks clickable. The status dot is grey for 'Done' and meaningless; no repo name or diff stat.",
+  "fix": "Align labels to the row edge; make Search a search field (T3 style) and Import a text button of the same weight; use a green/amber/red status dot and add repo plus +/- counts.",
+  "reference": "T3 threads-projects inventory (thread rows with status); HIG Search fields"
+ },
+ {
+  "id": "C17",
+  "surface": "coding-sessions-panel",
+  "screenshot": "large-light/coding-sessions-panel.png",
+  "title": "New-session composer is generic and its disabled send is nearly invisible",
+  "severity": "minor",
+  "issue": "Placeholder 'Plan, Build, / for skills, @ for context' is fine, but the toolbar offers a bare '+', 'Claude Code >' (not obviously a model/agent picker) and a padlock 'Act on its own' with no model or effort. Send disc (221,219,216) with grey arrow is about 1.3:1. Input is 2px thick dark outline in light (focus ring while idle).",
+  "fix": "Show agent, model and effort as chips; drop the idle dark focus ring; give the disabled send a visible but dim fill.",
+  "reference": "T3 composer-chat inventory (provider/model picker, runtime mode)"
+ },
+ {
+  "id": "C18",
+  "surface": "coding-sessions-panel",
+  "screenshot": "large-dark/coding-sessions-panel.png",
+  "title": "Distance from the target: flat opaque surfaces, no glass, no sidebar material",
+  "severity": "polish",
+  "issue": "Across all four coding surfaces every pane is an opaque fill; the Bot rail, tab strip and details panel use plain greys (#666 strip in dark, #f6f6f2 in light) with no translucency or vibrancy. The window reads as a web page, not a macOS 26 window.",
+  "fix": "Apply sidebar and titlebar materials (NSVisualEffectView) to the rail, tab strip and details panel; keep timeline, diff and terminal opaque as the content layer.",
+  "reference": "apple-glass.md section 1 and Toolbars/Sidebars; owner direction"
+ },
+ {
+  "id": "C19",
+  "surface": "coding-details",
+  "screenshot": "large-dark/coding-details.png",
+  "title": "Rail avatar list is cut off at the top",
+  "severity": "minor",
+  "issue": "The first avatar in the left rail is clipped by the tab strip (a sliver at y 55-62 in light, partly hidden in small shots at y 80-120); the rail scrolls under the titlebar with no fade, so shapes look cropped. The rail also uses ~90 px columns for 56 px items.",
+  "fix": "Add a top inset or a scroll-edge fade under the titlebar; keep first item fully visible at scroll 0.",
+  "reference": "HIG Sidebars (scroll edge); Tabs REFERENCE spacing"
+ },
+ {
+  "id": "C20",
+  "surface": "coding-details",
+  "screenshot": "small-dark/coding-details.png",
+  "title": "Details panel takes 31% width at 900 px and hides the diff/files",
+  "severity": "minor",
+  "issue": "At 900x600 the panel (x 1200-1760 of 1800) leaves a 1000 px (500 px at 1x) timeline; the chat pane disappears entirely, and the panel has no close control or collapse state visible.",
+  "fix": "Make details an overlay popover below ~1000 px (as T3 does) with a visible close button.",
+  "reference": "T3 desktop-shell-12 (inline or popover details)"
+ },
+ {
+  "id": "C21",
+  "surface": "coding-session-tab",
+  "screenshot": "small-dark/coding-details.png",
+  "title": "Diff, Files and terminal never open as a right-panel tab",
+  "severity": "major",
+  "issue": "Diff and Files are only toolbar words; there is no tab strip for Diff, Files, Terminal, Browser in the pane, and no sign of the Diff/Files surfaces in any shot, so the timeline cannot show a changes view next to the chat as T3 does.",
+  "fix": "Add a right-panel tab strip (Diff, Files, Terminal, Browser) with + menu; remember open tabs per session.",
+  "reference": "T3 desktop-shell-11, git-review inventory, terminal-files inventory"
+ }
+]

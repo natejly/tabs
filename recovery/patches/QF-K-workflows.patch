@@ -1,0 +1,186 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 48bccc5d1..36db5e76f 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -10,6 +10,8 @@ on:
+ concurrency:
+   group: ci-${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
++permissions:
++  contents: read
+ jobs:
+   node:
+     name: ${{ matrix.pkg }}
+diff --git a/.github/workflows/full-e2e.yml b/.github/workflows/full-e2e.yml
+index 2596935f7..216cc51d7 100644
+--- a/.github/workflows/full-e2e.yml
++++ b/.github/workflows/full-e2e.yml
+@@ -3,6 +3,8 @@ on:
+   schedule:
+     - cron: '0 8 * * *' # nightly, 4 AM ET
+   workflow_dispatch:
++permissions:
++  contents: read
+ jobs:
+   full:
+     runs-on: macos-latest
+diff --git a/.github/workflows/pr.yml b/.github/workflows/pr.yml
+index 0d0d99f63..f461bf9f1 100644
+--- a/.github/workflows/pr.yml
++++ b/.github/workflows/pr.yml
+@@ -1,9 +1,15 @@
+ name: PR checks (scoped)
+ on:
+   pull_request:
++concurrency:
++  group: pr-${{ github.workflow }}-${{ github.event.pull_request.number }}
++  cancel-in-progress: true
++permissions:
++  contents: read
+ jobs:
+   scoped:
+     runs-on: macos-latest
++    timeout-minutes: 30
+     steps:
+       - uses: actions/checkout@v4
+         with: { fetch-depth: 0 }
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 739631542..2e9163142 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -28,6 +28,13 @@ jobs:
+       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     steps:
++      - name: Check secrets are set (names only)
++        run: |
++          missing=""
++          for n in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_B64 APPLE_API_KEY_ID APPLE_API_ISSUER; do
++            [ -n "${!n}" ] || missing="$missing $n"
++          done
++          if [ -n "$missing" ]; then echo "Missing repository secrets:$missing (see docs/shipping.md)"; exit 1; fi
+       - uses: actions/checkout@v4
+       - uses: pnpm/action-setup@v4
+       - uses: actions/setup-node@v4
+@@ -54,7 +61,19 @@ jobs:
+           xcrun stapler validate "$app"
+       - name: Draft release
+         run: |
+-          flags="--draft"
+-          [ "${{ inputs.channel }}" = beta ] && flags="$flags --prerelease"
+-          gh release create "v$version" $flags --target "$GITHUB_SHA" --title "Tabs $version" --generate-notes || true # exists on re-run
+-          gh release upload "v$version" packages/desktop/release/*.dmg packages/desktop/release/*.zip packages/desktop/release/*.yml packages/desktop/release/*.blockmap --clobber
++          tag="v$version"
++          feed=latest-mac.yml
++          [ "${{ inputs.channel }}" = beta ] && feed=beta-mac.yml
++          clobber=""
++          if gh release view "$tag" --json isDraft -q .isDraft > "$RUNNER_TEMP/rel.out" 2> "$RUNNER_TEMP/rel.err"; then
++            # a re-run: only a draft may have its assets replaced; a published release is never touched
++            if [ "$(cat "$RUNNER_TEMP/rel.out")" != true ]; then echo "release $tag is already published; refusing to replace its assets. Ship a new version instead."; exit 1; fi
++            clobber="--clobber"
++          elif grep -qi "release not found" "$RUNNER_TEMP/rel.err"; then
++            flags="--draft"
++            [ "${{ inputs.channel }}" = beta ] && flags="$flags --prerelease"
++            gh release create "$tag" $flags --target "$GITHUB_SHA" --title "Tabs $version" --generate-notes
++          else
++            echo "could not look up release $tag:"; cat "$RUNNER_TEMP/rel.err"; exit 1
++          fi
++          gh release upload "$tag" packages/desktop/release/*.dmg packages/desktop/release/*.zip "packages/desktop/release/$feed" packages/desktop/release/*.blockmap $clobber
+diff --git a/scripts/workflows.test.mjs b/scripts/workflows.test.mjs
+new file mode 100644
+index 000000000..c734b4f39
+--- /dev/null
++++ b/scripts/workflows.test.mjs
+@@ -0,0 +1,92 @@
++// Static checks of the GitHub workflow files and the shipping config. Actions cannot run (billing), so this guards the shape only.
++// No YAML dependency at the repo root, so a small indentation parser reads the mapping structure (keys, nesting, scalars); lists and block scalars are kept as raw text.
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { readFileSync } from 'node:fs'
++import { resolve } from 'node:path'
++
++const root = resolve(import.meta.dirname, '..')
++const read = (p) => readFileSync(resolve(root, p), 'utf8')
++
++/** Mapping structure only: { key: scalar | nested object }. Block scalars (`|`) and list items are skipped. */
++export function parseMap(text) {
++  const top = {}
++  const stack = [{ indent: -1, obj: top }]
++  let block = -1
++  for (const raw of text.split('\n')) {
++    if (!raw.trim() || raw.trim().startsWith('#')) continue
++    const indent = raw.length - raw.trimStart().length
++    if (block >= 0) { if (indent > block) continue; block = -1 }
++    const line = raw.trim()
++    if (line.startsWith('- ')) continue
++    const m = /^([A-Za-z0-9_.-]+):(?:\s+(.*))?$/.exec(line)
++    if (!m) continue
++    while (stack[stack.length - 1].indent >= indent) stack.pop()
++    const parent = stack[stack.length - 1].obj
++    const val = m[2]?.replace(/\s+#.*$/, '')
++    if (val === undefined || val === '') { const o = {}; parent[m[1]] = o; stack.push({ indent, obj: o }) } else {
++      parent[m[1]] = val
++      if (/^[|>][+-]?$/.test(val)) block = indent
++    }
++  }
++  return top
++}
++
++const wf = (n) => read(`.github/workflows/${n}`)
++
++test('parser reads nesting and skips block scalars', () => {
++  const t = parseMap('a: 1\nb:\n  c: x # note\n  run: |\n    d: 2\n  e: y\n')
++  assert.deepEqual(t, { a: '1', b: { c: 'x', run: '|', e: 'y' } })
++})
++
++test('every workflow limits the token to read, release.yml alone writes', () => {
++  for (const n of ['pr.yml', 'ci.yml', 'full-e2e.yml']) assert.deepEqual(parseMap(wf(n)).permissions, { contents: 'read' }, n)
++  assert.equal(parseMap(wf('release.yml')).permissions.contents, 'write')
++})
++
++test('pr.yml: timeout and a per-PR concurrency group that cancels the older run', () => {
++  const y = parseMap(wf('pr.yml'))
++  assert.equal(y.jobs.scoped['timeout-minutes'], '30')
++  assert.match(y.concurrency.group, /github\.event\.pull_request\.number/)
++  assert.equal(y.concurrency['cancel-in-progress'], 'true')
++})
++
++test('release.yml: secrets preflight comes before checkout and install, and prints names only', () => {
++  const t = wf('release.yml')
++  const pre = t.indexOf('Check secrets are set')
++  assert.ok(pre > 0)
++  assert.ok(pre < t.indexOf('actions/checkout'))
++  assert.ok(pre < t.indexOf('pnpm install'))
++  for (const n of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_API_KEY_B64', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']) assert.ok(t.slice(pre, t.indexOf('actions/checkout')).includes(n), n)
++  assert.ok(!/echo[^\n]*\$\{?CSC_/.test(t.slice(pre, t.indexOf('actions/checkout'))), 'must not echo a secret value')
++})
++
++test('release.yml: release create is not swallowed, a published release is not overwritten, only the channel feed is uploaded', () => {
++  const t = wf('release.yml')
++  assert.ok(!/gh release create[^\n]*\|\|\s*true/.test(t), 'create must not end in || true')
++  assert.ok(!/\*\.yml/.test(t), 'no *.yml glob (it uploads builder-debug.yml)')
++  assert.match(t, /release not found/)
++  assert.match(t, /already published/)
++  assert.match(t, /latest-mac\.yml/)
++  assert.match(t, /beta-mac\.yml/)
++  // --clobber only ever comes from the draft branch
++  assert.ok(!/gh release upload[^\n]*--clobber/.test(t))
++  assert.match(t, /clobber="--clobber"/)
++})
++
++test('plist pairing: every usage string in the Info.plist has its entitlement', () => {
++  const cfg = read('packages/desktop/electron-builder.config.mjs')
++  const plist = read('packages/desktop/build/entitlements.mac.plist')
++  const pairs = { NSMicrophoneUsageDescription: 'com.apple.security.device.audio-input', NSCameraUsageDescription: 'com.apple.security.device.camera', NSLocationUsageDescription: 'com.apple.security.personal-information.location', NSLocationWhenInUseUsageDescription: 'com.apple.security.personal-information.location', NSAppleEventsUsageDescription: 'com.apple.security.automation.apple-events' }
++  for (const [usage, ent] of Object.entries(pairs)) if (cfg.includes(`${usage}:`)) assert.match(plist, new RegExp(`<key>${ent.replace(/\./g, '\\.')}</key>\\s*<true/>`), `${usage} needs ${ent}`)
++})
++
++test('shipping.md names the real artifacts', () => {
++  const doc = read('docs/shipping.md')
++  assert.ok(!/Boathouse-<v>|Boathouse-\*\.dmg/.test(doc))
++  assert.ok(!/Boathouse\.app/.test(doc))
++  assert.ok(!/spctl[^\n]*-t open/.test(doc))
++  assert.match(doc, /Tabs-<v>-arm64\.dmg/)
++  assert.match(doc, /device\.camera/)
++  assert.match(doc, /personal-information\.location/)
++})

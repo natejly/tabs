@@ -1,0 +1,5593 @@
+[
+ {
+  "key": "Thermal state",
+  "en": "Thermal state",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/DiagnosticsResources.tsx",
+    "line": 82,
+    "text": "<SettingRow label={t('Thermal state')}><span>{THERMAL[sig.thermal]}</span></SettingRow>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "These codes expired. Refresh to get new ones.",
+  "en": "These codes expired. Refresh to get new ones.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "These limits count dollars of per-token billing. The Claude plan, the ChatGPT login and local models are not billed per token, so today nothing counts toward them and they will not stop a Bot.",
+  "en": "These limits count dollars of per-token billing. The Claude plan, the ChatGPT login and local models are not billed per token, so today nothing counts toward them and they will not stop a Bot.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "These notes have no summary sections. Open the notes file for the full text.",
+  "en": "These notes have no summary sections. Open the notes file for the full text.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "They stay in Trash for 30 days.",
+  "en": "They stay in Trash for 30 days.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Things this Bot does on a schedule. It does them on its own and tells you the result.",
+  "en": "Things this Bot does on a schedule. It does them on its own and tells you the result.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Think harder on every message",
+  "en": "Think harder on every message",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Thinking",
+  "en": "Thinking",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/CcStartOptions.tsx",
+    "line": 254,
+    "text": "<Choice label={t('Thinking')} value={f.thinking} options={CC_THINKING} onChange={(v) => set('thinking')(v as CcThinking)} />"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 43,
+    "text": "const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Slee"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Thinking effort",
+  "en": "Thinking effort",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ComposerModel.tsx",
+    "line": 267,
+    "text": "<div className=\"mp-effort-col\" role=\"radiogroup\" aria-label={t('Thinking effort')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/NewTabCoding.tsx",
+    "line": 148,
+    "text": "<div className=\"ncs-effort\" role=\"group\" aria-label={t('Thinking effort')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Thinks longest; slowest and costliest",
+  "en": "Thinks longest; slowest and costliest",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Third-party code and design Tabs builds on.",
+  "en": "Third-party code and design Tabs builds on.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This Bot",
+  "en": "This Bot",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/HistoryDialog.tsx",
+    "line": 39,
+    "text": "{botId && <SegmentedControl label={t('History scope')} value={scope} options={[{ value: 'bot', label: t('This Bot') }, { value: 'all', label: t('Everything') }]} onChange={setScope} />}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/LibraryPane.tsx",
+    "line": 239,
+    "text": "<button type=\"button\" className=\"lib-chip\" aria-pressed={!all} onClick={() => setAll(false)}>{t('This Bot')}</button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "This Bot is gone",
+  "en": "This Bot is gone",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This Bot memories",
+  "en": "This Bot memories",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 326,
+    "text": "e('memory.this-bot', 'This Bot memories', 'bot/memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "This Bot's own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.",
+  "en": "This Bot's own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This Mac (Apple speech)",
+  "en": "This Mac (Apple speech)",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This Mac is managed by an organization.",
+  "en": "This Mac is managed by an organization.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This Mac is managed by {v0}.",
+  "en": "This Mac is managed by {v0}.",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This agent decides what to ask. Tabs cannot make it ask first.",
+  "en": "This agent decides what to ask. Tabs cannot make it ask first.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This app view is not available: {err}",
+  "en": "This app view is not available: {err}",
+  "plural": false,
+  "placeholders": [
+   "{err}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This cannot be undone.",
+  "en": "This cannot be undone.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.",
+  "en": "This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.",
+  "plural": false,
+  "placeholders": [
+   "{model}",
+   "{name}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This code expired before a computer used it. Get a new code.",
+  "en": "This code expired before a computer used it. Get a new code.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This commit changed no files.",
+  "en": "This commit changed no files.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This computer",
+  "en": "This computer",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/HostPressure.tsx",
+    "line": 63,
+    "text": "{data.machines.length > 1 && <p className=\"hp-where truncate\">{m.local ? t('This computer') : m.label}</p>}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/Environments.tsx",
+    "line": 24,
+    "text": "<text x=\"40\" y={h / 2 + 28} textAnchor=\"middle\" fontSize=\"11\" fill=\"var(--text-2)\">{t('This computer')}</text>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "This computer's app (watch and take over)",
+  "en": "This computer's app (watch and take over)",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This computer’s own server",
+  "en": "This computer’s own server",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This connection reaches only this area of the server",
+  "en": "This connection reaches only this area of the server",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This copy of Tabs cannot update itself.",
+  "en": "This copy of Tabs cannot update itself.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This could not be shown.",
+  "en": "This could not be shown.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This database has no tables.",
+  "en": "This database has no tables.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This document is too large to lay out; showing plain text",
+  "en": "This document is too large to lay out; showing plain text",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This engine is not set up on this computer yet.",
+  "en": "This engine is not set up on this computer yet.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This file cannot be shown in the browser",
+  "en": "This file cannot be shown in the browser",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This file changed elsewhere. Saving would overwrite it.",
+  "en": "This file changed elsewhere. Saving would overwrite it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This file requires a password.",
+  "en": "This file requires a password.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This file type opens view-only. Use Open in default app to edit it.",
+  "en": "This file type opens view-only. Use Open in default app to edit it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This file was moved to Trash",
+  "en": "This file was moved to Trash",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This file was renamed or deleted. It is shown as it was.",
+  "en": "This file was renamed or deleted. It is shown as it was.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This folder is a git repo.",
+  "en": "This folder is a git repo.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This folder is empty",
+  "en": "This folder is empty",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This folder is empty. Drop a file here, or use Upload or New note.",
+  "en": "This folder is empty. Drop a file here, or use Upload or New note.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This font could not be read.",
+  "en": "This font could not be read.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This host runs an older runtime than this Mac builds",
+  "en": "This host runs an older runtime than this Mac builds",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This is not a readable notebook.",
+  "en": "This is not a readable notebook.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This is not a text file Tabs can show here.",
+  "en": "This is not a text file Tabs can show here.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This item could not be shown.{v0}",
+  "en": "This item could not be shown.{v0}",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This item needs a newer version of Tabs.",
+  "en": "This item needs a newer version of Tabs.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This kind of item is not available.",
+  "en": "This kind of item is not available.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This list shows the site and username only.",
+  "en": "This list shows the site and username only.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This page could not be attached",
+  "en": "This page could not be attached",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This page did not load",
+  "en": "This page did not load",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This page is a file in Tabs, so a Bot’s browser cannot open it. Use Ask instead.",
+  "en": "This page is a file in Tabs, so a Bot’s browser cannot open it. Use Ask instead.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This page may be using your camera, microphone or screen",
+  "en": "This page may be using your camera, microphone or screen",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This page says",
+  "en": "This page says",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/shared/pageDialogs.ts",
+    "line": 20,
+    "text": "try { const o = new URL(url).origin; return o === 'null' ? t('This page says') : t('{origin} says', { origin: o.replace(/^https?:\\/\\//, '') }) } catch { return t('This page says') }"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "This panel is only for a Bot.",
+  "en": "This panel is only for a Bot.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This plan is longer than the tab shows. Edit it to the part you read, then accept.",
+  "en": "This plan is longer than the tab shows. Edit it to the part you read, then accept.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This presentation has no readable slides.",
+  "en": "This presentation has no readable slides.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This presentation has no slides.",
+  "en": "This presentation has no slides.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This program runs on your Mac with your user's access",
+  "en": "This program runs on your Mac with your user's access",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This program will run on your Mac with your user's access.",
+  "en": "This program will run on your Mac with your user's access.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This program will run on your Mac with your user's access. It will be labelled \"Not sandboxed\".",
+  "en": "This program will run on your Mac with your user's access. It will be labelled \"Not sandboxed\".",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This project covers one repository. Add a folder to cover more: a worktree task can then hold several.",
+  "en": "This project covers one repository. Add a folder to cover more: a worktree task can then hold several.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This repository's merge method.",
+  "en": "This repository's merge method.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This runs in your current checkout.",
+  "en": "This runs in your current checkout.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This runs the project's own code on the computer this session runs on, in its worktree, as you.",
+  "en": "This runs the project's own code on the computer this session runs on, in its worktree, as you.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This runs the project's own command in this session's folder, as you. Its output goes into the session.",
+  "en": "This runs the project's own command in this session's folder, as you. Its output goes into the session.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This save will rewrite the workbook: styling, charts and images may be simplified.",
+  "en": "This save will rewrite the workbook: styling, charts and images may be simplified.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This server",
+  "en": "This server",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/SettingsDevices.tsx",
+    "line": 31,
+    "text": "<Sec title={t('This server')} setting=\"devices.server\">"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/workflows/WorkflowsPage.tsx",
+    "line": 108,
+    "text": "<Select label={t('Server')} value={server} options={[...servers.map((s) => ({ value: s.id, label: s.self ? t('This server') : `${s.label}${s.online ? '' : t(' (offline)')}` })), ...(servers.length > 1"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "This server asks you to sign in. Do that from Tabs on the Mac this runs on.",
+  "en": "This server asks you to sign in. Do that from Tabs on the Mac this runs on.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This server asks you to sign in. Sign in opens its page in your browser; Tabs keeps the tokens encrypted and never shows them to a Bot.",
+  "en": "This server asks you to sign in. Sign in opens its page in your browser; Tabs keeps the tokens encrypted and never shows them to a Bot.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This server offers {n} tools. They are third-party code: read them, then add. They are pinned, and you review any later change.",
+  "en": {
+   "one": "This server offers {n} tool. They are third-party code: read them, then add. They are pinned, and you review any later change.",
+   "other": "This server offers {n} tools. They are third-party code: read them, then add. They are pinned, and you review any later change."
+  },
+  "plural": true,
+  "placeholders": [
+   "{n}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This server offers {n} tools. They are third-party code: read them, then approve. They are pinned, and you review any later change.",
+  "en": {
+   "one": "This server offers {n} tool. They are third-party code: read them, then approve. They are pinned, and you review any later change.",
+   "other": "This server offers {n} tools. They are third-party code: read them, then approve. They are pinned, and you review any later change."
+  },
+  "plural": true,
+  "placeholders": [
+   "{n}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This server's tools changed since you approved them",
+  "en": "This server's tools changed since you approved them",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This session ends and a new one picks up in the same worktree and branch, with a summary of what happened. Nothing is deleted.",
+  "en": "This session ends and a new one picks up in the same worktree and branch, with a summary of what happened. Nothing is deleted.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This session has closed. Send a message to wake it, then attach.",
+  "en": "This session has closed. Send a message to wake it, then attach.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This session is closed. Resume it to change its model.",
+  "en": "This session is closed. Resume it to change its model.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This session is gone",
+  "en": "This session is gone",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This session no longer exists",
+  "en": "This session no longer exists",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This session was continued on {v0}; it can't take messages. Use the link above to open the one that carries on.",
+  "en": "This session was continued on {v0}; it can't take messages. Use the link above to open the one that carries on.",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This sheet has {what}, which the grid can't draw.",
+  "en": "This sheet has {what}, which the grid can't draw.",
+  "plural": false,
+  "placeholders": [
+   "{what}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "This shell runs on that computer, in the session's folder",
+  "en": "This shell runs on that computer, in the session's folder",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This site asks for a certificate",
+  "en": "This site asks for a certificate",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This site tried to open a popup. Allow it?",
+  "en": "This site tried to open a popup. Allow it?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This skill changed since you installed it",
+  "en": "This skill changed since you installed it",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This slide has no text boxes.",
+  "en": "This slide has no text boxes.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This subagent is gone",
+  "en": "This subagent is gone",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This subagent is not in the session's log",
+  "en": "This subagent is not in the session's log",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This switch covers every Bot. The Proactivity tab sets this Bot's own heartbeat.",
+  "en": "This switch covers every Bot. The Proactivity tab sets this Bot's own heartbeat.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This system does not report bytes per process, so disk I/O counts the server's own block operations.",
+  "en": "This system does not report bytes per process, so disk I/O counts the server's own block operations.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This thread",
+  "en": "This thread",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThreadSection.tsx",
+    "line": 57,
+    "text": "<section className=\"pane-section wi-sec\" aria-label={t('This thread')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThreadSection.tsx",
+    "line": 58,
+    "text": "<h3 className=\"pane-title\">{t('This thread')}</h3>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "This thread so far",
+  "en": "This thread so far",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This turn only",
+  "en": "This turn only",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx",
+    "line": 324,
+    "text": "{turns.some((t) => t.turn < sel) && <Pick label={t('Since')} value={from === null ? '' : String(from)} options={[{ value: '', label: t('This turn only') }, ...turns.filter((t) => t.turn < sel).map((t)"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "This view isn't available",
+  "en": "This view isn't available",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "This will be added to {name}'s instructions:",
+  "en": "This will be added to {name}'s instructions:",
+  "plural": false,
+  "placeholders": [
+   "{name}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Thread ID",
+  "en": "Thread ID",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/SessionsPanel.tsx",
+    "line": 278,
+    "text": "{ label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Thread groups",
+  "en": "Thread groups",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/SessionListSettings.tsx",
+    "line": 29,
+    "text": "<Switch checked={prefs.threadGroups} label={t('Thread groups')} onChange={(v) => save(set('threadGroups', v))} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Thread groups (beta)",
+  "en": "Thread groups (beta)",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/SessionListSettings.tsx",
+    "line": 28,
+    "text": "<SettingRow setting=\"coding.thread-groups\" label={t('Thread groups (beta)')} desc={t('Named, coloured groups that keep sessions with a shared goal together across projects and computers. Off by defaul"
+   },
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 431,
+    "text": "e('coding.thread-groups', 'Thread groups (beta)', 'connections', { g: 'detail', cond: true, kw: ['group', 'colour', 'color', 'labs', 'beta', 'sessions', 'coding'] }),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Thread usage",
+  "en": "Thread usage",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThreadSection.tsx",
+    "line": 64,
+    "text": "<Popover anchor={popRef} onClose={() => setPop(false)} side=\"bottom\" align=\"start\" label={t('Thread usage')} className=\"wi-pop\">"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Time",
+  "en": "Time",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/AddRoutine.tsx",
+    "line": 115,
+    "text": "<Field label={freq === 'hourly' ? t('Minute past the hour') : t('Time')}>{(id) => <input id={id} className=\"input\" type=\"time\" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Activity.tsx",
+    "line": 142,
+    "text": "<tr><th style={{ width: 96 }}>{t('Time')}</th><th style={{ width: 160 }}>{t('Bot')}</th><th style={{ width: 130 }}>{t('Kind')}</th><th>{t('Summary')}</th><th style={{ width: 28 }} /></tr>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Time and work",
+  "en": "Time and work",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Settings.tsx",
+    "line": 156,
+    "text": "<Sec title={t('Time and work')}><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /><ServiceSetting /></Sec>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Time format",
+  "en": "Time format",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsDisplay.tsx",
+    "line": 43,
+    "text": "<SettingRow setting=\"appearance.timestamp-format\" label={t('Time format')} desc={t('The clock in message times, notices and lists. System follows your computer.')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsDisplay.tsx",
+    "line": 44,
+    "text": "<Segmented<string> label={t('Time format')} value={s.timestampFormat ?? 'system'} options={[{ value: 'system', label: t('System') }, { value: '12h', label: t('12-hour') }, { value: '24h', label: t('24"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Timeline",
+  "en": "Timeline",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/DiagnosticsResources.tsx",
+    "line": 87,
+    "text": "<Sec title={t('Timeline')} setting=\"diagnostics.timeline\">"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx",
+    "line": 170,
+    "text": "<SegmentedControl label={t('View')} value={tab} options={[{ value: 'summary', label: t('Summary') }, { value: 'files', label: t('Files changed') }, { value: 'timeline', label: t('Timeline') }, { value"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Timeline window",
+  "en": "Timeline window",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/DiagnosticsResources.tsx",
+    "line": 88,
+    "text": "<SettingRow label={t('Window')}><Select label={t('Timeline window')} value={win} options={WINDOWS} onChange={setWin} /></SettingRow>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Timezone",
+  "en": "Timezone",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Settings.tsx",
+    "line": 439,
+    "text": "<SettingRow setting=\"general.timezone\" label={t('Timezone')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Settings.tsx",
+    "line": 441,
+    "text": "<Combobox id={id} label={t('Timezone')} value={settings.timezone || AUTO_ZONE} options={[AUTO_ZONE, ...ZONES]} onChange={(v) => save({ timezone: v === AUTO_ZONE ? '' : v })} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Title",
+  "en": "Title",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/google/review.tsx",
+    "line": 92,
+    "text": "<label className=\"cr-f cr-wide\"><span>{t('Title')}</span><input className=\"input\" value={f.title} disabled={!editable} maxLength={300} onChange={(e) => set({ title: e.target.value })} /></label>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/issues/IssueDetail.tsx",
+    "line": 74,
+    "text": "<input className=\"input\" aria-label={t('Title')} maxLength={300} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "To",
+  "en": "To",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/composer/EmailComposer.tsx",
+    "line": 132,
+    "text": "<span className=\"cmp-label\">{t('To')}</span>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/composer/EmailComposer.tsx",
+    "line": 153,
+    "text": "label={t('To')} chips={s.to} onChange={(to) => set({ to })} pool={pool} autoFocus={autoFocusTo}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Tabs installs nothing.",
+  "en": "To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Tabs installs nothing.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Toast",
+  "en": "Toast",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/NotifySettings.tsx",
+    "line": 49,
+    "text": "<Select label={t('Toast instead of a banner while Tabs is in front')} value={toast ? 'on' : 'off'} options={[{ value: 'off', label: t('Banner') }, { value: 'on', label: t('Toast') }]} onChange={(v) =>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Toast instead of a banner while Tabs is in front",
+  "en": "Toast instead of a banner while Tabs is in front",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Today",
+  "en": "Today",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 164,
+    "text": "<div className=\"row gap\"><span className=\"grow item-title\">{t('Today')}</span><span className=\"tnum\">{today === null ? '' : formatUsd(today)}</span></div>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsSpending.tsx",
+    "line": 34,
+    "text": "<SettingRow setting=\"usage.details\" label={t('Today')} desc={today === null ? t('Spend by day, Bot, model and plan.') : `${formatUsd(today)} across ${bots} ${bots === 1 ? 'Bot' : 'Bots'}.`}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Today at",
+  "en": "Today at",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ThreadsSettings.tsx",
+    "line": 10,
+    "text": "const KINDS = [{ value: 'in', get label() { return t('After a length of time') } }, { value: 'today', get label() { return t('Today at') } }, { value: 'tomorrow', get label() { return t('Tomorrow at')"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Todo",
+  "en": "Todo",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/StagePanels.tsx",
+    "line": 140,
+    "text": "<h3 className=\"pane-title\">{t('Todo')}</h3>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Toggle Tabs Developer Tools",
+  "en": "Toggle Tabs Developer Tools",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Toggle fit",
+  "en": "Toggle fit",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/ImageView.tsx",
+    "line": 21,
+    "text": "<Tip label={full ? t('Click to fit') : t('Click for 100%')}><button type=\"button\" className=\"img-fit\" aria-label={t('Toggle fit')} onClick={() => setFull((v) => !v)}><img src={url} alt={name} /></butt"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Token",
+  "en": "Token",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/SourceTokens.tsx",
+    "line": 26,
+    "text": "<SecretSourceInput label={`${h.label} token`} value={token} onChange={setToken} input={(p) => <input className=\"input mono grow\" type=\"password\" autoComplete=\"off\" aria-label={`${h.label} token`} plac"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tokens",
+  "en": "Tokens",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThreadSection.tsx",
+    "line": 69,
+    "text": "<dt>{t('Tokens')}</dt><dd>{usage && usage.calls ? tokenLine(usage) : '—'}</dd>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/lib/usageView.ts",
+    "line": 7,
+    "text": "export const METRIC_OPTIONS: { value: UsageMetric; label: string }[] = [{ value: 'cost', label: 'Cost' }, { value: 'tokens', label: 'Tokens' }, { value: 'limits', label: 'Limits' }]"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tokens in",
+  "en": "Tokens in",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Usage.tsx",
+    "line": 45,
+    "text": "<thead><tr><th>{GROUPS.find((g) => g.value === group)!.label}</th><th className=\"num\">{t('Calls')}</th><th className=\"num\">{t('Tokens in')}</th><th className=\"num\">{t('Tokens out')}</th><th className="
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tokens out",
+  "en": "Tokens out",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Usage.tsx",
+    "line": 45,
+    "text": "<thead><tr><th>{GROUPS.find((g) => g.value === group)!.label}</th><th className=\"num\">{t('Calls')}</th><th className=\"num\">{t('Tokens in')}</th><th className=\"num\">{t('Tokens out')}</th><th className="
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tokyo",
+  "en": "Tokyo",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devicepanel/DeviceTab.tsx",
+    "line": 27,
+    "text": "const PLACES: SelectOption[] = [{ value: '37.7749,-122.4194', get label() { return t('San Francisco') } }, { value: '40.7128,-74.0060', get label() { return t('New York') } }, { value: '51.5074,-0.127"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/PrimitivesGallery.tsx",
+    "line": 9,
+    "text": "const ZONES = ['Berlin', 'Lisbon', 'London', 'Madrid', 'New York', 'Oslo', 'Paris', 'Rome', 'Tokyo', 'Vienna']"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tomorrow at",
+  "en": "Tomorrow at",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ThreadsSettings.tsx",
+    "line": 10,
+    "text": "const KINDS = [{ value: 'in', get label() { return t('After a length of time') } }, { value: 'today', get label() { return t('Today at') } }, { value: 'tomorrow', get label() { return t('Tomorrow at')"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Too heavy to draw",
+  "en": "Too heavy to draw",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Tool",
+  "en": "Tool",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ImageAnnotator.tsx",
+    "line": 79,
+    "text": "<SegmentedControl label={t('Tool')} value={tool} options={[...TOOLS]} onChange={setTool} />"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/BotCards.tsx",
+    "line": 129,
+    "text": "const label = { user: 'Question', assistant: name, tool: 'Tool' } as Record<string, string>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tool calls",
+  "en": "Tool calls",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThreadSection.tsx",
+    "line": 71,
+    "text": "<dt>{t('Tool calls')}</dt><dd>{usage?.toolCalls ?? 0}</dd>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/WorkRows.tsx",
+    "line": 122,
+    "text": "<Collapse open={open} lazy><div className=\"tl-list\" role=\"region\" aria-label={t('Tool calls')}>{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div></Collapse>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tool calls to keep",
+  "en": "Tool calls to keep",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Tool search",
+  "en": "Tool search",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ContextPanel.tsx",
+    "line": 265,
+    "text": "<div className=\"stack\"><label htmlFor=\"cp-ts\">{t('Tool search')}</label><span className=\"hint\">{t('How rarely-used tools are loaded')}</span></div>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ContextPanel.tsx",
+    "line": 266,
+    "text": "<Select id=\"cp-ts\" label={t('Tool search')} className=\"inline\" value={panel.effective.toolSearch} disabled={busy} onChange={(v) => set({ toolSearch: v as ToolSearchMode })} options={TOOL_SEARCH_MODES."
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tools",
+  "en": "Tools",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 486,
+    "text": "<fieldset className=\"tool-picks\" aria-label={t('Tools')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 487,
+    "text": "<legend className=\"hint\">{t('Tools')}</legend>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Top level only",
+  "en": "Top level only",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ProjectDefaults.tsx",
+    "line": 19,
+    "text": "submodules: [{ value: 'recursive', get label() { return t('Initialise recursively') } }, { value: 'top', get label() { return t('Top level only') } }, { value: 'skip', get label() { return t('Skip') }"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/WorktreeSettings.tsx",
+    "line": 25,
+    "text": "const SUBMODULES = [{ value: 'recursive', get label() { return t('Check out all, nested too (default)') } }, { value: 'top', get label() { return t('Top level only') } }, { value: 'skip', get label() "
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Topic",
+  "en": "Topic",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/NotifySetup.tsx",
+    "line": 63,
+    "text": "<Field label={t('Topic')}>{(id) => <input id={id} className=\"input\" value={own.topic} placeholder={t('8-64 letters, digits, - or _')} maxLength={64} onChange={(e) => setOwn({ ...own, topic: e.target.v"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Total",
+  "en": "Total",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Usage.tsx",
+    "line": 295,
+    "text": "<thead><tr><th>{rep.granularity === 'hour' ? t('Hour') : t('Day')}</th><th>{t('Total')}</th><th>{t('By Bot')}</th></tr></thead>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/DiagnosticsResources.tsx",
+    "line": 63,
+    "text": "{row('Total', r.total)}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Touch ID",
+  "en": "Touch ID",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/ApprovalCardView.tsx",
+    "line": 432,
+    "text": "{touchid && <span className=\"badge warn\"><Icon name=\"fingerprint\" size={12} /> {t('Touch ID')}</span>}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/vault/VaultView.tsx",
+    "line": 148,
+    "text": "{badge === 'touchid' && <span className=\"badge warn\"><Icon name=\"fingerprint\" size={12} /> {t('Touch ID')}</span>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Trace {traceId}",
+  "en": "Trace {traceId}",
+  "plural": false,
+  "placeholders": [
+   "{traceId}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/Environments.tsx",
+    "line": 66,
+    "text": "<span className=\"hint mono\">{t('Trace {traceId}', { traceId: rep.traceId })}</span>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Traces endpoint",
+  "en": "Traces endpoint",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/DiagnosticsOtlp.tsx",
+    "line": 12,
+    "text": "{ signal: 'traces', key: 'tracesUrl', setting: 'diagnostics.otlp-traces', get label() { return t('Traces endpoint') }, ph: 'http://localhost:4318/v1/traces' },"
+   },
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 375,
+    "text": "e('diagnostics.otlp-traces', 'Traces endpoint', 'advanced/server', { key: 'telemetry.tracesUrl', kw: ['otlp', 'spans', 'collector', 'url'] }),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tracked folders",
+  "en": "Tracked folders",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/RepositoriesField.tsx",
+    "line": 34,
+    "text": "{v && v.folders.length > 0 && <div className=\"stack gap-1\" aria-label={t('Tracked folders')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Tracker",
+  "en": "Tracker",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/issues/IssuesTab.tsx",
+    "line": 82,
+    "text": "<Select label={t('Tracker')} value={f.tracker} options={[{ value: 'any', label: t('Any tracker') }, ...Object.entries(TRACKER_NAME).map(([value, label]) => ({ value, label }))]} onChange={(v) => set({"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/issues/settings.tsx",
+    "line": 42,
+    "text": "<Select label={t('Tracker')} value={kind} options={[{ value: 'linear', label: t('Linear') }, { value: 'jira', label: t('Jira Cloud') }]} onChange={(v) => setKind(v as 'linear' | 'jira')} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Transcribe with",
+  "en": "Transcribe with",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/SettingsVoice.tsx",
+    "line": 61,
+    "text": "<SettingRow setting=\"voice.transcribe-with\" label={t('Transcribe with')} desc={`Where your voice becomes text. Use the microphone in a message box or press ${dictateLabel(mac)}. Nothing is sent until "
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/SettingsVoice.tsx",
+    "line": 62,
+    "text": "<Select label={t('Transcribe with')} value={appleOn ? 'apple' : (info?.transcriber.chosen ?? 'openai')} onChange={pickEngine}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Transcript",
+  "en": "Transcript",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/meetings/parts.tsx",
+    "line": 81,
+    "text": "<div className=\"mt-transcript\" aria-label={t('Transcript')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Transcript preview",
+  "en": "Transcript preview",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/ImportPane.tsx",
+    "line": 146,
+    "text": "<div className=\"ss-view\" data-testid=\"import-transcript\" aria-label={t('Transcript preview')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Transcription",
+  "en": "Transcription",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/TranscriberFields.tsx",
+    "line": 21,
+    "text": "{!hideSelect && <Field setting={setting} label={t('Transcription')}>"
+   },
+   {
+    "file": "packages/server/src/plugins/transcription/index.ts",
+    "line": 39,
+    "text": "name: 'Transcription',"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Translate page",
+  "en": "Translate page",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/webMenuLogic.ts",
+    "line": 75,
+    "text": "if (!groups.length) groups.push([{ id: 'back', label: t('Back'), enabled: o.canGoBack }, { id: 'forward', label: t('Forward'), enabled: o.canGoForward }, { id: 'reload', label: t('Reload') }, SEP, ..."
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Translate selection",
+  "en": "Translate selection",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/webMenuLogic.ts",
+    "line": 52,
+    "text": "const g: MenuItem[] = [...(p.isEditable ? [] : [{ id: 'copy', label: t('Copy') }]), ...(!o.bot ? [{ id: 'search', label: t('Search the web for “{text}”', { text: clip(sel) }) }, ...(go ? [{ id: 'go-ur"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Trash",
+  "en": "Trash",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/LibraryPane.tsx",
+    "line": 256,
+    "text": "<Tip label={trash ? t('Back to files') : t('Trash')}><Button type=\"button\" aria-pressed={trash} aria-label={trash ? t('Files') : t('Trash')} onClick={() => setTrash(!trash)} size=\"sm\" className=\"icon\""
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Trust",
+  "en": "Trust",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/NewTabCoding.tsx",
+    "line": 337,
+    "text": "if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin at Act on its own: they run without asking, except sending as you, payments, force pu"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Trust this project",
+  "en": "Trust this project",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/NewTabCoding.tsx",
+    "line": 461,
+    "text": "...(repo ? ['sep' as const, { label: t('Trust this project'), desc: t('New sessions here start at Act on its own'), checked: !!repo.trusted, onSelect: () => void trust(repo) } satisfies MenuEntry] : ["
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ReposSettings.tsx",
+    "line": 181,
+    "text": "<Field label={t('Trust this project')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Trusted sites",
+  "en": "Trusted sites",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsSafety.tsx",
+    "line": 179,
+    "text": "<span className=\"item-title\">{t('Trusted sites')}</span>"
+   },
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 194,
+    "text": "e('autonomy.trusted-domains', 'Trusted sites', 'safety', { key: 'trustedDomains', ios: true, was: ['Trusted domains'], kw: ['sites', 'web fetch', 'allowlist'] }),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Trusted: new sessions start at Act on its own",
+  "en": "Trusted: new sessions start at Act on its own",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Try again",
+  "en": "Try again",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/updaterLogic.ts",
+    "line": 30,
+    "text": "case 'error': return { message: t('Tabs could not check for updates.'), detail: s.error ?? t('Something went wrong.'), buttons: [OK, t('Try again')], def: 0, actions: ['none', 'retry'] }"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/SetupChecklist.tsx",
+    "line": 38,
+    "text": ": img.state === 'error' ? { title: t('Bot computer setup'), line: errText(img.error ?? 'The build failed'), ok: false, bad: true, lines: img.lines, action: ready ? { label: t('Try again'), run: act('i"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Try again by itself after 5, 20 and 80 minutes if a step fails",
+  "en": "Try again by itself after 5, 20 and 80 minutes if a step fails",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Try it now",
+  "en": "Try it now",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsSnapShots.tsx",
+    "line": 57,
+    "text": "<Button type=\"button\" variant=\"ghost\" onClick={() => void api.capture().then((r) => { if (!r.ok) setErr(r.error) })}>{t('Try it now')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn",
+  "en": "Turn",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx",
+    "line": 323,
+    "text": "<Pick label={t('Turn')} value={String(sel)} options={turns.map((t) => ({ value: String(t.turn), label: `Turn ${t.turn} · ${when(t.at)}${redo?.turn === t.turn ? ' · undone' : ''}` }))} onChange={(v) =>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx",
+    "line": 404,
+    "text": "<Segmented label={t('Show')} value={mode} options={[{ value: 'branch', label: t('Branch') }, { value: 'worktree', label: t('Uncommitted') }, { value: 'turn', label: t('Turn') }, { value: 'commits', la"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn into project",
+  "en": "Turn into project",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/ScratchActions.tsx",
+    "line": 32,
+    "text": "<Dialog title={t('Turn into project')} size=\"md\" onClose={onClose} footer={<><Button variant=\"ghost\" onClick={onClose}>{t('Cancel')}</Button><Button variant=\"primary\" loading={busy} disabled={!parent "
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn it on",
+  "en": "Turn it on",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/SettingsDevices.tsx",
+    "line": 170,
+    "text": "<a href={ts.enableUrl} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(ts.enableUrl!).catch(() => {}) }}>{t('Turn it on')}</a>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn navigation",
+  "en": "Turn navigation",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/Transcript.tsx",
+    "line": 321,
+    "text": "{turnRows >= 2 && <div className=\"ct-turnnav\" role=\"group\" aria-label={t('Turn navigation')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn off",
+  "en": "Turn off",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-plan/ClaudePlan.tsx",
+    "line": 59,
+    "text": "{(s.action === 'disable' || s.canTurnOff) && <Button disabled={busy} loading={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: false }), true)} variant=\"ghost\" size=\"sm\">{t('Turn off')"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/claude.ts",
+    "line": 52,
+    "text": "m.status === 'disabled' ? { label: 'Turn on', onSelect: () => run({ op: 'mcpToggle', name: m.name, enabled: true }) } : { label: 'Turn off', onSelect: () => run({ op: 'mcpToggle', name: m.name, enable"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn off access",
+  "en": "Turn off access",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/SettingsDevices.tsx",
+    "line": 159,
+    "text": "<div><Button disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })} variant=\"ghost\" size=\"sm\">{t('Turn off access')}</Button></div>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn off auto-merge",
+  "en": "Turn off auto-merge",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/pulls/PrDetail.tsx",
+    "line": 162,
+    "text": "? <Button size=\"sm\" variant=\"secondary\" disabled={busy} onClick={() => void run({ action: 'disable-auto' })}>{t('Turn off auto-merge')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn on",
+  "en": "Turn on",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 114,
+    "text": "if (needsActConfirmation(step, next) && !await askConfirm({ title: t('Act on its own?'), body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: t('Turn on') })) return"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/Composer.tsx",
+    "line": 285,
+    "text": "if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: t('Act on its own?'), body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLa"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn on Dev mode in Settings for the raw error",
+  "en": "Turn on Dev mode in Settings for the raw error",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Turn on Library backup and choose its account to see what is in Drive.",
+  "en": "Turn on Library backup and choose its account to see what is in Drive.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Turn on Use devices in Settings > Devices, install Xcode and create a simulator, then reopen this panel.",
+  "en": "Turn on Use devices in Settings > Devices, install Xcode and create a simulator, then reopen this panel.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Turn on Use devices in the Simulator plugin settings first.",
+  "en": "Turn on Use devices in the Simulator plugin settings first.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Turn on access",
+  "en": "Turn on access",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/SettingsDevices.tsx",
+    "line": 181,
+    "text": "})} size=\"sm\">{busy ? t('Turning on…') : t('Turn on access')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turn on and connect",
+  "en": "Turn on and connect",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Turn {sel} is undone: its changes are not in the files now. Redo puts them back.",
+  "en": "Turn {sel} is undone: its changes are not in the files now. Redo puts them back.",
+  "plural": false,
+  "placeholders": [
+   "{sel}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Turned off: Cursor is not offered as a coding engine.",
+  "en": "Turned off: Cursor is not offered as a coding engine.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Turned off: Grok is not offered as a coding engine.",
+  "en": "Turned off: Grok is not offered as a coding engine.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Turning on…",
+  "en": "Turning on…",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/SettingsDevices.tsx",
+    "line": 181,
+    "text": "})} size=\"sm\">{busy ? t('Turning on…') : t('Turn on access')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Turns",
+  "en": "Turns",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/TurnRail.tsx",
+    "line": 11,
+    "text": "return <div ref={rail} className=\"ct-rail\" role=\"listbox\" aria-label={t('Turns')} aria-orientation=\"vertical\" tabIndex={0} data-testid=\"ct-rail\""
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Type",
+  "en": "Type",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/AddRoutine.tsx",
+    "line": 91,
+    "text": "<Field label={t('Type')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/AddRoutine.tsx",
+    "line": 93,
+    "text": "<Select id={id} label={t('Type')} value={reminderMode ? 'reminder' : 'work'} options={[{ value: 'work', label: t('Work') }, { value: 'reminder', label: t('Reminder') }]} onChange={(v) => {"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Type / to see the Bot's installed skills next to the commands. Picking one writes a line asking the Bot to use it.",
+  "en": "Type / to see the Bot's installed skills next to the commands. Picking one writes a line asking the Bot to use it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Type a file name",
+  "en": "Type a file name",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Type a web address, search, or a file name",
+  "en": "Type a web address, search, or a file name",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Type into a terminal session on your computer",
+  "en": "Type into a terminal session on your computer",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Type into a terminal session on your computer?",
+  "en": "Type into a terminal session on your computer?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Type this into ntfy now. After you leave this page only a shortened form is shown.",
+  "en": "Type this into ntfy now. After you leave this page only a shortened form is shown.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Typed in terminal",
+  "en": "Typed in terminal",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/Transcript.tsx",
+    "line": 128,
+    "text": ": b.kind === 'typed' ? <p key={b.seq} className=\"ct-typed\" data-seq={b.seq}><span className=\"ct-typed-meta\">{t('Typed in terminal')}</span> <Clipped text={b.text} /></p>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Typography",
+  "en": "Typography",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsDisplay.tsx",
+    "line": 53,
+    "text": "<Sec title={t('Typography')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "URL",
+  "en": "URL",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BookmarkManager.tsx",
+    "line": 26,
+    "text": "{b.kind === 'url' && <label className=\"bm-bubble-f\"><span>{t('URL')}</span><input className=\"ui-field ui-input\" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t('URL')} spellCheck={f"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/AddMcpDialog.tsx",
+    "line": 124,
+    "text": "<Field label={t('URL')} error={urlErr}>{(id) => <input id={id} className=\"input\" placeholder={t('https://example.com/mcp')} value={url} disabled={locked} onChange={(e) => setUrl(e.target.value)} />}</"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Ultrathink",
+  "en": "Ultrathink",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx",
+    "line": 87,
+    "text": "...(eng === 'claude-code' ? [{ label: t('Ultrathink'), checked: !!s.ultrathink, desc: t('Think harder on every message'), onSelect: () => void set({ ultrathink: !s.ultrathink }) }] : []),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unarchive",
+  "en": "Unarchive",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ArchivedSessions.tsx",
+    "line": 44,
+    "text": "<Button variant=\"ghost\" size=\"sm\" onClick={() => void codeApi.archive(s.id, false).then(load).catch(notifyError)}>{t('Unarchive')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unarchived {what}",
+  "en": "Unarchived {what}",
+  "plural": false,
+  "placeholders": [
+   "{what}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/SessionsPanel.tsx",
+    "line": 193,
+    "text": "void Promise.all(todo.map((s) => codeApi.archive(s.id, on))).then(() => { void load(); pushUndo(on ? t('Archived {what}', { what: todo.length === 1 ? `\"${todo[0]!.title}\"` : tn(todo.length, '{n} sessi"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unassign",
+  "en": "Unassign",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsShortcuts.tsx",
+    "line": 92,
+    "text": "{b && <Button type=\"button\" variant=\"ghost\" onClick={() => save(rebind(rules, id, null))}>{t('Unassign')}</Button>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unavailable",
+  "en": "Unavailable",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/StagePanels.tsx",
+    "line": 288,
+    "text": "{state === 'unavailable' && <div className=\"hint\">{t('Unavailable')}</div>}"
+   },
+   {
+    "file": "packages/desktop/src/main/htmlPages.ts",
+    "line": 103,
+    "text": "try { return reg.kind === 'dir' ? await serveDir(reg, p.path, req.headers.get('range')) : await serveLib(reg, p.path) } catch { return text(502, 'Unavailable') }"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unbound",
+  "en": "Unbound",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsShortcuts.tsx",
+    "line": 90,
+    "text": "}}>{rec === id ? t('Press the new keys (Esc unbinds)') : b ? show(b.key) : t('Unbound')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unchanged lines shown above and below a change.",
+  "en": "Unchanged lines shown above and below a change.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Unchanged {hint}{v1}",
+  "en": "Unchanged {hint}{v1}",
+  "plural": false,
+  "placeholders": [
+   "{hint}",
+   "{v1}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/vault/VaultView.tsx",
+    "line": 106,
+    "text": "<div className=\"row gap\"><span id={id} className=\"hint grow\">{t('Unchanged {hint}{v1}', { hint: secret?.hint, v1: secret?.fields ? ` (${secret.fields.join(', ')})` : '' })}</span><Button type=\"button\""
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Uncommitted",
+  "en": "Uncommitted",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx",
+    "line": 404,
+    "text": "<Segmented label={t('Show')} value={mode} options={[{ value: 'branch', label: t('Branch') }, { value: 'worktree', label: t('Uncommitted') }, { value: 'turn', label: t('Turn') }, { value: 'commits', la"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/Details.tsx",
+    "line": 235,
+    "text": "<Icon name=\"filediff\" /><span className=\"dp-label truncate\">{t('Changes')} <span className=\"dp-base\">{ch.base ? t('vs {base}', { base: ch.base }) : t('Uncommitted')}</span></span>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Undo",
+  "en": "Undo",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/webMenuLogic.ts",
+    "line": 61,
+    "text": "{ id: 'undo', label: t('Undo'), enabled: !!f.canUndo }, { id: 'redo', label: t('Redo'), enabled: !!f.canRedo }, SEP,"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ImageAnnotator.tsx",
+    "line": 87,
+    "text": "<Button size=\"sm\" variant=\"ghost\" icon=\"undo\" disabled={!marks.length} aria-label={t('Undo')} onClick={() => setMarks((m) => m.slice(0, -1))} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Undo a file write on your computer",
+  "en": "Undo a file write on your computer",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Undo a file write on your computer?",
+  "en": "Undo a file write on your computer?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Undo to put it back. It stays in Trash for 30 days.",
+  "en": "Undo to put it back. It stays in Trash for 30 days.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Undo turn {sel}",
+  "en": "Undo turn {sel}",
+  "plural": false,
+  "placeholders": [
+   "{sel}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx",
+    "line": 326,
+    "text": "{from === null && sel === latest && redo?.turn !== latest && <Button size=\"sm\" variant=\"secondary\" icon=\"reply\" onClick={() => setDlg('undo')}>{t('Undo turn {sel}', { sel })}</Button>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Undone",
+  "en": "Undone",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/ToolCard.tsx",
+    "line": 103,
+    "text": "if (tool.undo?.done || state === 'done') return <span className=\"hint\">{tl('Undone')}</span>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unfinished work",
+  "en": "Unfinished work",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsSafety.tsx",
+    "line": 295,
+    "text": "<SettingRow setting=\"autonomy.resume\" label={t('Unfinished work')} desc={t('What to do with work that was cut off when Tabs reopens.')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsSafety.tsx",
+    "line": 298,
+    "text": "<select id={id} aria-label={t('Unfinished work')} value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unforward",
+  "en": "Unforward",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/NewTabPage.tsx",
+    "line": 197,
+    "text": "{r.id.startsWith('remote-') && r.url && <Button size=\"sm\" variant=\"ghost\" onClick={(e) => { e.stopPropagation(); const v = remoteOf(r.id); if (v?.forwardId) api.unforwardPort(v.forwardId).then(() => s"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Ungroup",
+  "en": "Ungroup",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/SessionsPanel.tsx",
+    "line": 336,
+    "text": "'sep', { label: t('Ungroup'), danger: true, onSelect: () => void ungroup(x, members).catch(fail) },"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/GroupBubble.tsx",
+    "line": 26,
+    "text": "{row('Ungroup', () => ungroup(group.id))}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Ungrouped \"{name}\"",
+  "en": "Ungrouped \"{name}\"",
+  "plural": false,
+  "placeholders": [
+   "{name}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/SessionsPanel.tsx",
+    "line": 326,
+    "text": "pushUndo(t('Ungrouped \"{name}\"', { name: x.name }), async () => { const n = await codeApi.createGroup(x.name, x.color); await Promise.all(members.map((s) => codeApi.setGroup(s.id, n.id))); await load("
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unified",
+  "en": "Unified",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/ReviewChanges.tsx",
+    "line": 84,
+    "text": "{wide && <Segmented label={t('Diff layout')} value={layout} options={[{ value: 'unified', label: t('Unified') }, { value: 'side', label: t('Side by side') }]} onChange={setLayout} />}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Uninstall",
+  "en": "Uninstall",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ClaudeSetupCard.tsx",
+    "line": 427,
+    "text": "if (a === 'uninstall') confirmThen({ title: `Uninstall ${p.name}?`, body: 'Install it again from its marketplace to bring it back.', confirmLabel: t('Uninstall') }, go)"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ClaudeSetupCard.tsx",
+    "line": 311,
+    "text": "{btn('uninstall', p, 'Uninstall', 'danger')}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unit",
+  "en": "Unit",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/CustomSnooze.tsx",
+    "line": 27,
+    "text": ": <div className=\"row gap\"><Field label={t('For')}>{(id) => <input id={id} className=\"input tnum\" type=\"number\" min={1} value={n} onChange={(e) => setN(e.target.value)} />}</Field><Select label={t('Un"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unknown",
+  "en": "Unknown",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ModelDetails.tsx",
+    "line": 59,
+    "text": "<Field label={t('Price in (USD per 1M tokens)')}>{(id) => <input id={id} inputMode=\"decimal\" value={pin} placeholder={t('Unknown')} onChange={(e) => setPin(e.target.value)} />}</Field>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ModelDetails.tsx",
+    "line": 60,
+    "text": "<Field label={t('Price out (USD per 1M tokens)')}>{(id) => <input id={id} inputMode=\"decimal\" value={pout} placeholder={t('Unknown')} onChange={(e) => setPout(e.target.value)} />}</Field>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unknown ({v0})",
+  "en": "Unknown ({v0})",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsSafety.tsx",
+    "line": 204,
+    "text": "{!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>{t('Unknown ({v0})', { v0: settings.approvalModes[s] })}</option>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unknown command — press Enter again to send as a message",
+  "en": "Unknown command — press Enter again to send as a message",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Unlink",
+  "en": "Unlink",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/PeersSettings.tsx",
+    "line": 24,
+    "text": "if (!(await askConfirm({ title: `Unlink ${p.name}?`, body: 'Its sessions keep running there. This computer stops listing and driving them, and its access to that server is revoked.', confirmLabel: t('"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/PeersSettings.tsx",
+    "line": 34,
+    "text": "<Button variant=\"ghost\" size=\"sm\" onClick={() => void unlink(p)}>{t('Unlink')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unlink from this session",
+  "en": "Unlink from this session",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Unload now",
+  "en": "Unload now",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/SettingsVoice.tsx",
+    "line": 142,
+    "text": "<Button size=\"sm\" disabled={!local?.loaded} onClick={() => void act(unloadWhisper)}>{t('Unload now')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unload the speech model when idle",
+  "en": "Unload the speech model when idle",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Unlock",
+  "en": "Unlock",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/PasswordPrompt.tsx",
+    "line": 18,
+    "text": "<Button type=\"submit\" disabled={busy}>{t('Unlock')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unmark",
+  "en": "Unmark",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/botcomputer/BotComputer.tsx",
+    "line": 50,
+    "text": "<Button size=\"sm\" variant=\"ghost\" onClick={() => void act('on', () => setAlwaysOn(host.id, !host.alwaysOn))}>{host.alwaysOn ? t('Unmark') : t('Mark always on')}</Button></div>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unmute",
+  "en": "Unmute",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotMessages.tsx",
+    "line": 50,
+    "text": "<Button type=\"button\" onClick={() => unmute(p.from, p.to)} size=\"sm\">{t('Unmute')}</Button>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/TalkHost.tsx",
+    "line": 58,
+    "text": "<Button icon=\"mic\" size=\"sm\" aria-pressed={s.muted} onClick={() => onMute(!s.muted)}>{s.muted ? t('Unmute') : t('Mute')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unmute tab",
+  "en": "Unmute tab",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BrowserStrip.tsx",
+    "line": 153,
+    "text": "{audio !== 'off' && lv.mute && <button type=\"button\" className=\"bs-aud\" data-phase={audio} data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute $"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unnamed",
+  "en": "Unnamed",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 426,
+    "text": "<div className=\"ed-card-name\">{name || t('Unnamed')}</div>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unpin",
+  "en": "Unpin",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+    "line": 392,
+    "text": "{ label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => { if (pinned && uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin {v0}?', { v0: a.name }), body: t('It leaves the pinned rows an"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+    "line": 418,
+    "text": "const unpin: MenuItem = { label: t('Unpin (move back to tabs)'), icon: 'pin', onSelect: () => { const go = () => { if (home) sendPinned(p, home, select); else gone() }; if (uiPrefs().confirmUnpin) voi"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unpin (move back to tabs)",
+  "en": "Unpin (move back to tabs)",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Unpin this session?",
+  "en": "Unpin this session?",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/actions.ts",
+    "line": 22,
+    "text": "if (!on && uiPrefs().confirmUnpin && !(await askConfirm({ title: todo.length === 1 ? t('Unpin this session?') : t('Unpin {v0} sessions?', { v0: todo.length }), body: t('{v0} leaves the pinned rows. Se"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unpin this site?",
+  "en": "Unpin this site?",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+    "line": 418,
+    "text": "const unpin: MenuItem = { label: t('Unpin (move back to tabs)'), icon: 'pin', onSelect: () => { const go = () => { if (home) sendPinned(p, home, select); else gone() }; if (uiPrefs().confirmUnpin) voi"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unpin {v0} sessions?",
+  "en": "Unpin {v0} sessions?",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/actions.ts",
+    "line": 22,
+    "text": "if (!on && uiPrefs().confirmUnpin && !(await askConfirm({ title: todo.length === 1 ? t('Unpin this session?') : t('Unpin {v0} sessions?', { v0: todo.length }), body: t('{v0} leaves the pinned rows. Se"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unpin {v0}?",
+  "en": "Unpin {v0}?",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+    "line": 392,
+    "text": "{ label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => { if (pinned && uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin {v0}?', { v0: a.name }), body: t('It leaves the pinned rows an"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unpinned {what}",
+  "en": "Unpinned {what}",
+  "plural": false,
+  "placeholders": [
+   "{what}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/actions.ts",
+    "line": 25,
+    "text": "pushUndo(on ? t('Pinned {what}', { what: names(todo) }) : t('Unpinned {what}', { what: names(todo) }), async () => { await Promise.all(todo.map((s) => codeApi.pin(s.id, !on).catch(() => undefined))); "
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unread",
+  "en": "Unread",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BrowserStrip.tsx",
+    "line": 157,
+    "text": "{unread[item.id] && <span className=\"bs-ud\" role=\"img\" aria-label={t('Unread')} />}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/imessage/messages.tsx",
+    "line": 31,
+    "text": "{unread && <span className=\"unread-dot\" role=\"img\" aria-label={tl('Unread')} />}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unread messages",
+  "en": "Unread messages",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+    "line": 284,
+    "text": "<span className={`rail-count${b === 'dot' ? ' dot' : ''}`} style={{ '--tile-bot': hex } as CSSProperties} role=\"img\" aria-label={b === 'dot' ? t('Unread messages') : noun ? `${b.n} unread` : `${b.n} $"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/lib/rowStatus.ts",
+    "line": 18,
+    "text": "return s === 'unread' ? 'Unread messages' : undefined"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unsaved",
+  "en": "Unsaved",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/CodeSurface.tsx",
+    "line": 133,
+    "text": "{status === 'saving' ? t('Saving…') : typeof status === 'object' ? status.err : dirty ? (restored ? t('Unsaved (restored)') : t('Unsaved')) : `Saved v${base}`}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/FileEditor.tsx",
+    "line": 220,
+    "text": "{status.k === 'dirty' ? t('Unsaved') : status.k === 'saving' ? t('Saving…') : status.k === 'saved' ? t('Saved') : status.msg}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unsaved (restored)",
+  "en": "Unsaved (restored)",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/CodeSurface.tsx",
+    "line": 133,
+    "text": "{status === 'saving' ? t('Saving…') : typeof status === 'object' ? status.err : dirty ? (restored ? t('Unsaved (restored)') : t('Unsaved')) : `Saved v${base}`}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unsaved changes",
+  "en": "Unsaved changes",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/Files.tsx",
+    "line": 213,
+    "text": "</span>) })}{dirty && <span className=\"fv-dirty\" role=\"img\" aria-label={t('Unsaved changes')} title={t('Unsaved changes')}> ●</span>}</span>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/office/OfficeView.tsx",
+    "line": 133,
+    "text": "const status = s.saving ? 'Saving…' : s.err ? s.err : s.dirty ? 'Unsaved changes' : s.savedAt ? 'Saved as a new version' : editable ? '' : ''"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unsent drafts",
+  "en": "Unsent drafts",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/UnsentDrafts.tsx",
+    "line": 24,
+    "text": "<section className=\"pane-section ss-group\" aria-label={t('Unsent drafts')} data-testid=\"sessions-drafts\">"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/UnsentDrafts.tsx",
+    "line": 25,
+    "text": "<h3 className=\"ss-recent-h\">{t('Unsent drafts')}</h3>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unsigned",
+  "en": "Unsigned",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/plugins/ReviewDialog.tsx",
+    "line": 75,
+    "text": "<span className={`badge ${p.signature.state === 'signed' ? 'ok' : 'warn'}`}>{p.signature.state === 'signed' ? t('Signed by Tabs') : p.signature.state === 'invalid' ? t('Bad signature') : t('Unsigned')"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsPlugins.tsx",
+    "line": 84,
+    "text": "<span className=\"row gap wrap\"><span className={`badge ${r.package.signed ? 'ok' : 'warn'}`}>{r.package.signed ? t('Signed by Tabs') : t('Unsigned')}</span></span>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unsplit",
+  "en": "Unsplit",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BrowserStrip.tsx",
+    "line": 391,
+    "text": "? [{ label: t('Close pane'), run: go(() => stageDispatch({ t: 'closePane', index: at })) }, { label: t('Unsplit'), run: go(() => stageDispatch({ t: 'unsplit' })) }, ...(g!.ids.length === 2 ? [{ label:"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Until",
+  "en": "Until",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 546,
+    "text": "<Field label={t('Until')}>{(id) => <input id={id} type=\"time\" value={ahEnd} aria-invalid={!isValidHHMM(ahEnd)} onChange={(e) => setAhEnd(e.target.value)} />}</Field>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Until a date and time",
+  "en": "Until a date and time",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Untitled",
+  "en": "Untitled",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BrowserStrip.tsx",
+    "line": 313,
+    "text": "<button type=\"button\" className=\"bs-gh\" data-group-id={g.id} data-untitled={!g.name || undefined} aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' :"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/PageChip.tsx",
+    "line": 45,
+    "text": "<div className=\"page-chip-title\" title={ctx.url}>{ctx.title || t('Untitled')}</div>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Untitled group",
+  "en": "Untitled group",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BrowserStrip.tsx",
+    "line": 313,
+    "text": "<button type=\"button\" className=\"bs-gh\" data-group-id={g.id} data-untitled={!g.name || undefined} aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' :"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/BrowserStrip.tsx",
+    "line": 420,
+    "text": "{sub === 'group' ? myGroups.filter((g) => !g.tabs.includes(tab.id)).map((g) => <button key={g.id} type=\"button\" role=\"menuitem\" className=\"bs-menu-item\" onClick={() => { onClose(); onJoin(g.id) }}><sp"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Untitled meeting",
+  "en": "Untitled meeting",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/meetings/StartMeetingDialog.tsx",
+    "line": 80,
+    "text": "<Field label={t('Title')}>{(id) => <input id={id} value={title} placeholder={t('Untitled meeting')} onChange={(e) => setTitle(e.target.value)} />}</Field>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Untitled slide",
+  "en": "Untitled slide",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/deck/SlidesView.tsx",
+    "line": 25,
+    "text": "<h3 className=\"slide-title\">{s.title || <span className=\"hint\">{t('Untitled slide')}</span>}</h3>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/office/PptxViewer.tsx",
+    "line": 243,
+    "text": "<h3 className=\"slide-title\">{s.title || <span className=\"hint\">{t('Untitled slide')}</span>}</h3>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unused for 30 days, or archived. Using a Bot brings it back.",
+  "en": "Unused for 30 days, or archived. Using a Bot brings it back.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Unused storage",
+  "en": "Unused storage",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/computer/SettingsComputer.tsx",
+    "line": 157,
+    "text": "{!agentId && <SettingRow setting=\"computer.unused-storage\" label={t('Unused storage')} desc={t('Removes files left behind by deleted Bots. Other Docker data is never touched.')}>"
+   },
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 338,
+    "text": "e('computer.unused-storage', 'Unused storage', 'advanced', { tier: 'everyday', cond: true, kw: ['clean up', 'volumes'] }),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unverified",
+  "en": "Unverified",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/acp-engine/AcpSettings.tsx",
+    "line": 70,
+    "text": "<div className=\"row gap\"><strong>{a.name}</strong><span className={`badge ${a.installed ? 'ok' : ''}`.trim()}>{a.installed ? t('Ready to start') : t('Not installed')}</span>{a.unverified && <span clas"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/cursor-engine/CursorCard.tsx",
+    "line": 59,
+    "text": "<div className=\"row gap\"><strong className=\"grow\">{t('Cursor SDK')}</strong><span className=\"badge\" title={t('Built against the SDK and a scripted stand-in; no live Cursor session has confirmed it yet"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Unverified: built against a fake agent, never run against the real one. {note}{v1}",
+  "en": "Unverified: built against a fake agent, never run against the real one. {note}{v1}",
+  "plural": false,
+  "placeholders": [
+   "{note}",
+   "{v1}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Up",
+  "en": "Up",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/Environments.tsx",
+    "line": 97,
+    "text": "<Button size=\"sm\" variant=\"ghost\" aria-label={`Move ${a} up`} disabled={i === 0} onClick={() => setAddrs(moveItem(addrs, i, -1))}>{t('Up')}</Button>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/lib/accelerator.ts",
+    "line": 1,
+    "text": "const NAMED: Record<string, string> = { ' ': 'Space', '\\u00a0': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus', Enter: 'Return', Tab: 'Tab', Backspace: "
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Up one folder",
+  "en": "Up one folder",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/FolderBrowser.tsx",
+    "line": 25,
+    "text": "<Button size=\"sm\" variant=\"ghost\" icon=\"chevronUp\" aria-label={t('Up one folder')} tip=\"Up one folder\" disabled={!r?.parent} onClick={() => void go(r?.parent)} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Up to date. You already have version {installedVersion} with exactly these contents.",
+  "en": "Up to date. You already have version {installedVersion} with exactly these contents.",
+  "plural": false,
+  "placeholders": [
+   "{installedVersion}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Up to {MAX_PANES} panes",
+  "en": "Up to {MAX_PANES} panes",
+  "plural": false,
+  "placeholders": [
+   "{MAX_PANES}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Update",
+  "en": "Update",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+    "line": 568,
+    "text": "{upd.show && <Tile label={t('Update')} tip=\"Update Tabs, your coding CLIs and your remote servers\" active={false} row={{ name: 'Update' }} className=\"rail-nav-row\" onClick={() => setUpdating(true)}><D"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThemeSources.tsx",
+    "line": 73,
+    "text": "<Button variant={have && !stale ? 'ghost' : 'secondary'} size=\"sm\" disabled={busy === h.ext || (!!have && !stale)} onClick={() => void install(h)}>{busy === h.ext ? t('Installing') : have ? (stale ? t"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update Tabs",
+  "en": "Update Tabs",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/UpdateEverything.tsx",
+    "line": 61,
+    "text": "<Dialog title={t('Update Tabs')} size=\"md\" onClose={onClose} footer={"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/WebToolbar.tsx",
+    "line": 123,
+    "text": "const moreItems: MenuEntry[] = pending && upd ? [{ label: upd.phase === 'ready' ? 'Restart to update Tabs' : upd.phase === 'downloading' ? 'Downloading update…' : 'Update Tabs', icon: 'routines', disa"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update all",
+  "en": "Update all",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsCliUpdates.tsx",
+    "line": 27,
+    "text": "{outdated.length > 1 && <Button size=\"sm\" variant=\"primary\" disabled={busy} onClick={() => act(() => api.providerUpdateAll())}>{t('Update all')}</Button>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update available",
+  "en": "Update available",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/sshenv/SshEnvironments.tsx",
+    "line": 110,
+    "text": "{outdated(e, s.latest) && <span className=\"badge\" title={t('This host runs an older runtime than this Mac builds')}>{t('Update available')}</span>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update branch by merge",
+  "en": "Update branch by merge",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Update branch by rebase",
+  "en": "Update branch by rebase",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Update coding CLIs automatically",
+  "en": "Update coding CLIs automatically",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Update existing",
+  "en": "Update existing",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThemeEditor.tsx",
+    "line": 178,
+    "text": "<Dialog title={t('Add theme')} size=\"md\" onClose={onClose} footer={clash.length ? <><Button variant=\"ghost\" onClick={onClose}>{t('Cancel')}</Button><Button variant=\"secondary\" onClick={() => apply(fal"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update goal",
+  "en": "Update goal",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/GoalSection.tsx",
+    "line": 42,
+    "text": "<Button size=\"sm\" variant=\"primary\" data-testid=\"dp-goal-save\" disabled={busy || !edit.trim()} onClick={() => void save()}>{goal ? t('Update goal') : t('Set goal')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update now",
+  "en": "Update now",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsCliUpdates.tsx",
+    "line": 37,
+    "text": ": <Button size=\"sm\" variant=\"primary\" disabled={busy} loading={busy && job?.current === r.id} onClick={() => act(() => api.providerUpdateRun(r.id, 'update'))}>{t('Update now')}</Button>)}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update routine",
+  "en": "Update routine",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/ToolCard.tsx",
+    "line": 69,
+    "text": "case 'routine_update': return { label: tl('Update routine'), preview: str(i.name) || str(i.id), mono: false }"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Update track",
+  "en": "Update track",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsAbout.tsx",
+    "line": 82,
+    "text": "<SettingRow setting=\"about.channel\" label={t('Update track')} desc={t('Stable gets releases once they are ready. Nightly gets prereleases first and can break. Moving back to Stable waits for the next "
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsAbout.tsx",
+    "line": 83,
+    "text": "{(id) => <Select id={id} label={t('Update track')} value={channel} options={UPDATE_CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABEL[c] }))} onChange={(v) => void patchSettings({ updateChannel: v "
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Updated by agent. Review its version",
+  "en": "Updated by agent. Review its version",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Updating…",
+  "en": "Updating…",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/CanvasSurface.tsx",
+    "line": 40,
+    "text": "<span className=\"truncate\">{presence === 'refresh' ? t('Updating…') : `${bot?.name ?? 'Bot'} is editing`}</span>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Upload",
+  "en": "Upload",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotFiles.tsx",
+    "line": 180,
+    "text": "{!viewOnly && !showTrash && <Button type=\"button\" onClick={() => pick.current?.click()} size=\"sm\">{t('Upload')}</Button>}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/LibraryPane.tsx",
+    "line": 255,
+    "text": "<Tip label={t('Upload files')}><Button type=\"button\" onClick={() => pick.current?.click()} size=\"sm\" className=\"lib-new-note\" aria-label={t('Upload')}><Icon name=\"upload\" size={14} /><span className=\""
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Upload files",
+  "en": "Upload files",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/LibraryPane.tsx",
+    "line": 255,
+    "text": "<Tip label={t('Upload files')}><Button type=\"button\" onClick={() => pick.current?.click()} size=\"sm\" className=\"lib-new-note\" aria-label={t('Upload')}><Icon name=\"upload\" size={14} /><span className=\""
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Upload image",
+  "en": "Upload image",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/inplace/InPlaceDoc.tsx",
+    "line": 190,
+    "text": "<input ref={file} type=\"file\" accept=\"image/*\" multiple hidden aria-label={t('Upload image')} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; void upload(f) }} />"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/inplace/slash.ts",
+    "line": 19,
+    "text": "{ id: 'image-upload', title: 'Upload image', hint: 'Add an image from this computer', keywords: ['picture', 'photo', 'img', 'upload', 'file'], icon: 'download' },"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Upload or drop a file here.",
+  "en": "Upload or drop a file here.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Upload photo",
+  "en": "Upload photo",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 452,
+    "text": "<label className=\"btn\" style={{ cursor: 'pointer' }}>{t('Upload photo')}<input type=\"file\" accept=\"image/png,image/jpeg,image/webp\" hidden data-testid=\"av-photo\" onChange={(e) => { upload(e.target.fil"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Uploading",
+  "en": "Uploading",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/ComposerExtras.tsx",
+    "line": 64,
+    "text": "{p.busy ? <Spinner label={t('Uploading')} /> : <Button size=\"sm\" variant=\"ghost\" icon=\"x\" className=\"ct-att-x\" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p.key)} />}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Uploading attachments",
+  "en": "Uploading attachments",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Composer.tsx",
+    "line": 677,
+    "text": "aria-label={failed ? t('Remove or retry the failed file') : uploading ? t('Uploading attachments') : busy ? t('Send to the running turn') : t('Send')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Uploading…",
+  "en": "Uploading…",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/QuestionCard.tsx",
+    "line": 73,
+    "text": "{up > 0 && <span className=\"ct-q-head\">{t('Uploading…')}</span>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Uploads",
+  "en": "Uploads",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/library/UploadTray.tsx",
+    "line": 17,
+    "text": "<div className=\"upload-tray\" role=\"region\" aria-label={t('Uploads')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/library/UploadTray.tsx",
+    "line": 19,
+    "text": "<strong className=\"grow\">{busy ? `Uploading ${busy} file${busy === 1 ? '' : 's'}` : t('Uploads')}</strong>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Usage",
+  "en": "Usage",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+    "line": 506,
+    "text": "{ id: 'usage', label: t('Usage'), icon: 'usage', open: () => navigate('usage') },"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Usage.tsx",
+    "line": 133,
+    "text": "<h2 className=\"sec-title\">{t('Usage')}</h2>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Usage bars show",
+  "en": "Usage bars show",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsDisplay.tsx",
+    "line": 46,
+    "text": "<SettingRow setting=\"appearance.usage-shows\" label={t('Usage bars show')} desc={t('Plan limits as what is left or what is used.')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsDisplay.tsx",
+    "line": 47,
+    "text": "<Segmented<string> label={t('Usage bars show')} value={s.usageShows ?? 'used'} options={[{ value: 'used', label: t('Used') }, { value: 'remaining', label: t('Remaining') }]} onChange={(v) => void save"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Usage history kept",
+  "en": "Usage history kept",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/UsageModels.tsx",
+    "line": 99,
+    "text": "<SettingRow setting=\"usage.retention\" label={t('Usage history kept')} desc={t('Per-call history older than this is deleted. Daily totals stay.')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/UsageModels.tsx",
+    "line": 100,
+    "text": "<Select label={t('Usage history kept')} value={String(cfg.retentionDays)} options={RETENTION} onChange={(v) => quiet({ ...cfg, retentionDays: Number(v) })} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Usage limit reached. It resumes at {until}.",
+  "en": "Usage limit reached. It resumes at {until}.",
+  "plural": false,
+  "placeholders": [
+   "{until}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Use",
+  "en": "Use",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/meetings/LiveMeeting.tsx",
+    "line": 89,
+    "text": "<span className=\"hint\">{on ? t('In Say this') : t('Use')}</span>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ThemeSources.tsx",
+    "line": 116,
+    "text": "<Button variant=\"secondary\" size=\"sm\" disabled={busy} onClick={() => void act(t.id, true, true)}>{tl('Use')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use SSH environments",
+  "en": "Use SSH environments",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/sshenv/SshEnvironments.tsx",
+    "line": 93,
+    "text": "<Field label={t('Use SSH environments')}>{() => <Switch checked={on} label={t('Use SSH environments')} showLabel onChange={(v) => act(() => patchSettings(schemaPatch('sshenv', 'enabled', v)))} />}</Fi"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use a Tabs that runs on another computer.",
+  "en": "Use a Tabs that runs on another computer.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use a connected app",
+  "en": "Use a connected app",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use a connected app?",
+  "en": "Use a connected app?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use a file on disk",
+  "en": "Use a file on disk",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use a reference",
+  "en": "Use a reference",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/secrets/SecretSourceInput.tsx",
+    "line": 46,
+    "text": "void askConfirm({ title: t('That looks like an API key'), body: t('Store it as a reference in {p} instead? The key then stays in your password manager and is read only when used.', { p: providers[0]!."
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use a reset?",
+  "en": "Use a reset?",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/UsageLimits.tsx",
+    "line": 22,
+    "text": "if (!(await askConfirm({ title: t('Use a reset?'), body: `This spends one banked reset (${what}) on ${a.account ?? NAMES[a.provider]}. It cannot be undone.`, confirmLabel: t('Use reset') }))) return"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use and run now",
+  "en": "Use and run now",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use default",
+  "en": "Use default",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 502,
+    "text": "<Field setting=\"models.per-bot\" label={t('Model')}>{(id) => <ModelField id={id} value={model} none=\"Use default\" onChange={setModel} />}</Field>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ModelSelect.tsx",
+    "line": 89,
+    "text": "/** One dropdown grouped by connected provider. `none` adds a first \"Use default\" option (value ''). */"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use existing",
+  "en": "Use existing",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/SettingsVoice.tsx",
+    "line": 118,
+    "text": "<Button size=\"sm\" onClick={() => void act(() => linkWhisperModel(f.id, f.path))}>{t('Use existing')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use it",
+  "en": "Use it",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/SideChat.tsx",
+    "line": 60,
+    "text": "<Dialog title={folderGone ? t('Change project folder') : t('Move to project')} size=\"sm\" onClose={onClose} footer={<><Button variant=\"ghost\" onClick={onClose}>{t('Cancel')}</Button><Button variant=\"pr"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use it instead",
+  "en": "Use it instead",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/OverlapDialog.tsx",
+    "line": 9,
+    "text": "<Button type=\"button\" onClick={onUse}>{t('Use it instead')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use letters, digits, - _ and ., ending in .ts, .js, .mts or .mjs.",
+  "en": "Use letters, digits, - _ and ., ending in .ts, .js, .mts or .mjs.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use local",
+  "en": "Use local",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/WorkspaceBanner.tsx",
+    "line": 56,
+    "text": "{' '}<button className=\"btn sm\" onClick={() => void window.desktop.workLocally?.()}>{t('Use local')}</button>"
+   },
+   {
+    "file": "packages/desktop/src/main/workspaceMain.ts",
+    "line": 56,
+    "text": "const buttons = ['Use local', ...offer.map((b) => `${b.name}${online[b.id] ? '' : ' (offline)'}`), 'Keep trying']"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use model",
+  "en": "Use model",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/SettingsVoice.tsx",
+    "line": 111,
+    "text": "{on && m.ready ? <span className=\"hint\">{t('In use')}</span> : <Button size=\"sm\" disabled={!!local!.download} onClick={() => void act(() => setWhisperModel(m.id))}>{m.ready ? t('Use model') : t('Downl"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use my API key",
+  "en": "Use my API key",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.",
+  "en": "Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use my Claude plan",
+  "en": "Use my Claude plan",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use my global Claude Code setup",
+  "en": "Use my global Claude Code setup",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use my global Codex setup",
+  "en": "Use my global Codex setup",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use only the paired server",
+  "en": "Use only the paired server",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use reset",
+  "en": "Use reset",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/UsageLimits.tsx",
+    "line": 22,
+    "text": "if (!(await askConfirm({ title: t('Use a reset?'), body: `This spends one banked reset (${what}) on ${a.account ?? NAMES[a.provider]}. It cannot be undone.`, confirmLabel: t('Use reset') }))) return"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/UsageLimits.tsx",
+    "line": 31,
+    "text": "<div key={o.creditId ?? 'next'} className=\"row gap\"><span>{o.label}{o.availableCount > 1 ? ` (${o.availableCount})` : ''}</span>{o.description && <span className=\"muted truncate\">{o.description}</span"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use saved host tokens",
+  "en": "Use saved host tokens",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use template",
+  "en": "Use template",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Markdown.tsx",
+    "line": 379,
+    "text": "{onUse && <Button type=\"button\" size=\"sm\" variant=\"secondary\" onClick={onUse}>{tl('Use template')}</Button>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use the Boathouse browser",
+  "en": "Use the Boathouse browser",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use the Boathouse browser?",
+  "en": "Use the Boathouse browser?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use the Cursor SDK for coding sessions",
+  "en": "Use the Cursor SDK for coding sessions",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use the Tabs browser",
+  "en": "Use the Tabs browser",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use the Tabs browser?",
+  "en": "Use the Tabs browser?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use the default",
+  "en": "Use the default",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/pulls/PullsSettings.tsx",
+    "line": 30,
+    "text": "{() => <Select label={`${r} merge method`} value={c.repoMethods[r]!} options={[...METHODS, { value: '', label: t('Use the default') }]} onChange={(v) => { const { [r]: _x, ...rest } = c.repoMethods; s"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use the external edit (discard mine)",
+  "en": "Use the external edit (discard mine)",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use this model",
+  "en": "Use this model",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/BackgroundModelFix.tsx",
+    "line": 62,
+    "text": ": <Button type=\"button\" size=\"sm\" variant={saved ? 'secondary' : 'primary'} loading={busy} disabled={busy || saved === pick} onClick={() => void use()}>{saved === pick ? t('Saved') : t('Use this model"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use without asking",
+  "en": "Use without asking",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/vault/VaultView.tsx",
+    "line": 123,
+    "text": "<div className=\"row gap\"><Switch label={t('Use without asking')} checked={needTouch ? false : free} disabled={needTouch} onChange={setFree} /><span>{t('Use without asking')}</span></div>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/vault/VaultView.tsx",
+    "line": 149,
+    "text": "{badge === 'free' && <span className=\"badge ok\">{t('Use without asking')}</span>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Use your ChatGPT subscription.",
+  "en": "Use your ChatGPT subscription.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use your Claude subscription for chats, routines and background work.",
+  "en": "Use your Claude subscription for chats, routines and background work.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Use {v0}",
+  "en": "Use {v0}",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/ModelChip.tsx",
+    "line": 101,
+    "text": "{s.usingFallback && <span className=\"ct-fallback\" role=\"status\">{s.usingFallback.until ? t('Out of usage until {time}. Using {model}.', { time: new Date(s.usingFallback.until).toLocaleTimeString(local"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Used",
+  "en": "Used",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsDisplay.tsx",
+    "line": 47,
+    "text": "<Segmented<string> label={t('Usage bars show')} value={s.usageShows ?? 'used'} options={[{ value: 'used', label: t('Used') }, { value: 'remaining', label: t('Remaining') }]} onChange={(v) => void save"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/model.ts",
+    "line": 319,
+    "text": "return [cmds && `Ran ${n(cmds, 'command')}`, edits && `${cmds ? 'edited' : 'Edited'} ${n(edits, 'file')}`, other > 0 && `${cmds || edits ? 'used' : 'Used'} ${n(other, 'other tool', 'other tools')}`].f"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Used by",
+  "en": "Used by",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/SkillDetail.tsx",
+    "line": 65,
+    "text": "<Sec title={t('Used by')}>"
+   },
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 218,
+    "text": "e('apps.used-by', 'Used by', 'bot/permissions', { g: 'detail', scope: 'bot', cond: true, kw: ['which bots'] }),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.",
+  "en": "Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Used for words typed in the address bar and the Open box.",
+  "en": "Used for words typed in the address bar and the Open box.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Used in Dark mode and in System mode while the OS is dark.",
+  "en": "Used in Dark mode and in System mode while the OS is dark.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Used in Light mode and in System mode while the OS is light.",
+  "en": "Used in Light mode and in System mode while the OS is light.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Used when more than one computer is running Tabs against this server. A Bot that has already opened tabs keeps them on the computer they started on. Bots set to run on the server (cloud) ignore this.",
+  "en": "Used when more than one computer is running Tabs against this server. A Bot that has already opened tabs keeps them on the computer they started on. Bots set to run on the server (cloud) ignore this.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "User",
+  "en": "User",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devicepanel/DeviceSources.tsx",
+    "line": 47,
+    "text": "<Field label={t('User')}>{(id) => <input id={id} value={user} placeholder={t('default')} onChange={(e) => setUser(e.target.value)} />}</Field>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/sshenv/SshEnvironments.tsx",
+    "line": 52,
+    "text": "<Field label={t('User')}>{(id) => <input id={id} value={user} placeholder={t('default')} onChange={(e) => setUser(e.target.value)} />}</Field>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "User: every folder",
+  "en": "User: every folder",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/ClaudeSetupCard.tsx",
+    "line": 43,
+    "text": "const SCOPE_OPTIONS = [{ value: 'user', get label() { return t('User: every folder') } }, { value: 'project', get label() { return t('Project: shared in the folder\\'s .mcp.json') } }, { value: 'local'"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Username",
+  "en": "Username",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/pageDialogs.ts",
+    "line": 114,
+    "text": "`<h1 id=t></h1><form id=f><label>${t('Username')}<input type=text id=u autofocus autocomplete=off></label><label>${t('Password')}<input id=p type=password autocomplete=off></label>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/vault/lib.ts",
+    "line": 7,
+    "text": "login: [{ key: 'username', label: 'Username' }, { key: 'password', label: 'Password', secret: true }, { key: 'url', label: 'Website' }],"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Uses the settings above",
+  "en": "Uses the settings above",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Using a lot of memory or CPU on a computer that is struggling",
+  "en": "Using a lot of memory or CPU on a computer that is struggling",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Using local. {name} is unreachable.",
+  "en": "Using local. {name} is unreachable.",
+  "plural": false,
+  "placeholders": [
+   "{name}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Valid from",
+  "en": "Valid from",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/CertDetails.tsx",
+    "line": 19,
+    "text": "<dt>{t('Valid from')}</dt><dd>{day(info.validFrom)}</dd>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Valid until",
+  "en": "Valid until",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/CertDetails.tsx",
+    "line": 20,
+    "text": "<dt>{t('Valid until')}</dt><dd>{day(info.validTo)}</dd>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Value",
+  "en": "Value",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/LaunchEditor.tsx",
+    "line": 44,
+    "text": "<SecretSourceInput label={`Value of ${v.key || 'variable'}`} value={v.value ?? ''} onChange={(t) => set(i, { value: t })} input={(p) => <input type={v.sensitive ? 'password' : 'text'} autoComplete=\"of"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/routines/WebhookSettings.tsx",
+    "line": 58,
+    "text": "{f.op !== 'exists' && <input className=\"input grow\" aria-label={t('Value')} value={f.value ?? ''} onChange={(e) => setFilter(i, { value: e.target.value })} />}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Value will update when opened in Excel",
+  "en": "Value will update when opened in Excel",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Values from the request are marked as data, so a sender cannot give your Bot orders.",
+  "en": "Values from the request are marked as data, so a sender cannot give your Bot orders.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Variable name",
+  "en": "Variable name",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/AddMcpDialog.tsx",
+    "line": 154,
+    "text": "<input className=\"input mono\" aria-label={t('Variable name')} placeholder={t('NAME')} value={e.name} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, name: ev.target.val"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/LaunchEditor.tsx",
+    "line": 43,
+    "text": "<input type=\"text\" className=\"mono\" aria-label={t('Variable name')} placeholder={t('NAME')} maxLength={64} value={v.key} onChange={(e) => set(i, { key: e.target.value })} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Variable value",
+  "en": "Variable value",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/AddMcpDialog.tsx",
+    "line": 155,
+    "text": "<SecretSourceInput label={t('Variable value')} value={e.value} disabled={locked} onChange={(v) => setEnv(env.map((x, j) => (j === i ? { ...x, value: v } : x)))} input={(p) => <input className=\"input m"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Variables: {v0} (values are hidden)",
+  "en": "Variables: {v0} (values are hidden)",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Verify",
+  "en": "Verify",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/backup/BackupView.tsx",
+    "line": 153,
+    "text": "<Button disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>{t('Ve"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Version",
+  "en": "Version",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsAbout.tsx",
+    "line": 70,
+    "text": "<SettingRow setting=\"about.version\" label={t('Version')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/CcDetails.tsx",
+    "line": 39,
+    "text": "{caps?.version && <Fact icon=\"info\" label={t('Version')} value={caps.version} />}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Version history",
+  "en": "Version history",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/FileMenu.tsx",
+    "line": 92,
+    "text": "['history', f.type !== 'doc' && { label: t('Version history'), icon: 'activity', onSelect: () => setDlg('history') }],"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/FileMenu.tsx",
+    "line": 172,
+    "text": "<Modal size=\"sm\" title={t('Version history')} onClose={onClose} footer={<Button type=\"button\" onClick={onClose}>{t('Close')}</Button>}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Version pill",
+  "en": "Version pill",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsDisplay.tsx",
+    "line": 50,
+    "text": "<Segmented<string> label={t('Dev and Nightly marker')} value={s.envBadge ?? 'pill'} options={[{ value: 'pill', label: t('Version pill') }, { value: 'artwork', label: t('Artwork') }, { value: 'none', l"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Versions",
+  "en": "Versions",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/DocCanvasView.tsx",
+    "line": 167,
+    "text": "{ label: t('Versions'), icon: 'activity' as const, onClick: () => toggle('history') },"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View",
+  "en": "View",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/appMenu.ts",
+    "line": 144,
+    "text": "const view: MenuItemConstructorOptions = { label: msg('View'), submenu: ["
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/ContextPanel.tsx",
+    "line": 218,
+    "text": "<Button disabled={!ready || busy} loading={busy} onClick={() => get(false)} size=\"sm\">{req ? t('Refresh') : t('View')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View as printed",
+  "en": "View as printed",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/office/SheetEditor.tsx",
+    "line": 607,
+    "text": "<Button type=\"button\" size=\"sm\" variant=\"ghost\" onClick={() => setMode('printed')}>{t('View as printed')}</Button> {draw.charts + draw.images === 1 ? t('to see it.') : t('to see them.')}</span></div>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View instructions",
+  "en": "View instructions",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/SkillChips.tsx",
+    "line": 22,
+    "text": "<Button size=\"sm\" variant=\"ghost\" onClick={() => setView(c.name)}>{t('View instructions')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View log",
+  "en": "View log",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/LocalServer.tsx",
+    "line": 35,
+    "text": "<Button type=\"button\" disabled={busy} onClick={() => void act(async () => setLog(log === null ? (await api.mcpLog(id)).log || '(empty)' : null))} size=\"sm\">{log === null ? t('View log') : t('Hide log'"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/Workers.tsx",
+    "line": 84,
+    "text": "<Button type=\"button\" onClick={() => onLog(t.id)} size=\"sm\">{open ? tl('Hide log') : tl('View log')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View name",
+  "en": "View name",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/issues/IssuesTab.tsx",
+    "line": 22,
+    "text": "<input className=\"input\" aria-label={t('View name')} autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(na"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/pulls/PullsTab.tsx",
+    "line": 24,
+    "text": "<input className=\"input\" aria-label={t('View name')} autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(na"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View only",
+  "en": "View only",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/office/SheetEditor.tsx",
+    "line": 618,
+    "text": "placeholder={canEdit ? '' : t('View only')}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View only.",
+  "en": "View only.",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/office/SheetEditor.tsx",
+    "line": 665,
+    "text": "<span className=\"xl-note-text\">{sm.big ? t('Large sheet: view only.') : !model.editable ? t('This file type opens view-only. Use Open in default app to edit it.') : !editable ? t('View only.') : model"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View or edit",
+  "en": "View or edit",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/viewer/ViewerHeader.tsx",
+    "line": 170,
+    "text": ": <Segmented label={t('View or edit')} value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: t('View') }, { value: 'edit', label: t('Edit') }]} onChange={(v) => p.onEditing!(v === 'edi"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/viewer/ViewerHeader.tsx",
+    "line": 200,
+    "text": ": <Segmented label={t('View or edit')} value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: t('View') }, { value: 'edit', label: t('Edit') }]} onChange={(v) => p.onEditing!(v === 'edi"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View original",
+  "en": "View original",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/EntryView.tsx",
+    "line": 208,
+    "text": "{del && sender && <button type=\"button\" className=\"link-btn\" onClick={() => { select(sender.id); setFocusEntry({ agentId: sender.id, entryId: del.messageId }) }}>{t('View original')}</button>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View page",
+  "en": "View page",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/WebToolbar.tsx",
+    "line": 136,
+    "text": "{file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon=\"code\" className=\"wtb-source\" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? t('View page') : t('View source')}<"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View page source",
+  "en": "View page source",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/webMenuLogic.ts",
+    "line": 75,
+    "text": "if (!groups.length) groups.push([{ id: 'back', label: t('Back'), enabled: o.canGoBack }, { id: 'forward', label: t('Forward'), enabled: o.canGoForward }, { id: 'reload', label: t('Reload') }, SEP, ..."
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/lib/webBar.ts",
+    "line": 57,
+    "text": "...(bar.file ? [] : [{ label: 'Print…', icon: 'file', disabled: !bar.url, onSelect: bar.act.print } as MenuEntry, { label: 'Hard reload', icon: 'routines', shortcut: `${MOD}⇧R`, disabled: !bar.url, on"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View private session (read-only)",
+  "en": "View private session (read-only)",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "View source",
+  "en": "View source",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/WebToolbar.tsx",
+    "line": 136,
+    "text": "{file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon=\"code\" className=\"wtb-source\" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? t('View page') : t('View source')}<"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/CsvView.tsx",
+    "line": 20,
+    "text": "<Button type=\"button\" onClick={() => setSrc((v) => !v)} variant=\"ghost\" size=\"sm\">{src ? t('View table') : t('View source')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "View table",
+  "en": "View table",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/CsvView.tsx",
+    "line": 20,
+    "text": "<Button type=\"button\" onClick={() => setSrc((v) => !v)} variant=\"ghost\" size=\"sm\">{src ? t('View table') : t('View source')}</Button>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Viewed",
+  "en": "Viewed",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx",
+    "line": 100,
+    "text": "<Checkbox label={t('Viewed')} checked={viewed} onChange={onViewed} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Viewer",
+  "en": "Viewer",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/FullView.tsx",
+    "line": 11,
+    "text": "return <div className=\"fullview\" role=\"dialog\" aria-modal=\"true\" aria-label={t('Viewer')}>{children}</div>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/lib/panePicker.ts",
+    "line": 7,
+    "text": "web: 'Web page', botweb: 'Bot browser', browser: 'Bot browser', file: 'File', canvas: 'Canvas', viewer: 'Viewer', preview: 'Preview', dlview: 'Download', downloads: 'Downloads', history: 'History',"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Viewer options",
+  "en": "Viewer options",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/ViewerMore.tsx",
+    "line": 13,
+    "text": "<Tip label={t('Options')}><Button type=\"button\" aria-label={t('Viewer options')} aria-haspopup=\"menu\" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Views",
+  "en": "Views",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/issues/IssuesTab.tsx",
+    "line": 76,
+    "text": "<MenuTrigger label={t('Saved views')} items={viewItems}>{(p) => <Button size=\"sm\" variant=\"secondary\" {...p}>{cur ? cur.name : t('Views')}</Button>}</MenuTrigger>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/pulls/PullsTab.tsx",
+    "line": 110,
+    "text": "<MenuTrigger label={t('Saved views')} items={viewItems}>{(p) => <Button size=\"sm\" variant=\"secondary\" {...p}>{cur ? cur.name : t('Views')}</Button>}</MenuTrigger>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Visibility",
+  "en": "Visibility",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/AddProjectDialog.tsx",
+    "line": 49,
+    "text": "? <Select label={t('Visibility')} value={vis} options={[{ value: 'private', label: t('Private') }, { value: 'public', label: t('Public') }]} onChange={(v) => setVis(v as 'private' | 'public')} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Visited pages",
+  "en": "Visited pages",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/HistoryDialog.tsx",
+    "line": 41,
+    "text": "<ul className=\"history-list\" aria-label={t('Visited pages')} style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, maxHeight: '55vh', overflow: 'auto' }}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Voice",
+  "en": "Voice",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/ReadAloudBar.tsx",
+    "line": 42,
+    "text": "<Select label={t('Voice')} value={s.voice} options={options} onChange={setVoice} className=\"aloud-voice\" />"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/voice/SettingsVoice.tsx",
+    "line": 135,
+    "text": "<Placed title={t('Voice')} place=\"voice\" split />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "VoiceOver",
+  "en": "VoiceOver",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devicepanel/DeviceTab.tsx",
+    "line": 45,
+    "text": "<Switch label={t('VoiceOver')} showLabel checked={vo} onChange={(on) => { setVo(on); run({ t: 'voiceover', on }) }} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Volume: {volume}",
+  "en": "Volume: {volume}",
+  "plural": false,
+  "placeholders": [
+   "{volume}"
+  ],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/docs/InspectView.tsx",
+    "line": 61,
+    "text": "{list.data.volume ? <div className=\"inspect-bar\"><span className=\"hint\">{t('Volume: {volume}', { volume: list.data.volume })}</span></div> : null}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Wait for full reply",
+  "en": "Wait for full reply",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Wait for the full reply",
+  "en": "Wait for the full reply",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Wait shows a reply once it is finished. Paragraphs shows each finished paragraph or code block as it completes (Dev mode always shows the live text).",
+  "en": "Wait shows a reply once it is finished. Paragraphs shows each finished paragraph or code block as it completes (Dev mode always shows the live text).",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting",
+  "en": "Waiting",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/devices/ServeComputers.tsx",
+    "line": 131,
+    "text": "if (!joined) return <div className=\"pair-status\" role=\"status\"><Spinner label={t('Waiting')} /> {t('Waiting for the other computer…')}</div>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/BotEditor.tsx",
+    "line": 43,
+    "text": "const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Slee"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Waiting for approval",
+  "en": "Waiting for approval",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/ToolGroup.tsx",
+    "line": 48,
+    "text": "{waiting && <span className=\"dot waiting\" role=\"img\" aria-label={t('Waiting for approval')} />}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/WorkRows.tsx",
+    "line": 266,
+    "text": "<span className=\"tl-approval-wait\">{t('Waiting for approval')}</span>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Waiting for the agent to call in...",
+  "en": "Waiting for the agent to call in...",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting for the first message…",
+  "en": "Waiting for the first message…",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting for the other computer…",
+  "en": "Waiting for the other computer…",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting for the page…",
+  "en": "Waiting for the page…",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting for you",
+  "en": "Waiting for you",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/waiting/surfaces.tsx",
+    "line": 39,
+    "text": "<h3 className=\"waiting-head\">{t('Waiting for you')}</h3>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/waiting/surfaces.tsx",
+    "line": 73,
+    "text": "<PopoverTrigger label={t('Waiting for you')} side=\"right\" align=\"end\" className=\"waiting-panel\" content={(close) => ("
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Waiting for you to finish. Codex keeps the login itself; Tabs never sees it.",
+  "en": "Waiting for you to finish. Codex keeps the login itself; Tabs never sees it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting for you to finish. Cursor keeps the login itself; Tabs never sees it.",
+  "en": "Waiting for you to finish. Cursor keeps the login itself; Tabs never sees it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting for you to finish. The CLI keeps the login itself; Tabs never sees it.",
+  "en": "Waiting for you to finish. The CLI keeps the login itself; Tabs never sees it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting for your answer in the open session tab: {v0}",
+  "en": "Waiting for your answer in the open session tab: {v0}",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Waiting for your browser",
+  "en": "Waiting for your browser",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Waiting on you",
+  "en": "Waiting on you",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/botcomputer/BotComputer.tsx",
+    "line": 74,
+    "text": "<h3 className=\"pane-title\">{t('Waiting on you')}</h3>"
+   },
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 463,
+    "text": "{ label: 'Waiting on you', was: ['inbox', 'requests'], where: 'Removed: waiting Bots ask in their chat' },"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Waiting on {v0}",
+  "en": "Waiting on {v0}",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": [],
+  "context": [],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Waiting to send",
+  "en": "Waiting to send",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/EntryView.tsx",
+    "line": 306,
+    "text": "<div className=\"queued-actions\" role=\"group\" aria-label={t('Waiting to send')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Wake",
+  "en": "Wake",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/ActiveSessions.tsx",
+    "line": 61,
+    "text": "{k === 'sleeping' && <Button variant=\"ghost\" size=\"sm\" data-testid=\"active-wake\" tip=\"Open it. It wakes when you send a message.\" onClick={() => onOpen(s, false)}>{t('Wake')}</Button>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Wake at",
+  "en": "Wake at",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/sessions/CustomSnooze.tsx",
+    "line": 26,
+    "text": "? <Field label={t('Wake at')}>{(id) => <input id={id} className=\"input\" type=\"datetime-local\" value={at} min={local(now)} onChange={(e) => setAt(e.target.value)} />}</Field>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Wake phrase \"Hey Tabby\"",
+  "en": "Wake phrase \"Hey Tabby\"",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Wake phrase Hey Tabby",
+  "en": "Wake phrase Hey Tabby",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Warn Before Quitting",
+  "en": "Warn Before Quitting",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/main/appMenu.ts",
+    "line": 114,
+    "text": "{ label: msg('Warn Before Quitting'), type: 'checkbox', checked: d.flags.warnBeforeQuit, click: () => d.nav('pref:warn-quit') }, sep(),"
+   },
+   {
+    "file": "packages/desktop/src/main/menuChecks.ts",
+    "line": 9,
+    "text": "const full = find(items, 'Always Show Full URLs'), warn = find(items, 'Warn Before Quitting')"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Warnings",
+  "en": "Warnings",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/genui/UiView.tsx",
+    "line": 46,
+    "text": "{warnings.length > 0 && <ul className=\"list pad\" aria-label={t('Warnings')}>{warnings.map((w, i) => <li key={i} className=\"hint\">{w.line ? `Line ${w.line}: ` : ''}{w.message}</li>)}</ul>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Watch",
+  "en": "Watch",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/PullRequests.tsx",
+    "line": 22,
+    "text": "<Switch label={t('Watch')} showLabel checked={!!p.watch} onChange={(on) => run(() => tabApi.watchPr(s.id, p.url, on))} />"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/watches/BotWatches.tsx",
+    "line": 73,
+    "text": "{kind === 'github' && <Field label={t('Watch')}>{(id) => <Select id={id} label={t('Watch')} value={what} options={WHAT} onChange={setWhat} />}</Field>}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Watch and drive an iOS Simulator beside your work. Needs Use devices in Settings > Devices. The Bot’s device tools need Agents can use devices and ask before they tap or type.",
+  "en": "Watch and drive an iOS Simulator beside your work. Needs Use devices in Settings > Devices. The Bot’s device tools need Agents can use devices and ask before they tap or type.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Watch this pull request",
+  "en": "Watch this pull request",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Watches",
+  "en": "Watches",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/watches/BotWatches.tsx",
+    "line": 51,
+    "text": "<section className=\"pane-section bc\" aria-label={t('Watches')} data-testid=\"bot-watches\">"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/watches/BotWatches.tsx",
+    "line": 53,
+    "text": "<div className=\"row gap\"><h3 className=\"pane-title grow\">{t('Watches')}</h3>{!adding && <Button size=\"sm\" variant=\"secondary\" onClick={() => setAdding(true)}>{t('Add a watch')}</Button>}</div>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "We make a long random address (a \"topic\") only you know. In ntfy, tap + and subscribe to it.",
+  "en": "We make a long random address (a \"topic\") only you know. In ntfy, tap + and subscribe to it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Web address",
+  "en": "Web address",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/AddMcpDialog.tsx",
+    "line": 108,
+    "text": "<Segmented<Kind> label={t('Kind of server')} value={kind} onChange={setKind} options={[{ value: 'url', label: t('Web address') }, { value: 'local', label: t('Local command') }]} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Web fetch",
+  "en": "Web fetch",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/ToolCard.tsx",
+    "line": 57,
+    "text": "case 'WebFetch': return { label: tl('Web fetch'), preview: str(i.url), mono: true }"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/ToolCard.tsx",
+    "line": 61,
+    "text": "case 'web_fetch': return { label: tl('Web fetch'), preview: str(i.url), mono: true }"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Web search",
+  "en": "Web search",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/ToolCard.tsx",
+    "line": 60,
+    "text": "case 'web_search': return { label: tl('Web search'), preview: str(i.query), mono: false }"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/lib/openBox.ts",
+    "line": 166,
+    "text": "const top: BoxRow[] = target ? [{ id: 'go', group: 'Open', kind: 'page', hint: target.search ? 'Search' : 'Page', label: target.search ? `Search for “${q}”` : `Go to ${webLabel(target.url)}`, sub: tar"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Webhook URL",
+  "en": "Webhook URL",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/Lists.tsx",
+    "line": 192,
+    "text": "<span className=\"mono truncate grow webhook-url\" title={t('Webhook URL')}>{shown && url ? url : maskUrl(`${hint}?k=x`)}</span>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Webhook deliveries",
+  "en": "Webhook deliveries",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/routines/WebhookSettings.tsx",
+    "line": 80,
+    "text": "<Dialog title={t('Webhook deliveries')} size=\"lg\" onClose={onClose} footer={<Button variant=\"ghost\" onClick={onClose}>{t('Close')}</Button>}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Webhook settings",
+  "en": "Webhook settings",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/routines/WebhookSettings.tsx",
+    "line": 40,
+    "text": "<Dialog title={t('Webhook settings')} size=\"lg\" onClose={onClose} footer={<><Button variant=\"ghost\" onClick={onClose}>{t('Cancel')}</Button><Button variant=\"primary\" loading={busy} disabled={!cfg} onC"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Webhooks are off. Turn on \"Let other apps start routines\" in {advanced}.",
+  "en": "Webhooks are off. Turn on \"Let other apps start routines\" in {advanced}.",
+  "plural": false,
+  "placeholders": [
+   "{advanced}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Week",
+  "en": "Week",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/google/cal.tsx",
+    "line": 64,
+    "text": "<Seg label={t('View')} value={week ? 'week' : 'day'} onChange={pick} options={[{ id: 'day', label: t('Day') }, { id: 'week', label: t('Week') }]} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Weekly",
+  "en": "Weekly",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/librarybackup/LibraryBackupView.tsx",
+    "line": 32,
+    "text": "const SCHEDULES: { value: Schedule; label: string }[] = [{ value: 'off', get label() { return t('Off') } }, { value: 'daily', get label() { return t('Daily') } }, { value: 'weekly', get label() { retu"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/backup/BackupView.tsx",
+    "line": 37,
+    "text": "const INTERVALS = [[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Daily'], [168, 'Weekly']] as const"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Weekly sync",
+  "en": "Weekly sync",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/meetings/MeetingHost.tsx",
+    "line": 70,
+    "text": "dialog: () => recorder.openDialog({ agentId: main?.id, title: t('Weekly sync') }),"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/meetings/lib/mock.ts",
+    "line": 17,
+    "text": "id: 'mock-meeting', agentId: '', title: 'Weekly sync', state: 'recording', startedAt: Date.now() - (12 * 60 + 3) * 1000,"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Welcome and privacy",
+  "en": "Welcome and privacy",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/SettingsAbout.tsx",
+    "line": 102,
+    "text": "<SettingRow setting=\"about.links\" label={t('Welcome and privacy')} desc={t('Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone a"
+   },
+   {
+    "file": "packages/protocol/src/settings-registry.ts",
+    "line": 182,
+    "text": "e('about.links', 'Welcome and privacy', 'about', { scope: 'mac', kw: ['welcome page', 'privacy', 'data', 'phone', 'iphone', 'mobile app', 'ios'] }),"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Welcome to Tabs",
+  "en": "Welcome to Tabs",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/onboarding/Welcome.tsx",
+    "line": 10,
+    "text": "<div className=\"setup-title\"><h1>{t('Welcome to Tabs')}</h1><p className=\"lg\">{t('Everything is a tab. Chat with AI Bots that can use the web for you, in a browser that stays yours.')}</p></div>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "What Bots can do",
+  "en": "What Bots can do",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What Tabs calls the computer that runs it. Leave it blank to use {v0}.",
+  "en": "What Tabs calls the computer that runs it. Leave it blank to use {v0}.",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "What a new Browser tab's device toolbar starts as. Fill leaves the page at the size of the tab.",
+  "en": "What a new Browser tab's device toolbar starts as. Fill leaves the page at the size of the tab.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What a session row shows",
+  "en": "What a session row shows",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What changed",
+  "en": "What changed",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/plugins/ReviewDialog.tsx",
+    "line": 88,
+    "text": "<section className=\"stack gap\" aria-label={t('What changed')}>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "What changed since version {installedVersion}",
+  "en": "What changed since version {installedVersion}",
+  "plural": false,
+  "placeholders": [
+   "{installedVersion}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "What claude mcp list says",
+  "en": "What claude mcp list says",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What differs",
+  "en": "What differs",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/entries/OutboxCard.tsx",
+    "line": 84,
+    "text": "<details className=\"om-notes-wrap\"><summary className=\"om-note\">{t('What differs')}</summary><ul className=\"om-notes\">{sent.diffs.map((d, i) => <li key={i}>{d}</li>)}</ul></details>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "What done looks like, like: all tests pass",
+  "en": "What done looks like, like: all tests pass",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What happens to a repository's submodules when a session gets its own worktree. Skip it for repositories with heavy nested submodules.",
+  "en": "What happens to a repository's submodules when a session gets its own worktree. Skip it for repositories with heavy nested submodules.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What is this Bot for?",
+  "en": "What is this Bot for?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What it can do",
+  "en": "What it can do",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What it does",
+  "en": "What it does",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/pulls/PullsSettings.tsx",
+    "line": 41,
+    "text": "<Select label={t('What it does')} value={c.mode} options={MODES} onChange={(v) => save({ ...c, mode: v as PullsConfig['mode'] })} />"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "What should I say",
+  "en": "What should I say",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What should change",
+  "en": "What should change",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/missions/app.tsx",
+    "line": 28,
+    "text": "{asking && <textarea className=\"input\" rows={2} maxLength={1000} aria-label={t('What should change')} value={note} onChange={(e) => setNote(e.target.value)} />}"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/missions/widgets.tsx",
+    "line": 20,
+    "text": "{asking && <textarea className=\"input\" rows={2} maxLength={1000} aria-label={t('What should change')} value={text} onChange={(e) => setText(e.target.value)} />}"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "What should the Bot do?",
+  "en": "What should the Bot do?",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What the run is told",
+  "en": "What the run is told",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What the run was told",
+  "en": "What the run was told",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What this Bot is told before every conversation. Per-turn notes such as the clock are added to each message and are not shown. Read-only.",
+  "en": "What this Bot is told before every conversation. Per-turn notes such as the clock are added to each message and are not shown. Read-only.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What this Bot picked up from you in chat. It applies them next time.",
+  "en": "What this Bot picked up from you in chat. It applies them next time.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What to do",
+  "en": "What to do",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/watches/BotWatches.tsx",
+    "line": 23,
+    "text": "schedule: [{ key: 'cron', get label() { return t('Schedule (cron)') }, ph: '0 3 * * *', req: true }, { key: 'prompt', get label() { return t('What to do') }, ph: 'Check the repos and note anything odd"
+   },
+   {
+    "file": "packages/server/src/plugins/boathouse-browser/tool.ts",
+    "line": 259,
+    "text": "action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "What to do with work that was cut off when Tabs reopens.",
+  "en": "What to do with work that was cut off when Tabs reopens.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "What to watch",
+  "en": "What to watch",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/watches/BotWatches.tsx",
+    "line": 70,
+    "text": "<Field label={t('What to watch')}>{(id) => <Select id={id} label={t('What to watch')} value={kind} options={KINDS} onChange={(v) => { setKind(v as Kind); setVals({}); setEvery(String(d.limits.minMinut"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "When",
+  "en": "When",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/AddRoutine.tsx",
+    "line": 103,
+    "text": "<Field label={t('When')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/AddRoutine.tsx",
+    "line": 105,
+    "text": "<Select id={id} label={t('When')} value={kind} onChange={(v) => { setKind(v); setKey(''); setAcct('') }} options={["
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "When I return",
+  "en": "When I return",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/CodingEngine.tsx",
+    "line": 52,
+    "text": "{(id) => <select id={id} value={settings.codeIdleCompaction} onChange={(e) => void patchSettings({ codeIdleCompaction: e.target.value as 'never' | 'on-return' | 'before-expiry' })}><option value=\"neve"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "When a coding session hits its usage limit",
+  "en": "When a coding session hits its usage limit",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When a coding session you started finishes",
+  "en": "When a coding session you started finishes",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When a session wants to act",
+  "en": "When a session wants to act",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When a web link is called (webhook)",
+  "en": "When a web link is called (webhook)",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When it has no commits of its own",
+  "en": "When it has no commits of its own",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When it prints a localhost address, that opens in the browser and the command keeps running until you stop it.",
+  "en": "When it prints a localhost address, that opens in the browser and the command keeps running until you stop it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When its pull request is merged",
+  "en": "When its pull request is merged",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When its web link is called",
+  "en": "When its web link is called",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When off, Bots keep going and you get a warning.",
+  "en": "When off, Bots keep going and you get a warning.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When the repository has a pull request template, the written description fills in its sections.",
+  "en": "When the repository has a pull request template, the written description fills in its sections.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When you are in the app on another tab, a session that needs you, finishes or fails shows as a toast inside Tabs. Off: the system banner.",
+  "en": "When you are in the app on another tab, a session that needs you, finishes or fails shows as a toast inside Tabs. Off: the system banner.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When you delete a session, also remove its worktree and branch. Only when nothing would be lost: changes, unpushed commits or another session in it keep it.",
+  "en": "When you delete a session, also remove its worktree and branch. Only when nothing would be lost: changes, unpushed commits or another session in it keep it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "When you end the meeting, {name} turns these into notes with decisions and who owns what.",
+  "en": "When you end the meeting, {name} turns these into notes with decisions and who owns what.",
+  "plural": false,
+  "placeholders": [
+   "{name}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Where",
+  "en": "Where",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/claude-code/tab/Handoff.tsx",
+    "line": 55,
+    "text": "{machines.length > 0 && <label className=\"ct-ho-row\"><span>{t('Where')}</span><Select label={t('Where')} value={where} options={[{ value: 'engine', label: t('Another engine, on this computer') }, { va"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/plugins/pulls/PrCheckout.tsx",
+    "line": 41,
+    "text": "<Select label={t('Where')} value={ws} options={[{ value: 'new', label: t('A new worktree with its own thread') }, { value: 'current', label: t('Switch the current folder to the branch') }]} onChange={"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Where Bots run commands and files when they don't pick a computer. Auto uses the cloud computer, and the local one only when a task needs it. A Bot can choose its own in its settings.",
+  "en": "Where Bots run commands and files when they don't pick a computer. Auto uses the cloud computer, and the local one only when a task needs it. A Bot can choose its own in its settings.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where a Bot's screen and files live.",
+  "en": "Where a Bot's screen and files live.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where a link in chat or a terminal opens. Alt-click or middle-click uses the other one. Links from other apps always open as a Browser tab.",
+  "en": "Where a link in chat or a terminal opens. Alt-click or middle-click uses the other one. Links from other apps always open as a Browser tab.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where code blocks, diffs and file previews start. Each one still has its own Wrap switch.",
+  "en": "Where code blocks, diffs and file previews start. Each one still has its own Wrap switch.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where each session's working copy is created.",
+  "en": "Where each session's working copy is created.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where issues are read from",
+  "en": "Where issues are read from",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where it goes",
+  "en": "Where it goes",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Usage.tsx",
+    "line": 193,
+    "text": "<section className=\"sec u-card\" aria-label={t('Where it goes')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/pages/Usage.tsx",
+    "line": 194,
+    "text": "<h2 className=\"sec-title\">{t('Where it goes')}</h2>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Where it runs",
+  "en": "Where it runs",
+  "plural": false,
+  "placeholders": [],
+  "tags": [],
+  "context": [
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/AddMcpDialog.tsx",
+    "line": 174,
+    "text": "<section aria-label={t('Where it runs')}>"
+   },
+   {
+    "file": "packages/desktop/src/renderer/src/components/apps/AddMcpDialog.tsx",
+    "line": 175,
+    "text": "<strong>{t('Where it runs')}</strong>"
+   }
+  ],
+  "contextWhy": "three words or fewer"
+ },
+ {
+  "key": "Where plugins come from, and how to install more.",
+  "en": "Where plugins come from, and how to install more.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where the Bot's scripts run. The server sandbox works for every Bot, with no network, files or secrets, when {v0} supports it. Bot's computer needs Bot computers turned on for this Bot. If the first is not available the other is used.",
+  "en": "Where the Bot's scripts run. The server sandbox works for every Bot, with no network, files or secrets, when {v0} supports it. Bot's computer needs Bot computers turned on for this Bot. If the first is not available the other is used.",
+  "plural": false,
+  "placeholders": [
+   "{v0}"
+  ],
+  "tags": []
+ },
+ {
+  "key": "Where the browser runs",
+  "en": "Where the browser runs",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where the model runs",
+  "en": "Where the model runs",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where the ⌘I tabs sit: on the left of the chat, or on the right.",
+  "en": "Where the ⌘I tabs sit: on the left of the chat, or on the right.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where they open. In the side panel (default): a subagent's timeline and a side chat open as a tab beside the session. In the main view: a subagent expands in place and a side chat replaces the open view. ⌘/Ctrl-click or middle-click on a subagent does the other.",
+  "en": "Where they open. In the side panel (default): a subagent's timeline and a side chat open as a tab beside the session. In the main view: a subagent expands in place and a side chat replaces the open view. ⌘/Ctrl-click or middle-click on a subagent does the other.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where this Bot runs commands and files when it does not pick a computer. Cloud is the computer the server runs on; Local is where you are using Tabs. Auto (in Settings) uses Cloud, and Local only when a task needs it.",
+  "en": "Where this Bot runs commands and files when it does not pick a computer. Cloud is the computer the server runs on; Local is where you are using Tabs. Auto (in Settings) uses Cloud, and Local only when a task needs it.",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ },
+ {
+  "key": "Where this Bot's browser runs",
+  "en": "Where this Bot's browser runs",
+  "plural": false,
+  "placeholders": [],
+  "tags": []
+ }
+]

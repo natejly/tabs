@@ -1,0 +1,88 @@
+{
+ "after-01.png": [
+  "browser__glass-dark.png",
+  "browser__glass-light.png",
+  "browser__solid-dark.png",
+  "browser__solid-light.png"
+ ],
+ "after-02.png": [
+  "chat-main__glass-dark.png",
+  "chat-main__glass-light.png",
+  "chat-main__solid-dark.png",
+  "chat-main__solid-light.png"
+ ],
+ "after-03.png": [
+  "coding-diff__glass-dark.png",
+  "coding-diff__glass-light.png",
+  "coding-diff__solid-dark.png",
+  "coding-diff__solid-light.png"
+ ],
+ "after-04.png": [
+  "coding-session__glass-dark.png",
+  "coding-session__glass-light.png",
+  "coding-session__solid-dark.png",
+  "coding-session__solid-light.png"
+ ],
+ "after-05.png": [
+  "composer__glass-dark.png",
+  "composer__glass-light.png",
+  "composer__solid-dark.png",
+  "composer__solid-light.png"
+ ],
+ "after-06.png": [
+  "confirm-delete-bot__glass-dark.png",
+  "confirm-delete-bot__glass-light.png",
+  "confirm-delete-bot__solid-dark.png",
+  "confirm-delete-bot__solid-light.png"
+ ],
+ "after-07.png": [
+  "palette__glass-dark.png",
+  "palette__glass-light.png",
+  "palette__solid-dark.png",
+  "palette__solid-light.png"
+ ],
+ "after-08.png": [
+  "settings-general__glass-dark.png",
+  "settings-general__glass-light.png",
+  "settings-general__solid-dark.png",
+  "settings-general__solid-light.png"
+ ],
+ "after-09.png": [
+  "settings-labs-banner__glass-dark.png",
+  "settings-labs-banner__glass-light.png",
+  "settings-labs-banner__solid-dark.png",
+  "settings-labs-banner__solid-light.png"
+ ],
+ "after-10.png": [
+  "stage-details__glass-dark.png",
+  "stage-details__glass-light.png",
+  "stage-details__solid-dark.png",
+  "stage-details__solid-light.png"
+ ],
+ "after-11.png": [
+  "toast__glass-dark.png",
+  "toast__glass-light.png",
+  "toast__solid-dark.png",
+  "toast__solid-light.png"
+ ],
+ "after-solid-secondary-01.png": [
+  "confirm-delete-bot__solid-dark.png",
+  "confirm-delete-bot__solid-light.png",
+  "palette__solid-dark.png",
+  "palette__solid-light.png"
+ ],
+ "after-solid-secondary-02.png": [
+  "toast__solid-dark.png",
+  "toast__solid-light.png"
+ ],
+ "after-solid-retake-01.png": [
+  "confirm-delete-bot__solid-dark.png",
+  "confirm-delete-bot__solid-light.png",
+  "palette__solid-dark.png",
+  "palette__solid-light.png"
+ ],
+ "after-solid-retake-02.png": [
+  "toast__solid-dark.png",
+  "toast__solid-light.png"
+ ]
+}

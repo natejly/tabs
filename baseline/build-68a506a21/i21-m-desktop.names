@@ -1,0 +1,34 @@
+G-05: font-size that is not a --t-* token
+G-09: font weight 700+ and 600
+an orchestrating session: hundreds of auto-approval notes from subagent calls (no tool row, or a few far away) draw no row at all; other notes stay
+chat status pulses all use dot-pulse; the status text shimmer is the only text-clipped gradient, neutral colours, off under reduced motion
+cheat sheet: no Shift+Tab claim, every coding key is listed, Mod . says coding sessions
+checked-in browser-extension crewmate-engine.js matches the generator
+composer: "+" Attach files button, no mic button, no talk mode, no read-aloud control, no attach caps
+composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons
+core owns every Settings page label; plugins only join pages that exist
+cwd is never sent by the client: the shell start body carries no folder, so the server resolves it from the session record
+desktop descriptors keep their registration order
+every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read
+every app shortcut leaves a page for the app, from the one list in shared/appChords.ts
+every registry id is marked in the renderer exactly once, and nothing else is
+every relative import, export and dynamic import resolves to a file
+every useEvents call site in a view that can stay mounted hidden is gated on `enabled`
+everyday settings are the task pages, and the core five keep one plain line each
+literal durations are <=120ms except progress and ambient animations
+mode labels use theme tokens, no raw orange
+no focus rule in renderer CSS uses accent, warn or bad
+no new -pop or -menu popover classes: use Popover / Menu (class names ending in -pop or -menu)
+no new hand-rolled outside-press listeners: Popover, Menu and Dialog handle outside press, Escape and focus return
+no new raw <button> outside ui/: use Button (or MenuTrigger / PopoverTrigger for a popup trigger)
+no owner-facing string names a page that was removed
+padding, margin and gap px values sit on the 4px grid
+pageCsp adds only the remote origin
+pageCsp dev variant allows inline scripts and the HMR websocket
+pass is hidden in every mode; Bot-to-Bot cards are visible in simple mode
+pop-out channel set covers every desktop method the viewer tree calls and no privileged ones
+resolveServer: local vs remote
+scroll: positions are saved by tree path and put back, even when content arrives late
+serve: version warning + nonzero exit still succeeds when proxy is on
+surfaces exist for exactly the old panel/settings owners
+the page shows the settings and Claude Code setup outside Dev mode; Dev mode changes only the status line

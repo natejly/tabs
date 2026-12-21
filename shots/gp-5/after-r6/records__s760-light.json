@@ -1,0 +1,57 @@
+{
+  "glass-on:html-classes": "darwin glass vibrant",
+  "coding-pane__s760-light__glass-on:cropCssWidth": 488,
+  "coding-pane__s760-light__glass-on:viewport": "760x480",
+  "glass-off:html-classes": "darwin vibrant",
+  "coding-pane__s760-light__glass-off:cropCssWidth": 668,
+  "coding-pane__s760-light__glass-off:viewport": "760x480",
+  "coding-pane__s760-light__glass-off:probe488Width": 488,
+  "increase-contrast:html-classes": "darwin vibrant glass",
+  "coding-pane__s760-light__increase-contrast:cropCssWidth": 488,
+  "coding-pane__s760-light__increase-contrast:viewport": "760x480",
+  "reduce-transparency:html-classes": "darwin glass vibrant",
+  "coding-pane__s760-light__reduce-transparency:cropCssWidth": 488,
+  "coding-pane__s760-light__reduce-transparency:viewport": "760x480",
+  "prChipVisible": true,
+  "geometry": {
+    "oneLine": true,
+    "overlap": false,
+    "titleCut": true,
+    "titleEllipsis": "ellipsis",
+    "titleOverflow": "hidden",
+    "inside": true,
+    "rowW": 456,
+    "scrolled": [
+      "ct-title truncate|554>456|ellipsis=ellipsis"
+    ]
+  },
+  "computed": {
+    "row": {
+      "flexWrap": "wrap",
+      "flex": "0 1 auto",
+      "rowGap": "4px",
+      "matchingRulesInOrder": [
+        ".ct-row { flex-wrap:wrap; flex:; row-gap: }",
+        ".ct-head > .ct-row:first-child { flex-wrap:wrap; flex:; row-gap:var(--s-1) }",
+        "@(max-width: 760px) .ct-head > .ct-row:first-child { flex-wrap:wrap; flex:; row-gap: }"
+      ]
+    },
+    "actions": {
+      "flexWrap": "nowrap",
+      "flex": "0 0 auto",
+      "rowGap": "4px",
+      "matchingRulesInOrder": [
+        ".ct-actions { flex-wrap:nowrap; flex:0 0 auto; row-gap: }"
+      ]
+    }
+  },
+  "session-header__s760-light__glass-on:cropCssWidth": 488,
+  "session-header__s760-light__glass-on:viewport": "760x480",
+  "session-header__s760-light__glass-off:cropCssWidth": 668,
+  "session-header__s760-light__glass-off:viewport": "760x480",
+  "session-header__s760-light__glass-off:probe488Width": 488,
+  "session-header__s760-light__increase-contrast:cropCssWidth": 488,
+  "session-header__s760-light__increase-contrast:viewport": "760x480",
+  "session-header__s760-light__reduce-transparency:cropCssWidth": 488,
+  "session-header__s760-light__reduce-transparency:viewport": "760x480"
+}

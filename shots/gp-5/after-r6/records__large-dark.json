@@ -1,0 +1,55 @@
+{
+  "glass-on:html-classes": "darwin glass vibrant",
+  "coding-pane__large-dark__glass-on:cropCssWidth": 747,
+  "coding-pane__large-dark__glass-on:viewport": "1600x1000",
+  "glass-off:html-classes": "darwin vibrant",
+  "coding-pane__large-dark__glass-off:cropCssWidth": 875,
+  "coding-pane__large-dark__glass-off:viewport": "1600x1000",
+  "increase-contrast:html-classes": "darwin vibrant glass hi-contrast",
+  "coding-pane__large-dark__increase-contrast:cropCssWidth": 747,
+  "coding-pane__large-dark__increase-contrast:viewport": "1600x1000",
+  "reduce-transparency:html-classes": "darwin glass vibrant",
+  "coding-pane__large-dark__reduce-transparency:cropCssWidth": 747,
+  "coding-pane__large-dark__reduce-transparency:viewport": "1600x1000",
+  "prChipVisible": true,
+  "geometry": {
+    "oneLine": true,
+    "overlap": false,
+    "titleCut": true,
+    "titleEllipsis": "ellipsis",
+    "titleOverflow": "hidden",
+    "inside": true,
+    "rowW": 423,
+    "scrolled": [
+      "ct-title truncate|554>423|ellipsis=ellipsis"
+    ]
+  },
+  "computed": {
+    "row": {
+      "flexWrap": "wrap",
+      "flex": "0 1 auto",
+      "rowGap": "4px",
+      "matchingRulesInOrder": [
+        ".ct-row { flex-wrap:wrap; flex:; row-gap: }",
+        ".ct-head > .ct-row:first-child { flex-wrap:wrap; flex:; row-gap:var(--s-1) }",
+        "@(max-width: 760px) .ct-head > .ct-row:first-child { flex-wrap:wrap; flex:; row-gap: }"
+      ]
+    },
+    "actions": {
+      "flexWrap": "nowrap",
+      "flex": "0 0 auto",
+      "rowGap": "4px",
+      "matchingRulesInOrder": [
+        ".ct-actions { flex-wrap:nowrap; flex:0 0 auto; row-gap: }"
+      ]
+    }
+  },
+  "session-header__large-dark__glass-on:cropCssWidth": 455,
+  "session-header__large-dark__glass-on:viewport": "1600x1000",
+  "session-header__large-dark__glass-off:cropCssWidth": 583,
+  "session-header__large-dark__glass-off:viewport": "1600x1000",
+  "session-header__large-dark__increase-contrast:cropCssWidth": 455,
+  "session-header__large-dark__increase-contrast:viewport": "1600x1000",
+  "session-header__large-dark__reduce-transparency:cropCssWidth": 455,
+  "session-header__large-dark__reduce-transparency:viewport": "1600x1000"
+}

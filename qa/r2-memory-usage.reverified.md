@@ -1,0 +1,14 @@
+# r2 memory-usage reverified at c097eee62 (read-only code trace)
+- 01 confirmed, medium (mechanism changed): codex-cli/query.ts:244 records bare model id; splitModel (providers/models.ts:14-22) maps gpt-* to claude-cli/claude-opus-5-5, and tablePrice (models.ts:132) now prices claude-cli via ANTHROPIC regex, so API-key Codex spend is priced as Opus (not $0). Reasoning double-count (usage.ts:8) unchanged, uncertain.
+- 02 confirmed, low: memory/decide.ts:81-82 exact NOOP ignores source.
+- 03 confirmed, medium: usage/range.ts:91 included from first row / claude_code forced.
+- 04 confirmed, low: usage.ts:235 isPaused; scheduler.ts:82, watches/engine.ts:235, routines/triggers.ts:272; only clear is http.ts:341 and botcomputer/routes.ts:52.
+- 05 confirmed, low: retrieval/index.ts:32 resolve maps openai/fireworks to local; copy at :175-176; docs/llm-calls.md:298.
+- 06 confirmed, low: memory/index.ts:175 bare array; memoryView.ts:119 returns null for arrays.
+- 07 confirmed, low: Usage.tsx:238 (moved from 194).
+- 08 confirmed, low: usageView.ts:11 month:31; Usage.tsx:93.
+- 09 confirmed, low: memory/index.ts:228-247 unchanged.
+- 10 confirmed, low: ctxindex.ts review has no source; claude.ts:459 defaults reviewer.
+- 11 confirmed, low: loop.ts:1673 setLast uses modelFor, answeredBy computed at :1676.
+- 12 confirmed, nit: PAYERS (Usage.tsx:23) and ROUTE_NAMES (usageView.ts:18) lack grok; payerOf (usage.ts:51) returns it.
+- 13 fixed: usage.ts:103 record() now prunes once per day (prunedOn); introduced somewhere after fcaede318.

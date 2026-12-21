@@ -1,0 +1,17 @@
+# ship reverified at c097eee62
+- ship-01 fixed: PR #1517 (merge 8f5fad840, commits 86858a77e, 1dedad789); sign.mjs:12-17 ad-hoc signs when package.mjs chose unsigned.
+- ship-02 confirmed (low): docs/shipping.md:62,78,84,98,103,105,113 still Boathouse-<v>/Boathouse.app; real artifacts Tabs.
+- ship-03 confirmed (low): shipping.md:51 Apple ID trio (release.yml passes only API key set); :10/114 entitlements omit camera. Part (c) moot-ish: ptt/wake/stt/act/snap/apple-speech sources now exist in native/ and package.mjs:61 copies them.
+- ship-04 confirmed (nit): shipping.md:84 spctl on dmg; config sets no dmg.sign.
+- ship-05 confirmed (low): install-local.mjs:158-180 moves old app to Trash after zip, ditto, then prune at 172 before health at 177; no restore. Linux 119-121 same. Untouched since audit.
+- ship-06 confirmed (medium): smoke test (87-89) uses source server, E2E mode, no BOATHOUSE_E2E_SPAWN_SERVER (only spawnGuard.ts:14). /health (http.ts:152) has no version/commit.
+- ship-07 confirmed (medium): release.yml:59-60 `|| true` + --clobber unchanged.
+- ship-08 confirmed (nit): *.yml glob matches builder-debug.yml.
+- ship-09 confirmed (low): no secrets preflight in release.yml.
+- ship-10 confirmed, narrowed (low-medium): WebTab.tsx:325,338 now shows a "process ended, try again" card (fixed UI half), but crashes.ts:73-75 still hooks only browser-window-created, so guest crashes write no errors.jsonl/Health record.
+- ship-11 confirmed (low): errors.ts:72 readFileSync whole file, no rotation, catch swallows.
+- ship-12 confirmed (low): updater.ts:93-96 single launch check; About/menu checks added (PR P75) but no timer/wake recheck; also needs feed token.
+- ship-13 plausible (low): no location entitlement in entitlements.mac.plist; Info.plist has NSLocation*.
+- ship-14 confirmed (nit): only release.yml has permissions:.
+- ship-V1 fixed: db.ts:146 now sorts localeCompare numeric (A30 / 9dd26d365).
+- ship-V2 confirmed (nit): pr.yml no timeout-minutes/concurrency; repeats typecheck.

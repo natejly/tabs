@@ -1,0 +1,36 @@
+11. authentication_failed raises ConfigError and marks the sign-in expired until a run succeeds
+13. status: an unreadable auth check keeps the last answer, a real signed-out answer still flips it
+13. status: signed in reads only plan, method and version
+13. status: signed out (the CLI exits 1 but still prints its JSON)
+Claude Code on its own login is not ready until that sign-in says so
+Stop all reaches the plugin: halt is 0 without a client, and counts and kills the live child when one exists
+a Bot with no coding engine set stays on Claude Code, here and away; pickEngine reads the Bot and ignores a local-only gate away
+a remote session's terminal is a pty shell on that computer: header, cwd, input, resize, output and exit over the websocket
+a saved apple-container setting runs on Docker off macOS and is left alone on a Mac
+adopt refuses what it must: unknown or unapproved repo, a session of another folder, path-shaped or missing ids, a missing Bot
+an engine the cached list still shows as ready is refused clearly at start, and the list refreshes
+attended-only: a agent turn cannot start a Cursor session through the Bot's code start
+attended-only: a heartbeat turn cannot start a Cursor session through the Bot's code start
+attended-only: a routine turn cannot start a Cursor session through the Bot's code start
+b. "use codex": the engine word picks Codex for this session only; the Bot setting is untouched
+choosing Apple containers persists in settings; the API refuses it while the CLI is missing
+container CLI: ready only when `container` is on PATH
+d/e/f/g. one running session: follow-up, status, finish and stop need no id and no extra card
+embed model: downloaded to the models dir with progress before the server starts; -m replaces -hf
+findCli: PATH first, then the extra bin dirs; BOATHOUSE_BIN_DIRS overrides; child PATH carries the extras
+parity C10: GET /start-engines lists Claude Code's models from discovery, and a session's caps list them
+pdf and docx first page via Quick Look (macOS only)
+pending: Stop drops nothing from the transcript and starts nothing
+pending: a steer the dead CLI never read is not lost either
+prepare maps the owner's words: effort and model words resolve, an unknown word falls back with one line, a vague repo is refused before any card
+sandbox engine: Docker is only ready when the docker CLI is on PATH
+server-disk session routes answer a remote session plainly instead of failing in git
+sign-in: a failing CLI reports failed and stays signed out
+sign-in: a pasted code is written to the CLI only while it is waiting for one
+sign-in: keeps the printed URL for a manual open (never auto-opens) and reports signed in when the CLI exits
+sign-in: timeout makes the state recoverable even when the CLI ignores SIGTERM
+status serves the get_usage windows from the CLI
+the Bot names an account by words: "work", "my work claude" as the engine; unknown and ambiguous names are refused before any card; the card names the account
+the code tool stays inside the strict optional-parameter budget: 15 optional parameters with from, machine and permissionMode
+touching a non-chosen engine never wipes the active index
+without a usage answer, status falls back to the rate_limit_events (newest per window, past-reset dropped)

@@ -1,0 +1,274 @@
+[
+ {
+  "row": "chrome-behavior-001",
+  "title": "",
+  "pkg": "P87",
+  "evidence": "renderer/lib/webTab.ts:138 openBrowserWindow; shared/appChords.ts:12; main/appMenu.ts:122; Stage.tsx:103",
+  "test": "test/privateProfile.test.ts; test/privateAllow.test.ts; test/webProfiles.test.ts; test/popOut.test.ts",
+  "note": "Cmd+N still New tab; window is a one-tab pop-out"
+ },
+ {
+  "row": "chrome-behavior-006",
+  "title": "",
+  "pkg": "P47",
+  "evidence": "Stage.tsx:279; BrowserStrip.tsx:280; appMenu.ts:175",
+  "test": "test/browserTabs.test.ts planTabDrop and nudgeTab",
+  "note": "chord handler untested"
+ },
+ {
+  "row": "chrome-behavior-007",
+  "title": "",
+  "pkg": "P97",
+  "evidence": "webMeaning search; TabSearch.tsx",
+  "test": "test/webChords.test.ts tab search matches every word",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-011",
+  "title": "",
+  "pkg": "P97",
+  "evidence": "webMeaning history; appChords.ts webback/webforward",
+  "test": "test/webChords.test.ts",
+  "note": "no RTL mirroring"
+ },
+ {
+  "row": "chrome-behavior-014",
+  "title": "",
+  "pkg": "none",
+  "evidence": "WebTab.tsx openAddr; AddressBar.tsx onFocus",
+  "test": "e2e/pr/feat-omnibox-row.spec.ts:46",
+  "note": "e2e only, not run"
+ },
+ {
+  "row": "chrome-behavior-017",
+  "title": "",
+  "pkg": "none",
+  "evidence": "main/webGuard.ts forwardsKey",
+  "test": "main/webGuard.test.ts editing keys, zoom, Esc stay with the page",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-026",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "appMenu.ts:109-118",
+  "test": "test/appMenu.test.ts; main/menuLogic.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-035",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "appMenu.ts:188-190",
+  "test": "test/appMenu.test.ts has Help",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-045",
+  "title": "",
+  "pkg": "P47",
+  "evidence": "BrowserStrip.tsx:12,145; lib/browserTabs.ts:81",
+  "test": "test/browserTabs.test.ts multi-select",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-049",
+  "title": "",
+  "pkg": "P47",
+  "evidence": "BrowserStrip.tsx:412-452",
+  "test": "test/browserTabs.test.ts tabsToClose; multi-select",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-051",
+  "title": "",
+  "pkg": "none",
+  "evidence": "TopRail.tsx new-tab-btn",
+  "test": "test/tabstripPlusToolGroup.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-054",
+  "title": "",
+  "pkg": "P36",
+  "evidence": "main/webMenuLogic.ts link group",
+  "test": "main/webMenuLogic.test.ts link groups; link menu incognito",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-056",
+  "title": "",
+  "pkg": "P36",
+  "evidence": "webMenuLogic.ts selection group, go-url",
+  "test": "main/webMenuLogic.test.ts P36 groups",
+  "note": "no Translate"
+ },
+ {
+  "row": "chrome-behavior-057",
+  "title": "",
+  "pkg": "P36",
+  "evidence": "webMenuLogic.ts page group",
+  "test": "main/webMenuLogic.test.ts blank page; P36 groups",
+  "note": "no Cast/Lens/Translate"
+ },
+ {
+  "row": "chrome-behavior-058",
+  "title": "",
+  "pkg": "P36",
+  "evidence": "webMenuLogic.ts:61; webMenu.ts:118",
+  "test": "main/webMenuLogic.test.ts editable; P36 rest",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-060",
+  "title": "",
+  "pkg": "none",
+  "evidence": "main/webMenu.ts",
+  "test": "main/webMenuLogic.test.ts every id has an action",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-061",
+  "title": "",
+  "pkg": "P47",
+  "evidence": "main/webGuard.ts popupDecision",
+  "test": "main/webGuard.test.ts popups; e2e feat-cmd-click-background-tab",
+  "note": "opt-click download unverified"
+ },
+ {
+  "row": "chrome-behavior-062",
+  "title": "",
+  "pkg": "P50",
+  "evidence": "AddressSuggest.tsx; lib/webTab.ts:131",
+  "test": "test/omniEnter.test.ts modified Enter",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-063",
+  "title": "",
+  "pkg": "none",
+  "evidence": "main/popups.ts; shared/popupPolicy.ts",
+  "test": "test/popupPolicy.test.ts; webGuard.test popups; privatePopupAllow.test",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-064",
+  "title": "",
+  "pkg": "none",
+  "evidence": "AddressBar.tsx onFocus select",
+  "test": "e2e/pr/feat-omnibox-row.spec.ts:46",
+  "note": "e2e only"
+ },
+ {
+  "row": "chrome-behavior-066",
+  "title": "",
+  "pkg": "none",
+  "evidence": "AddressSuggest.tsx; lib/omniSuggest.ts",
+  "test": "test/omniSuggest.test.ts inline; test/addrSuggest.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-068",
+  "title": "",
+  "pkg": "P50",
+  "evidence": "shared/webUrl.ts webTarget",
+  "test": "test/omniEnter.test.ts leading ?; webGuard.test address bar",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-070",
+  "title": "",
+  "pkg": "P50",
+  "evidence": "AddressSuggest.tsx",
+  "test": "test/omniEnter.test.ts modified Enter",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-076",
+  "title": "",
+  "pkg": "P94",
+  "evidence": "BookmarkStar.tsx; lib/bookmarks.ts",
+  "test": "test/bookmarks.test.ts star finds a page",
+  "note": "DECISIONS Q7"
+ },
+ {
+  "row": "chrome-behavior-091",
+  "title": "",
+  "pkg": "P70",
+  "evidence": "main/downloads.ts:37,86,124-125",
+  "test": "test/downloads.test.ts prefs; rows",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-093",
+  "title": "",
+  "pkg": "P70",
+  "evidence": "DownloadsPage.tsx; Mod+Shift+J",
+  "test": "test/downloads.test.ts Downloads page",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-096",
+  "title": "",
+  "pkg": "P51",
+  "evidence": "WebToolbar.tsx BlockedPerms",
+  "test": "test/siteInfo.test.ts blocked kinds; popupPolicy.test",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-097",
+  "title": "",
+  "pkg": "P51",
+  "evidence": "SiteInfo.tsx",
+  "test": "test/siteInfo.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-100",
+  "title": "",
+  "pkg": "P52",
+  "evidence": "main/pageDialogs.ts:121",
+  "test": "test/pageDialogs.test.ts authTitle; authStatus",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-103",
+  "title": "",
+  "pkg": "P61",
+  "evidence": "test/links.test.ts covers external.ts (promptableScheme, externalAllowed, withExternalAllowed, externalDetail) and privateProfile.test covers Private allow list; confirmExternal wired in web.ts:108,110. Dialog itself untested.",
+  "test": "none (no external.test.ts)",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-105",
+  "title": "",
+  "pkg": "P98",
+  "evidence": "main/certProceed.ts; certTrust.ts; WebTab.tsx CertDetails",
+  "test": "main/certProceed.test.ts; main/certErrorGuard.test.ts",
+  "note": "safe path found per DECISIONS:32"
+ },
+ {
+  "row": "chrome-behavior-108",
+  "title": "",
+  "pkg": "P54",
+  "evidence": "WebTab.tsx web-esc-hint; lib/lockHint.ts",
+  "test": "test/lockHint.test.ts",
+  "note": ""
+ },
+ {
+  "row": "chrome-behavior-113",
+  "title": "",
+  "pkg": "P94",
+  "evidence": "BookmarksBar.tsx; bookmarksbar.css; webMeaning bookbar",
+  "test": "test/bookmarks.test.ts the bar shows what fits",
+  "note": "DECISIONS Q7"
+ },
+ {
+  "row": "chrome-behavior-114",
+  "title": "",
+  "pkg": "P53",
+  "evidence": "HistoryDialog.tsx; Stage.tsx:296",
+  "test": "main/chromeOwner.test.ts historyList; forgetVisit",
+  "note": "dialog not a tab"
+ }
+]

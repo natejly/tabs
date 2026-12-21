@@ -1,0 +1,10 @@
+QF-M: security stragglers (sec-4-02, sec-4-06, sec-4-07, sec-7-07, sec-7-08, sec-7-09)
+
+- One owner-field list per surface in @boathouse/protocol, shared by http.ts and the plugin scope guard (settings top and nested keys, agent keys); packages keeps pluginCatalog.
+- Device tools never install helpers on an SSH source; only owner routes do. Declare the device_sources collection.
+- Paired phone device input is audited (no text) and rate limited.
+- Project-file automatic commands run only while their exact command is pinned; Settings > Projects approve control.
+- Session schedule_task create and update ask the owner with the full prompt.
+- Mission plan card shows workspace and baseRef; a worktree workspace must be inside an added project or the Bot home.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

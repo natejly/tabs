@@ -1,0 +1,765 @@
+{
+ "Tabs": {
+  "t": "Tabs",
+  "note": "保持英文"
+ },
+ "Bot": {
+  "t": "Bot",
+  "note": "保持英文"
+ },
+ "Crew": {
+  "t": "Crew",
+  "note": "保持英文"
+ },
+ "Dev mode": {
+  "t": "Dev mode",
+  "note": "保持英文"
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass",
+  "note": "保持英文"
+ },
+ "Claude Code": {
+  "t": "Claude Code",
+  "note": "保持英文"
+ },
+ "Codex": {
+  "t": "Codex",
+  "note": "保持英文"
+ },
+ "Cursor": {
+  "t": "Cursor",
+  "note": "保持英文"
+ },
+ "OpenCode": {
+  "t": "OpenCode",
+  "note": "保持英文"
+ },
+ "Claude": {
+  "t": "Claude",
+  "note": "保持英文"
+ },
+ "GitHub": {
+  "t": "GitHub",
+  "note": "保持英文"
+ },
+ "GitLab": {
+  "t": "GitLab",
+  "note": "保持英文"
+ },
+ "Google Drive": {
+  "t": "Google Drive",
+  "note": "保持英文"
+ },
+ "Google": {
+  "t": "Google",
+  "note": "保持英文"
+ },
+ "1Password": {
+  "t": "1Password",
+  "note": "保持英文"
+ },
+ "MCP": {
+  "t": "MCP",
+  "note": "保持英文"
+ },
+ "Chrome": {
+  "t": "Chrome",
+  "note": "保持英文"
+ },
+ "macOS": {
+  "t": "macOS",
+  "note": "保持英文"
+ },
+ "Mac": {
+  "t": "Mac",
+  "note": "保持英文"
+ },
+ "Keychain": {
+  "t": "Keychain",
+  "note": "保持英文"
+ },
+ "iPhone": {
+  "t": "iPhone",
+  "note": "保持英文"
+ },
+ "Settings": {
+  "t": "设置",
+  "note": "macOS 用「设置」"
+ },
+ "Library": {
+  "t": "资料库"
+ },
+ "Stage": {
+  "t": "舞台",
+  "note": "侧边面板；Stage 面板，不是 git 暂存"
+ },
+ "session": {
+  "t": "会话"
+ },
+ "settled": {
+  "t": "已归档",
+  "note": "已完成且久未动过的会话"
+ },
+ "worktree": {
+  "t": "工作树"
+ },
+ "branch": {
+  "t": "分支"
+ },
+ "commit": {
+  "t": "提交",
+  "note": "名词与动词同形"
+ },
+ "merge": {
+  "t": "合并"
+ },
+ "pull request": {
+  "t": "拉取请求"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "差异"
+ },
+ "checkout": {
+  "t": "检出"
+ },
+ "push": {
+  "t": "推送"
+ },
+ "pull": {
+  "t": "拉取"
+ },
+ "repository": {
+  "t": "仓库"
+ },
+ "remote": {
+  "t": "远程"
+ },
+ "stage (git)": {
+  "t": "暂存",
+  "note": "git 暂存，不是 Stage 面板"
+ },
+ "stash": {
+  "t": "贮藏"
+ },
+ "rebase": {
+  "t": "变基"
+ },
+ "conflict": {
+  "t": "冲突"
+ },
+ "workspace": {
+  "t": "工作区"
+ },
+ "project": {
+  "t": "项目"
+ },
+ "thread": {
+  "t": "讨论串",
+  "note": "聊天里的分支回复"
+ },
+ "chat": {
+  "t": "聊天"
+ },
+ "message": {
+  "t": "消息"
+ },
+ "reply": {
+  "t": "回复"
+ },
+ "composer": {
+  "t": "输入框"
+ },
+ "prompt": {
+  "t": "提示词"
+ },
+ "agent": {
+  "t": "智能体"
+ },
+ "subagent": {
+  "t": "子智能体"
+ },
+ "engine": {
+  "t": "引擎"
+ },
+ "model": {
+  "t": "模型"
+ },
+ "provider": {
+  "t": "提供商"
+ },
+ "Background model": {
+  "t": "后台模型"
+ },
+ "API key": {
+  "t": "API 密钥"
+ },
+ "token": {
+  "t": "token",
+  "note": "访问凭据用 token（T3）；用量单位也用 token"
+ },
+ "tokens (usage)": {
+  "t": "token"
+ },
+ "context": {
+  "t": "上下文"
+ },
+ "approval": {
+  "t": "批准",
+  "note": "名词：待批准的请求"
+ },
+ "approve": {
+  "t": "批准"
+ },
+ "deny": {
+  "t": "拒绝"
+ },
+ "allow": {
+  "t": "允许"
+ },
+ "Always allow": {
+  "t": "始终允许"
+ },
+ "skip permissions": {
+  "t": "跳过权限确认"
+ },
+ "permission": {
+  "t": "权限"
+ },
+ "sandbox": {
+  "t": "沙盒"
+ },
+ "tool": {
+  "t": "工具"
+ },
+ "tool call": {
+  "t": "工具调用"
+ },
+ "plugin": {
+  "t": "插件"
+ },
+ "skill": {
+  "t": "技能"
+ },
+ "routine": {
+  "t": "例行任务"
+ },
+ "job": {
+  "t": "任务",
+  "note": "定时或后台任务；与 task 同字时靠上下文区分"
+ },
+ "schedule": {
+  "t": "计划",
+  "note": "动词：设定时间"
+ },
+ "hook": {
+  "t": "钩子"
+ },
+ "slash command": {
+  "t": "斜杠命令"
+ },
+ "shortcut": {
+  "t": "键盘快捷键"
+ },
+ "terminal": {
+  "t": "终端",
+  "note": "macOS 用「终端」"
+ },
+ "command": {
+  "t": "命令"
+ },
+ "command palette": {
+  "t": "命令面板"
+ },
+ "sidebar": {
+  "t": "边栏",
+  "note": "macOS 用「边栏」"
+ },
+ "panel": {
+  "t": "面板"
+ },
+ "tab": {
+  "t": "标签页"
+ },
+ "browser": {
+  "t": "浏览器"
+ },
+ "page": {
+  "t": "页面"
+ },
+ "bookmark": {
+  "t": "书签"
+ },
+ "download": {
+  "t": "下载"
+ },
+ "history": {
+  "t": "历史记录"
+ },
+ "cookie": {
+  "t": "Cookie"
+ },
+ "address bar": {
+  "t": "地址栏"
+ },
+ "omnibox": {
+  "t": "地址栏"
+ },
+ "link": {
+  "t": "链接"
+ },
+ "URL": {
+  "t": "URL"
+ },
+ "site": {
+  "t": "网站"
+ },
+ "sign in": {
+  "t": "登录"
+ },
+ "sign out": {
+  "t": "退出登录"
+ },
+ "login": {
+  "t": "登录信息",
+  "note": "已保存的网站凭据；动作用「登录」"
+ },
+ "account": {
+  "t": "账户",
+  "note": "macOS 用「账户」"
+ },
+ "password": {
+  "t": "密码"
+ },
+ "vault": {
+  "t": "保险库"
+ },
+ "secret": {
+  "t": "密钥",
+  "note": "已存的凭据值"
+ },
+ "passkey": {
+  "t": "通行密钥",
+  "note": "Apple 用「通行密钥」"
+ },
+ "connect": {
+  "t": "连接"
+ },
+ "integration": {
+  "t": "集成"
+ },
+ "import": {
+  "t": "导入"
+ },
+ "export": {
+  "t": "导出"
+ },
+ "backup": {
+  "t": "备份"
+ },
+ "restore": {
+  "t": "恢复"
+ },
+ "sync": {
+  "t": "同步"
+ },
+ "device": {
+  "t": "设备"
+ },
+ "computer": {
+  "t": "电脑",
+  "note": "指用户的 Mac 时直接写 Mac"
+ },
+ "host": {
+  "t": "主机"
+ },
+ "server": {
+  "t": "服务器"
+ },
+ "local": {
+  "t": "本地"
+ },
+ "cloud": {
+  "t": "云端"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "环境"
+ },
+ "container": {
+  "t": "容器"
+ },
+ "daemon": {
+  "t": "守护进程"
+ },
+ "notification": {
+  "t": "通知"
+ },
+ "toast": {
+  "t": "提示"
+ },
+ "banner": {
+  "t": "横幅"
+ },
+ "dialog": {
+  "t": "对话框"
+ },
+ "card": {
+  "t": "卡片"
+ },
+ "widget": {
+  "t": "小组件"
+ },
+ "canvas": {
+  "t": "画布"
+ },
+ "artifact": {
+  "t": "产物"
+ },
+ "file": {
+  "t": "文件"
+ },
+ "folder": {
+  "t": "文件夹"
+ },
+ "path": {
+  "t": "路径"
+ },
+ "attachment": {
+  "t": "附件"
+ },
+ "image": {
+  "t": "图像",
+  "note": "macOS 用「图像」"
+ },
+ "screenshot": {
+  "t": "截屏",
+  "note": "macOS 用「截屏」"
+ },
+ "preview": {
+  "t": "预览"
+ },
+ "viewer": {
+  "t": "查看器"
+ },
+ "editor": {
+  "t": "编辑器"
+ },
+ "search": {
+  "t": "搜索"
+ },
+ "filter": {
+  "t": "筛选"
+ },
+ "sort": {
+  "t": "排序"
+ },
+ "group": {
+  "t": "分组"
+ },
+ "pin": {
+  "t": "固定"
+ },
+ "archive": {
+  "t": "归档"
+ },
+ "delete": {
+  "t": "删除"
+ },
+ "remove": {
+  "t": "移除"
+ },
+ "trash": {
+  "t": "废纸篓",
+  "note": "macOS 用「废纸篓」"
+ },
+ "undo": {
+  "t": "撤销"
+ },
+ "reset": {
+  "t": "重置"
+ },
+ "default": {
+  "t": "默认"
+ },
+ "enabled": {
+  "t": "已启用"
+ },
+ "disabled": {
+  "t": "已停用"
+ },
+ "on / off": {
+  "t": "开 / 关"
+ },
+ "optional": {
+  "t": "可选"
+ },
+ "required": {
+  "t": "必填"
+ },
+ "unverified": {
+  "t": "未验证"
+ },
+ "draft": {
+  "t": "草稿"
+ },
+ "Ready": {
+  "t": "就绪"
+ },
+ "Running": {
+  "t": "运行中"
+ },
+ "Waiting": {
+  "t": "等待中"
+ },
+ "Failed": {
+  "t": "失败"
+ },
+ "Stopped": {
+  "t": "已停止"
+ },
+ "Done": {
+  "t": "完成"
+ },
+ "Stop": {
+  "t": "停止"
+ },
+ "Run": {
+  "t": "运行"
+ },
+ "Resume": {
+  "t": "继续"
+ },
+ "Retry": {
+  "t": "重试"
+ },
+ "Cancel": {
+  "t": "取消"
+ },
+ "Save": {
+  "t": "存储",
+  "note": "macOS 用「存储」；T3 用「保存」，按钮可与 Apple 一致"
+ },
+ "Apply": {
+  "t": "应用"
+ },
+ "Open": {
+  "t": "打开"
+ },
+ "Close": {
+  "t": "关闭"
+ },
+ "Copy": {
+  "t": "拷贝",
+  "note": "macOS 编辑菜单用「拷贝」；复制文件/副本用「复制」（T3 用复制）"
+ },
+ "Paste": {
+  "t": "粘贴"
+ },
+ "Edit": {
+  "t": "编辑"
+ },
+ "Rename": {
+  "t": "重新命名",
+  "note": "macOS 用「重新命名」"
+ },
+ "Add": {
+  "t": "添加"
+ },
+ "Create": {
+  "t": "创建"
+ },
+ "New": {
+  "t": "新建",
+  "note": "形容词「新的」用「新」"
+ },
+ "Send": {
+  "t": "发送"
+ },
+ "Review": {
+  "t": "审阅",
+  "note": "T3 为「查看」；审阅更贴合代码审阅，状态 Reviewed 为「已审阅」"
+ },
+ "Plan": {
+  "t": "计划",
+  "note": "T3 的「套餐」是定价含义，此处为步骤计划"
+ },
+ "Plan first": {
+  "t": "先制定计划"
+ },
+ "Ask": {
+  "t": "询问",
+  "note": "模式名"
+ },
+ "Auto": {
+  "t": "自动"
+ },
+ "mode": {
+  "t": "模式"
+ },
+ "turn": {
+  "t": "回合"
+ },
+ "step": {
+  "t": "步骤"
+ },
+ "run": {
+  "t": "运行",
+  "note": "名词：一次运行"
+ },
+ "usage": {
+  "t": "用量"
+ },
+ "limit": {
+  "t": "限额"
+ },
+ "cost": {
+  "t": "费用"
+ },
+ "cache": {
+  "t": "缓存"
+ },
+ "memory": {
+  "t": "记忆",
+  "note": "Bot 的记忆；不是电脑内存"
+ },
+ "instructions": {
+  "t": "指令"
+ },
+ "persona": {
+  "t": "角色设定"
+ },
+ "avatar": {
+  "t": "头像"
+ },
+ "theme": {
+  "t": "主题"
+ },
+ "appearance": {
+  "t": "外观",
+  "note": "macOS 用「外观」"
+ },
+ "language": {
+  "t": "语言"
+ },
+ "font": {
+  "t": "字体"
+ },
+ "density": {
+  "t": "密度"
+ },
+ "zoom": {
+  "t": "缩放"
+ },
+ "dark mode": {
+  "t": "深色模式"
+ },
+ "light mode": {
+  "t": "浅色模式"
+ },
+ "meeting": {
+  "t": "会议"
+ },
+ "transcript": {
+  "t": "文字记录"
+ },
+ "microphone": {
+  "t": "麦克风"
+ },
+ "voice": {
+  "t": "语音"
+ },
+ "read aloud": {
+  "t": "朗读"
+ },
+ "calendar": {
+  "t": "日历"
+ },
+ "email": {
+  "t": "电子邮件"
+ },
+ "phone": {
+  "t": "手机",
+  "note": "指已配对的 iPhone 时写 iPhone"
+ },
+ "notes": {
+  "t": "笔记"
+ },
+ "Home": {
+  "t": "主页",
+  "note": "T3 用「主屏幕」（iOS 含义），此处是应用起始视图"
+ },
+ "onboarding": {
+  "t": "新手引导"
+ },
+ "update": {
+  "t": "更新"
+ },
+ "version": {
+  "t": "版本"
+ },
+ "channel": {
+  "t": "渠道"
+ },
+ "diagnostics": {
+  "t": "诊断"
+ },
+ "log": {
+  "t": "日志"
+ },
+ "health": {
+  "t": "运行状况"
+ },
+ "error": {
+  "t": "错误"
+ },
+ "warning": {
+  "t": "警告"
+ },
+ "issue": {
+  "t": "问题",
+  "note": "跟踪器条目亦称 issue"
+ },
+ "task": {
+  "t": "任务"
+ },
+ "checks": {
+  "t": "检查"
+ },
+ "build": {
+  "t": "构建"
+ },
+ "test": {
+  "t": "测试"
+ },
+ "lint": {
+  "t": "代码检查",
+  "note": "亦可直接用 lint"
+ },
+ "code": {
+  "t": "代码"
+ },
+ "snippet": {
+  "t": "代码片段"
+ },
+ "markdown": {
+  "t": "Markdown"
+ },
+ "slide": {
+  "t": "幻灯片"
+ },
+ "sheet": {
+  "t": "表格"
+ },
+ "column": {
+  "t": "列"
+ },
+ "row": {
+  "t": "行"
+ }
+}

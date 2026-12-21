@@ -1,0 +1,734 @@
+{
+ "Tabs": {
+  "t": "Tabs"
+ },
+ "Bot": {
+  "t": "Bot"
+ },
+ "Crew": {
+  "t": "Crew"
+ },
+ "Dev mode": {
+  "t": "Dev mode"
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass"
+ },
+ "Claude Code": {
+  "t": "Claude Code"
+ },
+ "Codex": {
+  "t": "Codex"
+ },
+ "Cursor": {
+  "t": "Cursor"
+ },
+ "OpenCode": {
+  "t": "OpenCode"
+ },
+ "Claude": {
+  "t": "Claude"
+ },
+ "GitHub": {
+  "t": "GitHub"
+ },
+ "GitLab": {
+  "t": "GitLab"
+ },
+ "Google Drive": {
+  "t": "Google Drive"
+ },
+ "Google": {
+  "t": "Google"
+ },
+ "1Password": {
+  "t": "1Password"
+ },
+ "MCP": {
+  "t": "MCP"
+ },
+ "Chrome": {
+  "t": "Chrome"
+ },
+ "macOS": {
+  "t": "macOS"
+ },
+ "Mac": {
+  "t": "Mac"
+ },
+ "Keychain": {
+  "t": "Keychain"
+ },
+ "iPhone": {
+  "t": "iPhone"
+ },
+ "Settings": {
+  "t": "Inställningar"
+ },
+ "Library": {
+  "t": "Bibliotek"
+ },
+ "Stage": {
+  "t": "Scen",
+  "note": "Sidopanelen bredvid chatten; behåll konsekvent"
+ },
+ "session": {
+  "t": "session"
+ },
+ "settled": {
+  "t": "avslutad",
+  "note": "Sessioner som inte rörts på ett tag"
+ },
+ "worktree": {
+  "t": "worktree",
+  "note": "lånord"
+ },
+ "branch": {
+  "t": "gren"
+ },
+ "commit": {
+  "t": "commit",
+  "note": "substantiv och verb: committa"
+ },
+ "merge": {
+  "t": "slå ihop",
+  "note": "verb; substantiv sammanslagning"
+ },
+ "pull request": {
+  "t": "pull request"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "diff"
+ },
+ "checkout": {
+  "t": "checka ut"
+ },
+ "push": {
+  "t": "pusha"
+ },
+ "pull": {
+  "t": "hämta"
+ },
+ "repository": {
+  "t": "repositorium",
+  "note": "kort: repo"
+ },
+ "remote": {
+  "t": "fjärrrepositorium"
+ },
+ "stage (git)": {
+  "t": "köa",
+  "note": "git: lägg till i nästa commit; inte Stage-panelen"
+ },
+ "stash": {
+  "t": "spara undan"
+ },
+ "rebase": {
+  "t": "rebase"
+ },
+ "conflict": {
+  "t": "konflikt"
+ },
+ "workspace": {
+  "t": "arbetsyta"
+ },
+ "project": {
+  "t": "projekt"
+ },
+ "thread": {
+  "t": "tråd"
+ },
+ "chat": {
+  "t": "chatt"
+ },
+ "message": {
+  "t": "meddelande"
+ },
+ "reply": {
+  "t": "svar"
+ },
+ "composer": {
+  "t": "meddelandefält"
+ },
+ "prompt": {
+  "t": "prompt"
+ },
+ "agent": {
+  "t": "agent"
+ },
+ "subagent": {
+  "t": "underagent"
+ },
+ "engine": {
+  "t": "motor"
+ },
+ "model": {
+  "t": "modell"
+ },
+ "provider": {
+  "t": "leverantör"
+ },
+ "Background model": {
+  "t": "Bakgrundsmodell"
+ },
+ "API key": {
+  "t": "API-nyckel"
+ },
+ "token": {
+  "t": "token",
+  "note": "ange kontexten: åtkomsttoken vs. tokens för användning"
+ },
+ "tokens (usage)": {
+  "t": "tokens"
+ },
+ "context": {
+  "t": "kontext"
+ },
+ "approval": {
+  "t": "godkännande"
+ },
+ "approve": {
+  "t": "godkänn"
+ },
+ "deny": {
+  "t": "neka"
+ },
+ "allow": {
+  "t": "tillåt"
+ },
+ "Always allow": {
+  "t": "Tillåt alltid"
+ },
+ "skip permissions": {
+  "t": "hoppa över behörigheter"
+ },
+ "permission": {
+  "t": "behörighet"
+ },
+ "sandbox": {
+  "t": "sandlåda"
+ },
+ "tool": {
+  "t": "verktyg"
+ },
+ "tool call": {
+  "t": "verktygsanrop"
+ },
+ "plugin": {
+  "t": "tillägg"
+ },
+ "skill": {
+  "t": "färdighet"
+ },
+ "routine": {
+  "t": "rutin"
+ },
+ "job": {
+  "t": "jobb"
+ },
+ "schedule": {
+  "t": "schema",
+  "note": "verb: schemalägg"
+ },
+ "hook": {
+  "t": "hook"
+ },
+ "slash command": {
+  "t": "snedstreckskommando"
+ },
+ "shortcut": {
+  "t": "kortkommando"
+ },
+ "terminal": {
+  "t": "terminal"
+ },
+ "command": {
+  "t": "kommando"
+ },
+ "command palette": {
+  "t": "kommandopalett"
+ },
+ "sidebar": {
+  "t": "sidofält"
+ },
+ "panel": {
+  "t": "panel"
+ },
+ "tab": {
+  "t": "flik"
+ },
+ "browser": {
+  "t": "webbläsare"
+ },
+ "page": {
+  "t": "sida"
+ },
+ "bookmark": {
+  "t": "bokmärke"
+ },
+ "download": {
+  "t": "hämtning",
+  "note": "Apples term; verb: hämta"
+ },
+ "history": {
+  "t": "historik"
+ },
+ "cookie": {
+  "t": "cookie"
+ },
+ "address bar": {
+  "t": "adressfält"
+ },
+ "omnibox": {
+  "t": "adress- och sökfält"
+ },
+ "link": {
+  "t": "länk"
+ },
+ "URL": {
+  "t": "URL"
+ },
+ "site": {
+  "t": "webbplats"
+ },
+ "sign in": {
+  "t": "logga in"
+ },
+ "sign out": {
+  "t": "logga ut"
+ },
+ "login": {
+  "t": "inloggning"
+ },
+ "account": {
+  "t": "konto"
+ },
+ "password": {
+  "t": "lösenord"
+ },
+ "vault": {
+  "t": "valv"
+ },
+ "secret": {
+  "t": "hemlighet"
+ },
+ "passkey": {
+  "t": "lösennyckel",
+  "note": "Apples term"
+ },
+ "connect": {
+  "t": "anslut"
+ },
+ "integration": {
+  "t": "integration"
+ },
+ "import": {
+  "t": "importera"
+ },
+ "export": {
+  "t": "exportera"
+ },
+ "backup": {
+  "t": "säkerhetskopia"
+ },
+ "restore": {
+  "t": "återställ"
+ },
+ "sync": {
+  "t": "synkronisera"
+ },
+ "device": {
+  "t": "enhet"
+ },
+ "computer": {
+  "t": "dator"
+ },
+ "host": {
+  "t": "värd"
+ },
+ "server": {
+  "t": "server"
+ },
+ "local": {
+  "t": "lokal"
+ },
+ "cloud": {
+  "t": "moln"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "miljö"
+ },
+ "container": {
+  "t": "container"
+ },
+ "daemon": {
+  "t": "bakgrundsprocess"
+ },
+ "notification": {
+  "t": "notis",
+  "note": "macOS använder Notiser"
+ },
+ "toast": {
+  "t": "notis",
+  "note": "kort meddelande som försvinner av sig självt"
+ },
+ "banner": {
+  "t": "banderoll"
+ },
+ "dialog": {
+  "t": "dialogruta"
+ },
+ "card": {
+  "t": "kort"
+ },
+ "widget": {
+  "t": "widget"
+ },
+ "canvas": {
+  "t": "canvas"
+ },
+ "artifact": {
+  "t": "artefakt"
+ },
+ "file": {
+  "t": "fil"
+ },
+ "folder": {
+  "t": "mapp"
+ },
+ "path": {
+  "t": "sökväg"
+ },
+ "attachment": {
+  "t": "bilaga"
+ },
+ "image": {
+  "t": "bild"
+ },
+ "screenshot": {
+  "t": "skärmavbild",
+  "note": "Apples term"
+ },
+ "preview": {
+  "t": "förhandsvisning"
+ },
+ "viewer": {
+  "t": "visare"
+ },
+ "editor": {
+  "t": "redigerare"
+ },
+ "search": {
+  "t": "sök",
+  "note": "substantiv: sökning"
+ },
+ "filter": {
+  "t": "filter"
+ },
+ "sort": {
+  "t": "sortera"
+ },
+ "group": {
+  "t": "grupp"
+ },
+ "pin": {
+  "t": "fäst"
+ },
+ "archive": {
+  "t": "arkivera"
+ },
+ "delete": {
+  "t": "radera",
+  "note": "macOS använder Ta bort/Radera; ta bort för listobjekt"
+ },
+ "remove": {
+  "t": "ta bort"
+ },
+ "trash": {
+  "t": "papperskorg"
+ },
+ "undo": {
+  "t": "ångra"
+ },
+ "reset": {
+  "t": "återställ",
+  "note": "till standard"
+ },
+ "default": {
+  "t": "standard"
+ },
+ "enabled": {
+  "t": "aktiverad"
+ },
+ "disabled": {
+  "t": "inaktiverad"
+ },
+ "on / off": {
+  "t": "på / av"
+ },
+ "optional": {
+  "t": "valfri"
+ },
+ "required": {
+  "t": "obligatorisk"
+ },
+ "unverified": {
+  "t": "overifierad"
+ },
+ "draft": {
+  "t": "utkast"
+ },
+ "Ready": {
+  "t": "Klar"
+ },
+ "Running": {
+  "t": "Körs"
+ },
+ "Waiting": {
+  "t": "Väntar"
+ },
+ "Failed": {
+  "t": "Misslyckades"
+ },
+ "Stopped": {
+  "t": "Stoppad"
+ },
+ "Done": {
+  "t": "Klar"
+ },
+ "Stop": {
+  "t": "Stoppa"
+ },
+ "Run": {
+  "t": "Kör"
+ },
+ "Resume": {
+  "t": "Återuppta"
+ },
+ "Retry": {
+  "t": "Försök igen"
+ },
+ "Cancel": {
+  "t": "Avbryt"
+ },
+ "Save": {
+  "t": "Spara"
+ },
+ "Apply": {
+  "t": "Använd"
+ },
+ "Open": {
+  "t": "Öppna"
+ },
+ "Close": {
+  "t": "Stäng"
+ },
+ "Copy": {
+  "t": "Kopiera"
+ },
+ "Paste": {
+  "t": "Klistra in"
+ },
+ "Edit": {
+  "t": "Redigera"
+ },
+ "Rename": {
+  "t": "Byt namn"
+ },
+ "Add": {
+  "t": "Lägg till"
+ },
+ "Create": {
+  "t": "Skapa"
+ },
+ "New": {
+  "t": "Ny",
+  "note": "könsböjs: Nytt/Nya"
+ },
+ "Send": {
+  "t": "Skicka"
+ },
+ "Review": {
+  "t": "Granska"
+ },
+ "Plan": {
+  "t": "Plan",
+  "note": "inte Abonnemang (T3-fröets betydelse); T3:s Abonnemang gäller prenumeration"
+ },
+ "Plan first": {
+  "t": "Planera först"
+ },
+ "Ask": {
+  "t": "Fråga"
+ },
+ "Auto": {
+  "t": "Auto"
+ },
+ "mode": {
+  "t": "läge"
+ },
+ "turn": {
+  "t": "tur",
+  "note": "en omgång: användarens meddelande och hela svaret"
+ },
+ "step": {
+  "t": "steg"
+ },
+ "run": {
+  "t": "körning"
+ },
+ "usage": {
+  "t": "användning"
+ },
+ "limit": {
+  "t": "gräns"
+ },
+ "cost": {
+  "t": "kostnad"
+ },
+ "cache": {
+  "t": "cache"
+ },
+ "memory": {
+  "t": "minne"
+ },
+ "instructions": {
+  "t": "instruktioner"
+ },
+ "persona": {
+  "t": "persona"
+ },
+ "avatar": {
+  "t": "avatar"
+ },
+ "theme": {
+  "t": "tema"
+ },
+ "appearance": {
+  "t": "utseende"
+ },
+ "language": {
+  "t": "språk"
+ },
+ "font": {
+  "t": "typsnitt"
+ },
+ "density": {
+  "t": "täthet"
+ },
+ "zoom": {
+  "t": "zoom"
+ },
+ "dark mode": {
+  "t": "mörkt läge"
+ },
+ "light mode": {
+  "t": "ljust läge"
+ },
+ "meeting": {
+  "t": "möte"
+ },
+ "transcript": {
+  "t": "utskrift",
+  "note": "transkription för ljud"
+ },
+ "microphone": {
+  "t": "mikrofon"
+ },
+ "voice": {
+  "t": "röst"
+ },
+ "read aloud": {
+  "t": "läs upp"
+ },
+ "calendar": {
+  "t": "kalender"
+ },
+ "email": {
+  "t": "e-post"
+ },
+ "phone": {
+  "t": "telefon"
+ },
+ "notes": {
+  "t": "anteckningar"
+ },
+ "Home": {
+  "t": "Hem"
+ },
+ "onboarding": {
+  "t": "introduktion"
+ },
+ "update": {
+  "t": "uppdatering",
+  "note": "verb: uppdatera"
+ },
+ "version": {
+  "t": "version"
+ },
+ "channel": {
+  "t": "kanal"
+ },
+ "diagnostics": {
+  "t": "diagnostik"
+ },
+ "log": {
+  "t": "logg"
+ },
+ "health": {
+  "t": "status"
+ },
+ "error": {
+  "t": "fel"
+ },
+ "warning": {
+  "t": "varning"
+ },
+ "issue": {
+  "t": "ärende"
+ },
+ "task": {
+  "t": "uppgift"
+ },
+ "checks": {
+  "t": "kontroller"
+ },
+ "build": {
+  "t": "bygg",
+  "note": "verb: bygga"
+ },
+ "test": {
+  "t": "test"
+ },
+ "lint": {
+  "t": "lint"
+ },
+ "code": {
+  "t": "kod"
+ },
+ "snippet": {
+  "t": "kodsnutt"
+ },
+ "markdown": {
+  "t": "Markdown"
+ },
+ "slide": {
+  "t": "bild",
+  "note": "presentationsbild"
+ },
+ "sheet": {
+  "t": "kalkylblad"
+ },
+ "column": {
+  "t": "kolumn"
+ },
+ "row": {
+  "t": "rad"
+ }
+}

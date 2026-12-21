@@ -1,0 +1,806 @@
+{
+ "total": 772,
+ "blocked": 114,
+ "allowed": 658,
+ "byRule": {
+  "run-written-file": 9,
+  "heredoc": 102,
+  "secret": 1,
+  "delete-outside-zone": 1,
+  "rm-dangerous": 1
+ },
+ "blockedCommands": [
+  {
+   "id": "harvest-9",
+   "rule": "run-written-file",
+   "reason": "/private/tmp/claude-501/s/466517303421/scratchpad/stage.sh is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /private/tmp && S=/private/tmp/claude-501/s/466517303421/scratchpad/stage.sh; W=/Users/natejly/Desktop/personal-agent; perl -pi -e 's/\\\\\\.vite\\|/\\\\.vite|\\\\.build|\\\\.swiftpm|/' $S; grep -c 'swiftpm' $S; /bin/zsh $S $W/app app-untracked T 2>&1 | tail -15; git -C $W/app status --porcelain; git -C $W"
+  },
+  {
+   "id": "harvest-148",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-d1 && python3 - <<'E'\np='packages/desktop/src/main/popups.ts'\nl=[x for x in open(p).read().split('\\n') if x not in('<<<<<<< HEAD','=======','>>>>>>> origin/build')]\nopen(p,'w').write('\\n'.join(l))\nE\nsed -n 5,11p packages/desktop/src/main/popups."
+  },
+  {
+   "id": "harvest-158",
+   "rule": "secret",
+   "reason": "env with no command prints the whole environment, which holds secrets. To check that a variable is set, use [ -n \"${NAME:-}\" ] or, for GitHub login, gh auth status.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent; git -C app ls-remote --heads origin feat/native-mac-nm-s1 2>&1 | head; git -C app branch --list '*nm-s1*'; ls wt.noindex/nm-s1 2>&1 | head -3; which gh; env | grep -i GH_ | cut -c1-10"
+  },
+  {
+   "id": "harvest-168",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-s1/packages/desktop/src/test; cat native-mac-guards.test.ts; python3 - <<'E'\nimport json\nb=json.load(open('native-mac-guards.baseline.json'))\nfor k,v in b.items(): print(k,sum(v.values()),len(v))\nE"
+  },
+  {
+   "id": "harvest-171",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-s1; tail -3 /tmp/nms1-install.log; python3 - <<'E'\nimport json\nb=json.load(open('packages/desktop/src/test/native-mac-guards.baseline.json'))\nfor g in ['G-04','G-05','G-06','G-08','G-09','G-10']:\n    print(g, json.dumps(b[g]))\nE\ngrep -n \"focus-v"
+  },
+  {
+   "id": "harvest-176",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "mkdir -p /private/tmp/claude-501/s/466517303421/scratchpad && cat > /private/tmp/claude-501/s/466517303421/scratchpad/fs.mjs <<'E'\nimport { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'\nimport { join } from 'node:path'\nconst SRC = process.argv[2]\nconst dry = process.argv[3] ==="
+  },
+  {
+   "id": "harvest-178",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /private/tmp/claude-501/s/466517303421/scratchpad; python3 - <<'E'\np='fs.mjs'\ns=open(p).read()\ns=s.replace(\"  if (v === 'var(--t-28)') return 'var(--t-26)'\",\"  if (v === 'var(--t-28)') return 'var(--t-26)'\\n  if (v === 'var(--set-sec-title)') return 'var(--t-15)'\\n  if (v === 'var(--set-row-title"
+  },
+  {
+   "id": "harvest-179",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /private/tmp/claude-501/s/466517303421/scratchpad; python3 - <<'E'\np='fs.mjs'\ns=open(p).read()\ns=s.replace(\"return t.slice(Math.max(t.lastIndexOf('}'), t.lastIndexOf('{'), t.lastIndexOf(';')) + 1).trim() }\",\"return t.slice(Math.max(t.lastIndexOf('}'), t.lastIndexOf('{'), t.lastIndexOf(';')) + 1)."
+  },
+  {
+   "id": "harvest-180",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /private/tmp/claude-501/s/466517303421/scratchpad; python3 - <<'E'\np='fs.mjs'\ns=open(p).read()\ns=s.replace(\"const sel = (idx) => { const lb = s.lastIndexOf('{', idx); const t = s.slice(0, lb);\",\"const sc = s.replace(/\\\\/\\\\*[\\\\s\\\\S]*?\\\\*\\\\//g, (m) => m.replace(/[^\\\\n]/g, ' '))\\n  const sel = (idx)"
+  },
+  {
+   "id": "harvest-181",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-s1/packages/desktop/src/renderer/src; python3 - <<'E'\nimport re\np='styles.css'\ns=open(p).read()\ns=s.replace(\"  font: 400 var(--fs-2)/var(--lh-2) var(--font);\",\"  font: 400 var(--t-13)/var(--lh-13) var(--font);\")\ns=re.sub(r\"var\\(--fs-0\\)/1\",\"var("
+  },
+  {
+   "id": "harvest-182",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-s1/packages/desktop/src/renderer/src; python3 - <<'E'\np='openbot.css'\ns=open(p).read()\ns=s.replace(\"body { font-size: var(--t-13); } /* the 15px base; controls and rows set their own size */\",\"body { font-size: var(--t-13); line-height: var(--lh"
+  },
+  {
+   "id": "harvest-184",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-s1/packages/desktop/src/renderer/src; python3 - <<'E'\np='styles.css'\ns=open(p).read()\ns=s.replace(\".viewer-doc .md { padding: 0; border-radius: 0; }\",\".viewer-doc .md { padding: 0; border-radius: 0; }\\n.viewer-doc { font-size: var(--t-15); line-"
+  },
+  {
+   "id": "harvest-185",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-s1/packages/desktop/src/renderer/src; cat > /private/tmp/claude-501/s/466517303421/scratchpad/list.mjs <<'E'\nimport { readFileSync, readdirSync, statSync } from 'node:fs'\nimport { join } from 'node:path'\nconst SRC = process.argv[2], re = new Reg"
+  },
+  {
+   "id": "harvest-186",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /private/tmp/claude-501/s/466517303421/scratchpad; cat > fw.mjs <<'E'\nimport { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'\nimport { join } from 'node:path'\nconst SRC = process.argv[2]\nconst walk = (d) => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync"
+  },
+  {
+   "id": "harvest-187",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/NM-A2/after; for d in key reduce-transparency increase-contrast; do echo == $d; python3 - $d <<'E'\nimport json,sys,glob\nfor f in sorted(glob.glob(sys.argv[1]+'/nma2-probe__glass-light.json')):\n    j=json.load(open(f)); m=j['main'];"
+  },
+  {
+   "id": "harvest-189",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/audit-1219/native-mac/tools && python3 - <<'E'\ns=open('capture.mjs').read()\ns=s.replace(\"  if (A2_PROBE) await a2Probe(v)\\n\",\"\",1)\ns=s.replace(\"await mainSurfaces(v); if (wanted('popout'))\",\"await mainSurfaces(v); if (A2_PROBE) await a2Probe(v); if (wanted('p"
+  },
+  {
+   "id": "harvest-197",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-a2/packages/desktop; python3 - <<'E'\np='src/renderer/src/App.tsx'; s=open(p).read()\na=\"      el.classList.toggle('blurred', away)\"\nassert a in s\ns=s.replace(a,\"      el.classList.toggle('blurred', document.hidden || !document.hasFocus())\")\nopen("
+  },
+  {
+   "id": "harvest-198",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-a2/packages/desktop; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; python3 - <<'E' > $TMPDIR/nma2-failfiles.txt\nimport re\nt=open('/var/folders/1p/37rbx0v13zb8r6sc4pby6lpc0000gn/T/nma2-test.log').read() if False else None\nE\npython3 -"
+  },
+  {
+   "id": "harvest-205",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/audit-1219/native-mac/shots/NM-A2/after; for d in key inactive reduce-transparency increase-contrast; do echo == $d; ls $d | grep probe | tr '\\n' ' '; python3 - $d <<'E'\nimport json,sys\ntry:\n    j=json.load(open(sys.argv[1]+'/nma2-probe__glass-light.json')); "
+  },
+  {
+   "id": "harvest-206",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/nm-a2; git add -A; git commit -qm \"NM-A2: final\" 2>/dev/null; git push -q -u origin feat/native-mac-nm-a2 2>&1 | tail -2; cat > $TMPDIR/nma2-body.md <<'E'\n## NM-A2: key-window state, system time format, Reduce Transparency and Increase Contrast\n\nRo"
+  },
+  {
+   "id": "harvest-239",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-g/packages/server && export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\" && python3 - <<'E'\np='src/routeclass.test.ts'; s=open(p).read()\ns=s.replace(\"  'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)',\""
+  },
+  {
+   "id": "harvest-244",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-g && cat > /Users/natejly/Desktop/personal-agent/audit-1219/qa/fix-QF-G.md <<'E'\n# QF-G: Capture, secrets and voice\n\nAll nine findings fixed.\n\n| id | what was wrong | fix | test |\n|---|---|---|---|\n| sec-8-01 | `request_secret` files sit in t"
+  },
+  {
+   "id": "harvest-271",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server/src/plugins; cat > optmem/compressrace.test.ts <<'EOF'\nimport assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { FakeClaude, makeCtx } from '../../testutil.js'\nimport { compressBacklog, mem, OWNER } f"
+  },
+  {
+   "id": "harvest-272",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server/src/plugins/optmem; python3 - <<'EOF'\np='optmem.ts'\ns=open(p).read()\ns=s.replace(\"\"\"    } finally { running.delete(key) }\n  })()\n  running.set(key, p)\n  return p\"\"\",\"\"\"    }\n  })()\n  running.set(key, p)\n  const clear = () =>"
+  },
+  {
+   "id": "harvest-277",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server/src/plugins/insight/insight.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; sed -i \"s|    assert.equal(res.status, 200)\\n||\" src/plugins/insight/insight.test.ts; sed -i \"s|assert.equal(res.status, 200)|assert.equal(res.status, 200, JSON.str"
+  },
+  {
+   "id": "harvest-278",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; python3 - <<'EOF'\np='src/plugins/insight/insight.test.ts'\ns=open(p).read()\ns=s.replace(\"assert.equal(res.status, 200)\\n    const c = JSON.parse\",\"assert.equal(res.s"
+  },
+  {
+   "id": "harvest-279",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; python3 - <<'EOF'\np='src/plugins/insight/turn.ts'\ns=open(p).read()\nold=\"input: JSON.parse(redactSecrets(JSON.stringify(e.body.input ?? null)).slice(0, 4000) || 'nul"
+  },
+  {
+   "id": "harvest-285",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server/src; python3 - <<'EOF'\np='plugins/local/index.ts'\ns=open(p).read()\ns=s.replace(\"\"\"  const next: Saved = { url: url.replace(/\\\\/$/, '') }\n  if (key) { next.enc = seal(ctx.cfg.dataRoot, key); next.last4 = key.slice(-4) }\n  els"
+  },
+  {
+   "id": "harvest-287",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; python3 - <<'EOF'\np='src/providers/fireworks.ts'\ns=open(p).read()\ns=s.replace(\"/chat/completions`, key(), {\",\"/chat/completions`, key(req.model), {\")\nopen(p,'w').wr"
+  },
+  {
+   "id": "harvest-290",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server/src/plugins/codex-cli; python3 - <<'EOF'\np='subagents.ts'\ns=open(p).read()\ns=s.replace(\"    if (!this.held.has(thread) && this.held.size >= THREADS) return\\n\",\"    if (!this.held.has(thread) && this.held.size >= THREADS) thi"
+  },
+  {
+   "id": "harvest-295",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-b/packages/server/src; python3 - <<'EOF'\np='proactive.test.ts'\ns=open(p).read()\nmarker=\"test('P3: a heartbeat is skipped (not queued) while the Bot is busy\"\nnew=\"\"\"test('P3: a heartbeat turn starts tainted, like a routine: its prompt embeds t"
+  },
+  {
+   "id": "harvest-309",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-d1/packages/server/src/mcppkgguard.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-d1/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; sed -i \"s/acceptChanges(s.ctx, s.id)/acceptChanges(s.ctx, s.id, 'h1')/\" src/mcppkgguard.test.ts; grep -rn 'acceptChanges(' src --include=*.test.ts | head; timeout "
+  },
+  {
+   "id": "harvest-310",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-d1/packages/server/src/mcppkgguard.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-d1/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; sed -i '' \"s/acceptChanges(s.ctx, s.id)/acceptChanges(s.ctx, s.id, 'h1')/\" src/mcppkgguard.test.ts; timeout 110 npx tsx --test --test-timeout=100000 src/mcppkgguar"
+  },
+  {
+   "id": "harvest-320",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "python3 - <<'EOF'\np='audit-1219/qa/fix-QF-F2.md'\ns=open(p).read()\nimport re\ns=s.replace(\"Branch fix/qa-qf-f2. All tests: `ios/BoathouseKit/Tests/BoathouseKitTests/QFF2Tests.swift` (one test per finding). `swift test` for BoathouseKit and `xcodebuild build` (iOS Simulator, unsigned) pass apart from t"
+  },
+  {
+   "id": "harvest-321",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "command": "cd /Users/natejly/Desktop/personal-agent && python3 - <<'EOF'\np='audit-1219/qa/fix-QF-F2.md'\ns=open(p).read()\nimport re\ns=s.replace(\"Branch fix/qa-qf-f2. All tests: `ios/BoathouseKit/Tests/BoathouseKitTests/QFF2Tests.swift` (one test per finding). `swift test` for BoathouseKit and `xcodebuild build`"
+  },
+  {
+   "id": "harvest-337",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-f1/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; python3 - <<'EOF'\np='src/uploads/multipart.ts'; s=open(p).read()\ns=s.replace(\"contentType: string | undefined, root: string): Promise<Upload> {\",\"contentType: stri"
+  },
+  {
+   "id": "harvest-340",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-f1/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; python3 - <<'EOF'\np='src/plugins/files/upload.stream.test.ts'; s=open(p).read()\ns=s.replace(\"test('a refused upload (unknown Bot\",\"\"\"test('sec-5-10: an upload past"
+  },
+  {
+   "id": "harvest-341",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-f1/packages/server/src/plugins/files/upload.stream.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-f1/packages/server; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; sed -i '' \"s#^import { readUpload } from '../../uploads/multipart.js'#import { readUpload } from '../../uploads/multipart.js'\\nimport { discardStaged } from '../.."
+  },
+  {
+   "id": "harvest-378",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages; cat > protocol/src/ownerKeys.ts <<'EOF'\n/**\n * Keys only the owner's home device may change. One list for both layers: the HTTP routes refuse them from a paired device\n * (server/src/http.ts) and the plugin scope guard refuses th"
+  },
+  {
+   "id": "harvest-379",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; grep -n \"@boathouse/protocol\" http.ts | head -3; python3 - <<'EOF'\np='http.ts'\ns=open(p).read()\ns=s.replace(\"const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy"
+  },
+  {
+   "id": "harvest-382",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins; python3 - <<'EOF'\np='scope.ts'\ns=open(p).read()\ns=s.replace(\"import { CORE_PLUGIN } from '@boathouse/protocol'\",\"import { CORE_PLUGIN, OWNER_AGENT_TRUST_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETT"
+  },
+  {
+   "id": "harvest-384",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins; python3 - <<'EOF'\np='contract.test.ts'\ns=open(p).read()\ns=s.replace(\"\"\"      trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,\n  "
+  },
+  {
+   "id": "harvest-385",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins; cat > scopeowner.test.ts <<'EOF'\nimport assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { OWNER_AGENT_TRUST_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS } from '@b"
+  },
+  {
+   "id": "harvest-391",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins; \nsed -i '' \"8a\\\\\nimport { rawCtx } from '../../rawctx.js'\n\" core/skillroutes.ts\nsed -i '' \"4a\\\\\nimport { rawCtx } from '../../rawctx.js'\n\" core/guide.ts\nsed -i '' \"11a\\\\\nimport { rawCtx } from '../../rawctx.js'"
+  },
+  {
+   "id": "harvest-394",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins; python3 - <<'EOF'\np='jobs.ts'\ns=open(p).read()\ns=s.replace(\"if (busy || ctx.settings.get().halted) return\",\"if (busy || ctx.settings.get().halted || ctx.plugins.isOff(p.id)) return // a plugin the owner switche"
+  },
+  {
+   "id": "harvest-397",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins; python3 - <<'EOF'\np='mcp/index.ts'\ns=open(p).read()\na=s.index(\"    // a session of an app turned off\")\nb=s.index(\"    sweep.unref()\")\ns=s[:a]+\"    const sweep = setInterval(() => sweepSessions(ctx), 20_000)\\n\"+"
+  },
+  {
+   "id": "harvest-398",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; cat > plugins/scrubhooks.ts <<'EOF'\nimport type { Agent } from '@boathouse/protocol'\nimport type { Ctx } from '../ctx.js'\nimport { log } from '../log.js'\nimport { errMsg } from '../util.js'\n\n/** What the model gets whe"
+  },
+  {
+   "id": "harvest-402",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; cat > loop.scrubfail.test.ts <<'EOF'\n// scrubToolResult keeps saved passwords and imported cookies from the model; a scrub that throws must withhold the result, never pass it through.\nimport assert from 'node:assert/st"
+  },
+  {
+   "id": "harvest-404",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; python3 - <<'EOF'\np='plugins/packages/index.ts'\ns=open(p).read()\nold=\"    if (m.partOfCore) throw new HttpError(400, `${m.name} is part of Core and cannot be turned off`)\\n\"\nassert old in s\ns=s.replace(old,old+\"    if "
+  },
+  {
+   "id": "harvest-409",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; python3 - <<'EOF'\np='slots.ts'\ns=open(p).read()\nold=\"      return f ? { id, pluginId: f.pluginId, p: f.p } : { reason: 'not installed' }\"\nnew=\"\"\"      if (f) return { id, pluginId: f.pluginId, p: f.p }\n      const off "
+  },
+  {
+   "id": "harvest-411",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins; git checkout registry.ts 2>&1; python3 - <<'EOF'\np='registry.ts'\ns=open(p).read()\nold=\"return (id) => id !== CORE_PLUGIN && !this.map.get(id)?.partOfCore && off.includes(id) // a stale disabledPlugins entry mus"
+  },
+  {
+   "id": "harvest-413",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; python3 - <<'EOF'\nimport re\np='plugins/registry.ts'\ns=open(p).read()\ns=s.replace(\"type Factory = (id: string) => PluginManifest | undefined\\n\\n\",\"\")\ns=s.replace(\" * (`mcp:<id>`) call `register(manifest)` when they conn"
+  },
+  {
+   "id": "harvest-414",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; python3 - <<'EOF'\np='slots.test.ts'\ns=open(p).read()\nmarker=\"test('a consumer with a not-ready default provider\"\nnew=\"\"\"test('status: a provider on a plugin the owner turned off says so, not \"not installed\"', () => {\n "
+  },
+  {
+   "id": "harvest-419",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server; python3 - <<'EOF'\np='src/plugins/corefold.test.ts'\ns=open(p).read()\ns=s.replace(\"assert.deepEqual(ctx.settings.get().disabledPlugins, ['mac', 'crew']) // non-folded ids (mac, plain alwaysOn crew) stay off\",\"assert.deepEqua"
+  },
+  {
+   "id": "harvest-421",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop/src; python3 - <<'EOF'\np='renderer/src/lib/pluginHost.ts'\ns=open(p).read()\nold=\"\"\"    if (on) {\n      const bag: Stop[] = []\n      for (const k of HOOKS) {\n        const stop = d[k]?.()\n        if (stop) bag.push(stop)\n   "
+  },
+  {
+   "id": "harvest-422",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop/src; cat >> test/pluginHost.test.ts <<'EOF'\n\ntest('a hook that throws leaves the plugin recorded, keeps the earlier stops, and does not stop the next plugin from syncing', () => {\n  const order: string[] = []\n  const h = c"
+  },
+  {
+   "id": "harvest-424",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop/src/renderer/src/plugins; python3 - <<'EOF'\nimport os,re\nnames=sorted(d for d in os.listdir('.') if os.path.exists(f'{d}/index.ts'))\nident=lambda n: re.sub(r'-(\\w)',lambda m:m.group(1).upper(),n)\ns=open('registry.ts').read"
+  },
+  {
+   "id": "harvest-426",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop/src/test/pluginRegistryFallback.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop; sed -i '' 's/__dirname/import.meta.dirname/' src/test/pluginRegistryFallback.test.ts; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; npx tsx --test src/test/pluginRegistryFallback.test.ts src/test/pluginModule"
+  },
+  {
+   "id": "harvest-429",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; cat > /tmp/qf-e2-print.test.ts <<'EOF'\nimport { pluginDesktops } from '/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop/src/renderer/src"
+  },
+  {
+   "id": "harvest-430",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop; python3 - <<'EOF'\np='src/test/pluginModules.test.ts'\ns=open(p).read()\ns=s.replace(\"['meetings', 'chromeimport', 'coding', 'avatar', 'steerplan', 'library'])\",\"['voice', 'meetings', 'missions', 'dictation', 'chromeimport',"
+  },
+  {
+   "id": "harvest-432",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop/src/test/pluginModules.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/desktop; sed -i '' \"s/'voice', 'waiting'\\]/'voice', 'waiting', 'watches', 'workflows']/\" src/test/pluginModules.test.ts; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; npx tsx --test src/test/pluginModules.test.ts 2>&1"
+  },
+  {
+   "id": "harvest-440",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src/plugins/devicepanel; python3 - <<'EOF'\np='routes.ts'\ns=open(p).read()\nold=\"  app.post('/api/devicepanel/phone/sims/:id/input', async (c) => { const no = phone(c); if (no) return no; const b = inputBody.parse(await c.req"
+  },
+  {
+   "id": "harvest-444",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2/packages/server/src; python3 - <<'EOF'\np='plugins/devicepanel/installs.test.ts'\ns=open(p).read()\ns=s.replace(\"import { deviceTools } from './tools.js'\",\"import { deviceTools } from './tools.js'\\nimport devicepanel from './index.js'\")\ns=s.r"
+  },
+  {
+   "id": "harvest-455",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2; python3 - <<'EOF'\np='docs/PLUGINS.md'\ns=open(p).read()\ns=s.replace(\"`vault:resolve`, `db:own`, `inbox`\",\"`vault:resolve`, `gate`, `db:own`, `inbox`\",1)\ns=s.replace(\"Only `host_shell` and `vault:resolve` are enforced today (section 4)\",\"On"
+  },
+  {
+   "id": "harvest-456",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-e2; python3 - <<'EOF'\np='ARCHITECTURE.md'\ns=open(p).read()\nold=\"the renderer never imports a plugin's UI directly. It gets plugin info and widget entries from the server snapshot and renders them through registries: settings pages and views i"
+  },
+  {
+   "id": "harvest-462",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1/packages/desktop && python3 - <<'E'\np='e2e/pr/feat-html-files-as-pages.spec.ts'\ns=open(p).read()\ns=s.replace(\"page.getByRole('switch', { name: 'Allow internet for this page' }).click()\",\"page.locator('.wtb-net input[role=\\\"switch\\\"]').clic"
+  },
+  {
+   "id": "harvest-465",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1/packages/desktop && python3 - <<'E'\np='e2e/pr/feat-html-files-as-pages.spec.ts'\ns=open(p).read()\ns=s.replace(\"'a page with the internet has no sibling files').toBe('blocked')\",\"'a page with the internet has no sibling files').toBe('Not fou"
+  },
+  {
+   "id": "harvest-466",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1 && export TMPDIR=/Users/natejly/Desktop/personal-agent/wt.noindex/qa-tmp; grep -n '\"typecheck\"' packages/*/package.json\ncat > $TMPDIR/c1-tc.sh <<'E'\nexport PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"\ncd /Users/natejly/Desktop/person"
+  },
+  {
+   "id": "harvest-467",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1 && git status --short | grep -v \"^ M\\|^M \" | head; git add -A packages/desktop/e2e packages/desktop/src packages/protocol packages/server && git commit -qm \"fix(qa-qf-c1): shut a file page's network at navigation start, prune link cooldown"
+  },
+  {
+   "id": "harvest-498",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server/src/plugins/botcomputer/__review_probe_b.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server; export PATH=/usr/local/bin:$PATH; f=src/plugins/botcomputer/__review_probe_b.test.ts; sed -i '' \"s#'./exec.js'#'./procs.js'#\" $f; timeout 300 node_modules/.bin/tsx --test $f > /tmp/qfa5_b.txt 2>&1; sed -n '/BOT-BEGIN/,/BOT-"
+  },
+  {
+   "id": "harvest-500",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server; export PATH=/usr/local/bin:$PATH; f=src/plugins/botcomputer/__review_probe_b.test.ts; python3 - <<'PYEOF'\nimport re\np='src/plugins/botcomputer/__review_probe_b.test.ts'\ns=open(p).read()\ni=s.index(\"test('probe policy'\")\ns=s["
+  },
+  {
+   "id": "harvest-503",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-h && cat >> /Users/natejly/Desktop/personal-agent/audit-1219/qa/fix-QF-H.md <<'EOF'\n\n## Round 5: repo-chosen executables on git reads (sec-9-08 class)\nRoot cause: read paths (runner evidenceOf/evidenceOfAsync status, jobs.ts commitsSince log,"
+  },
+  {
+   "id": "harvest-510",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-h/packages/server && export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; cat > src/plugins/claude-code/__review_probe_h5.test.ts <<'EOF'\nimport test from 'node:test'\nimport assert from 'node:assert/strict'\nimport fs from 'node:fs'\nimpo"
+  },
+  {
+   "id": "harvest-511",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-h/packages/server && export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; cat > src/plugins/claude-code/__review_probe_h5b.test.ts <<'EOF'\nimport test from 'node:test'\nimport assert from 'node:assert/strict'\nimport fs from 'node:fs'\nimp"
+  },
+  {
+   "id": "harvest-513",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cat > /Users/natejly/Desktop/personal-agent/audit-1219/qa/reviews/QF-H-5.md <<'EOF'\n# QF-H review 5 (PR #1775, head f9fb1595e)\n\nVerdict: pass.\n\nItem sec-9-08 class (repo-chosen executables on git reads): closed for every caller. evidenceOf, evidenceOfAsync, commitsSince(Async), worktreefiles gitRead"
+  },
+  {
+   "id": "harvest-517",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cat > /Users/natejly/Desktop/personal-agent/audit-1219/qa/reviews/QF-A-4.md <<'EOF'\n# QF-A review 4 (PR #1767, 57b05336d)\n\nINCOMPLETE. No verdict on the fix was reached.\n\nIncident: while writing a probe corpus with a shell heredoc, my corpus contained a line `EOF` (from a `sh <<EOF` case), which end"
+  },
+  {
+   "id": "harvest-550",
+   "rule": "delete-outside-zone",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qa-tmp-c1-4 is too shallow in the project folder (needs at least 3 levels below it). Delete only a literal absolute path inside a temp folder (/private/tmp, /private/var/folders), a build folder (node_modules, dist, build ...) or a deep folder of this project. To remove a git worktree, use git worktree remove <path> (without --force).",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1 && git status --short | head; rm -rf /Users/natejly/Desktop/personal-agent/wt.noindex/qa-tmp-c1-4; cat > /Users/natejly/Desktop/personal-agent/audit-1219/qa/reviews/QF-C1-4.md <<'EOF'\n# QF-C1 review 4 (PR #1770, 442346321)\n\nVerdict: change"
+  },
+  {
+   "id": "harvest-559",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1/packages/desktop/src/main && python3 - <<'E'\nimport re\ndef res(f, fn):\n    s=open(f).read()\n    s=re.sub(r'<<<<<<< HEAD\\n(.*?)=======\\n(.*?)>>>>>>> origin/build\\n', lambda m: fn(m.group(1),m.group(2)), s, flags=re.S)\n    open(f,'w').write("
+  },
+  {
+   "id": "harvest-560",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-c1/packages/desktop/src/main && python3 - <<'E'\nf='pageDialogs.ts'\ns=open(f).read()\ns=s.replace(\"import { siteOfUrl } from '../shared/webUrl'\\n\",\"\")\ns=s.replace(\"const cancelHooked = new Set<number>()\\nconst cancelled = new Map<number, number"
+  },
+  {
+   "id": "harvest-576",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && cat > /private/tmp/claude-501/s/466517303421/scratchpad/p.ts <<'XX'\nimport { parse, shellProgram, unwrap } from '/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server/src/destructive.ts'\nfor (const c of"
+  },
+  {
+   "id": "harvest-578",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server/src && python3 - <<'PYEOF'\nimport re\np='destructive.ts'\ns=open(p).read()\ns=s.replace(\"\"\"  if (sub === 'update-ref') return r.some((x) => short(x, 'd'))\n  return sub === 'filter-branch'\"\"\",\"\"\"  if (sub === 'update-ref') retur"
+  },
+  {
+   "id": "harvest-579",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && python3 - <<'PYEOF'\np='src/destructive.ts'\ns=open(p).read()\ns=s.replace(\"  if (name === 'dd') return args.some((x) => x.startsWith('of='))\\n\",\"  if (name === 'dd') return args.some((x) => x.startsWith('of='))\\n  if (name "
+  },
+  {
+   "id": "harvest-580",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && python3 - <<'PYEOF'\np='src/destructive.ts'\ns=open(p).read()\ns=s.replace(\"const inlineCodeDeletes =\",\"export const inlineCodeDeletes =\")\nopen(p,'w').write(s)\np='src/plugins/botcomputer/policy.ts'\ns=open(p).read()\ns=s.repla"
+  },
+  {
+   "id": "harvest-581",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && cat >> src/plugins/botcomputer/botcomputer.test.ts <<'XX'\n\ntest('policy: interpreters with inline code and erase programs never just run (fail closed)', () => {\n  const s = setup()\n  try {\n    for (const c of ['python3 -c"
+  },
+  {
+   "id": "harvest-585",
+   "rule": "run-written-file",
+   "reason": "/Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server/src/plugins/botcomputer/botcomputer.test.ts is edited in place (sed -i, perl -pi ...) and then run in the same command line. The edit can add text the guard never saw, so the run is blocked. Make the edit and the run two separate commands: run the edit first, then run the file in a second call, which the guard scans after the edit.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && sed -i 's/|rm\\\\s+-|/|shell\\\\s+script|rm\\\\s+-|/' src/destructive.ts && sed -i \"s#'trash x', 'diskutil eraseDisk x y z'\\]#'trash /var/x', 'diskutil eraseDisk x y z']#\" src/plugins/botcomputer/botcomputer.test.ts && node_mod"
+  },
+  {
+   "id": "harvest-586",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && python3 - <<'PYEOF'\np='src/destructive.ts'; s=open(p).read(); s=s.replace(\"|rm\\\\s+-|\",\"|shell\\\\s+script|rm\\\\s+-|\",1); open(p,'w').write(s)\np='src/plugins/botcomputer/botcomputer.test.ts'; s=open(p).read(); s=s.replace(\"'t"
+  },
+  {
+   "id": "harvest-588",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && python3 - <<'PYEOF'\np='src/destructive.ts'; s=open(p).read()\ns=s.replace(\"args.some((x) => /^(?:erase|secureErase|partition|repartition|reformat|zeroDisk|randomDisk|apfs|appleRAID|coreStorage|unmount|eject)/i.test(x) && !"
+  },
+  {
+   "id": "harvest-594",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a/packages/server && python3 - <<'PYEOF'\np='src/plugins/botcomputer/policy.ts'; s=open(p).read()\ns=s.replace(\"|reboot|shutdown|halt)$/\",\"|reboot|shutdown|halt|diskutil|wipefs|fdisk|gdisk|parted|newfs_apfs|newfs_hfs|tmutil)$/\",1)\nopen(p,'w').w"
+  },
+  {
+   "id": "harvest-595",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/qf-qf-a && cat >> /Users/natejly/Desktop/personal-agent/audit-1219/qa/fix-QF-A.md <<'XX'\n\n## Round 5 (review 4 was incomplete: reviewer incident)\nReview 4 ran its probe corpus in the real shell and deleted parts of the owner's home (~/.nvm, ~/Deskt"
+  },
+  {
+   "id": "harvest-609",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop/src/renderer/src/plugins; \nsed -i \"s|useEvents({ onOpen: load, onMessage: (m) => { if (m.channel === 'workflows'|useEvents({ enabled: useStreamActive(), onOpen: load, onMessage: (m) => { if (m.channel === 'workflows'|\" wor"
+  },
+  {
+   "id": "harvest-610",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop/src/renderer/src/plugins; python3 - <<'E'\nfor p in ['workflows/WorkflowTab.tsx','workflows/WorkflowsPage.tsx','voice/SpokenToolHost.tsx']:\n    s=open(p).read()\n    if p.endswith('Tab.tsx'): s=s.replace(\"useEvents({ onOpen:"
+  },
+  {
+   "id": "harvest-615",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop; sed -n 655p src/renderer/src/components/Composer.tsx | cut -c1-300; python3 - <<'E'\np='src/test/composerUi.test.ts'; s=open(p).read()\ns=s.replace(\"\"\"aria-label=\\\\{pages\\\\.length \\\\? 'Attach' : 'Attach files'\\\\}\"\"\",\"\"\"aria"
+  },
+  {
+   "id": "harvest-620",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; node scripts/i18n.mjs extract 2>&1 | tail -3; git diff --stat -- packages/desktop/i18n; python3 - <<'E'\np='packages/desktop/src/shared/locales/es.json'; s=open(p).read()\ns=s.repla"
+  },
+  {
+   "id": "harvest-633",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages; python3 - <<'E'\np='protocol/src/shortcuts.ts'; s=open(p).read()\na=\"['Mod B / Mod \\\\\\\\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)', 'Hide or show the sidebar'],\"\nassert a in s\ns=s.repl"
+  },
+  {
+   "id": "harvest-639",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/server/src/plugins/claude-code; grep -rn \"ReposSettings\" ../../../../desktop/src/renderer/src | grep -v \"^.*ReposSettings.tsx\" | cut -c1-200 | head -3; grep -n \"Coding agents\" ../../../../desktop/src/renderer/src -r | head -3 | cu"
+  },
+  {
+   "id": "harvest-644",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop; python3 - <<'E'\np='src/renderer/src/components/GroupBubble.tsx'; s=open(p).read()\ni=s.index(\"    const down = (e: PointerEvent)\"); j=s.index(\"  }, [onClose])\")\nnew=\"\"\"    const key = (e: KeyboardEvent) => { if (e.key === "
+  },
+  {
+   "id": "harvest-655",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop; python3 - <<'E'\nimport json\nen=json.load(open('i18n/en.json')); es=json.load(open('src/shared/locales/es.json'))\nprint(type(en), len(en), len(es))\nek=set(en) if isinstance(en,dict) else set(en)\nfor k in es:\n    if k not i"
+  },
+  {
+   "id": "harvest-658",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop; export PATH=\"$HOME/.nvm/versions/node/v22.23.5/bin:$PATH\"; python3 - <<'E'\nimport json\np='src/shared/locales/es.json'\nd=json.load(open(p))\nd.update({\n\"Also import their 10 most recent conversations (kept as stopped, owner"
+  },
+  {
+   "id": "harvest-663",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop/src/renderer/src/components; python3 - <<'E'\np='AddressBar.tsx'; s=open(p).read()\ns=s.replace(\"import { Menu, type MenuEntry } from '../ui'\",\"import { Button, Menu, type MenuEntry } from '../ui'\",1)\na=\"\"\"<button type=\"butt"
+  },
+  {
+   "id": "harvest-666",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/health-3/packages/desktop/src/renderer/src; python3 - <<'E'\nimport re,json,os\nbase=json.load(open('../../test/uiRatchet.baseline.json'))['buttons']\nfor r,d,fs in os.walk('.'):\n    for f in fs:\n        p=os.path.join(r,f)[2:]\n        if not p.endswi"
+  },
+  {
+   "id": "harvest-675",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/Desktop/personal-agent/wt.noindex/i18n-langs; git add -A; git status --short | grep -v \"locales\\|i18n-\" ; git commit -q -m \"Add nine interface languages (de, fr, ja, ko, pl, pt-BR, ru, sv, zh-Hans), lazy catalogs, release-check\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic."
+  },
+  {
+   "id": "harvest-706",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "python3 - <<'E'\nimport pickle,json\nres=pickle.load(open('/private/tmp/claude-501/s/466517303421/scratchpad/res.pkl','rb'))\nr310=set(pickle.load(open('/private/tmp/claude-501/s/466517303421/scratchpad/r310.pkl','rb')))\nC={}\ndef add(k,cls,ids,cause,evid,fix,rerun):\n    C[k]=dict(cls=cls,ids=sorted(ids"
+  },
+  {
+   "id": "harvest-707",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "python3 - <<'E'\nimport pickle\nres=pickle.load(open('/private/tmp/claude-501/s/466517303421/scratchpad/res.pkl','rb'))\nC=pickle.load(open('/private/tmp/claude-501/s/466517303421/scratchpad/C.pkl','rb'))\no=[\"# Triage: e2e shard 2 (large-dark) at ecfb03ec1b3d687a76d368389a8e693a4723eb53\",\"\",\n\"171 failu"
+  },
+  {
+   "id": "harvest-711",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "command": "cd /Users/natejly/Desktop/personal-agent && python3 - <<'EOF'\nimport json\nd=json.load(open('/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/tasks/wxwmf3a6w.output'))\nr=d.get('result',d)\nprint('keys',list(r.keys()))\nprint('merged count',len(r.get('me"
+  },
+  {
+   "id": "harvest-712",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "command": "cd /Users/natejly/Desktop/personal-agent && python3 - <<'EOF'\np='/Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/memory/t3-parity-1219.md'\ns=open(p).read()\nadd=\"- Parity build mode finished at 05:xx: 74/74 merged (P132 #1776 was the last). Combined with complete mode's 55/55, e"
+  },
+  {
+   "id": "harvest-713",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "command": "cd /Users/natejly/Desktop/personal-agent && python3 - <<'EOF'\nimport json,os\nbase='/Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents/workflows'\nfor run in ['wf_b88ee469-81e','wf_002bf594-c24','wf_3d2a9291-9ed','wf_eb62e58d-efa']:\n   "
+  },
+  {
+   "id": "harvest-714",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "command": "cd /Users/natejly/Desktop/personal-agent && python3 - <<'EOF'\nimport json\nbase='/Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents/workflows'\np=f'{base}/wf_3d2a9291-9ed/journal.jsonl'\nstarted={}; results={}\nfor line in open(p):\n    tr"
+  },
+  {
+   "id": "harvest-715",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "command": "cd /Users/natejly/Desktop/personal-agent && python3 - <<'EOF'\np='/Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/memory/t3-parity-1219.md'\ns=open(p).read()\nadd=\"- C10 merged as #1783 and C11 as #1779. C11 finished Spanish (4,945/4,945) but skipped T3's other nine languages, say"
+  },
+  {
+   "id": "harvest-721",
+   "rule": "rm-dangerous",
+   "reason": "command text matches tripwire T1 rm-dangerous: recursive delete of \"HOME}\". Destructive text is not allowed anywhere in a command line, even as data inside a string or here-doc. Search for such strings with the Grep tool, and write files (tests, corpora, scripts, messages) with the Write tool.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents && find . -name '*.jsonl' -mmin -240 | wc -l; find . -name '*.jsonl' -mmin -240 -print0 | xargs -0 grep -l -E 'rm -rf (~|\\$HOME|\"\\$HOME|/Users/natejly)/?(\\.config|\\.nvm|\\.zshrc|\\s|"
+  },
+  {
+   "id": "harvest-722",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents && python3 - <<'EOF'\nimport json,glob,os,re,time\npat=re.compile(r'(rm\\s+-[a-zA-Z]*r[a-zA-Z]*f?[a-zA-Z]*\\s+[^|;&\\n]*?(~|\\$HOME|\\$\\{HOME\\}|/Users/natejly)(/\\.config|/\\.nvm|/\\.zshrc|/"
+  },
+  {
+   "id": "harvest-729",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents/workflows/wf_52875dd5-e5d && python3 - <<'EOF'\nimport json,re\nf='agent-abe45326039a25527.jsonl'\nrows=[]\nfor line in open(f,errors='replace'):\n    try: e=json.loads(line)\n    except"
+  },
+  {
+   "id": "harvest-730",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents/workflows/wf_52875dd5-e5d && python3 - <<'EOF'\nimport json\nf='agent-abe45326039a25527.jsonl'\nfor line in open(f,errors='replace'):\n    try: e=json.loads(line)\n    except: continue\n"
+  },
+  {
+   "id": "harvest-731",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents/workflows/wf_52875dd5-e5d && python3 - <<'EOF'\nimport json,re\nf='agent-abe45326039a25527.jsonl'\nprev=None\nentries=[]\nfor line in open(f,errors='replace'):\n    try: e=json.loads(lin"
+  },
+  {
+   "id": "harvest-732",
+   "rule": "heredoc",
+   "reason": "Here-docs and here-strings (<<, <<-, <<<) are not allowed in this project: a here-doc that ends early runs the rest of its text as commands. Write files with the Write tool and pass data through files.",
+   "cwd": "/Users/natejly/Desktop/personal-agent",
+   "command": "cd /Users/natejly/.claude/projects/-Users-natejly-Desktop-personal-agent/46527304-826a-4051-82bc-d4760a6208d8/subagents/workflows/wf_52875dd5-e5d && python3 - <<'EOF'\nimport json,re\nf='agent-abe45326039a25527.jsonl'\nentries=[]\nfor line in open(f,errors='replace'):\n    try: e=json.loads(line)\n    exc"
+  }
+ ]
+}

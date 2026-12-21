@@ -1,0 +1,22 @@
+an orchestrating session: hundreds of auto-approval notes from subagent calls (no tool row, or a few far away) draw no row at all; other notes stay
+cheat sheet: no Shift+Tab claim, every coding key is listed, Mod . says coding sessions
+checked-in browser-extension crewmate-engine.js matches the generator
+core owns every Settings page label; plugins only join pages that exist
+cwd is never sent by the client: the shell start body carries no folder, so the server resolves it from the session record
+desktop descriptors keep their registration order
+every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read
+every app shortcut leaves a page for the app, from the one list in shared/appChords.ts
+every registry id is marked in the renderer exactly once, and nothing else is
+every relative import, export and dynamic import resolves to a file
+every useEvents call site in a view that can stay mounted hidden is gated on `enabled`
+everyday settings are the task pages, and the core five keep one plain line each
+no owner-facing string names a page that was removed
+pageCsp adds only the remote origin
+pageCsp dev variant allows inline scripts and the HMR websocket
+pass is hidden in every mode; Bot-to-Bot cards are visible in simple mode
+pop-out channel set covers every desktop method the viewer tree calls and no privileged ones
+resolveServer: local vs remote
+scroll: positions are saved by tree path and put back, even when content arrives late
+serve: version warning + nonzero exit still succeeds when proxy is on
+surfaces exist for exactly the old panel/settings owners
+the page shows the settings and Claude Code setup outside Dev mode; Dev mode changes only the status line

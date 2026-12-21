@@ -1,0 +1,80 @@
+# Independent check: chrome-behavior, 75 rows, build 68a506a21
+
+Method: read-only, code read from git objects of 68a506a21. No tests run. Paths relative to packages/desktop/src. Format: id | agree | my status | evidence.
+Result: 68 agree, 7 disagree (009, 013, 020, 030, 032, 103, 118).
+
+- chrome-behavior-001 | agree | DONE | webTab.ts:138 openBrowserWindow, Stage.tsx:103 new-window listener, appMenu.ts:122; privateProfile.test.ts and privateAllow.test.ts cover Private isolation (downloads, perms, zoom, popups, favicons). Cmd+Opt+N is the window chord, not Chrome's Cmd+N and Cmd+Shift+N. Opening a window itself has no test beyond popOut.test.ts "tab windows".
+- chrome-behavior-002 | agree | DONE_UNTESTED | context.tsx close-focus {web}, Stage.tsx close-focus handler calls window.close() when the last web tab closes; no test of that path.
+- chrome-behavior-006 | agree | DONE | Stage.tsx Ctrl+Shift+PageUp/Down emit strip-act move-left/right; browserTabs.test.ts "planTabDrop and nudgeTab". Chord handler itself untested.
+- chrome-behavior-007 | agree | DONE | TabSearch.tsx opened by webMeaning search; webChords.test.ts "tab search matches every word" and "in a web tab Chrome keys win". Search chord forwarded because Mod+Shift+A is an app chord.
+- chrome-behavior-008 | agree | DONE_UNTESTED | BrowserStrip.tsx:273 case duplicate, :450 menu entry; Tab menu has Duplicate. No test.
+- chrome-behavior-009 | DISAGREE | DONE_UNTESTED | The claim "P47 left it out" is stale. BrowserStrip.tsx:274 case 'split-copy' opens newWebTab of the same URL and splits it; :451 menu entry "Split with a copy". No test, no chord (Chrome's Cmd+Opt+N not bound).
+- chrome-behavior-010 | agree | NO_PACKAGE_BY_DESIGN | No package in PARITY-BACKLOG(-2) or DECISIONS names it; horizontal strip only. Premise holds.
+- chrome-behavior-011 | agree | DONE | webMeaning history, WebTab.tsx onKey goBack/goForward; webChords.test.ts. The note "no RTL mirroring" is wrong: WebTab.tsx flips back/forward when document dir is rtl.
+- chrome-behavior-013 | DISAGREE | PARTIAL | The toolbar Home button honours settings.homepage (WebToolbar.tsx:131), but the Cmd+Shift+H chord (WebTab.tsx onKey) and the menu/Tab "home" action (WebTab.tsx onNav) always emit new-tab and ignore the homepage setting. No test.
+- chrome-behavior-014 | agree | DONE | WebTab openAddr on Cmd+L; AddressBar.tsx:87 onFocus select(); e2e/pr/feat-omnibox-row.spec.ts asserts select-all and Cmd+L focus (e2e, not run).
+- chrome-behavior-015 | agree | PARTIAL | index.ts openHtmlFile dialog filters html/htm only; webUrl.ts refuses file:. Cmd+O is layout.
+- chrome-behavior-017 | agree | DONE | webGuard.ts:54 forwardsKey forwards only app chords; webGuard.test.ts "editing keys, zoom, Esc ... stay with the page".
+- chrome-behavior-018 | agree | DONE_RED | find/findnext/findprev/findsel in appChords.ts; WebTab findAct, openFind; menu Find submenu. Only chord-forwarding test is the known-red webGuard "every app shortcut leaves a page" (i21-m-desktop.names:13). webChords.test.ts does not cover find.
+- chrome-behavior-020 | DISAGREE | DONE_UNTESTED | Chords exist (Mod+Y, Mod+D, Mod+Shift+D, Mod+Alt+B, Mod+Shift+J in appChords.ts; Stage.tsx handlers; Clear Browsing Data menu item). Cited tests only prove menu items exist (appMenu.test.ts) and the bookmarks menu tree; the chord to action handlers have no test and page forwarding rests on the red test.
+- chrome-behavior-023 | agree | DONE_UNTESTED | appMenu.ts Edit menu roles undo, redo, cut, copy, paste, pasteAndMatchStyle, delete, selectAll; no test checks them.
+- chrome-behavior-024 | agree | NO_PACKAGE_BY_DESIGN | No package names it; toolbar is part of tab content. Not refuted.
+- chrome-behavior-026 | agree | DONE | appMenu.ts:109-118 Settings, Clear Browsing Data, Import Bookmarks and Settings, Warn Before Quitting (pref:warn-quit handled in context.tsx:414). Tests are shape-level only.
+- chrome-behavior-030 | DISAGREE | PARTIAL | appMenu.ts:180-183 History menu has Back, Forward, Show Full History, Downloads only. Chrome's menu (spec line 53) also has Home, Recently Closed submenu and a visited-recents list; none exist (no Recently Closed menu item anywhere).
+- chrome-behavior-032 | DISAGREE | PARTIAL | Audit reason "needs Google profiles" is stale: webProfiles.ts has named profiles; TopRail.tsx:58-60 offers "New tab in <profile>" and Open link as <profile>. No menu-bar Profiles menu or switcher, so PARTIAL rather than not applicable.
+- chrome-behavior-035 | agree | DONE | appMenu.ts help menu: Tabs Help, Keyboard Shortcuts, Check for Updates, Report an Issue, Reveal Logs; role help gives the native search field. appMenu.test.ts checks Help role.
+- chrome-behavior-036 | agree | DONE_UNTESTED | webBar.ts webMoreItems: Back, Forward, Find, Reload, Print, zoom in/out/actual, Save, Inspect, New window, New private window, Bookmarks, History, Downloads, Settings. No Help or New tab entry. No test.
+- chrome-behavior-037 | agree | DONE_UNTESTED | toprail.css:43-44 232px, 35px active, hover radius up to 10; close button is 24px vs Chrome 16. Static.
+- chrome-behavior-039 | agree | DONE_UNTESTED | toprail.css:44 min-width 32, :47 active min 56.
+- chrome-behavior-040 | agree | DONE_UNTESTED | container queries at 72, 83, 107 and 64 in toprail.css:64-69; thresholds differ from Chrome 68.
+- chrome-behavior-042 | agree | DONE_UNTESTED | stripMotion.ts:35 holdWidths, releaseWidths on strip mouseleave (BrowserStrip.tsx:340); no test.
+- chrome-behavior-043 | agree | DONE_UNTESTED | BrowserStrip.tsx:144-145 select on mousedown, middle click closes.
+- chrome-behavior-045 | agree | DONE | Tab onSelect range/toggle, sel set; browserTabs.test.ts "multi-select: shift ranges ..., cmd toggles, menu actions cover the selection".
+- chrome-behavior-049 | agree | DONE | TabMenu: New tab to the right, Reload, Hard reload, Duplicate, Mute, Add to group, Open in new window, Close others/right; browserTabs.test.ts "tabsToClose" and multi-select. No Reading list.
+- chrome-behavior-051 | agree | DONE | TopRail.tsx:65 new-tab-btn; tabstripPlusToolGroup.test.ts is a source-regex test of the + button.
+- chrome-behavior-053 | agree | DONE_UNTESTED | BrowserStrip.tsx:341 onDrop reads text/uri-list, opens http(s) via openWebTab. No test.
+- chrome-behavior-054 | agree | DONE | webMenuLogic.ts link group (new tab, window, incognito, profile, save link, copy, highlight); webMenuLogic.test.ts "link, image and selection groups" and "link menu: incognito ...".
+- chrome-behavior-056 | agree | DONE | selection group has Copy, Search, Go to URL, Translate selection, Print; test "P36 groups". The note "no Translate" is stale.
+- chrome-behavior-057 | agree | DONE | page group Back/Forward/Reload/Save/Print/Translate page/View page source/Inspect; tests "blank page" and "P36 groups". Note "no Translate" is stale; no Cast/Lens.
+- chrome-behavior-058 | agree | DONE | editable group, Add to dictionary, writing direction, emoji; tests "editable" and "P36 rest".
+- chrome-behavior-060 | agree | DONE | webMenu.ts native Menu.popup; test "every id the page menu can produce has an action".
+- chrome-behavior-061 | agree | DONE | webGuard.ts popupDecision (shift-click popup window, background-tab, foreground tab); webGuard.test.ts "popups". Opt-click download has no handler (save-to-disk not referenced), unverified.
+- chrome-behavior-062 | agree | DONE | AddressSuggest.tsx:141-151 omniOpen; omniEnter.test.ts "modified Enter".
+- chrome-behavior-063 | agree | DONE | popups.ts, popupPolicy.ts; popupPolicy.test.ts, webGuard.test.ts popups, privatePopupAllow.test.ts.
+- chrome-behavior-064 | agree | DONE | AddressBar.tsx:87 el.select() on focus; e2e feat-omnibox-row asserts selected all.
+- chrome-behavior-066 | agree | DONE | omniSuggest.ts completion; omniSuggest.test.ts "typing a prefix ... completes it inline", "inline completes the host"; addrSuggest.test.ts suffixOf.
+- chrome-behavior-068 | agree | DONE | webTarget; omniEnter.test.ts "a leading ? forces a search".
+- chrome-behavior-070 | agree | DONE | AddressSuggest.tsx omniOpen/dotCom; omniEnter.test.ts "modified Enter".
+- chrome-behavior-072 | agree | DONE_UNTESTED | AddressBar.tsx:56-72 context menu with Paste and go / Paste and search; omnibox.ts clipboardText. No test.
+- chrome-behavior-073 | agree | DONE_UNTESTED | addressbar.css:2 .ab height 34px. Static.
+- chrome-behavior-076 | agree | DONE | BookmarkStar.tsx rendered by WebToolbar.tsx:134, bubble with Name, Folder, Remove, Done; bookmarks.test.ts "the star finds a page under any spelling". Bubble UI itself untested.
+- chrome-behavior-077 | agree | DONE_UNTESTED | AddressBar.tsx dragUrl sets text/uri-list on a draggable icon wrapper. No test.
+- chrome-behavior-078 | agree | DONE_UNTESTED | addressbar.css:44 buttons 34px round; Home button optional (WebToolbar.tsx:131). Toolbar row is 46px (:43) but the spec only gives button height 34. Static.
+- chrome-behavior-079 | agree | DONE_UNTESTED | WebToolbar.tsx reload button: held/shift hard reload, right-click reloadMenu (Reload, Hard reload, Empty cache and hard reload). No test.
+- chrome-behavior-080 | agree | DONE_UNTESTED | WebToolbar.tsx press() long-press 500ms and context menu list navigation history (hist.list/goTo). No test.
+- chrome-behavior-081 | agree | DONE_UNTESTED | window.ts:131-133 win.on('swipe') and app-command send web:nav; fires only when macOS swipe between pages is enabled.
+- chrome-behavior-082 | agree | DONE_UNTESTED | stage.css:114-116 .web-load bar, WebTab.tsx:680, tab spinner .bs-spin in BrowserStrip.tsx. No test.
+- chrome-behavior-084 | agree | DONE_UNTESTED | WebTab.tsx:686-687 previous/next match buttons. No test.
+- chrome-behavior-085 | agree | DONE_UNTESTED | WebTab.tsx findAct (next/prev/sel), shared lastFind, closeFind keepSelection. findDodge.test.ts covers only the bar dodge.
+- chrome-behavior-087 | agree | DONE_UNTESTED | webZoom.ts per-host levels in web-zoom.json, restore on navigate; Private and Bot not saved. Only source-regex test of wiring.
+- chrome-behavior-088 | agree | DONE_UNTESTED | webZoom.ts tell() sends percent; WebToolbar.tsx zoom chip with Zoom in, out, Reset.
+- chrome-behavior-089 | agree | DONE_UNTESTED | webZoom.ts setVisualZoomLevelLimits(1,3) and zoom-changed (Ctrl/Cmd+wheel).
+- chrome-behavior-091 | agree | DONE | downloads.ts pause/resume/alwaysOpen handlers; DownloadRowView.tsx pause button and "Always open files of this type"; downloads.test.ts "prefs" and "rows".
+- chrome-behavior-092 | agree | NO_PACKAGE_BY_DESIGN | No dangerous-download warning in downloads.ts, shared/downloads.ts or the UI; downloads.test.ts only limits which types open. No package names it.
+- chrome-behavior-093 | agree | DONE | DownloadsPage.tsx (search, grouped by day, clear), Mod+Shift+J in Stage.tsx; downloads.test.ts "Downloads page: search ... grouped by day".
+- chrome-behavior-096 | agree | DONE | siteInfo.tsx BlockedPerms crossed-out icons with allow/keep blocking; siteInfo.test.ts "blocked kinds".
+- chrome-behavior-097 | agree | DONE | SiteInfo.tsx page-info popover: connection, per-site permissions, Reset, Clear site data; siteInfo.test.ts covers the logic only.
+- chrome-behavior-100 | agree | DONE | pageDialogs.ts app.on('login') sheet; pageDialogs.test.ts authTitle, authStatus (sheet untested).
+- chrome-behavior-101 | agree | DONE_UNTESTED | pageDialogs.ts installLeavePrompt will-prevent-unload with Leave/Stay. No test.
+- chrome-behavior-102 | agree | DONE_UNTESTED | pageDialogs.ts confirmQuit, index.ts:345 before-quit. No test.
+- chrome-behavior-103 | DISAGREE | DONE | The claim "no test" is wrong: test/links.test.ts imports external.ts and covers promptableScheme, externalAllowed (origin-exact), withExternalAllowed, externalDetail; privateProfile.test.ts checks the Private allow list. confirmExternal in pageDialogs.ts (Open/Cancel, always allow) is called from web.ts:108,110. The dialog itself is native and untested.
+- chrome-behavior-105 | agree | DONE | certProceed.ts, WebTab proceedUnsafe with thisisunsafe; certProceed.test.ts (5 tests) and certErrorGuard.test.ts.
+- chrome-behavior-106 | agree | NO_PACKAGE_BY_DESIGN | Needs Google Safe Browsing; no package names it.
+- chrome-behavior-108 | agree | DONE | WebTab web-esc-hint, lockHint.ts; lockHint.test.ts (2 tests); .native-fs hot zone in addressbar.css:102.
+- chrome-behavior-110 | agree | DONE_UNTESTED | webGuard.ts:18 plugins: true; webGuard.test.ts:20 asserts the pref only. Viewer toolbar unverified live.
+- chrome-behavior-112 | agree | PARTIAL | webMenu.ts viewSource writes a temp .txt and opens it in the default editor; no view-source tab; DevTools detached, dock not remembered. devKeyAction tested.
+- chrome-behavior-113 | agree | DONE | BookmarksBar.tsx rendered in WebTab.tsx:679 and NewTabPage; webMeaning bookbar; bookmarks.test.ts "the bar shows what fits".
+- chrome-behavior-114 | agree | DONE | HistoryDialog.tsx modal with search, per-row delete, Clear history, scope toggle; chromeOwner.test.ts historyList and forgetVisit. A modal, not a tab; no multi-select delete.
+- chrome-behavior-116 | agree | PARTIAL | NewTabPage.tsx has no most-visited tile grid and no Customize (searched tile, topSites, customize); openBox.test.ts covers rows only.
+- chrome-behavior-118 | DISAGREE | PARTIAL | BrowserStrip.tsx:289 dropFile opens only HTML and PDF (isDropPageName); other file types do nothing, and drops on page content do nothing (the note admits this). Untested.
+- chrome-behavior-120 | agree | NO_PACKAGE_BY_DESIGN | Google account sync; no package names it.

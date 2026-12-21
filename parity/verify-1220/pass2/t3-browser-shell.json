@@ -1,0 +1,274 @@
+[
+ {
+  "row": "browser-preview-03",
+  "title": "Address bar URL or search resolution",
+  "pkg": "P50",
+  "evidence": "D/shared/webUrl.ts:40-41; searchSuggest.ts:9-10; BrowserSettings.tsx:71-76",
+  "test": "omniEnter.test.ts: the Custom engine uses the owner template; Kagi and Ecosia are built in",
+  "note": "Default engine stays Google, not DuckDuckGo"
+ },
+ {
+  "row": "browser-preview-05",
+  "title": "Per-project browsing history",
+  "pkg": "P53",
+  "evidence": "D/main/chromeOwnerLogic.ts:13 botIds; privateSession.ts",
+  "test": "chromeOwner.test.ts per-project history: a visit is filed under the Bot whose tab made it",
+  "note": "Private profile gives incognito"
+ },
+ {
+  "row": "browser-preview-07",
+  "title": "Dev server discovery",
+  "pkg": "P57",
+  "evidence": "S/plugins/boathouse-browser/servers.ts:34; NewTabPage.tsx:62,85,192",
+  "test": "servers.test.ts list drops system listeners and marks servers under this one as ours",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-09",
+  "title": "Script preview URL and auto-open",
+  "pkg": "P12",
+  "evidence": "R/plugins/claude-code/tab/Details.tsx:78,332; viewApi.ts:22",
+  "test": "projectactions.test.ts finds the preview url a command printed",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-11",
+  "title": "Page zoom",
+  "pkg": "P34",
+  "evidence": "D/shared/webZoom.ts; main/webZoom.ts; webBar.ts:65; appMenu.ts:153",
+  "test": "webGuard.test.ts zoom keys step through Chrome's list (25..500)",
+  "note": "Replaced app-wide zoom, see desktop-shell-04"
+ },
+ {
+  "row": "browser-preview-13",
+  "title": "Device toolbar and responsive viewport",
+  "pkg": "P56",
+  "evidence": "R/components/WebTab.tsx:558-701",
+  "test": "devicebar.test.ts there are 17 presets and a setting names one",
+  "note": "Other-client visibility left out"
+ },
+ {
+  "row": "browser-preview-15",
+  "title": "Open in system browser",
+  "pkg": "none",
+  "evidence": "R/lib/webBar.ts:54; Markdown.tsx:227",
+  "test": "E/feat-open-in-chrome.spec.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-25",
+  "title": "Site permission and safety prompts",
+  "pkg": "P52 and P98",
+  "evidence": "D/main/certProceed.ts; pageDialogs.ts:22-27 beforeunload; external.ts",
+  "test": "certProceed.test.ts cert exceptions are keyed on host, port, certificate fingerprint and error",
+  "note": "beforeunload sheet untested"
+ },
+ {
+  "row": "browser-preview-29",
+  "title": "Load-failure page",
+  "pkg": "none",
+  "evidence": "WebTab.tsx:375,725",
+  "test": "pageDialogs.test.ts errCode reads the Chrome code",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-30",
+  "title": "Crash recovery",
+  "pkg": "P48",
+  "evidence": "WebTab.tsx:358-363 crashPlan",
+  "test": "tabLive.test.ts crashPlan backs off, gives up after 3 in 30 s",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-33",
+  "title": "Separate preview window",
+  "pkg": "P63",
+  "evidence": "R/lib/popout.ts:6 APP_POP_TYPES chat, code, web",
+  "test": "popOut.test.ts chat, session and tab windows; popFront.test.ts",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-40",
+  "title": "Agent tab tools",
+  "pkg": "none",
+  "evidence": "S/plugins/boathouse-browser/tool.ts:30",
+  "test": "tabs.test.ts tab_new past the cap closes the least recently used tab",
+  "note": ""
+ },
+ {
+  "row": "browser-preview-43",
+  "title": "Agent JavaScript evaluation",
+  "pkg": "none",
+  "evidence": "tool.ts:43 evaluate own tabs only",
+  "test": "E/feat-browser-preview-drive.spec.ts:328",
+  "note": "e2e only"
+ },
+ {
+  "row": "browser-preview-44",
+  "title": "Agent handling of dialogs, file pickers and downloads",
+  "pkg": "P88",
+  "evidence": "S/plugins/boathouse-browser/download.ts; botRelayShim.ts:213-218",
+  "test": "botDownloads.test.ts; botRelayShim.test.ts:492",
+  "note": "Approval card per download (Q4)"
+ },
+ {
+  "row": "desktop-shell-01",
+  "title": "Frameless main window with app-drawn title bar",
+  "pkg": "P07",
+  "evidence": "D/main/frame.ts:41; R/App.tsx:86",
+  "test": "display-settings.test.ts titleWithStatus",
+  "note": "Win/Linux overlay not visible on this Mac"
+ },
+ {
+  "row": "desktop-shell-02",
+  "title": "Window position, size and maximized restore",
+  "pkg": "P07",
+  "evidence": "D/main/windowLifecycle.ts:7,11",
+  "test": "windowLifecycleLogic.test.ts restore keeps visible bounds, drops off-screen or tiny ones",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-06",
+  "title": "Quit confirmation",
+  "pkg": "P07",
+  "evidence": "D/main/windowLifecycle.ts:52 holdToQuit",
+  "test": "windowLifecycleLogic.test.ts hold-to-quit: single press shows the hint",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-07",
+  "title": "Graceful shutdown and app lifecycle",
+  "pkg": "none",
+  "evidence": "D/main/index.ts:338; signalQuit.ts",
+  "test": "signalQuit.test.ts signal quits, then force-exits with 128+signo",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-08",
+  "title": "Single instance and release-channel switch prompt",
+  "pkg": "none",
+  "evidence": "index.ts:231-234; updaterLogic.ts onWrongTrack",
+  "test": "updaterLogic.test.ts tracks: Nightly follows prereleases",
+  "note": "Instance lock untested"
+ },
+ {
+  "row": "desktop-shell-10",
+  "title": "Cross-window behaviour for pop-outs",
+  "pkg": "P63",
+  "evidence": "shared composer drafts; webZoom.ts:46",
+  "test": "composerDrafts.test.ts a draft written by another window is kept",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-11",
+  "title": "Right panel with tabbed surfaces",
+  "pkg": "P102",
+  "evidence": "claude-code/tab/surfaces.ts:16-24; IssuesTab.tsx; DeviceTab.tsx:145",
+  "test": "panelSurfaces.test.ts the panel + lists every surface and says why one cannot open",
+  "note": "Android tab out of scope (Q8)"
+ },
+ {
+  "row": "desktop-shell-12",
+  "title": "Panel layout controls in the title bar",
+  "pkg": "none",
+  "evidence": "R/components/TopRail.tsx:91-93",
+  "test": "E/fix-top-rail-mode-buttons.spec.ts the two other layouts are buttons",
+  "note": "Look not settled by static check"
+ },
+ {
+  "row": "desktop-shell-15",
+  "title": "Narrow-window sheet layout",
+  "pkg": "none",
+  "evidence": "R/components/Stage.tsx:54-85 NARROW 960",
+  "test": "layoutKeys.test.ts narrowView keeps the layout and only adds the chat drawer",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-16",
+  "title": "Right-panel tab management",
+  "pkg": "P47",
+  "evidence": "BrowserStrip.tsx:144,450-460",
+  "test": "browserTabs.test.ts tabsToClose; selectRange line 138",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-18",
+  "title": "Reopen closed tab",
+  "pkg": "none",
+  "evidence": "stage.ts reopen; BrowserStrip.tsx:271",
+  "test": "stage.test.ts reopen brings back the newest closed tab of this Bot",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-24",
+  "title": "Native context menus for app items",
+  "pkg": "P54",
+  "evidence": "ipc.ts:380; main/nativeMenu.ts",
+  "test": "nativeMenu.test.ts native menu data: groups and checks carry over",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-25",
+  "title": "Text, link and image context menu",
+  "pkg": "P36",
+  "evidence": "D/main/webMenu.ts:91-126",
+  "test": "webMenuLogic.test.ts app text menu (NM-018)",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-28",
+  "title": "App deep links",
+  "pkg": "P61",
+  "evidence": "D/main/links.ts; index.ts:238-244",
+  "test": "links.test.ts draft and signin cases",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-30",
+  "title": "Open a folder in the running app from the terminal",
+  "pkg": "P64",
+  "evidence": "D/main/remote.ts:54; index.ts:244",
+  "test": "devices.test.ts:109 parseCodeLink",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-35",
+  "title": "Unread badge and bring-to-front",
+  "pkg": "none",
+  "evidence": "D/main/tray.ts:41",
+  "test": "main.test.ts badgeLabel; unreadWatcher.test.ts",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-41",
+  "title": "Window security policy",
+  "pkg": "none",
+  "evidence": "window.ts:61,71; webGuard.ts",
+  "test": "webGuard.test.ts allowed and blocked top-level addresses; attach: preferences are overwritten",
+  "note": "Main-window handlers untested"
+ },
+ {
+  "row": "desktop-shell-45",
+  "title": "Automatic recovery from page crashes and wake",
+  "pkg": "P48",
+  "evidence": "windowLifecycle.ts:30-33; WebTab.tsx:358",
+  "test": "windowLifecycleLogic.test.ts reload backs off then gives up",
+  "note": "Wake-from-sleep reload not found"
+ },
+ {
+  "row": "desktop-shell-46",
+  "title": "Full screen handling",
+  "pkg": "none",
+  "evidence": "window.ts:127-130",
+  "test": "E/fix-fullscreen-back-arrow.spec.ts",
+  "note": ""
+ },
+ {
+  "row": "desktop-shell-48",
+  "title": "Update checks from the menu",
+  "pkg": "P75",
+  "evidence": "appMenu.ts:110,189; updaterLogic.ts dialogFor",
+  "test": "updaterLogic.test.ts dialogFor cases",
+  "note": "Real feed unverified"
+ }
+]

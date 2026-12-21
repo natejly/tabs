@@ -1,0 +1,146 @@
+[
+ {
+  "row": "chrome-visual-002",
+  "title": "Traffic lights box",
+  "pkg": "P67",
+  "evidence": "main/frame.ts:15,19,28-35 x=20,y=12 centre 19; macOS 26 x=12,y=10",
+  "test": "frame.test.ts same test (asserts both positions)",
+  "note": "Real position needs a Mac to see."
+ },
+ {
+  "row": "chrome-visual-009",
+  "title": "Strip and tab height",
+  "pkg": "P67",
+  "evidence": "main/frame.ts:17 41; toprail.css:44 tab 28 tall margin-bottom 7; active 35",
+  "test": "frame.test.ts 'traffic lights sit left...' (asserts 41)",
+  "note": "Tab 28/35 heights CSS only."
+ },
+ {
+  "row": "chrome-visual-011",
+  "title": "Tab overlap",
+  "pkg": "P67",
+  "evidence": "toprail.css:37 .bs-scroll gap 6px",
+  "test": "frame.test.ts same test",
+  "note": "none"
+ },
+ {
+  "row": "chrome-visual-012",
+  "title": "Minimum tab widths",
+  "pkg": "P67",
+  "evidence": "toprail.css:44 min-width 32; :47 active 56",
+  "test": "frame.test.ts same test",
+  "note": "Below 32 the strip scrolls."
+ },
+ {
+  "row": "chrome-visual-013",
+  "title": "Pinned tab width",
+  "pkg": "P96",
+  "evidence": "browserstrip.css:132 flex 0 0 64px; browserTabs.ts isPinnedTab/pinnedFirst",
+  "test": "browserTabs.test.ts 'pinned tabs lead the strip and survive close others'",
+  "note": "64px CSS only; old by-design cut superseded by DECISIONS answer 2."
+ },
+ {
+  "row": "chrome-visual-020",
+  "title": "Separator hide rules",
+  "pkg": "P67",
+  "evidence": "toprail.css:72-76; BrowserStrip.tsx:166 SEPARATORS_HIDE_AT=20, data-many",
+  "test": "frame.test.ts 'tab strip metrics follow Chrome...' (asserts data-many rule and SEPARATORS_HIDE_AT = 20)",
+  "note": "150ms fade on neighbour hover."
+ },
+ {
+  "row": "chrome-visual-032",
+  "title": "Attention dot, discard ring, crash",
+  "pkg": "P48",
+  "evidence": "browserstrip.css:26-33 dot, :142 discard ring, :85 sad icon",
+  "test": "tabLive.test.ts 'crashPlan backs off, gives up after 3 in 30 s, forgives old crashes'",
+  "note": "1s crash rise animation not built."
+ },
+ {
+  "row": "chrome-visual-033",
+  "title": "Audio and alert indicators",
+  "pkg": "P48",
+  "evidence": "browserstrip.css:86-92 speaker (click mutes), recording dot; useAlert",
+  "test": "tabLive.test.ts 'alertPhase holds an ended alert 5 s, fades it for 1 s, then drops it'",
+  "note": "Recording dot reflects allowed grant, not live use (no Electron event)."
+ },
+ {
+  "row": "chrome-visual-038",
+  "title": "Multi-selected tab colour",
+  "pkg": "P47",
+  "evidence": "browserstrip.css:136-137 ring over hover fill; BrowserStrip.tsx selectRange/toggleSelect",
+  "test": "browserTabs.test.ts 'multi-select: shift ranges in strip order, cmd toggles, menu actions cover the selection'",
+  "note": "Accent ring, not 60% fill."
+ },
+ {
+  "row": "chrome-visual-042",
+  "title": "Tab drag thresholds",
+  "pkg": "P49",
+  "evidence": "stripMotion.ts:48-50 DRAG_MIN 10, DRAG_STEP 16, DETACH_MAGNET 15; BrowserStrip.tsx:245-256 popOutApp",
+  "test": "stripMotion.test.ts 'drag: 10 px starts it, 15 px above or below the strip detaches'",
+  "note": "16px step not asserted; detach window opens at saved bounds."
+ },
+ {
+  "row": "chrome-visual-045",
+  "title": "Tab reorder animation",
+  "pkg": "P49",
+  "evidence": "stripMotion.ts:53-80 dropSlot, shiftSigns, previewShift, playFlip",
+  "test": "stripMotion.test.ts 'dropSlot keeps pinned and unpinned apart; shiftSigns slides the tabs the drop passes'",
+  "note": "Dragged tab is the native drag image, not an in-strip tile."
+ },
+ {
+  "row": "chrome-visual-057",
+  "title": "Hover card show delay",
+  "pkg": "P32",
+  "evidence": "hoverCard.ts:2 cardDelay; Tooltip.tsx:16-18 CARD_GRACE 500ms",
+  "test": "hoverCard.test.ts 'card delay runs 300 ms at pinned width to 800 ms at standard width, clamped'",
+  "note": "Grace 500ms vs Chrome 300."
+ },
+ {
+  "row": "chrome-visual-078",
+  "title": "Site-info icon",
+  "pkg": "P51",
+  "evidence": "SiteInfo.tsx:30 tune-glyph button opens bubble (connection, permissions, reset, clear data)",
+  "test": "siteInfo.test.ts 'site info: https secure, plain http labelled, localhost not, other schemes none'",
+  "note": "28px circle vs 24."
+ },
+ {
+  "row": "chrome-visual-081",
+  "title": "Page-action icons",
+  "pkg": "P51",
+  "evidence": "BookmarkStar.tsx:42; WebToolbar.tsx:113 zoom and popup chips; SiteInfo.tsx BlockedPerms",
+  "test": "bookmarks.test.ts 'the star finds a page under any spelling of its address'",
+  "note": "No share or install icons."
+ },
+ {
+  "row": "chrome-visual-091",
+  "title": "Bookmarks bar",
+  "pkg": "P94",
+  "evidence": "BookmarksBar.tsx; bookmarksbar.css:2 34 tall; Cmd+Shift+B View check",
+  "test": "bookmarks.test.ts 'the bar shows what fits and keeps room for the chevron when something is left out'; bookmarksMenu.test.ts 'only the Bookmarks menu and the View check change'",
+  "note": "Old by-design cut superseded by DECISIONS Q7."
+ },
+ {
+  "row": "chrome-visual-099",
+  "title": "Find bar animation and dodge",
+  "pkg": "P33",
+  "evidence": "WebTab.tsx:378 coversMatch flips bar left; stage.css:122-126 120ms fade+6px drop",
+  "test": "findDodge.test.ts 'find bar dodges a match under it or within 5px, not a far one'",
+  "note": "Slide is 6px, not its own height."
+ },
+ {
+  "row": "chrome-visual-100",
+  "title": "Download toolbar button",
+  "pkg": "P70",
+  "evidence": "DownloadsButton.tsx:18; downloads.css:1-4 ring and dot",
+  "test": "downloads.test.ts 'toolbar button: shown while running, unseen or within an hour; gone after; hideIn says when'",
+  "note": "none"
+ },
+ {
+  "row": "chrome-visual-118",
+  "title": "Hover card and bubble timings",
+  "pkg": "P32",
+  "evidence": "hoverCard.ts:2; Tooltip.tsx:20 slide 200; linkBubble.ts:4; downloads.ts:76",
+  "test": "hoverCard.test.ts 'card delay runs 300 ms at pinned width to 800 ms at standard width, clamped'; linkBubble.test.ts 'wide and toast timings follow Chrome'; downloads.test.ts 'the bubble opens only for a running download that began after the toolbar did'",
+  "note": "Status bubble fades not built (row 107)."
+ }
+]

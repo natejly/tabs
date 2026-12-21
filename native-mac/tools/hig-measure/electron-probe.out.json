@@ -1,0 +1,345 @@
+{
+ "versions": {
+  "node": "24.22.3",
+  "acorn": "8.18.0",
+  "ada": "4.0.0",
+  "amaro": "1.1.11",
+  "ares": "1.34.9",
+  "brotli": "1.2.0",
+  "cldr": "48.0",
+  "icu": "78.2",
+  "llhttp": "9.4.4",
+  "merve": "1.2.2",
+  "modules": "150",
+  "napi": "10",
+  "nbytes": "0.1.4",
+  "ncrypto": "0.0.1",
+  "nghttp2": "1.70.0",
+  "nghttp3": "",
+  "ngtcp2": "",
+  "openssl": "0.0.0",
+  "simdjson": "4.6.11",
+  "simdutf": "7.7.0",
+  "sqlite": "3.54.1",
+  "tz": "2026e",
+  "undici": "7.30.2",
+  "unicode": "17.0",
+  "uv": "1.52.1",
+  "uvwasi": "0.0.23",
+  "v8": "15.6.75.57-electron.0",
+  "zlib": "1.3.2.1-motley",
+  "zstd": "1.6.0",
+  "electron": "45.3.4",
+  "chrome": "156.0.8078.100"
+ },
+ "sys": "27.3.0",
+ "accent": "007AFFFF",
+ "defaults": {
+  "AppleAccentColor:integer": 0,
+  "AppleAccentColor:string": "",
+  "AppleAquaColorVariant:integer": 0,
+  "AppleHighlightColor:string": "",
+  "AppleShowScrollBars:string": "",
+  "AppleInterfaceStyle:string": "Dark",
+  "AppleInterfaceStyleSwitchesAutomatically:boolean": false,
+  "AppleReduceDesktopTinting:boolean": false,
+  "AppleActionOnDoubleClick:string": "Maximize",
+  "NSTableViewDefaultSizeMode:integer": 0,
+  "AppleMiniaturizeOnDoubleClick:boolean": false,
+  "AppleLiquidGlassStyle:string": "",
+  "AppleLiquidGlassTintLevel:float": 0
+ },
+ "nt": {
+  "dark": true,
+  "hc": false,
+  "inv": false,
+  "rt": false,
+  "dwc": false,
+  "src": "system",
+  "sysUI": true
+ },
+ "colors": {
+  "control-background": "#1E1E1EFF",
+  "control": "#FFFFFF3F",
+  "control-text": "#FFFFFFD8",
+  "disabled-control-text": "#FFFFFF3F",
+  "find-highlight": "#FFFF00FF",
+  "grid": "#1A1A1AFF",
+  "header-text": "#FFFFFFFF",
+  "highlight": "#B4B4B4FF",
+  "keyboard-focus-indicator": "#1AA9FF7F",
+  "label": "#FFFFFFD8",
+  "link": "#419CFFFF",
+  "placeholder-text": "#FFFFFF8C",
+  "quaternary-label": "#FFFFFF19",
+  "scrubber-textured-background": "#FFFFFFFF",
+  "secondary-label": "#FFFFFF8C",
+  "selected-content-background": "#0059D1FF",
+  "selected-control": "#3F638BFF",
+  "selected-control-text": "#FFFFFFD8",
+  "selected-menu-item-text": "#FFFFFFFF",
+  "selected-text-background": "#3F638BFF",
+  "selected-text": "#FFFFFFFF",
+  "separator": "#FFFFFF1F",
+  "shadow": "#000000FF",
+  "tertiary-label": "#FFFFFF3F",
+  "text-background": "#1E1E1EFF",
+  "text": "#FFFFFFFF",
+  "under-page-background": "#282828FF",
+  "unemphasized-selected-content-background": "#464646FF",
+  "unemphasized-selected-text-background": "#464646FF",
+  "unemphasized-selected-text": "#FFFFFFFF",
+  "window-background": "#1E1E1EFF",
+  "window-frame-text": "#FFFFFFD8"
+ },
+ "sysColors": {
+  "blue": "#0091FFFF",
+  "brown": "#B78A66FF",
+  "gray": "#98989DFF",
+  "green": "#30D158FF",
+  "orange": "#FF9230FF",
+  "pink": "#FF375FFF",
+  "purple": "#DB34F2FF",
+  "red": "#FF4245FF",
+  "yellow": "#FFD600FF",
+  "indigo": "ERR Unknown system color: indigo",
+  "teal": "ERR Unknown system color: teal"
+ },
+ "appearance": "dark",
+ "page": {
+  "colors": {
+   "AccentColor": "rgb(0, 117, 255)",
+   "AccentColorText": "rgb(255, 255, 255)",
+   "Canvas": "rgb(255, 255, 255)",
+   "CanvasText": "rgb(0, 0, 0)",
+   "LinkText": "rgb(0, 0, 238)",
+   "VisitedText": "rgb(85, 26, 139)",
+   "ActiveText": "rgb(255, 0, 0)",
+   "ButtonFace": "rgb(239, 239, 239)",
+   "ButtonText": "rgb(0, 0, 0)",
+   "ButtonBorder": "rgb(0, 0, 0)",
+   "Field": "rgb(255, 255, 255)",
+   "FieldText": "rgb(0, 0, 0)",
+   "Highlight": "rgba(128, 188, 254, 0.6)",
+   "HighlightText": "rgb(0, 0, 0)",
+   "SelectedItem": "rgb(179, 215, 255)",
+   "SelectedItemText": "rgb(0, 0, 0)",
+   "Mark": "rgb(255, 255, 0)",
+   "MarkText": "rgb(0, 0, 0)",
+   "GrayText": "rgb(128, 128, 128)",
+   "-webkit-focus-ring-color": "rgb(0, 0, 0)",
+   "-apple-system-control-accent": "rgb(0, 0, 0)",
+   "-apple-system-label": "rgb(0, 0, 0)",
+   "-apple-system-secondary-label": "rgb(0, 0, 0)",
+   "-apple-system-tertiary-label": "rgb(0, 0, 0)",
+   "-apple-system-quaternary-label": "rgb(0, 0, 0)",
+   "-apple-system-separator": "rgb(0, 0, 0)",
+   "-apple-system-control-background": "rgb(0, 0, 0)",
+   "-apple-system-selected-content-background": "rgb(0, 0, 0)",
+   "-apple-system-selected-text-background": "rgb(0, 0, 0)",
+   "-apple-system-unemphasized-selected-content-background": "rgb(0, 0, 0)",
+   "-apple-system-text-background": "rgb(0, 0, 0)",
+   "-apple-system-window-background": "rgb(0, 0, 0)",
+   "-apple-system-header-text": "rgb(0, 0, 0)",
+   "-apple-system-link": "rgb(0, 0, 0)",
+   "-apple-system-placeholder-text": "rgb(0, 0, 0)",
+   "-apple-system-find-highlight": "rgb(0, 0, 0)",
+   "-apple-system-grid": "rgb(0, 0, 0)",
+   "-apple-system-control": "rgb(0, 0, 0)",
+   "-apple-system-control-text": "rgb(0, 0, 0)",
+   "-apple-system-blue": "rgb(0, 0, 0)",
+   "-apple-system-red": "rgb(0, 0, 0)",
+   "-apple-system-green": "rgb(0, 0, 0)",
+   "-apple-system-orange": "rgb(0, 0, 0)",
+   "-apple-system-gray": "rgb(0, 0, 0)",
+   "-apple-system-fill": "rgb(0, 0, 0)",
+   "-apple-system-secondary-fill": "rgb(0, 0, 0)",
+   "-apple-system-under-page-background": "rgb(0, 0, 0)",
+   "-apple-system-selected-control": "rgb(0, 0, 0)",
+   "-apple-system-selected-menu-item-text": "rgb(0, 0, 0)",
+   "-apple-system-keyboard-focus-indicator": "rgb(0, 0, 0)",
+   "-apple-system-quaternary-fill": "rgb(0, 0, 0)",
+   "-apple-system-tertiary-fill": "rgb(0, 0, 0)"
+  },
+  "cs": {
+   "body.fontFamily": "system-ui",
+   "i.fontFamily": "system-ui",
+   "i.borderRadius": "0px",
+   "i.borderTopWidth": "2px",
+   "i.paddingTop": "1px",
+   "i.height": "15px",
+   "b.height": "21.5px",
+   "b.borderRadius": "0px",
+   "b.backgroundColor": "rgb(239, 239, 239)",
+   "b.fontSize": "13.3333px",
+   "b.fontFamily": "Arial",
+   "s.height": "19px",
+   "s.borderRadius": "0px",
+   "ta.fontFamily": "monospace",
+   "f1.fontFamily": "-apple-system",
+   "f2.fontFamily": "system-ui",
+   "f3.fontFamily": "ui-monospace",
+   "f9.fontFamily": "system-ui",
+   "f11.font": "13px system-ui",
+   "f12.font": "16px Arial",
+   "f13.font": "16px Arial",
+   "f14.font": "16px Arial",
+   "f15.font": "16px Arial",
+   "f16.font": "16px Arial",
+   "f17.font": "16px Arial"
+  },
+  "scroll": {
+   "clientW": 100,
+   "offsetW": 100,
+   "sbWidth": 0
+  },
+  "mq": {
+   "(prefers-color-scheme: dark)": true,
+   "(prefers-reduced-motion: reduce)": false,
+   "(prefers-contrast: more)": false,
+   "(prefers-reduced-transparency: reduce)": false,
+   "(forced-colors: active)": false,
+   "(inverted-colors: inverted)": false,
+   "(dynamic-range: high)": true,
+   "(color-gamut: p3)": true,
+   "(-webkit-min-device-pixel-ratio: 2)": true,
+   "(hover: hover)": true,
+   "(pointer: fine)": true
+  },
+  "dpr": 2,
+  "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.100 Electron/45.3.4 Safari/537.36",
+  "supports": {
+   "accentcolor": true,
+   "colorMix": true,
+   "lightdark": true,
+   "colorScheme": true,
+   "accentColorProp": true,
+   "fieldSizing": true,
+   "cursorGrab": true,
+   "cursorZoomIn": true,
+   "appearanceAuto": true,
+   "backdropFilter": true,
+   "cornerShape": true,
+   "scrollbar-width": true,
+   "interpolate-size": true
+  }
+ },
+ "fonts": {
+  "t": [
+   ".SF NS [.SFNS-Regular_wdth_opsz110000_GRAD_wght]"
+  ],
+  "i": [
+   ".SF NS [.SFNS-Regular_wdth_opsz110000_GRAD_wght]"
+  ],
+  "b": [
+   "Arial [ArialMT]"
+  ],
+  "s": [
+   "Arial [ArialMT]"
+  ],
+  "ta": [],
+  "f1": [
+   "Times [Times-Roman]"
+  ],
+  "f2": [
+   ".SF NS [.SFNS-Regular_wdth_opsz110000_GRAD_wght]"
+  ],
+  "f3": [
+   "Times [Times-Roman]"
+  ],
+  "f4": [
+   ".SF NS [.SFNS-Regular_wdth_opsz110000_GRAD_wght]"
+  ],
+  "f5": [
+   "Times [Times-Roman]"
+  ],
+  "f6": [
+   "Times [Times-Roman]"
+  ],
+  "f7": [
+   "Times [Times-Roman]"
+  ],
+  "f8": [
+   "Times [Times-Roman]"
+  ],
+  "f9": [
+   ".SF NS [.SFNS-Regular_wdth_opsz1A0000_GRAD_wght]"
+  ],
+  "f10": [
+   "Times [Times-Roman]"
+  ],
+  "f11": [
+   ".SF NS [.SFNS-Regular_wdth_opsz110000_GRAD_wght]"
+  ],
+  "f12": [
+   "Arial [ArialMT]"
+  ],
+  "f13": [
+   "Arial [ArialMT]"
+  ],
+  "f14": [
+   "Arial [ArialMT]"
+  ],
+  "f15": [
+   "Arial [ArialMT]"
+  ],
+  "f16": [
+   "Arial [ArialMT]"
+  ],
+  "f17": [
+   "Arial [ArialMT]"
+  ]
+ },
+ "win": {
+  "default": {
+   "bounds": {
+    "x": 600,
+    "y": 385,
+    "width": 600,
+    "height": 400
+   },
+   "content": {
+    "x": 600,
+    "y": 417,
+    "width": 600,
+    "height": 368
+   },
+   "btn": null
+  },
+  "hidden": {
+   "bounds": {
+    "x": 600,
+    "y": 321,
+    "width": 600,
+    "height": 400
+   },
+   "content": {
+    "x": 600,
+    "y": 321,
+    "width": 600,
+    "height": 400
+   },
+   "btn": null
+  },
+  "hiddenInset": {
+   "bounds": {
+    "x": 600,
+    "y": 321,
+    "width": 600,
+    "height": 400
+   },
+   "content": {
+    "x": 600,
+    "y": 321,
+    "width": 600,
+    "height": 400
+   },
+   "btn": null
+  },
+  "tlp": {
+   "x": 20,
+   "y": 20
+  }
+ },
+ "active": "b"
+}

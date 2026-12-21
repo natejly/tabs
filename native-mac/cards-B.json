@@ -1,0 +1,507 @@
+[
+ {
+  "id": "B-01",
+  "shot": "coding-session__glass-light.png",
+  "region": "Coding session header, right of tab strip (Open in VS Code, laptop, chevrons)",
+  "issue": "The session toolbar is broken: a lone \"-\" glyph, a chevron and a laptop icon sit stacked, the breadcrumb chevron wraps onto a second line under the laptop, and \"Open in VS Code\" floats unaligned above the Diff/Terminal/Files labels. Reads as an overflowing web flex row.",
+  "nativeTarget": "One 52 px unified toolbar like Xcode/Mail: icon-only buttons on one baseline, a SegmentedControl for Diff/Terminal/Files, overflow collapsed into a ... menu.",
+  "fix": "Make the header a single non-wrapping flex row with min-width 0 and an overflow menu; drop the stray \"-\" placeholder; render Diff/Terminal/Files with the shared SegmentedControl; icon buttons 28 px with 6 px radius.",
+  "files": [
+   "packages/desktop/src/renderer/src/plugins/claude-code/app.tsx",
+   "packages/desktop/src/renderer/src/plugins/claude-code/CodeAppView.tsx",
+   "packages/desktop/src/renderer/src/plugins/claude-code/surfaces.tsx",
+   "packages/desktop/src/renderer/src/ui/SegmentedControl.tsx"
+  ],
+  "severity": "high",
+  "variant": "all"
+ },
+ {
+  "id": "B-02",
+  "shot": "coding-diff__glass-dark.png",
+  "region": "Coding session, tab strip plus per-tab sub-header (right half)",
+  "issue": "Two header bars are stacked for one pane: the browser-style tab strip (with Diff tab) and a second title row \"Diff - TODO add punctuation...\" with its own close X, so every pane shows the title twice and two close buttons. Tab strip icons are clipped at the left edge and the Diff tab fades out on the right. Nothing in Finder/Xcode does this.",
+  "nativeTarget": "One tab bar; the active tab is the only title. Xcode puts the document title in the tab, no second header.",
+  "fix": "Remove the secondary pane title bar when its tab is already visible in the strip; keep it only for split panes. Fix clipping with overflow scroll arrows instead of a fade.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Stage.tsx",
+   "packages/desktop/src/renderer/src/components/StageGrid.tsx",
+   "packages/desktop/src/renderer/src/components/stage.css",
+   "packages/desktop/src/renderer/src/components/tabKinds.tsx"
+  ],
+  "severity": "high",
+  "variant": "all"
+ },
+ {
+  "id": "B-03",
+  "shot": "coding-diff__glass-dark.png",
+  "region": "Diff panel: Branch/Uncommitted/Turn/Commits row, option checkboxes, Stacked/Split",
+  "issue": "Native-looking controls are missing: segment row is plain text with a faint pill, checkboxes are four large rounded squares in a ragged two-row wrap, the \"Task base\" and \"3 lines\" selects are full-width web dropdowns with chevrons, and the Commit button wraps. File headers truncate to \"s...\" and \"src/n...\" while the Viewed checkbox is clipped at the right edge (\"Viewed\" touches the panel edge).",
+  "nativeTarget": "Xcode source-control inspector: a SegmentedControl, a Form-style list of switches/checkboxes in one column, pop-up buttons sized to their label, no clipped file names.",
+  "fix": "Use the shared SegmentedControl and Select (pop-up button style, auto width); stack options as a single-column list with 13 px native checkboxes; give file header a flex 1 min-width 0 name with a leading ellipsis and keep Viewed inside padding.",
+  "files": [
+   "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx",
+   "packages/desktop/src/renderer/src/plugins/claude-code/diff.css",
+   "packages/desktop/src/renderer/src/ui/Select.tsx",
+   "packages/desktop/src/renderer/src/ui/Checkbox.tsx"
+  ],
+  "severity": "high",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "B-04",
+  "shot": "coding-diff__glass-dark.png",
+  "region": "Diff code lines, right edge",
+  "issue": "Diff lines are cut mid-token (\"punc\", \"number\") with no horizontal scroll affordance or fade; the line-number gutter and +/- marks are mono at a different size from the code. Wrap lines is off by default so the common case is clipped.",
+  "nativeTarget": "Xcode/GitHub Desktop diff: visible horizontal scroller (overlay scrollbar), gutter in a secondary colour, consistent 12 px SF Mono.",
+  "fix": "Make the diff body overflow-x:auto with overlay scrollbars, set gutter font-size equal to code, default Wrap on narrow panels.",
+  "files": [
+   "packages/desktop/src/renderer/src/plugins/claude-code/diff.css",
+   "packages/desktop/src/renderer/src/plugins/claude-code/CodeDiff.tsx"
+  ],
+  "severity": "medium",
+  "variant": "all"
+ },
+ {
+  "id": "B-05",
+  "shot": "coding-session__glass-light.png",
+  "region": "Coding session right Details panel (Goal, Fork session, Commit, Pull requests, Usage)",
+  "issue": "Right inspector uses web form chrome: a heavy bordered \"main\" select, a bordered \"Hand to...\" select that is a different width from the first, an input with a rounded 12 px border plus a ghost \"Link\" button, and a green/grey progress bar. Row gaps and separators differ between groups, and the panel is a floating rounded card with a visible shadow.",
+  "nativeTarget": "Mac inspector (Xcode/Keynote): grouped Form sections with 11 px uppercase-ish secondary headers, controls right-aligned at one width, thin ProgressView, flush panel.",
+  "fix": "Switch the panel to a flat inspector surface with hairline section dividers; use one Select size; replace the bordered input+Link with a single capsule field with trailing button; use a 4 px native-style progress bar in the accent colour.",
+  "files": [
+   "packages/desktop/src/renderer/src/plugins/claude-code/CodeAppView.tsx",
+   "packages/desktop/src/renderer/src/components/stagepanels.css",
+   "packages/desktop/src/renderer/src/components/StagePanels.tsx",
+   "packages/desktop/src/renderer/src/ui/primitives.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light"
+ },
+ {
+  "id": "B-06",
+  "shot": "coding-session__glass-light.png",
+  "region": "Coding session composer (Message Codex, Skip permissions pill, 1 of 3 write the fix)",
+  "issue": "The composer is 40 px pill-shaped in the coding pane but the Atlas composer next to it uses a different capsule height; Skip permissions is a red-outlined pill that reads as an error. The \"1 of 3 write the fix >\" queue line floats unanchored above the composer with no background. Send button is the washed accent (disabled look) with a low-contrast arrow.",
+  "nativeTarget": "Messages composer: one capsule per window, + at left, send circle at right, state shown as a small label, not a red outline.",
+  "fix": "Align both composers to one token height; render permission mode as a quiet pop-up button with a small warning glyph; attach the progress line inside the composer top as a section header; use disabled state opacity but keep the arrow at 4.5:1.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Composer.tsx",
+   "packages/desktop/src/renderer/src/components/ComposerMode.tsx",
+   "packages/desktop/src/renderer/src/liquid-chat.css",
+   "packages/desktop/src/renderer/src/openbot.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light"
+ },
+ {
+  "id": "B-07",
+  "shot": "coding-files__solid-light.png",
+  "region": "Files view (Search files, Show ignored, icon row)",
+  "issue": "The file tree is a bare list: no source-list selection, no disclosure triangles (a thin \">\" chevron), no file-type icons beyond a generic page glyph. \"Show ignored\" is a full checkbox plus four unlabeled icon buttons in the header, and the Search files field is a boxed web input with a 2 px border that touches the panel edges.",
+  "nativeTarget": "Finder/Xcode navigator: source list with disclosure triangles, SF-style folder and file icons, search field in a capsule at the top, selected row in accent.",
+  "fix": "Use the shared Tree row with a 7 px rotating disclosure triangle, folder/file glyphs by extension, move icon buttons into a ... menu, and style the search field with the shared capsule input.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/BotFiles.tsx",
+   "packages/desktop/src/renderer/src/components/stagepanels.css",
+   "packages/desktop/src/renderer/src/plugins/claude-code/CodeAppView.tsx"
+  ],
+  "severity": "medium",
+  "variant": "solid-light"
+ },
+ {
+  "id": "B-08",
+  "shot": "coding-files__solid-light.png",
+  "region": "Files view tab strip (icon-only tabs left of the pane, doc icon far right)",
+  "issue": "In solid mode the tab strip has orphaned icon-only tabs (info, panel, monitor, split) separated by hairlines at the left, then the active tab, then an unlabeled page icon after Files with no hover label. A Mac user cannot tell what they are; spacing between them is inconsistent (1px rules vs gaps).",
+  "nativeTarget": "Safari/Xcode tab bar: titled tabs only; tools go to a toolbar with labels on hover.",
+  "fix": "Move the four utility icons into the stage toolbar (right end) as ToolbarButtons with tooltips; leave only document tabs in the strip.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Stage.tsx",
+   "packages/desktop/src/renderer/src/components/stage.css",
+   "packages/desktop/src/renderer/src/components/tabKinds.tsx"
+  ],
+  "severity": "medium",
+  "variant": "solid-light"
+ },
+ {
+  "id": "B-09",
+  "shot": "coding-terminal__glass-dark.png",
+  "region": "Terminal view output",
+  "issue": "Terminal text is plain white proportional-width mono on a grey fill with wrap mid-word (JSON cut at \"stat\"), no scrollbar, no cursor and no prompt; session tab bar has a stray tiny \"x\" ghost. Looks like a log, not Terminal.app.",
+  "nativeTarget": "Terminal.app: opaque black/white pane, SF Mono 12, block cursor, overlay scrollbar, selection highlight in accent.",
+  "fix": "Set terminal background to a distinct terminal token, wrap on chars only for long tokens, add overlay scrollbar, and render the Session/+/Scripts header as a SegmentedControl plus toolbar buttons.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/CodeTab.tsx",
+   "packages/desktop/src/renderer/src/plugins/claude-code/CodeLog.tsx",
+   "packages/desktop/src/renderer/src/components/stagepanels.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "B-10",
+  "shot": "coding-sessions-list__glass-light.png",
+  "region": "Start coding session page: Recent row (Last activity select, Search, Import)",
+  "issue": "\"Search\" is bare text with no field, \"Import\" is bare text with no button affordance, and the sort select is a large boxed web dropdown. The launcher card repo > host > select breadcrumb mixes a chevron breadcrumb with a 440 px select, and the composer inside the card has a black send button where everywhere else the send button is accent blue.",
+  "nativeTarget": "Xcode welcome / Messages new conversation: one search field, one segmented sort, accent send button.",
+  "fix": "Render Search as the shared capsule search field and Import as a bordered Button; use the shared Select compact; use the accent send token for the coding launcher send button.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/NewTabCoding.tsx",
+   "packages/desktop/src/renderer/src/components/newtabcoding.css",
+   "packages/desktop/src/renderer/src/components/CodingSessions.tsx",
+   "packages/desktop/src/renderer/src/components/CcStartOptions.tsx"
+  ],
+  "severity": "medium",
+  "variant": "all"
+ },
+ {
+  "id": "B-11",
+  "shot": "coding-sessions-list__glass-light.png",
+  "region": "Session row in Active list (\"Idle\" pill)",
+  "issue": "The Idle status is a tiny 9 px grey chip with no contrast against the card (about 2:1) and the card has no hover/selection state shown; the title is 15 px semibold in web style while Mail/Notes list rows use 13 px.",
+  "nativeTarget": "Mail list row: 13 px title, 11 px secondary, status as a coloured dot, selection in accent.",
+  "fix": "Replace the chip with a 6 px status dot plus tooltip, set the title to 13/16 and secondary to --text-2 at 4.5:1.",
+  "files": [
+   "packages/desktop/src/renderer/src/plugins/claude-code/sessions/SessionsPanel.tsx",
+   "packages/desktop/src/renderer/src/plugins/claude-code/sessions/sessions.css"
+  ],
+  "severity": "low",
+  "variant": "all"
+ },
+ {
+  "id": "B-12",
+  "shot": "browser__glass-light.png",
+  "region": "Browser area, toolbar and omnibox suggestions",
+  "issue": "Omnibox with focus draws a 2 px indigo ring (web focus ring) rather than the macOS focus ring, the URL is fully selected with a blue web highlight, and the suggestion list is a separate floating card with \"Switch to tab\" labels at 4:1 grey. The suggestion card is narrower than the field and not attached to it, and covers the page without a divider or shadow consistent with Chrome.",
+  "nativeTarget": "Safari/Chrome on macOS: 3 px accent-alpha focus ring, suggestions attached directly under the field with matching width, native selection colour.",
+  "fix": "Use the system focus ring token on the omnibox, widen suggestions to field width with attached corners and menu material, raise \"Switch to tab\" to --text-2 at 4.5:1.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Omnibox.tsx",
+   "packages/desktop/src/renderer/src/components/AddressSuggest.tsx",
+   "packages/desktop/src/renderer/src/components/addressbar.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-light"
+ },
+ {
+  "id": "B-13",
+  "shot": "browser__glass-light.png",
+  "region": "Tab strip (Harbor Notes, Docs: getting started, Pricing) and page",
+  "issue": "The active tab is a white pill shape with square-ish bottom and a hairline between inactive tabs; close x are tiny 9 px grey glyphs; tab strip height (56) differs from Chrome 41. The web page (Harbor Notes) shows raw default blue underlined links and 2000s button: that is page content, but the page bottom ends with a 10 px mismatched inset where the white page meets the window rounded corner.",
+  "nativeTarget": "Chrome macOS: 34 px tabs, rounded active tab merging into toolbar, 16 px favicon, hover-revealed close.",
+  "fix": "Match Chrome metrics via the tab tokens, bump close hit target to 16 px with hover disc, clip the web view to the window corner radius.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Stage.tsx",
+   "packages/desktop/src/renderer/src/components/stage.css",
+   "packages/desktop/src/renderer/src/components/WebTab.tsx"
+  ],
+  "severity": "low",
+  "variant": "all"
+ },
+ {
+  "id": "B-14",
+  "shot": "browser-menu__glass-dark.png",
+  "region": "Three-dot browser menu",
+  "issue": "The menu is a dark 14 px-radius card with web hover, mixed icon sets (Lucide-style) and shortcuts in tiny grey boxes with a different rounded background than macOS (which shows plain right-aligned glyphs). It holds 18 items without a submenu hierarchy and lacks section headings; the header row \"Back/Forward\" uses chevron icons that macOS menus never show.",
+  "nativeTarget": "NSMenu: no leading icons for most items, shortcuts as plain right-aligned secondary text, 8 px radius, 4 px vertical padding, accent hover highlight, submenu arrow.",
+  "fix": "Restyle Menu to the native tokens: remove shortcut chips and render plain text, drop icons except check marks, accent-filled hover, 22 px item height.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/Menu.tsx",
+   "packages/desktop/src/renderer/src/ui/primitives.css",
+   "packages/desktop/src/renderer/src/liquid-overlay.css",
+   "packages/desktop/src/renderer/src/components/BotPillMenu.tsx"
+  ],
+  "severity": "high",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "B-15",
+  "shot": "browser-tab-menu__glass-light.png",
+  "region": "Browser tab context menu with tooltip overlapped",
+  "issue": "The tab hover tooltip (\"Harbor Notes 127.0.0.1 In your bro...\") renders on top of the omnibox and menu, covering the address field, truncated mid-word and drawn as a bordered card. The menu is clipped at the top (its first items are hidden under the tooltip) and has no leading Mac-like items (New Tab to the Right, Duplicate first).",
+  "nativeTarget": "Chrome: tab-hover card appears below the tab, never while a context menu is open.",
+  "fix": "Suppress the tab tooltip while a menu is open; position it under the strip; order menu like Chrome and use native separators.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Stage.tsx",
+   "packages/desktop/src/renderer/src/components/stage.css",
+   "packages/desktop/src/renderer/src/ui/Tooltip.tsx",
+   "packages/desktop/src/renderer/src/ui/Menu.tsx"
+  ],
+  "severity": "high",
+  "variant": "glass-light"
+ },
+ {
+  "id": "B-16",
+  "shot": "browser-newtab__glass-dark.png",
+  "region": "New tab page",
+  "issue": "Searchbox has a thick indigo web focus ring; Library, Computer and Local servers lists are bare text with 20-26 px headings and thin buttons \"Stop\" in text at 3:1; the page is left-aligned with a huge gap to the right. Looks like an intranet start page, not a Safari/Chrome new tab. It lists localhost:4000 etc. as web tab content.",
+  "nativeTarget": "Safari Start Page: centred favourites grid with rounded icons, secondary section headings in 13 px bold grey.",
+  "fix": "Centre the column at 640 px max, use 13 px section headers in --text-2, turn Stop into a bordered mini Button, use the system focus ring on the search field.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/NewTabPage.tsx",
+   "packages/desktop/src/renderer/src/components/NewTabTab.tsx",
+   "packages/desktop/src/renderer/src/components/stage.css"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "B-17",
+  "shot": "browser-narrow__glass-dark.png",
+  "region": "Narrow 900x600: tab strip and sidebar",
+  "issue": "Tab titles collapse to \"Harbor Note\" with a hover-state x pill painted on the first tab, and \"Docs: getting\" is clipped without ellipsis. The Bot pill \"Atlas\" and a panel icon are jammed against the right edge, a floating bot dock handle bleeds off the right edge, and the sidebar keeps 528 px (58 %) of the window so the web page gets 1250 px of 1800 at 2x. Sidebar rows lose separators after Juniper.",
+  "nativeTarget": "Safari at narrow widths: sidebar collapses to icons below about 700 px; tab title shrinks to favicon.",
+  "fix": "Collapse the sidebar to the rail below 1000 px window width, give tabs min-width 36 px favicon-only, hide the dock handle when narrower than 1000, and clip tab labels with ellipsis.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/liquid-sidebar.css",
+   "packages/desktop/src/renderer/src/components/stage.css",
+   "packages/desktop/src/renderer/src/openbot.css"
+  ],
+  "severity": "high",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "B-18",
+  "shot": "settings-general-narrow__glass-light.png",
+  "region": "Narrow 900x600 Settings modal over window controls",
+  "issue": "The Settings modal overlaps and clips the traffic lights: the three window buttons sit on top of the modal edge and above the search field, rendered grey over the blurred backdrop. The sidebar highlight leaks out from under the modal bottom-left as a blue smear, and the last nav item \"About\" is cut off at the modal bottom without a scroll cue. The modal has no minimum margin from the window edges.",
+  "nativeTarget": "System Settings: a window of its own, or a sheet that starts below the title bar; traffic lights never covered.",
+  "fix": "Position the modal top at 44 px below the title bar (or inset 48 px from top-left), cap its height at window height minus 64, make the nav scroll with a fade, and keep the backdrop from showing the unblurred selection.",
+  "files": [
+   "packages/desktop/src/renderer/src/pages/Settings.tsx",
+   "packages/desktop/src/renderer/src/styles.css",
+   "packages/desktop/src/renderer/src/ui/Dialog.tsx"
+  ],
+  "severity": "high",
+  "variant": "glass-light"
+ },
+ {
+  "id": "B-19",
+  "shot": "settings-general__glass-light.png",
+  "region": "Settings modal frame and navigation",
+  "issue": "Settings is a 1450 px wide web dialog with a 1 px grey border, a search field that is boxed grey, a breadcrumb \"Settings > General\", and a text \"Restore defaults\" link with icon. System Settings has a source-list sidebar with rounded rows with coloured icon tiles, title in the toolbar, and no breadcrumb. The nav groups \"Agents / Connections\" use 13 px grey headers without matching spacing, and \"Tools\" has no icon so its text misaligns with siblings.",
+  "nativeTarget": "System Settings (macOS 27): translucent sidebar with a capsule search, rounded selection, icon tile per item, window title in toolbar, content in grouped inset Form.",
+  "fix": "Keep T3 modal route but draw the nav as a sidebar source list: 28 px rows, accent selected pill, consistent 20 px icon column (add the missing Tools icon), title centred in header instead of breadcrumb, Restore defaults moved into a ... menu.",
+  "files": [
+   "packages/desktop/src/renderer/src/pages/Settings.tsx",
+   "packages/desktop/src/renderer/src/styles.css",
+   "packages/desktop/src/renderer/src/pages/SettingsSearch.tsx",
+   "packages/desktop/src/renderer/src/ui/Dialog.tsx"
+  ],
+  "severity": "high",
+  "variant": "all"
+ },
+ {
+  "id": "B-20",
+  "shot": "settings-general__glass-light.png",
+  "region": "Settings rows: Open buttons, selects, groups",
+  "issue": "Rows are an off-white card with 1 px separators; controls are gray bordered web buttons (\"Open\", \"Open again\") plus a check mark in green, and selects are boxed with a solid triangle. Section titles (\"Get started\", \"Browser\") are 22 px bold while the macOS Form uses 13 px bold secondary headers. The \"Bot tabs open on\" row switches pattern to a stacked full-width select, breaking the two-column layout used above.",
+  "nativeTarget": "Form {.grouped}: labels left, controls right, 13 px type, pop-up buttons 22 px high, section headers small and secondary.",
+  "fix": "Apply one row layout (label left, control right) to every row including Bot tabs open on; scale section headers to 13 px semibold --text-2; use the shared Button and Select at macOS heights.",
+  "files": [
+   "packages/desktop/src/renderer/src/pages/settingRow.tsx",
+   "packages/desktop/src/renderer/src/pages/common.tsx",
+   "packages/desktop/src/renderer/src/pages/SettingsGetStarted.tsx",
+   "packages/desktop/src/renderer/src/ui/Button.tsx",
+   "packages/desktop/src/renderer/src/ui/Select.tsx"
+  ],
+  "severity": "medium",
+  "variant": "all"
+ },
+ {
+  "id": "B-21",
+  "shot": "settings-general__glass-light.png",
+  "region": "Settings toggles (Search suggestions, Always show full URLs)",
+  "issue": "The switches are dark charcoal pills with a dark knob when off (the knob is dark on dark), 40x24 with an inner border; on macOS the off state is a light grey track with a white knob. Off switches here look \"on\" or disabled.",
+  "nativeTarget": "NSSwitch 38x22: light grey off track, white knob, accent track when on.",
+  "fix": "Restyle the shared Switch: off track rgba(120,120,128,.32), white knob with shadow; on track accent; 38x22.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/legacy.tsx",
+   "packages/desktop/src/renderer/src/ui/primitives.css",
+   "packages/desktop/src/renderer/src/styles.css"
+  ],
+  "severity": "high",
+  "variant": "glass-light"
+ },
+ {
+  "id": "B-22",
+  "shot": "settings-appearance__solid-dark.png",
+  "region": "Settings > Appearance with Liquid Glass off",
+  "issue": "The Liquid Glass switch row shows a stray reset arrow icon beside its label, and the switch is off with a light knob on the dark track while Show Bot names uses a different (light) knob, so the same component renders two looks. The Accent row has eight 36 px swatches with a white ring selection and the first swatch (the default) is white, indistinguishable from the selection ring. Text size and Theme use a SegmentedControl with a dark pill selection that has about 1.3:1 against the track.",
+  "nativeTarget": "NSSegmentedControl with a raised light/white selected segment; colour wells as 20 px circles with the checkmark inside.",
+  "fix": "Unify the two switch renderings; make the selected segment a raised lighter fill (rgba 255 .18) with a shadow; give accent swatches a checkmark glyph and a distinct first swatch; place the reset affordance on hover only.",
+  "files": [
+   "packages/desktop/src/renderer/src/pages/Settings.tsx",
+   "packages/desktop/src/renderer/src/ui/SegmentedControl.tsx",
+   "packages/desktop/src/renderer/src/ui/primitives.css",
+   "packages/desktop/src/renderer/src/pages/settingRow.tsx"
+  ],
+  "severity": "medium",
+  "variant": "solid-dark"
+ },
+ {
+  "id": "B-23",
+  "shot": "settings-appearance__solid-dark.png",
+  "region": "Window background behind Settings (solid mode)",
+  "issue": "In solid mode the left icon rail shows a selected Settings icon with a grey rounded tile and a stray search glyph; the chat column behind the modal is darkened but its Launch crew avatar is clipped to \"Launch ...\" at 10 px, and the traffic lights sit on a different shade (black strip) than the toolbar, creating a visible band at the top.",
+  "nativeTarget": "Native title bar: one continuous material from the traffic lights to the toolbar.",
+  "fix": "Make the titlebar region use the same background as the toolbar in solid mode; shorten rail labels or hide them below 80 px; remove the search icon duplicate.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/openbot.css",
+   "packages/desktop/src/renderer/src/styles.css",
+   "packages/desktop/src/main/frame.ts"
+  ],
+  "severity": "medium",
+  "variant": "solid-dark"
+ },
+ {
+  "id": "B-24",
+  "shot": "settings-models__glass-light.png",
+  "region": "Settings > Models selects",
+  "issue": "Select text is clipped under the chevron: \"Claude Opus 5.5 (not connected\" and \"Automatic (matches your provid\" overlap the dropdown arrow. Both selects are 340 px wide while the Models on this Mac select is 390 px. \"Sign in with ChatGPT\" is a near-black button next to grey \"Check again\", mixing three button styles.",
+  "nativeTarget": "NSPopUpButton sized to its content; one primary button style per window.",
+  "fix": "Let Select auto-size to its longest item (min 140) with padding-right for the arrow, ellipsis in the middle; use the accent default button and bordered secondary buttons.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/Select.tsx",
+   "packages/desktop/src/renderer/src/ui/primitives.css",
+   "packages/desktop/src/renderer/src/components/ModelSelect.tsx",
+   "packages/desktop/src/renderer/src/pages/SettingsEngines.tsx"
+  ],
+  "severity": "high",
+  "variant": "all"
+ },
+ {
+  "id": "B-25",
+  "shot": "settings-keybindings__glass-dark.png",
+  "region": "Settings > Keybindings table",
+  "issue": "Each row has an \"Always (no condition)\" text field and an \"Unassign\" text button for every command, adding 400 px of repeated chrome; the shortcut chips use mixed widths and the key glyphs \"⌘⌥⇧D\" overflow the row on Dev mode. The search field has a 1 px white border full width unlike other inputs, and the first rows are cut at the bottom without scroll fade. The nav selection here is dark grey with 1.2:1 against the sidebar.",
+  "nativeTarget": "System Settings > Keyboard Shortcuts: two-column list, shortcut right-aligned in a recorder pill, conditions hidden in a disclosure.",
+  "fix": "Hide the condition field behind a row disclosure, show Unassign on hover, fix chip min-width with tabular glyphs, and use the capsule search field; raise nav selection to an accent fill.",
+  "files": [
+   "packages/desktop/src/renderer/src/pages/SettingsShortcuts.tsx",
+   "packages/desktop/src/renderer/src/pages/ShortcutField.tsx",
+   "packages/desktop/src/renderer/src/pages/Settings.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "B-26",
+  "shot": "settings-general__glass-light.png",
+  "region": "Settings modal over the main window (glass)",
+  "issue": "The backdrop blur is heavy (12 px+) and tints the whole window grey while the sidebar Settings button leaks through as a blue bar at bottom left; the modal itself is opaque white with a hard 1 px outline and a rounded 20 px corner, so the glass look does not carry into it despite the spec (nav and header should be glass).",
+  "nativeTarget": "macOS sheet: dimmed, un-blurred or lightly blurred parent, translucent sidebar, 1 px inner highlight.",
+  "fix": "Use a 25 % black scrim with no blur, apply the glass material to the nav column and header, remove the outline in favour of the shared rim token, and hide the selection leak by inerting the sidebar.",
+  "files": [
+   "packages/desktop/src/renderer/src/ui/Dialog.tsx",
+   "packages/desktop/src/renderer/src/ui/glass.css",
+   "packages/desktop/src/renderer/src/liquid-overlay.css",
+   "packages/desktop/src/renderer/src/pages/Settings.tsx"
+  ],
+  "severity": "medium",
+  "variant": "glass-light"
+ },
+ {
+  "id": "B-27",
+  "shot": "coding-session__glass-light.png",
+  "region": "Tool and status rows in the chat (Made a file, Failed, Write report.txt)",
+  "issue": "The tool row \"Made a file\" is brown text on a light grey at about 4.2:1, the red \"x\" glyph and \"Failed\" are a web-style outline, and \"10.5 s\" timers plus a blocked icon float at the far right with no label. Rows have inconsistent left indents (icon at x=497 vs text at x=484).",
+  "nativeTarget": "Messages/Notes: status shown as a small secondary caption, error in system red with SF Symbol exclamationmark.circle.",
+  "fix": "Move to --text-2 with 4.5:1, align icons on the 16 px grid, use a filled exclamation glyph for failed, and tooltip the timer.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/BotMessages.tsx",
+   "packages/desktop/src/renderer/src/openbot.css"
+  ],
+  "severity": "low",
+  "variant": "light"
+ },
+ {
+  "id": "B-28",
+  "shot": "coding-session__glass-light.png",
+  "region": "Sidebar selected row and focus state (window unfocused)",
+  "issue": "The selected Atlas row stays saturated accent blue while the window is inactive; native sidebars switch to a neutral grey selection when the window is not key and the traffic lights are grey, so the saturated row reads as a web app. The same applies to the dark variant.",
+  "nativeTarget": "Finder/Mail sidebar: inactive window shows grey selection (secondarySelectedControlColor).",
+  "fix": "Listen to window blur/focus (win.on blur/focus to a data attribute) and swap the selected fill to a neutral rgba on html[data-window=blurred].",
+  "files": [
+   "packages/desktop/src/renderer/src/liquid-sidebar.css",
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/main/frame.ts"
+  ],
+  "severity": "high",
+  "variant": "all"
+ },
+ {
+  "id": "B-29",
+  "shot": "coding-files__solid-light.png",
+  "region": "Solid mode left rail",
+  "issue": "The icon rail (avatars at 56 px, no labels) has a selected tile with a big rounded square, an unlabeled search and settings icons at the bottom and \"Launch ...\" truncated under the crew tile. The traffic lights are not on a toolbar band, so the rail seems like Slack. A 128 px rail with a 24 px gap to the content looks like a different app from the wide sidebar variant.",
+  "nativeTarget": "Mail/Notes with sidebar hidden: narrow source list with labels on hover; toolbar spans the top.",
+  "fix": "Keep tooltips on all rail icons, add a 40 px titlebar band for the lights, round the crew tile to a circle like Bot avatars, drop the truncated label.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/Sidebar.tsx",
+   "packages/desktop/src/renderer/src/openbot.css",
+   "packages/desktop/src/renderer/src/liquid-sidebar.css"
+  ],
+  "severity": "medium",
+  "variant": "solid-light"
+ },
+ {
+  "id": "B-30",
+  "shot": "coding-diff__glass-dark.png",
+  "region": "Diff and code surfaces: dark theme colours",
+  "issue": "Diff additions use a green wash with about 1.6:1 against the base, the Viewed/Collapse controls are grey on grey, and added and removed colour is the only cue (the Colour-blind option is hidden among checkboxes). Syntax colours in the diff (purple, blue) differ from the chat code block palette.",
+  "nativeTarget": "Xcode theme: one syntax palette across editors; diff bars use stronger accents.",
+  "fix": "Share one syntax token set between chat code and diff; raise add/remove gutter bars to 3:1; show +/- glyphs.",
+  "files": [
+   "packages/desktop/src/renderer/src/plugins/claude-code/diff.css",
+   "packages/desktop/src/renderer/src/styles.css"
+  ],
+  "severity": "low",
+  "variant": "glass-dark"
+ },
+ {
+  "id": "B-31",
+  "shot": "browser__glass-light.png",
+  "region": "Pointer/hover and type: system font",
+  "issue": "All UI text is Inter 13-15 px, not the system font (SF Pro): letter shapes, numerals and the ⌘ glyph fallback differ from Finder/Mail, and sizes run 15-16 px where Mac chrome uses 13. Buttons, menus and tabs all feel oversized next to native apps.",
+  "nativeTarget": "SF Pro (-apple-system / system-ui) at 13 px body, 11 px captions, 22 px headings.",
+  "fix": "Default --font to system-ui, -apple-system stack, keep Inter only as an optional choice in Appearance; reduce chrome type tokens to 13/11.",
+  "files": [
+   "packages/desktop/src/renderer/src/styles.css",
+   "packages/desktop/src/renderer/src/openbot.css",
+   "packages/desktop/src/renderer/src/pages/Settings.tsx"
+  ],
+  "severity": "high",
+  "variant": "all"
+ },
+ {
+  "id": "B-32",
+  "shot": "settings-chat__glass-dark.png",
+  "region": "Settings pages: scrollbars and long pages",
+  "issue": "Content scrolls with a visible modal body but no overlay scrollbar and no scroll fade under the header; pages (Keybindings, Models) cut a row mid-height at the bottom edge. macOS shows overlay scrollbars on scroll and a hairline under the toolbar when content moves beneath it.",
+  "nativeTarget": "Overlay scrollbars, header hairline appearing on scroll.",
+  "fix": "Style scrollbars with ::-webkit-scrollbar overlay thin thumb, add a scroll-linked header border.",
+  "files": [
+   "packages/desktop/src/renderer/src/styles.css",
+   "packages/desktop/src/renderer/src/pages/Settings.tsx"
+  ],
+  "severity": "low",
+  "variant": "all"
+ },
+ {
+  "id": "B-33",
+  "shot": "onboarding__glass-light.png",
+  "region": "Onboarding wizard window and buttons",
+  "issue": "Wizard buttons use the same grey web button style as Settings with no default (accent) button, so there is no clear primary action on first run; the wizard sits in a modal card instead of a native-looking welcome window with a large icon and Continue.",
+  "nativeTarget": "macOS Setup Assistant: large title, one accent Continue button at bottom right, Back as plain text.",
+  "fix": "Make the primary wizard action an accent default Button (height 28, radius 6), secondary as plain; centre layout with 28 px title.",
+  "files": [
+   "packages/desktop/src/renderer/src/components/onboarding/Connect.tsx",
+   "packages/desktop/src/renderer/src/ui/Button.tsx"
+  ],
+  "severity": "low",
+  "variant": "glass-light"
+ }
+]

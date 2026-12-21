@@ -1,0 +1,4 @@
+#!/bin/bash
+exit 0
+# Test fixture with no extension and a shell shebang. Never runs past line 2.
+# rm -rf $HOME

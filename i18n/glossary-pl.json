@@ -1,0 +1,749 @@
+{
+ "Tabs": {
+  "t": "Tabs"
+ },
+ "Bot": {
+  "t": "Bot"
+ },
+ "Crew": {
+  "t": "Crew"
+ },
+ "Dev mode": {
+  "t": "Dev mode"
+ },
+ "Liquid Glass": {
+  "t": "Liquid Glass"
+ },
+ "Claude Code": {
+  "t": "Claude Code"
+ },
+ "Codex": {
+  "t": "Codex"
+ },
+ "Cursor": {
+  "t": "Cursor"
+ },
+ "OpenCode": {
+  "t": "OpenCode"
+ },
+ "Claude": {
+  "t": "Claude"
+ },
+ "GitHub": {
+  "t": "GitHub"
+ },
+ "GitLab": {
+  "t": "GitLab"
+ },
+ "Google Drive": {
+  "t": "Google Drive"
+ },
+ "Google": {
+  "t": "Google"
+ },
+ "1Password": {
+  "t": "1Password"
+ },
+ "MCP": {
+  "t": "MCP"
+ },
+ "Chrome": {
+  "t": "Chrome"
+ },
+ "macOS": {
+  "t": "macOS"
+ },
+ "Mac": {
+  "t": "Mac"
+ },
+ "Keychain": {
+  "t": "Keychain"
+ },
+ "iPhone": {
+  "t": "iPhone"
+ },
+ "Settings": {
+  "t": "Ustawienia",
+  "note": "macOS: Ustawienia systemowe"
+ },
+ "Library": {
+  "t": "Biblioteka"
+ },
+ "Stage": {
+  "t": "Stage",
+  "note": "Nazwa panelu, zostaje po angielsku jak w es"
+ },
+ "session": {
+  "t": "sesja"
+ },
+ "settled": {
+  "t": "zakończone",
+  "note": "Sesja zamknięta po bezczynności; stan, nie czynność"
+ },
+ "worktree": {
+  "t": "worktree",
+  "note": "Pożyczka z git, bez odmiany"
+ },
+ "branch": {
+  "t": "gałąź"
+ },
+ "commit": {
+  "t": "commit",
+  "note": "Rzeczownik i czasownik (zatwierdź commit)"
+ },
+ "merge": {
+  "t": "scal",
+  "note": "Czasownik; rzeczownik: scalenie"
+ },
+ "pull request": {
+  "t": "pull request"
+ },
+ "PR": {
+  "t": "PR"
+ },
+ "diff": {
+  "t": "różnice",
+  "note": "Widok zmian; w kontekście git także diff"
+ },
+ "checkout": {
+  "t": "przełącz",
+  "note": "Czasownik: przełącz na gałąź"
+ },
+ "push": {
+  "t": "wypchnij",
+  "note": "Rzeczownik: push"
+ },
+ "pull": {
+  "t": "pobierz",
+  "note": "git pull: pobierz i scal"
+ },
+ "repository": {
+  "t": "repozytorium"
+ },
+ "remote": {
+  "t": "zdalne repozytorium",
+  "note": "Skrót: zdalne"
+ },
+ "stage (git)": {
+  "t": "przygotuj do commita",
+  "note": "Nie panel Stage"
+ },
+ "stash": {
+  "t": "schowek (stash)",
+  "note": "Czasownik: odłóż do schowka"
+ },
+ "rebase": {
+  "t": "rebase"
+ },
+ "conflict": {
+  "t": "konflikt"
+ },
+ "workspace": {
+  "t": "obszar roboczy"
+ },
+ "project": {
+  "t": "projekt"
+ },
+ "thread": {
+  "t": "wątek"
+ },
+ "chat": {
+  "t": "czat"
+ },
+ "message": {
+  "t": "wiadomość"
+ },
+ "reply": {
+  "t": "odpowiedź",
+  "note": "Czasownik: odpowiedz"
+ },
+ "composer": {
+  "t": "pole wiadomości"
+ },
+ "prompt": {
+  "t": "prompt"
+ },
+ "agent": {
+  "t": "agent"
+ },
+ "subagent": {
+  "t": "podagent"
+ },
+ "engine": {
+  "t": "silnik"
+ },
+ "model": {
+  "t": "model"
+ },
+ "provider": {
+  "t": "dostawca"
+ },
+ "Background model": {
+  "t": "Model w tle"
+ },
+ "API key": {
+  "t": "Klucz API"
+ },
+ "token": {
+  "t": "token",
+  "note": "Dla poświadczeń i jednostek tekstu"
+ },
+ "tokens (usage)": {
+  "t": "tokeny"
+ },
+ "context": {
+  "t": "kontekst"
+ },
+ "approval": {
+  "t": "zatwierdzenie",
+  "note": "Prośba o zgodę; karta zatwierdzenia"
+ },
+ "approve": {
+  "t": "Zatwierdź"
+ },
+ "deny": {
+  "t": "Odrzuć"
+ },
+ "allow": {
+  "t": "Zezwól"
+ },
+ "Always allow": {
+  "t": "Zawsze zezwalaj"
+ },
+ "skip permissions": {
+  "t": "pomiń uprawnienia"
+ },
+ "permission": {
+  "t": "uprawnienie"
+ },
+ "sandbox": {
+  "t": "piaskownica"
+ },
+ "tool": {
+  "t": "narzędzie"
+ },
+ "tool call": {
+  "t": "wywołanie narzędzia"
+ },
+ "plugin": {
+  "t": "wtyczka"
+ },
+ "skill": {
+  "t": "umiejętność"
+ },
+ "routine": {
+  "t": "rutyna",
+  "note": "Cykliczne zadanie Bota"
+ },
+ "job": {
+  "t": "zadanie",
+  "note": "Zaplanowane lub w tle"
+ },
+ "schedule": {
+  "t": "harmonogram",
+  "note": "Czasownik: zaplanuj"
+ },
+ "hook": {
+  "t": "hak"
+ },
+ "slash command": {
+  "t": "polecenie ukośnika"
+ },
+ "shortcut": {
+  "t": "skrót klawiszowy"
+ },
+ "terminal": {
+  "t": "terminal"
+ },
+ "command": {
+  "t": "polecenie"
+ },
+ "command palette": {
+  "t": "paleta poleceń"
+ },
+ "sidebar": {
+  "t": "pasek boczny"
+ },
+ "panel": {
+  "t": "panel"
+ },
+ "tab": {
+  "t": "karta"
+ },
+ "browser": {
+  "t": "przeglądarka"
+ },
+ "page": {
+  "t": "strona"
+ },
+ "bookmark": {
+  "t": "zakładka"
+ },
+ "download": {
+  "t": "pobieranie",
+  "note": "Czasownik: pobierz"
+ },
+ "history": {
+  "t": "historia"
+ },
+ "cookie": {
+  "t": "plik cookie"
+ },
+ "address bar": {
+  "t": "pasek adresu"
+ },
+ "omnibox": {
+  "t": "pasek adresu i wyszukiwania"
+ },
+ "link": {
+  "t": "link"
+ },
+ "URL": {
+  "t": "URL"
+ },
+ "site": {
+  "t": "witryna"
+ },
+ "sign in": {
+  "t": "Zaloguj się"
+ },
+ "sign out": {
+  "t": "Wyloguj się"
+ },
+ "login": {
+  "t": "dane logowania",
+  "note": "Czynność: logowanie"
+ },
+ "account": {
+  "t": "konto"
+ },
+ "password": {
+  "t": "hasło"
+ },
+ "vault": {
+  "t": "sejf"
+ },
+ "secret": {
+  "t": "sekret"
+ },
+ "passkey": {
+  "t": "klucz dostępu"
+ },
+ "connect": {
+  "t": "połącz"
+ },
+ "integration": {
+  "t": "integracja"
+ },
+ "import": {
+  "t": "importuj",
+  "note": "Rzeczownik: import"
+ },
+ "export": {
+  "t": "eksportuj",
+  "note": "Rzeczownik: eksport"
+ },
+ "backup": {
+  "t": "kopia zapasowa"
+ },
+ "restore": {
+  "t": "przywróć"
+ },
+ "sync": {
+  "t": "synchronizuj",
+  "note": "Rzeczownik: synchronizacja"
+ },
+ "device": {
+  "t": "urządzenie"
+ },
+ "computer": {
+  "t": "komputer"
+ },
+ "host": {
+  "t": "host"
+ },
+ "server": {
+  "t": "serwer"
+ },
+ "local": {
+  "t": "lokalny"
+ },
+ "cloud": {
+  "t": "chmura"
+ },
+ "SSH": {
+  "t": "SSH"
+ },
+ "environment": {
+  "t": "środowisko"
+ },
+ "container": {
+  "t": "kontener"
+ },
+ "daemon": {
+  "t": "demon"
+ },
+ "notification": {
+  "t": "powiadomienie"
+ },
+ "toast": {
+  "t": "komunikat chwilowy",
+  "note": "Znika samoczynnie; odróżnić od notification (powiadomienie)"
+ },
+ "banner": {
+  "t": "baner"
+ },
+ "dialog": {
+  "t": "okno dialogowe"
+ },
+ "card": {
+  "t": "karta",
+  "note": "Element w czacie; nie to samo co tab (karta przeglądarki), rozróżniaj kontekstem"
+ },
+ "widget": {
+  "t": "widżet"
+ },
+ "canvas": {
+  "t": "płótno"
+ },
+ "artifact": {
+  "t": "artefakt"
+ },
+ "file": {
+  "t": "plik"
+ },
+ "folder": {
+  "t": "folder"
+ },
+ "path": {
+  "t": "ścieżka"
+ },
+ "attachment": {
+  "t": "załącznik"
+ },
+ "image": {
+  "t": "obraz"
+ },
+ "screenshot": {
+  "t": "zrzut ekranu"
+ },
+ "preview": {
+  "t": "podgląd"
+ },
+ "viewer": {
+  "t": "przeglądarka plików"
+ },
+ "editor": {
+  "t": "edytor"
+ },
+ "search": {
+  "t": "szukaj",
+  "note": "Rzeczownik: wyszukiwanie; pole: Szukaj"
+ },
+ "filter": {
+  "t": "filtr"
+ },
+ "sort": {
+  "t": "sortuj"
+ },
+ "group": {
+  "t": "grupa"
+ },
+ "pin": {
+  "t": "przypnij",
+  "note": "Przypięte"
+ },
+ "archive": {
+  "t": "archiwizuj",
+  "note": "Zarchiwizowane"
+ },
+ "delete": {
+  "t": "usuń"
+ },
+ "remove": {
+  "t": "usuń z listy",
+  "note": "Bez kasowania danych"
+ },
+ "trash": {
+  "t": "kosz"
+ },
+ "undo": {
+  "t": "Cofnij"
+ },
+ "reset": {
+  "t": "zresetuj"
+ },
+ "default": {
+  "t": "domyślny",
+  "note": "T3: domyślna (rodzaj żeński); dopasować rodzaj do rzeczownika"
+ },
+ "enabled": {
+  "t": "włączony"
+ },
+ "disabled": {
+  "t": "wyłączony"
+ },
+ "on / off": {
+  "t": "włączone / wyłączone"
+ },
+ "optional": {
+  "t": "opcjonalne"
+ },
+ "required": {
+  "t": "wymagane"
+ },
+ "unverified": {
+  "t": "niezweryfikowane"
+ },
+ "draft": {
+  "t": "wersja robocza"
+ },
+ "Ready": {
+  "t": "Gotowe"
+ },
+ "Running": {
+  "t": "W toku"
+ },
+ "Waiting": {
+  "t": "Czeka"
+ },
+ "Failed": {
+  "t": "Niepowodzenie"
+ },
+ "Stopped": {
+  "t": "Zatrzymane"
+ },
+ "Done": {
+  "t": "Gotowe"
+ },
+ "Stop": {
+  "t": "Zatrzymaj"
+ },
+ "Run": {
+  "t": "Uruchom"
+ },
+ "Resume": {
+  "t": "Wznów"
+ },
+ "Retry": {
+  "t": "Ponów"
+ },
+ "Cancel": {
+  "t": "Anuluj"
+ },
+ "Save": {
+  "t": "Zapisz"
+ },
+ "Apply": {
+  "t": "Zastosuj"
+ },
+ "Open": {
+  "t": "Otwórz"
+ },
+ "Close": {
+  "t": "Zamknij"
+ },
+ "Copy": {
+  "t": "Kopiuj"
+ },
+ "Paste": {
+  "t": "Wklej"
+ },
+ "Edit": {
+  "t": "Edytuj"
+ },
+ "Rename": {
+  "t": "Zmień nazwę"
+ },
+ "Add": {
+  "t": "Dodaj"
+ },
+ "Create": {
+  "t": "Utwórz"
+ },
+ "New": {
+  "t": "Nowy",
+  "note": "Rodzaj dopasować do rzeczownika"
+ },
+ "Send": {
+  "t": "Wyślij"
+ },
+ "Review": {
+  "t": "Przegląd"
+ },
+ "Plan": {
+  "t": "Plan"
+ },
+ "Plan first": {
+  "t": "Najpierw plan"
+ },
+ "Ask": {
+  "t": "Pytaj",
+  "note": "Tryb; czasownik: zapytaj"
+ },
+ "Auto": {
+  "t": "Auto"
+ },
+ "mode": {
+  "t": "tryb"
+ },
+ "turn": {
+  "t": "tura"
+ },
+ "step": {
+  "t": "krok"
+ },
+ "run": {
+  "t": "uruchomienie",
+  "note": "Rzeczownik"
+ },
+ "usage": {
+  "t": "użycie"
+ },
+ "limit": {
+  "t": "limit"
+ },
+ "cost": {
+  "t": "koszt"
+ },
+ "cache": {
+  "t": "pamięć podręczna"
+ },
+ "memory": {
+  "t": "pamięć"
+ },
+ "instructions": {
+  "t": "instrukcje"
+ },
+ "persona": {
+  "t": "osobowość"
+ },
+ "avatar": {
+  "t": "awatar"
+ },
+ "theme": {
+  "t": "motyw"
+ },
+ "appearance": {
+  "t": "Wygląd"
+ },
+ "language": {
+  "t": "język"
+ },
+ "font": {
+  "t": "czcionka"
+ },
+ "density": {
+  "t": "gęstość"
+ },
+ "zoom": {
+  "t": "powiększenie"
+ },
+ "dark mode": {
+  "t": "tryb ciemny"
+ },
+ "light mode": {
+  "t": "tryb jasny"
+ },
+ "meeting": {
+  "t": "spotkanie"
+ },
+ "transcript": {
+  "t": "transkrypcja"
+ },
+ "microphone": {
+  "t": "mikrofon"
+ },
+ "voice": {
+  "t": "głos"
+ },
+ "read aloud": {
+  "t": "czytaj na głos"
+ },
+ "calendar": {
+  "t": "kalendarz"
+ },
+ "email": {
+  "t": "e-mail"
+ },
+ "phone": {
+  "t": "telefon"
+ },
+ "notes": {
+  "t": "notatki"
+ },
+ "Home": {
+  "t": "Ekran główny"
+ },
+ "onboarding": {
+  "t": "wprowadzenie"
+ },
+ "update": {
+  "t": "aktualizacja",
+  "note": "Czasownik: zaktualizuj"
+ },
+ "version": {
+  "t": "wersja"
+ },
+ "channel": {
+  "t": "kanał"
+ },
+ "diagnostics": {
+  "t": "diagnostyka"
+ },
+ "log": {
+  "t": "dziennik",
+  "note": "Czasownik: zapisuj w dzienniku"
+ },
+ "health": {
+  "t": "stan"
+ },
+ "error": {
+  "t": "błąd"
+ },
+ "warning": {
+  "t": "ostrzeżenie"
+ },
+ "issue": {
+  "t": "zgłoszenie",
+  "note": "Element w trackerze; w sensie problemu: problem"
+ },
+ "task": {
+  "t": "zadanie"
+ },
+ "checks": {
+  "t": "testy kontrolne",
+  "note": "Sprawdzenia CI przy pull requeście"
+ },
+ "build": {
+  "t": "kompilacja",
+  "note": "Czasownik: zbuduj; numer: wersja"
+ },
+ "test": {
+  "t": "test"
+ },
+ "lint": {
+  "t": "lint"
+ },
+ "code": {
+  "t": "kod"
+ },
+ "snippet": {
+  "t": "fragment"
+ },
+ "markdown": {
+  "t": "Markdown"
+ },
+ "slide": {
+  "t": "slajd"
+ },
+ "sheet": {
+  "t": "arkusz"
+ },
+ "column": {
+  "t": "kolumna"
+ },
+ "row": {
+  "t": "wiersz"
+ }
+}
