@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { cliEnvFor } from '../sourcecontrol/tokens.js'
 import { promisify } from 'node:util'
 
@@ -59,17 +59,6 @@ export async function ghToken(login: string): Promise<string> {
   if (!t) throw new Error(`gh has no token for ${login}`)
   tokens.set(login, { t, at: Date.now() })
   return t
-}
-/** The same token, synchronously, for the one place that cannot wait (a session spawning). Cache first; one 5 s `gh auth token` otherwise. */
-export function ghTokenSync(login: string): string | undefined {
-  if (!LOGIN(login)) return undefined
-  const hit = tokens.get(login)
-  if (hit && Date.now() - hit.at < 300_000) return hit.t
-  try {
-    const t = String(execFileSync('gh', ['auth', 'token', '--user', login], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } })).trim()
-    if (t) tokens.set(login, { t, at: Date.now() })
-    return t || undefined
-  } catch { return undefined }
 }
 /** `login`: act as that gh account (its token rides GH_TOKEN for this one call); undefined = the active login; null = never look one up. */
 export async function gh(args: string[], cwd?: string, timeout = 15_000, login?: string | null): Promise<string> {

@@ -81,7 +81,7 @@ export function ImageAnnotator({ src, mediaType, onDone, onCancel }: { src: stri
         <div className="img-annot-colors" role="radiogroup" aria-label={t('Colour')}>
           {MARK_COLORS.map((c) => (
             <Tooltip key={c} label={c === 'theme' ? t('Theme') : c[0]!.toUpperCase() + c.slice(1)}>
-              <button type="button" role="radio" aria-checked={color === c} aria-label={c} className={`img-annot-swatch${color === c ? ' on' : ''}`} style={{ background: c === 'theme' ? 'var(--accent)' : MARK_HEX[c] }} onClick={() => setColor(c)} />
+              <Button variant="ghost" role="radio" aria-checked={color === c} aria-label={c} className={`img-annot-swatch${color === c ? ' on' : ''}`} style={{ background: c === 'theme' ? 'var(--accent)' : MARK_HEX[c] }} onClick={() => setColor(c)} />
             </Tooltip>
           ))}
         </div>

@@ -149,7 +149,7 @@ export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
   return runtimeRows(ctx)
 }
 
-type LocalModel = { id: string; label: string; contextWindow?: number }
+type LocalModel = { id: string; label: string; contextWindow?: number; vision?: boolean; tools?: boolean }
 const listed = new CtxWeakMap<{ at: number; models: LocalModel[] }>()
 /**
  * Models from every running local server (llama.cpp, Ollama, LM Studio, MLX, the saved or BOATHOUSE_LOCAL_URL server), shown in the picker under the Local group.
@@ -164,10 +164,10 @@ export async function listedLocal(ctx: Ctx, fresh = false): Promise<LocalModel[]
   // Hand-typed ids ride along even when the host has no working /models; a listed id wins a duplicate.
   const have = new Set(found.map((m) => m.id))
   const typedBase = baseFor('openai-compat', endpoint)
-  const typed: { id: string; label: string; base: string; contextWindow?: number }[] = endpoint ? (saved(ctx).models ?? []).filter((id) => !have.has(id)).map((id) => ({ id, label: id, base: typedBase })) : []
-  const all: { id: string; label: string; base: string; contextWindow?: number }[] = [...found, ...typed]
+  const typed: { id: string; label: string; base: string }[] = endpoint ? (saved(ctx).models ?? []).filter((id) => !have.has(id)).map((id) => ({ id, label: id, base: typedBase })) : []
+  const all: { id: string; label: string; base: string; contextWindow?: number; vision?: boolean; tools?: boolean }[] = [...found, ...typed]
   served.set(ctx, new Map(all.map((m) => [m.id, m.base])))
-  const models = all.map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}) }))
+  const models = all.map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}), ...(m.vision !== undefined ? { vision: m.vision } : {}), ...(m.tools !== undefined ? { tools: m.tools } : {}) }))
   noteModels(models.map((m) => ({ ...m, pays: 'local' as const })))
   listed.set(ctx, { at: Date.now(), models })
   return models

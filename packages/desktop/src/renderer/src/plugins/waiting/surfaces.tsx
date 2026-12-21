@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FC, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FC } from 'react'
+import { on } from '../../lib/bus'
 import { useApp } from '../../context'
 import { api } from '../../api'
 import { dropPending, refreshPending, usePendingApprovals } from '../../lib/botApprovals'
 import { showError } from '../../lib/toast'
-import { Icon } from '../../components/icons'
-import { Button, PopoverTrigger, useNow } from '../../ui'
+import { Button, Dialog, useNow } from '../../ui'
 import { waitingItems } from './waiting'
 import { t } from '../../../../shared/i18n'
 import './waiting.css'
@@ -16,27 +16,20 @@ async function answer(i: { id: string; actionHash: string }, r: 'allow-once' | '
   refreshPending()
 }
 
-/** Reports while it is mounted, i.e. while the popover is open. */
-function Held({ on, children }: { on: (v: boolean) => void; children: ReactNode }) {
-  useEffect(() => { on(true); return () => on(false) }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per open
-  return <>{children}</>
-}
-
-/** The open list. Answering leaves it open: focus goes to the next row (or the bell when none is left), never to <body>. */
+/** The open list. Answering leaves it open: focus goes to the next row (or stays in the dialog when none is left), never to <body>. */
 function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitingItems>; close: () => void; onOpen: (botId: string) => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const last = useRef(0)
   useEffect(() => {
     const p = panel.current
     if (!p || p.contains(document.activeElement)) return
-    // The row that held focus is gone: the row now at its place, else the last one, else the bell.
+    // The row that held focus is gone: the row now at its place, else the last one.
     const rows = p.querySelectorAll<HTMLElement>('.waiting-row')
     const row = rows[Math.min(last.current, rows.length - 1)]
-    ;(row?.querySelector<HTMLElement>('button') ?? document.querySelector<HTMLElement>('[data-id="waiting"]'))?.focus()
+    row?.querySelector<HTMLElement>('button')?.focus()
   }, [items])
   return (
     <div ref={panel} onFocusCapture={(e) => { const r = (e.target as HTMLElement).closest('.waiting-row'); if (r) last.current = [...r.parentElement!.children].indexOf(r) }}>
-      <h3 className="waiting-head">{t('Waiting for you')}</h3>
       {items.length === 0 ? <p className="hint">{t('Nothing is waiting for you.')}</p> : (
         <ul className="waiting-list">
           {items.map((i) => (
@@ -61,27 +54,19 @@ function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitin
   )
 }
 
-/** The rail's "Waiting for you": a bell with a count (only while something waits) that opens the list. */
-function WaitingBell() {
+/** "Waiting for you": the list in a dialog. Its door is Window > Waiting for You (the 'open-waiting' event; the rail foot no longer holds a bell). Bot tiles keep their own count marks and the Dock icon the total. */
+function WaitingHost() {
+  const [open, setOpen] = useState(false)
   const pending = usePendingApprovals()
   const { agents, select } = useApp()
   const now = useNow(30_000)
-  const items = waitingItems(pending, agents, now)
-  const [held, setHeld] = useState(false) // the list is open: the bell stays after the last answer, so focus has somewhere to go
-  if (!items.length && !held) return null
+  useEffect(() => on('open-waiting', () => setOpen(true)), [])
+  if (!open) return null
   return (
-    <PopoverTrigger label={t('Waiting for you')} side="right" align="end" className="waiting-panel" content={(close) => (
-      <Held on={setHeld}><WaitingList items={items} close={close} onOpen={select} /></Held>
-    )}>
-      {(p) => (
-        <Button {...p} variant="ghost" tip="Waiting for you" data-nav-item="" data-id="waiting" className="rail-waiting" aria-label={`Waiting for you, ${items.length}`}>
-          <Icon name="bell" size={20} />
-          <span className="rail-count" aria-hidden="true">{items.length}</span>
-          <span className="rail-waiting-label">{t('Waiting for you')}</span>
-        </Button>
-      )}
-    </PopoverTrigger>
+    <Dialog title={t('Waiting for you')} size="md" onClose={() => setOpen(false)}>
+      <WaitingList items={waitingItems(pending, agents, now)} close={() => setOpen(false)} onOpen={select} />
+    </Dialog>
   )
 }
 
-export const panels: Record<string, FC> = { bell: WaitingBell }
+export const panels: Record<string, FC> = { host: WaitingHost }

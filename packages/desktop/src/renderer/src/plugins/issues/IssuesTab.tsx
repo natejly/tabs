@@ -27,14 +27,14 @@ function NameDialog({ initial, onSave, onClose }: { initial: string; onSave(name
 function Row({ r, open }: { r: Summary; open(): void }) {
   return (
     <div className="pr-row" data-testid="issue-row">
-      <button className="pr-main" onClick={open}>
+      <Button variant="ghost" className="pr-main" onClick={open}>
         <span className="pr-title">
           <span>{r.title}</span>
           <span className="pr-badge" data-tone={r.state.category === 'open' ? 'ok' : undefined}>{r.state.name}</span>
           {r.labels.slice(0, 4).map((l) => <span key={l.name} className="pr-badge">{l.name}</span>)}
         </span>
         <span className="pr-meta">{t('{v0} {v1} {displayKey}{v3}{v4} - updated {v5}{v6}', { v0: TRACKER_NAME[r.tracker], v1: r.scopeTitle ?? r.scope, displayKey: r.displayKey, v3: r.author ? ` by ${r.author.login}` : '', v4: r.assignees.length ? ` - assigned to ${r.assignees.map((a) => a.login).join(', ')}` : '', v5: day(r.updatedAt), v6: r.commentCount ? ` - ${r.commentCount} comment${r.commentCount === 1 ? '' : 's'}` : '' })}</span>
-      </button>
+      </Button>
     </div>
   )
 }

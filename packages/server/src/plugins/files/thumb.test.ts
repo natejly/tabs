@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { renderHtmlPng, withRenderCsp, type Runner } from '../../uploads/sandboxRender.js'
 import { canvases } from '../canvas/tools.js'
-import { createThumbs, mdPlainLines, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
+import { createThumbs, fileThumbKey, MISS_MS, mdPlainLines, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'thumbt-'))
 const svg = (n: string): Out => ({ bytes: Buffer.from(n), type: 'image/svg+xml' })
@@ -181,4 +181,51 @@ test('run SIGKILLs a tool that ignores SIGTERM after the timeout', async () => {
   await new Promise((r) => setTimeout(r, 100))
   assert.throws(() => process.kill(pid, 0), /ESRCH/)
   fs.rmSync(dir, { recursive: true })
+})
+
+// content-05: an HTML file's thumbnail never goes to Quick Look (it fetches a page's remote images and styles). A fake qlmanage on PATH records any call.
+test('an html file, attachment or doc is drawn by the offline renderer or gets the icon, never Quick Look', { skip: process.platform !== 'darwin' }, async () => {
+  const dir = tmp(), mark = path.join(dir, 'ql-called')
+  fs.writeFileSync(path.join(dir, 'qlmanage'), `#!/bin/sh\ntouch "${mark}"\nexit 1\n`, { mode: 0o755 })
+  const seen: string[] = []
+  fs.writeFileSync(path.join(dir, 'render'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done\ncat > "${path.join(dir, 'stdin.html')}"\nprintf PNGBYTES > "$out"\n`, { mode: 0o755 })
+  const savedPath = process.env.PATH, savedBin = process.env.BOATHOUSE_RENDER_BIN
+  process.env.PATH = `${dir}:${savedPath}`
+  try {
+    delete process.env.BOATHOUSE_RENDER_BIN // no renderer: the icon (undefined), and still no Quick Look
+    for (const src of [{ name: 'a.html', text: '<img src="https://x.test/p.png">' }, { name: 'b.HTM', bytes: Buffer.from('<p>hi</p>') }, { name: 'c.html', text: 'x'.repeat(2 * 1024 * 1024 + 1) }]) {
+      assert.equal(await renderThumb(src), undefined, src.name)
+    }
+    assert.equal(fs.existsSync(mark), false, 'Quick Look was not called')
+    process.env.BOATHOUSE_RENDER_BIN = path.join(dir, 'render') // a renderer: it draws the page, with the strict policy in front
+    const out = await renderThumb({ name: 'a.html', bytes: Buffer.from('<!doctype html><img src="https://x.test/p.png">') })
+    assert.equal(out?.type, 'image/png')
+    assert.equal(out?.bytes.toString(), 'PNGBYTES')
+    assert.match(fs.readFileSync(path.join(dir, 'stdin.html'), 'utf8'), /^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'/)
+    assert.equal(fs.existsSync(mark), false)
+    void seen
+  } finally { process.env.PATH = savedPath; if (savedBin === undefined) delete process.env.BOATHOUSE_RENDER_BIN; else process.env.BOATHOUSE_RENDER_BIN = savedBin }
+})
+
+test('a failed thumbnail is retried after a minute, and a new version at once', async () => {
+  let t = 1_000, calls = 0, ok = false
+  const th = createThumbs({ dir: tmp(), cap: 1e6, now: () => t, render: async () => { calls++; return ok ? svg('fine') : undefined } })
+  const src = () => ({ name: 'a.md', text: 'x' })
+  assert.equal(await th.get('f-1-1', src), undefined)
+  assert.equal(await th.get('f-1-1', src), undefined)
+  assert.equal(calls, 1, 'the miss is remembered')
+  assert.equal(await th.get('f-1-2', src), undefined)
+  assert.equal(calls, 2, 'another version is another key')
+  ok = true; t += MISS_MS - 1
+  assert.equal(await th.get('f-1-1', src), undefined)
+  assert.equal(calls, 2, 'not yet')
+  t += 2
+  assert.equal((await th.get('f-1-1', src))!.bytes.toString(), 'fine')
+})
+
+test('an html file never reuses a thumbnail cached under the old key (Quick Look drew it)', () => {
+  const f = { id: 'a', version: 2, blobId: 'abcdef123456' }
+  assert.notEqual(fileThumbKey({ ...f, name: 'p.html' }), fileThumbKey({ ...f, name: 'p.pdf' }))
+  assert.match(fileThumbKey({ ...f, name: 'P.HTM' }), /^file4-/)
+  assert.match(fileThumbKey({ ...f, name: 'p.pdf' }), /^file3-/)
 })

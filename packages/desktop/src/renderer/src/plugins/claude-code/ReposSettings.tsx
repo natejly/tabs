@@ -1,4 +1,4 @@
-import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodeScriptsView, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -99,6 +99,23 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
   )
 }
 
+/** The project file's automatic commands. They run by themselves only while exactly these commands are approved; a changed one waits here (sec-7-07). */
+function ScriptsField({ r }: { r: CodeRepo }) {
+  const [v, setV] = useState<CodeScriptsView | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { codeApi.scripts(r.id).then(setV).catch(() => setV(null)) }, [r.id, r.projectScripts])
+  if (!v || !v.automatic.length) return null
+  const todo = v.automatic.some((a) => !a.approved)
+  return <Field label={t('Automatic commands')}>
+    {() => <div className="stack gap-2">
+      {v.automatic.map((a) => <div key={a.name} className="stack gap-1"><code>{a.name}: {a.command}</code><span className="hint">{a.approved ? t('Approved') : t('Not approved: it will not run by itself')}</span></div>)}
+      <span className="hint">{t('From .tabs/project.json. Only the exact commands you approved run by themselves; a changed command waits for you here. Running one by hand is unaffected.')}</span>
+      {todo && <div className="row gap-2"><Button onClick={() => { setErr(''); codeApi.approveScripts(r.id).then(setV).catch((e) => setErr(errText(e))) }}>{t('Approve changed commands')}</Button></div>}
+      {err && <Banner kind="error">{err}</Banner>}
+    </div>}
+  </Field>
+}
+
 /** The project file's worktreeLayout commands, shown whole so the owner approves exactly what will run (a changed command asks again). */
 function LayoutField({ r }: { r: CodeRepo }) {
   const [v, setV] = useState<CodeLayoutView | null>(null)
@@ -176,6 +193,7 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
       {!plain && <Field label={t('Project file scripts')}>
         {(id) => <><select id={id} value={r.projectScripts ? 'on' : 'off'} onChange={(e) => patch({ projectScripts: e.target.value === 'on' })}><option value="off">{t('Run only when I click (default)')}</option><option value="on">{t('Also run setup and settle actions by themselves')}</option></select><span className="hint">{t('Actions come from .tabs/project.json in this project\'s folder. With this on, actions marked runOnWorktreeCreate run when you start a task in a new worktree, and runOnSettle ones when it finishes. Output appears in the session. Bot-started and untrusted sessions never run them.')}</span></>}
       </Field>}
+      {!plain && r.projectScripts && <ScriptsField r={r} />}
       {!plain && <LayoutField r={r} />}
       <RepositoriesField r={r} />
       <Field label={t('Trust this project')}>

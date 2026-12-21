@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { errMsg } from '../../util.js'
 import { loginShell, ownerEnv } from './shell.js'
@@ -25,6 +26,9 @@ const Action = z.object({
   autoOpenPreview: z.boolean().optional(),
 })
 export type ProjectAction = z.infer<typeof Action>
+/** Pin of an automatic action's exact command (same digest as wtlayout's hashOf). */
+export const commandHash = (command: string): string => createHash('sha256').update(command).digest('hex')
+export const isAutomatic = (a: ProjectAction): boolean => !!(a.runOnWorktreeCreate || a.runOnSettle)
 const File = z.object({ actions: z.array(Action).max(30) })
 
 /** The actions of a project file's text. Invalid entries are dropped one by one so one typo does not hide the rest; duplicate ids keep the first. */

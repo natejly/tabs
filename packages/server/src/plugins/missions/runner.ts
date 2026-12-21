@@ -6,12 +6,12 @@ import { log } from '../../log.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { outboundOf, type PluginManifest, type TurnDone } from '../types.js'
-import os from 'node:os'
 import path from 'node:path'
 import { postAsk, closeCard, postCard } from './card.js'
 import { addWorktree } from '../claude-code/git.js'
 import { stop as stopCoding } from '../claude-code/runner.js'
 import { viewPr } from '../claude-code/gh.js'
+import { expandWorkspace, workspaceProblem } from './workspace.js'
 import { checkSteps, checkValues, grantRequests, readySteps, stepsFromTool } from './plan.js'
 import { issueText } from '../workflows/agent.js'
 import { codingOf, createThread, crewOf, getMission, hasWork, isActive, live, missionOfSession, missions, note, save, spend, threadExists, viewOf, workersOf } from './store.js'
@@ -140,11 +140,13 @@ async function startStep(ctx: Ctx, id: string, stepId: string): Promise<void> {
   }
   if (s.workspace && s.baseRef && !s.worktree) { // a step's own worktree, off baseRef
     try {
-      const repo = s.workspace.replace(/^~\//, `${os.homedir()}/`)
+      const bad = workspaceProblem(ctx, s.assigneeId, s.workspace)
+      if (bad) throw new Error(bad)
+      const repo = expandWorkspace(s.workspace)
       const w = await addWorktree(repo, `mission/${m.id.slice(0, 8)}-${s.id}`, s.baseRef, { dir: path.join(ctx.cfg.dataRoot, 'mission-worktrees', m.id) })
       s.worktree = { repo, branch: w.branch, path: w.path }
     } catch (e) {
-      s.status = 'failed'; s.error = `Could not make a worktree: ${errMsg(e).slice(0, 200)}`; s.endedAt = Date.now()
+      s.status = 'failed'; s.error = `Could not make a worktree: ${errMsg(e).slice(0, 300)}`; s.endedAt = Date.now()
       note(ctx, m, 'step_failed', `${s.title}: ${s.error}`, s.id)
       save(ctx, m)
       return

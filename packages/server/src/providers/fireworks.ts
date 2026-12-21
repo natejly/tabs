@@ -1,20 +1,23 @@
 import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, Completion, CompletionRequest, ReviewRequest, TurnRequest } from '../claude.js'
 import { capsOf } from './caps.js'
-import { describeModel, splitModel } from './models.js'
+import { describeModel, isBuiltin, isCliChat, splitModel } from './models.js'
+import { customProvider } from './registry.js'
 import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_FIREWORKS_KEY = 'No Fireworks API key: add one in Settings → Models'
 const BASE = 'https://api.fireworks.ai/inference/v1'
 const REVIEW_TIMEOUT_MS = 120_000
-const VISION = /vl|vision|llava|maverick|scout|gemma-3/i
 
+
+/** This wire serves local servers and custom endpoints. A bare model id (what toChatRequest gets) is read as a local one; a full `provider:id` keeps its provider. One answer: capsOf. */
+const fullId = (model: string): string => { const p = model.slice(0, Math.max(0, model.indexOf(':'))); return p && (isBuiltin(p) || isCliChat(p) || customProvider(p)) ? model : `local:${model}` }
 export const fireworksCaps = (model: string): Caps => ({
-  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: false, thinkingSummary: false, strictTools: false, images: VISION.test(model), documents: false,
+  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: false, thinkingSummary: false, strictTools: false, images: capsOf(fullId(model)).vision, documents: false,
 })
 
-/** OpenAI-compatible Chat Completions request (function tools only; same drop list as OpenAI). */
-export function toChatRequest(req: TurnRequest, model: string, images = fireworksCaps(model).images): Record<string, unknown> {
+/** OpenAI-compatible Chat Completions request (function tools only; same drop list as OpenAI). `resultImages`: images inside tool results (capsOf.imageResults). */
+export function toChatRequest(req: TurnRequest, model: string, images = fireworksCaps(model).images, resultImages = images): Record<string, unknown> {
   const messages: any[] = [{ role: 'system', content: sysText(req.system) }]
   for (const m of req.messages) {
     let pend: any[] = []
@@ -30,7 +33,7 @@ export function toChatRequest(req: TurnRequest, model: string, images = firework
       if (text || calls.length) messages.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls.splice(0) } : {}) })
       text = ''
     }
-    for (const p of parts(m, images)) {
+    for (const p of parts(m, images, resultImages)) {
       if (m.role === 'user') {
         if (p.k === 'text') pend.push({ type: 'text', text: p.text })
         else if (p.k === 'image') pend.push({ type: 'image_url', image_url: { url: `data:${p.mediaType};base64,${p.data}` } })
@@ -106,7 +109,7 @@ export function createFireworks(o: { key(model?: string): string | undefined; fe
     complete: (req) => completeChat(name, f, base(req.model), key(req.model), req),
     async stream(req, h) {
       const caps = capsOf(req.model)
-      const body = { ...toChatRequest(req, splitModel(req.model).id, caps.vision), stream: true, stream_options: { include_usage: true }, ...(req.effort && caps.reasoning ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
+      const body = { ...toChatRequest(req, splitModel(req.model).id, caps.vision, caps.imageResults), stream: true, stream_options: { include_usage: true }, ...(req.effort && caps.reasoning ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
       const t0 = Date.now()
       const res = await postJson(name, f, `${base(req.model)}/chat/completions`, key(req.model), body, req.signal, GUARDED)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }

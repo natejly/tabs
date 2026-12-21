@@ -138,33 +138,58 @@ const reported = (m: Record<string, unknown>): number | undefined =>
  * Ollama /api/show: the context actually loaded (`num_ctx` in the parameters text, Ollama's own default is far below the model's maximum),
  * else the architecture's `<arch>.context_length`. The window the server will really use is what context management needs.
  */
-async function ollamaWindow(origin: string, name: string, f: typeof fetch): Promise<number | undefined> {
+async function ollamaShow(origin: string, name: string, f: typeof fetch): Promise<Listed> {
   try {
     const res = await f(`${origin}/api/show`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: name }), signal: AbortSignal.timeout(3000) })
-    if (!res.ok) return undefined
-    const j = (await res.json()) as { parameters?: string; model_info?: Record<string, unknown> }
+    if (!res.ok) return {}
+    const j = (await res.json()) as { parameters?: string; model_info?: Record<string, unknown>; capabilities?: unknown }
     const set = /^\s*num_ctx\s+(\d+)/m.exec(j.parameters ?? '')?.[1]
-    if (set) return positive(Number(set))
     const key = Object.keys(j.model_info ?? {}).find((k) => k.endsWith('.context_length'))
-    return key ? positive(j.model_info![key]) : undefined
-  } catch { return undefined }
+    const contextWindow = set ? positive(Number(set)) : key ? positive(j.model_info![key]) : undefined
+    return { ...(contextWindow ? { contextWindow } : {}), ...abilities({ capabilities: j.capabilities }) }
+  } catch { return {} }
+}
+interface Listed { contextWindow?: number; vision?: boolean; tools?: boolean }
+const strings = (a: unknown): string[] | undefined => (Array.isArray(a) && a.length ? a.filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()) : undefined)
+/**
+ * What a model-list row says about images and tool calls. Hosts differ and which key each one sends is unverified for any host not run here,
+ * so every shape is optional and an odd one adds nothing: OpenRouter `architecture.input_modalities` / `supported_parameters`, a `modalities` array
+ * or `{ input: [...] }`, LM Studio and Ollama `capabilities` (array of names, or `{ vision, tool_use }`).
+ */
+export function abilities(m: Record<string, unknown>): Pick<Listed, 'vision' | 'tools'> {
+  let vision: boolean | undefined, tools: boolean | undefined
+  const mods = m.modalities as { input?: unknown } | unknown[] | undefined
+  const input = strings((m.architecture as { input_modalities?: unknown } | undefined)?.input_modalities) ?? strings(Array.isArray(mods) ? mods : mods?.input)
+  if (input) vision = input.includes('image')
+  const caps = m.capabilities
+  const names = strings(caps)
+  if (names) { vision = names.includes('vision'); tools = names.includes('tools') || names.includes('tool_use') }
+  else if (caps && typeof caps === 'object' && !Array.isArray(caps)) {
+    const c = caps as Record<string, unknown>
+    if (typeof c.vision === 'boolean') vision = c.vision
+    const t = typeof c.tool_use === 'boolean' ? c.tool_use : c.tools
+    if (typeof t === 'boolean') tools = t
+  }
+  const sp = strings(m.supported_parameters)
+  if (sp) tools = sp.includes('tools')
+  return { ...(vision !== undefined ? { vision } : {}), ...(tools !== undefined ? { tools } : {}) }
 }
 /** llama-server names its model by file path: show the file name without the folder, `.gguf` and the `-00001-of-0000N` shard suffix. */
 export const niceLabel = (id: string): string => (id.includes('/') ? id.slice(id.lastIndexOf('/') + 1).replace(/\.gguf$/i, '').replace(/-0*1-of-\d+$/, '') : id)
-export async function listAt(base: string, f: typeof fetch = fetch, key?: string): Promise<{ id: string; label: string; contextWindow?: number }[]> {
+export async function listAt(base: string, f: typeof fetch = fetch, key?: string): Promise<({ id: string; label: string } & Listed)[]> {
   if (!base) return []
   const origin = base.replace(/\/v1$/, '')
   const tags = origin.includes('11434') ? await getJson(`${origin}/api/tags`, f) : undefined
   if (tags && tags.status === 200) {
     const names = ((JSON.parse(tags.text) as { models?: { name?: string }[] }).models ?? []).map((m) => m.name ?? '').filter((n) => n && !SKIP.test(n))
-    return Promise.all(names.map(async (id) => { const contextWindow = await ollamaWindow(origin, id, f); return { id, label: id, ...(contextWindow ? { contextWindow } : {}) } }))
+    return Promise.all(names.map(async (id) => ({ id, label: id, ...(await ollamaShow(origin, id, f)) })))
   }
   const res = await getJson(`${base}/models`, f, key)
   if (!res || res.status !== 200) return []
   let body: { data?: ({ id?: string } & Record<string, unknown>)[] }
   try { body = JSON.parse(res.text) as typeof body } catch { return [] }
   const data = body.data ?? []
-  return data.flatMap((m) => { if (!m.id || SKIP.test(m.id)) return []; const contextWindow = reported(m); return [{ id: m.id, label: niceLabel(m.id), ...(contextWindow ? { contextWindow } : {}) }] })
+  return data.flatMap((m) => { if (!m.id || SKIP.test(m.id)) return []; const contextWindow = reported(m); return [{ id: m.id, label: niceLabel(m.id), ...(contextWindow ? { contextWindow } : {}), ...abilities(m) }] })
 }
 
 async function post(base: string, path: string, body: unknown, key: string, f: typeof fetch, signal?: AbortSignal): Promise<unknown> {
@@ -191,7 +216,7 @@ export async function embedAt(base: string, texts: string[], o: { model?: string
 
 /** Servers probed on every picker read, in order after the owner's pick. LiteLLM is left out: its port is the tabs server's own. */
 export const AUTO_RUNTIMES: RuntimeId[] = ['llama', 'ollama', 'lmstudio', 'mlx', 'openai-compat']
-export interface Discovered { id: string; label: string; contextWindow?: number; base: string; runtime: RuntimeId }
+export interface Discovered extends Listed { id: string; label: string; base: string; runtime: RuntimeId }
 
 /**
  * Every model that every running local server offers, so the picker can show them all at once.

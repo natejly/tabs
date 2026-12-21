@@ -4,7 +4,7 @@ import { notifyError } from '../context'
 import { addBookmark, moveBookmark, removeBookmark, useBookmarks } from '../lib/bookmarks'
 import { emit } from '../lib/bus'
 import { BAR, fitBar, kids } from '../../../shared/bookmarks'
-import { Menu, MenuTrigger, type MenuEntry } from '../ui'
+import { Button, Menu, MenuTrigger, type MenuEntry } from '../ui'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
 import { t } from '../../../shared/i18n'
@@ -77,8 +77,8 @@ export function BookmarksBar({ open, className }: { open(url: string, how: Bookm
     }
     const label = <><span className="bmbar-ico">{b.kind === 'folder' ? <Icon name="folder" size={16} /> : <Favicon url={b.url} size={16} />}</span><span className="bmbar-t">{b.title || b.url}</span></>
     return b.kind === 'folder'
-      ? <MenuTrigger key={b.id} label={b.title} items={entriesOf(items, b.id, open)} side="bottom" align="start">{(p) => <button type="button" {...props} {...p}>{label}</button>}</MenuTrigger>
-      : <button key={b.id} type="button" {...props} onClick={(e) => open(b.url!, how(e))} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); open(b.url!, 'background') } }}>{label}</button>
+      ? <MenuTrigger key={b.id} label={b.title} items={entriesOf(items, b.id, open)} side="bottom" align="start">{(p) => <Button variant="ghost" {...props} {...p}>{label}</Button>}</MenuTrigger>
+      : <Button key={b.id} variant="ghost" {...props} onClick={(e) => open(b.url!, how(e))} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); open(b.url!, 'background') } }}>{label}</Button>
   }
   const rest = bar.slice(fit)
   const other = kids(items, 'other')
@@ -89,9 +89,9 @@ export function BookmarksBar({ open, className }: { open(url: string, how: Bookm
         {!bar.length && loaded && <span className="bmbar-hint">{t('For quick access, place your bookmarks here on the bookmarks bar.')}</span>}
         {drop === 'end' && <span className="bmbar-drop" aria-hidden="true" />}
       </div>
-      {rest.length > 0 && <MenuTrigger label={t('More bookmarks')} items={entriesOfList(items, rest, open)} side="bottom" align="end">{(p) => <button type="button" className="bmbar-btn bmbar-more" aria-label={t('More bookmarks')} {...p}><Icon name="chevronDown" size={16} /></button>}</MenuTrigger>}
+      {rest.length > 0 && <MenuTrigger label={t('More bookmarks')} items={entriesOfList(items, rest, open)} side="bottom" align="end">{(p) => <Button variant="ghost" className="bmbar-btn bmbar-more" aria-label={t('More bookmarks')} {...p}><Icon name="chevronDown" size={16} /></Button>}</MenuTrigger>}
       <span className="bmbar-sep" role="separator" aria-hidden="true" />
-      <MenuTrigger label={t('Other bookmarks')} items={entriesOf(items, 'other', open)} side="bottom" align="end">{(p) => <button type="button" className="bmbar-btn bmbar-other" {...p}><span className="bmbar-ico"><Icon name="folder" size={16} /></span><span className="bmbar-t">{t('Other bookmarks')}</span></button>}</MenuTrigger>
+      <MenuTrigger label={t('Other bookmarks')} items={entriesOf(items, 'other', open)} side="bottom" align="end">{(p) => <Button variant="ghost" className="bmbar-btn bmbar-other" {...p}><span className="bmbar-ico"><Icon name="folder" size={16} /></span><span className="bmbar-t">{t('Other bookmarks')}</span></Button>}</MenuTrigger>
       {ctx && <Menu anchor={{ x: ctx.x, y: ctx.y }} items={menu(ctx.b)} label={ctx.b.title} onClose={() => setCtx(null)} />}
     </div>
   )

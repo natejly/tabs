@@ -91,7 +91,7 @@ export interface CustomProvider {
   models?: string[]
 }
 /** Owner corrections to what Boathouse knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
-export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number }
+export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number; tools?: boolean; documents?: boolean; parallelTools?: boolean; /** Tool results that carry an image reach the model. */ imageResults?: boolean; structuredOutput?: boolean }
 export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
@@ -133,20 +133,29 @@ export interface CodexLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
-export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** Tool-call support, when the model list says. */ tools?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
 /** `GET /api/providers/caps?model=`: what Boathouse believes about one model, after the owner's overrides. `from` says where each value came from. */
+export type CapSource = 'override' | 'provider' | 'built-in'
 export interface ModelCapsInfo {
   model: string
   contextWindow: number
   vision: boolean
+  /** False when nothing (owner, model list, known family) says whether the model reads images: `vision` is then false and the picker says "unknown". */
+  visionKnown: boolean
   documents: boolean
   tools: boolean
   parallelTools: boolean
+  /** Tool results that carry an image reach the model. */
+  imageResults: boolean
+  structuredOutput: boolean
   reasoning: boolean
   promptCache: boolean
   priceIn?: number
   priceOut?: number
-  from: { contextWindow: 'override' | 'provider' | 'built-in' | 'default'; vision: 'override' | 'provider' | 'built-in'; reasoning: 'override' | 'built-in'; price: 'override' | 'provider' | 'built-in' | 'none' }
+  from: {
+    contextWindow: 'override' | 'provider' | 'built-in' | 'default'; vision: 'override' | 'provider' | 'built-in' | 'unknown'; reasoning: 'override' | 'built-in'; price: 'override' | 'provider' | 'built-in' | 'none'
+    tools: CapSource; documents: CapSource; parallelTools: CapSource; imageResults: CapSource; structuredOutput: CapSource
+  }
 }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
@@ -930,6 +939,12 @@ export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer'
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
+export const isRunOn = (v: unknown): v is RunOn => (RUN_ON as readonly unknown[]).includes(v)
+export const isCodeRunsOn = (v: unknown): v is CodeRunsOn => (CODE_RUNS_ON as readonly unknown[]).includes(v)
+/** Enum values that spell a plugin id. Server core asks these instead of comparing to the literal (the core-imports ratchet counts a literal as plugin knowledge). */
+export const isLocalRun = (v: unknown): boolean => v === 'local' // a run placement (`RunOn`, `RunMode`) or a model provider
+export const isMacWhere = (v: unknown): boolean => v === 'mac' // a turn's `whereOverride`: the owner's own computer
+export const isCodeScope = (v: unknown): boolean => v === 'code' // a pairing scope
 /** What a Bot that has not chosen gets: the macOS sandbox on a Mac server, the Bot's computer anywhere else. */
 export const defaultCodeRunsOn = (serverPlatform: string): CodeRunsOn => (serverPlatform === 'darwin' ? 'mac' : 'box')
 export const MIN_ROUTINE_INTERVAL_MIN = 15
@@ -2539,7 +2554,11 @@ export interface DesktopApi {
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>
   /** HTML files as web pages (main/htmlPages.ts): `open` registers a file or Library file and answers the address its webview loads; `served` lists the Library file ids a page has read (for live reload); `source` is a folder page's own html text (View source). */
   htmlPage?: {
-    open(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }): Promise<{ ok: true; url: string; name: string } | { ok: false; error: string }>
+    open(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }): Promise<{ ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }>
+    /** The owner's "Allow internet for this page" switch: the page's new address (it moves to its own origin when on), remembered by the page's content hash. */
+    net(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }, on: boolean): Promise<{ ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }>
+    /** Whether the page showing at this address may use the internet now (an edited page loses it). */
+    netState(token: string): Promise<boolean>
     served(token: string): Promise<string[]>
     source(token: string): Promise<string | null>
     /** A folder page's file (or one it loaded) changed on disk. */
@@ -2750,6 +2769,8 @@ export interface DesktopApi {
   exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string, assets?: { path: string; data: ArrayBuffer }[]): Promise<boolean>
   /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
   canvasPage(js: string): Promise<string | null>
+  /** An ```html preview block's page address in the sandboxed canvas scheme (scripts run, nothing goes out), or null when it cannot be shown that way. */
+  canvasSnippet(html: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Native file drag out (P25): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
@@ -2794,7 +2815,7 @@ export interface DesktopApi {
   /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
   pickPackage(): Promise<PickedPackage | null>
   /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
-  oauthListen(): Promise<{ redirectUri: string }>
+  oauthListen(ports?: number[]): Promise<{ redirectUri: string }>
   /** Open `url` in the system browser and resolve with the callback's code and state (rejects on error or after 5 minutes). */
   oauthResult(url: string): Promise<{ code: string; state: string; iss?: string; error?: string }>
   stopAll?(): Promise<void>
@@ -2986,6 +3007,8 @@ export interface PluginManifestDto {
   alwaysOn?: boolean
   /** The plugin that owns this one (e.g. `pkg:acme` for an MCP server a package declared). */
   source?: string
+  /** The integrations catalog id this app is a connection (or a not-yet-connected placeholder) of. Plain data. */
+  integration?: string
   /** Plugin-owned settings the generic Settings renderer draws (values live under `settings.plugins[id]`). */
   settings?: SettingsSchema
 }
@@ -2997,12 +3020,14 @@ export interface PluginInfo extends PluginManifestDto {
 export const CORE_PLUGIN = 'core'
 
 /** `GET /api/apps`: one row per plugin, for the Apps page. */
-export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string }
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string; /** What the tool does, for grouping: read, write, send, or delete (Ask or Block only). Derived by the server. */ class?: 'read' | 'write' | 'send' | 'delete' }
 export interface AppRow {
   id: string
   name: string
   icon: string
   homepage?: string
+  /** Integrations catalog id, present on a catalog connection or its placeholder. */
+  integration?: string
   description: string
   kind: AppKind
   state: 'ready' | 'needs_connection' | 'error' | 'needs_review'
@@ -3014,6 +3039,9 @@ export interface AppRow {
   /** Present while state is needs_connection and the app is on: how to connect it. */
   connect?: ConnectVia
   account?: { label: string }
+  /** Catalog connections: false when the service did not answer at the last connect ("Cannot reach <Name>"); true or absent otherwise (unknown counts as reachable). */
+  reachable?: boolean
+  reachClass?: 'network' | 'timeout' | '5xx'
   /** Agent ids that have this plugin enabled. */
   usedBy: string[]
   tools: AppTool[]
@@ -3047,6 +3075,34 @@ export type RecommendedHow =
 /** One suggestion in Settings > Connections > Recommended (`GET /api/recommended`). `available: false` carries a plain `reason`. */
 export interface RecommendedItem { id: string; name: string; benefit: string; homepage?: string; icon: string; how: RecommendedHow; available: boolean; reason?: string; relevant?: boolean }
 export interface RecommendedResponse { items: RecommendedItem[]; /** Items the owner hid that would otherwise show. */ hidden: number }
+/** One service in the integrations catalog (`GET /api/integrations`). `needs` entries are listed with their `blocker`, never offered. Owner-only fields are absent for a paired device; no token, secret, query or stored server id is ever in it. */
+export interface IntegrationItem {
+  id: string
+  name: string
+  description: string
+  category: string
+  icon: string
+  homepage: string
+  status: 'verified' | 'unverified'
+  needs?: 'vendor-app' | 'vendor-listing' | 'tenant-admin' | 'preview'
+  blocker?: string
+  state: 'available' | 'connected' | 'needs'
+  /** Owner only: where it connects (host and path, no query). */
+  server?: { host: string; path: string; variants?: { id: string; name: string; path: string }[] }
+  /** Owner only. */
+  auth?: { kind: 'none' | 'oauth'; client?: 'dcr' | 'cimd' | 'byo' | 'public'; scopes?: string[] }
+  /** Owner only: fixed loopback ports the sign-in must listen on (pass them to `oauthListen`). */
+  redirectPorts?: number[]
+  /** Owner only: the scopes granted at the last sign-in. */
+  grantedScopes?: string[]
+  /** Owner only: a bring-your-own-app entry (the owner enters a client ID and secret; the manifest route has the app manifest). */
+  byo?: boolean
+  /** Owner only. */
+  tools?: { riskyCount: number; readsCount: number }
+  /** Owner only. */
+  docs?: string
+}
+export interface IntegrationsResponse { items: IntegrationItem[] }
 export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean; signed: boolean }
 export interface PackageOrigin { kind: 'url' | 'catalog' | 'local'; value: string }
 /** What the review dialog shows for a staged package (all text; nothing installed yet). */
@@ -3286,6 +3342,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   sparsePaths?: string[]
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean
+  /** SHA-256 of each automatic action's command the owner approved (turning project scripts on, or "Approve changed commands" in Settings > Projects). An automatic run skips an action whose command is not pinned; missing = none pinned (fail closed). Set by the server only. */
+  projectScriptHashes?: string[]
   /** SHA-256 of the exact `worktreeLayout.create` / `remove` command strings of .tabs/project.json the owner approved on this computer (wtlayout.ts). A changed string no longer matches, so it asks again. */
   layoutApproved?: { create?: string; remove?: string }
   /** Multi-repository projects (multirepo.ts): extra folders the owner tracks for this project on this computer (up to CODE_TRACKED_FOLDERS_MAX). Each is a repository or a folder of them; removing one never deletes files. */
@@ -3312,6 +3370,8 @@ export interface CodeSessionRepos { repos: CodeSessionRepo[]; available: CodePro
 export interface CodeScanCandidate { name: string; path: string; source: 'code-workspace' | 'child' | 'folder' }
 export const CODE_TASK_REPOS_DEFAULT_MAX = 8
 /** What a project file's `worktreeLayout` asks and whether the owner approved those exact strings (Settings > Projects). */
+/** The project file's automatic actions (run by themselves when "project scripts" is on) and whether each exact command is pinned. */
+export interface CodeScriptsView { automatic: { name: string; command: string; approved: boolean }[] }
 export interface CodeLayoutView { create?: { command: string; approved: boolean }; remove?: { command: string; approved: boolean } }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
 export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
