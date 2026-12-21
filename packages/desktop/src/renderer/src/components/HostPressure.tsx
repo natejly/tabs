@@ -71,7 +71,7 @@ export function HostPressureNotice() {
           <Icon name="warn" size={20} />
         </button>
       </Tip>
-      {open && <Popover anchor={btn} onClose={() => setOpen(false)} side="right" align="end" offset={10} role="dialog" label={text} className="hp-pop"><div className="hp">{cards(shown, data, hide, refresh)}</div></Popover>}
+      {open && <Popover anchor={btn} onClose={() => setOpen(false)} side="right" align="end" offset={10} role="dialog" label={text} className="hp-panel"><div className="hp">{cards(shown, data, hide, refresh)}</div></Popover>}
     </div>
   )
 }
