@@ -41,6 +41,11 @@ test('no two chords are the same, and every cheat-sheet chord says what the regi
   for (const gone of ['Mod F / Mod K', 'Recent Bots']) assert.ok(!sheet.includes(gone) && !CHEAT_SHEET.some((g) => g.rows.some(([, d]) => d.includes(gone))), gone)
 })
 
+/** Chords with no key cap of their own on the sheet, and why. */
+const NO_OWN_SHEET_ROW: Record<string, string> = {
+  sidebar2: 'Mac-only ⌃⌘S: named in the description of the Mod B row (KB-1 test); a key cap would read "Ctrl Ctrl S" off the Mac',
+}
+
 test('every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read', async () => {
   const { APP_CHORDS } = await import('../shared/appChords')
   const protocol = await import('@boathouse/protocol')
@@ -49,7 +54,7 @@ test('every app chord has a description in the one registry the sheet, Settings,
   const sheetKey = (c: string) => c.replace(/\+(?=.)/g, ' ').replace(/\bAlt\b/, 'Opt').replace('ArrowUp', 'Up').replace('ArrowDown', 'Down')
   for (const [id, c] of Object.entries(APP_CHORDS)) {
     if (/^(agent|section):\d$/.test(id)) continue // ranges: Mod 1-9, Ctrl 1-3
-    if (id === 'sidebar2') continue // ⌃⌘S is Mac only: named in the description of the Mod B row (checked in the KB-1 test), not a key cap that would read "Ctrl Ctrl S" elsewhere
+    if (id in NO_OWN_SHEET_ROW) continue
     assert.ok(keys.has(sheetKey(c)), `${id} (${c}) has no row in CHEAT_SHEET`)
   }
   assert.ok(keys.has('Mod 1-9') && keys.has('Ctrl 1-3'))

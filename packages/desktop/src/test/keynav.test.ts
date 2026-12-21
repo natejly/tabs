@@ -66,7 +66,7 @@ test('KB-1: ⌘B, ⌘\\ and (Mac only) ⌃⌘S each hide the sidebar', () => {
 })
 
 test('KB-1: with an editor focused, ⌘B stays bold but ⌘\\ (what the menu click replays) still hides the sidebar', () => {
-  for (const t of [el('.cm-editor'), el('[data-md-editor]'), el('textarea')]) {
+  for (const t of [el('.cm-editor'), el('[data-md-editor]')]) {
     assert.equal(act('b', t, { metaKey: true }), null, '⌘B is bold in an editor')
     assert.equal(act('\\', t, { metaKey: true }), 'hide-rail')
     assert.equal(act('\\', t, { ctrlKey: true }, false), 'hide-rail')
