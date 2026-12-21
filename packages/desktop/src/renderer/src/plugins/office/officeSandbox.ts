@@ -37,10 +37,49 @@ const readCss = (css: string): string =>
     return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '\ufffd' : String.fromCodePoint(n)
   })
 
+const URL_OK = /^(data:image\/|blob:|#)/i
+
+/**
+ * Replaces every `url(` whose argument is not data:image/, blob: or #fragment with `none`. The argument is tokenized the way CSS does:
+ * a quoted string runs to its closing quote (a backslash escapes the next character, so `)` and `\"` inside it do not end it), an unquoted one to the first `)`.
+ * Anything that does not parse cleanly (junk after the string, no closing paren) is not kept: it is removed through the next `)` or the end.
+ */
+function scrubUrls(css: string, onBlock: () => void): string {
+  const re = /url\(/gi
+  let out = '', last = 0, m: RegExpExecArray | null
+  while ((m = re.exec(css))) {
+    if (m.index < last) continue
+    if (m.index > 0 && /[\w-]/.test(css[m.index - 1]!)) continue // `foourl(` is another function
+    let i = m.index + 4
+    while (i < css.length && /\s/.test(css[i]!)) i++
+    const q = css[i] === '"' || css[i] === "'" ? css[i]! : ''
+    let value = '', ok = false, end = css.length
+    if (q) {
+      let j = i + 1
+      while (j < css.length && css[j] !== q) { if (css[j] === '\\') j++; j++ }
+      value = css.slice(i + 1, Math.min(j, css.length))
+      let k = j + 1
+      while (k < css.length && /\s/.test(css[k]!)) k++
+      if (j < css.length && css[k] === ')') { ok = true; end = k + 1 }
+    } else {
+      const close = css.indexOf(')', i)
+      value = css.slice(i, close < 0 ? css.length : close)
+      if (close >= 0) { ok = true; end = close + 1 }
+    }
+    if (ok && URL_OK.test(value.trim())) continue
+    if (!ok) { const c = css.indexOf(')', m.index); end = c < 0 ? css.length : c + 1 }
+    onBlock()
+    out += css.slice(last, m.index) + 'none'
+    last = end
+    re.lastIndex = end
+  }
+  return out + css.slice(last)
+}
+
 function scrubCss(css: string): { css: string; blocked: number } {
   let blocked = 0
   let out = css.replace(/@import[^;]*;?/gi, () => (blocked++, ''))
-  out = out.replace(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi, (m, _q, u: string) => (/^(data:image\/|blob:|#)/i.test(u.trim()) ? m : (blocked++, 'none')))
+  out = scrubUrls(out, () => blocked++)
   out = out.replace(/image-set\([^)]*\)|(?<![\w-])(?:src|paint|element|cross-fade|-webkit-cross-fade|-webkit-image-set)\([^)]*\)|expression\([^)]*\)|-moz-binding[^;}]*/gi, () => (blocked++, 'none'))
   return { css: out, blocked }
 }
