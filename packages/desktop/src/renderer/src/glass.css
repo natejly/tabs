@@ -112,20 +112,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 
 
 /* ---------- accessibility fallbacks ---------- */
-/* Reduce Transparency: opaque surfaces, no blur. The main process also skips native vibrancy then (the page paints opaque). */
-@media (prefers-reduced-transparency: reduce) {
-  :root, [data-theme] {
-    --glass-bg: var(--surface-2);
-    --glass-bg-strong: var(--surface-2);
-    --glass-blur: 0px;
-    --glass-saturate: 1;
-  }
-  .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .bar-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
-    -webkit-backdrop-filter: none; backdrop-filter: none;
-  }
-  html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }
-  html.vibrant .app { background: var(--glass-rail-bg); }
-}
+/* Reduce Transparency: one block in ui/glass.css (NM-060). */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root, [data-theme] { --glass-bg: var(--surface-2); --glass-bg-strong: var(--surface-2); }
 }

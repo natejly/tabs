@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { agentForDigit, CHEAT_SHEET, shortcutLabel } from '../renderer/src/lib/shortcuts'
+import { agentForDigit, CHEAT_SHEET, shortcutLabel, sidebarKeyLabel } from '../renderer/src/lib/shortcuts'
 
 test('labels come from the registry', () => {
   assert.equal(shortcutLabel('stage'), 'I')
@@ -10,6 +11,19 @@ test('labels come from the registry', () => {
   assert.equal(shortcutLabel('dev'), null, 'Dev mode (⌘⌥⇧D) has Option: no badge')
   assert.equal(shortcutLabel('agent:3'), '3')
   assert.equal(shortcutLabel('agent:0'), null)
+})
+test('KB-1: the Settings sidebar line names every key of the platform', () => {
+  const mac = sidebarKeyLabel(true), other = sidebarKeyLabel(false)
+  for (const k of ['⌘B', '⌘\\', '⌃⌘S']) assert.ok(mac.includes(k), k)
+  assert.ok(other.includes('Ctrl+B') && other.includes('Ctrl+\\') && !other.includes('⌃⌘S'))
+  assert.ok(CHEAT_SHEET.flatMap((g) => g.rows).some(([k, d]) => k === 'Mod B / Mod \\' && d.includes('⌃⌘S')))
+})
+test('KB-1: the guide keeps the sidebar and Settings shortcuts on separate bullets', () => {
+  const lines = readFileSync(new URL('../../../../docs/guide/BOATHOUSE.md', import.meta.url), 'utf8').split('\n')
+  const side = lines.findIndex((l) => l.startsWith('- Cmd+B or Cmd+\\'))
+  assert.ok(side >= 0, 'sidebar bullet exists')
+  assert.ok(!lines[side].includes('- Cmd+,'), 'Settings bullet is not glued onto the sidebar bullet')
+  assert.ok(lines[side + 1].startsWith('- Cmd+, : Settings'), 'Settings bullet follows on its own line')
 })
 test('digit maps to sidebar position', () => {
   assert.equal(agentForDigit('1', ['a', 'b']), 'a')
@@ -27,6 +41,9 @@ test('no two chords are the same, and every cheat-sheet chord says what the regi
   for (const gone of ['Mod F / Mod K', 'Recent Bots']) assert.ok(!sheet.includes(gone) && !CHEAT_SHEET.some((g) => g.rows.some(([, d]) => d.includes(gone))), gone)
 })
 
+/** Chords with no key cap of their own on the sheet, and why. None now: build's BH-3 row "Ctrl Mod S" covers sidebar2. */
+const NO_OWN_SHEET_ROW: Record<string, string> = {}
+
 test('every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read', async () => {
   const { APP_CHORDS } = await import('../shared/appChords')
   const protocol = await import('@boathouse/protocol')
@@ -35,6 +52,7 @@ test('every app chord has a description in the one registry the sheet, Settings,
   const sheetKey = (c: string) => c.replace(/\+(?=.)/g, ' ').replace(/\bAlt\b/, 'Opt').replace('ArrowUp', 'Up').replace('ArrowDown', 'Down')
   for (const [id, c] of Object.entries(APP_CHORDS)) {
     if (/^(agent|section):\d$/.test(id)) continue // ranges: Mod 1-9, Ctrl 1-3
+    if (id in NO_OWN_SHEET_ROW) continue
     assert.ok(keys.has(sheetKey(c)), `${id} (${c}) has no row in CHEAT_SHEET`)
   }
   assert.ok(keys.has('Mod 1-9') && keys.has('Ctrl 1-3'))

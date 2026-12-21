@@ -82,12 +82,13 @@ async function selfServer(ctx: Ctx): Promise<MeshServer> {
   const tailnetIp = o && 'tailnetIp' in o ? o.tailnetIp ?? undefined : bindView(ctx).hosts.find((h) => isTailnetBindHost(h)) // actually bound, not just saved
   const dns = await magicDns(ctx)
   const addresses: MeshAddress[] = []
+  // The https name first: a phone tries addresses in order, and iOS App Transport Security refuses plain http to a raw tailnet IP.
+  const serve = serveOrigin(ctx)
+  if (serve && isPublic(serve)) addresses.push({ kind: 'serve', url: serve })
   if (tailnetIp) {
     if (dns) addresses.push({ kind: 'magicdns', url: `http://${dns}:${port}` })
     addresses.push({ kind: 'tailnet', url: `http://${tailnetIp}:${port}` })
   }
-  const serve = serveOrigin(ctx)
-  if (serve && isPublic(serve)) addresses.push({ kind: 'serve', url: serve })
   const computers: MeshComputer[] = ctx.bridge.listMachines().filter((m) => m.platform !== 'ios').map((m) => ({ id: m.machineId, kind: 'computer', name: ctx.bridge.nameOf(m.machineId) ?? m.label, platform: m.platform, online: !!m.online, home: !!m.home }))
   return { id: row.serverId, kind: 'server', name: instanceName(ctx.settings.get().instanceName), platform: process.platform as Platform, main: !!row.main, self: true, online: true, lastSeen: Date.now(), port, ...(tailnetIp ? { tailnetIp } : {}), ...(dns ? { magicDns: dns } : {}), addresses, computers }
 }

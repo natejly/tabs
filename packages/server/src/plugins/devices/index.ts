@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
-import { appOwner, clientKey, isCli, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
+import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
@@ -125,7 +125,7 @@ function watchPhone(ctx: Ctx): () => void {
 
 /** A device pairing code minted by another plugin (SSH environments), with the same audit line as the owner's `pair/start`. The code is never logged. */
 export function mintPairCode(ctx: Ctx, url: string, label: string): string {
-  const out = pairing(ctx).start(url, 'device', false, label)
+  const out = pairing(ctx).start(url, 'device', false, label, undefined, undefined, { relay: true })
   ctx.audit.log('pair_code_minted', undefined, { grant: 'device', canUseSaved: false, expiresAt: out.expiresAt, via: 'ssh_environment' })
   return out.code
 }
@@ -140,12 +140,26 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const url = `boathouse://chat/${agent}${entry ? `?entry=${entry}` : ''}`
     return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Tabs</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Tabs</a></p><p style="font:14px system-ui;text-align:center;opacity:.7">Nothing happened? Install Tabs on this phone first.</p>`)
   })
+  // Proof that this server issued a device token, for a client choosing between addresses before it sends the token anywhere (desktop connection.ts verifyDevice). Asked with 12 hex characters of sha256(token): too little to
+  // answer with, and the HMAC key is the whole hash, which only a holder of the token (or this server's own row) has.
+  app.get('/device-proof', (c) => {
+    const k = c.req.query('k') ?? '', nonce = c.req.query('nonce') ?? ''
+    if (!/^[0-9a-f]{12}$/.test(k) || !/^[0-9a-f]{16,64}$/.test(nonce)) return c.json({ error: 'Bad request' }, 400)
+    const now = Date.now()
+    for (const d of rows(ctx).list()) {
+      if (d.revokedAt || now > expiryOf(d)) continue
+      for (const h of [d.tokenHash, ...(d.prevTokenHash && (d.prevValidUntil ?? 0) > now ? [d.prevTokenHash] : [])]) if (h.startsWith(k)) return c.json({ proof: crypto.createHmac('sha256', h).update(nonce).digest('hex') })
+    }
+    return c.json({ error: 'Unknown' }, 404)
+  })
   app.post('/pair/complete', async (c) => {
     const login = tailscaleLogin(c)
     // Tailnet peers (socket address in 100.64.0.0/10) may try a code. The code is still required. LAN and public stay closed.
-    if (!isLoopback(c) && !isTailnet(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale.' }, 403)
-    const ip = clientKey(c)
     const p = pairing(ctx)
+    // The SSH relay (sshenv/tunnel.ts) marks what came through its tunnel with a per-process secret (and strips any Tailscale identity a client sent); that is accepted only while the live code was minted for it, and the code is still required.
+    const viaRelay = fromSshRelay(c) && p.relayLive()
+    if (!isLoopback(c) && !isTailnet(c) && !login && !viaRelay) return c.json({ error: 'Pair from the same computer or over Tailscale.' }, 403)
+    const ip = clientKey(c)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
     const b = completeBody.parse(await c.req.json())
@@ -163,7 +177,9 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
     if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return c.json({ error: 'That computer is already paired.' }, 409)
     if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return c.json({ error: 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.' }, 409)
-    const { grant, secrets, label: named, by, scope } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
+    const { grant, secrets, label: named, by, scope, phone } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
+    // `ios` is what grants phone powers (ownerOrPhone), and the redeemer says what it is: only a code minted as a phone code (the Settings > Devices code, `pnpm pair --phone`) may make one.
+    if (b.platform === 'ios' && !phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Devices, on the computer that runs the server.' }, 403)
     p.complete(b.code, ip)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
@@ -353,7 +369,7 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets, label, scope } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    const { url, grant, secrets, label, scope, phone } = z.object({ phone: z.boolean().optional(), url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // A secrets code is the real owner's alone. An owner-grant device (`via`) may mint a device or owner code; the device that redeems it is its child and goes when it goes.
     const p = c.get('principal' as never) as Principal | undefined
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
@@ -365,7 +381,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const busy = needsApproval ? pr.refuseAsk() : undefined
     if (busy) return c.json({ error: busy }, 409)
     rememberServe(ctx, url)
-    const out = pr.start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, needsApproval)
+    const out = pr.start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, { phone }, needsApproval)
     ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
     const wait = pr.awaiting()
     if (wait) ctx.hub.publish('pairrequest', wait)

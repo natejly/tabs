@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AGENT_OWNER_FIELDS, SETTINGS_OWNER_FIELDS, SETTINGS_OWNER_SUBFIELDS, AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS, REACTION_EMOJI, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -12,9 +12,9 @@ import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
-import { bodyLimit } from 'hono/body-limit'
-import { appOwner, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
+import { buildInfo } from './buildInfo.js'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { Ctx } from './ctx.js'
@@ -27,6 +27,7 @@ import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE, entrySender, SSE_HEADERS } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 import { redact } from './redact.js'
+import { isStreamedUploadPath } from './uploads/multipart.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
@@ -38,6 +39,7 @@ const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
 /** E22: fields a paired device reads but never writes (autonomy, grants, skills, which engine/computer/plugins a Bot runs with). */
+const AGENT_OWNER_FIELDS = OWNER_AGENT_FIELDS // shared with the plugin scope guard (plugins/scope.ts)
 /** proactivity.heartbeat.decisionsGate is owner-only, compared to the stored value because iOS sends the whole `proactivity`. */
 const gateOf = (p: unknown): unknown => ((p as { heartbeat?: { decisionsGate?: unknown } } | undefined)?.heartbeat)?.decisionsGate
 const touchesOwnerFields = (raw: unknown, cur?: Agent) => !!raw && typeof raw === 'object' && (AGENT_OWNER_FIELDS.some((k) => k in raw) || (gateOf((raw as Record<string, unknown>).proactivity) !== undefined && !!gateOf((raw as Record<string, unknown>).proactivity) !== !!gateOf(cur?.proactivity)))
@@ -146,15 +148,37 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
 
   app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
-  const jsonLimit = bodyLimit({ maxSize: MAX_API_BODY, onError: (c) => c.json({ error: 'Request body too large' }, 413) })
-  app.use('/api/*', (c, next) => ((c.req.header('content-type') ?? '').toLowerCase().includes('json') ? jsonLimit(c, next) : next())) // JSON only: uploads stream to disk with no cap on purpose
+  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
+  // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
+  app.use('/api/*', async (c, next) => {
+    // Only the routes that stream with readUpload are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped.
+    if (isStreamedUploadPath(new URL(c.req.url).pathname) && /^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
+    const len = c.req.header('content-length')
+    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
+    const raw = c.req.raw.body
+    if (!raw) return next()
+    const reader = raw.getReader()
+    let size = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(ctl) {
+        const { done, value } = await reader.read()
+        if (done) return ctl.close()
+        size += value.length
+        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
+        ctl.enqueue(value)
+      },
+      cancel: (why) => reader.cancel(why),
+    })
+    c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
+    return next()
+  })
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   // `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token.
   app.get('/health', (c) => {
     const nonce = c.req.query('proof')
     const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
-    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
+    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
   })
   hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
   for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // each authenticates itself (pairing code)
@@ -168,7 +192,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
   const cliRefused = (c: Context) => { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
   app.use('/api/*', async (c, next) => {
-    const p = authenticate(bearer(c))
+    const p = relayedAsPhone(authenticate(bearer(c)), c)
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: p.scope }); return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403) }
     // an unnormalized path (dot segments, encoded slashes) is refused for the command token: the list judges exactly what the router will route
@@ -197,7 +221,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('/events', async (c, next) => {
     const presented = eventsToken(c)
     pc(c).set('eventsToken', presented)
-    const p = authenticate(presented)
+    const p = relayedAsPhone(authenticate(presented), c)
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, '/events')) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
     if (isCli(p)) return cliRefused(c) // the stream carries every Bot's chat; the command never reads it
@@ -476,10 +500,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = SETTINGS_OWNER_FIELDS.some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const top = OWNER_SETTINGS_KEYS.some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
-      const loop = !!rl && typeof rl === 'object' && SETTINGS_OWNER_SUBFIELDS.filter((k) => k.startsWith('loop.')).map((k) => k.slice(5)).some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
-      if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && SETTINGS_OWNER_SUBFIELDS.filter((k) => k.startsWith('assistant.')).map((k) => k.slice(10)).some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+      const loop = !!rl && typeof rl === 'object' && OWNER_LOOP_KEYS.some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
+      if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && OWNER_ASSISTANT_KEYS.some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, appOwner(pc(c).get('principal')) ? 'owner' : 'device')
     const changes: Record<string, { from: unknown; to: unknown }> = {}
@@ -503,7 +527,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   for (const path of new Set(sub.routes.map((r) => r.path))) {
     app.use(path, async (c, next) => {
-      const p = authenticate(bearer(c))
+      const p = relayedAsPhone(authenticate(bearer(c)), c)
       if (!p) return deny(c)
       if (isCli(p) && !path.startsWith('/api/')) return cliRefused(c) // plugin routes outside /api are not on the command's list: fail closed
       pc(c).set('principal', p)

@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { rawCtx } from '../../rawctx.js'
 import { ownerOnly } from '../../auth.js'
 import { phonePeekRoutes } from './phonepeek.js'
 import { HttpError } from '../../util.js'
@@ -58,7 +57,7 @@ const boathouseBrowser: PluginManifest = {
   scrubToolResult: (ctx, agent, _tool, text) => scrubPasswords(ctx, agent.id, text),
   migrate: (ctx) => {
     if (ctx.settings.pluginSetting(B.ID, 'backend') === 'headless') ctx.settings.put({ plugins: { [B.ID]: { backend: 'cloud' } } } as never, 'owner') // the old "Hidden Chromium only" is cloud mode
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('chromectl')) rawCtx(ctx).agents.update(a.id, { plugins: [...new Set([...a.plugins.filter((i) => i !== 'chromectl'), B.ID])] })
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('chromectl')) ctx.agents.update(a.id, { plugins: [...new Set([...a.plugins.filter((i) => i !== 'chromectl'), B.ID])] })
   },
   // One short line per turn: the Bot's own tabs and the owner's open tabs (titles and hosts only).
   context: (ctx, agent) => tabContext(ctx, agent.id),

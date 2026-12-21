@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { rawCtx } from '../../rawctx.js'
 import { knownEngine, type Crew } from '@boathouse/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { wakeRuns } from '../../errors.js'
@@ -10,6 +9,7 @@ import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
 import { backfillIdentity, botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, patchExchange, pruneExchanges, setMuted } from './exchange.js'
+import { rawCtx } from '../../rawctx.js'
 
 const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
 

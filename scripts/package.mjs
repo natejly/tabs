@@ -20,7 +20,12 @@ rmSync(stage, { recursive: true, force: true })
 // CJS deps inside an ESM bundle need require(); import.meta.dirname-style reads must not be used (use resourcePath()).
 const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" }
 const common = { bundle: true, platform: 'node', target: 'node22', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'] }
-await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
+// /health reports these (loopback only); install-local's smoke test compares them with the build it just made.
+const buildVersion = JSON.parse(readFileSync(resolve(root, 'packages/desktop/package.json'), 'utf8')).version
+let buildCommit = 'unknown'
+try { buildCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() } catch { /* not a git checkout */ }
+const buildDefine = { 'process.env.TABS_BUILD_VERSION': JSON.stringify(buildVersion), 'process.env.TABS_BUILD_COMMIT': JSON.stringify(buildCommit) }
+await build({ ...common, define: buildDefine, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
 
