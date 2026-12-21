@@ -1119,6 +1119,18 @@ t('an API-key Codex turn is recorded under openai:<model>, so it is priced from 
   } finally { delete process.env.FAKE_CODEX_AUTH }
 })
 
+t('an API-key turn on Codex\'s own default model (the chat model is not listed) is recorded as openai:codex, unpriced, never as Opus', async (x) => {
+  process.env.FAKE_CODEX_AUTH = 'apiKey'
+  try {
+    x.ctx.agents.update(x.agentId, { codingModel: 'grok-4.7-high' }) // not in Codex's list: Codex runs its own default
+    await idle(x, await x.start({ prompt: 'say hello' }))
+    const row = x.ctx.db.prepare("SELECT model, billing, usd FROM usage_calls WHERE source='codex' ORDER BY at, rowid").get() as { model: string; billing: string; usd: number }
+    assert.equal(row.model, 'openai:codex')
+    assert.equal(row.billing, 'api_key')
+    assert.equal(row.usd, 0)
+  } finally { delete process.env.FAKE_CODEX_AUTH }
+})
+
 t('the Bot\'s coding model is what Codex runs when the start names none, only when Codex lists it (the chat model is the fallback after it)', async (x) => {
   const sent = (): unknown => lines().find((l) => l['thread/start'])?.['thread/start']?.model
   x.ctx.agents.update(x.agentId, { codingModel: 'fake-codex-1' })
