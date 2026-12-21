@@ -57,7 +57,8 @@ export const parse = (s: string): Argv[] => {
   return out
 }
 
-const ASSIGN = /^[A-Za-z_]\w*\+?=/
+/** `NAME=v`, `NAME+=v` and the array-element form `NAME[subscript]=v` / `NAME[subscript]+=v`. */
+export const ASSIGN = /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/
 const GLOB = /[*?[]|^\{\}$/
 const NAMES = new Set(['rmdir', 'shred', 'truncate', 'trash', 'srm', 'newfs_apfs', 'newfs_hfs', 'fdisk', 'gdisk', 'parted', 'wipefs', 'tmutil', 'killall', 'pkill', 'shutdown', 'reboot', 'halt', 'poweroff'])
 const SQL_CLIENTS = new Set(['psql', 'mysql', 'sqlite3', 'mariadb', 'duckdb', 'clickhouse-client'])
@@ -80,13 +81,13 @@ const rm = (args: string[]): boolean => {
 }
 
 /** git's global options that take a value as the next word (`-c k=v`, `-C dir`, `--git-dir x`); the `--opt=value` spelling is one word. */
-const GIT_VALUE_OPT = /^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--exec-path|--super-prefix)$/
+const GIT_VALUE_OPT = /^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--super-prefix)$/
 /** A `-c` setting that makes git run a program or another command (an alias, a pager, an editor, a hooks path, a credential or ssh command). */
 /**
  * An allowlist, not a denylist: git has too many keys that run a program (core.gitProxy, remote.*.uploadpack, submodule.*.update, trailer.*.cmd, difftool.*.cmd, web.browser, man.viewer, init.templateDir, core.worktree, http.sslCertCommand, ...).
  * Only these keys are known harmless; every other `-c` key counts as running a program.
  */
-const GIT_CFG_OK = /^(?:user\.(?:name|email)|color\.[\w.-]+|core\.(?:abbrev|quotepath|precomposeunicode|autocrlf|filemode|ignorecase|safecrlf|whitespace|eol|untrackedcache)|advice\.[\w.-]+|init\.defaultbranch|http\.version|pull\.(?:rebase|ff)|push\.(?:default|followtags|autosetupremote)|status\.[\w.-]+|log\.(?:date|abbrevcommit|decorate|follow)|diff\.(?:algorithm|context|renames|colormoved|noprefix|mnemonicprefix|wserrorhighlight)|merge\.(?:ff|conflictstyle)|fetch\.(?:prune|prunetags)|column\.[\w.-]+|i18n\.(?:commitencoding|logoutputencoding)|gc\.auto|safe\.directory|help\.autocorrect)$/i
+const GIT_CFG_OK = /^(?:user\.(?:name|email)|color\.[\w.-]+|core\.(?:abbrev|quotepath|precomposeunicode|autocrlf|filemode|ignorecase|safecrlf|whitespace|eol|untrackedcache)|advice\.[\w.-]+|init\.defaultbranch|http\.version|pull\.(?:rebase|ff)|push\.(?:default|followtags|autosetupremote)|status\.[\w.-]+|log\.(?:date|abbrevcommit|decorate|follow)|diff\.(?:algorithm|context|renames|colormoved|noprefix|mnemonicprefix|wserrorhighlight)|merge\.(?:ff|conflictstyle)|fetch\.(?:prune|prunetags)|column\.[\w.-]+|i18n\.(?:commitencoding|logoutputencoding)|gc\.auto|safe\.directory)$/i // help.autocorrect is not here: with it git runs a near-miss subcommand (`pusj`) that the floors do not know as push
 const GIT_CFG_FALSE_ONLY = /^(?:commit|tag)\.gpgsign$/i
 /** One `-c`/`--config-env` setting (`key=value`, `key`): harmless only when the key is on the allowlist (a gpgsign key only when set to false). */
 const gitCfgOk = (c: string): boolean => {
@@ -101,14 +102,15 @@ const gitCfgOk = (c: string): boolean => {
  */
 export const gitSub = (args: string[]): { sub: string; rest: string[]; cfg: string[]; runs: boolean } => {
   const cfg: string[] = []
-  let i = 0
+  let i = 0, execPath = false
   for (; i < args.length && isFlag(args[i]); i++) {
     const x = args[i]
     if (GIT_VALUE_OPT.test(x)) { if (x === '-c' || x === '--config-env') cfg.push(args[i + 1] ?? ''); i++ } else if (x.startsWith('--config-env=')) cfg.push(x.slice(13))
+    else if (x.startsWith('--exec-path=')) execPath = true // a bare `--exec-path` only prints the path; `=dir` makes git run its subcommands from dir
     else if (x === '--') break
   }
   const sub = args[i] ?? '', rest = args.slice(i + 1)
-  return { sub, rest, cfg, runs: !cfg.every(gitCfgOk) || gitRunsCommand(sub, rest) }
+  return { sub, rest, cfg, runs: execPath || !cfg.every(gitCfgOk) || gitRunsCommand(sub, rest) }
 }
 /**
  * A git subcommand that runs a command given on its line: `rebase --exec/-x`, `bisect run`, `submodule foreach`, `difftool -x/--extcmd`, `filter-branch`, `filter-repo`, `grep -O`, and `--upload-pack/--receive-pack/--exec` on any subcommand (`fetch`, `clone`, `ls-remote`, `archive`); `clone -u`.
@@ -141,17 +143,58 @@ const gitConfigRuns = (r: string[]): boolean => {
   if (key === undefined) return false
   return !gitCfgOk(ops.length > 1 && sub !== 'unset' ? `${key}=${ops[1]}` : key)
 }
+/** Is `x` the long option `full`, or an abbreviation of it (git accepts any unique prefix; fail closed from 3 characters)? `--opt=value` counts. */
+const gitLongOpt = (x: string, full: string): boolean => {
+  if (!x.startsWith('--')) return false
+  const n = x.replace(/=[\s\S]*$/, '')
+  return n.length >= 3 && full.startsWith(n)
+}
+/** Subcommands that run a program of their own, serve, schedule or drive a foreign tool whatever their options say. */
+const GIT_ALWAYS_RUNS = new Set(['filter-branch', 'filter-repo', 'daemon', 'instaweb', 'http-backend', 'receive-pack', 'shell', 'web--browse', 'remote-ext', 'remote-fd', 'for-each-repo', 'svn', 'p4', 'cvsimport', 'cvsexportcommit', 'cvsserver', 'archimport', 'scalar'])
+/** Subcommands that take a remote URL: a `name::address` URL runs the program git-remote-name (`ext::sh -c ..`, `fd::`). */
+const GIT_REMOTE_SUBS = new Set(['clone', 'fetch', 'pull', 'push', 'ls-remote', 'remote', 'archive', 'submodule', 'fetch-pack', 'send-pack'])
+/** `clone` and `init` options that run something or set config inside the new repository: `-c`/`--config` (read like the global `-c`), `--template` (its hooks run during the clone), `clone -u`. */
+const cloneInitRuns = (sub: string, r: string[]): boolean => {
+  for (let i = 0; i < r.length; i++) {
+    const x = r[i]
+    if (x === '--') break
+    if (x.startsWith('--')) {
+      if (gitLongOpt(x,'--template')) return true
+      if (gitLongOpt(x,'--config')) {
+        const eq = x.indexOf('=')
+        if (!gitCfgOk(eq >= 0 ? x.slice(eq + 1) : r[i + 1] ?? '')) return true
+        if (eq < 0) i++
+      }
+    } else if (isFlag(x) && x.length > 1) {
+      for (let k = 1; k < x.length; k++) {
+        const ch = x[k]
+        if (ch === 'u' && sub === 'clone') return true
+        if (ch === 'c') {
+          const rest = x.slice(k + 1)
+          if (!gitCfgOk(rest || (r[i + 1] ?? ''))) return true
+          if (!rest) i++
+          break
+        }
+        if ('bojt'.includes(ch)) { if (k + 1 >= x.length) i++; break } // takes a value: the rest of the word, or the next word
+      }
+    }
+  }
+  return false
+}
 const gitRunsCommand = (sub: string, r: string[]): boolean => {
-  if (sub === 'filter-branch' || sub === 'filter-repo') return true
+  if (GIT_ALWAYS_RUNS.has(sub)) return true
   if (sub === 'config') return gitConfigRuns(r)
-  if (r.some((x) => /^--(?:upl|rece|exe)/.test(x))) return true
+  if (r.some((x) => gitLongOpt(x,'--upload-pack') || gitLongOpt(x,'--receive-pack') || gitLongOpt(x,'--exec') || gitLongOpt(x,'--exec-path'))) return true
+  if (GIT_REMOTE_SUBS.has(sub) && r.some((x) => /(?:^|=)[A-Za-z][\w.+-]*::/.test(x))) return true
   const ops = r.filter((x) => !isFlag(x))
-  if (sub === 'rebase') return r.some((x) => /^--ex/.test(x) || /^-[a-zA-Z]*x/.test(x))
-  if (sub === 'bisect') return ops[0] === 'run'
-  if (sub === 'submodule') return ops[0] === 'foreach'
-  if (sub === 'difftool') return r.some((x) => /^--ext/.test(x) || /^-[a-zA-Z]*x/.test(x))
-  if (sub === 'grep') return r.some((x) => /^-O/.test(x) || /^--open-files/.test(x))
-  if (sub === 'clone') return r.some((x) => /^-[a-zA-Z]*u/.test(x))
+  if (sub === 'clone' || sub === 'init') return cloneInitRuns(sub, r)
+  if (sub === 'rebase') return r.some((x) => /^-[a-zA-Z]*x/.test(x))
+  if (sub === 'bisect') return ops.includes('run')
+  if (sub === 'submodule') return ops.includes('foreach')
+  if (sub === 'difftool') return r.some((x) => gitLongOpt(x,'--extcmd') || /^-[a-zA-Z]*x/.test(x))
+  if (sub === 'grep') return r.some((x) => /^-[a-zA-Z]*O/.test(x) || gitLongOpt(x,'--open-files-in-pager'))
+  if (sub === 'maintenance') return ops.some((o) => /^(?:start|stop|register|unregister)$/.test(o))
+  if (sub === 'send-email') return r.some((x, i) => ['--to-cmd', '--cc-cmd', '--header-cmd', '--sendmail-cmd'].some((f) => x.replace(/=[\s\S]*$/, '').length > 4 && gitLongOpt(x,f)) || (gitLongOpt(x,'--smtp-server') && x.replace(/=[\s\S]*$/, '') === '--smtp-server' && (x.includes('=') ? x.slice(x.indexOf('=') + 1) : r[i + 1] ?? '').startsWith('/')))
   return false
 }
 
@@ -163,10 +206,11 @@ const ENV_SAFE = /^(?:CI|NODE_ENV|TZ|LANG|LANGUAGE|LC_\w+|FORCE_COLOR|NO_COLOR|C
 const ENV_HARMLESS = /^(?:GIT_(?:TERMINAL_PROMPT|AUTHOR_(?:NAME|EMAIL|DATE)|COMMITTER_(?:NAME|EMAIL|DATE)|OPTIONAL_LOCKS|TRACE\w*|CONFIG_NOSYSTEM|MERGE_AUTOEDIT|NO_REPLACE_OBJECTS|LITERAL_PATHSPECS|ADVICE|FLUSH)|PYTHON(?:UNBUFFERED|DONTWRITEBYTECODE|UTF8|IOENCODING))$/
 const ENV_PROGRAM_HARMLESS = /^(?:GIT_PAGER|GIT_EDITOR|GIT_SEQUENCE_EDITOR|PAGER|MANPAGER|EDITOR|VISUAL)$/
 export const envRuns = (asg: string): boolean => {
-  const eq = asg.indexOf('=')
-  if (eq < 1) return false
-  const append = asg[eq - 1] === '+' // `GIT_PAGER+=x` appends to what is there: never harmless
-  const name = asg.slice(0, append ? eq - 1 : eq), val = asg.slice(eq + 1)
+  const m = /^([A-Za-z_]\w*)(\[[^\]]*\])?(\+?)=([\s\S]*)$/.exec(asg)
+  if (!m) return false
+  if (m[2] && /[$`]/.test(m[2])) return true // `a[$(cmd)]=1` runs cmd while the subscript is evaluated
+  const append = !!m[3] || !!m[2] // `GIT_PAGER+=x` appends to what is there, `GIT_PAGER[0]=x` sets an element of it: never harmless
+  const name = m[1], val = m[4]
   if (!append && ENV_PROGRAM_HARMLESS.test(name)) return !/^(?:cat|less|more|true|false|:|)$/.test(val)
   if (!append && name === 'NODE_OPTIONS') return !/^--max[-_]old[-_]space[-_]size=\d+$/.test(val)
   if (!append && ENV_HARMLESS.test(name)) return false
