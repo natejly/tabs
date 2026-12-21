@@ -2,9 +2,10 @@ import { memo, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { MATE_COLORS, type MateColor } from '@boathouse/protocol'
 import { createSim, step, type Mood, type Shape } from './geometry'
 import { register, type Cfg } from './ticker'
+import { CREW_EX, CREW_INK } from '../../lib/artColors'
 
-const INK = '#111116'
-const EX = '#FF5A5A'
+const INK = CREW_INK
+const EX = CREW_EX
 
 export interface CrewmateProps {
   shape: Shape; color: MateColor | string; mood?: Mood; size?: number

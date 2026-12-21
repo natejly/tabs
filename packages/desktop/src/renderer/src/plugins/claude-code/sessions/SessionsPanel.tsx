@@ -367,6 +367,10 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const lead = history.filter((s) => s.pinnedAt)
   return (
     <div className="ss" data-testid="sessions-panel" data-empty={quiet ? '' : undefined} onKeyDown={(e) => { if (e.key === 'Escape' && sel.size) { setSel(new Set()); e.stopPropagation() } }}>
+      <div className="ss-pages" data-testid="sessions-pages">
+        <Button size="sm" variant="ghost" icon="branch" data-testid="sessions-open-pulls" onClick={() => openItem({ kind: 'pulls', ref: 'all', botId: agent.id, title: t('Pull requests') }, { beside: true })}>{t('Pull requests')}</Button>
+        <Button size="sm" variant="ghost" icon="file" data-testid="sessions-open-issues" onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agent.id, title: t('Issues') }, { beside: true })}>{t('Issues')}</Button>
+      </div>
       <div className="ss-hero">
         <CodingComposer agent={agent} onStarted={(item) => { const gid = pendingGroup?.id; setPendingGroup(null); if (gid) void codeApi.setGroup(item.ref, gid).catch(() => undefined); replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
       </div>

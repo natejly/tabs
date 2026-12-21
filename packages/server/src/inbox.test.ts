@@ -22,6 +22,38 @@ const mk = () => {
   return { ...m, main, cards, item }
 }
 
+const wide: PluginManifest = { ...probe, id: 'wideprobe', inbox: { approvalSummaryMax: 5000 } }
+
+test('approval summary limit: only a built-in approval card with approvalSummaryMax goes past 300; clamped to 300..5000', () => {
+  const m = makeCtx(new FakeClaude([]), undefined, [wide])
+  try {
+    const main = m.ctx.agents.ensureMain()
+    const post = (pluginId: string, kind: string, summary: string, id = `${pluginId}:${kind}:${summary.length}`) =>
+      m.ctx.inbox.publish({ id, pluginId, agentId: main.id, kind, title: 't', summary, actionable: true, actions: [{ id: 'go', label: 'Go' }] } as InboxPublish).summary
+    const text = `${'a'.repeat(40)}\n`.repeat(100) // 4100 chars, many lines
+    // not built-in: 300, one line, even with the field
+    const third = post('wideprobe', 'approval', text)
+    assert.ok(third.length <= 300 && !third.includes('\n'), 'third-party plugin cannot raise the limit')
+    // built-in but not an approval: 300 one line
+    const q = post('botcomputer', 'question', text)
+    assert.ok(q.length <= 300 && !q.includes('\n'))
+    // built-in approval: lines kept, long
+    const a = post('botcomputer', 'approval', text)
+    assert.ok(a.length > 4000 && a.includes('\n'))
+    assert.equal(post('botcomputer', 'approval', 'x'.repeat(6000)).length, 5000, 'cut at the ceiling')
+    const bc = m.ctx.plugins.get('botcomputer')!.inbox as { approvalSummaryMax?: number }
+    const orig = bc.approvalSummaryMax
+    try {
+      bc.approvalSummaryMax = 99999
+      assert.equal(post('botcomputer', 'approval', 'y'.repeat(6000)).length, 5000)
+      bc.approvalSummaryMax = 10
+      assert.equal(post('botcomputer', 'approval', 'z'.repeat(1000)).length, 300)
+      bc.approvalSummaryMax = Number.NaN
+      assert.equal(post('botcomputer', 'approval', 'w'.repeat(1000)).length, 300)
+    } finally { bc.approvalSummaryMax = orig }
+  } finally { m.cleanup() }
+})
+
 test('publish posts a card in the Bot chat; republish updates it in place; a new revision posts a new message; retract closes it', () => {
   const s = mk()
   try {
