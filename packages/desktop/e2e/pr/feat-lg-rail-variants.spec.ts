@@ -36,10 +36,11 @@ for (const v of VARIANTS) {
       await resize(env.app, w, h)
       await expect.poll(() => page.evaluate(() => innerHeight)).toBeLessThanOrEqual(h + 2)
       await page.evaluate((g) => document.documentElement.classList.toggle('glass', g), v.glass)
-      if (v.media.length) await (await page.context().newCDPSession(page)).send('Emulation.setEmulatedMedia', { features: v.media })
+      await (await page.context().newCDPSession(page)).send('Emulation.setEmulatedMedia', { features: v.media }) // always: the window is shared by the tests of a worker, so an earlier variant's emulation must be cleared
       await expect(page.locator('.rail .rail-bot').first()).toBeVisible()
       const tile = page.locator('.rail [data-testid="host-pressure"] button')
       await expect(tile).toBeVisible({ timeout: 20_000 })
+      await page.evaluate((g) => document.documentElement.classList.toggle('glass', g), v.glass) // after start-up: the app sets html.glass itself while it loads and would undo an earlier toggle
       if (v.media.length) expect(await page.evaluate((m) => matchMedia(`(${m.name}: ${m.value})`).matches, v.media[0]!), `${v.name}: the media feature is on`).toBe(true)
 
       const b = await page.evaluate(() => {
@@ -53,6 +54,7 @@ for (const v of VARIANTS) {
         expect(c.x >= b.rail.x - 0.5 && c.x + c.w <= b.rail.x + b.rail.w + 0.5, `${v.name} ${label}: ${c.name} inside the rail's width`).toBe(true)
         expect(c.y >= b.list.y + b.list.h - 0.5, `${v.name} ${label}: ${c.name} below the Bot list`).toBe(true)
       }
+      if (v.glass) await expect(page.locator('html')).toHaveClass(/\bglass\b/); else await expect(page.locator('html')).not.toHaveClass(/\bglass\b/) // the variant really is what its name says
       await expect(page.getByText('Starting Tabs…')).toHaveCount(0) // the start-up veil dims the whole window after a reload: shoot only once it is gone
       await page.waitForTimeout(400)
       await page.screenshot({ path: shotPath('lg-rail', 'r4', `${v.name}-${label}-window.png`) })
