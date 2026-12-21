@@ -18,7 +18,7 @@ const Elicit: FC<WidgetProps> = ({ data, state, act }) => {
       <Row><strong className="wg-title">{t('{v0} asks', { v0: String(data?.server ?? 'An MCP server') })}</strong></Row>
       {data?.message ? <Row><Meta>{String(data.message)}</Meta></Row> : null}
       {data?.mode === 'url' ? (
-        <Row><Meta>{rich('Opens in your browser at <b>{host}</b>', { b: (c) => <strong>{c}</strong> }, { host: link ? new URL(link).host : t('no web link') })}</Meta><Meta><span className="truncate">{String(data.url ?? '')}</span></Meta></Row>
+        <Row><Meta>{rich('Opens in your browser at <b>{host}</b>', { b: (c) => <strong>{c}</strong> }, { host: link ? new URL(link).host : t('no web link') })}</Meta><Meta><span style={{ overflowWrap: 'anywhere' }}>{String(data.url ?? '')}</span></Meta></Row>
       ) : open && fields.map((f: any) => {
         const label = <>{String(f.label || f.name)}{f.required ? t(' (required)') : ''}</>
         const v = vals[f.name]
