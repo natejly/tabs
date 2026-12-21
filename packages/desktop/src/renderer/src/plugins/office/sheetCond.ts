@@ -1,6 +1,7 @@
 import { colorOf, DEFAULT_THEME } from './sheetColor'
 import type { Dxf } from './sheetStyles'
 import { parseXml } from './xml'
+import { SHEET_BAR } from '../../lib/artColors'
 
 export interface CfRange { r0: number; c0: number; r1: number; c1: number }
 export interface Cfvo { type: string; val?: string }
@@ -58,7 +59,7 @@ export function parseCf(xml: string, theme: string[] = DEFAULT_THEME): CfBlock[]
         above: r.getAttribute('aboveAverage') !== '0',
         equalAverage: r.getAttribute('equalAverage') === '1',
         cfvos: kids(holder, 'cfvo').map((v) => ({ type: v.getAttribute('type') ?? 'num', val: v.getAttribute('val') ?? undefined })),
-        colors: kids(holder, 'color').map((c) => colorOf(c, theme) ?? '#638ec6'),
+        colors: kids(holder, 'color').map((c) => colorOf(c, theme) ?? SHEET_BAR),
       }
     })
     if (ranges.length && rules.length) out.push({ ranges, rules })
@@ -173,7 +174,7 @@ export class CfEngine {
           const st = this.statsOf(block)
           const lo = rule.cfvos[0] ? this.resolve(st, rule.cfvos[0]) : st.min, hi = rule.cfvos[1] ? this.resolve(st, rule.cfvos[1]) : st.max
           const pct = hi === lo ? 1 : Math.max(0, Math.min(1, (v.n - lo) / (hi - lo)))
-          take({ bar: { pct: 0.1 + pct * 0.8, color: rule.colors[0] ?? '#638ec6' } })
+          take({ bar: { pct: 0.1 + pct * 0.8, color: rule.colors[0] ?? SHEET_BAR } })
           break
         }
         case 'cellIs': {

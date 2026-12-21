@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { childEnv } from './term.js'
+import { readEnv, repoExecPairs } from './git.js'
 
 /** The Files view's reads, all confined to one session worktree. A path is a relative, `..`-free string; it is resolved with realpath and must stay inside the worktree's own realpath (a symlink out, or a path through one, is refused). `.git` and secret files/folders are never served. */
 export class FileRefused extends Error { constructor(readonly status: 400 | 403 | 404 | 409 | 413, message: string) { super(message) } }
@@ -60,8 +60,10 @@ export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 
 export function ignoredAmong(cwd: string, paths: string[]): Promise<Set<string>> {
   return new Promise((resolve) => {
     if (!paths.length) return resolve(new Set())
-    // -c: a worktree a Bot wrote into must not make git run its configured helpers.
-    const p = spawn('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', cwd, 'check-ignore', '-z', '--stdin'], { env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'] })
+    // A worktree a Bot wrote into must not make git run its configured helpers: the repo's program settings are emptied (a listing that cannot be read hides nothing).
+    repoExecPairs(cwd).then((pairs) => go(pairs), () => resolve(new Set()))
+    const go = (pairs: [string, string][]) => {
+    const p = spawn('git', ['-C', cwd, 'check-ignore', '-z', '--stdin'], { env: readEnv(pairs), stdio: ['pipe', 'pipe', 'ignore'] })
     let out = ''
     const done = (s: Set<string>) => { clearTimeout(t); resolve(s) }
     const t = setTimeout(() => { p.kill(); done(new Set()) }, 8000)
@@ -70,6 +72,7 @@ export function ignoredAmong(cwd: string, paths: string[]): Promise<Set<string>>
     p.on('close', () => done(new Set(out.split('\0').filter(Boolean))))
     p.stdin.on('error', () => {})
     p.stdin.end(paths.join('\0'))
+    }
   })
 }
 
@@ -303,14 +306,14 @@ export function resolvePm(pm: Pm, root: string, envPath: string | undefined = pr
 
 /** Run read-only git in the worktree, hardened like ignoredAmong. null on any failure. */
 function gitRead(cwd: string, args: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    const p = spawn('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', cwd, ...args], { env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'ignore'] })
+  return repoExecPairs(cwd).then((pairs) => new Promise((resolve) => {
+    const p = spawn('git', ['-C', cwd, ...args], { env: readEnv(pairs), stdio: ['ignore', 'pipe', 'ignore'] })
     let out = ''
     const t = setTimeout(() => { p.kill(); resolve(null) }, 8000)
     p.stdout.on('data', (d) => { out += d })
     p.on('error', () => { clearTimeout(t); resolve(null) })
     p.on('close', (code) => { clearTimeout(t); resolve(code === 0 ? out.trim() : null) })
-  })
+  }), () => null)
 }
 
 /** Which of PM_FILES exist in the worktree but are new or different from the session's base commit. `known` is false when the base cannot be read (then nothing is claimed). */

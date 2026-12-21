@@ -15,6 +15,7 @@ import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDE
 import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch, Button, Select } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { ErrorBanner, Sec } from './common'
+import { USAGE_OTHER } from '../lib/artColors'
 import { t, tn, localeTag } from '../../../shared/i18n'
 
 const GROUPS: { value: UsageGroup; label: string }[] = [
@@ -72,7 +73,7 @@ function Bar({ spent, cap }: { spent: number; cap: number }) {
 }
 
 /** Chart colour of a Bot id is its Crewmate colour (lib/botColor.ts); unknown ids (deleted Bots, '' = no Bot) are grey. */
-const OTHER = '#8c8ca0'
+const OTHER = USAGE_OTHER
 
 /** The "See usage" view: spend by day, Bot, model and plan. The limits themselves are in Models > Spending. */
 export function Usage({ onBack }: { onBack?(): void } = {}) {

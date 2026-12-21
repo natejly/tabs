@@ -61,7 +61,7 @@ test('control size tokens: 16 / 20 / 24 / 28 / 36 (NM-009)', () => {
 })
 
 test('markdown follows the theme; a pdf page stays white; exports are light', () => {
-  assert.match(css, /\.pdf-page\s*\{\s*background:\s*#fff\s*\}/)
+  assert.match(css, /\.pdf-page\s*\{\s*background:\s*var\(--white\)\s*\}/) // NM-007: the literal is the named token --white
   assert.match(css, /\.md,\s*\.viewer-doc\s*\{\s*background:\s*var\(--bg\)\s*\}/)
   assert.doesNotMatch(css, /:is\(\.md:not\(/) // markdown no longer borrows the light tokens in a dark app
   const doc = readFileSync(new URL('../renderer/src/lib/exportDoc.ts', import.meta.url), 'utf8'), md = readFileSync(new URL('../renderer/src/lib/exportMd.tsx', import.meta.url), 'utf8')
@@ -159,8 +159,8 @@ test('status pulse: the keyframes outside chat and browser share dot-pulse', () 
   assert.doesNotMatch(css, /@keyframes (pulse|screen-pulse|mt-pulse)\b/)
 })
 
-test('buttons: primary is weight 500; splitters have a focus ring; small controls keep a 24px hit area', () => {
-  assert.match(css, /\.btn\.primary \{[^}]*font-weight: 500/)
+test('buttons: primary is regular weight; splitters have a focus ring; small controls keep a 24px hit area', () => {
+  assert.match(css, /\.btn\.primary \{[^}]*font-weight: 400/) // NM-002: weight 600 and 500 are not for buttons
   assert.match(css, /\.splitter:focus-visible \{ outline: 3px solid var\(--focus-ring-color\)/)
   assert.match(css, /\.reaction-bar button \{ min-width: 24px; min-height: 24px/)
   assert.match(css, /\.attachment button::after \{[^}]*inset: -6px/)
@@ -177,17 +177,23 @@ test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () =>
 })
 
 // PR fix/bubbles-composer: composer, bubbles, column and type (measured by e2e/pr/fix-bubbles-composer.spec.ts).
-const composerCss = strip('components/composer-fidelity.css')
+const composerCss = strip('components/composer-shell.css') + strip('components/composer-fidelity.css')
 const globalCss = strip('styles.css') + strip('glass.css') + strip('openbot.css')
 test('type tokens are whole px and the column is 960', () => {
   for (const [, n] of strip('styles.css').matchAll(/--fs-\d+:\s*([\d.]+)px/g)) assert.ok(Number.isInteger(Number(n)), `--fs ${n}`)
   assert.match(strip('styles.css'), /--col-w:\s*960px/)
   assert.match(strip('styles.css'), /--chat-col:\s*var\(--col-w\)/)
 })
-test('composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons', () => {
-  assert.match(composerCss, /\.composer\.composer \{ min-height: 48px; padding: 7px;[^}]*border-radius: 16px;[^}]*box-shadow: none/)
-  assert.match(composerCss, /\.composer\.composer:focus-within \{ border-color: var\(--text-2\); box-shadow: none; \}/)
-  assert.match(composerCss, /\.btn\.btn\.icon[^{]*\{[^}]*width: 32px; height: 32px;[^}]*border-radius: 8px/)
+// The unified ComposerShell (composer-shell.css) replaced the old .composer box: radius 16, flat, focus is a neutral fill (no border colour), 28px radius-8 buttons, round send.
+test('composer: radius 16, flat, neutral focus fill, 28px radius-8 buttons', () => {
+  assert.match(composerCss, /\.cshell\.cshell \{[^}]*border-radius: 16px;[^}]*box-shadow: none/)
+  assert.match(composerCss, /\.cshell\.cshell:focus-within \{ background: color-mix\(in srgb, var\(--surface-2\) 93%, var\(--text\)\); \}/)
+  // height: the shell has no height of its own; its fields set the floor, so a collapsed composer must still fail here
+  assert.match(composerCss, /\.cshell\.cshell textarea[^{]*\{[^}]*min-height: 36px/)
+  assert.match(composerCss, /\.cshell \.rich-field \{[^}]*min-height: 36px/)
+  assert.match(composerCss, /\.cshell\.cshell \{[^}]*padding: 10px 10px 8px/)
+  assert.match(composerCss, /\.cshell-icon \{[^}]*width: 28px; height: 28px;[^}]*border-radius: 8px/)
+  assert.match(composerCss, /\.cshell-send:not\(#x\) \{[^}]*border-radius: 50%/)
   assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
   assert.doesNotMatch(composerCss, /bot-ring/)
 })
@@ -202,7 +208,7 @@ test('chat status pulses all use dot-pulse; the status text shimmer is the only 
   const sc = strip('styles.css')
   const clipped = [...sc.matchAll(/([^{}]+)\{[^{}]*background-clip: text[^{}]*\}/g)].map((m) => m[1]!.trim())
   assert.deepEqual(clipped, ['.shimmer'])
-  assert.match(sc, /\.shimmer \{[^}]*linear-gradient\(90deg, var\(--text-2\) 0%, var\(--text-2\) 40%, var\(--text\) 50%[^}]*animation: shimmer-text 2s linear infinite/)
+  assert.match(sc, /\.shimmer \{[^}]*linear-gradient\(90deg, var\(--text-2\) 0%, var\(--text-2\) 40%, var\(--text\) 50%[^}]*animation: shimmer-text 2s steps\(30\) infinite/)
   assert.doesNotMatch(sc, /\.skeleton[^{]*\{[^}]*gradient/)
   assert.match(sc, /prefers-reduced-motion: reduce\) \{[^\n]*\.shimmer \{ background: none; -webkit-text-fill-color: currentColor; \}/)
 })
@@ -222,10 +228,10 @@ test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, accent App
 // PR feat/todo-dock: the plan dock above the composer (measured by e2e/pr/feat-todo-dock.spec.ts).
 const planCss = strip('components/steerplan.css')
 test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons, one spinner (none when reduced), no inner dividers', () => {
-  assert.match(planCss, /\.sp-dock \{[^}]*border: 1px solid var\(--border\); border-radius: 12px;[^}]*backdrop-filter: blur\(12px\)/)
+  assert.match(planCss, /\.sp-dock \{[^}]*border: var\(--hairline\) solid var\(--border\); border-radius: 12px;[^}]*backdrop-filter: blur\(12px\)/) // NM-062: 1px borders take --hairline
   assert.match(planCss, /\.sp-row \{[^}]*min-height: 28px;/)
-  assert.match(planCss, /\.sp-text \{ font-size: 13px; line-height: 20px;/)
-  assert.match(planCss, /\.sp-sub \{ font-size: 12px;/)
+  assert.match(planCss, /\.sp-text \{ font-size: var\(--t-13\); line-height: 20px;/) // NM-002: sizes are --t-* steps
+  assert.match(planCss, /\.sp-sub \{ font-size: var\(--t-12\);/)
   assert.match(planCss, /\.sp-ico \{ width: 16px; height: 28px;/)
   assert.match(planCss, /\.sp-ico\.next::before, \.sp-ico\.skipped::before, \.sp-ico\.stopped::before \{[^}]*border: 1\.5px dashed/)
   assert.match(planCss, /\.sp-row\.st-skipped \.sp-text \{ text-decoration: line-through; \}/)
@@ -237,7 +243,7 @@ test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons
 // Liquid Glass (ui/glass.css, liquid-*.css): gated on html.glass, a fixed blur budget, and the token set (docs/ui/REFERENCE.md, Materials).
 // NM-060: the one Reduce Transparency block in ui/glass.css lists selectors from every file (a selector that blurs must be in it), so it is exempt from the html.glass prefix rule
 const strip2 = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\* NM-060 begin \*\/[\s\S]*?\/\* NM-060 end \*\//, '').replace(/\/\*[\s\S]*?\*\//g, '')
-const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css'].map((name) => ({ name, css: strip2(name) }))
+const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css', 'liquid-tabs.css'].map((name) => ({ name, css: strip2(name) }))
 const rules = (c: string): { sel: string; body: string }[] => [...c.matchAll(/(?:^|(?<=[}{;]))\s*([^{}@;]+?)\s*\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
 
 test('glass is gated: every rule in the glass files starts with html.glass, no -pop/-menu classes', () => {

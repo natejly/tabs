@@ -23,7 +23,7 @@ function HtmlArtifact({ url, page, commit, a }: { url: string; page: number; com
         <span className="pr-meta">{t('HTML')}</span>
       </div>
       {mode === 'preview'
-        ? <iframe title={a.name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc(html)} style={{ width: '100%', height: '60vh', border: 0, background: '#fff' }} />
+        ? <iframe title={a.name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc(html)} style={{ width: '100%', height: '60vh', border: 0, background: 'var(--white)' }} />
         : <pre className="mono pr-meta" style={{ maxHeight: 320, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{html}</pre>}
     </div>
   )

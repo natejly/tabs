@@ -3,17 +3,20 @@
 .rail-tile.rail-site.active:not([data-drop]) { background: color-mix(in srgb, var(--tile-bot, var(--accent)) 14%, transparent); box-shadow: none; }
 .rail-sites { position: relative; margin-top: 16px; padding-top: 8px; }
 .rail-sites::before { content: ''; position: absolute; top: 0; left: 50%; width: 24px; height: 1px; margin-left: -12px; background: var(--border-strong, var(--border)); }
-.rail-sites.empty { height: 52px; width: 52px; justify-content: center; border: 1px dashed var(--border-strong); border-radius: 16px; color: var(--text-3); margin-top: 16px; padding: 0; }
+.rail-sites.empty { height: 52px; width: 52px; justify-content: center; border: var(--hairline) dashed var(--border-strong); border-radius: 16px; color: var(--text-3); margin-top: 16px; padding: 0; }
 .rail-sites.empty::before { display: none; }
 .rail-sites.over { background: var(--accent-soft); outline: 1px dashed var(--accent); }
-.rail-site-ico { display: grid; place-items: center; box-sizing: border-box; width: var(--rail-av, 40px); height: var(--rail-av, 40px); border-radius: 12px; overflow: hidden; background: color-mix(in srgb, #fff 94%, var(--tile-bot, #888)); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); transition: transform var(--dur-spring, .2s) var(--spring-bouncy, ease); }
+.rail-site-ico { display: grid; place-items: center; box-sizing: border-box; width: var(--rail-av, 40px); height: var(--rail-av, 40px); border-radius: 12px; overflow: hidden; background: color-mix(in srgb, var(--white) 94%, var(--tile-bot, var(--text-3))); box-shadow: inset 0 0 0 var(--hairline) color-mix(in srgb, var(--black) 8%, transparent); transition: transform var(--dur-spring, .2s) var(--spring-bouncy, ease); }
 .rail-site-ico img { width: 28px; height: 28px; object-fit: contain; display: block; }
-.rail-site-ico.letter { color: #fff; font-size: 20px; font-weight: 600; box-shadow: none; }
+.rail-site-ico.letter { color: var(--white); font-size: var(--t-22); font-weight: 400; box-shadow: none; }
 .rail-site:is(:hover, :focus-visible) .rail-site-ico { transform: translateY(-2px) scale(1.04); }
 .rail-site:active .rail-site-ico { transform: translateY(1px) scale(1.04, .94); }
 .rail-site-drv { position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: var(--r-card); display: grid; place-items: center; background: var(--rail-ground, var(--surface)); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .rail-site-ico { transition: none; } .rail-site:is(:hover, :focus-visible, :active) .rail-site-ico { transform: none; } }
 /* The pinned sites sit in a fixed dock above the footer buttons (not inside the scrolling Bot list): opening one never scrolls the Bots and their top tiles stay in view. Many pins scroll inside the dock. */
-.rail-sites-dock { flex: none; width: 100%; max-height: 40%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; scrollbar-width: none; }
+/* Short windows: the Bot list is the one part that gives and scrolls (it keeps two tiles); the dock keeps one tile row; the foot is always the three buttons, so nothing in it ever overflows. */
+.rail-scroll { min-height: 112px; scroll-padding-block: 4px; }
+.rail-sites-dock:not(:empty) { min-height: 56px; }
+.rail-sites-dock { flex: 0 1 auto; width: 100%; max-height: 40%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; scrollbar-width: none; }
 .rail-sites-dock::-webkit-scrollbar { display: none; }
 .rail-sites-dock:empty { display: none; }

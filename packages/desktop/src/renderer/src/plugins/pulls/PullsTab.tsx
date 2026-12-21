@@ -78,10 +78,12 @@ function PullsTab({ tab, setTitle }: TabViewProps) {
   ]
 
   const rowAction = async (r: Row, a: 'merge' | 'ready' | 'close' | 'reopen') => {
+    let sha: string | undefined // the head at the moment the owner is asked: the merge is for that commit
+    if (a === 'merge') { try { sha = (await pullsApi.head(r.url)).sha } catch (e) { return toast(errText(e)) } }
     const title = a === 'merge' ? `${mergeRisk(r)}Merge #${r.number} (${r.title}) now?` : a === 'close' ? `Close #${r.number} (${r.title})?` : ''
     if (title && !(await askConfirm({ title, confirmLabel: a === 'merge' ? 'Merge' : 'Close', danger: a === 'close' }))) return
     setBusy(true)
-    try { await pullsApi.act(r.url, { action: a }); load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
+    try { await pullsApi.act(r.url, a === 'merge' ? { action: a, sha } : { action: a }); load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
   }
   // Shift-drag across rows closes several at once; Escape cancels.
   useEffect(() => {

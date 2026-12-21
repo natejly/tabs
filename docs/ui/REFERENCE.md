@@ -97,20 +97,22 @@ Use 2 (micro), 4, 8, 12, 16, 24, 32, 48. Off-scale steps still defined: `--s-5` 
 ### Type
 | Token | Value |
 |---|---|
-| `--fs-0` | `12px` |
-| `--fs-00` | `12px` |
-| `--fs-1` | `13px` |
-| `--fs-2` | `13px` |
-| `--fs-3` | `15px` |
-| `--fs-4` | `17px` |
-| `--fs-5` | `22px` |
+| `--t-10` | `10px` |
 | `--t-11` | `11px` |
 | `--t-12` | `12px` |
 | `--t-13` | `13px` |
 | `--t-15` | `15px` |
 | `--t-17` | `17px` |
 | `--t-22` | `22px` |
-| `--t-28` | `28px` |
+| `--t-26` | `26px` |
+| `--lh-10` | `13px` |
+| `--lh-11` | `14px` |
+| `--lh-12` | `15px` |
+| `--lh-13` | `16px` |
+| `--lh-15` | `20px` |
+| `--lh-17` | `22px` |
+| `--lh-22` | `26px` |
+| `--lh-26` | `32px` |
 | `--lh-0` | `16px` |
 | `--lh-1` | `18px` |
 | `--lh-2` | `20px` |
@@ -210,7 +212,7 @@ The rim is a 1px gradient ring cut out with a mask on `::after` (bright along th
 | `--gr-bubble` | 18 | owner bubble |
 | `--gr-full` | 999 | capsules, round buttons, avatars |
 
-Sizes: `--g-sidebar-w` 304 (264 below a 1100px window), `--g-row-h` 78, `--g-av` 38, `--g-h-field` 36, `--g-h-bar` 35, `--g-round-lg` 35, `--g-round` 30, `--g-round-bar` 32, `--g-inset` 8, `--g-dock-inset` 10.
+Sizes: `--g-h-field` 36, `--g-h-bar` 35, `--g-round-lg` 35, `--g-round` 30, `--g-round-bar` 32, `--g-inset` 8, `--g-dock-inset` 10.
 
 ### Primitives (`ui/glass.css`)
 

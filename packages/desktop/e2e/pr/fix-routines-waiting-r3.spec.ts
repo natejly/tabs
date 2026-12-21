@@ -1,5 +1,6 @@
 import { deleteBotsItCreates, expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
+import { openWaiting } from '../waiting'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 deleteBotsItCreates()
@@ -102,12 +103,11 @@ test('waiting: a rail list (no in-app toast) when a Bot you are not looking at n
   await openBot(page, 'Calm Bot')
   await call('POST', '/api/sendPrompt', { agentId: a.id, messageId: crypto.randomUUID(), text: 'rwr3 need' })
 
-  await expect(page.locator('.rail').getByRole('button', { name: /Waiting for you, 1/ })).toBeVisible({ timeout: 20_000 })
+  await expect.poll(async () => (await call('GET', '/api/approvals')).length, { timeout: 20_000 }).toBe(1)
   await expect(page.locator('[data-sileo-toast]')).toHaveCount(0)
 
-  await test.step('the rail bell lists each ask with Bot, what, age and Open', async () => {
-    const bell = page.locator('.rail').getByRole('button', { name: /Waiting for you, 1/ })
-    await bell.click()
+  await test.step('the waiting list lists each ask with Bot, what, age and Open', async () => {
+    await openWaiting(page)
     const list = page.getByRole('dialog', { name: 'Waiting for you' })
     await expect(list.getByText('Needy Bot')).toBeVisible()
     await expect(list.getByText(/ago|now|just/i).first()).toBeVisible()
