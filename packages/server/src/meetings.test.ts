@@ -8,7 +8,7 @@ import { looksLikeQuestion } from './plugins/meetings/hints.js'
 import { setRetrieval } from './plugins/retrieval/filesearch.js'
 import { jobOf, pickUpcoming } from './plugins/meetings/routes.js'
 import { captureSetup, getTranscriber, setTranscriber } from './plugins/meetings/slots.js'
-import { env, meetings, segments } from './plugins/meetings/store.js'
+import { env, meetings, segments, speakers } from './plugins/meetings/store.js'
 import { flushNotesFile, limits, meetingFileName, notesFileEnv, resetNotesFiles } from './plugins/meetings/summarize.js'
 import { writeFile } from './plugins/files/tools.js'
 import { openAiTranscriber } from './plugins/transcription/transcriber.js'
@@ -724,4 +724,33 @@ test('ask: only the meeting with a keyword hit is in context; single-meeting ans
   const one = await (await s2.req('/ask', 'POST', { q: 'anything', meetingIds: ['ma'] })).json() as { answer: string }
   assert.equal(one.answer, 'In March [01:05](meeting:ma?t=65000)')
   s2.cleanup()
+})
+
+// QF-J 03: a deleted meeting or Bot leaves no voiceprint behind, except one a surviving meeting still uses.
+const seedSpeakers = (ctx: Ctx, agentId: string) => {
+  const base = { agentId, title: 'T', state: 'ended' as const, startedAt: 0, notes: '', tracks: { me: true as const, them: 'device' as const } }
+  meetings(ctx).put({ id: 'ma', ...base })
+  meetings(ctx).put({ id: 'mb', ...base })
+  for (const id of ['s1', 's2']) speakers(ctx).put({ id, name: id, print: [1], meetings: 1, updatedAt: 0 })
+  segments(ctx).put({ id: 'ma:them:0', meetingId: 'ma', track: 'them', seq: 0, t0: 0, text: 'a', speaker: 's1' })
+  segments(ctx).put({ id: 'ma:them:1', meetingId: 'ma', track: 'them', seq: 1, t0: 1, text: 'b', speaker: 's2' })
+  segments(ctx).put({ id: 'mb:them:0', meetingId: 'mb', track: 'them', seq: 0, t0: 0, text: 'c', speaker: 's2' })
+}
+test('QF-J 03: deleting a meeting removes its voiceprints, but keeps one a surviving meeting still uses', async () => {
+  const s = setup()
+  seedSpeakers(s.ctx, s.ctx.agents.ensureMain().id)
+  assert.equal((await s.req('/ma', 'DELETE')).status, 200)
+  assert.deepEqual(speakers(s.ctx).list().map((x) => x.id), ['s2'])
+  assert.equal((await s.req('/mb', 'DELETE')).status, 200)
+  assert.deepEqual(speakers(s.ctx).list(), [])
+  s.cleanup()
+})
+test('QF-J 03: deleting a Bot removes the voiceprints only its meetings used', async () => {
+  const s = setup()
+  const other = s.ctx.agents.create({ name: 'B' }).id
+  seedSpeakers(s.ctx, other)
+  meetings(s.ctx).put({ ...meetings(s.ctx).get('mb')!, agentId: s.ctx.agents.ensureMain().id })
+  assert.equal((await s.app.request(`/api/agents/${other}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })).status, 200)
+  assert.deepEqual(speakers(s.ctx).list().map((x) => x.id), ['s2'])
+  s.cleanup()
 })

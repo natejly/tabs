@@ -40,8 +40,8 @@ public final class LiveTranscriber {
     private var timer: Task<Void, Never>?
 
     nonisolated public static func url(base: URL, agentId: String) -> URL? {
-        guard var c = URLComponents(url: base.appendingPathComponent("api/voice/live/ws"), resolvingAgainstBaseURL: false) else { return nil }
-        c.scheme = c.scheme == "https" ? "wss" : "ws"
+        guard PairingInput.isAllowed(base), var c = URLComponents(url: base.appendingPathComponent("api/voice/live/ws"), resolvingAgainstBaseURL: false) else { return nil }
+        c.scheme = c.scheme?.lowercased() == "https" ? "wss" : "ws"
         c.queryItems = [URLQueryItem(name: "agentId", value: agentId)]
         return c.url
     }

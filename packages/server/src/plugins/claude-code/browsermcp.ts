@@ -183,10 +183,10 @@ export function writeSdkMcpConfig(ctx: Ctx, id: string, servers: unknown): strin
 export function closeBrowserMcp(ctx: Ctx, id: string): void {
   fs.rmSync(mcpFile(ctx, id), { force: true })
   fs.rmSync(sdkMcpFile(ctx, id), { force: true })
+  dropTemp(id) // also for a session whose host is gone (a restart): its temp folder holds the owner's typed secrets
   const h = hosts(ctx).get(id)
   if (!h) return
   hosts(ctx).delete(id)
-  dropTemp(id)
   h.ac.abort()
   h.host.close()
   const sess = mods?.B.browsersOf(ctx).sessions.get(h.botId)
