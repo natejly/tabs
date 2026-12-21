@@ -304,7 +304,11 @@ public struct SkillRow: Codable, Equatable, Sendable, Identifiable {
 public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
     public var approvalId: String; public var botId: String; public var title: String; public var summary: String; public var inline: Bool
     public var actionHash: String?; public var expiresAt: Double?
+    /// The card text and the server's "this list cut something" flag (`detailCut`). A cut card is Deny-only everywhere on the phone.
+    public var detail: String?; public var command: String?; public var detailCut: Bool?
     public var id: String { approvalId }
+    /// Approve is offered only when the whole action is on screen: the server did not cut it and the phone's own limit does not either.
+    public var canApprove: Bool { ApprovalDetail.canApprove(detail: detail, command: command, serverCut: detailCut == true) }
 }
 
 /// The one permission scale, mirroring protocol `PERMISSION_STEPS` / `chatStep` / `chatStepPatch` / `skipPatch` and desktop lib/composerMode.ts. Plan is a separate toggle; Skip permissions is its own mode on top of Act.
