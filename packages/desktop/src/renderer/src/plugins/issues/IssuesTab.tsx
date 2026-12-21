@@ -107,7 +107,7 @@ export function IssuesLauncher({ agentId }: { agentId?: string }) {
   )
 }
 
-registerTabKind({ kind: 'issues', icon: 'branch', title: (t) => t.title || 'Issues', component: IssuesTab })
+registerTabKind({ kind: 'issues', scope: 'coding', icon: 'branch', title: (t) => t.title || 'Issues', component: IssuesTab })
 
 /** One issue in its own Stage tab: `ref` is the issue address. Comment and state changes ask first, like the pull request actions. */
 function IssueTab({ tab, setTitle }: TabViewProps) {
@@ -116,4 +116,4 @@ function IssueTab({ tab, setTitle }: TabViewProps) {
   return <div className="pr" data-testid="issue-tab"><IssueDetailView url={tab.ref} back={() => openItem({ kind: 'issues', ref: 'all', botId: tab.botId, title: t('Issues') })} toast={toast} /></div>
 }
 
-registerTabKind({ kind: 'issue', icon: 'branch', title: (t) => t.title || 'Issue', component: IssueTab })
+registerTabKind({ kind: 'issue', scope: 'coding', icon: 'branch', title: (t) => t.title || 'Issue', component: IssueTab })

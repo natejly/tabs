@@ -12,6 +12,8 @@ import { simBackend, AddSource, checkVersions, DEFAULT_CAPS, LOCAL, remoteIdOf, 
 import { opened, useDevices } from './tools.js'
 
 const f = z.number().min(0).max(1)
+/** Taps, swipes and keys one paired phone may send in a minute. */
+export const PHONE_INPUTS_PER_MINUTE = 120
 /** Owner-only: the device panel lists, opens, watches and drives Simulators. Paired devices and Bots never reach these. */
 export function deviceRoutes(app: Hono, ctx: Ctx): void {
   // Owner only, and only while Settings > Devices > Use devices is on (the panel starts no helper process until then).
@@ -19,7 +21,7 @@ export function deviceRoutes(app: Hono, ctx: Ctx): void {
   const owner = (c: Parameters<typeof denyNonOwner>[0]) => { const no = denyNonOwner(c); if (no) return no; need(); return undefined }
   app.get('/api/devicepanel/state', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ useDevices: useDevices(ctx), float: ctx.settings.pluginSetting('devicepanel', 'floatOnOpen') !== false, opened: opened.udid, at: opened.at }) })
   type Q = { req: { param(k: string): string; query(k: string): string | undefined } }
-  const be = (c: Q): Backend => backendFor(ctx, c.req.query('source'))
+  const be = (c: Q): Backend => backendFor(ctx, c.req.query('source'), true) // an owner route: this is where an SSH source may get its helpers
   const id = (c: Q) => { try { return c.req.query('source') && c.req.query('source') !== LOCAL ? remoteIdOf(c.req.param('id')) : sim.udidOf(c.req.param('id')) } catch (e) { throw new HttpError(400, (e as Error).message) } }
   app.get('/api/devicepanel/sims', async (c) => { const no = owner(c); if (no) return no; return c.json({ sims: await be(c).list() }) })
   app.post('/api/devicepanel/sims/:id/boot', async (c) => { const no = owner(c); if (no) return no; await be(c).boot(id(c)); return c.json({ ok: true }) })
@@ -42,7 +44,21 @@ export function deviceRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/devicepanel/phone/sims', async (c) => { const no = phone(c); if (no) return no; return c.json({ sims: (await sim.listSims(runner.run)).filter((s) => s.booted), opened: opened.udid }) })
   app.get('/api/devicepanel/phone/sims/:id/frame', async (c) => { const no = phone(c); if (no) return no; const u = id(c); try { return c.json({ data: (await sim.screenshot(u, runner.run)).toString('base64') }) } catch (e) { throw new HttpError(409, (e as Error).message) } })
-  app.post('/api/devicepanel/phone/sims/:id/input', async (c) => { const no = phone(c); if (no) return no; const b = inputBody.parse(await c.req.json()); await drive(simBackend(runner.run), sim.udidOf(c.req.param('id')), b); return c.json({ ok: true }) })
+  // Every phone input is audited (kind and size, never the typed text) and rate limited per device: a paired phone drives the Mac's simulator with no card, so the log is the owner's record of it.
+  const phoneHits = new Map<string, number[]>()
+  app.post('/api/devicepanel/phone/sims/:id/input', async (c) => {
+    const no = phone(c); if (no) return no
+    const b = inputBody.parse(await c.req.json())
+    const p = (c as unknown as { get(k: string): unknown }).get('principal') as { kind: string; deviceId?: string } | undefined, who = p?.deviceId ?? p?.kind ?? 'unknown', t = Date.now()
+    const recent = (phoneHits.get(who) ?? []).filter((x) => t - x < 60_000)
+    if (recent.length >= PHONE_INPUTS_PER_MINUTE) { phoneHits.set(who, recent); throw new HttpError(429, 'Too many taps from this phone. Wait a moment and try again.') }
+    phoneHits.set(who, [...recent, t])
+    if (phoneHits.size > 200) for (const [k, v] of phoneHits) if (!v.some((x) => t - x < 60_000)) phoneHits.delete(k)
+    const u = sim.udidOf(c.req.param('id'))
+    ctx.audit.log('device_phone_input', undefined, { by: who, udid: u, input: b.t, ...(b.t === 'text' ? { chars: b.text.length } : {}) })
+    await drive(simBackend(runner.run), u, b)
+    return c.json({ ok: true })
+  })
   app.post('/api/devicepanel/sims/:id/tool', async (c) => {
     const no = owner(c); if (no) return no
     const b = sim.ToolBody.parse(await c.req.json()), u = id(c)
@@ -70,7 +86,7 @@ export function deviceRoutes(app: Hono, ctx: Ctx): void {
     const no = owner(c); if (no) return no
     const s = find(c.req.param('sid'))
     if (s.kind === 'ssh') return c.json(await testSsh(s))
-    try { const n = (await backendFor(ctx, s.id).list()).length; return c.json({ ok: true, checks: [{ name: 'Service', ok: true, detail: `Reached; ${n} ${n === 1 ? 'device' : 'devices'}` }], versions: {} }) } catch (e) { return c.json({ ok: false, checks: [{ name: 'Service', ok: false, detail: (e as Error).message }], versions: {} }) }
+    try { const n = (await backendFor(ctx, s.id, true).list()).length; return c.json({ ok: true, checks: [{ name: 'Service', ok: true, detail: `Reached; ${n} ${n === 1 ? 'device' : 'devices'}` }], versions: {} }) } catch (e) { return c.json({ ok: false, checks: [{ name: 'Service', ok: false, detail: (e as Error).message }], versions: {} }) }
   })
   app.get('/api/devicepanel/sources/:sid/versions', async (c) => {
     const no = owner(c); if (no) return no
