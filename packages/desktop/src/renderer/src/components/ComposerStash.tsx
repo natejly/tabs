@@ -42,7 +42,7 @@ export function useComposerStash({ mac, snapshot, apply, clear, glass }: {
   }
   const button = count > 0 ? (
     <>
-      <Tip label={`Stashed drafts (${count})`} side="top"><Button ref={btn} variant="ghost" size="sm" className={`cshell-icon${glass ? ' g-round' : ''}`} aria-label={`Stashed drafts, ${count}`} aria-haspopup="menu" aria-expanded={!!at} onClick={open}>
+      <Tip label={`Stashed drafts (${count})`} side="top"><Button ref={btn} variant="ghost" size="sm" className={`cshell-icon cshell-stash${glass ? ' g-round' : ''}`} aria-label={`Stashed drafts, ${count}`} aria-haspopup="menu" aria-expanded={!!at} onClick={open}>
         <Icon name="download" /><span className="hint tnum">{count}</span>
       </Button></Tip>
       {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} items={items} />}

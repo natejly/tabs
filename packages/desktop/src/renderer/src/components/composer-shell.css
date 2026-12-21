@@ -5,6 +5,9 @@
 .cshell.cshell textarea, .cshell.cshell textarea:hover:not(:disabled) { display: block; width: 100%; flex: none; box-sizing: border-box; min-height: 36px; max-height: 180px; field-sizing: content; resize: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; padding: 4px 6px; font: inherit; font-family: var(--prompt-font, inherit); font-size: var(--prompt-fs, 15px); line-height: calc(var(--prompt-fs, 15px) + 9px); color: var(--text); }
 .cshell.cshell textarea:disabled { color: var(--text-3); }
 .cshell.cshell textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The stash count is a badge on the corner so the button stays the 28px circle (an inline count widened the row at the 760px minimum). */
+.cshell.cshell .cshell-stash { position: relative; }
+.cshell.cshell .cshell-stash .hint { position: absolute; top: -2px; right: -2px; min-width: 14px; height: 14px; padding: 0 4px; box-sizing: border-box; border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text); font-size: var(--t-11); line-height: 14px; text-align: center; }
 .cshell-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cshell-left { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
 .cshell-right { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; margin-left: auto; }
