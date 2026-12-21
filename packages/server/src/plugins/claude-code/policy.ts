@@ -7,7 +7,7 @@ import { HOME_SECRET_DIRS, SECRET, secretDest, secretRoots, under } from './secr
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { profileEnv } from './profiles.js'
-import { apiReadOnly, isDestructive, parse, stripInertHeredocs } from '../../destructive.js'
+import { apiReadOnly, isDestructive, parse, peel, PLAIN_WRAPPERS, stripInertHeredocs } from '../../destructive.js'
 import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside, real } from './perms.js'
@@ -332,9 +332,6 @@ const SAFE_SHELL_ENV = /^(LANG|LC_\w+|TERM|NO_COLOR|CI|FORCE_COLOR)=/
 const ZSH_QUALIFIER = /\([A-Za-z^#./@*%=,]*(?:e[^\w\s)]|\+[A-Za-z_])/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const name0 = (a: string[]): string => path.basename(a[0] ?? '')
-const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout', 'stdbuf', 'ionice'])
-/** Wrapper flags that take the next word as their value (`timeout -s KILL 5 cmd`, `nice -n 5 cmd`): without this the value reads as the program. */
-const WRAP_VALUE: Record<string, RegExp> = { timeout: /^(-s|--signal|-k|--kill-after)$/, nice: /^(-n|--adjustment)$/, ionice: /^(-c|-n|-p|--class|--classdata)$/, stdbuf: /^(-i|-o|-e)$/ }
 /** Shell words in front of a command (`then rm -rf ~`, `! cat x`, `do curl ...`): the command after them is what runs, so it is what is judged. */
 const SHELL_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', 'time', 'coproc'])
 const dropShellWords = (a: string[]): void => { while (a.length && SHELL_WORDS.has(a[0]!)) a.shift() }
@@ -433,14 +430,10 @@ function ghRule(a: string[]): R {
 
 /** The command a simple one runs once env assignments and wrappers (env, nohup, timeout...) are stripped, and the wrapper words it passed (`wraps`). */
 function unwrap(argv: string[]): { a: string[]; wraps: string[] } {
-  const a = [...argv], wraps: string[] = []
+  const a = [...argv]
   dropShellWords(a)
-  while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) a.shift()
-  for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
-    wraps.push(a.shift()!)
-    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) { const x = a.shift()!; if (WRAP_VALUE[w]?.test(x)) a.shift() }
-  }
-  return { a, wraps }
+  const { rest, wraps } = peel(a, PLAIN_WRAPPERS)
+  return { a: rest, wraps }
 }
 /** The program a simple command runs once env assignments and wrappers are stripped. */
 const progOf = (argv: string[]): string | undefined => unwrap(argv).a[0]
@@ -493,21 +486,17 @@ function argvRuleInner(i: PolicyInput, argv: string[]): R {
   if (script === undefined) return Q(`${prog.slice(0, 80)} is a program run by path, which may not be the real ${path.basename(prog)}`)
   return nestsShell(script) ? Q(`${prog} runs another shell inside it`) : r
 }
+/** xcrun forms that only print: `--find`, `--show-sdk-path`, `--show-sdk-version` (with an optional `--sdk X`) and `simctl list`. Everything else runs a tool. */
+const XCRUN_READ = (args: string[]): boolean => {
+  const a = args[0] === '--sdk' || args[0] === '-sdk' ? args.slice(2) : args
+  return (a[0] === '--find' ? a.length <= 2 : /^--show-sdk-(path|version)$/.test(a[0] ?? '') && a.length === 1) || (a[0] === 'simctl' && a[1] === 'list' && a.slice(2).every((x) => /^(?:-j|--json|-v)$|^[A-Za-z0-9][\w.-]*$/.test(x)))
+}
 function argvRuleByName(i: PolicyInput, argv: string[]): R {
-  const a = [...argv], envs: string[] = []
-  let sawEnv = false
-  dropShellWords(a)
-  while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) envs.push(a.shift()!)
-  for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
-    if (w === 'env') sawEnv = true
-    a.shift()
-    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) {
-      const x = a.shift()!
-      if (WRAP_VALUE[w]?.test(x)) a.shift()
-      if (w === 'env' && (/^-[a-zA-Z]*[SPCu]/.test(x) || /^--(split-string|chdir|unset|path)\b/.test(x))) return Q('env -S/-P/-C/-u runs another command, changes the lookup path or directory, or hides a variable') // `env -S'cat x'` is a whole command line in one word
-      if (/^\w+=/.test(x)) envs.push(x)
-    }
-  }
+  const a0 = [...argv]
+  dropShellWords(a0)
+  const p = peel(a0, PLAIN_WRAPPERS), a = p.rest, envs = p.envs, sawEnv = p.wraps.some((w) => path.basename(w).toLowerCase() === 'env')
+  if (p.unsure) return Q(`${p.unsure}: its operands cannot be told apart from the command it runs`)
+  if (p.envUnsafe) return Q('env -S/-P/-C/-u runs another command, changes the lookup path or directory, or hides a variable') // `env -S'cat x'` is a whole command line in one word
   if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
   if (envs.some((x) => /\$\(|`|\$\{/.test(x))) return Q('an environment variable value that runs a command or expands a variable')
   if (path.basename(a[0] ?? '') === 'sort' && a.some((x) => /^--compress-program(=|$)/.test(x))) return G('sort --compress-program runs a program')
@@ -580,7 +569,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (name === 'swift') { const { sub } = subOf(args); return ['build', 'test', 'package'].includes(sub ?? '') ? A(`swift ${sub}`) : G('swift') }
   if (name === 'make' || name === 'gmake' || name === 'just') return args.some((x) => DEPLOYY.test(x)) ? Q('make target looks like a deploy') : A('make')
   if (name === 'xcodebuild') return args.some((x) => /^(archive|-exportArchive|-exportNotarizedApp)$/.test(x)) ? Q('xcodebuild archive/export') : A('xcodebuild build/test')
-  if (name === 'xcrun') return args[0] === 'simctl' || args[0] === 'swift' ? A(`xcrun ${args[0]}`) : G('xcrun')
+  if (name.toLowerCase() === 'xcrun') return XCRUN_READ(args) ? A('xcrun read-only') : Q('xcrun runs a developer tool (swift, simctl and the rest) that can run code or change the simulators')
   if (/^(pip3?|uv|poetry|python3?)$/.test(name)) {
     const venv = /venv|\.venv/.test(a[0]!) || !!process.env.VIRTUAL_ENV
     if (name.startsWith('python') && (args[0] === '-m' && ['pytest', 'venv', 'compileall', 'unittest', 'mypy', 'ruff', 'black', 'pip'].includes(args[1] ?? ''))) return args[1] === 'pip' && !venv ? G('pip outside a venv') : A(`python -m ${args[1]}`)
