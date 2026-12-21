@@ -437,7 +437,7 @@ export class SettingsStore {
       updateChannel: s.updateChannel === 'nightly' ? 'nightly' : 'stable',
       providerUpdateChecks: s.providerUpdateChecks !== false,
       autoUpdateProviders: s.autoUpdateProviders === true,
-      warnBeforeQuit: s.warnBeforeQuit !== false,
+      warnBeforeQuit: s.warnBeforeQuit === true,
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',
       pauseWhenLocked: s.pauseWhenLocked !== false,
       pauseWhenLowPower: s.pauseWhenLowPower !== false,
@@ -601,10 +601,14 @@ export class SettingsStore {
   onChange?: (s: Settings) => void
   /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
   lowFallback?: (p: AnyProviderId) => string | undefined
-  /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
-  private globalModel(): string {
+  /** Set by the onboarding plugin: the first model of a connected route when the Claude plan is off, else undefined. Read only; nothing it returns is stored. */
+  routeFallback?: () => string | undefined
+  /** The model chats use when a Bot has none: the stored one. The untouched default (Claude Opus) is read as the first connected route's model when the Claude plan is off, so a first chat works with ChatGPT, a local server, Cursor or Grok. The stored value is never rewritten. */
+  globalModel(): string {
     const m = this.get().model
-    return knownModelProvider(m) ? normModel(m) : DEFAULT_MODEL
+    if (!knownModelProvider(m)) return DEFAULT_MODEL
+    const n = normModel(m)
+    return n === DEFAULT_MODEL ? this.routeFallback?.() ?? n : n
   }
 
   /** The ONE background model (stored as `reviewerModel`; the default value means "unset"): the owner's pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
