@@ -1,0 +1,302 @@
+#!/usr/bin/python3
+# Reads and acts on the accessibility (AT-SPI) tree of the windows on this user's own bus. JSON on stdout, one object per call.
+#   box-a11y snapshot                       windows and their nodes
+#   box-a11y at X Y                         the node under a screen point
+#   box-a11y focus                          the focused node, if any
+#   box-a11y act --verb=V --id=ID --role=R --name=N     V: press focus set_text select expand scroll_to; set_text reads the text from stdin
+# Exit codes: 0 ok, 2 usage, 3 stale (the id no longer has that role and name), 4 the element cannot do that, 5 refused (a password field).
+# Limits: 800 nodes, depth 14, 4 seconds, names 200 characters, values 400. Password fields report no value and the state "password".
+# Every flag is --flag=VALUE so a value that starts with "--" stays data. Nothing here runs a shell or evals anything.
+import json, os, subprocess, sys, time
+
+MAX_NODES, MAX_DEPTH, MAX_SECONDS, MAX_NAME, MAX_VALUE, MAX_TEXT = 800, 14, 4.0, 200, 400, 4000
+VERBS = ('press', 'focus', 'set_text', 'select', 'expand', 'scroll_to')
+
+
+def out(o, code=0):
+    sys.stdout.write(json.dumps(o, ensure_ascii=False, separators=(',', ':')))
+    sys.stdout.flush()
+    sys.exit(code)
+
+
+def env_for_bus():
+    r = subprocess.run(['box-a11y-bus', 'env'], capture_output=True, text=True, timeout=20)
+    for line in r.stdout.splitlines():
+        if line.startswith('export '):
+            for part in line[7:].split("' "):
+                k, _, v = part.partition('=')
+                os.environ[k.strip()] = v.strip("'")
+
+
+try:
+    env_for_bus()
+    import gi
+    gi.require_version('Atspi', '2.0')
+    from gi.repository import Atspi
+except Exception as e:  # an image without the packages
+    out({'error': 'no-atspi', 'detail': str(e)[:200]}, 6)
+
+ST = Atspi.StateType
+INTERACTIVE = {'push button', 'toggle button', 'check box', 'radio button', 'menu item', 'check menu item', 'radio menu item', 'menu', 'combo box',
+               'text', 'entry', 'password text', 'link', 'page tab', 'slider', 'spin button', 'list item', 'tree item', 'table cell', 'terminal',
+               'document frame', 'document web', 'document text', 'icon', 'toolbar', 'tool bar', 'scroll bar'}
+NAMED_ONLY = {'label', 'heading', 'title bar', 'static', 'status bar', 'caption', 'paragraph', 'section'}
+
+
+def has(acc, st):
+    try:
+        return acc.get_state_set().contains(st)
+    except Exception:
+        return False
+
+
+def clip(s, n):
+    s = (s or '').replace('\r', ' ').replace('\n', ' ')
+    return s if len(s) <= n else s[:n]
+
+
+def rect(acc):
+    try:
+        e = acc.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+        return [int(e.x), int(e.y), int(e.width), int(e.height)]
+    except Exception:
+        return None
+
+
+def actions(acc):
+    try:
+        ia = acc.get_action_iface()
+        return [ia.get_action_name(i) for i in range(min(ia.get_n_actions(), 8))] if ia else []
+    except Exception:
+        return []
+
+
+def is_password(acc):
+    try:
+        return acc.get_role_name() == 'password text'
+    except Exception:
+        return False
+
+
+def value_of(acc, pw):
+    if pw:
+        return ''
+    try:
+        t = acc.get_text_iface()
+        if t:
+            n = t.get_character_count()
+            return clip(t.get_text(0, min(n, MAX_VALUE)), MAX_VALUE)
+    except Exception:
+        pass
+    try:
+        v = acc.get_value_iface()
+        if v:
+            return str(v.get_current_value())
+    except Exception:
+        pass
+    return ''
+
+
+def states_of(acc, pw):
+    names = []
+    for label, st in (('focused', ST.FOCUSED), ('focusable', ST.FOCUSABLE), ('checked', ST.CHECKED), ('selected', ST.SELECTED), ('expanded', ST.EXPANDED),
+                      ('editable', ST.EDITABLE), ('disabled', None), ('active', ST.ACTIVE)):
+        if label == 'disabled':
+            if not has(acc, ST.ENABLED):
+                names.append('disabled')
+        elif has(acc, st):
+            names.append(label)
+    if pw:
+        names.append('password')
+    return names
+
+
+def windows():
+    desktop = Atspi.get_desktop(0)
+    wins = []
+    for i in range(min(desktop.get_child_count(), 40)):
+        try:
+            app = desktop.get_child_at_index(i)
+            for j in range(min(app.get_child_count(), 20)):
+                w = app.get_child_at_index(j)
+                if w is not None and w.get_role_name() in ('frame', 'dialog', 'window', 'alert', 'file chooser', 'document frame', 'application'):
+                    wins.append((i, j, app, w))
+        except Exception:
+            continue
+    return wins
+
+
+def walk(acc, path, depth, state, res):
+    if state['n'] >= MAX_NODES or time.time() > state['deadline']:
+        state['truncated'] = True
+        return
+    try:
+        role = acc.get_role_name()
+        showing = has(acc, ST.SHOWING)
+    except Exception:
+        return
+    if not showing and depth > 0:
+        return
+    name = clip(acc.get_name(), MAX_NAME)
+    acts = actions(acc)
+    pw = is_password(acc)
+    edit = has(acc, ST.EDITABLE)
+    keep = role in INTERACTIVE or acts or edit or (role in NAMED_ONLY and name)
+    r = rect(acc)
+    if keep and r and r[2] > 0 and r[3] > 0:
+        state['n'] += 1
+        res.append({'id': path, 'role': role, 'name': name, 'value': value_of(acc, pw), 'states': states_of(acc, pw), 'rect': r, 'actions': acts})
+    if depth >= MAX_DEPTH:
+        return
+    for k in range(min(acc.get_child_count(), 200)):
+        try:
+            c = acc.get_child_at_index(k)
+        except Exception:
+            continue
+        if c is not None:
+            walk(c, '%s.%d' % (path, k), depth + 1, state, res)
+
+
+def snapshot():
+    state = {'n': 0, 'deadline': time.time() + MAX_SECONDS, 'truncated': False}
+    res = []
+    for i, j, app, w in sorted(windows(), key=lambda t: 0 if has(t[3], ST.ACTIVE) else 1):  # the active window first, so a big background window cannot starve it
+        nodes = []
+        walk(w, '%d/%d' % (i, j), 0, state, nodes)
+        res.append({'id': '%d/%d' % (i, j), 'app': clip(app.get_name(), 80), 'title': clip(w.get_name(), MAX_NAME), 'active': has(w, ST.ACTIVE), 'a11y': True, 'rect': rect(w), 'nodes': nodes})
+    out({'v': 1, 'windows': res, 'truncated': state['truncated']})
+
+
+def resolve(node_id):
+    """Path 'i/j.k.l' -> the accessible; None when the path no longer exists."""
+    head, _, rest = node_id.partition('.')
+    try:
+        i, j = [int(x) for x in head.split('/')]
+        acc = Atspi.get_desktop(0).get_child_at_index(i).get_child_at_index(j)
+        for k in rest.split('.') if rest else []:
+            acc = acc.get_child_at_index(int(k))
+        return acc
+    except Exception:
+        return None
+
+
+def describe(acc):
+    pw = is_password(acc)
+    return {'role': acc.get_role_name(), 'name': clip(acc.get_name(), MAX_NAME), 'states': states_of(acc, pw), 'actions': actions(acc), 'rect': rect(acc)}
+
+
+def deepest_at(x, y):
+    # AT-SPI gives no stacking order: try the active window first (the one in front), then the others. A window whose walk hit a cap and found nothing marks the answer truncated.
+    cands = []
+    for _i, _j, _app, w in windows():
+        r = rect(w)
+        if r and r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]:
+            cands.append((0 if has(w, ST.ACTIVE) else 1, w))
+    cands.sort(key=lambda c: c[0])
+    truncated = False
+    for _rank, w in cands:
+        state = {'n': 0, 'deadline': time.time() + MAX_SECONDS, 'truncated': False}
+        found = []
+        walk(w, 'x', 0, state, found)
+        best, best_area = None, None
+        for n in found:
+            a = n['rect']
+            if a[0] <= x < a[0] + a[2] and a[1] <= y < a[1] + a[3] and (best_area is None or a[2] * a[3] <= best_area):
+                best, best_area = n, a[2] * a[3]
+        if best:
+            return {'a11y': True, 'node': {k: best[k] for k in ('role', 'name', 'states', 'actions')}, 'truncated': state['truncated']}
+        truncated = truncated or state['truncated']
+    if cands:
+        return {'a11y': True, 'node': None, 'truncated': truncated}
+    return {'a11y': False}
+
+
+def focused():
+    for _i, _j, _app, w in windows():
+        if not has(w, ST.ACTIVE):
+            continue
+        state = {'n': 0, 'deadline': time.time() + MAX_SECONDS, 'truncated': False}
+        nodes = []
+        walk(w, 'f', 0, state, nodes)
+        for n in nodes:
+            if 'focused' in n['states']:
+                return {'a11y': True, 'node': {k: n[k] for k in ('role', 'name', 'states', 'actions')}}
+        return {'a11y': True, 'node': None, 'truncated': state['truncated']}
+    return {'a11y': False}
+
+
+def flags(argv):
+    f = {}
+    for a in argv:
+        if not a.startswith('--') or '=' not in a:
+            out({'error': 'usage'}, 2)
+        k, _, v = a[2:].partition('=')
+        f[k] = v
+    return f
+
+
+def act(f):
+    verb, node_id = f.get('verb', ''), f.get('id', '')
+    if verb not in VERBS or not node_id:
+        out({'error': 'usage'}, 2)
+    acc = resolve(node_id)
+    if acc is None or acc.get_role_name() != f.get('role') or clip(acc.get_name(), MAX_NAME) != f.get('name', ''):
+        out({'error': 'stale'}, 3)
+    pw = is_password(acc)
+    try:
+        if verb == 'set_text':
+            if pw:
+                out({'error': 'password'}, 5)
+            text = sys.stdin.read(MAX_TEXT + 1)[:MAX_TEXT]
+            et = acc.get_editable_text_iface()
+            if not et:
+                out({'error': 'no-editable-text'}, 4)
+            et.set_text_contents(text)
+            out({'ok': True})
+        if verb == 'focus':
+            ok = acc.get_component_iface().grab_focus()
+            out({'ok': bool(ok)}, 0 if ok else 4)
+        if verb == 'scroll_to':
+            ok = acc.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+            out({'ok': bool(ok)}, 0 if ok else 4)
+        if verb == 'select':
+            parent = acc.get_parent()
+            sel = parent.get_selection_iface() if parent else None
+            if sel:
+                ok = sel.select_child(acc.get_index_in_parent())
+                out({'ok': bool(ok)}, 0 if ok else 4)
+        want = ('expand', 'open', 'toggle') if verb == 'expand' else ('click', 'press', 'activate', 'select', 'jump', 'toggle', 'open')
+        ia = acc.get_action_iface()
+        names = actions(acc)
+        for w in want:
+            if w in names:
+                out({'ok': bool(ia.do_action(names.index(w)))})
+        if names and verb == 'press':
+            out({'ok': bool(ia.do_action(0))})
+        out({'error': 'no-action'}, 4)
+    except SystemExit:
+        raise
+    except Exception as e:
+        out({'error': 'failed', 'detail': str(e)[:200]}, 4)
+
+
+def main():
+    a = sys.argv[1:]
+    cmd = a[0] if a else ''
+    if cmd == 'snapshot' and len(a) == 1:
+        snapshot()
+    elif cmd == 'focus' and len(a) == 1:
+        out(focused())
+    elif cmd == 'at' and len(a) == 3:
+        try:
+            x, y = int(a[1]), int(a[2])
+        except ValueError:
+            out({'error': 'usage'}, 2)
+        out(deepest_at(x, y))
+    elif cmd == 'act':
+        act(flags(a[1:]))
+    else:
+        out({'error': 'usage'}, 2)
+
+
+main()

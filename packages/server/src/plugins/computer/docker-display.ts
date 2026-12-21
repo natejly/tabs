@@ -25,6 +25,8 @@ const point = (x: unknown, y: unknown): string[] => [int(x, 0, SCREEN.width - 1,
 
 const MODIFIERS = ['ctrl', 'shift', 'alt', 'super'] as const
 const SINGLE_KEY = /^[A-Za-z0-9_\-]{1,40}$/
+/** xdotool command words are not key names: as a key they would start another command in the same call. */
+const KEY_WORDS = new Set(['exec', 'sleep', 'click', 'mousemove', 'key', 'type', 'search'])
 export const MAX_PATH_POINTS = 20
 export const MIN_REGION = 16
 
@@ -38,7 +40,7 @@ const button = (b: unknown): string => {
   return BUTTON[(b as keyof typeof BUTTON | undefined) ?? 'left']
 }
 const singleKey = (k: unknown): string => {
-  if (typeof k !== 'string' || !SINGLE_KEY.test(k)) throw new Error('key must be one xdotool key name such as "shift" or "a"')
+  if (typeof k !== 'string' || !SINGLE_KEY.test(k) || KEY_WORDS.has(k.toLowerCase())) throw new Error('key must be one xdotool key name such as "shift" or "a"')
   return k
 }
 /** Modifiers held around one command: keydown before, keyup after, all in one xdotool call. */
