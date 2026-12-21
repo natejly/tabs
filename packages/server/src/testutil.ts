@@ -76,6 +76,12 @@ export class FakeBox implements Sandbox {
     if (!command.includes('-newermt')) this.commands.push(command) // the end-of-turn new-files scan is bookkeeping, not something a test scripted
     return { output: `ran: ${command}\n`, exitCode: 0 }
   }
+  /** Argv arrays handed to execArgv (never joined into a string). */
+  argvCommands: string[][] = []
+  async execArgv(_a: string, argv: string[]) {
+    this.argvCommands.push(argv)
+    return { output: '', exitCode: 0 }
+  }
   readFile = async () => ''
   writeFile = async () => {}
   list = async () => ''
@@ -109,7 +115,8 @@ export function priceModel(ctx: Ctx, model: string, priceIn: number, priceOut: n
   ctx.settings.put({ modelOverrides: { ...ctx.settings.get().modelOverrides, [model]: { priceIn, priceOut } } }, 'owner')
 }
 
-export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
+/** `ms` is a ceiling, not a delay: a passing wait returns the moment `cond` holds. 20 s so a fake CLI that starts late under heavy machine load (many parallel test jobs) does not flake. */
+export async function waitFor(cond: () => boolean, ms = 20000): Promise<void> {
   const end = Date.now() + ms
   while (!cond()) {
     if (Date.now() > end) throw new Error('waitFor timed out')

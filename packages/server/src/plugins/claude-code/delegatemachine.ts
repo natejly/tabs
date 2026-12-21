@@ -1,4 +1,4 @@
-import type { CodeMachine, CodeRepo, CodeSession } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodeMachine, type CodeRepo, type CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { balanced } from './balance.js'
@@ -37,7 +37,7 @@ export function delegateTarget(ctx: Ctx, repo: CodeRepo, want: string): Target {
   const mine = (r: CodeRepo): boolean => (peer ? peerForMachine(ctx, repoMachine(r))?.id === peer.id : m!.server ? isServerMachine(ctx, repoMachine(r)) : repoMachine(r) === m!.id)
   if (mine(repo)) return peer ? { kind: 'peer', repo, machine: m, peer } : m.server ? { kind: 'here' } : { kind: 'daemon', repo, machine: m }
   const copy = config(ctx).repos.find((r) => sameName(r, repo) && mine(r))
-  if (!copy) throw new Error(`${m.label} has no copy of "${repo.label}". Add its folder there in Settings > Coding first.`)
+  if (!copy) throw new Error(`${m.label} has no copy of "${repo.label}". Add its folder there in ${SETTINGS_PATHS.codingAgents} first.`)
   return peer ? { kind: 'peer', repo: copy, machine: m, peer } : m.server ? { kind: 'here' } : { kind: 'daemon', repo: copy, machine: m }
 }
 

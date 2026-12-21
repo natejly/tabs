@@ -28,6 +28,8 @@ export interface ExecOpts {
   input?: string
 }
 export interface ExecResult { output: string; exitCode: number | null }
+/** Server code only. `as`: 'screen' is the screen-and-browser user, 'bot' the Bot's own unprivileged one (the default). There is no root. */
+export interface ExecArgvOpts { as?: 'screen' | 'bot'; input?: string; timeoutSec?: number; signal?: AbortSignal; detach?: boolean }
 export type DisplayAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: 1 | 2 | 3 }
   | { type: 'move' | 'drag'; x: number; y: number; toX?: number; toY?: number }
@@ -44,7 +46,7 @@ export interface SandboxDisplay {
   status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
   screenshot(agentId: string, o?: { maxWidth?: number }): Promise<{ jpegBase64: string; width: number; height: number }>
-  input(agentId: string, a: DisplayAction): Promise<void>
+  input(agentId: string, a: DisplayAction, o?: { signal?: AbortSignal }): Promise<void>
   view(agentId: string): Promise<DisplayView>
 }
 export interface SandboxProc { write(s: string): void; end(): void; kill(): void; exited: Promise<number | null> }
@@ -53,6 +55,8 @@ export interface Sandbox {
   /** Short human label for the UI. */
   label(agentId: string): string
   exec(agentId: string, command: string, o?: ExecOpts): Promise<ExecResult>
+  /** Run one program with an argument vector: no shell, so model text never becomes a command string. Callers check it exists. `detach` returns at once. */
+  execArgv?(agentId: string, argv: string[], o?: ExecArgvOpts): Promise<ExecResult>
   readFile(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
   writeFile(agentId: string, path: string, content: string, o?: { signal?: AbortSignal }): Promise<void>
   list(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
@@ -307,7 +311,9 @@ export class Slots {
     const all = this.providers(slot)
     if (id !== 'auto') {
       const f = all.find((x) => x.p.id === id)
-      return f ? { id, pluginId: f.pluginId, p: f.p } : { reason: 'not installed' }
+      if (f) return { id, pluginId: f.pluginId, p: f.p }
+      const off = this.ctx.plugins.list().find((m) => this.ctx.plugins.isOff(m.id) && m.provides?.some((q) => q.slot === slot && q.id === id)) // a provider on a plugin the owner turned off is not "not installed"
+      return { reason: off ? `its plugin ${off.name} is turned off in ${off.app || off.connection ? SETTINGS_PATHS.apps : SETTINGS_PATHS.builtIn}` : 'not installed' }
     }
     const av = all.filter((x) => this.available(slot, x.p, w))
     let top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
