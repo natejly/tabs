@@ -9,10 +9,11 @@ import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, T
 import { loadConfig } from './config.js'
 import type { PluginManifest } from './plugins/types.js'
 import { BUILTIN } from './plugins/builtin.js'
+import { autoInstalled } from './plugins/registry.js'
 import { createCtx, type Ctx } from './ctx.js'
 import { TOKEN_TTL_MS } from './plugins/devices/index.js'
 
-/** The optIn coding plugins: a new Bot does not get them in production, the suite's Bots do (tests that care set `ctx.plugins.extraDefaults = []`). */
+/** The six coding plugins the suite's Bots get on top of SUITE_DEFAULTS. */
 export const CODING_FAMILY = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
 
 // readPower() shells out to `pmset`; a PATH stub that reports mains keeps tests from depending on the host's battery (policy() pauses indexing under 20%).
@@ -97,6 +98,12 @@ export class FakeBox implements Sandbox {
 const roots = new Set<string>()
 process.once('exit', () => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }) })
 
+/**
+ * What a new Bot got before every plugin became a default (and before each Bot had its own computer). The suite's fixtures, prompts and tool counts
+ * were written against this set, so its Bots keep it; a test of the product defaults sets `ctx.plugins.extraDefaults = []` and `ctx.plugins.defaultRule = undefined`.
+ */
+const SUITE_DEFAULTS = (m: PluginManifest): boolean => !m.optIn && m.id !== 'botcomputer' && (!!m.defaultEnabled || autoInstalled(m))
+
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void; /** Inbox wakes the Bot would have received (no turn runs). */ wakes: { botId: string; text: string }[] } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-test-'))
   roots.add(root)
@@ -105,7 +112,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
     hidden: true, suggestable: false, defaultEnabled: false,
     provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
   }
-  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer', ...CODING_FAMILY] /* the suite's Bots keep Bot computers and the six coding plugins (production Bots start general: optIn); default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], defaultRule: SUITE_DEFAULTS, extraDefaults: ['computer', ...CODING_FAMILY] /* the suite's Bots keep Bot computers and the six coding plugins on top of SUITE_DEFAULTS */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.update(ctx.agents.ensureMain().id, { autoMode: false }) // Auto is the product default; its tests opt in (no OpenAI key here, so Auto would park an unresolved card)
   ctx.settings.put({ pauseWhenLocked: false, pauseWhenLowPower: false /* this host's lock screen or Low Power Mode must not decide a test (P01) */, autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false }, allowUnsignedPlugins: true, loop: { toolSearch: 'off', ctxtree: false } /* the default model is claude-cli now: auto would defer tools behind tool_search, and the unset tree would tag every message with <m id/>; the suite's scripted calls expect neither (their tests opt in) */ }, 'owner') // production defaults are on; tests opt in
   const wakes: { botId: string; text: string }[] = []
