@@ -261,11 +261,11 @@ function CleanNow() {
 
 const CTX_OPTIONS = ['3', '10', '25', '100'].map((v) => ({ value: v, label: `${v} lines` }))
 const DIFF_TOGGLES = [
-  { setting: 'coding.file-wrap', key: 'fileWrap', label: 'Word wrap in the file viewer', desc: 'On: a long line wraps in Files. Off: it scrolls sideways.' },
-  { setting: 'coding.diff-wrap', key: 'diffWrap', label: 'Wrap long lines in diffs', desc: 'Off: a long line scrolls sideways.' },
-  { setting: 'coding.diff-whitespace', key: 'diffIgnoreWs', label: 'Hide whitespace changes in diffs', desc: 'On: a re-indented line is left out of the diff.' },
-  { setting: 'coding.diff-hide-tests', key: 'diffHideTests', label: 'Hide test files in diffs', desc: 'On: test files are folded into a "hidden" line (the Diff view can show them again).' },
-  { setting: 'coding.diff-colorblind', key: 'diffColorblind', label: 'Colour-blind colours in diffs', desc: 'Blue and orange instead of green and red.' },
+  { setting: 'coding.file-wrap', key: 'fileWrap', get label() { return t('Word wrap in the file viewer') }, get desc() { return t('On: a long line wraps in Files. Off: it scrolls sideways.') } },
+  { setting: 'coding.diff-wrap', key: 'diffWrap', get label() { return t('Wrap long lines in diffs') }, get desc() { return t('Off: a long line scrolls sideways.') } },
+  { setting: 'coding.diff-whitespace', key: 'diffIgnoreWs', get label() { return t('Hide whitespace changes in diffs') }, get desc() { return t('On: a re-indented line is left out of the diff.') } },
+  { setting: 'coding.diff-hide-tests', key: 'diffHideTests', get label() { return t('Hide test files in diffs') }, get desc() { return t('On: test files are folded into a "hidden" line (the Diff view can show them again).') } },
+  { setting: 'coding.diff-colorblind', key: 'diffColorblind', get label() { return t('Colour-blind colours in diffs') }, get desc() { return t('Blue and orange instead of green and red.') } },
 ] as const
 /** What the Diff view starts with. The view keeps its own toolbar choices in this browser, and those win once made. Stored as the plugin's diff* settings. */
 function DiffSettings() {

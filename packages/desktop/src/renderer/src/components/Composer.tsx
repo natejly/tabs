@@ -46,7 +46,7 @@ import { addPending, dropPending, onPendingActions, outbox } from '../lib/pendin
 import { scoped } from '../lib/workspace'
 import type { OutboxEntry } from '../lib/outbox'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
-import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
+import { DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
 import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
@@ -659,14 +659,13 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           {stash.button}
-          {!isCrew && <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />}
         </>}
         right={!isCrew ? <>
-          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+          <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
           <ComposerModel agentId={agentId} />
+          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
         </> : undefined}
         send={<>
-          {dictOn && <DictateButton target={agentId} className={`cshell-icon${glass ? ' g-round' : ''}`} disabled={halted} />}
           {stopShows ? (
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (

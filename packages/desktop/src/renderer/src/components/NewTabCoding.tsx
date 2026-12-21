@@ -20,7 +20,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { fieldInput, fieldKeyDown, useAttachControllers, useFieldExtensions } from '../lib/fieldExtensions'
-import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
+import { DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
 import { dictateShortcut, getDictation } from '../lib/dictation'
 import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
@@ -535,7 +535,6 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label={t('Agent decides what to ask')}><Icon name="lock" size={14} /><span className="mode-text">{t('Agent decides')}</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
-          {dictOn && <DictateButton target={DICTATE_ID} className="ncs-mic" />}
           <Button variant="primary" icon="send" className="ncs-send" aria-label={t('Start coding session')} tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>

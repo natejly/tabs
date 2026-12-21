@@ -17,7 +17,7 @@ import { isOrchRead } from './browsermcp.js'
 import { ownerEnv } from './ownerstart.js'
 import { classify, policyEnv, policyInput } from './policy.js'
 import { ask } from './prompts.js'
-import { closeIdle, create, liveRec, measure, recoverQuick, save, stop } from './runner.js'
+import { closeIdle, create, liveRec, measure, recoverQuick, save, stop, timing } from './runner.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 let gitOk = true
@@ -41,6 +41,8 @@ async function rig(o: { scripts?: Step[][]; parent?: Partial<Parameters<typeof c
   const bot = ctx.agents.ensureMain()
   if (o.browserOff) ctx.agents.update(bot.id, { plugins: (bot.plugins ?? []).filter((p) => p !== 'boathouse-browser') })
   const fake = installFake(o.scripts ?? hold())
+  const seal = timing.sealMs
+  timing.sealMs = -1 // No checkpoint assertions here. Publish idle before fixture teardown closes SQLite.
   const origLevel = mem.level, origGrace = WAKE.graceMs, origRetry = WAKE.retryMs, origLimit = { ...LIMIT }
   mem.level = () => 50
   WAKE.graceMs = 30; WAKE.retryMs = 30
@@ -75,6 +77,7 @@ async function rig(o: { scripts?: Step[][]; parent?: Partial<Parameters<typeof c
   const cleanAll = async () => {
     for (const c of clients) await c.close().catch(() => undefined)
     for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => undefined)
+    timing.sealMs = seal
     fake.restore(); mem.level = origLevel; WAKE.graceMs = origGrace; WAKE.retryMs = origRetry; Object.assign(LIMIT, origLimit); cleanup()
     fs.rmSync(repo, { recursive: true, force: true })
   }

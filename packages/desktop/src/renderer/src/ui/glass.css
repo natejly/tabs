@@ -1,7 +1,7 @@
 /* Liquid Glass: tokens, materials and primitives (package G1a). Docs: docs/ui/REFERENCE.md, section Materials.
  * Every selector starts with html.glass, so with the Liquid Glass switch off nothing here applies.
  * Fills are alphas at opacity 80 and scale with --glass-k (the Glass opacity slider, --glass-p 40..100).
- * Blur lives only on .g-surface and .g-edge (at most 3 layers on screen, none animating). The rim is ::after on every .g-* primitive. */
+ * Blur lives only on .g-surface (at most 3 layers on screen, none animating). The rim is ::after on every .g-* primitive. */
 
 /* ---------- scalars, radii, sizes (all themes) ---------- */
 html.glass {
@@ -154,7 +154,7 @@ html.glass .g-round.accent { background-color: var(--glass-accent); background-i
 html.glass .g-round svg { width: 16px; height: 16px; }
 html.glass .g-round:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 
-/* bar: a full-width floating capsule (chat header, floating toolbars). No blur of its own: it sits on a .g-edge strip. */
+/* bar: a full-width floating capsule (chat header, floating toolbars). No blur of its own: the transcript fades out under it (liquid-chat.css). */
 html.glass .g-bar {
   position: relative; isolation: isolate; box-sizing: border-box; display: flex; align-items: center; gap: 8px;
   height: var(--g-h-bar); padding-inline: 12px; border-radius: var(--gr-full);
@@ -175,24 +175,10 @@ html.glass .g-surface {
 html.glass .g-surface.xl { border-radius: var(--gr-5); }
 html.glass .g-surface.toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: color-mix(in srgb, var(--g-bg) 92%, transparent); } /* toasts never blur (budget) */
 
-/* scroll edge: a blurred strip with a masked fade over the transcript (top and bottom of a chat). Never animated, never under an opacity ancestor. */
-html.glass .g-edge {
-  position: absolute; left: 0; right: 0; z-index: 4; pointer-events: none;
-  -webkit-backdrop-filter: blur(var(--material-chrome-blur)) saturate(var(--material-chrome-saturate));
-  backdrop-filter: blur(var(--material-chrome-blur)) saturate(var(--material-chrome-saturate));
-}
-html.glass .g-edge.top { top: 0; height: calc(var(--g-h-bar) + var(--g-inset) + 28px);
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--g-bg) calc(100% * (.80 * var(--glass-k) + var(--glass-boost))), transparent), color-mix(in srgb, var(--g-bg) 0%, transparent));
-  -webkit-mask-image: linear-gradient(to bottom, var(--black) 0, var(--black) 55%, transparent 100%); mask-image: linear-gradient(to bottom, var(--black) 0, var(--black) 55%, transparent 100%); }
-html.glass .g-edge.bottom { bottom: 0; height: var(--g-edge-bottom-h, 96px);
-  background: linear-gradient(to top, color-mix(in srgb, var(--g-bg) calc(100% * (.80 * var(--glass-k) + var(--glass-boost))), transparent), color-mix(in srgb, var(--g-bg) 0%, transparent));
-  -webkit-mask-image: linear-gradient(to top, var(--black) 0, var(--black) 55%, transparent 100%); mask-image: linear-gradient(to top, var(--black) 0, var(--black) 55%, transparent 100%); }
-
 /* ---------- fallbacks ---------- */
 /* Reduce Transparency (live via main, or the media query before main's message arrives): solid fills, no blur, no sheen. The rim stays: it is a hairline. */
-html.glass.glass-solid .g-surface, html.glass.glass-solid .g-edge, html.glass.glass-solid .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass.glass-solid .g-surface, html.glass.glass-solid .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.glass.glass-solid[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
-html.glass.glass-solid .g-edge { display: none; }
 /* the rail is solid too: plates and round buttons keep their hairline rim, the tint stays */
 html.glass.glass-solid .rail-tile { background-image: none; }
 /* NM-060 begin */
@@ -201,12 +187,10 @@ html.glass.glass-solid .rail-tile { background-image: none; }
 @media (prefers-reduced-transparency: reduce) {
   :root, [data-theme] { --glass-bg: var(--surface-2); --glass-bg-strong: var(--surface-2); --glass-blur: 0px; --glass-saturate: 1; --rail-glass-bg: var(--bg-sunk); --tab-raised-bg: var(--surface); }
   html.glass[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
-  html.glass .g-edge { display: none; }
   html.glass .rail-tile { background-image: none; }
   html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }
   html.vibrant .app { background: var(--glass-rail-bg); }
   html.glass .g-surface,
-  html.glass .g-edge,
   html.glass .g-panel,
   html.glass .settings-scrim,
   html.glass .quick-card,
@@ -221,22 +205,22 @@ html.glass.glass-solid .rail-tile { background-image: none; }
   .top-rail { background: var(--bg-sunk); }
   .sp-dock { background: var(--surface); }
 }
-html.glass-solid :is(.g-surface, .g-edge, .g-panel, .settings-scrim, .quick-card, .cshell.cshell, .fp, .web-find, .chat-edge, .sp-dock, .top-rail) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass-solid :is(.g-surface, .g-panel, .settings-scrim, .quick-card, .cshell.cshell, .fp, .web-find, .chat-edge, .sp-dock, .top-rail) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.glass-solid .top-rail { background: var(--bg-sunk); }
 html.glass-solid .sp-dock { background: var(--surface); }
 /* NM-060 end */
 /* Increase Contrast: opaque fills, a solid control border for the rim, no sheen or blur, a stronger focus ring. */
 html.glass.hi-contrast[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
-html.glass.hi-contrast .g-surface, html.glass.hi-contrast .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass.hi-contrast .g-surface { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:focus-visible, html.glass.hi-contrast .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--text); }
 @media (prefers-contrast: more) {
   html.glass[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
-  html.glass .g-surface, html.glass .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.glass .g-surface { -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.glass .g-capsule:focus-within, html.glass .g-round:focus-visible, html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--text); }
 }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html.glass .g-surface, html.glass .g-edge { background-color: var(--surface-2); } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html.glass .g-surface { background-color: var(--surface-2); } }
 /* An unfocused window composites no blur. */
-html.glass.inactive .g-surface, html.glass.inactive .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass.inactive .g-surface { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) { html.glass .g-round { transition: none; } }
 
 /* Settings: the Glass opacity slider and its value */
