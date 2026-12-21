@@ -41,6 +41,12 @@ const publicUrl = (what: string) => z.string().max(200).superRefine((v, ctx) => 
 })
 
 const Client = z.union([z.enum(['dcr', 'cimd', 'byo']), z.object({ public: z.string().regex(/^[A-Za-z0-9._~:-]{1,128}$/) }).strict()])
+/** Bring-your-own-app data: the vendor's own "create app" page and the app manifest the owner pastes there (`{{redirect_urls}}` is the only placeholder). No secret ever rides in it. */
+const Byo = z.object({ consoleUrl: publicUrl('consoleUrl'), manifest: z.record(z.string(), z.unknown()) }).strict().superRefine((b, ctx) => {
+  const text = JSON.stringify(b.manifest)
+  if (text.length > 6144) ctx.addIssue({ code: 'custom', message: 'the manifest is over 6 KB' })
+  for (const m of text.matchAll(/\{\{([^}]*)\}\}/g)) if (m[1] !== 'redirect_urls') ctx.addIssue({ code: 'custom', message: `unknown placeholder {{${m[1]}}}` })
+})
 const Auth = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none') }).strict(),
   z.object({
@@ -48,6 +54,7 @@ const Auth = z.discriminatedUnion('kind', [
     client: Client,
     scopes: z.array(z.string().regex(/^[A-Za-z0-9_.:/-]{1,100}$/)).max(40).optional(),
     redirectPorts: z.array(z.number().int().min(1024).max(65535)).max(10).optional(),
+    byo: Byo.optional(),
   }).strict(),
 ])
 
@@ -87,7 +94,12 @@ const EntrySchema = z.object({
   server: Server.optional(),
   auth: Auth.optional(),
   tools: Tools.optional(),
+  /** A read-only tool that names the signed-in account (run once after sign-in, outside any turn). Must be one of `tools.reads`. */
+  account: z.object({ tool: z.string().regex(TOOL_NAME) }).strict().optional(),
 }).strict().superRefine((e, ctx) => {
+  if (e.account && !e.tools?.reads?.includes(e.account.tool)) ctx.addIssue({ code: 'custom', message: '`account.tool` must be listed in `tools.reads`' })
+  if (e.auth?.kind === 'oauth' && e.auth.client === 'byo' && e.server && !e.auth.byo) ctx.addIssue({ code: 'custom', message: 'a bring-your-own entry with a server needs `auth.byo`' })
+  if (e.auth?.kind === 'oauth' && e.auth.byo && e.auth.client !== 'byo') ctx.addIssue({ code: 'custom', message: '`auth.byo` only goes with `client: byo`' })
   if (!e.needs && !(e.server && e.auth)) ctx.addIssue({ code: 'custom', message: 'an entry without `needs` must have `server` and `auth`' })
   if (e.needs && !e.blocker) ctx.addIssue({ code: 'custom', message: 'an entry with `needs` must say its blocker' })
   if (e.server && !e.auth) ctx.addIssue({ code: 'custom', message: '`server` needs `auth`' })

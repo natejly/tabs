@@ -52,7 +52,17 @@
     "homepage": "https://slack.com", "docs": "https://docs.slack.dev/ai/mcp-server", "status": "unverified",
     "needs": "vendor-app", "blocker": "Slack only lets apps it has listed connect, so you create your own Slack app and sign in with it.",
     "server": { "url": "https://mcp.slack.com/mcp" },
-    "auth": { "kind": "oauth", "client": "byo" },
+    "auth": {
+      "kind": "oauth", "client": "byo", "scopes": ["search:read", "channels:history", "channels:read", "users:read"], "redirectPorts": [48721, 48722, 48723],
+      "byo": {
+        "consoleUrl": "https://api.slack.com/apps",
+        "manifest": {
+          "display_information": { "name": "Tabs", "description": "Lets Tabs search and read your Slack messages for you." },
+          "oauth_config": { "redirect_urls": ["{{redirect_urls}}"] },
+          "settings": { "org_deploy_enabled": false, "socket_mode_enabled": false }
+        }
+      }
+    },
     "tools": { "risky": {}, "reads": [], "trustReadOnlyHints": false }
   },
   {

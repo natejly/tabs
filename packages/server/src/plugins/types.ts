@@ -277,6 +277,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   disconnect?(ctx: Ctx): Promise<void>
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
+  /** Whether the service answered at the last connect (absent = unknown, counts as reachable). Shown as `reachable` on the Apps row. */
+  reach?(ctx: Ctx): { ok: boolean; cls?: string } | undefined
   /** A run ended (fire-and-forget: never awaited by the loop, errors logged). Stop = a turn ended; Interrupt = it was aborted (Stop, stop-this-reply, halt); SubagentStop = a worker/subagent turn (`child`) ended. */
   runEvent?(ctx: Ctx, e: RunEvent): void | Promise<void>
   /**
