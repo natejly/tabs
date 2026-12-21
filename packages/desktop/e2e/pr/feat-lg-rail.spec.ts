@@ -23,6 +23,14 @@ const boxes = (page: Page) => page.evaluate((): { win: { w: number; h: number };
   const act = list.querySelector('.rail-tile.active')
   return { win: { w: innerWidth, h: innerHeight }, rail: r(rail, 'rail'), parts, controls, active: act ? r(act, 'active') : null, list: r(list, 'list') }
 })
+/** How much of the active Bot tile's height lies outside the list's clipped box (0 = the whole tile shows). The active tile must exist. */
+const visibleHeight = (page: Page) => page.evaluate(() => {
+  const list = document.querySelector('.rail .rail-scroll')!.getBoundingClientRect()
+  const act = document.querySelector('.rail .rail-scroll .rail-tile.active')?.getBoundingClientRect()
+  if (!act) return { missing: 9999, visible: 0, full: 0 }
+  const visible = Math.max(0, Math.min(act.bottom, list.bottom) - Math.max(act.top, list.top))
+  return { missing: act.height - visible, visible, full: act.height }
+})
 const overlap = (a: Box, b: Box) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5
 const inside = (a: Box, o: { x: number; y: number; w: number; h: number }) => a.x >= o.x - 0.5 && a.y >= o.y - 0.5 && a.x + a.w <= o.x + o.w + 0.5 && a.y + a.h <= o.y + o.h + 0.5
 
@@ -83,6 +91,11 @@ for (const [mode, glass] of [['glass', true], ['solid', false]] as const) {
       await expect(tile).toBeVisible({ timeout: 20_000 })
       await expect(tile).toHaveAttribute('aria-label', /Machine overloaded/)
       await check(page, `${mode} ${label} with the notice`, true)
+      // the active Bot's whole tile is visible inside the list's clipped area (a sliver must fail), also after the notice took space, and again after a resize
+      await expect.poll(async () => (await visibleHeight(page)).missing, { message: `${mode} ${label}: active tile fully visible with the notice` }).toBeLessThanOrEqual(0.5)
+      await resize(env.app, w, h + 60)
+      await resize(env.app, w, h)
+      await expect.poll(async () => (await visibleHeight(page)).missing, { message: `${mode} ${label}: active tile fully visible after a resize` }).toBeLessThanOrEqual(0.5)
       await expect(page.getByText('Starting Tabs…')).toHaveCount(0) // shoot only once the start-up veil is gone
       const rail = await page.locator('.rail').boundingBox()
       const name = `${mode}-${label.replace(/ /g, '-')}`

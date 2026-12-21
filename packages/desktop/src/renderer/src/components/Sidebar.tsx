@@ -477,10 +477,18 @@ export function Sidebar() {
   useEffect(() => on('open-update', () => setUpdating(true)), [])
   const shownPins = model.pinned.length > 0 || !!dragId
   const railRef = useRef<HTMLElement>(null)
-  // The active Bot stays in view: on load, and whenever the selection changes.
+  // The active Bot stays fully in view: on load, when the selection changes, and whenever the list's height changes (a window resize, or the load notice appearing under it and taking space).
   useEffect(() => {
     if (view !== 'chat' || !selectedId) return
-    railRef.current?.querySelector<HTMLElement>(`.rail-scroll [data-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    const list = railRef.current?.querySelector<HTMLElement>('.rail-scroll')
+    if (!list) return
+    const show = () => list.querySelector<HTMLElement>(`[data-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    show()
+    if (typeof ResizeObserver === 'undefined') return
+    let h = list.clientHeight
+    const ro = new ResizeObserver(() => { if (list.clientHeight !== h) { h = list.clientHeight; show() } })
+    ro.observe(list)
+    return () => ro.disconnect()
   }, [selectedId, view, agents.length])
   return (
     <nav ref={railRef} className="rail" aria-label={t('Main')} {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>

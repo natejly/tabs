@@ -122,5 +122,5 @@ test('round 3: the load notice is a rail-sized status tile; its text is the acce
 test('round 3: a short window keeps the active Bot in view and the Bot list scrolls above the foot', () => {
   assert.match(tsx, /scrollIntoView\?\.\(\{ block: 'nearest' \}\)/)
   const sites = strip(rd('components/rail-sites.css'))
-  assert.match(sites, /\.rail-scroll \{ min-height: 112px; \}/)
+  assert.match(sites, /\.rail-scroll \{ min-height: 112px; scroll-padding-block: 4px; \}/)
 })
