@@ -202,6 +202,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
     /** Tool -> source of untrusted content its result may carry (undefined = none). A returned source taints the turn. Union only: it sees just the output, so it can add taint, never clear it. */
     untrustedFrom?: Record<string, (output: string) => string | undefined>
     destructive?: string[]
+    /** Tools that accept only Ask or Block: a stored Allow reads back as Ask, and the owner's route refuses to store Allow. */
+    noAllow?: string[]
     /** Tool -> extra Skip floors; the kernel's own floor wins and the first entry is the plugin floor. */
     floors?: Partial<Record<string, SkipFloor[]>>
     /** Typed only. The kernel keeps reading `ToolDef.surface`: a plugin-supplied surface could replace a stricter one. */
