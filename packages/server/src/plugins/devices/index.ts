@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
-import { clientKey, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
+import { appOwner, clientKey, isCli, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
@@ -12,6 +12,7 @@ import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
+import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, startMesh } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
@@ -122,6 +123,13 @@ function watchPhone(ctx: Ctx): () => void {
   })
 }
 
+/** A device pairing code minted by another plugin (SSH environments), with the same audit line as the owner's `pair/start`. The code is never logged. */
+export function mintPairCode(ctx: Ctx, url: string, label: string): string {
+  const out = pairing(ctx).start(url, 'device', false, label)
+  ctx.audit.log('pair_code_minted', undefined, { grant: 'device', canUseSaved: false, expiresAt: out.expiresAt, via: 'ssh_environment' })
+  return out.code
+}
+
 const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]), machineId: z.string().min(1).max(200).optional() })
 
 function publicRoutes(app: Hono, ctx: Ctx): void {
@@ -139,6 +147,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const ip = clientKey(c)
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
+    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
     const b = completeBody.parse(await c.req.json())
     const replay = p.replayOf(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip })
     if (replay) {
@@ -146,7 +155,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
       return c.json(replay)
     }
     // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
-    const done = p.check(b.code)
+    const done = p.check(b.code, ip)
     if (done === 'expired') return c.json({ error: 'That code expired. Get a new code on the computer that runs the server.', reason: 'expired' }, 400)
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Get a new code on the computer that runs the server.', reason: 'wrong' }, 400)
     // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
@@ -155,7 +164,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return c.json({ error: 'That computer is already paired.' }, 409)
     if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return c.json({ error: 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.' }, 409)
     const { grant, secrets, label: named, by, scope } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
-    p.complete(b.code)
+    p.complete(b.code, ip)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
@@ -199,6 +208,7 @@ export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false
 
 function routes(app: Hono, ctx: Ctx): void {
   meshRoutes(app, ctx)
+  tunnelRoutes(app, ctx) // linked servers' dev-server ports: list, tunnel and forward to localhost (off by default on the host: boathouse-browser > portForwarding)
   // What this server is (its name, platform and zone), so clients say "sliger-ubuntu" instead of "this Mac". Any signed-in client may ask.
   app.get('/api/instance', (c) => c.json(instanceInfo(ctx.settings.get().instanceName)))
   app.use('/api/bind', ownerOnly)
@@ -343,15 +353,33 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets, label, scope } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    const { url, grant, secrets, label, scope } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // A secrets code is the real owner's alone. An owner-grant device (`via`) may mint a device or owner code; the device that redeems it is its child and goes when it goes.
     const p = c.get('principal' as never) as Principal | undefined
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
+    if (scope && !['code', 'mesh'].includes(scope) && secrets) return c.json({ error: 'An area-limited code carries no secrets' }, 400)
     if (scope === 'mesh' && (grant !== 'owner' || secrets)) return c.json({ error: 'A server-link code is an owner code and carries no secrets' }, 400)
+    // The `tabs` command (a Bot's shell can run it) mints a code that stays inert until the owner approves it in the app: the command's token cannot approve.
+    const needsApproval = isCli(p)
+    const pr = pairing(ctx)
+    const busy = needsApproval ? pr.refuseAsk() : undefined
+    if (busy) return c.json({ error: busy }, 409)
     rememberServe(ctx, url)
-    const out = pairing(ctx).start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope)
-    ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
-    return c.json(out satisfies PairStartResponse)
+    const out = pr.start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, needsApproval)
+    ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
+    const wait = pr.awaiting()
+    if (wait) ctx.hub.publish('pairrequest', wait)
+    return c.json({ ...out, ...(needsApproval ? { pendingApproval: true } : {}) } satisfies PairStartResponse)
+  })
+  // The owner's answer to a code the `tabs` command asked for. Only the app's own owner token: the command's token, a Bot's shell and a paired device are refused.
+  app.get('/api/devices/pair/requests', (c) => { const w = pairing(ctx).awaiting(); return c.json(w ? [w] : []) })
+  app.post('/api/devices/pair/requests/:id', async (c) => {
+    const p = c.get('principal' as never) as Principal | undefined
+    if (!appOwner(p) || p?.kind !== 'owner' || p.via) return c.json({ error: 'Only the home device, in the app, can approve a pairing code' }, 403)
+    const { approve } = z.object({ approve: z.boolean() }).parse(await c.req.json())
+    if (!pairing(ctx).answer(c.req.param('id'), approve)) return c.json({ error: 'That request is gone. Ask for a new code.' }, 404)
+    ctx.audit.log(approve ? 'pair_code_approved' : 'pair_code_denied', undefined, {})
+    return c.json({ ok: true })
   })
 }
 
@@ -359,8 +387,9 @@ const devices: PluginManifest = {
   capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   id: 'devices', name: 'Devices', icon: 'laptop', version: '1.0.0', description: 'Paired computers and phones',
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings', 'mesh_peers', 'mesh_outbox'],
-  principalScopes: { mesh: ['/api/mesh/'] }, // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
-  start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b() } },
+  principalScopes: { mesh: ['/api/mesh/'], chat: ['/api/agents', '/api/attachments', '/api/send', '/api/approvals', '/api/memories', '/api/crews'], files: ['/api/files', '/api/library', '/api/documents', '/api/canvases'], settings: ['/api/settings', '/api/providers', '/api/plugins'] }, // per-area tokens (remote-devices-15); each reaches only its own prefixes // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
+  upgrades: (ctx) => tunnelUpgrades(ctx),
+  start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b(); closeForwards(ctx) } },
   halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,
   // ponytail: linear scan of a handful of rows per request; index by hash if device counts ever grow past dozens.

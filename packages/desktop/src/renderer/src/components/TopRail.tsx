@@ -3,24 +3,28 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../context'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
-import { layoutOf, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
+import { layoutOf, openItem, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
 import { api } from '../api'
 import { emit } from '../lib/bus'
-import { Button } from '../ui'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { Button, ContextMenu, type MenuItem } from '../ui'
+import { useWebProfiles } from '../lib/webProfiles'
 import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip, useStripTabs } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
 import { useWebBar } from '../lib/webBar'
+import { useStageHistory } from '../lib/stageHistory'
 import { useStageScope } from './useStageScope'
+import { t } from '../../../shared/i18n'
 import './toprail.css'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const MOD = MAC ? '⌘' : 'Ctrl+'
 const ALT = MAC ? '⌥' : 'Alt+'
 const LAYOUT: Record<Layout, { icon: IconName; label: string; key: string }> = {
-  split: { icon: 'panel', label: 'Split', key: `${MOD}${ALT}2` },
-  full: { icon: 'layoutFull', label: 'Full', key: `${MOD}${ALT}3` },
-  hidden: { icon: 'layoutChat', label: 'Chat only', key: `${MOD}${ALT}1` },
+  split: { icon: 'panel', get label() { return t('Split') }, key: `${MOD}${ALT}2` },
+  full: { icon: 'layoutFull', get label() { return t('Full') }, key: `${MOD}${ALT}3` },
+  hidden: { icon: 'layoutChat', get label() { return t('Chat only') }, key: `${MOD}${ALT}1` },
 }
 
 /**
@@ -47,7 +51,18 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const pillClick = full ? onChat : showDetails // Full has no chat on screen: its name is the way to it; Details stays in the menu
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
-  const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" data-testid="new-tab-btn" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or in the rail in Chat only (no strip)
+  const hist = useStageHistory((id) => { const i = st.items.find((x) => x.id === id); return !!i && bots.has(i.botId) })
+  const profiles = useWebProfiles()
+  const [plus, setPlus] = useState<{ x: number; y: number } | null>(null)
+  const simOn = useDesktopPlugins().screens.some((x) => x.pluginId === 'devicepanel') // the Simulator plugin is on: the + menu opens its device tab
+  const plusItems: MenuItem[] = [ // right-click the +: a tab in a chosen profile, or a window of its own
+    { label: t('New tab'), icon: 'plus', onSelect: () => emit('new-tab', { profile: 'default' }) },
+    ...profiles.list.map((p): MenuItem => ({ label: `New tab in ${p.name}`, icon: 'plus', onSelect: () => emit('new-tab', { profile: p.id }) })),
+    { label: t('New private tab'), icon: 'plus', onSelect: () => emit('new-tab', { profile: 'private' }) },
+    ...(simOn ? [{ label: t('Device'), icon: 'computer' as IconName, onSelect: () => openItem({ kind: 'device', ref: 'sim', botId: selected?.id ?? '', title: t('Simulator') }, { beside: true }) }] : []),
+    ...(window.desktop?.popOut ? ['sep' as const, { label: t('New window'), icon: 'panel' as IconName, onSelect: () => emit('new-window', { private: false }) }, { label: t('New private window'), icon: 'panel' as IconName, onSelect: () => emit('new-window', { private: true }) }] : []),
+  ]
+  const openBtn = <><Button variant="ghost" icon="plus" className="stage-open" aria-label={t('New tab')} tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" data-testid="new-tab-btn" onClick={() => emit('new-tab')} onContextMenu={(e: React.MouseEvent) => { e.preventDefault(); setPlus({ x: e.clientX, y: e.clientY }) }} />{plus && <ContextMenu x={plus.x} y={plus.y} onClose={() => setPlus(null)} items={plusItems} />}</> // the one new-tab control: in the strip right after the last chip, or in the rail in Chat only (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has the window
   const others = (['hidden', 'split', 'full'] as const).filter((l) => l !== lay && !(narrow && l === 'split')) // the layouts you are not in: a narrow window has no Split
   const pill = (
@@ -68,11 +83,12 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
       <div className="tr-stage">
         {layout !== 'hidden' && (
           <div className="tr-tabs" role="presentation">
-            <BrowserStrip bots={bots} end={openBtn} />
+            <BrowserStrip bots={bots} end={<>{openBtn}<Button variant="ghost" icon="chevronDown" className="stage-open" aria-label={t('Search tabs')} tip="Search tabs" data-testid="tab-search-btn" onClick={() => emit('tab-search')} /></>} />
           </div>
         )}
         {layout === 'hidden' && openBtn}
         <div className="tr-right">
+          {layout !== 'hidden' && !webItem && <><Button variant="ghost" icon="arrowLeft" className="tr-hist" aria-label={t('Back')} tip="Back" shortcut={`${MOD}[`} disabled={!hist.back} onClick={() => emit('stage-history', { dir: -1 })} /><Button variant="ghost" icon="arrowRight" className="tr-hist" aria-label={t('Forward')} tip="Forward" shortcut={`${MOD}]`} disabled={!hist.forward} onClick={() => emit('stage-history', { dir: 1 })} /></>}
           {full && <><div className="tr-bot">{pill}</div></>} {/* Full: the Bot entry is the right-end chip (before the layout buttons), on every tab kind; its click opens the chat window */}
           {others.map((l) => <Button key={`${lay}-${l}`} variant="ghost" icon={LAYOUT[l].icon} className="tr-layout" data-layout-btn={l} aria-label={LAYOUT[l].label} tip={LAYOUT[l].label} shortcut={LAYOUT[l].key} onClick={(e) => { const kb = e.currentTarget.matches(':focus-visible'); setLayout(l); if (kb) setTimeout(() => document.querySelector<HTMLElement>('.tr-right .tr-layout')?.focus(), 60) }} />)} {/* the other layouts, one click each; ⌘⇧B cycles. The buttons remount per layout, so a keyboard user's focus moves to the first one instead of falling to the page */}
         </div>

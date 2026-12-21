@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl, openNewTab, openSessionTab } from '../stage'
 
 // Tab strip: a coding session tab shows its provider's logo (Claude, OpenAI) and a short name (title, else repo and branch) with the full title in the tooltip;
@@ -30,10 +30,10 @@ test('coding tabs wear the provider logo and a short name; a canvas tab has its 
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   await boot()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  const box = page.locator('.composer textarea').first()
+  const box = shownChat(page).box.first()
   await box.fill('make the tab canvas')
   await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.getByRole('button', { name: 'Open in new tab' }).click()
 

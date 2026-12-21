@@ -265,11 +265,11 @@ test('owner input: a tab is watched only while the Bot works in it (created Bot 
   const ow = { id: 900, session: OWN, isDestroyed: () => false, getURL: () => 'https://shop.example.com/', getTitle: () => 'T', debugger: { isAttached: () => true, attach() {}, detach() {}, async sendCommand() { return {} } } } as BotWc
   const offs: number[] = [], reports: number[] = []
   const shim = new BotShim({ sessionOf: sess, async openTab() { throw new Error('unused') }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, ownerSession: () => OWN, ownerTabs: () => [ow], lockNav: () => () => {}, watchInput: (w) => { return () => void offs.push(w.id) }, ownerInput: (_a, w) => void reports.push(w.id) })
-  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900' } })
+  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900', site: 'shop.example.com' } })
   assert.deepEqual(offs, [])
   await shim.handle({ agentId: A, method: 'Boathouse.giveTab', params: { targetId: 't900' } })
   assert.deepEqual(offs, [900])
-  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900' } })
+  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900', site: 'shop.example.com' } })
   shim.revokeGuest(900, 'taken-back')
   assert.deepEqual(offs, [900, 900])
 })
@@ -325,7 +325,7 @@ function logTab() {
     debugger: { isAttached: () => true, attach() {}, async sendCommand(m: string, p?: object) { w.sent.push([m, p]); return {} }, on(_e: 'message', cb: (e: unknown, m: string, p?: Record<string, unknown>) => void) { w.emit = (m, p) => cb({}, m, p) } },
     emit() {},
   } as unknown as Pw
-  const shim = new BotShim({ sessionOf: sess, async openTab() { return w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, uploadsDir: (a) => path.join(UP, a), watchPage: (_w, cb) => { logs.cb = cb; return () => { logs.off++ } } })
+  const shim = new BotShim({ sessionOf: sess, async openTab() { return w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, uploadsDir: (a) => path.join(UP, a), downloadsDir: (a) => path.join(UP, 'dl', a), watchPage: (_w, cb) => { logs.cb = cb; return () => { logs.off++ } } })
   return { shim, w, logs }
 }
 const UP = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-uploads-'))
@@ -402,6 +402,15 @@ test('DOM.setFileInputFiles takes only files the browser staged for this Bot: no
   await assert.rejects(bare.handle({ agentId: A, method: 'DOM.setFileInputFiles', sessionId, params: { files: [mine] } }), /not one the browser staged/)
 })
 
+test('DOM.setFileInputFiles also takes a file in this Bot\'s own downloads folder, never another Bot\'s', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const mine = path.join(UP, 'dl', A, 'report.pdf'), theirs = path.join(UP, 'dl', 'agentB', 'no.pdf')
+  for (const f of [mine, theirs]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') }
+  await assert.rejects(tab.send('DOM.setFileInputFiles', { files: [theirs], backendNodeId: 1 }), /not one the browser staged/)
+  await tab.send('DOM.setFileInputFiles', { files: [mine], backendNodeId: 1 })
+  assert.deepEqual(t.w.sent.at(-1), ['DOM.setFileInputFiles', { files: [fs.realpathSync(mine)], backendNodeId: 1 }])
+})
+
 test('a key event never carries a clipboard command, on any tab; selectAll, undo and redo pass', async () => {
   const t = logTab(); const tab = await mkTab(t)
   const n = t.w.sent.length
@@ -444,4 +453,58 @@ test('relay redial: stops on 4000 (replaced by another desktop), otherwise backs
   assert.equal(relayRetryMs(4000, true, 0), null)
   assert.equal(relayRetryMs(1006, true, 3), 500)
   assert.equal(relayRetryMs(0, false, 9), 15_000)
+})
+
+test('a popup a Bot tab opened becomes a tab of that Bot (listed, driven through its session, closable) and is announced once', async () => {
+  const t = mk()
+  const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  const popup = wc(sess(A))
+  const got = t.shim.adoptPopup(t.opened[0]!, popup)
+  assert.deepEqual(got, { agentId: A, targetId: `t${popup.id}` })
+  const l = await t.shim.handle({ agentId: A, method: 'Target.getTargets' }) as { targetInfos: { targetId: string }[] }
+  assert.deepEqual(l.targetInfos.map((x) => x.targetId).sort(), [targetId, `t${popup.id}`].sort())
+  const { sessionId } = await t.shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId: `t${popup.id}` } }) as { sessionId: string }
+  await t.shim.handle({ agentId: A, method: 'Runtime.evaluate', sessionId, params: { expression: '1' } })
+  assert.deepEqual(popup.sent.at(-1), ['Runtime.evaluate', { expression: '1' }])
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: [], popups: [`t${popup.id}`] })
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: [], popups: [] }, 'said once')
+  await t.shim.handle({ agentId: A, method: 'Target.closeTarget', params: { targetId: `t${popup.id}` } })
+  assert.ok(t.closed.includes(popup))
+})
+
+test('popup adoption refuses what is not a popup of one of the Bot\'s own web tabs', async () => {
+  const t = mk()
+  await t.shim.handle({ agentId: A, method: 'Target.createTarget' })
+  const other = wc(sess(B)), stranger = wc(sess(A))
+  assert.equal(t.shim.adoptPopup(stranger, wc(sess(A))), null, 'an opener the Bot does not have')
+  assert.equal(t.shim.adoptPopup(t.opened[0]!, other), null, 'a popup that is not in the Bot\'s own session')
+  const foreign = wc(sess('owner'))
+  assert.equal(t.shim.adoptPopup(t.opened[0]!, foreign), null, 'nor one in the owner\'s session')
+  assert.deepEqual((await t.shim.handle({ agentId: B, method: 'Boathouse.notes' }) as { popups: string[] }).popups, [])
+  const mine = wc(sess(A))
+  assert.ok(t.shim.adoptPopup(t.opened[0]!, mine))
+  await assert.rejects(t.shim.handle({ agentId: B, method: 'Target.closeTarget', params: { targetId: `t${mine.id}` } }), /No such tab/, 'another Bot cannot reach it')
+  mine.dead = true
+  assert.deepEqual((await t.shim.handle({ agentId: A, method: 'Boathouse.notes' }) as { popups: string[] }).popups, [], 'a popup that closed is not announced')
+})
+
+test('Boathouse.notes drains what the host kept, for that Bot only', async () => {
+  const kept: Record<string, string[]> = { [A]: ['Download: the owner declined to save "a.csv".'] }
+  const w = wc(sess(A))
+  const shim = new BotShim({ sessionOf: sess, openTab: async () => w, closeTab() {}, reveal() {}, checkUrl: async () => {}, cookies: { all: async () => [], set: async () => {} }, notesOf: (a) => kept[a]?.splice(0) ?? [] })
+  assert.deepEqual(await shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: ['Download: the owner declined to save "a.csv".'], popups: [] })
+  assert.deepEqual(await shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: [], popups: [] })
+  assert.deepEqual(await shim.handle({ agentId: B, method: 'Boathouse.notes' }), { notes: [], popups: [] })
+})
+
+test('recStart and recStop run the recorder on the Bot\'s own tab only, and an error from it reaches the Bot', async () => {
+  const calls: string[] = []
+  const t = mk()
+  const host = (t.shim as unknown as { host: ShimHost }).host
+  host.recording = async (_a, _w, op) => { calls.push(op); return op === 'stop' ? { ok: true, path: '/x/r.mp4', bytes: 10, secs: 2 } : { ok: false, error: 'no video here' } }
+  const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.recStart', params: { targetId } }), /no video here/)
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.recStop', params: { targetId } }), { ok: true, path: '/x/r.mp4', bytes: 10, secs: 2 })
+  assert.deepEqual(calls, ['start', 'stop'])
+  await assert.rejects(t.shim.handle({ agentId: B, method: 'Boathouse.recStart', params: { targetId } }), /No such|not/i, 'another Bot cannot record this tab')
 })

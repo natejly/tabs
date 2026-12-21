@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BoathouseAppGroup</key>
+	<string>group.$(BOATHOUSE_BUNDLE_ID)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -40,8 +42,29 @@
 	<string>Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Boathouse uses Face ID to keep your chats private when you open the app.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Boathouse reads the photos you choose to attach to a message.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Boathouse transcribes on this phone when the Mac cannot.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeAdd</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>New Bot</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.natejly.boathouse.newbot</string>
+		</dict>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
+import { isChatGptWorkspaceLimit } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -12,15 +13,16 @@ import { engineFor, pickEngine } from '../claude-code/engines.js'
 import { assemble } from '../claude-code/attachmap.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
-import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
+import { save } from '../claude-code/save.js'
+import { env as runnerEnv, liveQuery, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
-import { killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
+import { appServerArgs, killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { matchListedModel } from './models.js'
 import { switchModel } from '../claude-code/modelswitch.js'
 import { limitsOf, resetAtOf } from './usage.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
-import { APPROVAL_POLICY, failure, OWNER_GIT_NOTE, PROFILE_REFUSED, usageLimitLine } from './query.js'
+import { APPROVAL_POLICY, failure, limitLine, OWNER_GIT_NOTE, PROFILE_REFUSED, usageLimitLine } from './query.js'
 import { denyPaths, PROFILE, profileConfig } from './profile.js'
 import { patchOutside } from './perm.js'
 import { contractFor } from '../claude-code/ship.js'
@@ -121,7 +123,7 @@ test('the thread rules are untrusted + the boathouse profile, never full access,
 interface H { ctx: Ctx; proj: string; agentId: string; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; approve(id: string, yes: boolean): Promise<void> }
 function t(name: string, fn: (x: H) => Promise<void>): void {
   test(name, async () => {
-    fs.rmSync(logFile, { force: true })
+    fs.rmSync(logFile, { force: true }); fs.rmSync(`${logFile}.mode`, { force: true })
     const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
     const proj = path.join(root, 'proj')
     fs.mkdirSync(proj)
@@ -167,12 +169,21 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.deepEqual(x.get(id).context, { pct: 25, tokens: 50_000, max: 200_000 }) // last call's tokens over model_context_window
   const log = lines()
   const ts = log.find((l) => l['thread/start'])!['thread/start']
-  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, developerInstructions: OWNER_GIT_NOTE, rawEvents: true, disabled: ['plugins', 'apps', 'hooks'], tmpdir: ts.tmpdir, config: undefined })
+  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, developerInstructions: OWNER_GIT_NOTE, rawEvents: true, disabled: ['plugins', 'apps', 'hooks', 'computer_use'], tmpdir: ts.tmpdir, config: undefined })
   assert.equal(ts.sandbox, undefined)
   assert.deepEqual(owners(ts.config), { node_repl: { enabled: false }, docs: { enabled: false } })
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
 })
 
+t('MCP Apps: the Codex query lists ui-linked tools per thread, reads a view and calls a tool through the app-server', async (x) => {
+  const id = await x.start({ prompt: 'hello' })
+  await idle(x, id)
+  const q = liveQuery(x.ctx, id)!.query as unknown as { mcpServerStatus(): Promise<{ name: string; tools: { name: string }[] }[]>; readMcpResource(s: string, u: string): Promise<{ contents: { text: string }[] }>; request(r: Record<string, unknown>): Promise<{ response: { content: { text: string }[] } }> }
+  assert.deepEqual((await q.mcpServerStatus()).map((s) => [s.name, s.tools.map((t) => t.name)]), [['ui.srv', ['chart']]])
+  assert.equal((await q.readMcpResource('ui.srv', 'ui://c/v1')).contents[0]!.text, '<p>view</p>')
+  assert.equal((await q.request({ subtype: 'mcp_call', server: 'ui.srv', name: 'chart', arguments: {} })).response.content[0]!.text, 'called ui.srv/chart')
+  await assert.rejects(q.request({ subtype: 'other' }))
+})
 t('D: Act auto-allows a read-only command (no card), a write still asks', async (x) => {
   const id = await x.start({ prompt: 'SHELL: pwd && ls' })
   await idle(x, id)
@@ -269,6 +280,59 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
   assert.equal(x.get(id).sdkSessionId, thread)
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
+})
+
+const rewound = async (x: H, mode: string): Promise<string> => {
+  fs.writeFileSync(`${logFile}.mode`, mode)
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const n = x.get(id).codexTurns!
+  assert.ok(n >= 1, 'every completed turn is counted')
+  await stop(x.ctx, id)
+  const rec = x.get(id); rec.codexDrop = 1; save(x.ctx, rec, true) // what the rewind route sets: the turns after the point
+  const before = x.get(id).turns
+  await resume(x.ctx, id, 'edited message', undefined, undefined, { from: 'owner' })
+  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
+  assert.equal(x.get(id).codexDrop, undefined)
+  return id
+}
+
+t('P09: after a rewind the next resume reverts the Codex thread (thread/revert) before the first dropped turn', async (x) => {
+  await rewound(x, '')
+  assert.ok(lines().some((l) => l.revert === 'fake-turn-3'), 'the id of the last of the 3 turns, one dropped')
+  assert.ok(!lines().some((l) => l.rollback !== undefined))
+})
+
+t('QF-L cli-02: a Codex without thread/revert falls back to thread/rollback', async (x) => {
+  await rewound(x, 'norevert')
+  assert.ok(lines().some((l) => l.rollback === 1))
+})
+
+t('QF-L cli-02: when neither rewind method exists the owner is told in the session that the conversation was not rewound', async (x) => {
+  const id = await rewound(x, 'norevert norollback')
+  assert.ok(events(x.ctx, id, 0, 300).some((e) => e.kind === 'text' && /Codex conversation was not/.test(e.text)))
+})
+
+t('QF-L cli-07: an unknown Codex notice is ignored and named once on stderr', async (x) => {
+  fs.writeFileSync(`${logFile}.mode`, 'unknownnote')
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle')
+  const tail = x.get(id).stderrTail ?? ''
+  assert.equal(tail.split('unknown notice').length - 1, 1)
+  assert.match(tail, /ignored an unknown notice: fake\/unknownNotice/)
+})
+
+t('QF-L cli-07: a normal run (known notices such as item/agentMessage/delta) leaves no unknown-notice line', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle')
+  assert.doesNotMatch(x.get(id).stderrTail ?? '', /unknown notice/)
+})
+
+test('QF-L cli-09: the isolated app-server also switches computer_use off', () => {
+  assert.ok(appServerArgs(true).join(' ').includes('--disable computer_use'))
+  assert.ok(!appServerArgs(false).includes('computer_use'))
 })
 
 t('attachments and /goal reach Codex in its own shapes: an image item with a data URL, thread/goal/set and thread/goal/clear (never a prompt)', async (x) => {
@@ -593,7 +657,7 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
   const s = startLog()
-  assert.deepEqual(s.disabled, ['plugins', 'apps', 'hooks'])
+  assert.deepEqual(s.disabled, ['plugins', 'apps', 'hooks', 'computer_use'])
   assert.deepEqual(owners(s.config), { node_repl: { enabled: false }, docs: { enabled: false } })
   assert.equal(s.permissions, 'boathouse')
   assert.equal(s.sandbox, undefined)
@@ -610,7 +674,7 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   assert.deepEqual({ ...r.config, mcp_servers: owners(r.config) }, { ...s.config, mcp_servers: owners(s.config) }) // the resume has the same rules (its own browser host is a new one)
   assert.equal(r.permissions, 'boathouse')
   assert.equal(r.sandbox, undefined)
-  assert.deepEqual(r.disabled, ['plugins', 'apps', 'hooks'])
+  assert.deepEqual(r.disabled, ['plugins', 'apps', 'hooks', 'computer_use'])
   assert.notEqual(r.tmpdir, '/tmp')
 })
 
@@ -1142,6 +1206,14 @@ test('the usage-limit sentence is short, one line and free of the word error, wh
   assert.equal(usageLimitLine(at), 'Codex usage limit reached. Resets at 2033-05-18T03:33:20.000Z')
   assert.equal(usageLimitLine(undefined), 'Codex usage limit reached.')
   assert.equal(failure({ message: 'boom' }), 'boom') // other failures are unchanged
+})
+
+test('a ChatGPT workspace cap is stored as its own short line with no reset time, so the session can offer "Copy request for admin"', () => {
+  const fixture = { message: "You reached your workspace's limit for using ChatGPT in other apps. Ask your workspace admin to increase it. (subscription_sharing_workplace_individual_usage_limit_exceeded)", codexErrorInfo: 'usageLimitExceeded' }
+  const line = failure(fixture)
+  assert.equal(line, limitLine(fixture, 2_000_000_000_000))
+  assert.ok(isChatGptWorkspaceLimit(line) && /usage limit reached/.test(line) && !/Resets at|[\r\n]|error/i.test(line) && line.length <= 160, line)
+  assert.equal(limitLine({ message: 'plain personal limit' }, 2_000_000_000_000), 'Codex usage limit reached. Resets at 2033-05-18T03:33:20.000Z') // a personal limit keeps its reset time
 })
 
 /** Fails the test if the process gets an uncaught exception while `fn` runs (an unhandled `error` event is one). */

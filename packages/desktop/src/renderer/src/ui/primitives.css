@@ -5,7 +5,6 @@
  */
 
 :root, [data-theme='dark'] {
-  --ui-focus: var(--info);
   --ui-dng: #c4342f; --ui-dng-hv: #cc3d38; --ui-dng-pr: #ad2b27;
 }
 [data-theme='light'] { --ui-dng: #b0242a; --ui-dng-hv: #9e2025; --ui-dng-pr: #8c1c20; }
@@ -17,11 +16,10 @@
   --ui-pri-pr: color-mix(in srgb, var(--accent) 86%, #000);
 }
 
-/* focus: one outline, keyboard only. Rows and fields draw it inside (offset -2 / -1) because their neighbours sit flush. */
-.ui-btn:focus-visible, .ui-seg-item:focus-visible, .ui-hit input:focus-visible + .ui-box { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-.ui-menu-item:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
-.ui-field:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -1px; }
-html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+/* focus: the one global ring (styles.css, NM-006), 3px accent at 50 percent, keyboard only. Rows draw it inside (offset -3) because their neighbours sit flush. */
+.ui-btn:focus-visible, .ui-seg-item:focus-visible, .ui-hit input:focus-visible + .ui-box, .ui-field:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 0; }
+.ui-menu-item:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
+html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
 .ui-pop:focus-visible, .ui-dialog:focus-visible, .ui-hit input:focus-visible { outline: none; }
 .ui-seg-item:focus-visible, .ui-hit input:focus-visible + .ui-box { border-radius: 4px; }
 
@@ -59,6 +57,12 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 .ui-kbd { display: inline-flex; align-items: center; height: 16px; padding: 0 var(--s-1); border-radius: 4px; border: 1px solid var(--border-strong); background: var(--surface); font-family: inherit; font-size: var(--t-11); line-height: 16px; font-weight: 500; color: var(--text-3); }
 
 /* Tooltip */
+.ui-tip-card { display: block; width: 256px; max-width: 280px; padding: var(--s-2) var(--s-3); animation: ui-card-in var(--dur-2, 160ms) var(--ease); }
+.ui-tip-card .ui-card-img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-radius: var(--radius-sm); margin-bottom: var(--s-2); }
+.ui-tip-card .ui-card-title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.ui-tip-card .ui-card-sub { color: var(--text-3); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes ui-card-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .ui-tip-card { animation: none; } }
 .ui-tip { position: fixed; z-index: 140; pointer-events: none; display: inline-flex; align-items: center; gap: var(--s-2); max-width: 260px; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-12); line-height: 16px; font-weight: 500; animation: fade var(--dur-1) var(--ease); }
 
 /* Popover and Menu: one surface, radius 16, padding 8, one shadow */
@@ -94,7 +98,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 .ui-combo input.ui-field:not(#ui) { padding: 0 var(--s-8) 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid var(--control-border); background: var(--bg); box-shadow: none; }
 .ui-combo input.ui-field:not(#ui):hover:not(:disabled) { border-color: var(--text-3); }
 .ui-combo input.ui-field:not(#ui)[aria-invalid='true'] { border-color: var(--bad); }
-.ui-combo input.ui-field:not(#ui):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -1px; box-shadow: none; border-color: var(--control-border); }
+.ui-combo input.ui-field:not(#ui):focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; box-shadow: none; border-color: var(--control-border); }
 .ui-combo input.ui-field:not(#ui)::placeholder { color: var(--text-3); }
 .ui-listbox { min-width: 0; max-width: 360px; } /* the inline min-width (the trigger's) still wins for a wide trigger; a long option label truncates instead of widening the list across the window */
 .ui-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); line-height: 20px; cursor: pointer; }
@@ -121,7 +125,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 .ui-tab[aria-selected='true'] { color: var(--text); }
 .ui-tab[aria-selected='true']::after { content: ''; position: absolute; left: var(--s-2); right: var(--s-2); bottom: -1px; height: 2px; background: var(--accent); }
 .ui-tab:disabled { color: var(--text-3); cursor: not-allowed; }
-.ui-tab:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.ui-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 
 /* Checkbox, Switch, RadioGroup: 24px hit area (switch 32 x 24) around a 16px box; the native input stretches over it */
 /* styles.css turns every bare label into a column (0,3,1) and paints every checkbox and radio: :not(#ui) outranks both without !important */

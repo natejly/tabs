@@ -13,7 +13,7 @@ export const agentPartition = (agentId: string): string => `agentpreview:${agent
 export const isPreviewNav = (raw: string): boolean => raw === 'about:blank' || isPreviewOrigin(raw)
 
 // The lookahead stops at localhost.evil.com, localhost:3000x and a port that is really something longer.
-const FIND = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?![\w@-]|\.[\w-]|:\d)(?:\/[^\s<>"'`)\]]*)?/gi
+const FIND = /https?:\/\/(?:(?:[a-z0-9-]+\.)*localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?![\w@-]|\.[\w-]|:\d)(?:\/[^\s<>"'`)\]]*)?/gi
 
 /** Previewable URLs a Bot mentioned, in order, deduped, trailing punctuation dropped. */
 export function findPreviewUrls(text: string): string[] {

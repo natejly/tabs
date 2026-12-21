@@ -3,8 +3,8 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } 
 import type { WorkspaceInfo } from '@boathouse/protocol'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { rememberSecret } from '@boathouse/protocol/redact'
-import { getBackendState, getRemoteServer, touchBackend } from './local-settings'
-import { attachDecision, isServerCommand, pidAlive, rotateLog, sseBackoffMs } from './logic'
+import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
+import { attachDecision, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,7 @@ import { sealedSpawn } from './spawnGuard'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { AdaptiveProbe, classifyProbeError, type ProbeResult } from './probe'
+import { raceRoutes } from './connection'
 import { lifecycle } from './state'
 import { LAUNCH_WAIT_MS, retryDelayMs, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
 
@@ -83,7 +84,7 @@ export async function ensureServer(): Promise<void> {
     throw new Error('Quit while waiting for the remote server')
   }
   const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
-  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
+  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', BOATHOUSE_DESKTOP_HOST: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
   // A live pid on the lock means another server owns this data folder (maybe still booting): wait for it, never start a second.
   const other = lockedPid()
   let waitingOnOther = !!other && ownsLock(other)
@@ -101,7 +102,11 @@ export async function ensureServer(): Promise<void> {
 /** Spawns the server and respawns it with backoff whenever it exits on its own. */
 function supervise(env: Record<string, string>): void {
   const started = Date.now()
+  // The server runs for days and holds server.log open: cap it while it runs, not only at spawn.
+  const cap = setInterval(() => rotateLogInPlace(`${logsDir()}/server.log`), 60_000)
+  cap.unref()
   const onExit = (code: number | null, signal: string | null) => {
+    clearInterval(cap)
     reportServerExit(code, signal, stopping || lifecycle.isQuitting)
     if (spawned?.pid === pid) spawned = null
     try { if (lockedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
@@ -189,19 +194,30 @@ export async function homeAnswers(url: string, timeoutMs?: number): Promise<bool
   return (await probeHome(url, { timeoutMs })).ok
 }
 
+/** A backend with extra addresses: race them once at launch and use the fastest (the preferred one when it is close). The stored url never changes. */
+async function pickHomeRoute(): Promise<void> {
+  const r = homeServer()
+  const routes = getBackendState().backends.find((b) => b.id === homeId)?.routes
+  if (!r || !routes?.length || wantsLocal(process.argv)) return
+  const { best } = await raceRoutes([r.url, ...routes])
+  if (best && best !== r.url) remote = { ...r, url: best }
+}
+
 /**
  * Picks home or local for this run. Remote configured: probe home with exponential backoff for LAUNCH_WAIT_MS, then ask the owner ("Use local" or "Keep trying").
  * A relaunch from the prompt passes --workspace=local. The remote setting is never touched, so the next plain launch tries home again.
  */
 async function decideWorkspace(): Promise<void> {
+  await pickHomeRoute()
   const home = homeServer()
-  let s: LaunchState = startState({ configured: !!home, forceLocal: wantsLocal(process.argv) })
+  const remoteOnly = getRemoteOnly()
+  let s: LaunchState = startState({ configured: !!home, forceLocal: wantsLocal(process.argv), remoteOnly })
   if (s === 'local') return void (run = 'local')
   await new Promise<void>((resolve, reject) => {
     let timer: NodeJS.Timeout | undefined
     let attempt = 0
     const apply = (ev: LaunchEvent) => {
-      const next = step(s, ev)
+      const next = step(s, ev, remoteOnly && !!home)
       if (next === s) return
       s = next
       clearTimeout(timer)

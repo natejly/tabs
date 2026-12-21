@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
@@ -37,9 +37,9 @@ test('a coding session opens a page in its own browser tab: the owner approves o
   writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-bt', tool: 'code', input: { action: 'start', repo: 'bt-repo', prompt: 'Look at the page', title: 'Browse check', worktree: 'none' } } }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('zz-bt'); await box.press('Enter')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Browse check') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Browse check')

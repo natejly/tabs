@@ -4,6 +4,7 @@ import { log } from '../../log.js'
 import { redactSecrets } from '../../redact.js'
 import { clean } from './nativesessions.js'
 import { sessions, type Rec } from './store.js'
+import { hiddenSessionIds } from './tagfilter.js'
 
 /**
  * Full-text search over the owner's Boathouse coding sessions: title, prompt, edited file names and what was said (assistant text and the owner's messages). One FTS5 row per
@@ -76,9 +77,10 @@ export function searchSessions(ctx: Ctx, q: string, limit = 30): CodeSearchHit[]
   let rows: { sid: string; snip: string }[]
   try { rows = ctx.db.prepare(`SELECT sid, snippet(${TABLE}, -1, ?, ?, '…', 14) snip FROM ${TABLE} WHERE ${TABLE} MATCH ? ORDER BY bm25(${TABLE}, 0, 12, 3, 6, 1) LIMIT ?`).all(MARK_A, MARK_B, m, Math.min(Math.max(limit, 1), 100)) as { sid: string; snip: string }[] } catch { return [] }
   const out: CodeSearchHit[] = []
+  const hidden = hiddenSessionIds(ctx)
   for (const r of rows) {
     const s = sessions(ctx).get(r.sid)
-    if (!s) continue
+    if (!s || s.archivedAt || hidden.has(s.id)) continue // archived sessions are out of search
     out.push({ sessionId: s.id, title: s.title, repoId: s.repoId, ...(s.branch ? { branch: s.branch } : {}), ...(s.engine ? { engine: s.engine } : {}), ...(s.phase ? { phase: s.phase } : {}), at: s.endedAt ?? s.startedAt ?? s.createdAt, snippet: r.snip.replace(/\s+/g, ' ').slice(0, 300), ...(s.pinnedAt ? { pinned: true as const } : {}), ...(s.settledAt ? { settled: true as const } : {}) })
   }
   return out

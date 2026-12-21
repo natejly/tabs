@@ -1,3 +1,4 @@
+import { msgOf } from '@boathouse/protocol'
 import { Agents } from './agents.js'
 import { emitNotice } from './notices.js'
 import { Audit } from './audit.js'
@@ -76,7 +77,7 @@ function fallbackNotice(get: () => Ctx): NonNullable<Parameters<typeof withGuard
     if (!agent) return
     if (signal) { if (done.has(signal)) return; done.add(signal) } else { const k = agent.id, now = Date.now(); if (now - (recent.get(k) ?? 0) < 60_000) return; recent.set(k, now) }
     const label = (m: string) => { const s = splitModel(m); return (isBuiltin(s.provider) && describeModel(s.provider, s.id)?.label) || s.id }
-    emitNotice(ctx, agent.id, agent.currentSessionId, `${label(from)} was unavailable, so this reply used ${label(to)}.`)
+    emitNotice(ctx, agent.id, agent.currentSessionId, msgOf('{from} was unavailable, so this reply used {to}.', { from: label(from), to: label(to) }))
   }
 }
 
@@ -90,7 +91,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   const hub = new Hub()
   const tx = new Transcript(db, hub)
   const audit = new Audit(db, cfg.dataRoot)
-  const settings = new SettingsStore(db)
+  const settings = new SettingsStore(db, undefined, cfg.dataRoot)
   const usage = new Usage(db, () => settings.get())
   const trace = new Trace(cfg.dataRoot)
   const stores = new Map<string, Coll<object>>()
@@ -181,5 +182,5 @@ export async function recover(ctx: Ctx): Promise<void> {
     try { p.booted?.(ctx) } catch (e) { log.error('booted', `[booted] ${p.id}:`, { extra: errMsg(e) }) }
   }
   ctx.outputs.sweep() // L3: 7-day expiry
-  ctx.scheduler.start()
+  step('scheduler', () => ctx.scheduler.start()) // one bad routine row or a full disk must not stop the server from listening
 }

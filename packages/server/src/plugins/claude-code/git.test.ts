@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { addWorktree, branchOf, diffFiles, env, git, GitRefused, isClean, lockWorktree, removeWorktree, worktrees } from './git.js'
+import { addWorktree, branchOf, countLines, cutAtLine, diffFiles, env, git, GitRefused, isClean, lockWorktree, REF_OK, refsOf, removeWorktree, worktrees } from './git.js'
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -109,6 +109,19 @@ test('worktrees, addWorktree, isClean, branchOf and diffFiles on a temp repo', o
     assert.equal(by['new.txt']!.status, '?')
     assert.match(by['new.txt']!.patch!, /\+fresh/)
     assert.equal(by['bin.dat']!.binary, true)
+    // Uncommitted scope: only the working tree against HEAD, so the committed a.txt change is not in it.
+    const wtree = await diffFiles(wt.path, 'main', { scope: 'worktree' })
+    assert.deepEqual(wtree.map((f) => f.path).sort(), ['bin.dat', 'gone.txt', 'new.txt'])
+    // One file read in full: a patch over the 200 KB cut comes back whole when asked by path.
+    fs.writeFileSync(path.join(wt.path, 'big.txt'), 'x'.repeat(100) + '\n'.repeat(1) + Array.from({ length: 4000 }, (_, i) => `line ${i} ${'y'.repeat(60)}`).join('\n') + '\n')
+    const cut = (await diffFiles(wt.path, 'main')).find((f) => f.path === 'big.txt')!
+    assert.equal(cut.cut, true)
+    const whole = await diffFiles(wt.path, 'main', { only: 'big.txt' })
+    assert.deepEqual(whole.map((f) => f.path), ['big.txt'])
+    assert.equal(whole[0]!.cut, undefined)
+    assert.ok(whole[0]!.patch!.length > cut.patch!.length)
+    assert.ok((await refsOf(wt.path)).includes('main'))
+    assert.ok(REF_OK.test('origin/feat-1') && !REF_OK.test('--output=x') && !REF_OK.test('a b'))
     assert.equal(by['bin.dat']!.patch, undefined)
   } finally {
     fs.rmSync(repo, { recursive: true, force: true })
@@ -152,4 +165,12 @@ test('a session worktree is locked at creation; the app unlocks it only to remov
     const plain = await addWorktree(repo, 'plain', 'main') // no session: not locked
     assert.equal(await locked(plain.path), false)
   } finally { fs.rmSync(repo, { recursive: true, force: true }) }
+})
+
+test('a patch over the cap is cut on a whole line and its +/- totals still count the whole patch', () => {
+  const patch = '--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n+one\n+two\n-old\n context\n+three\n'
+  const cut = cutAtLine(patch, 30)
+  assert.ok(cut.endsWith('\n') && patch.startsWith(cut), JSON.stringify(cut))
+  assert.deepEqual(countLines(patch), { add: 3, del: 1 }) // the +++ and --- headers are not changes
+  assert.equal(cutAtLine('one-line-no-newline', 5), 'one-l')
 })

@@ -34,6 +34,7 @@ export function capEventInput(name: string, input: unknown): unknown {
   if (i && name === 'ExitPlanMode' && typeof i.plan === 'string') return { plan: i.plan.length > CODE_PLAN_MAX ? `${i.plan.slice(0, CODE_PLAN_MAX)}${CUT}` : i.plan }
   if (i && name === 'TodoWrite' && Array.isArray(i.todos)) return { todos: i.todos.slice(0, 50).map((t) => { const x = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>; return { content: String(x.content ?? '').slice(0, 200), status: String(x.status ?? 'pending').slice(0, 20), ...(typeof x.activeForm === 'string' ? { activeForm: x.activeForm.slice(0, 200) } : {}) } }) }
   if (i && (name === 'Agent' || name === 'Task') && typeof i.prompt === 'string' && i.prompt.length > 1000) return { ...i, prompt: `${i.prompt.slice(0, 1000)}…` } // a cut JSON string would hide the description and type the card reads
+  if (i && name === 'Workflow' && typeof i.script === 'string') return { ...i, script: i.script.length > 65_536 ? `${i.script.slice(0, 65_536)}${CUT}` : i.script } // the workflow script is what the block's "Script" shows
   const j = JSON.stringify(input) ?? ''
   return j.length <= 2048 ? input : `${j.slice(0, 2048)}...`
 }
@@ -66,6 +67,7 @@ export function trackSub(rec: object, parentToolUseId: string | null | undefined
 export function subOf(rec: object, toolUseId: string | undefined, agentId?: string): { name?: string } | undefined {
   const r = subs.get(rec)
   if (toolUseId && r?.calls.has(toolUseId)) { const name = r.calls.get(toolUseId); return name ? { name } : {} }
+  if (agentId && r?.tasks.has(agentId)) { const name = r.tasks.get(agentId); return name ? { name } : {} } // Codex passes the spawn call that made the sub-agent
   return agentId ? {} : undefined
 }
 /** "subagent "reviewer"" / "a subagent", for headings and notes. */

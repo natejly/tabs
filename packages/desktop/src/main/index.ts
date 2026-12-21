@@ -2,39 +2,54 @@ import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
-import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell, systemPreferences, type MenuItemConstructorOptions } from 'electron'
+import { type MenuTpl } from './menuLogic'
+import { buildAppMenu } from './appMenu'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
+import { startKeepAwake } from './keepAwake'
 import { startEvents, startHaltedPoll, taps } from './events'
 import { registerIpc } from './ipc'
 import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { parseChatLink, parsePairLink } from './remote'
-import { joinNodes } from './pairing'
+import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
+import { installOnFirstLaunch, realDeps } from './cliCommand'
+import { osHtmlFile, osLinkTarget } from './links'
+import { askPairRequest, joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
+import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
 import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
+import { commandsMainPlugin } from './commandsPlugin'
+import { dictationMainPlugin } from './dictationPlugin'
+import { installAppleSpeech } from './appleSpeechHost'
+import { talkMainPlugin } from './talkPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
-import { logsDir } from './paths'
+import { dataFile, logsDir, repoRoot } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
-import { lifecycle } from './state'
+import { lifecycle, state } from './state'
+import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
+import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
-import { startUpdater } from './updater'
+import { installSystemLook } from './systemPrefs'
+import { checkForUpdatesNow, checkFromMenu, startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
 import { installWebGuard } from './web'
 import { installDownloads } from './downloads'
+import { confirmQuit, installAuthPrompt, quitState } from './pageDialogs'
 import { installHtmlPages } from './htmlPages'
-import { installAppKeys } from './appKeys'
+import { effectiveChord, getMenuState, installAppKeys, installMenu, patchMenu, replayChord, setMenuState } from './appKeys'
+import { msg, t } from '../shared/i18n'
+import { withBookmarks } from './bookmarksMenuLogic'
 import { startBotRelay } from './botRelay'
 
 /** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
@@ -64,7 +79,7 @@ function pinUserData(): void {
   }
 }
 pinUserData()
-app.setAboutPanelOptions({ applicationName: 'Tabs', credits: 'Everything is a tab' })
+app.setAboutPanelOptions({ applicationName: 'Tabs', applicationVersion: app.getVersion(), version: app.getVersion(), copyright: 'Everything is a tab', credits: 'Everything is a tab', iconPath: join(__dirname, '../../build/icon.png') })
 
 /** Throwaway Electron (Playwright). Must not take the owner's instance lock or boathouse:// handler. */
 const e2e = process.env.BOATHOUSE_E2E === '1'
@@ -76,6 +91,7 @@ app.on('browser-window-created', () => setTimeout(() => applyActivationPolicy(ap
 
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
+let snapShot: ReturnType<typeof installSnapShot> | null = null
 const popouts = createPopOuts({ onDock: (item) => dock(item) })
 const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
 
@@ -139,6 +155,8 @@ function open(): BrowserWindow {
   // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
   win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
   win.on('closed', () => { mainWindow = null })
+  win.on('enter-full-screen', () => setMenuState({ fullscreen: true }))
+  win.on('leave-full-screen', () => setMenuState({ fullscreen: false }))
   win.on('focus', dismissAll)
   return win
 }
@@ -171,6 +189,13 @@ function dock(item: unknown) {
   if (!wc) return
   if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:dock', item), 1500)) // let React subscribe
   wc.send('desktop:dock', item)
+}
+/** File > Open File…: an HTML file from disk opens as a page tab (the same path as opening one with Tabs from Finder; Browser tabs refuse file: addresses on purpose). */
+async function openHtmlFile(): Promise<void> {
+  const o = { title: t('Open file'), properties: ['openFile' as const], filters: [{ name: t('HTML pages'), extensions: ['html', 'htm'] }] }
+  const r = await (mainWindow ? dialog.showOpenDialog(mainWindow, o) : dialog.showOpenDialog(o))
+  const f = r.canceled ? null : osHtmlFile(r.filePaths[0] ?? '')
+  if (f) navigate(`htmlfile:${f}`)
 }
 function navigate(view: string) {
   if (!app.isReady()) return void (pendingNav = view)
@@ -210,14 +235,19 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   app.on('open-url', (e, url) => {
     e.preventDefault()
     const p = parsePairLink(url)
+    const os = osLinkTarget(url) // http(s) from another app (Tabs as the default browser), a draft link, a sign-in handoff
     const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
-    if (p) void handlePairLink(p)
+    if (os) navigate(os)
+    else if (p) void handlePairLink(p)
     else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
     else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
+    else if (parseCodeLink(url)) navigate(parseCodeLink(url)!) // `tabs .` and `tabs thread start --open`
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate('chat')
     else showMain()
   })
+  // A local .html file opened with Tabs (Finder, or a browser choice): a page tab.
+  app.on('open-file', (e, file) => { const f = osHtmlFile(file); if (!f) return; e.preventDefault(); navigate(`htmlfile:${f}`) })
   if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
 
   installCrashReporting()
@@ -226,54 +256,69 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     lockDownSession()
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
-    installAppKeys()
+    installAppKeys(() => mainWindow)
+    installSystemLook() // NM-003/NM-004: system colours and accent to every window
+    if (!e2e) installOnFirstLaunch(realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() }), dataFile('cli-command-offered'))
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
     const ready = ensureServer()
-    ready.catch((e) => console.error('[desktop] server:', e))
-    const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    ready.catch((e) => { console.error('[desktop] server:', e); if (!e2e && !lifecycle.isQuitting) void showStartupFailure(e) })
+    if (!e2e) showSplashWhenSlow(ready)
+    const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()), openFile: () => void openHtmlFile() })
+    snapShot = installSnapShot({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain() })
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     installHtmlPages({ handle: ipc.handle, getWindow: () => mainWindow, appUrls: () => appOrigins(serverUrl()) }) // HTML files as web pages (htmlPages.ts)
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     desktopPlugins.add(codingMainPlugin())
+    installAppleSpeech({ handle: ipc.handle })
+    desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
+    desktopPlugins.add(commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
+    desktopPlugins.add(talkMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
+    if (process.platform === 'darwin') { try { systemPreferences.setUserDefault('NSWindowAllowsAutomaticTabbing', 'boolean', false as never) } catch { /* spike NM-016: the write is unverified, the Window menu's Show Tab Bar cannot be read from main */ } }
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     if (pendingJoin) (void handleJoinLink(pendingJoin), (pendingJoin = null))
     createTray(showMain, quit)
-    // Dev mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
-    const menu = Menu.getApplicationMenu()
-    if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ type: 'separator' }), () => new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Alt+Shift+D', registerAccelerator: false, click: () => navigate('dev:toggle') }))) Menu.setApplicationMenu(menu)
-    // View > Toggle Sidebar: hides the rail (the renderer owns the state; the label can't track it).
-    if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+B', registerAccelerator: false, click: () => navigate('rail:toggle') }))) Menu.setApplicationMenu(menu)
-    // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
-    const help = menu?.items.find((i) => i.role === 'help')?.submenu
-    if (menu && help) {
-      help.append(new MenuItem({ label: 'Reveal logs', click: () => shell.showItemInFolder(logsDir()) }))
-      Menu.setApplicationMenu(menu)
-    }
-    // Cmd+W belongs to the renderer (it closes the open chat thread, never the window): Close Window moves to Cmd+Shift+W. Rebuilt from the live menu so the Dev mode and Reveal logs items above survive.
-    const live = Menu.getApplicationMenu()
-    if (live) {
-      const tpl = (it: MenuItem): MenuItemConstructorOptions => ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
-      Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
-    }
-    globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
+    // The menu bar (appMenu.ts): one explicit template; chord items replay their key into the window, the rest send the same IPC the old appends did. Bookmarks and rebinds rebuild it (appKeys.ts).
+    const bm = (act: string) => navigate(`bookmarks:${act}`)
+    const web = (d: string) => mainWindow?.webContents.send('web:nav', d)
+    const quitItem: MenuItemConstructorOptions = process.platform === 'darwin'
+      ? holdToQuit({ label: msg('Quit Tabs'), accelerator: 'Command+Q' }, { enabled: () => state.warnBeforeQuit && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !quitState.signal, hint: () => mainWindow?.webContents.send('desktop:quitHint'), quit: () => app.quit(), mode: () => state.quitMode })
+      : { role: 'quit' }
+    installMenu(buildAppMenu({
+      mac: process.platform === 'darwin', packaged: app.isPackaged, quit: quitItem, flags: state,
+      state: getMenuState, chord: (id) => { showMain(); replayChord(mainWindow, effectiveChord(id)) }, key: (c) => { showMain(); replayChord(mainWindow, c) },
+      nav: navigate, web, bookmark: bm, openFile: () => void openHtmlFile(),
+      updatesFromMenu: () => void checkFromMenu(mainWindow), updatesNow: () => void checkForUpdatesNow(mainWindow),
+      revealLogs: () => shell.showItemInFolder(logsDir()), reportIssue: () => void shell.openExternal('https://github.com/natejly/tabs/issues/new'), openHelp: () => void shell.openExternal('https://github.com/natejly/tabs#readme'),
+      toggleSpell: () => { const s = mainWindow?.webContents.session; if (s) s.spellCheckerEnabled = !s.spellCheckerEnabled }, emoji: () => app.showEmojiPanel(),
+      devReload: () => mainWindow?.webContents.reload(), devTools: () => mainWindow?.webContents.toggleDevTools(),
+    }) as MenuTpl[], app.isPackaged)
+    ipcMain.on('bookmarks:menu', (e, items: unknown, bar: unknown) => {
+      if (e.sender !== mainWindow?.webContents || !Array.isArray(items) || items.length > 20_000) return
+      patchMenu((m) => withBookmarks(m, items as Parameters<typeof withBookmarks>[1], bar === true, bm))
+    })
+    globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
+    const sn = snapShot?.start()
+    if (sn && !sn.ok) console.error('[desktop] SnapShots shortcut:', sn.error)
     const shots = process.env.BOATHOUSE_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
     if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
+        taps.pairrequest.add((r) => void askPairRequest(r))
         taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()
+        startKeepAwake()
       })
       .catch(() => {})
     if (shots) {
@@ -288,19 +333,30 @@ if (!e2e && !app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   let quitTimer: NodeJS.Timeout | undefined
-  app.on('before-quit', () => {
+  let quitConfirmed = false
+  installAuthPrompt()
+  app.on('before-quit', (e) => {
+    // Running Bots: ask before quitting (not on a signal or e2e, which must not hang on a dialog).
+    if (!quitConfirmed && !quitState.signal && !e2e && state.runs.size > 0) {
+      e.preventDefault()
+      void confirmQuitRunning(mainWindow, state.runs.size).then((ok) => { if (!ok) return void (lifecycle.isQuitting = false); quitConfirmed = true; app.quit() })
+      return
+    }
+    if (!confirmQuit()) { lifecycle.isQuitting = false; return e.preventDefault() } // downloads running and the owner chose Cancel
+    quitState.quitting = true
     lifecycle.isQuitting = true
     // If something cancels the quit, will-quit never fires: undo the flag so the window hides to tray again.
     clearTimeout(quitTimer)
-    quitTimer = setTimeout(() => { lifecycle.isQuitting = false }, 10_000)
+    quitTimer = setTimeout(() => { lifecycle.isQuitting = false; quitState.quitting = false }, 10_000)
     quitTimer.unref()
   })
   // Electron skips before-quit/will-quit on a signal; route SIGTERM/SIGINT through a normal quit so children are stopped.
-  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig))
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { quitState.signal = true; quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig) })
   app.on('will-quit', () => {
     clearTimeout(quitTimer)
     desktopPlugins.release()
     quick.release()
+    snapShot?.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopDaemon()

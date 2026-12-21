@@ -1,5 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { LIMITS, mcpUrlProblem, SLUG, type Files } from './validate.js'
+import { LIMITS, mcpUrlProblem, ownHeader, SLUG, type Files } from './validate.js'
 
 /** Claude Code plugin files that carry the definition; the only hidden paths a package may keep. */
 export const CLAUDE_PLUGIN = '.claude-plugin/plugin.json'
@@ -46,7 +46,13 @@ export function fromClaudePlugin(files: Files): { json: Record<string, unknown>;
     const sid = lowerSlug(key).slice(0, 32)
     if (bad) { skip(`the URL ${bad}.`); continue }
     if (!/^[a-z][a-z0-9-]*$/.test(sid)) { skip('the name cannot become a server id.'); continue }
-    mcp.push({ id: sid, name: key.slice(0, 100), url: e.url, auth: isObj(e.headers) && Object.keys(e.headers).length ? 'bearer' : 'none' }) // header values are never imported
+    const hs = isObj(e.headers) ? Object.entries(e.headers) : []
+    if (hs.length > 1) { skip('it sends several custom headers; Tabs supports one.'); continue }
+    // header values are never imported: the owner pastes the value at first connect and it goes in the header the plugin named
+    const [hn, hv] = hs[0] ?? []
+    const bearer = hn !== undefined && hn.toLowerCase() === 'authorization' && typeof hv === 'string' && /^bearer\s/i.test(hv)
+    if (hn !== undefined && !bearer && (!/^[A-Za-z0-9-]{1,64}$/.test(hn) || ownHeader(hn))) { skip('it uses a header name Tabs cannot send.'); continue }
+    mcp.push({ id: sid, name: key.slice(0, 100), url: e.url, auth: hn === undefined ? 'none' : bearer ? 'bearer' : 'header', ...(hn !== undefined && !bearer ? { auth_header: hn } : {}) })
   }
 
   // Hooks: only mcp_tool hooks on a Stop-like event whose server this mapping loaded. Anything else is listed, never run.

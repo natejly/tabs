@@ -1,11 +1,11 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 /** fix/focus-copy (F17, F18, F28 copy + unslop 3): measured values. */
 test('hit targets are at least 24px: reaction buttons, link buttons, attachment remove', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
-  await page.locator('.composer textarea').first().fill('hi')
+  await shownChat(page).box.first().fill('hi')
   await page.keyboard.press('Enter')
-  await page.locator('.msg').first().hover()
+  await page.locator(`${SHOWN_CHAT} .msg`).first().hover()
   const h = await page.evaluate(() => {
     const size = (e: Element) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)] }
     const hit = (e: Element) => { const r = e.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; return [[-12, 0], [12, 0], [0, -12], [0, 12]].every(([dx, dy]) => { const t = document.elementFromPoint(cx + dx!, cy + dy!); return !!t && (e === t || e.contains(t)) }) }

@@ -1,4 +1,5 @@
 import type { Agent, AgentStatus, Entry, PlanItem } from '@boathouse/protocol'
+import { finishedBlocks } from '../lib/composerPrefs'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
@@ -17,7 +18,8 @@ import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
 import { useLeavingCards } from '../lib/leavingCards'
-import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry } from '../lib/visibility'
+import { promptHistory } from '../lib/composerPrefs'
+import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
@@ -26,7 +28,10 @@ import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
-import { useViewActive } from './KeepAlive'
+import { ComposerBannerStack } from './ComposerBanners'
+import { useStreamActive, useViewActive } from './KeepAlive'
+import { lastEditable } from '../lib/queuedEdit'
+import { ThreadFind } from './ThreadFind'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 import { announcedByDock, dockShowsPlan, latestPlan } from '../lib/steerPlan'
@@ -41,6 +46,7 @@ import { ChatEntries, createChatEntriesStore, SelectionQuote } from './entries/r
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { useTextFlow } from '../lib/useTextFlow'
 import { Presence } from './Presence'
+import { ThreadAnnouncer } from './ThreadAnnouncer'
 import { StatusIndicator, StreamDots } from './TypingIndicator'
 import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/statusClock'
 import { childStatus } from '../lib/childStatus'
@@ -48,11 +54,14 @@ import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { pageCardSlot } from '../lib/pageCard'
+import { useGlass } from '../lib/glass'
+import { useChatFocus } from '../lib/chatFocus'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { JumpToLatest } from './JumpToLatest'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { BotPillMenu } from './BotPillMenu'
+import { t, tn } from '../../../shared/i18n'
 
 const FETCH = 101 // a page plus one row: a full page that ends exactly on message 0 must not offer "Load earlier messages"
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
@@ -78,7 +87,11 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
+  const glass = useGlass()
+  const chatFocus = useChatFocus(readOnly)
+  const streamOk = useStreamActive() && !readOnly // a read-only old thread needs no stream, and a pane without a slot would take one of the browser's 6 connections
   const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
+  const [storedKey, setStoredKey] = useState(() => chatKey(agentId, sessionId)) // which chat `stored` belongs to: a thread switch must not write the old rows under the new key
   const [loaded, setLoaded] = useState(!!cached)
   // The owner's sends show the moment they are made (lib/pendingSends): merged in until the server's copy, same id, replaces them.
   const pendingSends = usePendingSends()
@@ -115,16 +128,16 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     setError(null)
     shown.current = new Set([sessionId])
     const c = force ? undefined : getChat(chatKey(agentId, sessionId))
-    setEntries(c?.entries ?? [])
-    if (c) { setHasMore(c.hasMore); setLoaded(true) }
+    if (!force) { setEntries(c?.entries ?? []); setStoredKey(chatKey(agentId, sessionId)); setHasMore(c?.hasMore ?? false); setLoaded(!!c) } // a forced reload keeps what is shown and merges the fetch into it
+    const base = force ? entriesRef.current : c?.entries
     api.transcript(agentId, undefined, FETCH, sessionId)
       .then((r) => {
         if (cancelled) return
-        const { gap } = dropGap(c?.entries, [], r.entries, FETCH)
+        const { gap } = dropGap(base, [], r.entries, FETCH)
         if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)) } // stale cache, hole before the page: start over from the page
         add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
-        const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
-        setHasMore(older ? c!.hasMore : r.entries.length >= FETCH)
+        const older = !gap && !!base?.[0] && !!r.entries[0] && base[0].seq < r.entries[0].seq // what is held already reaches further back
+        if (!(older && !c)) setHasMore(older ? c!.hasMore : r.entries.length >= FETCH) // forced reload that holds older rows keeps hasMore
         setLoadGen((n) => n + 1)
         setLoaded(true)
         fetched.current = true
@@ -133,12 +146,12 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     return () => { cancelled = true }
   }, [agentId, sessionId, add])
   useEffect(() => load(), [load])
-  useEffect(() => on('refresh-chat', () => load(true)), [load])
+  useEffect(() => on('refresh-chat', (d) => { const id = (d as { agentId?: string } | undefined)?.agentId; if (crew || !id || id === agentId) load(true) }), [load, agentId, crew]) // each kept-alive chat hears it: only the Bot it names refetches (a crew thread holds its members' cards, so it always does)
   const fetched = useRef(false)
   const viewedAt = useRef(Date.now()) // when this agent/session came into view: a reply made before it is history, not an arrival
   useEffect(() => { fetched.current = false; viewedAt.current = Date.now() }, [agentId, sessionId])
   // Keep the cache current (cheap Map write; storage is debounced inside).
-  useEffect(() => { if (loaded && stored.length) putChat(chatKey(agentId, sessionId), { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, hasMore, agentId, sessionId])
+  useEffect(() => { if (loaded && stored.length && storedKey === chatKey(agentId, sessionId)) putChat(storedKey, { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, storedKey, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
   // The global stream writes every Bot's entries into the cache while this chat is hidden: pin it while shown, and on show take what arrived (no round trip), then the stream's `since` replay catches up behind it.
   useEffect(() => (vis ? pinChat(chatKey(agentId, sessionId)) : undefined), [vis, agentId, sessionId])
@@ -154,7 +167,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Wait for the transcript so `since` starts from what we already have.
   useEvents(
     {
-      enabled: vis,
+      enabled: streamOk,
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
       onResync: () => load(true),
@@ -198,6 +211,32 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       setHasMore(r.entries.length >= FETCH)
     } catch (e) {
       setError(errText(e))
+    }
+  }
+
+  // Find in thread (⌘F). `ensure` pulls older rows into the feed until the match's row is there.
+  const [finding, setFinding] = useState(false)
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => setFinding(false), [agentId, sessionId])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !visRef.current || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey) || e.code !== 'KeyF') return
+      const at = document.activeElement
+      if (at && at !== document.body && !sectionRef.current?.contains(at)) return // a page, an editor or another pane owns its own find
+      e.preventDefault(); setFinding(true)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  const entriesNow = useRef(entries); entriesNow.current = entries
+  const ensure = async (seq: number) => {
+    let before = entriesNow.current[0]?.seq
+    if (cut.seq > seq) setEarlierSeq(cut.seq)
+    while (before !== undefined && before > seq) {
+      const r = await api.transcript(agentId, before, FETCH, sessionId)
+      if (!r.entries.length) break
+      keepScroll(); add(r.entries); before = r.entries[0]!.seq
+      setHasMore(r.entries.length >= FETCH)
     }
   }
 
@@ -306,10 +345,12 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
-  const showTools = settings.showBotToolCalls !== false
-  const ordered = useMemo(() => chatOrder(shownEntries), [shownEntries])
+  const zen = settings.toolCallFilter === 'zen' && !devMode && !finding // Zen (off while the find bar is open, so a match in a hidden reply can be shown): no tool calls, and only the last reply of each turn
+  const showTools = settings.showBotToolCalls !== false && !zen
+  const ordered = useMemo(() => (zen ? zenEntries(chatOrder(shownEntries)) : chatOrder(shownEntries)), [shownEntries, zen])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools) || leaving.has(e.entryId)) && !announcedByDock(e, dock)))), [ordered, devMode, showTools, dock, leaving])
+  const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools, failuresOnly, paragraphs) || leaving.has(e.entryId)) && !announcedByDock(e, dock)).map((e) => e.body.kind === 'assistant_text' && e.body.streaming && paragraphs ? { ...e, body: { ...e.body, text: finishedBlocks(e.body.text) } } : e))), [ordered, devMode, showTools, failuresOnly, paragraphs, dock, leaving])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
   const qAt = qStart < 0 ? items.length : qStart
@@ -342,6 +383,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   shared.set(entries) // before the rows render, so they read this frame's entries; they are woken after commit only if their own answer changed
   useLayoutEffect(() => shared.notify(), [shared, entries])
   const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
+  const history = useMemo(() => promptHistory(entries), [entries])
 
   // Opening a chat jumps once to its newest waiting card, overriding a restored scroll. Waits for the fresh fetch and the TAIL prepend (it assigns scrollTop and would cancel a smooth scroll).
   const revealed = useRef('')
@@ -351,7 +393,11 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     revealed.current = key
     const e = entries.filter((x) => x.body.kind === 'approval' && x.body.status === 'pending').at(-1)
     const card = e && scroller.current?.querySelector<HTMLElement>(`[id="entry-${e.entryId}"] .approval`)
-    if (card) { revealCard(card); trackCard() }
+    if (card) { revealCard(card); trackCard(); return }
+    if (!settings.openAtLastMessage) return // Settings > Chat: land on the owner's own last message, not the newest reply
+    const mine = entries.filter((x) => x.body.kind === 'user_message' && x.body.initiator === 'user' && !x.body.withdrawn).at(-1)
+    const el = mine && document.getElementById(`entry-${mine.entryId}`)
+    if (el && scroller.current?.contains(el)) { el.scrollIntoView({ block: 'start' }); park() }
   }, [tail, loadGen, entries, agentId, sessionId])
 
   // A notification or link to an entry: scroll to and flash the linked entry once the transcript is in; clear the request either way.
@@ -395,7 +441,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   const toggle = (
     <Tip label={`${detailsOpen ? 'Hide' : 'Show'} details`}>
-      <Button type="button" data-shortcut="stage" aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}`}>
+      <Button type="button" data-shortcut="stage" aria-label={detailsOpen ? t('Hide details') : t('Show details')} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}${glass ? ' g-round' : ''}`}>
         <Icon name="panel" />
       </Button>
     </Tip>
@@ -405,7 +451,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const chatName = th && !th.main ? threadTitle(th) : agent?.name
   const identity = agent && (readOnly ? <ChatIdentity agent={agent} status={hdrStatus} label={chatName} /> : <BotPillMenu agent={agent} status={hdrStatus} label={chatName} sessionId={sessionId} onFresh={startFresh} />)
   const header = bare ? null : crew ? crewHeader?.(toggle) : agent && (
-    <div className="chat-bar">
+    <div className={glass ? 'chat-bar g-bar' : 'chat-bar'}>
       {identity}
       <div className="chat-float">{toggle}</div>
     </div>
@@ -417,13 +463,13 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className="bot-item bot-fold"><SubagentFold title={it.title} entries={it.entries} /></div>
             const grouped = noticeRuns.get(it.entry.entryId)
             if (grouped === null) return null // the rest of a collapsed run of session-start notices
-            if (grouped) return <details key={`ng-${it.entry.entryId}`} className="notice-group bot-item"><summary>{grouped.length} coding sessions started</summary>{grouped.map((g) => <div key={g.entryId} className="notice"><span>{g.body.kind === 'notice' ? `Started coding session ${sessionNoticeTitle(g.body.text)}` : ''}</span></div>)}</details>
+            if (grouped) return <details key={`ng-${it.entry.entryId}`} className="notice-group bot-item"><summary>{t('{length} coding sessions started', { length: grouped.length })}</summary>{grouped.map((g) => <div key={g.entryId} className="notice"><span>{g.body.kind === 'notice' ? `Started coding session ${sessionNoticeTitle(g.body.text)}` : ''}</span></div>)}</details>
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
             const view = (
               <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : ''].filter(Boolean).join(' ') || undefined}>
-                <ErrorBoundary fallback={(e) => <div className="sysline" role="status">This item could not be shown.{devMode && ` ${redact(e.message)}`}</div>}>
+                <ErrorBoundary fallback={(e) => <div className="sysline" role="status">{t('This item could not be shown.{v0}', { v0: devMode && ` ${redact(e.message)}` })}</div>}>
                   <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
                 </ErrorBoundary>
               </div>
@@ -438,7 +484,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
                 <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
-                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? 'A Bot'}</div>}
+                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? t('A Bot')}</div>}
                   {out}
                 </div>
               </div>
@@ -451,22 +497,24 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const docRow = (key: string, kids: React.ReactNode[]) => <div key={key} className="doc-cards bot-item">{kids}</div>
   const body = (
     <>
-      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
+      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">{t('Old thread · read only')}</div>}
+      <ThreadAnnouncer chatKey={`${agentId}:${sessionId}`} agentId={agentId} entries={entries} busy={busy || pending} waiting={waiting} level={settings.screenReaderAnnouncements ?? 'status'} active={vis && !readOnly} />
+      {finding && <ThreadFind agentId={agentId} sessionId={sessionId} root={scroller} ensure={ensure} onClose={() => setFinding(false)} />}
       <div className="transcript-wrap">
-      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={onTouchMove} role="log" aria-live="polite" aria-label="Conversation">
+      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={onTouchMove} role="log" aria-live="off" aria-label={t('Conversation')}>
         <ChatEntries.Provider value={shared}>
         <div className="transcript-col" ref={col}>
-          {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">Show earlier messages</Button>}
-          {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">Load earlier messages</Button>}
+          {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">{t('Show earlier messages')}</Button>}
+          {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">{t('Load earlier messages')}</Button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
-          {crew && loaded && !error && entries.length === 0 && <EmptyState title="No messages yet" desc="Say something and the crew answers." />} {/* a Bot's chat greets; a crew room had a blank panel */}
+          {crew && loaded && !error && entries.length === 0 && <EmptyState title={t('No messages yet')} desc={t('Say something and the crew answers.')} />} {/* a Bot's chat greets; a crew room had a blank panel */}
           {foldCards(nodes.slice(0, qAt), docFlags.slice(0, qAt), docRow)}
           {devMode && showTools && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
-          {presence && !streamDots && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
+          {presence && !streamDots && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} generic={!showTools} />}
           {streamDots && <StreamDots label={`${name} is typing`} bots={dotBots.length ? dotBots : undefined} />}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
@@ -474,19 +522,19 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
       </div>
-      {showJump && <JumpToLatest onClick={jump} className="chat-jump" />}
+      {showJump && <JumpToLatest onClick={jump} className={glass ? 'chat-jump g-round lg' : 'chat-jump'} />}
       </div>
 
       {totals && totals.turns > 0 && (
-        <div className="usage-total hint tnum" aria-label="Conversation token usage" title="This Bot's own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.">
-          <span>Conversation · {totals.turns} turn{totals.turns === 1 ? '' : 's'}</span>
+        <div className="usage-total hint tnum" aria-label={t('Conversation token usage')} title={t('This Bot\'s own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.')}>
+          <span>{tn(totals.turns, 'Conversation · {n} turn', 'Conversation · {n} turns')}</span>
           <span>{tokenParts(totals).join(' · ')}</span>
           <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
         </div>
       )}
       {!readOnly && (
-        <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
-          above={<>{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
+        <Composer history={history} queuedTail={lastEditable(entries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
+          above={<>{agent && !crew && <ComposerBannerStack agentId={agentId} />}{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />
       )}
@@ -494,7 +542,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   )
   return (
     <div className="chat-layout">
-      <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
+      <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} data-focused={glass && chatFocus.focused ? '' : undefined} onFocusCapture={chatFocus.claim} onPointerDownCapture={chatFocus.claim} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
+        {glass && <><div className="g-edge top" aria-hidden /><div className="g-edge bottom" aria-hidden /></>}
         {header}
         {body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}

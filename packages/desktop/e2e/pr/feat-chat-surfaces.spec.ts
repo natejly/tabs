@@ -1,4 +1,4 @@
-import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -68,9 +68,9 @@ test.describe('choice card', () => {
     const box = page.getByRole('textbox', { name: 'Message' })
     for (let i = 0; i < 4; i++) {
       await box.fill('pick demo'); await box.press('Enter')
-      if (await page.locator('.bubble.user', { hasText: 'pick demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+      if (await page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'pick demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
     }
-    const card = page.locator('.wg-choice[data-active]')
+    const card = page.locator(`${SHOWN_CHAT} .wg-choice[data-active]`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(card.locator('.wg-option')).toHaveCount(3)
     await expect(card.locator('.wg-option').nth(1)).toContainText('2')
@@ -80,8 +80,8 @@ test.describe('choice card', () => {
     await expect(box).toHaveValue('2')
     await expect(card).toBeVisible()
     await box.fill('')
-    await page.locator('.transcript, .chat').first().click({ position: { x: 5, y: 5 } }) // focus off the composer
+    await shownChat(page).transcript.click({ position: { x: 5, y: 5 } }) // focus off the composer
     await page.keyboard.press('2')
-    await expect(page.locator('.wg-choice[data-active]')).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .wg-choice[data-active]`)).toHaveCount(0, { timeout: 10_000 })
   })
 })

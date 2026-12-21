@@ -210,8 +210,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     // MARK: approvals and suggestions
 
     /// POST /api/approvals/:id/resolve {resolution, actionHash}. A 409 = card out of date, 410 = expired, a 404 (`APIError.notFound`) means someone else decided first.
-    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution, actionHash: String) async throws {
-        let _: Empty = try await call("POST", "/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
+    /// `peer`: the card belongs to a session a linked Tabs server owns, so the answer goes through this server's relay to that one.
+    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution, actionHash: String, peer: String? = nil) async throws {
+        let base = peer.map { "/api/claude-code/peers/\($0)/relay" } ?? ""
+        let _: Empty = try await call("POST", "\(base)/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
     }
     /// GET /api/approvals: everything still waiting on the owner.
     public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }
@@ -294,6 +296,9 @@ public final class BoathouseAPI: @unchecked Sendable {
         try await call("GET", "/api/library", query: ["kind": kind, "author": author, "agentId": agentId, "q": q, "limit": String(limit)])
     }
     public func usage(days: Int = 7) async throws -> UsageResponse { try await call("GET", "/api/usage", query: ["days": String(days)]) }
+    public func usageLimits() async throws -> UsageLimitsResponse { try await call("GET", "/api/usage/limits") }
+    /// Hands the server the push token of a Bot's Live Activity so Apple push can update it in the background (no-op server-side unless the owner turned that on).
+    public func putLiveActivityToken(agentId: String, token: String) async throws { let _: JSONValue = try await call("PUT", "/api/live-activity/token/\(agentId)", body: ["token": token]) }
     public func usageRange(_ range: String = "7d") async throws -> UsageRangeResponse { try await call("GET", "/api/usage/range", query: ["range": range]) }
     public func audit(agentId: String? = nil, limit: Int = 200, before: String? = nil) async throws -> [AuditEvent] {
         try await call("GET", "/api/audit", query: ["agentId": agentId, "limit": String(limit), "before": before])

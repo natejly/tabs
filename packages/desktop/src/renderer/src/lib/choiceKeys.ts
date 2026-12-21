@@ -6,6 +6,13 @@ export function choiceIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boole
   return i < count ? i : null
 }
 
+/** The newest of `els` the owner can see: a kept-alive chat, or the whole chat view behind Settings, sits in a `[hidden]` wrapper and must not answer a window-level key. */
+export const lastShown = <T extends { closest(sel: string): unknown }>(els: Iterable<T>): T | undefined => {
+  let last: T | undefined
+  for (const e of els) if (!e.closest('[hidden]')) last = e
+  return last
+}
+
 /** Focus is in a field (input, textarea, select or contenteditable): its keys are text, not shortcuts. */
 export const isTyping = (el: Element | null): boolean =>
   !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable)

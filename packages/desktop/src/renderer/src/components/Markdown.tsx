@@ -7,9 +7,10 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import { containsMath, mermaidClosed } from '../lib/md'
 import { normalizeMathBlocks } from '../lib/mathBlocks'
 import { repairStreamingMarkdown } from '../lib/streamRepair'
-import { splitMarkdown, blockStartLine } from '../lib/splitMarkdown'
+import { splitMarkdown, blockStartLine, hasRawHtml } from '../lib/splitMarkdown'
 import { isHtmlPreview, prepEmbeds } from '../lib/embeds'
 import { emit } from '../lib/bus'
+import { codeWrapDefault } from '../lib/codeWrap'
 import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../plugins/meetings/lib/text'
 import { tokenizeMentions } from '../lib/mentions'
@@ -17,7 +18,14 @@ import { Icon } from './icons'
 import { LinkIcon, noteVisit } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
-import { Button } from '../ui'
+import { Button, ContextMenu, MenuTrigger, type MenuEntry, type MenuItem } from '../ui'
+import { ALERTS, fragmentToMarkdown, gridCsv, gridHtml, gridMarkdown, gridPng, gridText, headingSlug, insightToAlert, parseAlert, parseCitation, parseThreadLink, splitTemplates, templatePrompt, TEMPLATE_KINDS, type ArtifactTemplate, type Grid } from '../lib/mdActions'
+import { parseFileLink, relativeTo } from '../../../shared/fileLink'
+import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
+import { dragFileOut } from '../lib/chipDrag'
+import { openIn } from '../lib/editorPref'
+import { PR_LINK, PrLink } from '../plugins/pulls/PrLink'
+import { t as tl } from '../../../shared/i18n'
 
 // KaTeX and its plugins load the first time a reply has math in it.
 type Plug = NonNullable<Options['remarkPlugins']>[number]
@@ -52,7 +60,7 @@ const sanitizeSchema = {
   // ids are kept as-is (footnote ids arrive prefixed already; the default would double the prefix) but only `user-content-` ones, so page html cannot clobber DOM globals
   clobber: ['name'],
   // meeting: and boathouse: links are ours; the default drops them
-  protocols: { ...defaultSchema.protocols, href: [...(defaultSchema.protocols?.href ?? []), 'meeting', 'boathouse'] },
+  protocols: { ...defaultSchema.protocols, href: [...(defaultSchema.protocols?.href ?? []), 'meeting', 'boathouse', 't3-citation'] },
   tagNames: [...(defaultSchema.tagNames ?? []), 'mark', 'kbd', 'sub', 'sup', 'details', 'summary', 'br'],
   attributes: {
     ...defaultSchema.attributes,
@@ -76,11 +84,18 @@ const taskInputsOnly = () => (tree: HNode) => {
   walk(tree, false)
 }
 
+/** Each block picks its own text direction, so an Arabic or Hebrew paragraph reads right-to-left inside an English reply. */
+const AUTO_DIR = new Set(['p', 'li', 'blockquote', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+const autoDir = () => (tree: HNode) => {
+  const walk = (n: HNode & { tagName?: string }) => { if (n.type === 'element' && n.tagName && AUTO_DIR.has(n.tagName)) n.properties = { ...n.properties, dir: 'auto' }; n.children?.forEach((c) => walk(c)) }
+  walk(tree)
+}
+
 /** Order matters: raw, then sanitize, then our own, then katex (its output must not be sanitized). Code is highlighted in CodeBlock, not here. Without a tag-like `<` in the source, raw + sanitize are skipped. */
 export const mdRehype = (html: boolean, math?: Plug, startLine = 1): NonNullable<Options['rehypePlugins']> =>
-  [keepMeta, ...(html ? [rehypeRaw, [rehypeSanitize, sanitizeSchema] as Plug, taskInputsOnly] : []), [lineAnchors, startLine] as Plug, ...(math ? [math] : [])]
+  [keepMeta, ...(html ? [rehypeRaw, [rehypeSanitize, sanitizeSchema] as Plug, taskInputsOnly] : []), [lineAnchors, startLine] as Plug, autoDir, ...(math ? [math] : [])]
 
-const textOf = (n: ReactNode): string =>
+export const textOf = (n: ReactNode): string =>
   typeof n === 'string' || typeof n === 'number' ? String(n)
   : Array.isArray(n) ? n.map(textOf).join('')
   : isValidElement(n) ? textOf((n.props as { children?: ReactNode }).children)
@@ -106,7 +121,7 @@ export function SaveButton({ agentId, get, format, lang, label = 'Save to Files'
   const failed = !['idle', 'busy', 'saved'].includes(state)
   return (
     <Button type="button" disabled={state === 'busy' || state === 'saved'} tip={failed ? state : undefined} onClick={() => void save()} variant="ghost" size="sm">
-      <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? 'Saved' : failed ? 'Could not save' : label}
+      <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? tl('Saved') : failed ? tl('Could not save') : label}
     </Button>
   )
 }
@@ -115,9 +130,17 @@ const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` 
 export const tableCsv = (t: HTMLTableElement): string => [...t.rows].map((r) => [...r.cells].map((c) => csvCell(c.textContent ?? '')).join(',')).join('\n')
 
 /** `code` is the plain text (Copy, Save, and what shows until highlighting is ready). */
-function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?: string }) {
+/** A coding tab provides this: "Run in terminal" on a shell block pastes the command into the tab's terminal. Absent = no button. */
+export const RunCtx = createContext<((command: string) => void) | null>(null)
+const SHELL_LANGS = new Set(['sh', 'bash', 'zsh', 'shell', 'shellscript', 'console', 'fish'])
+
+export function CodeBlock({ lang, code, saveTo, plain }: { lang: string; code: string; saveTo?: string; /** No rendered preview of a markdown fence (it would load images and icons). */ plain?: boolean }) {
   const [copied, setCopied] = useState(false)
   const [, bump] = useState(0)
+  const [wrap, setWrap] = useState(codeWrapDefault)
+  const [preview, setPreview] = useState(true)
+  const runIn = useContext(RunCtx)
+  const isMd = !plain && (lang === 'markdown' || lang === 'md')
   // streaming blocks stay plain, and are not remounted when they finish (see MdBlock), so this flips in place
   const want = !useContext(MdCtx).streaming && !!lang && code.length <= HL_MAX
   useEffect(() => { if (want && !hlMod) void loadHighlight().then(() => bump((n) => n + 1)).catch(() => {}) }, [want])
@@ -133,30 +156,96 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
     <div className="codeblock">
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
-        {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label="Save" />}
-        <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'} variant="ghost" size="sm">
-          <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
+        {isMd && <Button type="button" aria-pressed={preview} onClick={() => setPreview((v) => !v)} variant="ghost" size="sm">{preview ? tl('Source') : tl('Preview')}</Button>}
+        {!(isMd && preview) && <Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm">{tl('Wrap')}</Button>}
+        {runIn && SHELL_LANGS.has(lang) && <Button type="button" onClick={() => runIn(code)} variant="ghost" size="sm" aria-label={tl('Run in terminal')}><Icon name="terminal" size={13} /> {tl('Run')}</Button>}
+        {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label={tl('Save')} />}
+        <Button type="button" onClick={copy} aria-label={copied ? tl('Copied') : tl('Copy code')} variant="ghost" size="sm">
+          <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? tl('Copied') : tl('Copy')}
         </Button>
       </div>
-      <pre tabIndex={0}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>
+      {isMd && preview ? <div className="codeblock-preview"><Markdown text={code} /></div>
+        : <pre tabIndex={0} className={wrap ? 'wrap' : undefined}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>}
     </div>
   )
 }
 
+/** Scroll to the heading a `#slug` link names, inside the same reply. */
+export const jumpTo = (from: Element, slug: string) => {
+  let id = slug
+  try { id = decodeURIComponent(slug) } catch { /* keep as written */ }
+  const el = [...(from.closest('.md')?.querySelectorAll('[id]') ?? [])].find((e) => e.id === `user-content-${id}` || e.id === id)
+  el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
+
+/** h1-h6: an id GitHub-style `#slug` links can reach, and a link icon that copies the section's anchor on hover. */
+export const headingComponent = (Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', names?: string[]) => ({ node: _n, children, ...rest }: { node?: unknown; children?: ReactNode }) => {
+  const slug = headingSlug(textOf(children))
+  return (
+    <Tag {...rest} id={slug ? `user-content-${slug}` : undefined}>
+      {names ? chipify(children, names) : children}
+      {slug && <a className="md-anchor" href={`#${slug}`} aria-label={tl('Link to this section')} onClick={(e) => { e.preventDefault(); jumpTo(e.currentTarget, slug) }}>#</a>}
+    </Tag>
+  )
+}
+
 /** Module-level so react-markdown sees one component type across renders (an inline one remounts every link, and its icon). */
-const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => (
+const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => {
+  if (href && PR_LINK.test(href)) return <PrLink href={href}>{children}</PrLink> // a GitHub pull request: hover card, opens in-app
+  const thread = parseThreadLink(href)
+  if (thread) return <button type="button" className="md-chip" title={tl('Open this thread')} onClick={() => emit('navigate', `code:${thread.agentId}/${thread.sessionId}`)}><Icon name="branch" size={12} />{children}</button>
+  const cite = parseCitation(href)
+  if (cite) return <span className="md-cite" title={cite.comment ?? tl('Quoted reply')}><Icon name="reply" size={12} /><span className="md-cite-text">{cite.text}</span>{cite.comment && <span className="md-cite-note">{cite.comment}</span>}</span>
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [outside, setOutside] = useState(false)
+  const env = useContext(FileLinkCtx)
+  const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href, env?.cwd) : null
+  const pos = fl?.line ? { line: fl.line, column: fl.column } : undefined
+  const rel = fl ? relativeTo(fl.path, env?.cwd) : null
+  const copy = (t: string) => void navigator.clipboard.writeText(t).catch(() => {})
+  /** A click: the session's Files view for a path in its folder; a read-only panel for one outside it; the editor where there is no session. */
+  const openFile = () => { if (!fl) return; if (env && rel) env.openFile(rel, fl.line); else if (env) setOutside(true); else void openIn(fl.path, pos) }
+  const openLink = (beside: boolean) => {
+    if (!href) return
+    noteVisit(href)
+    const d = { href, beside, handled: false }
+    emit('open-link', d)
+    if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
+  }
+  const items: MenuItem[] = fl ? [
+    ...(env ? [{ label: rel ? 'Open file' : 'Open read-only', icon: 'file' as const, onSelect: openFile }] : []),
+    { label: tl('Open in editor'), icon: 'code', onSelect: () => void openIn(fl.path, pos) },
+    ...(env && rel && env.openDiff ? [{ label: tl('Open diff'), icon: 'file' as const, onSelect: () => env.openDiff!(rel) }] : []),
+    ...(env && rel ? [{ label: MEDIA.test(fl.path) ? 'Preview' : 'Open in tab', icon: 'file' as const, onSelect: () => env.openTab(rel) }] : []),
+    { label: tl('Reveal in Finder'), icon: 'folder', onSelect: () => void window.desktop.revealPath?.(fl.path).catch(() => {}) },
+    ...(typeof window.desktop.downloadFile === 'function' ? [{ label: tl('Download'), icon: 'download' as const, onSelect: () => void window.desktop.downloadFile(fl.path).catch(() => {}) }] : []),
+    ...(rel ? [{ label: tl('Copy relative path'), icon: 'copy' as const, onSelect: () => copy(rel) }] : []),
+    { label: tl('Copy path'), icon: 'copy', onSelect: () => copy(fl.path) },
+  ] : href && !href.startsWith('#') ? [
+    { label: tl('Open'), onSelect: () => openLink(false) },
+    { label: tl('Open beside'), onSelect: () => openLink(true) },
+    { label: tl('Open in system browser'), onSelect: () => void window.desktop.openExternal(href).catch(() => {}) },
+    { label: tl('Copy link'), icon: 'copy', onSelect: () => copy(href) },
+  ] : []
+  return (<>
   <a
     href={href}
+    draggable={fl || (href && !href.startsWith('#')) ? true : undefined}
+    onDragStart={fl ? (e) => dragFileOut(e, fl.path, env?.local !== false) : href && !href.startsWith('#') ? (e) => { e.dataTransfer.setData('text/uri-list', href); e.dataTransfer.setData('text/plain', href); e.dataTransfer.effectAllowed = 'copyLink' } : undefined}
+    onAuxClick={(e) => { if (e.button === 1 && href && !fl) { e.preventDefault(); noteVisit(href); const d = { href, beside: false, handled: false, alt: true }; emit('open-link', d); if (!d.handled) void window.desktop.openExternal(href).catch(() => {}) } }} // middle-click: the other target
+    onContextMenu={items.length ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
     onClick={(e) => {
       e.preventDefault()
+      if (href?.startsWith('#')) return void jumpTo(e.currentTarget, href.slice(1))
+      if (fl) return openFile()
       const ml = parseMeetingLink(href)
       if (ml) return emit('meeting:open', ml)
       const cl = href && parseConnectLink(href)
       if (cl) return emit('navigate', `connect:${cl}`)
       if (!href) return
       noteVisit(href)
-      // A link in chat opens as a tab on the Stage (⌘-click: beside); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
-      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false }
+      // A link in chat opens as a tab on the Stage (⌘-click: beside; Alt-click or middle-click: the system browser, or the tab when Settings > Browser says links open in the system browser); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
+      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false, alt: e.altKey }
       emit('open-link', d)
       if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
     }}
@@ -164,7 +253,10 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
     <LinkIcon href={href} />
     {children}
   </a>
-)
+  {menu && items.length > 0 && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={items} />}
+  {outside && fl && <OutsideFile path={fl.path} line={fl.line} onClose={() => setOutside(false)} />}
+  </>)
+}
 
 /** What a block's `pre` and `table` need. By context so those components are module-level: a closure per render would remount code blocks, mermaid and html previews when a block stops streaming. */
 type MdCtxV = { streaming: boolean; saveTo?: string; src: string; embedsOn: boolean }
@@ -183,13 +275,30 @@ function Pre({ node, children }: { node?: HastEl; children?: ReactNode }) {
   // offsets are relative to this block's source
   return <MermaidBlock code={body} pending={streaming && !mermaidClosed(src, node?.position?.end.offset ?? src.length)} source={block} />
 }
+/** GitHub alerts: `> [!NOTE]` and friends become a callout; any other quote stays a quote. */
+export function Blockquote({ children }: { children?: ReactNode }) {
+  const kids = Children.toArray(children)
+  const pi = kids.findIndex((k) => isValidElement(k) && k.type === 'p')
+  const p = kids[pi]
+  const found = isValidElement(p) ? parseAlert(textOf((p.props as { children?: ReactNode }).children)) : null
+  if (!found || !isValidElement(p)) return <blockquote>{children}</blockquote>
+  // the marker is the first text node of the paragraph
+  let done = false
+  const inner = Children.toArray((p.props as { children?: ReactNode }).children).map((c) => {
+    if (done || typeof c !== 'string') return c
+    done = true
+    return parseAlert(c)?.rest ?? c
+  })
+  const body = kids.map((k, i) => (i === pi ? <p key={i}>{inner}</p> : k))
+  return <div className={`md-alert md-alert-${found.kind}`} role="note"><div className="md-alert-title">{ALERTS[found.kind]}</div>{body}</div>
+}
 function Table({ children }: { children?: ReactNode }) {
   const { streaming, saveTo } = useContext(MdCtx)
   return <MdTable saveTo={streaming ? undefined : saveTo}>{children}</MdTable>
 }
 
 // the default drops `meeting:` and `boathouse:` links
-const urlTransform = (u: string) => (parseMeetingLink(u) || parseConnectLink(u) ? u : defaultUrlTransform(u))
+const urlTransform = (u: string) => (parseMeetingLink(u) || parseConnectLink(u) || parseThreadLink(u) || parseCitation(u) ? u : defaultUrlTransform(u))
 
 /** One top-level block, memoised on its props: a finished block skips re-parse while a later one streams. */
 const MdBlock = memo(function MdBlock({ source, startLine, streaming, saveTo, embedsOn, html, remark, math, components }: {
@@ -219,11 +328,23 @@ function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions,
   const withMath = wantsMath && !!math
   const src = useMemo(() => {
     const t = streaming ? repairStreamingMarkdown(text) : text
-    return prepEmbeds(withMath ? normalizeMathBlocks(t) : t, !!embeds)
+    return prepEmbeds(withMath ? normalizeMathBlocks(insightToAlert(t)) : insightToAlert(t), !!embeds)
   }, [text, streaming, withMath, !!embeds]) // eslint-disable-line react-hooks/exhaustive-deps -- `embeds` only matters as a flag
   // a tag-like `<` turns raw html on, and html like <details> can span blank lines, so such a source renders whole
-  const html = /<[a-z!/?]/i.test(src)
-  const blocks = useMemo(() => (html ? [src] : splitMarkdown(src)), [html, src])
+  const html = hasRawHtml(src)
+  // Codex `::artifact-template{}` lines become cards; the markdown between them renders as usual
+  const parts = useMemo<(string | ArtifactTemplate)[]>(() => splitTemplates(src).flatMap((p): (string | ArtifactTemplate)[] => (typeof p !== 'string' ? [p] : html ? [p] : splitMarkdown(p))), [html, src])
+  const srcs = parts.map((p) => (typeof p === 'string' ? p : ''))
+  const useTemplate = (t: ArtifactTemplate) => { if (saveTo) emit('composer-append', { agentId: saveTo, text: templatePrompt(t) }) }
+  const onCopy = (e: React.ClipboardEvent) => {
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return
+    const frag = sel.getRangeAt(0).cloneContents()
+    if (!frag.querySelector('*')) return // inside one text run: the browser's own copy is already right
+    const box = document.createElement('div'); box.appendChild(frag.cloneNode(true))
+    e.clipboardData.setData('text/plain', fragmentToMarkdown(frag)); e.clipboardData.setData('text/html', box.innerHTML)
+    e.preventDefault()
+  }
   const names = mentions?.join('\n')
   const hasAt = text.includes('@')
   const components = useMemo<NonNullable<Options['components']>>(() => ({
@@ -232,14 +353,16 @@ function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions,
     img: MdImg,
     pre: Pre as never,
     table: Table as never,
+    blockquote: Blockquote as never,
+    ...Object.fromEntries((['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const).map((t) => [t, headingComponent(t, mentions && hasAt ? mentions : undefined)])),
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `names` stands in for `mentions` (new array each render)
   }), [names, hasAt])
   const remark = useMemo<Plug[]>(() => (withMath ? [remarkGfm, math.remark] : [remarkGfm]), [withMath, math])
   return (
-    <div className={`md${streaming ? ' streaming' : ''}${streaming && caret ? ' caret' : ''}`}>
+    <div className={`md${streaming ? ' streaming' : ''}${streaming && caret ? ' caret' : ''}`} onCopy={onCopy}>
       <EmbedCtx.Provider value={embeds ?? null}>
-        {blocks.map((b, i) => (
-          <MdBlock key={i} source={b} startLine={blockStartLine(blocks, i)} streaming={streaming && i === blocks.length - 1} saveTo={saveTo} embedsOn={!!embeds}
+        {parts.map((b, i) => typeof b !== 'string' ? <TemplateCard key={i} t={b} onUse={saveTo ? () => useTemplate(b) : undefined} /> : (
+          <MdBlock key={i} source={b} startLine={blockStartLine(srcs, i)} streaming={streaming && i === parts.length - 1} saveTo={saveTo} embedsOn={!!embeds}
             html={html} remark={remark} math={withMath ? math.rehype : undefined} components={components} />
         ))}
       </EmbedCtx.Provider>
@@ -247,12 +370,43 @@ function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions,
   )
 }
 
-function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: string }) {
+/** A Codex artifact template the reply offers: Use template drops its prompt into the composer. */
+export function TemplateCard({ t, onUse }: { t: ArtifactTemplate; onUse?: () => void }) {
+  return (
+    <div className="md-template" role="group" aria-label={`${t.name} template`} dir="auto">
+      <span className="md-template-ico"><Icon name="file" size={16} /></span>
+      <span className="md-template-text"><strong>{t.name}</strong><span className="hint">{tl('{v0} template', { v0: TEMPLATE_KINDS[t.kind] })}</span></span>
+      {onUse && <Button type="button" size="sm" variant="secondary" onClick={onUse}>{tl('Use template')}</Button>}
+    </div>
+  )
+}
+
+export function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: string }) {
   const ref = useRef<HTMLTableElement>(null)
+  const grid = (): Grid => [...(ref.current?.rows ?? [])].map((r) => [...r.cells].map((c) => c.textContent ?? ''))
+  const copyAs = (f: (g: Grid) => string) => () => { void navigator.clipboard.writeText(f(grid())).catch(() => {}) }
+  const items: MenuEntry[] = [
+    { label: tl('Copy as Markdown'), onSelect: copyAs(gridMarkdown) },
+    { label: tl('Copy as CSV'), onSelect: copyAs(gridCsv) },
+    { label: tl('Copy as HTML'), onSelect: copyAs(gridHtml) },
+    { label: tl('Copy as text'), onSelect: copyAs(gridText) },
+    { label: tl('Copy as image'), onSelect: () => {
+      const t = ref.current
+      if (!t) return
+      const cs = getComputedStyle(t), bg = getComputedStyle(t.closest('.md') ?? t).backgroundColor
+      void gridPng(grid(), { bg: bg === 'rgba(0, 0, 0, 0)' ? '#ffffff' : bg, fg: cs.color, line: 'rgba(128,128,128,0.4)', head: 'rgba(128,128,128,0.15)', font: cs.fontFamily })
+        .then((b) => b && navigator.clipboard.write([new ClipboardItem({ 'image/png': b })])).catch(() => {})
+    } },
+  ]
   return (
     <div className="md-table">
       <table ref={ref}>{children}</table>
-      {saveTo && <div className="md-table-actions"><SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label="Save table" /></div>}
+      <div className="md-table-actions">
+        <MenuTrigger label={tl('Copy table')} items={items}>
+          {(p) => <Button {...p} type="button" variant="ghost" size="sm"><Icon name="copy" size={13} /> {tl('Copy table')}</Button>}
+        </MenuTrigger>
+        {saveTo && <SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label={tl('Save table')} />}
+      </div>
     </div>
   )
 }

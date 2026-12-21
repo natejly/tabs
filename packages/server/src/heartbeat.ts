@@ -60,8 +60,11 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
     return false
   }
   const m = localMinutes(now, tz)
-  // ponytail: digest fires within an hour after digestTime; a server down for that whole hour defers to the next day.
-  const due = p.digestTime ? m >= toMinutes(p.digestTime) && m < toMinutes(p.digestTime) + 60 : inActiveHours(now, tz, p.activeHours)
+  // ponytail: digest fires within an hour after digestTime; the 24 h rule below catches a Mac asleep through it.
+  // Also due when the last digest (or, for the first, the oldest held message) is over 24 h old and the Bot is in active hours: a Mac asleep every day at digestTime still gets it.
+  const lastAt = Number(kvGet(ctx.db, `digest-at:${agent.id}`) ?? Math.min(...held.map((e) => e.createdAt)))
+  const overdue = now.getTime() - lastAt >= 86_400_000 && inActiveHours(now, tz, p.activeHours)
+  const due = overdue || (p.digestTime ? m >= toMinutes(p.digestTime) && m < toMinutes(p.digestTime) + 60 : inActiveHours(now, tz, p.activeHours))
   if (!due) return false
   const tidy = (s: string) => s.replace(/\s+/g, ' ').trim()
   const seen = new Set<string>()
@@ -81,6 +84,7 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
   }
   const d = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'digest', items })
   kvSet(ctx.db, key, String(d.seq))
+  kvSet(ctx.db, `digest-at:${agent.id}`, String(now.getTime()))
   ctx.audit.log('digest', agent.id, { items: items.length })
   return true
 }
@@ -145,7 +149,7 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
     // tAgentId is a hidden scope: tool-call cards from heartbeats never clutter the Bot's chat.
     text = await loop.runConversation({
       t: { agent, tAgentId: sid, tSessionId: sid, mSessionId: sid },
-      signal, effort: 'low', quiet: true, source: 'heartbeat', tools: HEARTBEAT_TOOLS,
+      signal, effort: 'low', quiet: true, source: 'heartbeat', tools: HEARTBEAT_TOOLS, untrusted: true, // the prompt embeds past replies and card text: data nobody vetted, so the turn starts tainted as a routine's does
     })
   } catch (e) {
     if (signal.aborted) return

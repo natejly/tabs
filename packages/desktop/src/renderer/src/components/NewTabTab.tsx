@@ -5,7 +5,9 @@ import type { BoxAct, BoxMode } from '../lib/openBox'
 import { computerItem, itemId, openItem, openPanel, replaceItem, stageDispatch, stageGet, type OpenItem } from '../lib/stage'
 import type { TabViewProps } from '../lib/tabKinds'
 import { newWebTab } from '../lib/webTab'
+import { profileOfTab } from '../lib/webProfiles'
 import { NewTabPage } from './NewTabPage'
+import { t } from '../../../shared/i18n'
 
 /** The `newtab` kind: the New tab page as a tab. ↵ turns it into the pick (or switches to it if it is already open and closes this tab), ⇧↵ opens beside, ⌥↵ behind. */
 export function NewTabTab({ tab, close }: TabViewProps) {
@@ -20,9 +22,9 @@ export function NewTabTab({ tab, close }: TabViewProps) {
       const id = item.id ?? itemId(item.kind, item.ref, item.botId)
       if (stageGet().items.some((i) => i.id === id)) { stageDispatch({ t: 'focus', id }); close() } else replaceItem(tab.id, item)
     }
-    if (act.do === 'web') return into(newWebTab(bot, act.url))
+    if (act.do === 'web') return into(newWebTab(bot, act.url, profileOfTab(tab.ref)))
     if (act.do === 'item') return into(act.item)
-    if (act.do === 'terminal') return into({ kind: 'terminal', ref: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, botId: bot, title: 'Terminal' }) // a ref per tab: each is its own shell
+    if (act.do === 'terminal') return into({ kind: 'terminal', ref: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, botId: bot, title: t('Terminal') }) // a ref per tab: each is its own shell
     if (act.do === 'switch') {
       const it = stageGet().items.find((i) => i.id === act.id)
       if (mode === 'beside' && it) return openItem(it, side)

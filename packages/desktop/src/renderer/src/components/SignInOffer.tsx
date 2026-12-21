@@ -1,7 +1,9 @@
+import { InfoBar } from './InfoBar'
 import type { OwnerLoginInfo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import type { GoogleSignIn } from '../../../shared/googleSignin'
 import { Button } from '../ui'
+import { t } from '../../../shared/i18n'
 
 /**
  * The strip over a page that shows a sign-in form (WebTab): fill a saved login, or bring this one site's sign-in from Chrome. It only offers; nothing is filled or read until a click.
@@ -36,20 +38,14 @@ export function SignInOffer({ host, saved, google, guestId, onFill, onChrome, on
   if (!google && !saved.length && !profile) return null
   const chrome = () => { onChrome(google!.chromeUrl); setOpened(true); setErr('') }
   return (
-    <div className="web-offer" role="region" aria-label="Sign in">
-      <div className="web-offer-copy">
-        <span>{lead}</span>
-        {google && (err || opened) && <span className="hint" role="status">{err || 'Chrome may ask for Keychain access. Only your Google sign-in is copied.'}</span>}
-        {!google && !saved.length && <span className="hint">{err || 'Only this site is copied. macOS may ask for Keychain access.'}</span>}
-      </div>
-      <div className="web-offer-act">
-        {google && !opened && <Button size="sm" variant="primary" onClick={chrome}>Sign in with Chrome</Button>}
-        {google && opened && <Button size="sm" variant="primary" loading={busy} disabled={!profile} onClick={() => void bring()}>Bring it here</Button>}
-        {google && opened && <Button size="sm" variant="secondary" onClick={chrome}>Open Chrome again</Button>}
-        {!google && saved.slice(0, 3).map((l, i) => <Button key={l.id} size="sm" variant={i === 0 ? 'primary' : 'secondary'} onClick={() => onFill(l)}>{saved.length > 1 || l.username ? `Fill ${l.username || 'login'}` : 'Fill'}</Button>)}
-        {!google && !saved.length && <Button size="sm" variant="primary" loading={busy} onClick={() => void bring()}>Bring from Chrome</Button>}
-        <Button size="sm" variant="ghost" onClick={onClose}>Not now</Button>
-      </div>
-    </div>
+    <InfoBar label={t('Sign in')} icon="key" message={lead} onClose={onClose}
+      detail={google ? (err || opened ? err || 'Chrome may ask for Keychain access. Only your Google sign-in is copied.' : undefined) : !saved.length ? err || 'Only this site is copied. macOS may ask for Keychain access.' : undefined}
+      actions={<>
+        {google && !opened && <Button size="sm" variant="primary" onClick={chrome}>{t('Sign in with Chrome')}</Button>}
+        {google && opened && <Button size="sm" variant="primary" loading={busy} disabled={!profile} onClick={() => void bring()}>{t('Bring it here')}</Button>}
+        {google && opened && <Button size="sm" variant="secondary" onClick={chrome}>{t('Open Chrome again')}</Button>}
+        {!google && saved.slice(0, 3).map((l, i) => <Button key={l.id} size="sm" variant={i === 0 ? 'primary' : 'secondary'} onClick={() => onFill(l)}>{saved.length > 1 || l.username ? `Fill ${l.username || 'login'}` : t('Fill')}</Button>)}
+        {!google && !saved.length && <Button size="sm" variant="primary" loading={busy} onClick={() => void bring()}>{t('Bring from Chrome')}</Button>}
+      </>} />
   )
 }

@@ -39,6 +39,18 @@ export function claudeUnder(root: number | undefined, t: Proc[] = procEnv.table(
   return t.find((p) => p.pid !== root && kids.has(p.pid) && isClaudeCmd(p.command))?.pid
 }
 
+/** What a terminal is running in front (it can label the terminal): the command of the shell's foreground job, with its program's path cut to the name. Undefined at a bare prompt. */
+export function foregroundCommand(root: number | undefined, t: Proc[] = procEnv.table()): string | undefined {
+  const tp = t.find((p) => p.pid === root)?.tpgid
+  if (!root || !tp || tp < 0) return undefined
+  const kids = below(t, root)
+  const fg = t.filter((p) => p.pid !== root && kids.has(p.pid) && p.pgid === tp)
+  const lead = fg.find((p) => p.pid === tp) ?? fg[0]
+  if (!lead) return undefined
+  const [prog = '', ...rest] = lead.command.trim().split(/\s+/)
+  return [path.basename(prog), ...rest].join(' ').slice(0, 128)
+}
+
 /** `claude` is what the terminal's keys reach: its process group is the terminal's foreground group (not `claude &` with the shell in front, not a shell after claude exited). */
 export function claudeForeground(root: number | undefined, t: Proc[] = procEnv.table()): boolean {
   const tp = t.find((p) => p.pid === root)?.tpgid

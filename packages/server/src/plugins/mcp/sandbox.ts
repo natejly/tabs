@@ -11,7 +11,8 @@ import path from 'node:path'
  *   - reads: system paths, scratch, the command's install prefix and the owner's folder grants. Not the home folder, Desktop,
  *     Documents, ~/.ssh, keychains, browser profiles or the Boathouse data root (stat() of any path still works: names are not secret);
  *   - network: allowed, except loopback to Boathouse's own port and every unix socket but DNS (ssh-agent, docker, ...);
- *   - mach: no Apple events, pasteboard, window server or keychain daemon.
+ *   - mach: no Apple events, pasteboard, window server, keychain daemon, LaunchServices or preferences daemon;
+ *   - signals: only to itself and its own process group (never Tabs, other servers or the owner's programs); no LaunchServices opens; no preference writes.
  */
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
 const hostHasSandbox = (): boolean => process.platform === 'darwin' && fs.existsSync(SANDBOX_EXEC)
@@ -20,7 +21,11 @@ export const sandboxHost = { real: hostHasSandbox, available: hostHasSandbox }
 export const sandboxAvailable = (): boolean => sandboxHost.available()
 
 const SYSTEM_READ = ['/usr', '/bin', '/sbin', '/System', '/Library/Apple', '/Library/Frameworks', '/Library/Preferences/Logging', '/private/etc', '/etc', '/dev', '/private/var/db/timezone', '/private/var/db/dyld', '/private/var/db/mds', '/private/var/db/DetachedSignatures']
-const DENIED_MACH = ['com.apple.SecurityServer', 'com.apple.securityd', 'com.apple.coreservices.appleevents', 'com.apple.pasteboard.1', 'com.apple.windowserver.active', 'com.apple.ctkd.token-client']
+const DENIED_MACH = ['com.apple.SecurityServer', 'com.apple.securityd', 'com.apple.coreservices.appleevents', 'com.apple.pasteboard.1', 'com.apple.windowserver.active', 'com.apple.ctkd.token-client',
+  // LaunchServices: `open` and `lsappinfo` reach launchservicesd, which launches files and apps outside the sandbox
+  'com.apple.coreservices.launchservicesd', 'com.apple.lsd.mapdb', 'com.apple.lsd.modifydb', 'com.apple.lsd.open', 'com.apple.lsd.advertisingidentifiers', 'com.apple.coreservices.quarantine-resolver',
+  // cfprefsd serves any app's preferences to any process, whatever the file rules say
+  'com.apple.cfprefsd.daemon', 'com.apple.cfprefsd.agent']
 
 export interface Grant { path: string; write: boolean }
 export interface SandboxSpec { scratch: string; prefixes: string[]; folders: Grant[]; denyPort?: number }
@@ -41,6 +46,10 @@ export function profile(s: SandboxSpec): { text: string; params: string[] } {
 (allow file-read-metadata)
 (allow file-read* (literal "/") ${sub(SYSTEM_READ)})
 (allow file-read* ${[...rw, ...ro].join(' ')})
+(deny signal (target others))
+(allow signal (target self) (target pgrp))
+(deny lsopen)
+(deny user-preference-write)
 (deny network-outbound (remote unix-socket))
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 ${s.denyPort ? `(deny network-outbound (remote ip "localhost:${Math.trunc(s.denyPort)}"))\n` : ''}(deny mach-lookup ${DENIED_MACH.map((n) => `(global-name "${n}")`).join(' ')})`

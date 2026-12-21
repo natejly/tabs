@@ -1,11 +1,14 @@
-import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SitePermissions } from '@boathouse/protocol'
+import { DEFAULT_APPLE_SPEECH, DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type AppleSpeechPrefs, type CommandPrefs, type DictationPrefs, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SnapShotSettings, type SitePermissions } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { hostname } from 'node:os'
 import { LOCAL_URL, type RemoteServer } from './remote'
-import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, upsertRemote } from './backends'
+import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, setPinned, setRoutes, upsertRemote } from './backends'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
+import { commandPrefs } from './commands'
+import { dictationPrefs, shortcutClash, validateDictationPatch } from './dictationLogic'
+import { snapShotWithDefaults, validateSnapShotPatch } from './snapShotLogic'
 import { cleanSitePerms } from './sitePerms'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
@@ -30,6 +33,10 @@ export function setDevMode(devMode: boolean): void {
   const { advancedMode: _legacy, ...rest } = read()
   write({ ...rest, devMode })
 }
+
+/** Thin client: with a remote active, this run never starts or falls back to the local server. Takes effect at next launch. */
+export const getRemoteOnly = (): boolean => read().remoteOnly === true
+export const setRemoteOnly = (remoteOnly: boolean): void => write({ ...read(), remoteOnly })
 
 export const getHalted = (): boolean => read().halted === true
 
@@ -70,13 +77,15 @@ export function getRemoteServer(): RemoteServer | null {
 }
 
 /** Pairing: adds the backend (or updates the token of the same URL). Does not switch to it. */
-export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean }): string {
+export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean }): string {
   let id = ''
   mutate((s) => { const r = upsertRemote(s.backends, p); id = r.id; return { backends: r.backends, activeId: s.activeId } })
   return id
 }
 export const setActiveBackend = (id: string): boolean => mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, activeId: id, backends: s.backends.map((b) => (b.id === id ? { ...b, lastUsedAt: Date.now() } : b)) } : null))
 export const renameBackend = (id: string, name: string): boolean => mutate((s) => { const b = nameBackend(s.backends, id, name); return b && { ...s, backends: b } })
+export const setBackendRoutes = (id: string, routes: unknown[]): boolean => mutate((s) => { const b = setRoutes(s.backends, id, routes); return b && { ...s, backends: b } })
+export const setBackendPinned = (id: string, pinned: boolean): boolean => mutate((s) => { const b = setPinned(s.backends, id, pinned); return b && { ...s, backends: b } })
 /** Removing the active backend makes local active. */
 export const removeBackend = (id: string): boolean => mutate((s) => dropBackend(s.backends, s.activeId, id))
 /** This run connected to `id`: remember when. */
@@ -126,10 +135,55 @@ export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, acce
   return { ok: true, settings }
 }
 
+export const getSnapShot = (): SnapShotSettings => snapShotWithDefaults(read().snapShot)
+
+/** Validates, lets `apply` (re)bind the shortcut, and persists only when that worked. */
+export function setSnapShot(patch: unknown, apply: (next: SnapShotSettings) => { ok: boolean; error?: string }): { ok: true; settings: SnapShotSettings } | { ok: false; error: string } {
+  const v = validateSnapShotPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const settings = { ...getSnapShot(), ...v.patch }
+  const r = apply(settings)
+  if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+  write({ ...read(), snapShot: settings })
+  return { ok: true, settings }
+}
+
 /** What the owner allowed or blocked per site in the Browser tab. Always validated: only secure origins, known permissions, allow/block. */
 export const getSitePermissions = (): SitePermissions => cleanSitePerms(read().sitePermissions)
 export function setSitePermissions(next: SitePermissions): SitePermissions {
   const clean = cleanSitePerms(next)
   write({ ...read(), sitePermissions: clean })
   return clean
+}
+
+// ---- Dictate anywhere, instant commands, Apple speech (all off by default) ----
+export const getCommands = (): CommandPrefs => commandPrefs(read().commands)
+export function setCommands(next: CommandPrefs): void { write({ ...read(), commands: commandPrefs(next) }) }
+
+export const getDictation = (): DictationPrefs => dictationPrefs(read().dictation)
+
+/** The shortcut must not collide with another Tabs one, and a registration failure changes nothing. */
+export function setDictation(patch: unknown, apply: (next: DictationPrefs) => { ok: boolean; error?: string }): { ok: true; settings: DictationPrefs } | { ok: false; error: string } {
+  const v = validateDictationPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const next = { ...getDictation(), ...v.patch }
+  const others = [getQuickShortcut(), ...Object.values(getOverlay()).filter((x): x is string => typeof x === 'string')]
+  if (next.on && shortcutClash(next.shortcut, others)) return { ok: false, error: 'That shortcut is already used by another Tabs action' }
+  const r = apply(next)
+  if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+  write({ ...read(), dictation: next })
+  return { ok: true, settings: next }
+}
+
+/** A BCP-47 tag ("en-US", "zh-Hans-CN") or '' to follow the Voice language. */
+const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/
+export function appleSpeechPrefs(raw: unknown): AppleSpeechPrefs {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  return { on: o.on === true, locale: typeof o.locale === 'string' && LOCALE.test(o.locale) ? o.locale : DEFAULT_APPLE_SPEECH.locale }
+}
+export const getAppleSpeech = (): AppleSpeechPrefs => appleSpeechPrefs(read().appleSpeech)
+export function setAppleSpeech(patch: unknown): AppleSpeechPrefs {
+  const next = appleSpeechPrefs({ ...getAppleSpeech(), ...(patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}) })
+  write({ ...read(), appleSpeech: next })
+  return next
 }

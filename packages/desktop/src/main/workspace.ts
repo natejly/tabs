@@ -18,16 +18,16 @@ export type LaunchState = 'probing' | 'asking' | 'home' | 'local'
 export type LaunchEvent = 'ok' | 'wait-elapsed' | 'work-locally' | 'keep-trying'
 
 /** No home configured, or the relaunch asked for local: decided at once. Otherwise probe home. */
-export const startState = (o: { configured: boolean; forceLocal: boolean }): LaunchState =>
-  !o.configured || o.forceLocal ? 'local' : 'probing'
+export const startState = (o: { configured: boolean; forceLocal: boolean; remoteOnly?: boolean }): LaunchState =>
+  !o.configured || (o.forceLocal && !o.remoteOnly) ? 'local' : 'probing'
 
 /**
  * probing --ok--> home; probing --wait-elapsed--> asking; asking --work-locally--> local; asking --keep-trying--> probing.
  * 'ok' while asking is ignored on purpose: the owner was asked, their answer decides (a stale prompt must not contradict the run).
  * 'home' and 'local' ignore everything, so a late OK after going local cannot flip the run.
  */
-export function step(s: LaunchState, ev: LaunchEvent): LaunchState {
-  if (s === 'probing') return ev === 'ok' ? 'home' : ev === 'wait-elapsed' ? 'asking' : s
+export function step(s: LaunchState, ev: LaunchEvent, remoteOnly = false): LaunchState {
+  if (s === 'probing') return ev === 'ok' ? 'home' : ev === 'wait-elapsed' && !remoteOnly ? 'asking' : s // thin client: keep probing, never offer the local server
   if (s === 'asking') return ev === 'work-locally' ? 'local' : ev === 'keep-trying' ? 'probing' : s
   return s
 }

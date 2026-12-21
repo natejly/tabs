@@ -1,3 +1,4 @@
+import type { Effort } from '@boathouse/protocol'
 import type { Agent } from '@boathouse/protocol'
 import type { AgentPatch } from '../api'
 import { chatStep, chatStepPatch, PERMISSION_STEPS, skipPatch, type Autonomy, type PermissionStep } from '@boathouse/protocol'
@@ -17,7 +18,7 @@ export const LEVEL_ITEMS: { id: PermissionStep; label: string; desc: string }[] 
 ]
 export const PLAN_DESC = 'Writes a plan for you to approve before acting'
 export const SKIP_DESC = 'Never asks. Dangerous'
-export const SKIP_CONFIRM_COPY = 'Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. It approves force pushes and hard resets too. GitHub actions are allowed. Only sending as you, payments and saved secrets still ask. Routines and background runs still ask. It stays on until you turn it off.'
+export const SKIP_CONFIRM_COPY = 'Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. It approves force pushes and hard resets too. GitHub actions are allowed. Only sending as you, payments and saved secrets still ask. This also covers routines, heartbeats, tasks and Bot-to-Bot work, and pages in the Bot\'s browser can use your camera, microphone and location. It stays on until you turn it off.'
 
 /** The mode a Bot's chat is in: Skip when its flag is on, else its level (own override, else the global one). */
 export const modeOf = (a: { autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean } | undefined, global: Autonomy): ComposerMode =>
@@ -59,3 +60,9 @@ export async function updateAgentOptimistic(
   io.patchAgent(id, patch as Partial<Agent>)
   try { await io.update(id, patch); await io.refresh() } catch (e) { io.patchAgent(id, prev as Partial<Agent>); throw e }
 }
+
+/** Ctrl+Shift+, and Ctrl+Shift+. step the reasoning effort down and up (Ctrl on every platform, so ⌘ keeps its meaning). */
+export const effortStepKey = (e: { code: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): -1 | 0 | 1 =>
+  !e.shiftKey || !e.ctrlKey || e.metaKey || e.altKey ? 0 : e.code === 'Comma' ? -1 : e.code === 'Period' ? 1 : 0
+/** The level one step from `cur`, clamped at the ends. */
+export const stepLevel = (levels: readonly Effort[], cur: Effort, dir: -1 | 1): Effort => levels[Math.min(levels.length - 1, Math.max(0, levels.indexOf(cur) + dir))] ?? cur

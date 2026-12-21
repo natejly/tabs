@@ -4,7 +4,7 @@
 .wi-cap { font-size: 12px; font-weight: 500; color: var(--text-3); line-height: 16px; }
 .wi-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 2px 0 10px; }
 .wi-pill { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: var(--radius-full); font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; background: var(--surface); border: 1px solid var(--border); }
-.wi-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--text-3); }
+.wi-dot { width: 6px; height: 6px; border-radius: 4px; background: var(--text-3); }
 .wi-pill.thinking, .wi-pill.working { background: color-mix(in srgb, var(--info) 12%, transparent); border-color: color-mix(in srgb, var(--info) 35%, transparent); }
 .wi-pill.thinking .wi-dot, .wi-pill.working .wi-dot { background: var(--info); animation: dot-pulse 1.4s ease-in-out infinite; }
 .wi-pill.queued .wi-dot { background: var(--needs, var(--warn)); }
@@ -24,19 +24,19 @@
 .wi-pop dd { margin: 0; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 .wi-outs { padding: 0; }
 .wi-outs-head { height: 30px; display: flex; align-items: center; gap: 8px; }
-.wi-count { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; background: var(--surface); color: var(--text); }
-.wi-all { margin-left: 6px; height: 26px; padding: 0 12px; border: 0; border-radius: 13px; font: inherit; font-size: 12px; font-weight: 600; background: var(--surface); color: var(--text-3); cursor: default; }
+.wi-count { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 8px; background: var(--surface); color: var(--text); }
+.wi-all { margin-left: 6px; height: 26px; padding: 0 12px; border: 0; border-radius: 12px; font: inherit; font-size: 12px; font-weight: 600; background: var(--surface); color: var(--text-3); cursor: default; }
 .wi-all.on { background: var(--accent); color: var(--accent-fg); cursor: pointer; }
 .wi-chips { display: flex; flex-direction: column; gap: 8px; }
 .wi-chip { position: relative; display: flex; align-items: center; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); max-width: 100%; }
 .wi-chip:hover, .wi-chip:focus-within { border-color: var(--border-strong); }
 .wi-chip.reverted { opacity: 0.75; }
 .wi-chip-main { min-width: 0; height: 44px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; color: var(--text); font: inherit; display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer; }
-.wi-ext { flex: none; height: 18px; padding: 0 5px; border-radius: 5px; background: var(--surface-hover); border: 1px solid var(--border); color: var(--text); font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: 0.04em; }
+.wi-ext { flex: none; height: 18px; padding: 0 5px; border-radius: 6px; background: var(--surface-hover); border: 1px solid var(--border); color: var(--text); font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: 0.04em; }
 .wi-chip-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .wi-chip-name { font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .wi-chip-sub { font-size: 11px; color: var(--text-3); line-height: 1.2; white-space: nowrap; }
-.wi-st { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.wi-st { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-card); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .wi-st.new { background: color-mix(in srgb, var(--wi-new) 16%, transparent); color: var(--wi-new); }
 .wi-st.reviewed { background: color-mix(in srgb, var(--wi-ok) 16%, transparent); color: var(--wi-ok); }
 .wi-st.reverted { background: color-mix(in srgb, var(--wi-rev) 16%, transparent); color: var(--wi-rev); }
@@ -44,6 +44,6 @@
 :root[data-theme='light'] .wi-st.reviewed { color: var(--ok); }
 .wi-qa { display: none; align-items: center; gap: 2px; padding-right: 4px; }
 .wi-chip:hover .wi-qa, .wi-chip:focus-within .wi-qa { display: flex; }
-.wi-qb { height: 26px; min-width: 26px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: var(--text-3); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.wi-qb { height: 26px; min-width: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .wi-qb:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .wi-qb:disabled { opacity: 0.4; cursor: default; }

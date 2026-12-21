@@ -183,13 +183,10 @@ test('status line: one quiet monospace line', () => {
   assert.match(h, /class="ct-row ct-statusline"/); assert.match(h, /main · Opus · 42%/)
 })
 
-test('terminal view: Dev mode, or a session in the live terminal', () => {
-  const term = { id: 'terminal', devOnly: true }
-  assert.equal(terminalAllowed(false, {}), false)
-  assert.equal(terminalAllowed(true, {}), true)
-  assert.equal(terminalAllowed(false, { pty: true }), true)
-  assert.equal(viewAllowed(term, false, { pty: true }), true)
-  assert.equal(viewAllowed(term, false, {}), false)
+test('terminal view: open outside Dev mode (owner decision Q3)', () => {
+  const term = { id: 'terminal' }
+  assert.equal(terminalAllowed(false, {}), true)
+  assert.equal(viewAllowed(term, false, {}), true)
   assert.equal(viewAllowed({ id: 'diff' }, false, {}), true)
 })
 

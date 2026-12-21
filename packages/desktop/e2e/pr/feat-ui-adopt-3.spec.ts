@@ -1,14 +1,14 @@
-import { test, expect } from '../fixtures'
+import { test, expect, shownChat, SHOWN_CHAT } from '../fixtures'
 
 // Step 3: the reaction picker and More menu are Popover and Menu (portaled, flipped inside the window, Escape returns focus to the toolbar button). Screenshots go to qa-shots/ui-adopt-3.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/ui-adopt-3'
 
 test('message toolbar: emoji Popover and More Menu', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('hello there')
   await box.press('Enter')
-  const reply = page.locator('.assistant.msg').filter({ hasText: 'Mock reply:' }).first()
+  const reply = page.locator(`${SHOWN_CHAT} .assistant.msg`).filter({ hasText: 'Mock reply:' }).first()
   await expect(reply).toBeVisible()
   await reply.hover()
   const bar = reply.locator('.reaction-bar')

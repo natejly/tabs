@@ -1,6 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError, uid } from '../../util.js'
+import { readRef } from '../secrets/providers.js'
 import { deps, openV, sealV } from './secure.js'
 
 export const KINDS = ['password', 'api_key', 'login', 'card', 'contact', 'other'] as const
@@ -28,6 +29,8 @@ export interface VaultSecret {
   /** `op`: the value is never stored, `ref` (op://vault/item/field) is read with the 1Password CLI at use time. */
   source: 'local' | 'op'
   ref?: string
+  /** Named secret provider (plugins/secrets) the `op` entry is read through; none = this Mac's 1Password app. */
+  provider?: string
   createdAt: number; updatedAt: number; lastUsedAt?: number
 }
 export type PublicSecret = Omit<VaultSecret, 'sealed' | 'createdAt' | 'updatedAt'>
@@ -48,7 +51,7 @@ export function fieldsOf(ctx: Ctx, s: VaultSecret): Record<string, string> {
 /** Like fieldsOf, and reads a 1Password entry with `op read`. */
 export async function load(ctx: Ctx, s: VaultSecret): Promise<Record<string, string>> {
   if (s.source !== 'op') return fieldsOf(ctx, s)
-  const v = await deps.op(s.ref!)
+  const v = s.provider ? await readRef(ctx, s.provider, s.ref!) : await deps.op(s.ref!)
   rememberSecret(v)
   return { value: v }
 }
@@ -77,7 +80,7 @@ export const isTouchid = (s: VaultSecret): boolean => s.kind === 'card' || s.tou
 export const pub = ({ sealed: _s, createdAt: _c, updatedAt: _u, ...p }: VaultSecret): PublicSecret => p
 
 export interface SecretInput {
-  name?: string; kind?: SecretKind; value?: string; fields?: Record<string, string>; source?: 'local' | 'op'; ref?: string; tools?: string[]; sites?: string[]; note?: string
+  name?: string; kind?: SecretKind; value?: string; fields?: Record<string, string>; source?: 'local' | 'op'; ref?: string; provider?: string; tools?: string[]; sites?: string[]; note?: string
   useWithoutAsking?: boolean; touchid?: boolean; agents?: string[]
 }
 
@@ -105,12 +108,13 @@ export function upsert(ctx: Ctx, input: SecretInput, existing?: VaultSecret): Va
   const note = input.note ?? existing?.note ?? ''
   if (note.length > MAX_NOTE) throw new HttpError(400, `Note is at most ${MAX_NOTE} characters`)
   const struct = FIELDS[kind]
-  let sealed = existing?.sealed, hint = existing?.hint ?? '', fields = existing?.fields, source: 'local' | 'op' = existing?.source ?? 'local', ref = existing?.ref
+  let sealed = existing?.sealed, hint = existing?.hint ?? '', fields = existing?.fields, source: 'local' | 'op' = existing?.source ?? 'local', ref = existing?.ref, provider = existing?.provider
   const given = input.fields ?? (kind === 'card' && input.value !== undefined ? { number: input.value } : undefined)
   if (input.source === 'op' || input.ref !== undefined) {
     if (struct) throw new HttpError(400, 'A 1Password link holds one value; use a password, API key or other secret')
     if (typeof input.ref !== 'string' || !input.ref.startsWith('op://') || input.ref.length > MAX_REF || /\s/.test(input.ref)) throw new HttpError(400, 'The 1Password reference must look like op://vault/item/field')
-    sealed = ''; fields = undefined; source = 'op'; ref = input.ref; hint = '1Password'
+    if (input.provider !== undefined && input.provider !== '' && !SLUG.test(input.provider)) throw new HttpError(400, 'Unknown secret provider')
+    sealed = ''; fields = undefined; source = 'op'; ref = input.ref; hint = '1Password'; provider = input.provider || undefined
   } else if (struct && given !== undefined) {
     const f: Record<string, string> = {}
     for (const [k, v] of Object.entries(given)) {
@@ -121,12 +125,12 @@ export function upsert(ctx: Ctx, input: SecretInput, existing?: VaultSecret): Va
     const json = JSON.stringify(f)
     if (!Object.keys(f).length) throw new HttpError(400, 'Value is required')
     if (Buffer.byteLength(json) > MAX_VALUE) throw new HttpError(400, 'Value is at most 4 KB')
-    sealed = sealV(ctx, json); fields = Object.keys(f); source = 'local'; ref = undefined; hint = hintFor(kind, f)
+    sealed = sealV(ctx, json); fields = Object.keys(f); source = 'local'; ref = undefined; provider = undefined; hint = hintFor(kind, f)
   } else if (input.value !== undefined) {
     if (struct) throw new HttpError(400, `Give a ${kind} as fields`)
     if (typeof input.value !== 'string' || !input.value) throw new HttpError(400, 'Value is required')
     if (Buffer.byteLength(input.value) > MAX_VALUE) throw new HttpError(400, 'Value is at most 4 KB')
-    sealed = sealV(ctx, input.value); fields = undefined; source = 'local'; ref = undefined; hint = hintOf(input.value)
+    sealed = sealV(ctx, input.value); fields = undefined; source = 'local'; ref = undefined; provider = undefined; hint = hintOf(input.value)
   } else if (existing) {
     // Nothing new: the old value must still make sense as this kind.
     if (!struct && existing.fields) throw new HttpError(400, 'Value is required')
@@ -144,7 +148,7 @@ export function upsert(ctx: Ctx, input: SecretInput, existing?: VaultSecret): Va
     useWithoutAsking: touchid ? false : (input.useWithoutAsking ?? existing?.useWithoutAsking ?? false),
     touchid,
     agents: input.agents !== undefined ? list(input.agents, 'agents') : (existing?.agents ?? []),
-    source, ...(ref ? { ref } : {}), createdAt: existing?.createdAt ?? now, updatedAt: now,
+    source, ...(ref ? { ref } : {}), ...(provider ? { provider } : {}), createdAt: existing?.createdAt ?? now, updatedAt: now,
     ...(existing?.lastUsedAt ? { lastUsedAt: existing.lastUsedAt } : {}),
   })
 }

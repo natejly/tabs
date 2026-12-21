@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { APP_CHORDS } from '../shared/appChords'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
 import { chromeGlobals, isGoogleSignInHost } from '../shared/chromeGlobals'
-import { NO_SCROLLBAR_CSS, cookiesForSite, googleSignedIn, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, googleSignedIn, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, levelPercent, percentLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -17,6 +17,7 @@ test('attach: preferences are overwritten, preload dropped, partition pinned; a 
   assert.equal(guardWebAttach(prefs, params), true)
   assert.equal(prefs.preload, undefined); assert.equal(prefs.preloadURL, undefined)
   assert.deepEqual([prefs.nodeIntegration, prefs.contextIsolation, prefs.sandbox, prefs.webSecurity, prefs.webviewTag, prefs.allowRunningInsecureContent], [false, true, true, true, false, false])
+  assert.equal(prefs.plugins, true) // the built-in PDF viewer
   assert.equal(params.partition, WEB_PARTITION)
   assert.equal(guardWebAttach({}, { src: 'file:///etc/hosts' }), false)
   assert.equal(guardWebAttach({}, { src: 'javascript:alert(1)' }), false)
@@ -29,6 +30,19 @@ test('attach: JavaScript is pinned on (owner and Bot tabs) beside the hardening,
     assert.equal(guardWebAttach(prefs, { src: 'https://example.com', partition }), true)
     assert.deepEqual([prefs.javascript, prefs.sandbox, prefs.contextIsolation, prefs.nodeIntegration], [true, true, true, false], partition)
   }
+})
+
+test('profiles: Private and a named profile attach with their own partition; a malformed one is pinned to Default', () => {
+  for (const partition of ['boathouse-web-private', 'persist:boathouse-web-p-abc12345']) {
+    const params = { src: 'about:blank', partition }
+    assert.equal(isWebPartition(partition), true)
+    assert.equal(guardWebAttach({}, params), true)
+    assert.equal(params.partition, partition)
+  }
+  const evil = { src: 'about:blank', partition: 'persist:boathouse-web-p-../x' }
+  assert.equal(isWebPartition(evil.partition), false)
+  assert.equal(guardWebAttach({}, evil), true)
+  assert.equal(evil.partition, WEB_PARTITION)
 })
 
 test('popups: a web address opens as a tab, anything else is dropped (permissions: sitePerms.test.ts)', () => {
@@ -99,14 +113,14 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
   }
   assert.equal(press('b', 'KeyB', { meta: true }), true, '⌘B toggles the sidebar even from a page (the owner\'s call over bold)')
   assert.equal(press('b', 'KeyB', { control: true }, false), true, 'Ctrl+B off the Mac')
-  assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), false, '⌘⌥B is gone')
+  assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), true, '⌘⌥B is the Bookmark manager (P94); a coding session tab keeps it for its branch picker in the renderer')
   assert.equal(press('j', 'KeyJ', { meta: true }), false, '⌘J is gone')
   // What the layout, tab and Details keys really send: Shift turns 1 into ! and [ into {, Option+Shift+D into a symbol.
   for (const [key, code] of [['{', 'BracketLeft'], ['}', 'BracketRight'], ['T', 'KeyT'], ['I', 'KeyI'], ['C', 'KeyC'], ['E', 'KeyE'], ['B', 'KeyB']]) assert.equal(press(key!, code!, { meta: true, shift: true }), true, `⌘⇧${code}`)
   assert.equal(press('Î', 'KeyD', { meta: true, shift: true, alt: true }), true, '⌘⌥⇧D Dev mode')
   assert.equal(press('A', 'KeyA', { meta: true, shift: true }), true, '⌘⇧A jumps to the waiting approval from a page too (KeyNav focus-approval)')
   assert.equal(press('A', 'KeyA', { control: true, shift: true }, false), true, 'Ctrl+Shift+A off the Mac')
-  assert.equal(press('D', 'KeyD', { meta: true, shift: true }), false, '⌘⇧D is the coding tab\'s diff, not the app\'s')
+  assert.equal(press('D', 'KeyD', { meta: true, shift: true }), true, '⌘⇧D bookmarks every page (P94); the stage hands it to a coding tab for its diff')
   assert.equal(press('Tab', 'Tab', { control: true, shift: true }), true, 'Ctrl+Shift+Tab')
   for (const [key, code] of [['¡', 'Digit1'], ['™', 'Digit2'], ['£', 'Digit3'], ['[', 'BracketLeft'], [']', 'BracketRight']]) assert.equal(press(key!, code!, { meta: true, alt: code.startsWith('Digit') }), true, `⌘${code} (⌥ on the digits): layouts, back, forward`)
   assert.equal(press('!', 'Digit1', { meta: true, shift: true }), false, '⌘⇧1 is the system\'s, not the app\'s')
@@ -118,7 +132,7 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
 })
 
 test('editing keys, zoom, Esc and every key without ⌘/Ctrl stay with the page', () => {
-  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['y', 'KeyY'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
+  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
     assert.equal(press(key!, code!, { meta: true }), false, `⌘${key}`)
   }
   assert.equal(press('ArrowRight', 'ArrowRight', { meta: true }), false, '⌘→ stays with the page (line end in its fields); no tab switch from inside a page')
@@ -170,13 +184,13 @@ test('chromeUA: Electron and the app token are stripped, a plain Chrome UA stays
   assert.equal(chromeUA(want, ''), want)
 })
 
-test('zoom keys: = + - 0 step by half a level inside 25%..500%, anything else is not a zoom key', () => {
-  assert.equal(zoomedLevel('=', 0), 0.5); assert.equal(zoomedLevel('+', 0.5), 1)
-  assert.equal(zoomedLevel('-', 0), -0.5); assert.equal(zoomedLevel('_', -0.5), -1)
-  assert.equal(zoomedLevel('0', 3), 0)
-  assert.equal(zoomedLevel('=', 8.5), 8.5); assert.equal(zoomedLevel('-', -7.5), -7.5) // clamped
-  assert.equal(zoomedLevel('=', 0.3), 1) // a level set elsewhere snaps to the half step
-  assert.ok(1.2 ** -7.5 >= 0.25 && 1.2 ** 8.5 <= 5)
+test('zoom keys step through Chrome\'s list (25..500), 0 resets to the default, anything else is not a zoom key', () => {
+  const pct = (k: string, from: number, reset?: number) => levelPercent(zoomedLevel(k, percentLevel(from), reset)!)
+  assert.equal(pct('=', 100), 110); assert.equal(pct('+', 110), 125); assert.equal(pct('=', 125), 150); assert.equal(pct('=', 150), 175)
+  assert.equal(pct('-', 100), 90); assert.equal(pct('_', 90), 80)
+  assert.equal(pct('=', 500), 500); assert.equal(pct('-', 25), 25) // the ends stay put
+  assert.equal(pct('=', 120), 125) // a level set elsewhere snaps to the next step
+  assert.equal(zoomedLevel('0', 3), 0); assert.equal(zoomedLevel('0', 3, percentLevel(125)), percentLevel(125))
   for (const k of ['a', '1', 'Enter', 'ArrowUp', '[', '']) assert.equal(zoomedLevel(k, 0), null, k)
 })
 
@@ -188,7 +202,7 @@ test('popups: window.open with features is a popup window, target=_blank and ⌘
   for (const u of ['file:///etc/hosts', 'javascript:1', 'chrome://gpu', 'data:text/html,x']) assert.deepEqual(popupDecision(u, 'new-window', ''), { kind: 'deny' }, u)
   assert.deepEqual(popupDecision('https://a.com/x', 'foreground-tab', ''), { kind: 'tab', url: 'https://a.com/x', background: false })
   assert.deepEqual(popupDecision('https://a.com/x', 'background-tab', ''), { kind: 'tab', url: 'https://a.com/x', background: true }) // ⌘/Ctrl-click, middle-click
-  assert.deepEqual(popupDecision('https://a.com/x', 'new-window', ''), { kind: 'tab', url: 'https://a.com/x', background: false }) // shift-click: no second browser window, so a foreground tab
+  assert.deepEqual(popupDecision('https://a.com/x', 'new-window', ''), { kind: 'popup', width: 1000, height: 700 }) // shift-click opens a window, as Chrome (was a foreground tab before row chrome-behavior-061)
   for (const d of ['background-tab', 'foreground-tab']) for (const u of ['file:///x', 'javascript:1', 'chrome://gpu', 'data:text/html,x', 'about:blank']) assert.deepEqual(popupDecision(u, d, ''), { kind: 'deny' }, `${d} ${u}`)
   for (const u of ['about:blank', 'file:///x', 'javascript:1']) assert.deepEqual(popupDecision(u, 'foreground-tab', ''), { kind: 'deny' }, u)
   assert.equal(popupDecision('https://a.com/', 'other', '').kind, 'tab')

@@ -1,6 +1,6 @@
 import { shotPath } from '../shot'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 const out = shotPath('settings3-qa', 'after')
 
@@ -14,19 +14,19 @@ test('crew chat: dots only during streaming, sender name on the first bubble and
   await page.evaluate(() => {
     const w = window as unknown as { __typing?: boolean; __typingWithText?: boolean }
     new MutationObserver(() => {
-      for (const t of document.querySelectorAll('.typing-row')) {
+      for (const t of document.querySelectorAll('.cs-chat .chat:not([hidden] *) .typing-row')) {
         w.__typing = true
         const id = t.getAttribute('data-bot')
         // the dots never sit beside that Bot's own streamed text
-        if ([...document.querySelectorAll('.assistant.msg')].some((m) => m.closest(`[data-sender="${id}"]`) && m.textContent && !m.closest('.sender-run')?.nextElementSibling)) w.__typingWithText = w.__typingWithText ?? false
+        if ([...document.querySelectorAll('.cs-chat .chat:not([hidden] *) .assistant.msg')].some((m) => m.closest(`[data-sender="${id}"]`) && m.textContent && !m.closest('.sender-run')?.nextElementSibling)) w.__typingWithText = w.__typingWithText ?? false
       }
     }).observe(document.body, { subtree: true, childList: true })
   })
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('hello crew')
   await box.press('Enter')
   await expect(page.locator('.sender-run.first .sender-name').first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 }) // gone once streaming ends
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0, { timeout: 30_000 }) // gone once streaming ends
   // The fake model streams text within ~1 frame, so the dots are only sometimes caught here; typingBots is unit-tested.
   test.info().annotations.push({ type: 'typing-dots-seen', description: String(await page.evaluate(() => !!(window as unknown as { __typing?: boolean }).__typing)) })
   const runs = page.locator('.sender-run')
