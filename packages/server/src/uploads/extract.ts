@@ -97,3 +97,7 @@ export const extractFile = (kind: UploadKind, path: string): Promise<Extracted> 
 /** `grid` for a file on disk. */
 export const gridFile = (kind: UploadKind, path: string, sheet?: string): Promise<Grid> =>
   runWorker<Grid>(BOOT, { entry: ENTRY, op: 'grid', kind, path, sheet }, ON_DEMAND_TIMEOUT_MS)
+
+/** One of the files plugin's inspectors (archive listing, entry, SQLite page, EPUB chapter), run in a worker with a time and memory cap (plugins/files/inspectjob.ts). */
+export const inspectJob = <T>(job: Record<string, unknown>, bytes: Buffer, ms = 20_000): Promise<T> =>
+  runWorker<T>(BOOT, { entry: ENTRY, op: 'inspect', job, bytes: new Uint8Array(bytes) }, ms)
