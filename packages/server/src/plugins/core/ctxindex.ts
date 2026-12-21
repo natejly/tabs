@@ -79,7 +79,7 @@ function queue(ctx: Ctx, agent: Agent, it: IndexItem): void {
   const started = Date.now()
   const job = (async () => {
     try {
-      const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: clean(ctx, `Kind: ${it.kind}\nTitle: ${it.title}\n\n${it.text.slice(0, 12_000)}`), schema: SCHEMA, agentId: agent.id })) as { summary?: unknown; openWhen?: unknown }
+      const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: clean(ctx, `Kind: ${it.kind}\nTitle: ${it.title}\n\n${it.text.slice(0, 12_000)}`), schema: SCHEMA, agentId: agent.id, source: 'ctxindex' })) as { summary?: unknown; openWhen?: unknown }
       if (typeof r?.summary !== 'string' || !r.summary.trim()) throw new Error('no summary in reply')
       if (!ctx.agents.get(agent.id) || !on(ctx, ctx.agents.get(agent.id)!)) return // the Bot or the switch went away meanwhile: store nothing
       if ((st.forgetAt.get(key) ?? 0) > started) return // the owner edited it while this summary was in flight: keep the stale line off

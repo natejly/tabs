@@ -55,9 +55,9 @@ Check it from the phone: open that URL in Safari over Tailscale and add `/health
    TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.boathouse/server.json')))['token'])")
    curl -s -X POST http://127.0.0.1:4000/api/devices/pair/start \
      -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-     -d '{"url":"https://<mac-name>.<tailnet>.ts.net"}'
+     -d '{"url":"https://<mac-name>.<tailnet>.ts.net","phone":true}'
    ```
-   The reply contains `"code":"123456"`. The code is good for 5 minutes, works once, and is burned after 3 wrong tries.
+   `"phone":true` is what lets the code pair an iPhone: the server no longer takes the phone's own word for what it is. The reply contains `"code":"123456"`. The code is good for 5 minutes, works once, and is burned after 3 wrong tries.
 2. On the iPhone, open Boathouse, enter the serve URL and the 6-digit code, and tap Pair. The phone gets its own device token and keeps it in the Keychain. Your Mac's owner token never leaves the Mac.
 3. Turn on notifications by getting the phone's ntfy topic:
    ```sh
@@ -82,3 +82,14 @@ Check it from the phone: open that URL in Safari over Tailscale and add `/health
 - **`No profiles for 'com.…' were found`:** you are signed out of Xcode, or the bundle id is taken. Redo step 1 with a new `BUNDLE_ID`.
 - **"This phone was unpaired":** the device was revoked. Pair again with a fresh code.
 - **For developers:** `cd BoathouseKit && swift test` runs the logic tests on the Mac. The app UI tests need an iOS simulator runtime: `xcodebuild -downloadPlatform iOS`.
+
+## Live Activity push (paid team only, unverified)
+
+Apple push for Live Activities needs the `aps-environment` entitlement, which a free Apple ID cannot sign. Build with
+`BOATHOUSE_ENTITLEMENTS=Boathouse/Resources/Boathouse.entitlements BOATHOUSE_LIVE_ACTIVITY_PUSH=YES`. Without the second setting the app starts
+Live Activities that update only while it runs, and never asks Apple for a push token. The entitlement's environment is `BOATHOUSE_APS_ENVIRONMENT`: `development` in Debug, `production` in Release (App Store and TestFlight need production). The signed path is unverified.
+
+## Network rules
+
+App Transport Security allows local networking and plain http to `*.ts.net`. The app enforces one URL rule everywhere (`PairingInput.isAllowed`).
+Plain http to a raw Tailscale IP (100.64.0.0/10) passes that rule, but ATS cannot except an IP range, so reach the server by its `.ts.net` name. The server lists its https `tailscale serve` name first, and the pairing screen warns when a raw tailnet IP is typed. Owner call open: keep this trade-off, or add the IP exception back with `NSAllowsArbitraryLoads` (weaker).

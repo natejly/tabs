@@ -58,6 +58,15 @@ export function tailscaleLogin(c: { req: { header(n: string): string | undefined
   return addr && LOOPBACK.includes(addr) ? c.req.header('tailscale-user-login') || undefined : undefined
 }
 
+const RELAY_SECRET = crypto.randomBytes(24).toString('hex') // per process, never leaves it: only the in-process SSH relay can add it
+export const RELAY_SECRET_HEADER = 'x-tabs-relay'
+export const relaySecret = (): string => RELAY_SECRET
+/** The request came through this server's own SSH relay (sshenv/tunnel.ts), which adds the secret to everything it carries. Someone on the SSH host or the network cannot know it. */
+export function fromSshRelay(c: { req: { header(n: string): string | undefined } }): boolean {
+  const h = c.req.header(RELAY_SECRET_HEADER)
+  return h !== undefined && digest(h).equals(digest(RELAY_SECRET))
+}
+
 /** The TCP peer is in 100.64.0.0/10. Headers are ignored. This does not skip the pairing code. */
 export function isTailnet(c: { env?: unknown }): boolean {
   const addr = socketAddr(c)
@@ -91,6 +100,18 @@ export function devicePrincipal(ctx: Ctx, token: string): Principal | undefined 
     } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
   }
   return undefined
+}
+
+/** Set by a home server's relay on a request a paired phone made (peers.ts `relay`). Never forwarded from a client: the relay builds its own headers. */
+export const RELAYED_PHONE_HEADER = 'x-tabs-relayed-phone'
+/**
+ * A linked server's link token is the owner's, so a phone's relayed request would arrive as the owner (standing "Always" grants, no phone guards, `sessions` attach). Where the relay says the caller was a phone, the principal is this link's own
+ * device principal instead (a phone, scoped like the link), never the owner. Honoured only on an owner-grant token that carries a link's `via`: from anyone else the header means nothing; any value of it counts (fail closed).
+ * The `tabs` command token (`via` CLI_VIA) is never mapped: the header must not turn it into a device and skip its command allowlist.
+ */
+export function relayedAsPhone(p: Principal | null, c: { req: { header(n: string): string | undefined } }): Principal | null {
+  if (!p || p.kind !== 'owner' || !p.via || p.via === CLI_VIA || c.req.header(RELAYED_PHONE_HEADER) === undefined) return p
+  return { kind: 'device', deviceId: p.via, platform: 'ios', ...(p.scope ? { scope: p.scope } : {}) }
 }
 
 /** What every scoped token may always reach: its own token's upkeep and the server's name. */

@@ -34,6 +34,20 @@ test('a refreshed manifest with a bad shape is refused; the repository copy matc
   assert.deepEqual(repo, BUNDLED)
 })
 
+test('QF-L cli-01: the bundled bounds are real: a CLI past what was tested is limited, one below the minimum unsupported, the tested ones ok', () => {
+  const cases: [Parameters<typeof advisory>[1], string, string, string][] = [
+    ['claude', '1.9.0', '2.1.327', '2.2.0'],
+    ['codex', '0.149.0', '0.172.0', '0.173.0'],
+    ['cursor', '2025.9.0', '2026.12.1', '2027.1.0'],
+    ['grok', '1.9.0', '2.0.15', '2.1.0'],
+  ]
+  for (const [d, below, tested, past] of cases) {
+    assert.equal(advisory(BUNDLED, d, below).level, 'unsupported', `${d} ${below}`)
+    assert.equal(advisory(BUNDLED, d, tested).level, 'ok', `${d} ${tested}`)
+    assert.equal(advisory(BUNDLED, d, past).level, 'limited', `${d} ${past}`)
+  }
+})
+
 test('install owner comes from where the binary lives; the update goes through that owner, and an unknown install gets a command to copy', () => {
   assert.equal(ownerOf('/opt/homebrew/Cellar/codex/1/bin/codex'), 'brew')
   assert.equal(ownerOf('/Users/a/.bun/bin/codex'), 'bun')

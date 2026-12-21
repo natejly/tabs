@@ -46,7 +46,7 @@ export function projectDefaultsRoutes(app: Hono, ctx: Ctx): void {
     const p = Env.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const { fallbackModel, ...own } = p.data
-    if (fallbackModel !== undefined) ctx.settings.put({ codeFallbackModel: String(fallbackModel) }, 'owner')
+    if (fallbackModel !== undefined) ctx.settings.put({ codeFallbackModel: fallbackModel }, 'owner')
     if (Object.keys(own).length) {
       const { model: _m, workspace: _w, ...cur } = config(ctx)
       saveConfig(ctx, { ...cur, ...(own.model !== undefined ? (own.model ? { model: own.model } : {}) : config(ctx).model ? { model: config(ctx).model } : {}), ...(own.workspace !== undefined ? (own.workspace ? { workspace: own.workspace } : {}) : config(ctx).workspace ? { workspace: config(ctx).workspace } : {}) })

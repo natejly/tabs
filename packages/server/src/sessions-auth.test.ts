@@ -12,7 +12,7 @@ import { FakeClaude, makeCtx } from './testutil.js'
 import { upgradeListener } from './upgrade.js'
 
 // Every route the server mounts must refuse an unauthenticated caller unless it is on this list. Public routes authenticate themselves (pairing code, hook secret, machine credential).
-const PUBLIC = new Set(['/health', '/hooks/:id', '/open', '/pair/complete', '/capture', '/claude-code-hook/:id', '/api/ssh/askpass']) // askpass: loopback and a one-run secret (sshenv)
+const PUBLIC = new Set(['/health', '/hooks/:id', '/open', '/pair/complete', '/capture', '/claude-code-hook/:id', '/api/ssh/askpass', '/device-proof']) // device-proof: a hash-keyed answer for the desktop choosing a route; askpass: loopback and a one-run secret (sshenv)
 const isPublic = (path: string) => PUBLIC.has(path) || path.startsWith('/uc/') || path === '/uc'
 
 test('auth surface: every non-public route is 401 without a token and with a bogus one', async () => {
@@ -75,7 +75,17 @@ test('/health reports the data root id (not the path) to loopback callers only',
     assert.ok(!JSON.stringify(local).includes(ctx.cfg.dataRoot))
     const remote = await (await app.request('/health', {}, { incoming: { socket: { remoteAddress: '100.64.0.5' } } })).json() as object
     assert.ok(!('dataRootId' in remote))
+    // the smoke test of a packaged build reads the version and commit the same way: loopback only
+    assert.equal(typeof (local as { version?: unknown }).version, 'string')
+    assert.equal(typeof (local as { commit?: unknown }).commit, 'string')
+    assert.ok(!('version' in remote) && !('commit' in remote))
   } finally { cleanup() }
+})
+
+test('buildInfo: the bundled values, else dev / unknown', async () => {
+  const { buildInfo } = await import('./buildInfo.js')
+  assert.deepEqual(buildInfo({ version: '1.2.3', commit: 'abc' }), { version: '1.2.3', commit: 'abc' })
+  assert.deepEqual(buildInfo({}), { version: 'dev', commit: 'unknown' })
 })
 
 test('CORS: Origin null gets no allow-origin header; the dev server origin does', async () => {

@@ -9,6 +9,7 @@ import { showPermissionHelper } from './permHelper'
 import { listWindows, snapHelper } from './snapBin'
 import { capText, createCaptureQueue, fitSize, pickWindow } from './snapShotLogic'
 import { createQuickShortcut } from './shortcuts'
+import { windowBg } from './window'
 
 const SOUND_DIR = '/System/Library/Sounds'
 const SHUTTER = '/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif'
@@ -21,9 +22,9 @@ function playSound(kind: SnapShotSettings['sound']): void {
   execFile('/usr/bin/afplay', [file], () => {})
 }
 
-/** A white sheet over the captured window that fades out; never takes focus or clicks. */
+/** A sheet in the window colour over the captured window that fades out; never takes focus or clicks. */
 function flashOver(b: { x: number; y: number; width: number; height: number }): void {
-  const w = new BrowserWindow({ ...b, frame: false, show: false, focusable: false, hasShadow: false, skipTaskbar: true, resizable: false, backgroundColor: '#ffffff', webPreferences: { sandbox: true } })
+  const w = new BrowserWindow({ ...b, frame: false, show: false, focusable: false, hasShadow: false, skipTaskbar: true, resizable: false, backgroundColor: windowBg(), webPreferences: { sandbox: true } })
   w.setIgnoreMouseEvents(true)
   w.setAlwaysOnTop(true, 'screen-saver')
   w.setOpacity(0.7)
@@ -43,6 +44,7 @@ export function installSnapShot(o: { handle: (channel: string, fn: (...a: any[])
   async function capture(): Promise<SnapShotResult> {
     if (!mac) return { ok: false, error: 'SnapShots work on macOS.' }
     const s = getSnapShot()
+    if (!s.enabled) return { ok: false, error: 'SnapShots are off. Turn them on in Settings first.' } // the shortcut, the queue and the IPC all end here
     if (!perms().screen) { showPermissionHelper('screen'); return { ok: false, error: 'Allow Screen Recording for Tabs, then try again.' } }
     const win = pickWindow(await listWindows(), new Set([process.pid]))
     if (!win) return { ok: false, error: 'No other app window is open.' }
