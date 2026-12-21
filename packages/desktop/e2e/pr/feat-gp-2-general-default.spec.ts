@@ -21,7 +21,7 @@ test('a new Bot has no coding plugin, Apps says Off for new Bots, the Coding tem
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await enableDevMode(page)
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Connections')
   const card = page.locator('.app-card').filter({ has: page.locator('strong', { hasText: /^Claude Code$/ }) })
   await expect(card.locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible({ timeout: 30_000 })
 })
