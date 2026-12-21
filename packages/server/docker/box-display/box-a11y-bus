@@ -1,0 +1,39 @@
+#!/bin/bash
+# One accessibility (AT-SPI) bus per user, never shared. `box` and `chrome` each get their own session bus and at-spi-bus-launcher in a private
+# runtime directory (mode 700, inside that user's home), so the Bot's shell can read the Bot's own apps but never the browser's tree.
+#   box-a11y-bus        start the buses if they are not up (idempotent, returns at once when they are)
+#   box-a11y-bus env    start them if needed, then print `export` lines for the toolkit variables (for eval)
+# Nothing here listens on a TCP port; every address is a unix socket under the user's own home.
+U=$(id -un)
+case $U in box | chrome) ;; *) echo "box-a11y-bus runs as box or chrome" >&2; exit 1 ;; esac
+R=/home/$U/.a11y-run
+[ "$U" = chrome ] && R=/home/chrome/run/a11y # chrome's run directory is already 0700
+mkdir -p "$R" && chmod 700 "$R" || exit 1
+BUS=$R/bus
+ADDR=$R/a11y-address
+alive() { [ -S "$BUS" ] && DBUS_SESSION_BUS_ADDRESS=unix:path=$BUS dbus-send --session --dest=org.freedesktop.DBus --type=method_call --print-reply /org/freedesktop/DBus org.freedesktop.DBus.GetId >/dev/null 2>&1; }
+if ! alive; then
+  rm -f "$BUS" "$ADDR"
+  dbus-daemon --session --address=unix:path="$BUS" --fork --nopidfile >/dev/null 2>&1
+  for _ in $(seq 1 50); do alive && break; sleep 0.1; done
+  alive || { echo "the session bus did not start" >&2; exit 1; }
+fi
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$BUS XDG_RUNTIME_DIR=$R
+if ! pgrep -r R,S,D -u "$U" -f '[a]t-spi-bus-launcher' >/dev/null; then
+  rm -f "$ADDR"
+  L=$(command -v at-spi-bus-launcher || ls /usr/libexec/at-spi-bus-launcher /usr/lib/at-spi2-core/at-spi-bus-launcher 2>/dev/null | head -n 1)
+  [ -n "$L" ] && (nohup "$L" --launch-immediately >/dev/null 2>&1 </dev/null &)
+fi
+if [ ! -s "$ADDR" ]; then
+  for _ in $(seq 1 50); do
+    A=$(dbus-send --session --print-reply=literal --dest=org.a11y.Bus --type=method_call /org/a11y/bus org.a11y.Bus.GetAddress 2>/dev/null | tr -d '[:space:]')
+    [ -n "$A" ] && { printf '%s' "$A" >"$ADDR.tmp" && mv -f "$ADDR.tmp" "$ADDR"; break; }
+    sleep 0.1
+  done
+fi
+if [ "$1" = env ]; then
+  echo "export DBUS_SESSION_BUS_ADDRESS='unix:path=$BUS' XDG_RUNTIME_DIR='$R'"
+  # The X root property AT_SPI_BUS is shared by both users on this display, so each user pins its own bus address.
+  [ -s "$ADDR" ] && echo "export AT_SPI_BUS_ADDRESS='$(cat "$ADDR")'"
+fi
+exit 0

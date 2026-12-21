@@ -125,7 +125,8 @@ function fake(over: Partial<NonNullable<Sandbox['display']>> = {}, argv?: (argv:
   const argvCalls: { argv: string[]; o?: ExecArgvOpts }[] = []
   const sb = {
     exec: async () => ({ output: 'X=12\nY=34\n', exitCode: 0 }),
-    execArgv: argv ? async (_i: string, a: string[], o?: ExecArgvOpts) => (argvCalls.push({ argv: a, o }), argv(a, o)) : undefined,
+    // The password guard also asks the accessibility helper which control has focus: here, nothing native is focused (those calls are not counted).
+    execArgv: argv ? async (_i: string, a: string[], o?: ExecArgvOpts) => (a[0] === 'box-a11y' ? { output: '{"a11y":false}', exitCode: 0 } : (argvCalls.push({ argv: a, o }), argv(a, o))) : undefined,
     display: {
       size: { width: 1280, height: 800 }, ensure: async () => 'ready' as const, status: async () => 'ready' as const,
       screenshot: async (_i: string, o?: { maxWidth?: number }) => (shots.push(o?.maxWidth ?? 1280), { jpegBase64: 'QUJD', width: o?.maxWidth ?? 1280, height: 10 }),
