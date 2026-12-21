@@ -32,11 +32,11 @@ html.glass .cshell.cshell.cshell-glass textarea { min-height: 52px; font-size: v
 html.glass .cshell.cshell .cshell-send.g-round:not(#x) { width: 32px; height: 32px; background-color: var(--glass-accent); color: var(--glass-on-accent); }
 html.glass .cshell.cshell .cshell-icon.g-round { border-radius: var(--gr-full); }
 
-/* ---- owner messages: accent bubbles, white text (>= 4.5:1 by the accent derivation). Bot replies stay unbubbled on the solid panel. ---- */
+/* ---- owner messages: accent bubbles, white text (>= 4.5:1 by the accent derivation). Bot replies are bubbles of the same shape on the left, in the panel's raised surface. ---- */
 html.glass .chat .bubbles .bub-user .bubble.user, html.glass .chat .bubble.user.bubble.user { background: var(--glass-accent); color: var(--glass-on-accent); border: 0; border-radius: var(--gr-bubble); padding: 8px 16px; font-size: var(--t-13); line-height: var(--lh-2); box-shadow: none; }
 html.glass .chat .transcript.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--gr-bubble); }
 html.glass .chat .bubble.user a { color: var(--glass-on-accent); text-decoration: underline; }
-html.glass .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant:has(> .md) { padding: 0; background: transparent; border-radius: 0; }
+html.glass .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant:has(> .md) { padding: 8px 16px; background: var(--surface-2); border: 0; border-radius: var(--gr-bubble); }
 html.glass .chat .transcript.bubbles .bub-agent .assistant .codeblock { margin-inline: 0; }
 
 /* ---- plan dock sits inside the bottom strip: no blur of its own ---- */
