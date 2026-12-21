@@ -82,7 +82,19 @@ const rm = (args: string[]): boolean => {
 /** git's global options that take a value as the next word (`-c k=v`, `-C dir`, `--git-dir x`); the `--opt=value` spelling is one word. */
 const GIT_VALUE_OPT = /^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--exec-path|--super-prefix)$/
 /** A `-c` setting that makes git run a program or another command (an alias, a pager, an editor, a hooks path, a credential or ssh command). */
-const GIT_CFG_RUNS = /^(?:alias\.|core\.(?:\w*command|fsmonitor|pager|editor|hookspath|askpass|attributesfile)|pager\.|sequence\.editor|diff\.external|credential\.helper|protocol\.ext|uploadpack\.|receive\.|gpg\.|filter\.|diff\.\w+\.(?:command|textconv)|merge\.\w+\.driver|include)/i
+/**
+ * An allowlist, not a denylist: git has too many keys that run a program (core.gitProxy, remote.*.uploadpack, submodule.*.update, trailer.*.cmd, difftool.*.cmd, web.browser, man.viewer, init.templateDir, core.worktree, http.sslCertCommand, ...).
+ * Only these keys are known harmless; every other `-c` key counts as running a program.
+ */
+const GIT_CFG_OK = /^(?:user\.(?:name|email)|color\.[\w.-]+|core\.(?:abbrev|quotepath|precomposeunicode|autocrlf|filemode|ignorecase|safecrlf|whitespace|eol|untrackedcache)|advice\.[\w.-]+|init\.defaultbranch|http\.version|pull\.(?:rebase|ff)|push\.(?:default|followtags|autosetupremote)|status\.[\w.-]+|log\.(?:date|abbrevcommit|decorate|follow)|diff\.(?:algorithm|context|renames|colormoved|noprefix|mnemonicprefix|wserrorhighlight)|merge\.(?:ff|conflictstyle)|fetch\.(?:prune|prunetags)|column\.[\w.-]+|i18n\.(?:commitencoding|logoutputencoding)|gc\.auto|safe\.directory|help\.autocorrect)$/i
+const GIT_CFG_FALSE_ONLY = /^(?:commit|tag)\.gpgsign$/i
+/** One `-c`/`--config-env` setting (`key=value`, `key`): harmless only when the key is on the allowlist (a gpgsign key only when set to false). */
+const gitCfgOk = (c: string): boolean => {
+  const eq = c.indexOf('=')
+  const key = (eq < 0 ? c : c.slice(0, eq)).trim()
+  if (GIT_CFG_FALSE_ONLY.test(key)) return eq >= 0 && /^(?:false|0|no|off)$/i.test(c.slice(eq + 1).trim())
+  return GIT_CFG_OK.test(key)
+}
 /**
  * The one git subcommand reader: skips every global option (and the value of those that take one) and returns the subcommand, its args, and the `-c`/`--config-env` settings.
  * `runs`: a setting makes git run a program, so the subcommand shown is not all that runs (callers fail closed).
@@ -95,7 +107,7 @@ export const gitSub = (args: string[]): { sub: string; rest: string[]; cfg: stri
     if (GIT_VALUE_OPT.test(x)) { if (x === '-c' || x === '--config-env') cfg.push(args[i + 1] ?? ''); i++ } else if (x.startsWith('--config-env=')) cfg.push(x.slice(13))
     else if (x === '--') break
   }
-  return { sub: args[i] ?? '', rest: args.slice(i + 1), cfg, runs: cfg.some((c) => GIT_CFG_RUNS.test(c)) }
+  return { sub: args[i] ?? '', rest: args.slice(i + 1), cfg, runs: !cfg.every(gitCfgOk) }
 }
 
 const git = (all: string[]): boolean => {
@@ -379,7 +391,28 @@ export const gitForceOrReset = (args: string[]): boolean => {
 }
 
 /** An interpreter given its program inline (`python -c`, `node -e`, `perl -e`, `ruby -e`, `osascript -e`): the code is not parsed, so any word that deletes or erases is a hit (fail closed). */
-const INLINE = /^(python[\d.]*|node|nodejs|deno|bun|ruby|perl|php|lua|osascript|swift|tclsh|rscript|julia)$/
+const INLINE = /^(?:python|pypy|ruby|perl|php|lua|node|nodejs|deno|bun|tsx|ts-node|osascript|swift|tclsh|rscript|julia|expect)[\d.]*$/i
+/** awk and sed take their program as an operand (not behind -c): the text is checked for `system`, pipes, `getline`, the sed `e` command and the `e` flag of `s///`. */
+const AWK = /^(?:g|m|n)?awk[\d.]*$/i, SED = /^g?sed$/i
+const AWK_BAD = /system|\||getline|@|`|\\x[0-9a-f]{2}|\\[0-7]{3}|ENVIRON/i
+const SED_E = /(?:^|[;{}\n])\s*(?:[\d$]+|\/[^/]*\/)?(?:\s*,\s*(?:[\d$]+|\/[^/]*\/))?\s*!?\s*e(?:\s|$|;|\})|s(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[a-zA-Z0-9]*e/s
+/** The program text of an awk or sed command: `-e`/`--expression`/`--source` values, else the first operand (unless the program is a file, `-f`). */
+const progText = (args: string[], sed: boolean): string[] => {
+  const out: string[] = []
+  let file = false, first: string | undefined
+  for (let i = 0; i < args.length; i++) {
+    const x = args[i]!
+    if (x === '-e' || x === '--expression' || x === '--source') { if (args[i + 1] !== undefined) out.push(args[++i]!); file = file || false; first = first ?? '' }
+    else if (/^--(?:expression|source)=/.test(x)) { out.push(x.slice(x.indexOf('=') + 1)); first = first ?? '' }
+    else if (/^-e./.test(x) && sed) { out.push(x.slice(2)); first = first ?? '' }
+    else if (x === '-f' || x === '--file' || /^--file=/.test(x)) { file = true; if (x === '-f' || x === '--file') i++ }
+    else if (x === '-F' || x === '-v' || x === '--field-separator' || x === '--assign') i++
+    else if (/^-[A-Za-z-]/.test(x) && x.length > 1) continue
+    else if (first === undefined) first = x
+  }
+  if (first && !out.length && !file) out.push(first)
+  return out
+}
 const INLINE_FLAG = /^(?:-[a-zA-Z]*[ceEpr]|--eval|--print|--command|--execute)$/
 // words that delete or run programs, and ways to build such a word at run time (\x73, chr(, eval, getattr, importlib, base64)
 const DELETES = /\b(?:rmtree|rm_rf|rm_r|rmSync|rmdirSync|rmdir|unlink\w*|remove\w*|delete\w*|trash\w*|erase\w*|shutil|rimraf|shell\s+script|rm\s+-|unlinkSync|truncate|fs\.rm|File\.delete|Remove-Item|system|exec\w*|spawn\w*|popen|subprocess|child_process|os\.system|eval|getattr|importlib|__import__|b64decode|atob|chr\(|fromCharCode)|\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|\\[0-7]{3}|`/i
@@ -393,7 +426,10 @@ export const isInterpreter = (name: string): boolean => INLINE.test(name)
  * Also a hit: inline code with a `$(...)` beside it (the words that run are not all literal).
  */
 export const inlineCodeDeletes = (name: string, args: string[], dyn?: boolean): boolean => {
+  if (AWK.test(name)) return progText(args, false).some((t) => AWK_BAD.test(t))
+  if (SED.test(name)) return progText(args, true).some((t) => SED_E.test(t))
   if (!INLINE.test(name)) return false
+  if (/^(?:node|nodejs|bun|deno)$/i.test(name) && args.some((x) => /^(?:-r|--require|--import|--loader|--experimental-loader|--preload)(?:=|$)/.test(x))) return true // loads a module the command line does not show
   const code = args.filter((x, i) => (i > 0 && INLINE_FLAG.test(args[i - 1])) || /^-[^-]./.test(x) || /^--(?:eval|print|command|execute)=/.test(x) || (name === 'deno' && args[0] === 'eval' && i > 0))
   if (dyn && (code.length || hasInlineFlag(args))) return true
   return code.some((x) => (/^-[^-]./.test(x) ? DELETES_ATTACHED : DELETES).test(x))
@@ -412,6 +448,11 @@ const check = (argv: string[]): boolean => {
     return !!sp && (!!sp.open || parse(sp.text).some(check))
   }
   if (name === 'eval') return parse(args.join(' ')).some(check)
+  { // package runners: `npx node -e ...`, `pnpm exec`, `uv run`, `bundle exec`, `poetry run` run the program after them
+    const sub = /^(?:npx|bunx|pnpx|uvx)$/.test(name) ? 0 : /^(?:pnpm|bun|yarn)$/.test(name) && /^(?:exec|x|dlx)$/.test(args[0] ?? '') ? 1 : /^(?:uv|poetry|pipenv)$/.test(name) && args[0] === 'run' ? 1 : name === 'bundle' && args[0] === 'exec' ? 1 : -1
+    if (sub >= 0) { const r = args.slice(sub); while (r.length && isFlag(r[0]!)) { const f = r.shift()!; if (/^(?:-p|--package|--with|-w)$/.test(f)) r.shift() } // leading runner flags (and the value of -p/--package) are not the program
+    if (r.length && check(r)) return true }
+  }
   if (inlineCodeDeletes(name, args, u.dyn) || interpFed(u)) return true
   const ex = execRuns(name, args)
   if (ex && (ex.open || ex.cmds.some(check))) return true
