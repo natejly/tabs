@@ -384,6 +384,8 @@ export const api = {
   testNotify: () => req<{ ok: boolean; result: string }>('POST', '/api/apps/notify/test'),
   memories: async (agentId?: string, scope?: 'owner') => list<MemoryLine>(await req('GET', `/api/memories${q({ agentId, scope })}`), 'memories'),
   /** Same list. The raw body, so a later run can add `tree` / `nodes` without a second route. */
+  /** The summaries over a scope's lines: `{tree: [{lo, hi, text}]}`. */
+  memoryTree: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories/tree${q({ agentId, scope })}`),
   memoryBody: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories${q({ agentId, scope })}`),
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
   deleteMemory: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/memories/${id}`),
@@ -484,7 +486,7 @@ export const api = {
   retrievalStatus: () => req<{ provider?: 'local' | 'fireworks' | 'openai' | 'keyword'; engine?: string; llama?: { path: string; version: string }; download?: { received: number; total: number | null }; error?: string }>('GET', '/api/retrieval/status'),
   setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),
   exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
-  importMemories: (text: string) => req<{ imported: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
+  importMemories: (text: string) => req<{ imported: number; skipped?: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
   recommended: () => req<RecommendedResponse>('GET', '/api/recommended'),
   dismissRecommended: (id: string) => req<RecommendedResponse>('POST', '/api/recommended/dismiss', { id }),
   restoreRecommended: () => req<RecommendedResponse>('POST', '/api/recommended/restore'),
