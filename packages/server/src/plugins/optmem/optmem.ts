@@ -148,6 +148,10 @@ export class OptMem {
   node(agent: string, lo: number, hi: number): string | undefined {
     return (this.db.prepare('SELECT text FROM mem_tree WHERE agent_id=? AND lo=? AND hi=?').get(agent, lo, hi) as { text: string } | undefined)?.text
   }
+  /** Every stored summary of a scope key, smallest block first. */
+  nodes(agent: string): { lo: number; hi: number; text: string }[] {
+    return this.db.prepare('SELECT lo,hi,text FROM mem_tree WHERE agent_id=? ORDER BY hi-lo, lo').all(agent) as { lo: number; hi: number; text: string }[]
+  }
   putNode(agent: string, lo: number, hi: number, text: string): void {
     this.db.prepare('INSERT OR REPLACE INTO mem_tree(agent_id,lo,hi,text) VALUES(?,?,?,?)').run(agent, lo, hi, text)
     this.touch(agent)
@@ -438,9 +442,11 @@ export function compressBacklog(ctx: Ctx, key: string): Promise<void> {
       if (/not open/.test(errMsg(e))) return // the app shut down under a scheduled run
       log.error('plugin', `[plugin optmem] compress failed: ${errMsg(e)}`)
       recordError(e, { source: 'optmem', scope: 'optmem' })
-    } finally { running.delete(key) }
+    }
   })()
   running.set(key, p)
+  const clear = () => { if (running.get(key) === p) running.delete(key) } // after the set: a run that ends before its first await would otherwise leave itself in the map for good
+  void p.then(clear, clear)
   return p
 }
 

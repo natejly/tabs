@@ -19,6 +19,7 @@ import { askConfirm, Button, Popover, Tip } from '../ui'
 import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { fieldInput, fieldKeyDown, useAttachControllers, useFieldExtensions } from '../lib/fieldExtensions'
 import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
 import { dictateShortcut, getDictation } from '../lib/dictation'
 import { Icon, type IconName } from './icons'
@@ -212,6 +213,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const ccId = useId()
   const box = useRef<HTMLTextAreaElement>(null)
   const dictOn = useDictationOn()
+  const fx = useFieldExtensions({ surface: 'coding-composer', kind: 'textarea', pickerOpen: () => pickerOpen, dictating: () => dictOn && getDictation().target === DICTATE_ID })
+  useAttachControllers(fx.textarea, box)
   useDictateInsert(DICTATE_ID, box, (v, c) => { setText(v); setCaret(c); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(c, c) }) })
   const pickFile = useRef<HTMLInputElement>(null)
   const stage = useRef(newStage()) // the start page has no session id yet: files are uploaded under this one and the start request names it
@@ -497,11 +500,13 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? t('Skills') : at ? t('Files and projects') : t('Commands')} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         {dictOn && <DictateStatus target={DICTATE_ID} />}
+        {(() => { const field = (
         <textarea ref={box} data-dictate aria-label={t('Coding request')} rows={2} value={text} maxLength={50_000} placeholder={t('Plan, Build, / for skills, @ for context')} disabled={busy}
-          onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
+          onChange={(e) => { fieldInput(fx.textarea, e); setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
           onKeyDown={(e) => {
+            if (fieldKeyDown(fx.textarea, e)) return
             const dk = dictOn ? dictateShortcut(e, /Mac|iPhone|iPad/.test(navigator.platform), getDictation().target === DICTATE_ID) : null
             if (dk) { e.preventDefault(); e.stopPropagation(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', DICTATE_ID); return }
             if (pickerOpen && rows.length) {
@@ -511,6 +516,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
             if (pickerOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setHush(true); return }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (hasContent) submit(!!startVariant(e, /Mac|iPhone|iPad/.test(navigator.platform))) } // Enter on an empty box does nothing; the button opens the folder idle
           }} />
+        ); return fx.wrap ? <div className="field-wrap">{field}{fx.textarea.map((c, i) => <Fragment key={i}>{c.overlay()}</Fragment>)}</div> : field })()}
         <AttachStrip items={att.items} onRemove={att.remove} />
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
         <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />

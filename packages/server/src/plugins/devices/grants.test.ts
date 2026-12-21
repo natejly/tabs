@@ -27,7 +27,7 @@ async function rig() {
   await new Promise((r) => server.once('listening', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
-  const mint = async (body: Record<string, unknown> = {}) => (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net', ...body }) })).json()) as { code: string; grant: string; secrets: boolean }
+  const mint = async (body: Record<string, unknown> = {}) => (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net', ...body }) })).json()) as { code: string; grant: string; secrets: boolean }
   const redeem = (code: string, extra: Record<string, unknown> = {}, id = 'm-mac') =>
     fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', ...TS }, body: JSON.stringify({ code, label: 'Mac', platform: 'darwin', machineId: id, ...extra }) })
   const pairAs = async (body: Record<string, unknown> = {}, id = 'm-mac') => {
@@ -39,7 +39,7 @@ async function rig() {
   }
   /** A device paired with an owner code minted by another owner-grant device's token. */
   const pairAs2 = async (minter: Record<string, string>, id: string) => {
-    const m = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: minter, body: JSON.stringify({ url: 'http://home.ts.net', grant: 'owner' }) })).json()) as { code: string }
+    const m = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: minter, body: JSON.stringify({ phone: true, url: 'http://home.ts.net', grant: 'owner' }) })).json()) as { code: string }
     const r = await redeem(m.code, {}, id)
     assert.equal(r.status, 200)
     const j = (await r.json()) as { deviceId: string; deviceToken: string }
@@ -217,11 +217,11 @@ test('grants: a code is single use, wrong tries and the rate limit still hold wi
     assert.equal((await r.redeem(m.code)).status, 200)
     assert.equal((await r.redeem(m.code, {}, 'm-two')).status, 400)
     // an invalid grant is rejected at minting, not coerced
-    const bad = await fetch(r.base + '/api/devices/pair/start', { method: 'POST', headers: r.owner, body: JSON.stringify({ url: 'http://home.ts.net', grant: 'root' }) })
+    const bad = await fetch(r.base + '/api/devices/pair/start', { method: 'POST', headers: r.owner, body: JSON.stringify({ phone: true, url: 'http://home.ts.net', grant: 'root' }) })
     assert.equal(bad.status, 400)
     // a device cannot mint codes for itself (pair/start is owner-gated for limited devices)
     const lim = await r.pairAs({}, 'm-lim')
-    assert.equal((await r.call('/api/devices/pair/start', lim.h, { method: 'POST', body: JSON.stringify({ url: 'http://x.io', grant: 'owner' }) })).status, 403)
+    assert.equal((await r.call('/api/devices/pair/start', lim.h, { method: 'POST', body: JSON.stringify({ phone: true, url: 'http://x.io', grant: 'owner' }) })).status, 403)
   } finally { r.close() }
 })
 
@@ -276,7 +276,7 @@ test('A: an owner-grant device may mint a device or owner code but never a secre
   const r = await rig()
   try {
     const a = await r.pairAs({ grant: 'owner' }, 'm-a')
-    const start = (h: Record<string, string>, body: Record<string, unknown>) => r.call('/api/devices/pair/start', h, { method: 'POST', body: JSON.stringify({ url: 'http://home.ts.net', ...body }) })
+    const start = (h: Record<string, string>, body: Record<string, unknown>) => r.call('/api/devices/pair/start', h, { method: 'POST', body: JSON.stringify({ phone: true, url: 'http://home.ts.net', ...body }) })
     assert.equal((await start(a.h, { secrets: true })).status, 403)
     assert.equal((await start(a.h, { grant: 'owner', secrets: true })).status, 403)
     assert.equal((await start(a.h, {})).status, 200) // a plain device code

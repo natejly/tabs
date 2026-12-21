@@ -26,6 +26,7 @@ import { removeTaskRepos } from './taskfolder.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
+import { gitBacked, NO_GIT_SESSION, offHint, withCoding } from './gate.js'
 import { botsOf, rehome } from './control.js'
 import { importWidget } from './importcard.js'
 import { linkMachineWidget } from './linkmachine.js'
@@ -41,13 +42,14 @@ import { startRemoteTasks } from './delegatemachine.js'
 import { watchPeers } from './peers.js'
 import { cleanupTick } from './wtcleanup.js'
 import { sweepLifecycle } from './lifesweep.js'
+import { sweepSecretFiles } from './secrettool.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
 /** Per-turn orchestration guidance (here, not in prompt.ts). */
 export const ORCHESTRATE = 'Several independent coding tasks: one code start each in the same round (every session gets its own worktree). Then code_status with wait any or all returns when they reach needs_you, ready, failed or done, instead of polling. To compare approaches, read each one\'s files and measured diff in code_status and tell the owner which to land. Before code finish ask which result to land, unless they already said. The owner can type into the same session at any time, and so can you: read its recent activity in code_status (the owner\'s messages are labelled) before you steer, do not fight the owner\'s direction, and queue (queue true) rather than interrupt when they are mid-conversation. If code_status says the owner is typing in it, ending it needs their approval card.'
 const GUIDE = [
-  'Coding sessions are run by you with the code tool (start, message, finish, stop) and code_status; the owner never starts one by hand.',
+  'Claude Code is only for real multi-file coding in a repo: start sessions with the code tool (start, message, finish, stop); the owner can also start one from the Coding pane (Cmd+Shift+C). If a session shows in code_status you may read and steer it.',
   'Take everything from what the owner said: the repo (names in the repo list), the engine, model and effort words, the follow-up. Write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
   'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message, and you are woken when it fails or the owner stops it (then tell the owner in plain words and offer to retry). A finish, a question and a permission are already on cards the owner sees: do not retell them and do not poll (code_status shows where it stands). Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
@@ -99,7 +101,10 @@ const plugin: PluginManifest = {
   collections: ['engine_launch', 'claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups', 'claude_code_host_folders'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
-  context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
+  ambient: true, // so a Bot with coding off can be told it is one step away; the hook stays a config read
+  context: (ctx, a, has) => { if (!has('code')) return offHint(ctx, a); const c = codeContext(ctx, a.id); return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
+  turnAgent: (ctx, a) => withCoding(ctx, a), // a Bot that takes part in an open session gets the tools for that turn; nothing stored changes
+  denyTool: (ctx, t, def) => (def.name === 'code_pr' && !gitBacked(ctx, t.agent) ? NO_GIT_SESSION : undefined),
   contextOrder: 50,
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
@@ -136,6 +141,8 @@ const plugin: PluginManifest = {
     extraDirs.of = (id) => sessions(ctx).get(id)?.taskRepos?.map((r) => ({ name: r.name, cwd: r.cwd })) ?? [] // turn checkpoints follow every repository of a task folder
     void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
+    sweepSecretFiles() // typed secrets older than 24 h: the in-process timer does not survive a restart
+    setInterval(() => sweepSecretFiles(), 3600_000).unref()
     setTimeout(() => void cleanupTick(ctx, true).catch(() => {}), 90_000).unref() // once soon after start
     const t = setInterval(() => {
       tick(ctx)

@@ -57,6 +57,7 @@ extension AppState {
 
     /// Posts what the share extension left behind to the main Bot, once the app is back in front.
     func drainShares() async {
+        guard !locked else { return }  // shared text waits in the app group until the unlock
         let items = SharedStore.appGroup().drainShares()
         guard !items.isEmpty, let main = agents.first(where: { $0.isMain == true }) ?? agents.first else { return }
         for t in items { _ = await send(agentId: main.id, text: t, images: [], files: [], mode: .send) }
@@ -80,12 +81,15 @@ extension AppState {
     func apply(_ s: ActivitySnapshot, enabled: Bool, upload: @escaping (String, String) async -> Void) async {
         guard enabled, ActivityAuthorizationInfo().areActivitiesEnabled else { await endAll(); return }
         let now = Date()
+        // Apple push needs the aps-environment entitlement, which only a paid-team build carries; without it the request would fail and no activity would start.
+        let push = LiveActivityPush.enabled(infoValue: Bundle.main.object(forInfoDictionaryKey: "BoathouseLiveActivityPush"))
         for r in s.runs {
             let st = AgentRunAttributes.ContentState(name: r.name, phase: r.phase, headline: r.phase.label)
             let content = ActivityContent(state: st, staleDate: now.addingTimeInterval(ActivitySnapshot.staleAfter))
             if let a = current[r.id] { await a.update(content); continue }
-            guard let a = try? Activity.request(attributes: AgentRunAttributes(agentId: r.id), content: content, pushType: .token) else { continue }
+            guard let a = try? Activity.request(attributes: AgentRunAttributes(agentId: r.id), content: content, pushType: push ? .token : nil) else { continue }
             current[r.id] = a
+            guard push else { continue }
             tokens[r.id] = Task { for await d in a.pushTokenUpdates { await upload(r.id, d.map { String(format: "%02x", $0) }.joined()) } }
         }
         let live = Set(s.runs.map(\.id))

@@ -30,7 +30,12 @@ test('no source re-exports plugin modules from outside plugins/ (partial shims)'
 
 test('every relative import, export and dynamic import resolves to a file', () => {
   const missing: string[] = []
-  const ok = (b: string) => ['', '.ts', '.tsx', '.mts', '.js', '/index.ts', '/index.tsx'].some((e) => fs.existsSync(b + e) && fs.statSync(b + e).isFile())
+  const isFile = (p: string) => fs.existsSync(p) && fs.statSync(p).isFile()
+  // The build spells two things the plain resolver did not know: a `.js` specifier that names a `.ts`/`.tsx` file, and a Vite `?raw` (or other) query. The target must still be a real file.
+  const ok = (b: string) => {
+    const base = b.split('?')[0]!
+    return ['', '.ts', '.tsx', '.mts', '.js', '/index.ts', '/index.tsx'].some((e) => isFile(base + e)) || (/\.js$/.test(base) && ['.ts', '.tsx'].some((e) => isFile(base.replace(/\.js$/, e))))
+  }
   for (const f of walk(SRC)) {
     const visit = (n: ts.Node): void => {
       let spec: string | undefined
