@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { history, undo } from '@codemirror/commands'
 import { EditorState } from '@codemirror/state'
-import { accepted, blockWidgets, ghostField, setGhost } from '../renderer/src/plugins/inline-complete/ghostState'
+import { accepted, blockWidgets, ghostField, programmatic, setGhost } from '../renderer/src/plugins/inline-complete/ghostState'
 import { firstWord } from '../renderer/src/plugins/inline-complete/words'
 
 const mk = (doc: string, anchor = doc.length) => EditorState.create({ doc, selection: { anchor }, extensions: [history(), ghostField, blockWidgets] })
@@ -33,6 +33,14 @@ test('an accepting transaction inserts plain text as one input.complete history 
   let out = s
   undo({ state: s, dispatch: (tr) => { out = tr.state } })
   assert.equal(out.doc.toString(), 'hello', 'one undo removes all of it')
+})
+
+test('a change made by code is told from typing by its missing user event', () => {
+  const s = mk('hello').update({ effects: setGhost.of({ pos: 5, text: ' w' }) }).state
+  assert.equal(programmatic([s.update({ changes: { from: 0, to: 5, insert: 'x' } })]), true)
+  assert.equal(programmatic([s.update({ changes: { from: 5, insert: ' ' }, userEvent: 'input.type' })]), false)
+  assert.equal(programmatic([s.update({ changes: { from: 5, insert: 'x' }, userEvent: 'input.paste' })]), false)
+  assert.equal(programmatic([s.update({ selection: { anchor: 1 } })]), false, 'a selection move is not a document change')
 })
 
 test('the block widget exists only for a multi-line ghost, after the caret line', () => {

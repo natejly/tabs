@@ -1,11 +1,17 @@
 // The ghost as CodeMirror state: a field holding {pos, text} and the widgets that draw it. No DOM at import time, so it loads in node tests.
-import { Annotation, StateEffect, StateField } from '@codemirror/state'
+import { Annotation, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
 import type { Ghost } from './engine'
 
 export const setGhost = StateEffect.define<Ghost | null>()
 /** Marks a transaction the ghost itself made (accept), so the field does not clear it as a context change. */
 export const accepted = Annotation.define<boolean>()
+
+/** True when the document changed and no changing transaction carries a user event: CodeMirror tags typing, paste, delete, undo and drop, so an untagged change came from code. */
+export function programmatic(trs: readonly Transaction[]): boolean {
+  const changing = trs.filter((tr) => tr.docChanged)
+  return changing.length > 0 && changing.every((tr) => tr.annotation(Transaction.userEvent) === undefined)
+}
 
 class GhostWidget extends WidgetType {
   constructor(readonly lines: string[], readonly block: boolean) { super() }

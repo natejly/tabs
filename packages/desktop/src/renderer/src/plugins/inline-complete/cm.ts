@@ -10,7 +10,7 @@ import { complete } from './client'
 import { createEngine, ghostKeyDecision, realClock, type Clock, type Engine, type Ghost, type Host } from './engine'
 import { createSettingsReader } from './settings'
 import { firstWord } from './words'
-import { accepted, blockWidgets, ghostField, setGhost } from './ghostState'
+import { accepted, blockWidgets, ghostField, programmatic, setGhost } from './ghostState'
 import { clipGhost, type ClipEl } from './ghostClip'
 import './ghost.css'
 
@@ -102,7 +102,8 @@ export function inlineCompleteExtension(info: FieldInfo, deps: CmDeps = {}): Ext
         }
         if (!(u.docChanged || u.selectionSet)) return
         if (u.transactions.some((tr) => tr.annotation(accepted))) return
-        slot.engine?.changed()
+        if (programmatic(u.transactions)) slot.engine?.external()
+        else slot.engine?.changed()
       },
       destroy() { slot.engine?.dispose(); slot.engine = null; live.remove(); slot.view = null },
     }
