@@ -198,7 +198,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .stage-toast .stage-toast-open:hover { background: var(--accent-hover); }
 
 /* The New tab page (NewTabPage.tsx). The column fills a split panel and stops at 760px when the panel is wide; the Library grid is one column below 560px. */
-.ntp { container-type: inline-size; height: 100%; overflow-y: auto; background: var(--bg); padding: 72px var(--s-4) var(--s-6); }
+.ntp { container-type: inline-size; height: 100%; overflow-y: auto; background: var(--bg); padding: 72px 52px var(--s-6); } /* 52px each side clears the 46px Bot edge tab (.chat-edge, either side) so row actions such as Local servers Stop never sit under it */
 .ntp-col { max-width: 600px; margin: 0 auto; }
 .ntp-sec { margin-top: var(--s-6); }
 .ntp-head { display: flex; align-items: center; height: 28px; margin-bottom: var(--s-1); padding: 0 10px; }

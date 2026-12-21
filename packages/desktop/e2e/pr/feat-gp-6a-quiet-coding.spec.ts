@@ -29,6 +29,21 @@ async function fresh(page: Page, bot: string) {
 }
 
 const SHOTS = process.env.GP6A_SHOTS // a folder: the PR's after pictures are written there
+/** The Bot edge tab floats over the Stage's edge: nothing on the New tab page (row actions such as Stop) may sit under it. */
+async function expectClearOfEdgeTab(page: Page) {
+  const tab = page.getByTestId('chat-edge-tab')
+  if ((await tab.count()) === 0) return
+  const over = await page.evaluate(() => {
+    const t = document.querySelector('[data-testid="chat-edge-tab"]')!.getBoundingClientRect()
+    const hits: string[] = []
+    for (const el of document.querySelectorAll<HTMLElement>('.ntp .ntp-row, .ntp .ntp-row *')) {
+      const r = el.getBoundingClientRect()
+      if (r.width && r.height && r.right > t.left && r.left < t.right && r.bottom > t.top && r.top < t.bottom) hits.push(el.className || el.tagName)
+    }
+    return hits
+  })
+  expect(over).toEqual([])
+}
 /** At 900px the chat drawer sits over the Stage (⌘I): the picture is taken in Full (⌘O) so the whole New tab page shows, then Split (⌘I) is put back. A no-op at larger sizes. */
 async function shot(page: Page, path: string) {
   const narrow = (await page.locator('.chat-stage[data-narrow]').count()) > 0
@@ -36,6 +51,7 @@ async function shot(page: Page, path: string) {
   await expect(page.getByTestId('newtab')).toBeVisible()
   await expect(page.locator('.cs-chat.over')).toHaveCount(0)
   await page.waitForTimeout(800) // the slide ends
+  await expectClearOfEdgeTab(page)
   await page.screenshot({ path })
   if (narrow) { await page.keyboard.press('ControlOrMeta+i'); await page.waitForTimeout(400) }
 }
