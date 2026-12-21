@@ -14,10 +14,10 @@ function mk() {
   const m = makeCtx(new FakeClaude([]))
   cleanups.push(m.cleanup)
   const app = new Hono()
-  app.use('*', async (c, next) => { c.set('principal' as never, (c.req.header('x-who') === 'device' ? { kind: 'device', deviceId: 'phone' } : { kind: 'owner' }) as never); await next() })
+  app.use('*', async (c, next) => { c.set('principal' as never, (c.req.header('x-who') === 'device' ? { kind: 'device', deviceId: 'phone' } : c.req.header('x-who') === 'cli' ? { kind: 'owner', via: 'cli' } : { kind: 'owner' }) as never); await next() })
   integrations.routes!(app, m.ctx)
-  const get = async (who: 'owner' | 'device') => { const r = await app.request('/api/integrations', { headers: { 'x-who': who } }); assert.equal(r.status, 200); return { text: await r.text() } }
-  const items = async (who: 'owner' | 'device') => (JSON.parse((await get(who)).text) as IntegrationsResponse).items
+  const get = async (who: 'owner' | 'device' | 'cli') => { const r = await app.request('/api/integrations', { headers: { 'x-who': who } }); assert.equal(r.status, 200); return { text: await r.text() } }
+  const items = async (who: 'owner' | 'device' | 'cli') => (JSON.parse((await get(who)).text) as IntegrationsResponse).items
   const store = (url: string, extra: Partial<McpServer> = {}) => servers(m.ctx).put({ id: `s${Math.random().toString(36).slice(2, 8)}`, name: 'Stored', url, hash: 'h', tools: [], ...extra } as McpServer)
   return { ...m, get, items, store }
 }
@@ -34,6 +34,13 @@ test('the owner gets every entry, in file order, with details', async () => {
   assert.equal(linear.status, 'unverified')
   assert.ok(linear.docs?.startsWith('https://'))
   assert.deepEqual(list.find((i) => i.id === 'context7')!.auth, { kind: 'none' })
+})
+
+test('the tabs CLI token gets the summary only, like a device', async () => {
+  const s = mk()
+  const list = await s.items('cli')
+  assert.ok(list.length > 0)
+  for (const i of list) { assert.equal(i.server, undefined); assert.equal(i.auth, undefined); assert.equal(i.tools, undefined) }
 })
 
 test('a paired device gets the summary only: no server, auth, tools or docs', async () => {

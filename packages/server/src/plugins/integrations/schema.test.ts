@@ -62,7 +62,7 @@ test('shipped icons exist in the desktop icon set', () => {
 test('a good entry loads', () => assert.equal(only(good()).entries.length, 1))
 
 test('server URLs must be public https with no credentials, query, fragment or odd port', () => {
-  for (const url of ['http://mcp.demo.example.com/mcp', 'https://user:pw@mcp.demo.example.com/mcp', 'https://mcp.demo.example.com/mcp?x=1', 'https://mcp.demo.example.com/mcp#f', 'https://mcp.demo.example.com:8443/mcp', 'https://localhost/mcp', 'https://10.0.0.5/mcp', 'https://[::1]/mcp', 'https://foo.local/mcp', 'https://foo.internal/mcp', 'https://a.localhost/mcp', 'https://intranet/mcp', 'https://127.0.0.1/mcp'])
+  for (const url of ['http://mcp.demo.example.com/mcp', 'https://user:pw@mcp.demo.example.com/mcp', 'https://mcp.demo.example.com/mcp?x=1', 'https://mcp.demo.example.com/mcp#f', 'https://mcp.demo.example.com:8443/mcp', 'https://localhost/mcp', 'https://10.0.0.5/mcp', 'https://[::1]/mcp', 'https://foo.local/mcp', 'https://foo.internal/mcp', 'https://a.localhost/mcp', 'https://intranet/mcp', 'https://127.0.0.1/mcp', 'https://metadata.google.internal./mcp', 'https://foo.localhost./x', 'https://foo.local./x', 'https://nas.lan/mcp', 'https://x.home.arpa/mcp', 'https://a..example.com/mcp'])
     rejected(good({ server: { url } }), /URL/)
   assert.equal(only(good({ server: { url: 'https://mcp.demo.example.com:443/mcp' } })).entries.length, 1)
   assert.equal(only(good({ server: { url: 'https://8.8.8.8/mcp' } })).entries.length, 1)
@@ -86,6 +86,8 @@ test('duplicate ids keep the first; an id of a built-in plugin is dropped', () =
 test('risky classes: only send, post, delete, invite, share, pay', () => {
   for (const c of ['write', 'foo', 'read']) rejected(good({ tools: { risky: { do_it: c } } }))
   rejected(good({ tools: { risky: { 'bad name!': 'send' } } }))
+  rejected(good({ tools: { risky: JSON.parse('{"__proto__":"send"}') } }))
+  rejected(good({ tools: { reads: ['__proto__'] } }))
   assert.equal(only(good({ tools: { risky: { a: 'send', b: 'post', c: 'delete', d: 'invite', e: 'share', f: 'pay' } } })).entries.length, 1)
 })
 
