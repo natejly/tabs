@@ -36,7 +36,7 @@ test('app views: app.tsx present for exactly the old keys, notReady flags match,
 })
 
 test('desktop descriptors keep their registration order', () => {
-  assert.deepEqual(pluginDesktops.map((d) => d.id), ['voice', 'meetings', 'missions', 'dictation', 'chromeimport', 'commands', 'botcomputer', 'watches', 'devicepanel', 'pulls', 'issues', 'claude-plan', 'coding', 'claude-code', 'codex-cli', 'acp-engine', 'cursor-cli', 'cursor-engine', 'grok-cli', 'avatar', 'library', 'steerplan', 'waiting']) // alphabetical folder order, then desktopOrder
+  assert.deepEqual(pluginDesktops.map((d) => d.id), ['voice', 'meetings', 'missions', 'dictation', 'chromeimport', 'commands', 'botcomputer', 'watches', 'devicepanel', 'pulls', 'issues', 'claude-plan', 'coding', 'claude-code', 'codex-cli', 'acp-engine', 'cursor-cli', 'cursor-engine', 'grok-cli', 'avatar', 'inline-complete', 'library', 'steerplan', 'waiting']) // alphabetical folder order, then desktopOrder
 })
 
 test('surfaces exist for exactly the old panel/settings owners', () => {
