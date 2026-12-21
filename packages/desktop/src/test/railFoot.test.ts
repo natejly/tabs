@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fitFoot, footSlots } from '../renderer/src/lib/railFoot.ts'
+import { fitFoot, footSlots } from '../renderer/src/lib/railFoot'
 
 const IDS = ['new', 'library', 'search', 'settings', 'link:prs', 'link:usage', 'update', 'plugins']
 const DROP = ['plugins', 'update', 'link:usage', 'link:prs', 'library', 'new']
