@@ -318,7 +318,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per tab
   const netSwitch = !!fsrc && isHtmlFileName(filePathOf(fsrc)) && typeof window.desktop?.htmlPage?.net === 'function'
   const setNet = (on: boolean) => { // main gives the page its own address for the new setting; the tab goes there
-    if (fsrc) void window.desktop.htmlPage!.net(fsrc, on).then((r) => { if (r.ok) { setFileUrl(r.url); setNetOn(r.net); go(r.url) } else toast(r.error) }, () => toast('The page could not be changed.'))
+    if (fsrc) void window.desktop.htmlPage!.net(fsrc, on).then((r) => { if (r.ok) { setFileUrl(r.url); setNetOn(r.net); go(r.url) } else toast(r.error) }, () => toast(t('The page could not be changed.')))
   }
   useEffect(() => (token ? window.desktop.htmlPage?.onChanged((e) => { if (e.token === token) void reloadPage() }) : undefined), [token, reloadPage]) // a folder page: the file or an asset changed on disk
   useEffect(() => (fsrc?.kind === 'library' ? subscribeCanvas((m) => { if (m.type === 'updated' && (m.id === fsrc.id || served.current.has(m.id))) void reloadPage() }) : undefined), [subscribeCanvas, reloadPage]) // eslint-disable-line react-hooks/exhaustive-deps -- a Library page: the Bot saved a new version

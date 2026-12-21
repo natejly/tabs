@@ -274,10 +274,10 @@ export function ComposerModel({ agentId }: { agentId: string }) {
             <div className="mp-effort-col" role="radiogroup" aria-label={t('Thinking effort')}>
               <div className="mp-col-head">{t('Effort')}</div>
               {LEVELS.map((l) => (
-                <button key={l.id} type="button" role="radio" aria-checked={l.id === effort} className={`mp-eff-row${l.id === effort ? ' on' : ''}`} title={l.desc} onClick={() => pickEffort(l.id)}>
+                <Tip key={l.id} label={l.desc}><button type="button" role="radio" aria-checked={l.id === effort} className={`mp-eff-row${l.id === effort ? ' on' : ''}`} onClick={() => pickEffort(l.id)}>
                   <span className="truncate">{l.label}</span>
                   {l.id === effort ? <Icon name="check" size={12} /> : l.id === effortDef ? <span className="mp-def">{t('Default')}</span> : null}
-                </button>
+                </button></Tip>
               ))}
             </div>
           )}

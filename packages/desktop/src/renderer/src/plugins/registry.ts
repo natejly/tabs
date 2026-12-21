@@ -3,6 +3,8 @@ import type { DesktopPlugin } from '../lib/pluginHost'
 /** What a plugins/<id>/index.ts may export. Pure data, no React: visibility.ts imports this. */
 export type PluginModule = {
   id: string
+  /** Offer this built-in account setup alongside catalog connections. */
+  integrationTitle?: string
   /** Widget types that are owner decisions (shown in simple chat). */
   decisionWidgets?: string[]
   /** Tool name -> icon name for its tool cards (rendered before any plugin list is fetched). */
@@ -60,3 +62,4 @@ function mods(): PluginModule[] {
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())
 export const pluginDesktops = collectDesktop(mods())
+export const builtInIntegrations = mods().flatMap((m) => m.integrationTitle ? [{ id: m.id, title: m.integrationTitle }] : [])

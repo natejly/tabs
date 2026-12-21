@@ -2,15 +2,15 @@
 .cshell.cshell { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; min-width: 0; padding: 10px 10px 8px; border: var(--hairline) solid transparent; border-radius: 16px; background: var(--surface-2); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; transition: background-color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out); }
 .cshell.cshell:focus-within { background: color-mix(in srgb, var(--surface-2) 93%, var(--text)); } /* focus is a faint fill, never a border; inner controls keep :focus-visible */
 .cshell.cshell.dragging { border-color: var(--accent); outline: 3px solid var(--focus-ring-color); } /* a file is over the box: the ring is the drop cue */
-.cshell.cshell textarea, .cshell.cshell textarea:hover:not(:disabled) { display: block; width: 100%; flex: none; box-sizing: border-box; min-height: 36px; max-height: 180px; field-sizing: content; resize: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; padding: 4px 6px; font: inherit; font-family: var(--prompt-font, inherit); font-size: var(--prompt-fs, var(--t-15)); line-height: calc(var(--prompt-fs, 15px) + 9px); color: var(--text); }
+.cshell.cshell textarea, .cshell.cshell textarea:hover:not(:disabled) { display: block; width: 100%; flex: none; box-sizing: border-box; min-height: 52px; max-height: 180px; field-sizing: content; resize: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; padding: 4px 6px; font: inherit; font-family: var(--prompt-font, inherit); font-size: var(--prompt-fs, var(--t-15)); line-height: calc(var(--prompt-fs, 15px) + 9px); color: var(--text); }
 .cshell.cshell textarea:disabled { color: var(--text-3); }
 .cshell.cshell textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The stash count is a badge on the corner so the button stays the 28px circle (an inline count widened the row at the 760px minimum). */
 .cshell.cshell .cshell-stash { position: relative; }
 .cshell.cshell .cshell-stash .hint { position: absolute; top: -2px; right: -2px; min-width: 14px; height: 14px; padding: 0 4px; box-sizing: border-box; border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text); font-size: var(--t-11); line-height: 14px; text-align: center; }
 .cshell-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.cshell-left { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
-.cshell-right { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; margin-left: auto; }
+.cshell-left { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
+.cshell-right { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; margin-left: auto; }
 .cshell.cshell .cshell-icon { flex: none; font-size: var(--t-13); width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); }
 .cshell.cshell .cshell-txt { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; border: 0; border-radius: 8px; background: none; font-size: var(--t-13); line-height: 20px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
 .cshell.cshell .cshell-txt .truncate, .cshell.cshell .cshell-txt .ui-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -27,7 +27,7 @@
 .cshell.cshell .cshell-send:not(#x) { flex: none; font-size: var(--t-13); width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--bot); color: var(--bot-contrast); }
 .cshell.cshell .cshell-send:hover:not(:disabled) { background: var(--bot); filter: brightness(1.08); }
 .cshell.cshell .cshell-send:disabled { color: var(--label-3); background-color: var(--fill-disabled); }
-@container (max-width: 420px) { .cshell .mp-effort, .cshell .ct-model-eff { display: none; } .cshell .ctx { display: none; } }
+@container (max-width: 420px) { .cshell .mp-effort, .cshell .ct-model-eff { display: none; } .cshell.cshell .cshell-txt, .cshell .ctx-btn.ui-btn { padding-inline: 4px; } }
 
 /* The context dial (ContextRing), the same in the Bot and coding composers. */
 .cshell .ctx { align-self: auto; margin: 0; flex: none; }
@@ -37,10 +37,10 @@
 /* The ring fills to its new value instead of jumping (a registered --pct can transition). */
 @property --pct { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 .ctx-ring { transition: --pct var(--dur-reveal) var(--ease-out); }
-.ctx-ring { display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(from 0deg, var(--c) var(--pct), var(--border-strong) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), var(--black) calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), var(--black) calc(100% - 3px)); }
+.ctx-ring { display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(from 0deg, var(--c) var(--pct), var(--label-3) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), var(--black) calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), var(--black) calc(100% - 3px)); }
 /* Rich composer (Settings > Chat): the editor sits where the textarea did. */
 /* Wraps a text field only when a plugin draws next to it (lib/fieldExtensions.ts); the textarea rules above are descendant selectors, so they still apply. */
 .field-wrap { position: relative; display: block; width: 100%; min-width: 0; flex: none; }
-.cshell .rich-field { display: block; width: 100%; min-width: 0; box-sizing: border-box; min-height: 36px; }
+.cshell .rich-field { display: block; width: 100%; min-width: 0; box-sizing: border-box; min-height: 52px; }
 .cshell .rich-field .cm-editor { background: transparent; }
 .cshell .rich-field .ml-lang-pick { min-width: 120px; height: 24px; font-size: var(--t-12); }
