@@ -27,6 +27,7 @@ try { buildCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, enco
 const buildDefine = { 'process.env.TABS_BUILD_VERSION': JSON.stringify(buildVersion), 'process.env.TABS_BUILD_COMMIT': JSON.stringify(buildCommit) }
 await build({ ...common, define: buildDefine, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
+await build({ ...common, entryPoints: { 'inspect.worker': 'packages/server/src/plugins/files/inspect.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } }) // the files plugin's own worker entry (uploads/extract.ts runEntry)
 await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
 
 // The `tabs` command (Settings > About installs a launcher that runs this on the system Node).

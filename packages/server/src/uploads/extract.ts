@@ -98,6 +98,9 @@ export const extractFile = (kind: UploadKind, path: string): Promise<Extracted> 
 export const gridFile = (kind: UploadKind, path: string, sheet?: string): Promise<Grid> =>
   runWorker<Grid>(BOOT, { entry: ENTRY, op: 'grid', kind, path, sheet }, ON_DEMAND_TIMEOUT_MS)
 
-/** One of the files plugin's inspectors (archive listing, entry, SQLite page, EPUB chapter), run in a worker with a time and memory cap (plugins/files/inspectjob.ts). */
-export const inspectJob = <T>(job: Record<string, unknown>, bytes: Buffer, ms = 20_000): Promise<T> =>
-  runWorker<T>(BOOT, { entry: ENTRY, op: 'inspect', job, bytes: new Uint8Array(bytes) }, ms)
+/**
+ * A plugin's own worker entry, with the same limits as every extraction (2 workers machine-wide, 512 MB heap, `ms`). `source` is the entry's .ts file (run through boot.mjs + tsx);
+ * a packaged app has it bundled as `<bundledName>.mjs` next to the server bundle (scripts/package.mjs lists it). The entry reads `workerData` (= `data`) and posts `{ok}` or `{err}`.
+ */
+export const runEntry = <T>(source: URL, bundledName: string, data: Record<string, unknown>, ms?: number): Promise<T> =>
+  bundled ? runWorker<T>(new URL(`./${bundledName}.mjs`, import.meta.url), data, ms) : runWorker<T>(BOOT, { entry: source.href, ...data }, ms)

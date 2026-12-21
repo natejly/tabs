@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import { readEnv, repoExecPairs, repoExecPairsSync } from './plugins/claude-code/git.js'
+import { readEnv, repoExecPairs, repoExecPairsSync } from './gitenv.js'
 import type { Task, TaskKind } from '@boathouse/protocol'
 
 export const DEFAULT_STALL_MIN = 10
