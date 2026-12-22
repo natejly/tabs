@@ -1263,6 +1263,24 @@ p('C30', 'cc.autocompact passes --autocompact, and control autocompact calls app
   assert.deepEqual(x.q(id).flags, [{ autoCompactEnabled: true }])
 })
 
+p('C30b', 'a default start leaves auto-compact to Claude Code; the owner\'s threshold reaches a start, and the start\'s own choice wins', HOLD, async (x) => {
+  const flag = (id: string) => (x.opts(id).extraArgs as Record<string, string> | undefined)?.autocompact
+  const a = await x.start()
+  assert.equal(flag(a), undefined)
+  assert.equal(x.get(a).cc?.autocompact, undefined)
+  assert.doesNotMatch(JSON.stringify(x.opts(a).settings ?? {}), /compact/i) // nothing of ours turns it off either
+  x.ctx.settings.put({ codeAutoCompact: 400_000 }, 'owner')
+  assert.equal(flag(await x.start({ prompt: 'Second' })), '400000')
+  assert.equal(flag(await x.start({ prompt: 'Third', cc: { autocompact: 'auto' } })), 'auto')
+  x.ctx.settings.put({ codeAutoCompact: 0 }, 'owner')
+  x.live(true)
+  await x.start({ prompt: 'Fourth' })
+  assert.ok(!x.pty().argv.includes('--autocompact'))
+  const st = x.pty().settings() // its PreCompact/PostCompact hooks only report a compaction
+  assert.equal(st.autoCompactEnabled, undefined)
+  assert.equal(st.autoCompactWindow, undefined)
+})
+
 p('C31', 'cc.sandbox turns on the sandbox in the session\'s settings', HOLD, async (x) => {
   const id = await x.start({ cc: { sandbox: true } })
   assert.deepEqual(x.opts(id).settings, { sandbox: { enabled: true } })
