@@ -1,8 +1,9 @@
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { envPaths } from '../../config.js'
 import { real } from '../claude-code/realpath.js'
-import { HOME_SECRET_DIRS } from '../claude-code/secretpaths.js'
+import { HOME_SECRET_DIRS, under } from '../claude-code/secretpaths.js'
 
 /**
  * The thread's file rules, a named Codex permission profile (`permissions: PROFILE` on thread/start, resume and fork). The old `sandbox: workspace-write` is NOT used:
@@ -22,14 +23,43 @@ export function denyPaths(dataRoot: string, home = os.homedir(), remote = false)
 }
 
 /**
+ * Codex's own install, when it sits inside a denied folder: the standalone installer puts the CLI in `~/.codex/packages/standalone` (`current` -> `releases/<version>`), with only a link in `~/.local/bin`.
+ * Codex re-runs its own binary as the sandbox helper under the thread's profile, so with `~/.codex` denied every thread failed to start (`sandbox-exec: execvp() ... Operation not permitted`, codex 0.177).
+ * Returns the smallest folder that holds every step of the binary's link chain inside a denied folder (verified live: the release folder alone, or it plus the `current` link, is not enough). Read only, like any carve-out.
+ * A binary directly in a denied folder opens just the file, never the folder.
+ */
+export function installPaths(bin: string, denied: string[]): string[] {
+  const hops: string[] = []
+  let p = path.resolve(bin)
+  for (let n = 0; n < 40; n++) {
+    hops.push(p)
+    let to: string
+    try { to = fs.readlinkSync(p) } catch { break }
+    p = path.resolve(path.dirname(p), to)
+  }
+  hops.push(real(p)) // links in the folders above the file (`current`)
+  const inside = [...new Set(hops)].filter((h) => denied.some((d) => under(h, d)))
+  if (!inside.length) return []
+  let dir = path.dirname(inside[0]!)
+  for (const h of inside) while (!under(h, dir) && dir !== path.dirname(dir)) dir = path.dirname(dir)
+  return dir === path.dirname(dir) || denied.some((d) => under(d, dir)) ? inside : [dir]
+}
+
+/** The standalone installer's folder on another computer, where the link chain cannot be read from here. Binaries only. */
+const REMOTE_INSTALL = ['.codex', 'packages', 'standalone']
+
+/**
  * The thread `config` that defines and selects the profile. `readable`: paths inside a denied folder that stay readable (never writable), the scratch session's own git dir: its `.git` is a gitfile
  * into <dataRoot>/code-scratch-git, and Codex's `git status` needs to read it. A more specific path wins over its denied parent (verified live). The scratch root itself is not denied: a scratch session's folder is its project root.
- * `~/.codex/tmp` is the one exception inside the denied `~/.codex`: it must be `write` (not `read`, verified live on 0.172) because Codex execs its sandbox helper from there.
+ * `~/.codex/tmp` is an exception inside the denied `~/.codex`: it must be `write` (not `read`, verified live on 0.172) because Codex execs its sandbox helper from there.
+ * `bin`: the Codex binary this server runs; its install folder stays readable when it is inside a denied one (installPaths).
  */
-export function profileConfig(dataRoot: string, home?: string, readable: string[] = [], remote = false): Record<string, unknown> {
+export function profileConfig(dataRoot: string, home?: string, readable: string[] = [], remote = false, bin?: string): Record<string, unknown> {
   const codexTmp = remote ? path.posix.join(home ?? '', '.codex', 'tmp') : path.join(home ?? os.homedir(), '.codex', 'tmp')
+  const denied = denyPaths(dataRoot, home, remote)
+  const install = remote ? [path.posix.join(home ?? '', ...REMOTE_INSTALL)] : bin ? installPaths(bin, denied) : []
   return {
     default_permissions: PROFILE,
-    permissions: { [PROFILE]: { filesystem: { ':root': 'read', ':project_roots': { '.': 'write' }, ':tmpdir': 'write', ...Object.fromEntries(denyPaths(dataRoot, home, remote).map((p) => [p, 'none'])), [codexTmp]: 'write', ...Object.fromEntries(readable.flatMap((p) => [p, real(p)]).map((p) => [p, 'read'])) } } },
+    permissions: { [PROFILE]: { filesystem: { ':root': 'read', ':project_roots': { '.': 'write' }, ':tmpdir': 'write', ...Object.fromEntries(denied.map((p) => [p, 'none'])), [codexTmp]: 'write', ...Object.fromEntries([...install, ...readable.flatMap((p) => [p, real(p)])].map((p) => [p, 'read'])) } } },
   }
 }

@@ -335,6 +335,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   async function boot(): Promise<void> {
     const useGlobal = config(ctx).codexGlobalSetup === true
     let srv: Wire
+    let localBin: string | undefined // the binary this server runs: its install folder stays readable in the profile (profile.ts installPaths)
     if (away) {
       // Another computer: its own `codex`, its own sign-in, its own HOME. Only the folder (cwd) and the Tabs profile are ours.
       const label = machineLabel(ctx, away)
@@ -347,6 +348,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       const ln = await launchOfAsync(ctx, rec) // the owner's CLI path, environment and arguments for Codex and this account
       const bin = ln.bin ?? deps.resolve()
       if (!bin) throw new Error(NOT_INSTALLED)
+      localBin = bin
       tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
       fs.rmSync(tmp, { recursive: true, force: true })
       fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
@@ -393,7 +395,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       // The owner's approved servers (code-mcp, already filled in by the runner): on for this thread, over a global one of the same name.
       const shared = away ? {} : Object.fromEntries(Object.entries((options.mcpServers ?? {}) as Record<string, { url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> }>).filter(([n, v]) => n !== BROWSER_SERVER && !dropped.has(n) && (v.url || v.command)).map(([n, v]) => [n, { ...(v.url ? { url: v.url, http_headers: v.headers ?? {} } : { command: v.command, args: v.args ?? [], env: v.env ?? {} }), enabled: true }]))
       const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...shared, ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
-      const tc = { ...(away ? profileConfig(ctx.cfg.dataRoot, awayHome, [], true) : profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : [])), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
+      const tc = { ...(away ? profileConfig(ctx.cfg.dataRoot, awayHome, [], true) : profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : [], false, localBin)), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: originOf(rec) === 'user' ? OWNER_GIT_NOTE : GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.

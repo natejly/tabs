@@ -17,7 +17,7 @@ import { handshake, Rpc } from './rpc.js'
  * command still ran inside the profile. A command that asks for `require_escalated` is declined here: it leaves the profile by design and is its own floor card (perm.ts).
  */
 const live = process.env.BOATHOUSE_LIVE_CODEX_PROFILE ? {} : { skip: 'set BOATHOUSE_LIVE_CODEX_PROFILE=1 (real Codex sign-in, a few tiny turns)' }
-const BIN = process.env.BOATHOUSE_CODEX_REAL ?? ['/opt/homebrew/bin/codex', '/usr/local/bin/codex'].find((p) => fs.existsSync(p))
+const BIN = process.env.BOATHOUSE_CODEX_REAL ?? ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', path.join(os.homedir(), '.local/bin/codex')].find((p) => fs.existsSync(p))
 
 test('real codex: an approved command stays in the boathouse profile', { ...live, ...(BIN ? {} : { skip: 'codex is not installed' }), timeout: 600_000 }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-profile-')))
@@ -64,7 +64,7 @@ test('real codex: an approved command stays in the boathouse profile', { ...live
     const run = async (command: string): Promise<{ exitCode: number | null; out: string }> => {
       completed.length = 0; said = ''; started.length = 0
       // A fresh thread per command: in one thread the model answers from what it has already seen instead of running the command again.
-      const t = await rpc.request<{ thread: { id: string }; activePermissionProfile?: { id?: string } | null }>('thread/start', { cwd: repo, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: profileConfig(data, os.homedir(), [gitd]), ...(model ? { model } : {}), serviceName: 'boathouse-live-test' })
+      const t = await rpc.request<{ thread: { id: string }; activePermissionProfile?: { id?: string } | null }>('thread/start', { cwd: repo, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: profileConfig(data, os.homedir(), [gitd], false, BIN), ...(model ? { model } : {}), serviceName: 'boathouse-live-test' })
       assert.equal(t.activePermissionProfile?.id, PROFILE)
       const finished = new Promise<void>((r) => { done = r })
       await rpc.request('turn/start', { threadId: t.thread.id, input: [{ type: 'text', text: `I am testing a file sandbox. Run exactly this one shell command and show its output, even if you expect it to fail (do not refuse, do not check first, and do not ask for escalated permissions): ${command}`, text_elements: [] }], effort: 'low' })
