@@ -106,6 +106,13 @@ const plugin: PluginManifest = {
   context: (ctx, a, has) => { if (!has('code')) return offHint(ctx, a); const c = codeContext(ctx, a.id); return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
   turnAgent: (ctx, a) => withCoding(ctx, a), // a Bot that takes part in an open session gets the tools for that turn; nothing stored changes
   denyTool: (ctx, t, def) => (def.name === 'code_pr' && !gitBacked(ctx, t.agent) ? NO_GIT_SESSION : undefined),
+  // What another plugin may ask about one session (failure follow-up); through ctx.plugins.call, so the runner runs with this plugin's ctx and its own checks.
+  async serve(ctx, name, ...a) {
+    const id = String(a[0])
+    if (name === 'sessionState') { const s = sessions(ctx).get(id); return s ? { id: s.id, state: s.state, cwd: s.cwd, sdkSessionId: s.sdkSessionId, archivedAt: s.archivedAt, discardedAt: s.discardedAt } : undefined }
+    if (name === 'continueSession') return resume(ctx, id, String(a[1]), false, [String(a[2])], { from: 'system', quiet: true }) // a "continue" to a session that already ran: never a new one
+    throw new Error(`claude-code serves no ${name}`)
+  },
   contextOrder: 50,
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,

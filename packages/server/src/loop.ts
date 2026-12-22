@@ -1356,6 +1356,7 @@ export class Loop {
       const err = describeApiError(e)
       recordError(e, { source: 'loop', scope: 'turn', botId: t.tAgentId, fields: { code: err.code } }) // redacted; also logs and reaches errors.jsonl
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
+      this.turnFailed(t, source, err.message, err.code, m?.messageId)
       return ''
     } finally {
       if (!side && !this.detachedTurns.has(signal) && !this.otherThreadMarker(t)) kvSet(ctx.db, inflight, '') // a detached turn leaves the newer run's marker alone
@@ -1439,7 +1440,37 @@ export class Loop {
     this.ctx.audit.log(auditKind, t.agent.id, { ...data, source: o.source ?? 'user' })
     if (o.quiet) throw Object.assign(new Error(message), { code: auditKind })
     this.ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code: auditKind }, t.author)
+    if (!o.child) this.turnFailed(t, o.source ?? 'user', message, auditKind, o.messageId)
     return finalText
+  }
+
+  /** Plugin `turnFailed` hooks, after the error card is in the chat. */
+  private turnFailed(t: Target, source: Initiator, message: string, code: string | undefined, messageId: string | undefined): void {
+    const own = t.tAgentId === t.agent.id && t.tSessionId === t.agent.currentSessionId && t.mSessionId === t.tSessionId
+    let history = 0
+    try { history = this.ctx.msgs.load(t.mSessionId).length } catch { /* a closing database */ }
+    for (const p of this.ctx.plugins.list()) {
+      try { p.turnFailed?.(this.ctx, { agentId: t.tAgentId, sessionId: t.tSessionId, own, source, message, ...(code ? { code } : {}), ...(messageId ? { messageId } : {}), history }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnFailed failed: ${errMsg(e)}`) }
+    }
+  }
+
+  /**
+   * Runs again the turn of a Bot's own chat that ended on an error with its message still unanswered: the history ends with a user message and is exactly
+   * as long as when it failed (`history`), so nothing has happened in the chat since. Only the model call is made again: finished tools are never re-run, and
+   * every gate, approval, budget and Stop check applies as on any turn. An owner turn runs as a task turn unless the owner asked (`by`): nobody is at the keyboard.
+   * Returns the run's end, or undefined when nothing was started (busy, Stop all, answered, or the chat moved on).
+   */
+  retryUnanswered(agentId: string, source: Initiator, history: number, by?: 'owner'): Promise<void> | undefined {
+    const { ctx } = this
+    const agent = ctx.agents.get(agentId)
+    if (!agent || agent.kind !== 'bot' || ctx.settings.get().halted || this.isBusy(agentId) || this.runs.has(agent.currentSessionId)) return undefined
+    const msgs = ctx.msgs.load(agent.currentSessionId)
+    if (msgs.length !== history || msgs[msgs.length - 1]?.role !== 'user') return undefined
+    const run = new Run(agentId, agent.currentSessionId)
+    run.resume = { source: resumeSource(source, by === 'owner'), ...(source === 'user' ? { plain: true } : {}) }
+    this.runs.set(run.sid, run)
+    ctx.audit.log('retry_unanswered', agentId, { source, by: by ?? 'auto' })
+    return (run.done = this.drain(agentId, run))
   }
   /**
    * The manual tool loop over an existing session whose last message is a user message.
@@ -1717,6 +1748,7 @@ export class Loop {
         end.reason = code as TurnEndReason
         if (quiet) throw new Error(message)
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code }, t.author)
+        if (!o.child) this.turnFailed(t, source, message, code, o.messageId)
         return carry + finalText
       }
 

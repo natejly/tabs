@@ -218,6 +218,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   client?: { desktop?: string; ios?: 'generic' | 'bespoke' }
   /** A Bot finished a turn in its own chat (not a quiet run). `text` is its final reply ('' when it said nothing). Errors are logged, not fatal. */
   turnDone?(ctx: Ctx, e: TurnDone): void
+  /** A turn ended on an error card (a thrown failure, a halt, a refusal or a cut-off), never a Stop and never a quiet run (those fail their task or routine). Asked of every registered plugin. Sync; errors are logged, not fatal. `turnDone` may still follow for the same `messageId`. */
+  turnFailed?(ctx: Ctx, e: TurnFailed): void
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   /**
@@ -357,6 +359,21 @@ export interface TurnDone {
   outcomeReasons?: string[]
   /** Names of the tool calls that finished OK this turn, in order; absent for plain chat. */
   tools?: string[]
+}
+export interface TurnFailed {
+  /** The chat the error card was posted in. */
+  agentId: string
+  sessionId: string
+  /** It is the Bot's own open chat (not a thread a plugin drives, not a side turn): the only kind `ctx.loop.retryUnanswered` runs again. */
+  own: boolean
+  source: Initiator
+  /** The card's words (already safe to show) and its code ('overloaded', 'network', 'timeout', 'rate_limited', 'auth', 'config', 'budget', 'halted', 'refusal', ...). */
+  message: string
+  code?: string
+  /** The message that started the turn; absent on a resumed turn. */
+  messageId?: string
+  /** Messages in the model history when it failed: `retryUnanswered` runs only while this is unchanged. */
+  history: number
 }
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */
