@@ -48,10 +48,11 @@ const screenagent: PluginManifest = {
    * The owner's entry: `/screenagent <task>` typed in a Bot's chat on any client (or sent by POST /api/screenagent/runs). The task is kept as typed,
    * and the Bot is told to start it; the run then lives in that turn, so approvals, Stop and the transcript are the turn's own.
    */
-  turnRoute(ctx, { agent, req, initiator }) {
+  turnRoute(ctx, { agent, req, initiator, busy }) {
     if (initiator !== 'user' || !enabled(ctx)) return undefined
     const task = commandTask(req.text)
-    if (!task) return undefined
+    // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start.
+    if (!task || busy) return undefined
     const no = refusal(ctx, agent)
     if (no) return { note: `The owner typed a /screenagent command, but it cannot start: ${no.message} Tell them that in one sentence and do nothing else.` }
     expectRun(ctx, agent, task, req.messageId)

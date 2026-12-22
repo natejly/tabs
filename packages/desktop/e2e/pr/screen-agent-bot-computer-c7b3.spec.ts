@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, openBotChat, SHOWN_CHAT, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 /**
  * Screen agent: off until the Labs switch is on; then `/screenagent <task>` in a Bot's chat posts a run card the owner can follow.
@@ -21,15 +22,14 @@ test('Screen agent is off by default, turns on in Labs, and /screenagent posts a
   writeFileSync(env.fakeScript, JSON.stringify({ ff: { match: 'e2e ff press', tool: 'screenagent_run', input: { task: 'paraphrased' } }, ...JSON.parse(before) }, null, 2))
   try {
     const bots = (await (await call(env, 'GET', '/api/agents')).json()) as { id: string; name: string }[]
-    const bot = bots.find((a) => a.name === 'Bot 03')!
+    const bot = bots.find((a) => a.name === 'Bot 11')!
     // Off: the API refuses and says where the switch is.
     const off = await call(env, 'POST', '/api/screenagent/runs', { agentId: bot.id, task: 'e2e ff press the button' })
     expect(off.status).toBe(403)
     expect(((await (await call(env, 'GET', '/api/screenagent/runs')).json()) as { runs: unknown[] }).runs).toEqual([])
 
     // Settings > Labs: the switch is there, off, and turns it on.
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.locator('.set-nav').getByRole('tab', { name: 'Labs', exact: true }).click()
+    await openSettingsPage(page, 'Labs')
     const row = page.locator('[data-setting="labs.screenagent"]')
     await expect(row).toContainText('Screen agent (unverified)')
     const sw = row.getByRole('switch')
@@ -39,7 +39,8 @@ test('Screen agent is off by default, turns on in Labs, and /screenagent posts a
     await expect.poll(async () => ((await (await call(env, 'GET', '/api/settings')).json()) as { plugins?: { screenagent?: { enabled?: boolean } } }).plugins?.screenagent?.enabled).toBe(true)
 
     // The owner's command, typed in the Bot's own chat.
-    await openBotChat(page, 'Bot 03')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await openBotChat(page, 'Bot 11')
     await send(page, '/screenagent e2e ff press the button')
     const chat = page.locator(`${SHOWN_CHAT} .transcript:visible`)
     const card = chat.getByLabel('Screen agent run')

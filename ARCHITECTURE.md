@@ -88,3 +88,4 @@ Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MI
 - `docs/ui-rules.md`, `docs/guide/`, `docs/skills/`: UI rules; the in-app guide and skills shipped with the app.
 - `docs/ios-parity.md`, `ios/SETUP.md`: iOS status and device setup.
 - `docs/local-fallbacks.md`: bundled whisper and llama.cpp fallbacks.
+- `docs/screen-agent.md`: the screen agent for Bot computers (the `screenagent` plugin, off by default).

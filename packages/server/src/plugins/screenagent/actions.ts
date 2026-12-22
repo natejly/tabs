@@ -67,7 +67,8 @@ export function toComputer(cmd: Command, scale = 1): ComputerInput[] {
   }
 }
 
-const short = (t: string): string => (t.length > 24 ? `${t.slice(0, 24)}…` : t)
+/** Typed text on one line: shortened, with line breaks spelled out. */
+const short = (t: string): string => { const one = t.replace(/\n/g, '\\n').replace(/\t/g, '\\t'); return one.length > 24 ? `${one.slice(0, 24)}…` : one }
 
 /** A command in plain words for the owner's step list. Typed text is shortened, as on the computer tool's own cards. */
 export function describe(cmd: Command): string {
