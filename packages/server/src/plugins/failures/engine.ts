@@ -1,0 +1,342 @@
+// The life of a failure: recorded once, retried only when that is safe, shown to the owner, reminded at growing gaps, and closed for good when it is fixed, dismissed or cancelled.
+import type { InboxAction, InboxPublish } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { wakeFailed, wakeLimitedUntil, wakeRuns } from '../../errors.js'
+import { clean } from '../../inbox.js'
+import { log } from '../../log.js'
+import { redactSecrets } from '../../redact.js'
+import { errMsg, HttpError, uid } from '../../util.js'
+import { clear as clearPush, push } from '../notify/push.js'
+import type { Diagnosis } from './classify.js'
+import { cardId, ID, isLive, issues, liveIssues, pushId, type Issue } from './store.js'
+
+/** All timings. Retries are few and spaced further apart each time; reminders too, and they end. */
+export const POLICY = {
+  /** Wait before automatic retry 1, 2, 3 of a turn whose model call failed. No fourth. */
+  turnRetryMs: [30_000, 2 * 60_000, 10 * 60_000],
+  /** The same for a coding session whose provider kept failing (its runner already tried at short gaps). */
+  codingRetryMs: [2 * 60_000, 10 * 60_000, 30 * 60_000],
+  /** A planned retry that could not start within this long of its time (the Bot was busy, the app was off) is dropped: the owner may have moved on. */
+  staleMs: 30 * 60_000,
+  /** A job's Bot is woken with the failure: it gets this long before the owner gets a card. */
+  taskGraceMs: 10 * 60_000,
+  /** Reminders after the first card. After the last one the card stays, without more reminders. */
+  followUpMs: [3600_000, 4 * 3600_000, 24 * 3600_000, 72 * 3600_000],
+  snoozeMs: { snooze: 3600_000, 'snooze-day': 24 * 3600_000 } as Record<string, number>,
+  /** Closed issues are kept this long (the list shows what was fixed), then deleted. */
+  keepClosedMs: 7 * 86_400_000,
+}
+
+type PushMsg = { title?: string; message: string; click?: string; id?: string }
+export interface CodeState { id: string; state: string; cwd: string; sdkSessionId?: string; archivedAt?: number; discardedAt?: number }
+/** Test seams: the clock, the phone push, and the coding plugin (asked through `ctx.plugins.call`, so its runner runs with its own ctx and checks). */
+export const env = {
+  now: (): number => Date.now(),
+  push: (ctx: Ctx, agentId: string, m: PushMsg): Promise<unknown> => push(ctx, agentId, m),
+  clearPush: (ctx: Ctx, id: string): Promise<unknown> => clearPush(ctx, id),
+  codeSession: (ctx: Ctx, id: string): Promise<CodeState | undefined> => ctx.plugins.call<CodeState | undefined>('claude-code', 'sessionState', id),
+  resumeSession: (ctx: Ctx, id: string, prompt: string, cwd: string): Promise<unknown> => ctx.plugins.call('claude-code', 'continueSession', id, prompt, cwd),
+}
+
+export const CODING_CONTINUE = 'The model provider kept failing and has had time to recover. Continue where you left off. Check what is already done before repeating a step.'
+
+export interface Failure {
+  id: string
+  agentId: string
+  kind: Issue['kind']
+  subject: string
+  diag: Diagnosis
+  message: string
+  /** Identity of this one failure: the same event again is not a second failure. */
+  eventId: string
+  code?: string
+  /** How long the owner's card waits (someone else is already dealing with it). */
+  grace?: number
+  extra?: Partial<Pick<Issue, 'sessionId' | 'own' | 'source' | 'history' | 'unanswered' | 'messageId' | 'taskId' | 'taskTitle' | 'redo' | 'ref'>>
+}
+
+const snoozed = (i: Issue, now: number): boolean => i.snoozedUntil !== undefined && now < i.snoozedUntil
+const retryDelays = (i: Issue): number[] => (i.kind === 'turn' ? POLICY.turnRetryMs : i.kind === 'coding' ? POLICY.codingRetryMs : [])
+/** A turn can be run again only as the exact unanswered message that failed, in the Bot's own chat. */
+const turnRunnable = (i: Issue): boolean => i.kind === 'turn' && !!i.own && !!i.unanswered && i.history !== undefined && !!i.sessionId
+
+/**
+ * May Tabs run it again with nobody asking? Only a passing provider failure, only where the model call is all that is repeated (a turn's unanswered
+ * message, a coding session's continue), never after a Stop, under Stop all or "Ask first", and never a background job: that may have sent or changed something.
+ */
+export function mayAuto(ctx: Ctx, i: Issue): boolean {
+  if (i.noAuto || i.retryRule !== 'auto' || i.retries >= retryDelays(i).length) return false
+  const s = ctx.settings.get()
+  if (s.halted || s.autonomy === 'careful' || ctx.agents.get(i.agentId)?.autonomy === 'careful') return false
+  if (i.kind === 'turn') return turnRunnable(i) && wakeRuns(ctx, i.agentId, 'task') && !wakeLimitedUntil(ctx, i.agentId, 'task')
+  return i.kind === 'coding' && !!i.ref
+}
+
+/** The owner's Try again: allowed wherever running it again repeats nothing, and never for a denial, a refusal or a Bot that was going in circles. */
+export function ownerCanRetry(i: Issue): boolean {
+  if (i.retryRule === 'never') return false
+  return i.kind === 'turn' ? turnRunnable(i) : i.kind === 'coding' ? !!i.ref : !!i.redo && !!i.taskId
+}
+
+function plan(ctx: Ctx, i: Issue, now: number, grace: number): void {
+  if (mayAuto(ctx, i)) { i.retryAt = now + retryDelays(i)[i.retries]!; return }
+  delete i.retryAt
+  if (!i.notifiedAt) i.notifyAt = Math.min(i.notifyAt ?? Infinity, now + grace)
+}
+
+/** Counts a failure. The same event twice is one failure; a failure of something already open adds to it instead of opening a second issue. */
+export function record(ctx: Ctx, f: Failure, now = env.now()): Issue {
+  const coll = issues(ctx)
+  const cur = coll.get(f.id)
+  const prev = cur && isLive(cur) ? cur : undefined // a closed one that fails again is a new problem
+  if (prev?.status === 'open' && prev.seen.includes(f.eventId)) return prev
+  const d = f.diag
+  const i: Issue = {
+    id: f.id, agentId: f.agentId, kind: f.kind, status: 'open', subject: f.subject,
+    cause: d.cause, label: d.label, why: d.why, next: d.next, retryRule: d.retry, ...(d.navigate ? { navigate: d.navigate } : {}), ...(f.code ? { code: f.code } : {}),
+    message: clean(redactSecrets(f.message), 300),
+    failures: (prev?.failures ?? 0) + 1, retries: prev?.retries ?? 0, seen: [...(prev?.seen ?? []), f.eventId].slice(-20),
+    firstAt: prev?.firstAt ?? now, lastAt: now, followUps: prev?.followUps ?? 0,
+    ...(prev?.noAuto ? { noAuto: true } : {}), ...(prev?.notifyAt !== undefined ? { notifyAt: prev.notifyAt } : {}), ...(prev?.notifiedAt !== undefined ? { notifiedAt: prev.notifiedAt } : {}),
+    ...(prev?.followUpAt !== undefined ? { followUpAt: prev.followUpAt } : {}), ...(prev?.snoozedUntil !== undefined ? { snoozedUntil: prev.snoozedUntil } : {}),
+    ...f.extra,
+  }
+  plan(ctx, i, now, f.grace ?? 0)
+  coll.put(i)
+  if (i.notifiedAt && !snoozed(i, now)) publish(ctx, i) // the open card shows the new count; no second push
+  return i
+}
+
+export const titleOf = (i: Issue): string => `${i.subject} failed: ${i.label}`
+export function summaryOf(i: Issue): string {
+  const count = i.failures === 1 ? 'Failed once' : `Failed ${i.failures} times`
+  const auto = i.retries ? ` (${i.retries} automatic ${i.retries === 1 ? 'retry' : 'retries'})` : ''
+  const next = i.retryAt ? `Tabs tries again at ${new Date(i.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+    : i.retryRule === 'auto' && ownerCanRetry(i) ? 'Tabs stopped retrying by itself. Try again when you are ready.'
+      : i.retryRule === 'auto' ? 'Send the message again when you are ready.' : i.next
+  const still = i.followUps ? 'Still not resolved. ' : ''
+  const detail = (i.cause === 'exit' || i.cause === 'unknown' || i.cause === 'provider') && i.message && i.message !== i.why ? ` Last report: ${i.message.slice(0, 90)}` : ''
+  return `${still}${i.why} ${count}${auto}. ${next}${detail}`
+}
+
+function actionsOf(i: Issue): InboxAction[] {
+  return [
+    ...(ownerCanRetry(i) ? [{ id: 'retry', label: 'Try again', style: 'primary' as const }] : []),
+    ...(i.kind !== 'turn' ? [{ id: 'investigate', label: 'Have the Bot look into it' }] : []),
+    ...(i.navigate ? [{ id: 'fix', label: 'Open Settings', navigate: i.navigate }] : []),
+    { id: 'snooze', label: 'Remind me in 1 hour' }, { id: 'snooze-day', label: 'Remind me tomorrow' }, { id: 'dismiss', label: 'Dismiss' },
+  ]
+}
+
+/** The card for an issue. One id per issue, so publishing again updates it; a new reminder number posts it afresh. */
+export const cardOf = (ctx: Ctx, i: Issue): InboxPublish => ({
+  id: cardId(i.id), pluginId: ID, agentId: i.agentId, kind: 'info', title: titleOf(i), summary: summaryOf(i), href: `chat/${i.agentId}`, actionable: true,
+  revision: String(i.followUps), actions: actionsOf(i), createdAt: i.firstAt,
+})
+
+function publish(ctx: Ctx, i: Issue): void {
+  try { ctx.inbox.publish(cardOf(ctx, i)) } catch (e) { log.warn('failures', `[failures] card not posted: ${errMsg(e)}`) }
+}
+
+/** The first card or a reminder. The issue is saved first: a crash before the card or the push loses one reminder, it never sends one twice. */
+function notify(ctx: Ctx, i: Issue, now: number, reminder: boolean): void {
+  if (reminder) i.followUps++
+  i.notifiedAt ??= now
+  delete i.notifyAt
+  delete i.snoozedUntil
+  const gap = POLICY.followUpMs[i.followUps]
+  if (gap === undefined) delete i.followUpAt
+  else i.followUpAt = now + gap
+  issues(ctx).put(i)
+  publish(ctx, i)
+  try { void env.push(ctx, i.agentId, { title: titleOf(i), message: summaryOf(i), click: `boathouse://chat/${i.agentId}`, id: pushId(i.id) }).catch(() => {}) } catch { /* no push set up */ }
+}
+
+function close(ctx: Ctx, i: Issue, status: 'resolved' | 'dismissed' | 'cancelled', note: string, now: number, carded = false): void {
+  const told = i.notifiedAt !== undefined
+  i.status = status
+  i.closedAt = now
+  i.note = note
+  delete i.retryAt; delete i.notifyAt; delete i.followUpAt; delete i.snoozedUntil
+  issues(ctx).put(i)
+  if (!carded) try { ctx.inbox.retract(cardId(i.id), note) } catch { /* no card */ }
+  if (told) try { void env.clearPush(ctx, pushId(i.id)).catch(() => {}) } catch { /* no push set up */ }
+  ctx.audit.log('failure_closed', i.agentId, { id: i.id, status, failures: i.failures, retries: i.retries })
+}
+export const resolve = (ctx: Ctx, i: Issue, note = 'Resolved', now = env.now()): void => { if (isLive(i)) close(ctx, i, 'resolved', note, now) }
+/** Cancelled work is final: no retry, no card, no reminder. Only a new failure of a new run opens a new issue. */
+export const cancel = (ctx: Ctx, i: Issue, note = 'Stopped', now = env.now()): void => { if (isLive(i)) close(ctx, i, 'cancelled', note, now) }
+
+/** It is running again (whoever started it): quiet until it ends one way or the other. */
+export function running(ctx: Ctx, i: Issue, now = env.now()): void {
+  i.status = 'retrying'
+  i.retryStartedAt = now
+  delete i.retryAt
+  issues(ctx).put(i)
+}
+
+/** Tabs stops retrying this by itself; the owner still sees it and can try again. */
+function giveUp(ctx: Ctx, i: Issue, now: number): void {
+  i.noAuto = true
+  i.status = 'open'
+  delete i.retryAt
+  if (!i.notifiedAt) i.notifyAt = now
+  issues(ctx).put(i)
+}
+
+/** Stop all / Stop this Bot: every pending automatic retry is dropped. The issues stay visible. Returns how many retries were dropped. */
+export function dropRetries(ctx: Ctx, agentId?: string, now = env.now()): number {
+  let n = 0
+  for (const i of liveIssues(ctx)) {
+    if ((agentId && i.agentId !== agentId) || i.noAuto) continue
+    i.noAuto = true
+    if (i.retryAt !== undefined) { n++; delete i.retryAt; if (!i.notifiedAt) i.notifyAt = now }
+    issues(ctx).put(i)
+  }
+  return n
+}
+
+/** A retried turn's run ended without a new failure being reported: answered means fixed, anything else goes back to the owner. */
+function settleTurn(ctx: Ctx, id: string): void {
+  try {
+    const i = issues(ctx).get(id)
+    if (!i || i.status !== 'retrying') return // it failed again (already counted), or was stopped
+    if (ctx.msgs.last(i.sessionId!)?.role === 'assistant') return resolve(ctx, i)
+    delete i.history
+    giveUp(ctx, i, env.now())
+  } catch { /* the database closed under a late run */ }
+}
+
+function startTurn(ctx: Ctx, i: Issue, now: number, by?: 'owner'): boolean {
+  const done = ctx.loop.retryUnanswered(i.agentId, i.source ?? 'task', i.history!, by)
+  if (!done) return false
+  if (!by) i.retries++
+  delete i.history // used: only a new failure report makes it runnable again
+  running(ctx, i, now)
+  const n = retryDelays(i).length
+  ctx.tx.add(i.agentId, i.sessionId!, { kind: 'notice', text: by ? 'Trying the failed reply again.' : `The last reply failed (${i.label}). Trying again by itself (${i.retries} of ${n}).` })
+  ctx.audit.log('failure_retry', i.agentId, { id: i.id, kind: i.kind, by: by ?? 'auto', retry: i.retries, cause: i.cause })
+  void done.then(() => settleTurn(ctx, i.id), () => settleTurn(ctx, i.id))
+  return true
+}
+
+async function startCoding(ctx: Ctx, i: Issue, now: number, by?: 'owner'): Promise<boolean> {
+  const rec = i.ref ? await env.codeSession(ctx, i.ref) : undefined
+  if (!rec || rec.state !== 'failed' || !rec.sdkSessionId || rec.archivedAt || rec.discardedAt) return false
+  const ask = await env.resumeSession(ctx, rec.id, CODING_CONTINUE, rec.cwd) // the runner's own checks apply: plugin on, not halted, memory, one worker per worktree
+  if (ask) return false
+  const cur = issues(ctx).get(i.id)
+  if (!cur || !isLive(cur)) return true // closed while the session started: it runs, and nothing more is ours to do
+  if (!by) cur.retries++
+  running(ctx, cur, now)
+  ctx.audit.log('failure_retry', cur.agentId, { id: cur.id, kind: cur.kind, by: by ?? 'auto', retry: cur.retries, cause: cur.cause })
+  return true
+}
+
+async function autoRetry(ctx: Ctx, i: Issue, now: number): Promise<void> {
+  if (!mayAuto(ctx, i) || now - i.retryAt! > POLICY.staleMs) return giveUp(ctx, i, now) // a setting changed since it was planned (Stop all, Ask first, the model), or its time is long past
+  if (i.kind === 'turn') {
+    if (startTurn(ctx, i, now)) return
+    delete i.history // the chat moved on: this message is no longer the unanswered one
+    return giveUp(ctx, i, now)
+  }
+  let ok = false
+  try { ok = await startCoding(ctx, i, now) } catch (e) { log.warn('failures', `[failures] ${i.id} not resumed: ${errMsg(e)}`) }
+  if (!ok) { const cur = issues(ctx).get(i.id); if (cur && cur.status === 'open') giveUp(ctx, cur, now) }
+}
+
+/** What the world says about an issue, for the cases no event reports. Returns false when it closed or is running. */
+async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
+  if (i.kind === 'turn') {
+    if (!ctx.agents.get(i.agentId)) { cancel(ctx, i, 'The Bot is gone', now); return false }
+    if (ctx.loop.isBusy(i.agentId)) return false // on a turn right now: its end says more than a card would
+    if (i.status === 'retrying') { settleTurn(ctx, i.id); return issues(ctx).get(i.id)?.status === 'open' }
+    if (i.unanswered && i.sessionId && ctx.msgs.last(i.sessionId)?.role === 'assistant') { resolve(ctx, i, 'Resolved', now); return false } // answered by a run that reports no turn end (a resume)
+    return true
+  }
+  if (i.kind === 'coding') {
+    const rec = i.ref ? await env.codeSession(ctx, i.ref) : undefined
+    const cur = issues(ctx).get(i.id) // the question was asked across an await
+    if (!cur || !isLive(cur)) return false
+    i = cur
+    if (!rec || rec.archivedAt || rec.discardedAt) { cancel(ctx, i, 'The session is gone', now); return false }
+    if (rec.state === 'stopped') { cancel(ctx, i, 'Stopped', now); return false }
+    if (rec.state === 'idle' || rec.state === 'waiting') { resolve(ctx, i, 'Resolved', now); return false } // its turn ended well, or it is asking the owner something
+    if (rec.state === 'running' || rec.state === 'queued') { if (i.status === 'open') running(ctx, i, now); return false }
+    if (i.status === 'retrying' && now - (i.retryStartedAt ?? 0) > 60_000) giveUp(ctx, i, now) // failed again without a report
+    return i.status === 'open'
+  }
+  return i.status === 'open'
+}
+
+/** One pass: settle, retry what is due, post what is due. Driven by the plugin job (every 15 s); `now` is a parameter so tests move the clock. */
+export async function tick(ctx: Ctx, now = env.now()): Promise<void> {
+  for (const row of liveIssues(ctx)) {
+    try {
+      let i = row
+      if (!(await sync(ctx, i, now))) continue
+      i = issues(ctx).get(i.id) ?? i
+      if (i.retryAt !== undefined && now >= i.retryAt) {
+        await autoRetry(ctx, i, now)
+        const cur = issues(ctx).get(i.id)
+        if (!cur || cur.status !== 'open') continue
+        i = cur
+      }
+      if (i.retryAt !== undefined) continue // a retry is planned: no card yet, the chat already shows the error
+      if (!i.notifiedAt) { if (i.notifyAt !== undefined && now >= i.notifyAt) notify(ctx, i, now, false) }
+      else if (i.snoozedUntil !== undefined) { if (now >= i.snoozedUntil) notify(ctx, i, now, true) }
+      else if (i.followUpAt !== undefined && now >= i.followUpAt) notify(ctx, i, now, true)
+    } catch (e) { log.error('failures', `[failures] ${row.id}: ${errMsg(e)}`) } // one bad issue does not stop the pass
+  }
+  for (const i of issues(ctx).list()) if (!isLive(i) && now - (i.closedAt ?? i.lastAt) > POLICY.keepClosedMs) issues(ctx).del(i.id)
+}
+
+/**
+ * The owner's buttons. `carded`: the tap came from the card, which closes itself. Throws HttpError when there is nothing to do, and the card then stays.
+ * Try again goes the normal way every time: the loop's turn (gates, approvals, budget, Stop all), the Bot's own tool call for a job, the runner's resume for a session.
+ */
+export async function act(ctx: Ctx, id: string, action: string, o: { carded?: boolean } = {}, now = env.now()): Promise<Issue> {
+  const i = issues(ctx).get(id)
+  if (!i) throw new HttpError(404, 'No such failure')
+  if (!isLive(i)) throw new HttpError(409, 'That is already closed')
+  const shut = (note: string): void => { if (!o.carded) try { ctx.inbox.retract(cardId(i.id), note) } catch { /* no card */ } }
+  if (action === 'dismiss') { close(ctx, i, 'dismissed', 'Dismissed', now, o.carded); return i }
+  if (action in POLICY.snoozeMs) {
+    i.snoozedUntil = now + POLICY.snoozeMs[action]!
+    i.notifiedAt ??= now // snoozed before its first card: the snooze's end is that card
+    delete i.notifyAt
+    issues(ctx).put(i)
+    shut('Snoozed')
+    return i
+  }
+  if (action === 'investigate') {
+    if (i.kind === 'turn') throw new HttpError(400, 'Not a job')
+    if (!ctx.agents.get(i.agentId)) throw new HttpError(409, 'The Bot is gone')
+    // Only Tabs' own words and the job's name go into the prompt: the job's output is untrusted and the Bot reads it through its own tools.
+    const text = `[Tabs] The owner asked you to look into this: ${titleOf(i)}. It has failed ${i.failures === 1 ? 'once' : `${i.failures} times`}. Find the cause first (read its log or status). Do not run again anything that may already have sent or changed something until you have checked what it did. Then fix the cause, take a different safe route, or tell the owner plainly what is blocking you and what you need.`
+    void ctx.loop.sendPrompt({ agentId: i.agentId, messageId: uid(), text, initiator: 'task', why: 'The owner asked the Bot to look into a failure', hidden: true, plain: true }).catch((e) => wakeFailed(ctx, i.agentId, titleOf(i), e))
+    i.followUpAt = now + POLICY.followUpMs[0]!
+    i.notifiedAt ??= now
+    delete i.notifyAt
+    issues(ctx).put(i)
+    shut('Handed to the Bot')
+    return i
+  }
+  if (action === 'retry') {
+    if (i.status === 'retrying') throw new HttpError(409, 'It is already running again')
+    if (!ownerCanRetry(i)) throw new HttpError(409, 'This cannot be run again from here. Tell the Bot what to do instead.')
+    if (i.kind === 'turn') {
+      if (!startTurn(ctx, i, now, 'owner')) throw new HttpError(409, ctx.settings.get().halted ? 'Everything is stopped. Resume first.' : ctx.loop.isBusy(i.agentId) ? 'The Bot is busy. Try again when it is done.' : 'The chat has moved on. Send the message again.')
+    } else if (i.kind === 'coding') {
+      if (!(await startCoding(ctx, i, now, 'owner'))) throw new HttpError(409, 'The session could not be resumed. Open it to see why.')
+    } else {
+      if (!ctx.tasks.retry(i.taskId!)) throw new HttpError(409, 'That job was already run again.')
+      i.redo = false // Tasks allows one Retry per failed job
+      running(ctx, i, now)
+    }
+    shut('Trying again')
+    return issues(ctx).get(i.id) ?? i
+  }
+  if (action === 'fix') return i // an in-app link: the client opens Settings
+  throw new HttpError(400, 'Unknown action')
+}

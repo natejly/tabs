@@ -371,6 +371,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/proactive/config': 'device',
   'POST /api/proactive/sweep': 'device',
   'POST /api/recovery/:id/dismiss': 'device',
+  'POST /api/failures/:id/:action': 'device', // the buttons of a failure card, which a paired phone can already tap; Try again starts a normal turn (every gate applies), never a new kind of work
   'POST /api/routines': 'owner', // A26: a new routine runs unattended under the owner's name
   'DELETE /api/routines/:id': 'owner', // A26
   'PATCH /api/routines/:id': 'mixed',
