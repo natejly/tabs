@@ -398,6 +398,9 @@ export function Sidebar() {
     const close: MenuItem = { label: t('Close'), icon: 'x', danger: true, onSelect: gone }
     return [
       { label: t('Open'), icon: 'globe', onSelect: () => openPin(p) },
+      // A pinned site shows no toolbar: Back and Forward are here for the mouse (they need the page loaded this run).
+      { label: t('Back'), icon: 'chevronLeft', disabled: !webBarOf(itemId)?.nav.back, onSelect: () => webBarOf(itemId)?.act.back() },
+      { label: t('Forward'), icon: 'chevron', disabled: !webBarOf(itemId)?.nav.fwd, onSelect: () => webBarOf(itemId)?.act.forward() },
       { label: t('Reload'), icon: 'routines', onSelect: () => { if (webBarOf(itemId)) webBarOf(itemId)!.act.reload(); else openPin(p) } },
       { label: t('Copy link'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(p.url).then(() => say('Link copied')).catch(() => {}) } },
       { label: t('Rename…'), icon: 'edit', onSelect: () => setRenamingSite(p.id) },

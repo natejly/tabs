@@ -5,7 +5,6 @@
 /* No toolbar: a pinned site reads as an app. Cmd+L brings it over the page's top edge (never taking room from the page) while the owner is in it; it is never hovered open, here or in macOS full screen. */
 .pws-item .wtb { position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: 44px; background: var(--surface, var(--bg)); transform: translateY(-100%); opacity: 0; pointer-events: none; transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease); -webkit-app-region: no-drag; }
 .pws-item[data-bar] .wtb, .pws-item .wtb:focus-within { transform: none; opacity: 1; pointer-events: auto; }
-.native-fs .pws-item .wb-item.web > .web-fs-hot { display: none; }
 .pws-item .web-load { position: absolute; top: 0; left: 0; right: 0; z-index: 7; }
 @media (prefers-reduced-motion: reduce) { .pws-item .wtb { transition: none; } }
 /* The Bot's top row (name pill, Stage and layout buttons) belongs to a chat: a site workspace has none of it. */

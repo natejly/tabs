@@ -53,3 +53,11 @@ test('a session tab current with the Stage hidden still counts as in front for t
   assert.equal(s.scope, '')
   assert.equal(s.closeTarget, 'window')
 })
+
+test('a pinned site in front is a page to the menu bar: Reload is on and Back / Forward follow its history, whatever the Bot tab behind it is', () => {
+  const s = menuStateOf(front(mk('terminal', 'h')), false, false, { back: false, fwd: true }, true)
+  assert.equal(s.hasBrowserTab, true)
+  assert.equal(s.canBack, false)
+  assert.equal(s.canForward, true)
+  assert.equal(menuStateOf(front(mk('terminal', 'h')), false, false, nav).hasBrowserTab, false)
+})
