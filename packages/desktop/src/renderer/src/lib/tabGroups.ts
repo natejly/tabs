@@ -3,6 +3,8 @@ import { useSyncExternalStore } from 'react'
 /**
  * Owner-made tab groups (Chrome-style): a named, coloured, collapsible run of the owner's tabs, kept per Bot (`botId`) in localStorage.
  * Bot-side pages and split pairs are not affected; the strip draws a group where its first member sits (components/BrowserStrip.tsx, GroupBubble.tsx).
+ * That strip is the top rail's tab bar (TopRail.tsx renders it), so a group holds any of the owner's tabs: pages, chats, coding sessions, canvases, panels.
+ * The storage key says "browser" from when the strip held web pages only; it stays, so groups made before survive.
  */
 export const GROUP_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'] as const
 export type GroupColor = (typeof GROUP_COLORS)[number]
@@ -28,8 +30,11 @@ export const groupOf = (gs: readonly TabGroup[], tabId: string): TabGroup | unde
 export function resetTabGroups(reload = false): void { groups = reload ? undefined : []; subs.forEach((f) => f()) }
 
 // Pure edits: each returns the next list (empty groups vanish at commit).
-export const withTab = (gs: readonly TabGroup[], gid: string, tabId: string): TabGroup[] => gs.map((g) => (g.id === gid ? { ...g, tabs: g.tabs.includes(tabId) ? g.tabs : [...g.tabs, tabId] } : { ...g, tabs: g.tabs.filter((t) => t !== tabId) }))
-export const withoutTab = (gs: readonly TabGroup[], tabId: string): TabGroup[] => gs.map((g) => ({ ...g, tabs: g.tabs.filter((t) => t !== tabId) }))
+/** One tab or several (a multi-selection). */
+export type TabIds = string | readonly string[]
+const list = (t: TabIds): readonly string[] => (typeof t === 'string' ? [t] : t)
+export const withTab = (gs: readonly TabGroup[], gid: string, tabId: TabIds): TabGroup[] => { const ids = list(tabId); return gs.map((g) => (g.id === gid ? { ...g, tabs: [...g.tabs, ...ids.filter((t) => !g.tabs.includes(t))] } : { ...g, tabs: g.tabs.filter((t) => !ids.includes(t)) })) }
+export const withoutTab = (gs: readonly TabGroup[], tabId: TabIds): TabGroup[] => { const ids = list(tabId); return gs.map((g) => ({ ...g, tabs: g.tabs.filter((t) => !ids.includes(t)) })) }
 export const patchGroup = (gs: readonly TabGroup[], gid: string, p: Partial<Pick<TabGroup, 'name' | 'color' | 'collapsed'>>): TabGroup[] => gs.map((g) => (g.id === gid ? { ...g, ...p } : g))
 /** Drop members that are no longer tabs (closed pages), and groups left empty. */
 export const prune = (gs: readonly TabGroup[], live: ReadonlySet<string>): TabGroup[] => gs.map((g) => ({ ...g, tabs: g.tabs.filter((t) => live.has(t)) })).filter((g) => g.tabs.length > 0)
@@ -51,16 +56,38 @@ export function dropGroup(gs: readonly TabGroup[], ids: readonly string[], over:
   return g && after && ids.filter((x) => g.tabs.includes(x)).at(-1) === over ? undefined : g
 }
 
+/** The strip order with `members` pulled into one run where the first of them sits (a group made from tabs that were apart). */
+export function gather(ids: readonly string[], members: readonly string[]): string[] {
+  const at = ids.findIndex((x) => members.includes(x))
+  if (at < 0) return [...ids]
+  return [...ids.slice(0, at), ...ids.filter((x) => members.includes(x)), ...ids.slice(at).filter((x) => !members.includes(x))]
+}
+/** The strip order with the whole of group `gid` moved beside the tab `over` (null: to the end). Over a tab of another group it lands before or after that whole group (whichever half it was dropped on), never inside it. */
+export function moveGroup(ids: readonly string[], gs: readonly TabGroup[], gid: string, over: string | null, after = false): string[] {
+  const g = gs.find((x) => x.id === gid)
+  if (!g) return [...ids]
+  if (over !== null && g.tabs.includes(over)) return gather(ids, g.tabs)
+  const run = ids.filter((x) => g.tabs.includes(x)), rest = ids.filter((x) => !g.tabs.includes(x))
+  if (over === null || !rest.includes(over)) return [...rest, ...run]
+  let at = rest.indexOf(over) + (after ? 1 : 0)
+  const host = groupOf(gs, over)
+  if (host) {
+    const m = rest.filter((x) => host.tabs.includes(x))
+    at = m.indexOf(over) + (after ? 0.5 : 0) < m.length / 2 ? rest.indexOf(m[0]!) : rest.indexOf(m.at(-1)!) + 1
+  }
+  return [...rest.slice(0, at), ...run, ...rest.slice(at)]
+}
+
 let seq = 0
-/** A new group holding `tabId`; its colour is the first one not yet used by this Bot's groups. Returns the id. */
-export function newGroup(botId: string, tabId: string): string {
+/** A new group holding `tabId` (or every tab of a selection); its colour is the first one not yet used by this Bot's groups. Returns the id. */
+export function newGroup(botId: string, tabId: TabIds): string {
   const gs = withoutTab(now(), tabId), used = new Set(gs.filter((g) => g.botId === botId).map((g) => g.color))
   const id = `g${Date.now().toString(36)}${seq++}`
-  commit([...gs, { id, botId, name: '', color: GROUP_COLORS.find((c) => !used.has(c)) ?? GROUP_COLORS[gs.length % GROUP_COLORS.length]!, collapsed: false, tabs: [tabId] }])
+  commit([...gs, { id, botId, name: '', color: GROUP_COLORS.find((c) => !used.has(c)) ?? GROUP_COLORS[gs.length % GROUP_COLORS.length]!, collapsed: false, tabs: [...new Set(list(tabId))] }])
   return id
 }
-export const addToGroup = (gid: string, tabId: string): void => commit(withTab(now(), gid, tabId))
-export const removeFromGroup = (tabId: string): void => { if (groupOf(now(), tabId)) commit(withoutTab(now(), tabId)) }
+export const addToGroup = (gid: string, tabId: TabIds): void => commit(withTab(now(), gid, tabId))
+export const removeFromGroup = (tabId: TabIds): void => { if (list(tabId).some((t) => groupOf(now(), t))) commit(withoutTab(now(), tabId)) }
 export const ungroup = (gid: string): void => commit(now().filter((g) => g.id !== gid))
 export const editGroup = (gid: string, p: Partial<Pick<TabGroup, 'name' | 'color' | 'collapsed'>>): void => commit(patchGroup(now(), gid, p))
 /** Called by the strip with the tabs that exist: forgets closed ones. */

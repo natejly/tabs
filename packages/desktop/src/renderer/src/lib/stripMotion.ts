@@ -11,12 +11,19 @@ export function flipDeltas(prev: ReadonlyMap<string, number>, next: ReadonlyMap<
   return out
 }
 
-/** Each tab's left edge in its scroller's content space, so scrolling alone never reads as a move. */
-export function tabLefts(root: HTMLElement): Map<string, number> {
+/** How far a tab is drawn from where it is laid out right now: a slide in flight (playFlip) or the drag's displacement (previewShift). */
+const slideOf = (t: HTMLElement): number => { const tf = getComputedStyle(t).transform; return tf && tf !== 'none' ? new DOMMatrixReadOnly(tf).m41 : 0 }
+
+/**
+ * Each tab's left edge in its scroller's content space, so scrolling alone never reads as a move. It is where the tab is laid out, not where a slide in flight draws it:
+ * a render in the middle of a slide read the moving tabs as moved, restarted them from the wrong side and kept those places, so the next click sent every tab sliding again.
+ * `drawn`: where the tab shows instead (a drop: the slide to the new order starts from the displaced neighbours).
+ */
+export function tabLefts(root: HTMLElement, drawn = false): Map<string, number> {
   const m = new Map<string, number>()
   for (const t of root.querySelectorAll<HTMLElement>('.bs-tab[data-tab-id]')) {
     const box = t.closest<HTMLElement>('.bs-scroll, .bs-bot-list')
-    m.set(t.dataset.tabId!, t.getBoundingClientRect().left + (box?.scrollLeft ?? 0))
+    m.set(t.dataset.tabId!, t.getBoundingClientRect().left + (box?.scrollLeft ?? 0) - (drawn ? 0 : slideOf(t)))
   }
   return m
 }
