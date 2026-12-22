@@ -60,6 +60,8 @@ export type Row =
   | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
   /** An MCP App view the session's server linked to a call. */
   | { kind: 'mcpapp'; seq: number; ref: string; title: string }
+  /** An HTML page the agent published (its html_render tool): a canvas, drawn inline like a Bot's page. */
+  | { kind: 'page'; seq: number; id: string; title: string; version: number; caption?: string }
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
@@ -223,6 +225,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'mcp_app': rows.push({ kind: 'mcpapp', seq: e.seq, ref: e.ref, title: e.title }); break
+      case 'page': rows.push({ kind: 'page', seq: e.seq, id: e.id, title: e.title, version: e.version, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'media': rows.push({ kind: 'media', seq: e.seq, items: e.items, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'result': {
         shown = false

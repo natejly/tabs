@@ -157,6 +157,7 @@ export const oneLine = (e: CodeEvent): string => {
     case 'rewind': return `rewound to turn ${e.to}`
     case 'mcp_app': return `an interactive view: ${e.title}`
     case 'media': return `sent ${e.items.length} file${e.items.length === 1 ? '' : 's'} to the owner`
+    case 'page': return `showed the owner a page: ${e.title.slice(0, 80)}`
   }
 }
 export const SETTLED = new Set(['needs_you', 'ready', 'no_changes', 'failed', 'stopped', 'done'])

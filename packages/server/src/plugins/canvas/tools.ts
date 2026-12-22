@@ -15,7 +15,7 @@ import { dataTitle, MAX_OPS, versioned, type Op } from '../versioned.js'
 import { card as fileCard, find as fileFind, taint } from '../files/tools.js'
 import { readBlob } from '../../uploads/blobs.js'
 import { exportCanvasPdf } from './pdf.js'
-import { embedImages, mimeOf, plain } from './htmlrender.js'
+import { embedImages, mimeOf, plain, type ImageLoader } from './htmlrender.js'
 
 export const MAX_HTML = 1_048_576
 /** An html_render page (inline images included) may be this big; a TSX canvas stays under MAX_HTML. */
@@ -67,6 +67,16 @@ const find = (c: ToolCtx, id: unknown): Canvas => {
 }
 const card = (c: ToolCtx, cv: Canvas) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'canvas', id: cv.id, title: cv.title, version: cv.version }, c.t.author)
 
+/** html_render's core, shared by the Bot tool below and a coding session's own (claude-code/sessiontools.ts): embed pictures, cap the size, write a version. `base` = a new version of that page. */
+export function publishHtml(ctx: Ctx, o: { agentId: string; title: string; html: string; load: ImageLoader; source?: string; base?: Canvas }): { cv: Canvas; text: string } {
+  const r = embedImages(o.html, o.load)
+  if (Buffer.byteLength(r.html) > MAX_RENDER) throw new Error(`The page is too large (max ${MAX_RENDER / 1_048_576} MiB, pictures included)`)
+  const now = Date.now()
+  const src = o.source ? { source: o.source } : {}
+  const cv = writeVersion(ctx, o.base ? { ...o.base, title: o.title, html: r.html, format: 'html', ...src } : { id: uid(), agentId: o.agentId, title: o.title, version: 0, html: r.html, format: 'html', createdAt: now, updatedAt: now, ...src }, 'agent')
+  return { cv, text: `Published page ${cv.id} (version ${cv.version})${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found or too big, left as written: ${r.missing.join(', ')}.` : ''}` }
+}
+
 export const canvasTools: ToolDef[] = [
   {
     name: 'html_render',
@@ -82,13 +92,10 @@ export const canvasTools: ToolDef[] = [
         taint(c, f.source)
         return mime && f.blobId ? { mime, bytes: readBlob(c.ctx.cfg.dataRoot, f.blobId) ?? Buffer.alloc(0) } : undefined
       }
-      const r = embedImages(str(i.html, 'html'), load)
-      if (Buffer.byteLength(r.html) > MAX_RENDER) throw new Error(`The page is too large (max ${MAX_RENDER / 1_048_576} MiB, pictures included)`)
-      const now = Date.now()
-      const source = [...c.turn.sources][0]
-      const cv = writeVersion(c.ctx, { id: uid(), agentId: c.t.agent.id, title: str(i.title, 'title'), version: 0, html: r.html, format: 'html', createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, 'agent')
+      const html = str(i.html, 'html')
+      const { cv, text } = publishHtml(c.ctx, { agentId: c.t.agent.id, title: str(i.title, 'title'), html, load, source: [...c.turn.sources][0] })
       card(c, cv)
-      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found or too big, left as written: ${r.missing.join(', ')}.` : ''}`
+      return text
     },
   },
   {

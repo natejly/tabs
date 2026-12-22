@@ -134,7 +134,7 @@ const usage = (ctx: Ctx, sid: string): { n: number; bytes: number } => {
 }
 
 /** Read the (already resolved) file once, capped; never more than the kind's limit is read. */
-function readCapped(ctx: Ctx, rp: string): Buffer {
+export function readCapped(ctx: Ctx, rp: string): Buffer {
   const fd = fs.openSync(rp, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0))
   try {
     const st = fs.fstatSync(fd), at = fs.lstatSync(rp)
