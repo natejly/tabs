@@ -7,6 +7,8 @@ export interface WebBar {
   url: string
   title: string
   loading: boolean
+  /** Whether the page can go back and forward (a pinned tile's menu and the ⋯ menu grey out what cannot run). */
+  nav: { back: boolean; fwd: boolean }
   /** An HTML file shown as a page: it has no address to open elsewhere and no sign-ins, and View source swaps the page for the file's text. */
   file?: { name: string; source(): void }
   /** Saved Chrome logins that match this page, and sign-in shares for this site, for the ⋯ menu. */
@@ -46,8 +48,8 @@ export const useWebBar = (tabId: string | null | undefined): WebBar | undefined 
 const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 /** The page's ⋯ menu, shown at the end of the toolbar row. */
 export const webMoreItems = (bar: WebBar): MenuEntry[] => [
-  { label: 'Back', icon: 'chevronLeft', shortcut: `${MOD}[`, onSelect: bar.act.back },
-  { label: 'Forward', icon: 'chevron', shortcut: `${MOD}]`, onSelect: bar.act.forward },
+  { label: 'Back', icon: 'chevronLeft', shortcut: `${MOD}[`, disabled: !bar.nav.back, onSelect: bar.act.back },
+  { label: 'Forward', icon: 'chevron', shortcut: `${MOD}]`, disabled: !bar.nav.fwd, onSelect: bar.act.forward },
   'sep',
   { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
   { label: bar.loading ? 'Stop loading' : 'Reload', icon: 'routines', shortcut: `${MOD}R`, disabled: !bar.url, onSelect: bar.loading ? bar.act.stop : bar.act.reload },

@@ -98,12 +98,7 @@
 /* in the address pill: a 24 px icon button left of the star, as Chrome's page-action icons */
 .ab .wtb-blocked { flex: none; width: 24px; min-width: 24px; height: 24px; padding: 0; border-radius: var(--radius-full); }
 .wtb-blocked::after { content: ''; position: absolute; left: 50%; top: 50%; width: 18px; height: 1.5px; background: var(--bad); transform: translate(-50%, -50%) rotate(-45deg); pointer-events: none; }
-/* macOS full screen: the browser toolbar leaves the page alone and slides in from the top edge (hover the edge, focus the address, or open its menu), as Chrome's does. */
-.web-fs-hot { display: none; }
-.native-fs .wb-item.web > .wtb { position: absolute; top: 0; left: 0; right: 0; z-index: 30; transform: translateY(-100%); opacity: 0; pointer-events: none; transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease); }
-.native-fs .wb-item.web > .web-fs-hot { display: block; position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 29; }
-.native-fs .wb-item.web > .web-fs-hot:hover + .wtb, .native-fs .wb-item.web > .wtb:hover, .native-fs .wb-item.web > .wtb:focus-within, .native-fs .wb-item.web > .wtb:has([aria-expanded='true']) { transform: none; opacity: 1; pointer-events: auto; }
-@media (prefers-reduced-motion: reduce) { .native-fs .wb-item.web > .wtb { transition: none; } }
+/* macOS full screen: the toolbar keeps its row, as in a window. It used to slide away and come back from the top edge, which read as the address and Back/Forward going missing after every navigation and tab switch. A pinned site hides its own (pinnedworkspace.css). */
 
 /* macOS full screen (chrome-visual-004): Back's hit area runs to the left screen edge (Fitts). */
 .native-fs .wb-item.web > .wtb .wtb-back { position: relative; }
