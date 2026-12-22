@@ -4,7 +4,7 @@ import { emitNotice } from '../../notices.js'
 import type { Agent, ChatPrefs, ChatPrefsView } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { onProvidersChanged, usableModels } from '../../providers/keys.js'
+import { onProvidersChanged, usableIn, usableModels } from '../../providers/keys.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -56,13 +56,13 @@ const isUsable = (ctx: Ctx, model: string): boolean => {
     usable.set(ctx, { at: u?.at ?? 0, ids: u?.ids ?? new Set(), busy: true })
     refresh(ctx).catch(() => usable.set(ctx, { at: u?.at ?? 0, ids: u?.ids ?? new Set() }))
   }
-  return !u || u.at === 0 || u.ids.has(model)
+  return !u || u.at === 0 || usableIn(u.ids, model)
 }
 
 const view = async (ctx: Ctx, a: Agent): Promise<ChatPrefsView> => {
   const p = prefsOf(ctx, a.id, a.currentSessionId)
   const ids = p.model ? await refresh(ctx).catch(() => undefined) : undefined
-  return { ...p, ...(p.model && ids && !ids.has(p.model) ? { usable: false } : {}), botModel: ctx.settings.modelFor(a), botEffort: ctx.settings.get().effort }
+  return { ...p, ...(p.model && ids && !usableIn(ids, p.model) ? { usable: false } : {}), botModel: ctx.settings.modelFor(a), botEffort: ctx.settings.get().effort }
 }
 
 /** The chat's model and effort on top of the Bot's, for one turn. Never written back to the Bot. A pick on a provider that is no longer connected is dropped (the notice is posted by `onRequest`, from a real turn only: this runs on read paths too). */
@@ -121,7 +121,7 @@ const plugin: PluginManifest = {
       const next = { ...prefsOf(ctx, a.id, a.currentSessionId), ...parsed.data } as Record<string, unknown>
       for (const k of Object.keys(next)) if (next[k] === null) delete next[k]
       // Only a model this request sets must be usable now: clearing or changing the effort of a pick that has since died must still work.
-      if (typeof parsed.data.model === 'string' && !(await usableModels(ctx)).includes(parsed.data.model)) throw new HttpError(400, 'That model is not connected. Pick one from the list.')
+      if (typeof parsed.data.model === 'string' && !usableIn(await usableModels(ctx), parsed.data.model)) throw new HttpError(400, 'That model is not connected. Pick one from the list.')
       if (next.model || next.effort) rows(ctx).put({ id: a.currentSessionId, agentId: a.id, ...next })
       else rows(ctx).del(a.currentSessionId)
       return c.json(await view(ctx, a))

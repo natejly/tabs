@@ -15,7 +15,7 @@ const row = (id: string, name: string, created: string) => ({ type: 'model', id,
 const PAGES = {
   pages: [
     { data: [row('claude-haiku-5-5', 'Claude Haiku 5.5', '2026-08-01T00:00:00Z'), row('claude-opus-5-5', 'Claude Opus 5.5', '2026-09-01T00:00:00Z')], has_more: true, last_id: 'claude-opus-5-5' },
-    { data: [row('claude-sonnet-5-5', 'Claude Sonnet 5.5', '2026-10-01T00:00:00Z'), row('claude-opus-5-6', 'Claude Opus 5.6', '2026-12-15T00:00:00Z')], has_more: false, last_id: 'claude-opus-5-6' },
+    { data: [row('claude-sonnet-5-5', 'Claude Sonnet 5.5', '2026-10-01T00:00:00Z'), row('claude-opus-5-7', 'Claude Opus 5.7', '2026-12-15T00:00:00Z')], has_more: false, last_id: 'claude-opus-5-7' },
   ],
 }
 const claudeRows = async (env: Env): Promise<Info[]> => {
@@ -23,11 +23,11 @@ const claudeRows = async (env: Env): Promise<Info[]> => {
   return [...p.models, ...(p.unavailable ?? [])]
 }
 
+// The built-in list as a Models API answer (same order): what the server is put back on after each test, since it keeps its list for the worker's life.
+const BUILT_IN = ['claude-opus-5-6:Claude Opus 5.6', 'claude-sonnet-5-6:Claude Sonnet 5.6', 'claude-haiku-5-5:Claude Haiku 5.5', 'claude-fable-5-2:Claude Fable 5.2', 'claude-opus-5-5:Claude Opus 5.5', 'claude-sonnet-5-5:Claude Sonnet 5.5']
 test.afterEach(async ({ env }) => {
-  // The server keeps the list for the worker's life: put the built-in one back for the specs that follow.
-  rmSync(fakeFile(env), { force: true })
   rmSync(join(env.root, 'data', 'models-cache.json'), { force: true })
-  writeFileSync(fakeFile(env), JSON.stringify({ pages: [{ data: [row('claude-opus-5-5', 'Claude Opus 5.5', '2026-09-01T00:00:00Z'), row('claude-sonnet-5-5', 'Claude Sonnet 5.5', '2026-08-02T00:00:00Z'), row('claude-haiku-5-5', 'Claude Haiku 5.5', '2026-08-01T00:00:00Z')], has_more: false }] }))
+  writeFileSync(fakeFile(env), JSON.stringify({ pages: [{ data: BUILT_IN.map((x, i) => row(x.split(':')[0]!, x.split(':')[1]!, `2026-11-${String(28 - i).padStart(2, '0')}T00:00:00Z`)), has_more: false }] }))
   await call(env, 'POST', '/api/providers/models/refresh')
   rmSync(fakeFile(env), { force: true })
   rmSync(join(env.root, 'data', 'models-cache.json'), { force: true })
@@ -46,29 +46,29 @@ test('Refresh models fetches the list: a model the build never named shows in th
   await openSettingsPage(page, 'Models')
   const main = page.getByRole('combobox', { name: 'Main model', exact: true }).first()
   const option = (id: string) => main.locator(`option[value="claude-cli:${id}"]`)
-  await expect(option('claude-opus-5-5')).toHaveText(/^Claude Opus 5\.5/)
-  await expect(option('claude-opus-5-6')).toHaveCount(0) // not before the list is fetched
+  await expect(option('claude-opus-5-6')).toHaveText(/^Claude Opus 5\.6/) // the built-in list is current
+  await expect(option('claude-opus-5-7')).toHaveCount(0) // not before the list is fetched
 
   writeFileSync(fakeFile(env), JSON.stringify(PAGES)) // only now: the server's own refresh soon after start must not find it first
 
   await page.getByRole('button', { name: 'Refresh models', exact: true }).click()
   await expect(page.getByText(/4 Claude models, listed by Anthropic\. Updated /)).toBeVisible()
-  await expect(option('claude-opus-5-6')).toHaveText(/^Claude Opus 5\.6/)
+  await expect(option('claude-opus-5-7')).toHaveText(/^Claude Opus 5\.7/)
   await expect(option('opus')).toHaveText(/^Newest Opus/)
   const values = await main.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter((v) => /^claude-cli:claude-/.test(v)))
-  expect(values).toEqual(['claude-cli:claude-opus-5-6', 'claude-cli:claude-sonnet-5-5', 'claude-cli:claude-opus-5-5', 'claude-cli:claude-haiku-5-5']) // newest first by created_at, both pages
+  expect(values).toEqual(['claude-cli:claude-opus-5-7', 'claude-cli:claude-sonnet-5-5', 'claude-cli:claude-opus-5-5', 'claude-cli:claude-haiku-5-5']) // newest first by created_at, both pages
 
   // The server's own answer: the provider's display name, and the alias row that names what it runs now.
   const rows = await claudeRows(env)
-  expect(rows.find((m) => m.id === 'claude-cli:claude-opus-5-6')?.label).toBe('Claude Opus 5.6')
-  expect(rows.find((m) => m.id === 'claude-cli:opus')?.hint).toBe('Now Opus 5.6')
+  expect(rows.find((m) => m.id === 'claude-cli:claude-opus-5-7')?.label).toBe('Claude Opus 5.7')
+  expect(rows.find((m) => m.id === 'claude-cli:opus')?.hint).toBe('Now Opus 5.7')
   expect(await call(env, 'GET', '/api/providers/models')).toMatchObject({ source: 'api', cached: false, count: 4 })
   const caps = await call(env, 'GET', `/api/providers/caps?model=${encodeURIComponent('claude-cli:opus')}`)
   expect(caps.contextWindow).toBe(1_000_000)
 
   // A saved id keeps working, and the new one can be saved.
-  await main.selectOption('claude-cli:claude-opus-5-6')
-  await expect.poll(async () => (await call(env, 'GET', '/api/settings')).model).toBe('claude-cli:claude-opus-5-6')
+  await main.selectOption('claude-cli:claude-opus-5-7')
+  await expect.poll(async () => (await call(env, 'GET', '/api/settings')).model).toBe('claude-cli:claude-opus-5-7')
   await main.selectOption('claude-cli:claude-opus-5-5')
   await expect.poll(async () => (await call(env, 'GET', '/api/settings')).model).toBe('claude-cli:claude-opus-5-5')
 })
@@ -82,6 +82,6 @@ test('a refresh that fails keeps the last list and says why', async ({ page, env
   await openSettingsPage(page, 'Models')
   await page.getByRole('button', { name: 'Refresh models', exact: true }).click()
   await expect(page.getByText(/The last refresh did not work: The Models API listed no models\./)).toBeVisible()
-  expect((await claudeRows(env)).some((m) => m.id === 'claude-cli:claude-opus-5-6')).toBe(true)
+  expect((await claudeRows(env)).some((m) => m.id === 'claude-cli:claude-opus-5-7')).toBe(true)
   expect(await call(env, 'GET', '/api/providers/models')).toMatchObject({ source: 'api', cached: true, count: 4 })
 })

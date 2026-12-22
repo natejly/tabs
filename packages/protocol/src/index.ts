@@ -51,13 +51,18 @@ export interface CatalogModel { id: string; /** The provider's display name; abs
  * Claude CLI); this is what is left on a fresh install with no cached list and no way to ask. Newest first within each family.
  */
 export const FALLBACK_CLAUDE_MODELS: readonly CatalogModel[] = [
+  // The "Latest models" of platform.claude.com/docs/en/models/overview, read 2026-12-22.
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
+  // The models saved settings most often name (the defaults before 5.6).
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
-  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
 ]
 /** GET /api/providers/models and POST /api/providers/models/refresh: where the Claude model list came from. */
 export interface ModelCatalogStatus {
-  /** `api` = Anthropic's Models API, `cli` = what the Claude CLI reports, `fallback` = the built-in list. */
+  /** `api` = Anthropic's Models API, `cli` = what the Claude CLI reports plus the built-in list (the CLI's menu can trail a release), `fallback` = the built-in list. */
   source: 'api' | 'cli' | 'fallback'
   /** When the list was fetched (ms); absent for the fallback. */
   at?: number
@@ -67,8 +72,11 @@ export interface ModelCatalogStatus {
   /** Why the last fetch did not produce a list, in words for the owner. Never contains a credential. */
   error?: string
 }
-/** Main model for a fresh install: the first fallback model. Stored as the marker of "never chosen"; per-provider defaults live in server providers/models.ts. */
-export const DEFAULT_MODEL = `claude-cli:${FALLBACK_CLAUDE_MODELS[0]!.id}`
+/**
+ * The stored value that means "the owner never chose a main model" (Settings compares against it, like LEGACY_DEFAULT_MODEL below), and what a fresh install starts on.
+ * It stays this exact string so an untouched install is still recognised; it is not the newest model. Per-provider defaults live in server providers/models.ts.
+ */
+export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */

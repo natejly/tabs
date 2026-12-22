@@ -274,7 +274,7 @@ p('A13', 'POST /model switches the live SDK session\'s model with setModel', HOL
   const id = await x.start()
   await x.ready(id)
   assert.deepEqual(await x.json(`/sessions/${id}/model`, 'POST', { model: 'opus' }), { applied: 'now', model: 'opus' })
-  assert.deepEqual(x.q(id).models, ['opus'])
+  assert.deepEqual(x.q(id).models, ['claude-opus-5-6']) // the family's newest full id reaches Claude Code; the record keeps the word
   assert.equal(x.get(id).model, 'opus')
 })
 
@@ -1084,7 +1084,7 @@ p('C10', 'GET /start-engines lists Claude Code\'s models from discovery, and a s
   const r = await x.json('/start-engines')
   const cc = r.engines.find((e: J) => e.id === 'claude-code')
   assert.equal(cc.ready, true)
-  assert.deepEqual(cc.models.map((m: J) => m.id), ['default', 'opus'])
+  assert.deepEqual(cc.models.map((m: J) => [m.id, m.label]), [['default', 'Default'], ['opus', 'Newest Opus'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5']]) // what Claude Code lists, then every model of the app's list by exact id
   const id = await x.start()
   await x.ready(id)
   assert.deepEqual((await x.json(`/sessions/${id}/caps`)).models.map((m: J) => [m.id, m.label]), [['default', 'Default'], ['opus', 'Opus']])

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, test } from 'node:test'
 import { DEFAULT_MODEL, FALLBACK_CLAUDE_MODELS } from '@boathouse/protocol'
 import { capsOf } from './caps.js'
-import { claudePlanRows } from './keys.js'
+import { claudePlanRows, usableIn } from './keys.js'
 import { catalogStatus, claudeCatalog, claudeFamily, claudeVersion, fetchAnthropicModels, loadCatalog, parseModelsPage, refreshCatalog, REFRESH_MS, resetCatalog, resolveClaudeAlias, sortNewest } from './modelcatalog.js'
 import { describeModel, normModel, priceOf, splitModel, tierModel } from './models.js'
 
@@ -102,17 +102,36 @@ test('an alias is the newest model of its family in the list; exact ids are not 
   assert.equal(resolveClaudeAlias('opus[1m]', list), 'claude-opus-5-6[1m]')
   assert.equal(resolveClaudeAlias('claude-opus-5-5', list), undefined)
   assert.equal(resolveClaudeAlias('gpt', list), undefined)
-  assert.equal(resolveClaudeAlias('opus', [{ id: 'claude-sonnet-5-5' }]), 'claude-opus-5-5', 'a list without the family falls back to the built-in one')
+  assert.equal(resolveClaudeAlias('opus', [{ id: 'claude-sonnet-5-5' }]), 'claude-opus-5-6', 'a list without the family falls back to the built-in one')
 })
 
-test('with no list fetched, the built-in fallback serves and the defaults are what they were', () => {
+test('with no list fetched, the built-in fallback serves: the current models, with the ones saved settings name', () => {
   assert.deepEqual(claudeCatalog(), FALLBACK_CLAUDE_MODELS)
   assert.equal(catalogStatus().source, 'fallback')
-  assert.equal(DEFAULT_MODEL, 'claude-cli:claude-opus-5-5')
-  assert.deepEqual(splitModel('claude-cli:opus'), { provider: 'claude-cli', id: 'claude-opus-5-5' })
-  assert.equal(tierModel('claude-cli', 'medium'), 'claude-cli:claude-opus-5-5')
-  assert.equal(tierModel('claude-cli', 'low'), 'claude-cli:claude-sonnet-5-5')
-  assert.deepEqual(claudePlanRows().filter((m) => /claude-cli:claude-/.test(m.id)).map((m) => [m.id, m.label]), [['claude-cli:claude-opus-5-5', 'Claude Opus 5.5'], ['claude-cli:claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-cli:claude-haiku-5-5', 'Claude Haiku 5.5']])
+  assert.deepEqual(FALLBACK_CLAUDE_MODELS.map((m) => m.id), ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5'])
+  assert.equal(DEFAULT_MODEL, 'claude-cli:claude-opus-5-5', 'the "never chosen" marker is a fixed string, not the newest model')
+  assert.deepEqual(splitModel(DEFAULT_MODEL), { provider: 'claude-cli', id: 'claude-opus-5-5' }, 'a stored Opus 5.5 runs Opus 5.5')
+  assert.deepEqual(splitModel('claude-cli:opus'), { provider: 'claude-cli', id: 'claude-opus-5-6' })
+  assert.equal(tierModel('claude-cli', 'medium'), 'claude-cli:claude-opus-5-6')
+  assert.equal(tierModel('claude-cli', 'low'), 'claude-cli:claude-sonnet-5-6')
+  const rows = claudePlanRows()
+  assert.deepEqual(rows.filter((m) => /claude-cli:claude-/.test(m.id)).map((m) => [m.id, m.label, m.group]), [
+    ['claude-cli:claude-opus-5-6', 'Claude Opus 5.6', 'latest'], ['claude-cli:claude-sonnet-5-6', 'Claude Sonnet 5.6', 'latest'], ['claude-cli:claude-haiku-5-5', 'Claude Haiku 5.5', 'latest'],
+    ['claude-cli:claude-fable-5-2', 'Claude Fable 5.2', 'latest'], ['claude-cli:claude-opus-5-5', 'Claude Opus 5.5', 'older'], ['claude-cli:claude-sonnet-5-5', 'Claude Sonnet 5.5', 'older'],
+  ])
+  assert.equal(rows.find((m) => m.id === 'claude-cli:opus')?.hint, 'Now Opus 5.6')
+})
+
+test('an exact Claude id no list holds is usable on a connected plan, so it is never swapped for another model; a typo and a signed-out plan are not', () => {
+  const connected = ['claude-cli:claude-opus-5-6', 'openai:gpt-6']
+  assert.equal(usableIn(connected, 'claude-cli:claude-opus-5-6'), true)
+  assert.equal(usableIn(connected, 'claude-cli:claude-opus-5-9'), true)
+  assert.equal(usableIn(connected, 'claude-cli:claude-sonnet-6[1m]'), true)
+  assert.equal(usableIn(connected, 'claude-cli:claude-haiku-4-5-20251001'), true)
+  assert.equal(usableIn(connected, 'claude-cli:claude-nonesuch'), false)
+  assert.equal(usableIn(connected, 'claude-cli:claude-nonesuch-5-6'), false, 'a family no list knows')
+  assert.equal(usableIn(connected, 'openai:gpt-9'), false)
+  assert.equal(usableIn(['openai:gpt-6'], 'claude-cli:claude-opus-5-9'), false, 'the plan is not connected')
 })
 
 test('a fetched list replaces the fallback: a new id shows in the picker rows, aliases and tiers follow it, and saved ids keep working', async () => {
@@ -180,10 +199,18 @@ test('with no cache and a failed fetch the fallback list serves, with the reason
 })
 
 test('when the Models API cannot be used, what the Claude CLI lists is the list', async () => {
-  const st = await refreshCatalog(ctxOf(tmp()), { fetch: failing(403), auth: { token: 't' }, cli: async () => [{ id: 'claude-sonnet-5-5' }, { id: 'claude-opus-5-6' }, { id: 'bogus' } as never], now: () => 5 })
-  assert.deepEqual(st, { source: 'cli', at: 5, cached: false, count: 2 })
-  assert.deepEqual(claudeCatalog().map((m) => m.id), ['claude-opus-5-6', 'claude-sonnet-5-5'])
-  assert.equal(claudePlanRows()[0]!.label, 'Claude Opus 5.6', 'no display name from the CLI: the label is built from the id')
+  // What Claude Code 2.1.352 listed on 2026-12-22 (ids only): nothing newer than Opus 5.5 and Sonnet 5.5, though claude-opus-5-6 ran on the same sign-in.
+  const cli = ['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-haiku-4-5-20251001', 'claude-opus-5', 'claude-mythos-5-2'].map((id) => ({ id }))
+  const root = tmp()
+  const st = await refreshCatalog(ctxOf(root), { fetch: failing(403), auth: { token: 't' }, cli: async () => [...cli, { id: 'bogus' } as never], now: () => 5 })
+  assert.deepEqual(st, { source: 'cli', at: 5, cached: false, count: 10 })
+  // The CLI's menu can trail a release, so the built-in list is added: families in order, newest first inside each.
+  assert.deepEqual(claudeCatalog().map((m) => m.id), ['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5-20251001', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-mythos-5-2'])
+  assert.equal(resolveClaudeAlias('opus'), 'claude-opus-5-6', 'not the CLI\'s Opus 5.5')
+  assert.equal(describeModel('claude-cli', 'claude-fable-5-1')?.label, 'Claude Fable 5.1', 'no display name from the CLI: the label is built from the id')
+  resetCatalog(); loadCatalog(root)
+  assert.deepEqual(claudeCatalog().map((m) => m.id).slice(0, 4), ['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6'], 'the cached list keeps its order')
+  assert.deepEqual(await refreshCatalog(ctxOf(tmp()), { cli: async () => [], now: () => 6 }).then((s) => s.source), 'fallback', 'a CLI that lists nothing is not a list')
 })
 
 test('a fresh list is not fetched again for a few hours unless forced; concurrent refreshes share one fetch', async () => {

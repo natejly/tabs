@@ -36,10 +36,11 @@ test('effort words: levels, phrases, and the default; Claude Code only', () => {
 
 test('model words: aliases and ids pass, another engine\'s ids pass, a Claude alias on another engine and junk are notes', () => {
   assert.equal(r({ model: 'opus' }).model, 'opus')
-  assert.equal(r({ model: 'use Sonnet 5' }).model, 'sonnet')
+  assert.equal(r({ model: 'use Sonnet 5' }).model, 'claude-sonnet-5') // a named version is that exact model, never the family alias
   assert.equal(r({ model: 'claude-opus-5-5' }).model, 'claude-opus-5-5')
-  assert.equal(r({ model: 'opus 5.5' }).model, 'claude-opus-5-5') // a version the model list holds is that model, not the family's newest
-  assert.equal(r({ model: 'opus 9.9' }).model, 'opus') // an unknown version stays the alias
+  assert.equal(r({ model: 'opus 5.5' }).model, 'claude-opus-5-5')
+  assert.equal(r({ model: 'Opus 5.6' }).model, 'claude-opus-5-6')
+  assert.equal(r({ model: 'opus 9.9' }).model, 'claude-opus-9-9') // a version no list holds is still asked for exactly: Claude Code refuses it by name, nothing runs in its place
   assert.equal(r({ model: 'default' }).model, undefined)
   assert.equal(r({ model: 'fable' }).model, 'fable')
   assert.equal(r({ model: 'Fable 5.2' }).model, 'claude-fable-5-2')

@@ -12,7 +12,7 @@ import { ProviderError, StreamStall } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { S, type ToolDef } from '../../tools/types.js'
 import { PlanStop } from '../chatgpt/pay.js'
-import { planLimitedUntil, resetPlanLimit } from './client.js'
+import { cliModel, planLimitedUntil, resetPlanLimit, sameModel } from './client.js'
 import type { PluginManifest } from '../types.js'
 import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs, TOOL_NAMES_NOTE } from './client.js'
 import { contextWindow } from '../../context.js'
@@ -906,4 +906,15 @@ test('7. a seeded history names tools as the CLI lists them (mcp__boathouse__x),
   assert.match(seed, /\[result of mcp__boathouse__host_shell: ok\]/)
   assert.doesNotMatch(seed, /called tool host_shell/)
   assert.match(TOOL_NAMES_NOTE, /mcp__boathouse__host_shell/)
+})
+
+test('the CLI is started on the exact model asked for: an alias is the newest of its family, a full id is passed as given; the answer check tolerates only spellings of the same model', () => {
+  assert.equal(cliModel('claude-cli:claude-opus-5-6'), 'claude-opus-5-6')
+  assert.equal(cliModel('claude-cli:claude-opus-5-5'), 'claude-opus-5-5')
+  assert.equal(cliModel('claude-cli:opus'), 'claude-opus-5-6')
+  assert.equal(cliModel('claude-cli:claude-opus-9-9'), 'claude-opus-9-9', 'an id no list holds is still the one asked for')
+  assert.equal(sameModel('claude-opus-5-6', 'claude-opus-5-6'), true)
+  assert.equal(sameModel('claude-haiku-4-5-20251001', 'claude-haiku-4-5'), true)
+  assert.equal(sameModel('claude-opus-5-6', 'claude-opus-5-6[1m]'), true)
+  assert.equal(sameModel('claude-opus-5-5', 'claude-opus-5-6'), false)
 })

@@ -82,7 +82,7 @@ test('sign-in providers keep their own low tier when a local server runs; a sign
     setListedForTest(ctx, [{ id: 'local:llama3', label: 'llama3' }])
     const a = ctx.agents.ensureMain()
     const on = (model: string) => ctx.agents.update(a.id, { model })
-    assert.equal(ctx.settings.lowModel(on('claude-cli:claude-opus-5-5')), 'claude-cli:claude-sonnet-5-5')
+    assert.equal(ctx.settings.lowModel(on('claude-cli:claude-opus-5-5')), 'claude-cli:claude-sonnet-5-6')
     assert.notEqual(ctx.settings.lowModel(on('opencode:x/y')), 'local:llama3')
     assert.notEqual(ctx.settings.lowModel(on('grok:grok-5')), 'local:llama3')
     assert.equal(ctx.settings.lowModel(on('openai:gpt-5')), 'local:llama3')
