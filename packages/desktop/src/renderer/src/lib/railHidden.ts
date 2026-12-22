@@ -17,7 +17,7 @@ export const railHidden = (): boolean => (hidden ??= loadRailHidden())
 function pulseRailAnim(): void { const el = document.documentElement; el.setAttribute('data-rail-anim', ''); setTimeout(() => el.removeAttribute('data-rail-anim'), 160) }
 /** `animate`: pointer-triggered (button, menu, palette) collapses over 120ms; the keyboard path is instant (CSS skips it under reduced motion). */
 export function setRailHidden(v: boolean, animate = false): void {
-  autoHidden = false // any manual choice wins over a pick-triggered hide
+  autoHidden = false // any manual choice wins over the sheet's own hide
   if (v === railHidden()) return
   hidden = v
   saveRailHidden(v)
@@ -27,15 +27,15 @@ export function setRailHidden(v: boolean, animate = false): void {
   subs.forEach((f) => f())
 }
 let autoHidden = false
-/** Native full screen: picking a Bot dismisses the rail like a drawer. */
-export const hideOnPick = (fullScreen: boolean, hidden: boolean): boolean => fullScreen && !hidden
-export function railPicked(fullScreen = document.documentElement.classList.contains('native-fs') || document.documentElement.hasAttribute('data-rail-sheet')): void { // a narrow window's sheet closes on a pick like the full-screen drawer
-  if (!hideOnPick(fullScreen, railHidden())) return
+/** Only a narrow window's sheet closes on a pick. Native full screen keeps the rail: it is a column there, not a drawer. */
+export const hideOnPick = (sheet: boolean, hidden: boolean): boolean => sheet && !hidden
+export function railPicked(sheet = document.documentElement.hasAttribute('data-rail-sheet')): void {
+  if (!hideOnPick(sheet, railHidden())) return
   setRailHidden(true, true)
   autoHidden = true // set after setRailHidden, which clears it
 }
-/** Leaving full screen brings back a rail that only a pick hid. */
-export function restoreAfterFullScreen(): void {
+/** Brings back a rail that only the sheet hid, never one the owner hid. */
+export function restoreAutoHidden(): void {
   if (autoHidden) setRailHidden(false)
 }
 export function toggleRail(animate = false): void { setRailHidden(!railHidden(), animate) }
@@ -54,5 +54,5 @@ export const useRailHidden = (): boolean => useSyncExternalStore((cb) => (subs.a
 /** The window crossed the narrow breakpoint: the sidebar becomes a sheet that starts closed, and comes back when the window widens again. */
 export function railSheet(narrow: boolean): void {
   document.documentElement.toggleAttribute('data-rail-sheet', narrow)
-  if (narrow) { if (!railHidden()) { setRailHidden(true); autoHidden = true } } else restoreAfterFullScreen()
+  if (narrow) { if (!railHidden()) { setRailHidden(true); autoHidden = true } } else restoreAutoHidden()
 }
