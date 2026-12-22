@@ -24,12 +24,14 @@ export const SEND_PREFIX = 'mcp__boathouse__'
 export const SEND_NAME = `${SEND_PREFIX}${SEND_TOOL}`
 
 const MB = 1024 * 1024
-/** Default cap per file by kind (Settings -> Coding -> `mediaMaxMb` replaces them all when set). Test seam. */
-export const LIMITS = { image: 20 * MB, video: 200 * MB, audio: 50 * MB, pdf: 50 * MB, text: 5 * MB, file: 25 * MB, perCall: 10, perSession: 100, sessionBytes: 500 * MB, caption: 2000 }
-const limitFor = (ctx: Ctx, kind: CodeMediaKind): number => {
+const CAPTION_MAX = 2000
+/** No limit on size or count unless the owner sets one (Settings -> Coding -> `mediaMaxMb`, per file). */
+const limitOf = (ctx: Ctx): number => {
   const v = Number(ctx.settings.pluginSetting('claude-code', 'mediaMaxMb'))
-  return Number.isFinite(v) && v > 0 ? Math.min(v, 2000) * MB : LIMITS[kind]
+  return Number.isFinite(v) && v > 0 ? v * MB : Infinity
 }
+/** Up to this a file is read whole and classified by all of its bytes; a bigger one is classified by its head and copied in chunks, so memory stays flat whatever the size. A seam so a test can lower it. */
+export const share = { wholeBytes: 64 * MB }
 /** Off in Settings -> Coding: the tool refuses and says so. */
 export const sendEnabled = (ctx: Ctx): boolean => ctx.settings.pluginSetting('claude-code', 'sendMedia') !== false
 
@@ -127,24 +129,48 @@ export function readMedia(ctx: Ctx, sid: string, name: string): { path: string; 
   if (!st?.isFile()) return undefined
   return { path: f, mime: EXT_MIME[name.split('.').pop()!]!, size: st.size, kind: kindOfExt(name.split('.').pop()!) }
 }
-const usage = (ctx: Ctx, sid: string): { n: number; bytes: number } => {
-  let n = 0, bytes = 0
-  try { for (const f of fs.readdirSync(dir(ctx, sid))) { n++; bytes += fs.statSync(path.join(dir(ctx, sid), f)).size } } catch { /* none yet */ }
-  return { n, bytes }
-}
 
-/** Read the (already resolved) file once, capped; never more than the kind's limit is read. */
-function readCapped(ctx: Ctx, rp: string): Buffer {
+const KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----/
+const readAt = (fd: number, b: Buffer, pos: number): number => { let n = 0; while (n < b.length) { const r = fs.readSync(fd, b, n, b.length - n, pos + n); if (!r) break; n += r } return n }
+/**
+ * Copy the (already resolved) file into the session's media folder under a server-made name, and say what it is. Read once through one descriptor, never through a link.
+ * Up to `share.wholeBytes` the whole file is classified. A bigger one is classified by its first 64 KiB: media and archives keep their kind, and anything that reads as text
+ * (which cannot be vetted whole without holding it) is scanned for key material chunk by chunk and offered as a download.
+ */
+function copyIn(ctx: Ctx, rp: string, hint: string, d: string): { id: string; kind: CodeMediaKind; mime: string; size: number } {
   const fd = fs.openSync(rp, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0))
   try {
     const st = fs.fstatSync(fd), at = fs.lstatSync(rp)
     if (!st.isFile() || at.isSymbolicLink() || at.ino !== st.ino || at.dev !== st.dev) throw new Refused('The file changed while it was read')
-    const most = Math.max(...Object.values({ image: limitFor(ctx, 'image'), video: limitFor(ctx, 'video'), audio: limitFor(ctx, 'audio'), pdf: limitFor(ctx, 'pdf'), text: limitFor(ctx, 'text'), file: limitFor(ctx, 'file') }))
-    if (st.size > most) throw new Refused(`Too large (${(st.size / MB).toFixed(1)} MB; the most allowed is ${Math.round(most / MB)} MB)`)
-    const b = Buffer.alloc(st.size)
-    let n = 0
-    while (n < b.length) { const r = fs.readSync(fd, b, n, b.length - n, n); if (!r) break; n += r }
-    return b.subarray(0, n)
+    const most = limitOf(ctx)
+    if (st.size > most) throw new Refused(`Too large (${(st.size / MB).toFixed(1)} MB; the owner's limit in Settings is ${Math.round(most / MB)} MB)`)
+    const whole = st.size <= share.wholeBytes
+    const head = Buffer.alloc(whole ? st.size : 65_536)
+    const first = head.subarray(0, readAt(fd, head, 0))
+    let c = classify(first, hint)
+    const texty = !whole && (c.kind === 'text' || c.kind === 'file' || c.ext === 'svg') // not a known media type by its first bytes
+    if (texty) c = { ext: 'bin', kind: 'file', mime: EXT_MIME.bin! }
+    fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+    const id = `${crypto.randomBytes(8).toString('hex')}.${c.ext}`
+    const to = path.join(d, id)
+    const out = fs.openSync(to, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600)
+    let size = 0
+    try {
+      if (whole) { fs.writeSync(out, first); size = first.length }
+      else {
+        const b = Buffer.alloc(4 * MB)
+        let tail = ''
+        for (;;) {
+          const n = readAt(fd, b, size)
+          if (!n) break
+          if (texty) { const s = tail + b.toString('latin1', 0, n); if (KEY.test(s)) throw new Refused('Refused: this holds private key material'); tail = s.slice(-64) }
+          fs.writeSync(out, b, 0, n)
+          size += n
+        }
+      }
+    } catch (e) { fs.closeSync(out); fs.rmSync(to, { force: true }); throw e }
+    fs.closeSync(out)
+    return { id, kind: c.kind, mime: c.mime, size }
   } finally { fs.closeSync(fd) }
 }
 
@@ -154,24 +180,15 @@ export function shareFiles(ctx: Ctx, rec: Pick<Rec, 'id' | 'cwd'>, files: unknow
   const out: Share = { ok: [], failed: [] }
   const list = Array.isArray(files) ? files : typeof files === 'string' ? [files] : []
   if (!list.length) throw new Refused('"files" must be a list of file paths')
-  if (list.length > LIMITS.perCall) throw new Refused(`At most ${LIMITS.perCall} files per call`)
   const roots = [rec.cwd, tempOf(rec.id)].filter((r) => fs.existsSync(r))
-  let { n, bytes } = usage(ctx, rec.id)
   const d = dir(ctx, rec.id)
   for (const raw of list) {
     const label = typeof raw === 'string' ? raw.slice(0, 200) : '?'
     try {
       const rp = resolveShare(raw, roots, ctx.cfg.dataRoot)
       const hint = path.extname(rp).slice(1).toLowerCase()
-      const b = readCapped(ctx, rp)
-      const c = classify(b, hint)
-      if (b.length > limitFor(ctx, c.kind)) throw new Refused(`Too large for ${c.kind === 'file' ? 'a file' : `a ${c.kind}`} (${(b.length / MB).toFixed(1)} MB; the limit is ${Math.round(limitFor(ctx, c.kind) / MB)} MB)`)
-      if (n >= LIMITS.perSession || bytes + b.length > LIMITS.sessionBytes) throw new Refused('This session has already sent as much as it may')
-      fs.mkdirSync(d, { recursive: true, mode: 0o700 })
-      const id = `${crypto.randomBytes(8).toString('hex')}.${c.ext}`
-      fs.writeFileSync(path.join(d, id), b, { mode: 0o600, flag: 'wx' })
-      n++; bytes += b.length
-      out.ok.push({ id, name: cleanName(path.basename(rp)).slice(0, 120), kind: c.kind, mime: c.mime, size: b.length })
+      const c = copyIn(ctx, rp, hint, d)
+      out.ok.push({ id: c.id, name: cleanName(path.basename(rp)).slice(0, 120), kind: c.kind, mime: c.mime, size: c.size })
     } catch (e) { out.failed.push({ path: label, reason: e instanceof Refused ? e.message : e instanceof Error && (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'No such file' : 'Could not be read' }) }
   }
   return out
@@ -192,7 +209,7 @@ export const mediaTool = (sid: string): McpTool => ({
   description: "Show the owner files in their chat: a screenshot of a result, a chart, a generated image, a recording, a PDF or any other artifact worth seeing. Use it when seeing the file beats describing it, and not for every file you touch (no source code, logs or intermediate output; say those in words). " +
     `Each path must be a file in your working folder or in ${tempOf(sid)} (write screenshots there if you have no better place). Never secrets, .env files or anything outside; those are refused. The file is copied at the moment you send it. ` +
     'Images (png, jpg, gif, webp, svg without scripts), video (mp4, webm, mov), audio, PDF, text, markdown, csv and json are shown or offered inline; any other file is a download. Add a short caption saying what the owner is looking at.',
-  inputSchema: { type: 'object', required: ['files'], additionalProperties: false, properties: { files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: LIMITS.perCall, description: 'Paths of the files to send' }, caption: { type: 'string', description: 'One or two sentences on what these are' } } },
+  inputSchema: { type: 'object', required: ['files'], additionalProperties: false, properties: { files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Paths of the files to send' }, caption: { type: 'string', description: 'One or two sentences on what these are' } } },
 })
 
 /** The call as the host receives it. Not an approval: sending the owner a file reads nothing new (the model could print it), so the engine's permission flow lets it through (prompts.ask) and the checks above are the decision. */
@@ -203,7 +220,7 @@ export function callMedia(ctx: Ctx, sid: string, args: Record<string, unknown>):
   if (!sendEnabled(ctx)) return errResult('The owner turned off sending files in Settings -> Coding.')
   try {
     const s = shareFiles(ctx, rec, args.files)
-    const caption = typeof args.caption === 'string' ? args.caption.replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, '').trim().slice(0, LIMITS.caption) : ''
+    const caption = typeof args.caption === 'string' ? args.caption.replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, '').trim().slice(0, CAPTION_MAX) : ''
     if (s.ok.length) {
       addEvent(ctx, sid, { kind: 'media', items: s.ok, ...(caption ? { caption } : {}) })
       announceMedia(ctx, rec, summarize(s.ok))

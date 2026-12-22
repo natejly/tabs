@@ -38,7 +38,7 @@ export const isBotReadable = (name: string): boolean => !!byExt(name)
  */
 export async function storeLibraryUpload(ctx: Ctx, agentId: string, rawName: string, st: Staged, ownerKind?: 'crew', folder?: string) {
   const name = cleanName(rawName), ext = extOf(name)
-  const why = libraryUploadError(name, st.size)
+  const why = libraryUploadError(name)
   if (why) throw new HttpError(400, why)
   const head = readRange(st.path, 0, 64 * 1024)
   const fake = new HttpError(400, `That file isn't a real .${ext}`)

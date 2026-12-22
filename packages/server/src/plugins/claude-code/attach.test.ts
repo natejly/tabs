@@ -69,24 +69,22 @@ test('readCapped: a declared 2 GB body is refused before one byte is read, and a
 function withCtx(fn: (ctx: ReturnType<typeof makeCtx>['ctx']) => void | Promise<void>): () => Promise<void> {
   return async () => { const { ctx, cleanup } = makeCtx(new FakeClaude([])); try { await fn(ctx) } finally { cleanup() } }
 }
-test('store: caps on count, session bytes and file size; files are owner-only and sit under the data root', withCtx((ctx) => {
+test('store: a file past what a model request takes is refused, any number of files is not; files are owner-only and sit under the data root', withCtx((ctx) => {
   const m = store(ctx, 's1', '../../etc/cat.png.html', PNG, 'owner')
   assert.equal(m.kind, 'image'); assert.equal(m.name, 'cat.png.html'.replace('..', ''))
   const bin = path.join(ctx.cfg.dataRoot, 'code-attachments', 's1', `${m.id}.bin`)
   assert.equal(fs.statSync(bin).mode & 0o777, 0o600)
   assert.equal(load(ctx, 's1', m.id).bytes.equals(PNG), true)
   assert.throws(() => store(ctx, 's1', 'big.txt', Buffer.alloc(L.fileBytes + 1, 97), 'owner'), (e: { status?: number }) => e.status === 413)
-  for (let i = 1; i < L.perSession; i++) store(ctx, 's1', `f${i}.txt`, Buffer.from(`n${i}`), 'owner')
-  assert.throws(() => store(ctx, 's1', 'one-more.txt', Buffer.from('x'), 'owner'), /at most 60 attachments/)
-  assert.equal(listMeta(ctx, 's1').length, L.perSession)
+  for (let i = 1; i <= 70; i++) store(ctx, 's1', `f${i}.txt`, Buffer.from(`n${i}`), 'owner') // was capped at 60 per session
+  assert.equal(listMeta(ctx, 's1').length, 71)
   store(ctx, 's2', 'a.txt', Buffer.from('x'), 'owner') // another session has its own room
   dropAll(ctx, 's1'); assert.equal(listMeta(ctx, 's1').length, 0)
 }))
-test('store: the session bytes cap', withCtx((ctx) => {
+test('store: no cap on a session\'s total bytes (it was 256 MB)', withCtx((ctx) => {
   const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(9 * 1024 * 1024, 32), Buffer.from('\n%%EOF')])
-  let n = 0
-  assert.throws(() => { for (; n < 40; n++) store(ctx, 's', `p${n}.pdf`, pdf, 'owner') }, /at most 256 MB/)
-  assert.ok(n >= 20 && n < 40, `stopped at ${n}`)
+  for (let n = 0; n < 30; n++) store(ctx, 's', `p${n}.pdf`, pdf, 'owner') // 270 MB
+  assert.equal(listMeta(ctx, 's').length, 30)
 }))
 test('load: a symlink, a hardlink or changed bytes in place of an attachment is refused; a planted session folder link too', withCtx((ctx) => {
   const secret = path.join(ctx.cfg.dataRoot, 'outside.txt'); fs.writeFileSync(secret, 'top secret')
@@ -126,7 +124,8 @@ test('resolve: another session\'s id, a path and a Bot\'s foreign chat upload ar
   ctx.store<typeof row>('attachments').put({ ...row, id: 'att-3', agentId: bot, source: 'web' } as never)
   await assert.rejects(resolve(ctx, 's1', ['att-3'], bot), /No attachment/, 'untrusted web content is not passed on')
   await assert.rejects(resolve(ctx, 's1', ['att-2'], undefined), /No attachment/, 'the owner route never reads chat uploads')
-  await assert.rejects(resolve(ctx, 's1', Array.from({ length: 7 }, (_, i) => `${i}`)), /at most 6/)
+  const seven = Array.from({ length: 7 }, (_, i) => store(ctx, 's1', `n${i}.txt`, Buffer.from(`n${i}`), 'owner').id)
+  assert.equal((await resolve(ctx, 's1', seven)).length, 7) // was capped at 6 per message
 }))
 
 // ---- @file ----

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { downloadName } from './webGuard'
 import { BLOCKED, BotNotes, downloadNote } from '../shared/botNotes'
 import { serverToken, serverUrl } from './server'
-import { MAX_PENDING_PROMPTS, addBotDownload, capBotDownload, botDownloadPrompt, botDownloadRefusal, type BotDownload } from '../shared/botDownloads'
+import { MAX_PENDING_PROMPTS, addBotDownload, botDownloadPrompt, type BotDownload } from '../shared/botDownloads'
 import { t } from '../shared/i18n'
 
 /**
@@ -34,7 +34,7 @@ export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebCon
   let host = ''
   try { host = new URL(url).host } catch { /* blob: or odd address: the prompt says "A page" */ }
   const total = Math.max(0, item.getTotalBytes())
-  const refused = botDownloadRefusal(total) ? BLOCKED.size : asking >= MAX_PENDING_PROMPTS ? BLOCKED.busy : !/^(https?|blob):/i.test(url) ? BLOCKED.scheme : ''
+  const refused = asking >= MAX_PENDING_PROMPTS ? BLOCKED.busy : !/^(https?|blob):/i.test(url) ? BLOCKED.scheme : ''
   if (refused) { botNotes.push(agentId, downloadNote('blocked', item.getFilename(), refused)); return item.cancel() }
   const dir = join(app.getPath('userData'), 'bot-downloads', agentId)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -47,7 +47,6 @@ export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebCon
   void askOwner(agentId, item.getFilename(), host, total, wc).then((yes) => {
     asking--
     if (!yes) { untrack(agentId, item); botNotes.push(agentId, downloadNote('declined', item.getFilename())); item.cancel(); return }
-    capBotDownload(item) // the advertised size can be 0 or a lie: count the bytes
     item.resume()
     item.once('done', (_e, state) => {
       untrack(agentId, item)

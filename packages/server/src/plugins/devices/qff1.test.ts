@@ -6,7 +6,7 @@ import { createHash, createHmac } from 'node:crypto'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { ensureCliToken, ensureToken } from '../../config.js'
-import { createApp } from '../../http.js'
+import { apiBody, createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { relayedAsPhone, RELAYED_PHONE_HEADER } from '../../auth.js'
 import { ownerOrPhone } from '../claude-code/ownerphone.js'
@@ -155,17 +155,21 @@ test('sec-5-03: /device-proof answers only for a live device token, and only wit
 
 test('sec-5-10: a body over the cap is refused whatever its Content-Type', async () => {
   const r = await rig()
+  const was = apiBody.max
+  apiBody.max = 64 * 1024 * 1024 // the real ceiling is 4 GiB: lowered so the test does not have to send that much
   try {
     const big = Buffer.alloc(65 * 1024 * 1024, 'a')
     for (const ct of ['text/plain', 'application/octet-stream', 'application/json', 'APPLICATION/X-WWW-FORM-URLENCODED']) {
       const res = await fetch(r.base + '/api/settings', { method: 'PUT', headers: { authorization: r.owner.authorization, 'content-type': ct }, body: big })
       assert.equal(res.status, 413, ct)
     }
-  } finally { r.close() }
+  } finally { apiBody.max = was; r.close() }
 })
 
 test('sec-5-10: a multipart Content-Type on a JSON route does not skip the cap', async () => {
   const r = await rig()
+  const was = apiBody.max
+  apiBody.max = 64 * 1024 * 1024
   try {
     const big = Buffer.alloc(66 * 1024 * 1024, 'a')
     for (const ct of ['multipart/form-data; boundary=x', 'Multipart/Form-Data; boundary=x']) {
@@ -174,18 +178,20 @@ test('sec-5-10: a multipart Content-Type on a JSON route does not skip the cap',
       const chunked = await fetch(r.base + '/api/agents', { method: 'POST', headers: { authorization: r.owner.authorization, 'content-type': ct }, body: new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < 66; i++) c.enqueue(new Uint8Array(1024 * 1024)); c.close() } }), duplex: 'half' } as RequestInit).catch(() => null)
       if (chunked) assert.equal(chunked.status, 413, `${ct} chunked`)
     }
-  } finally { r.close() }
+  } finally { apiBody.max = was; r.close() }
 })
 
 test('sec-5-10: a streamed body with no Content-Length is capped too (the no-buffering half is proved by meetings.test.ts)', async () => {
   const r = await rig()
+  const was = apiBody.max
+  apiBody.max = 64 * 1024 * 1024
   try {
     let pulled = 0
     const stream = new ReadableStream<Uint8Array>({ pull(c) { pulled += 1; c.enqueue(new Uint8Array(1024 * 1024)); if (pulled >= 200) c.close() } })
     const res = await fetch(r.base + '/api/settings', { method: 'PUT', headers: { authorization: r.owner.authorization, 'content-type': 'text/plain' }, body: stream, duplex: 'half' } as RequestInit).catch(() => null)
     if (res) assert.equal(res.status, 413)
     assert.ok(pulled < 200, `read ${pulled} MB`)
-  } finally { r.close() }
+  } finally { apiBody.max = was; r.close() }
 })
 
 const pairAs = async (r: Awaited<ReturnType<typeof rig>>, platform: string, id: string, phone = false) => {

@@ -1683,7 +1683,7 @@
  "How often it looks.": "查看的频率。",
  "How rarely-used tools are loaded": "很少用的工具如何加载",
  "How see-through the glass is. Lower shows more of the desktop.": "玻璃的透明程度。越低，桌面显示得越多。",
- "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.": "浏览器标签页录制的流畅度：按住 Shift 并点按标签页菜单中的「截取屏幕」，或选择「录制屏幕」。存储为 MP4（不支持 MP4 时为 WebM），最大 50 MiB。",
+ "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 1 GiB.": "浏览器标签页录制的流畅度：按住 Shift 并点按标签页菜单中的「截取屏幕」，或选择「录制屏幕」。存储为 MP4（不支持 MP4 时为 WebM），最大 1 GiB。",
  "How the Commit dialog words the commit message and the pull request title and description it writes.": "「提交」对话框如何撰写提交信息，以及它所写的拉取请求标题和描述。",
  "How to tell me": "如何告知我",
  "How to tell me about coding sessions": "如何告知我编码会话的情况",

@@ -26,12 +26,10 @@ export function useAttach(s: Pick<CodeSession, 'id' | 'engine' | 'live'>, io?: A
   const add = useCallback(async (files: File[]) => {
     setNotice(null)
     if (!s.live) return setNotice('This session has closed. Send a message to wake it, then attach.')
-    const room = L.perMessage - items.length
-    if (files.length > room) setNotice(`A message takes at most ${L.perMessage} files.`)
-    for (const f of files.slice(0, Math.max(0, room))) {
+    for (const f of files) {
       const why = attachRefusal(s.engine, [guess(f)])
       if (why) { setNotice(why); continue }
-      if (f.size > L.fileBytes) { setNotice(`${f.name || 'That file'} is over the ${L.fileBytes / MB} MB limit.`); continue }
+      if (f.size > L.fileBytes) { setNotice(`${f.name || 'That file'} is over ${L.fileBytes / MB} MB, more than one message to the agent can carry.`); continue }
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`
       const preview = guess(f) === 'image' ? URL.createObjectURL(f) : undefined
       if (preview) urls.current.add(preview)
@@ -40,7 +38,7 @@ export function useAttach(s: Pick<CodeSession, 'id' | 'engine' | 'live'>, io?: A
         setNotice(errText(e)); setItems((a) => { a.filter((x) => x.key === key).forEach(drop); return a.filter((x) => x.key !== key) })
       }
     }
-  }, [s.id, s.engine, s.live, items.length, io]) // eslint-disable-line react-hooks/exhaustive-deps -- drop only touches refs
+  }, [s.id, s.engine, s.live, io]) // eslint-disable-line react-hooks/exhaustive-deps -- drop only touches refs
   const remove = (key: string) => setItems((a) => {
     const p = a.find((x) => x.key === key)
     if (p) { drop(p); if (p.ref) void (io ? io.unattach(p.ref.id) : tabApi.unattach(s.id, p.ref.id)).catch(() => {}) }

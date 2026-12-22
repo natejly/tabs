@@ -612,7 +612,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         void stopRecording(g).then((r) => {
           setRecording(false)
           if (!r.ok) return toast(r.error)
-          showToast(r.truncated ? 'Recording saved (stopped at 50 MiB)' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: t('Attach to chat'), run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: t('Reveal'), run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
+          showToast(r.truncated ? 'Recording saved (stopped at 1 GiB)' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: t('Attach to chat'), run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: t('Reveal'), run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
           void navigator.clipboard?.writeText(r.path).catch(() => {}) // the path, ready to paste
         })
         return

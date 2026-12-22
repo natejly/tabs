@@ -117,7 +117,7 @@ export function BrowserSettings() {
           </select>
         )}
       </SettingRow>
-      <SettingRow setting="general.browser-recording-fps" label={t('Screen recording frame rate')} desc={t('How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.')}>
+      <SettingRow setting="general.browser-recording-fps" label={t('Screen recording frame rate')} desc={t('How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 1 GiB.')}>
         {(id) => (
           <select id={id} value={settings.browserRecordingFps ?? 30} onChange={(e) => void patchSettings({ browserRecordingFps: Number(e.target.value) === 60 ? 60 : 30 }).catch(notifyError)}>
             <option value={30}>{t('30 frames per second')}</option>

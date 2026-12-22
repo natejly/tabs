@@ -1689,7 +1689,7 @@
  "How often it looks.": "Как часто он проверяет.",
  "How rarely-used tools are loaded": "Как загружаются редко используемые инструменты",
  "How see-through the glass is. Lower shows more of the desktop.": "Насколько стекло прозрачное. Чем меньше значение, тем лучше виден рабочий стол.",
- "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.": "Плавность записи вкладки браузера: удерживайте Shift и нажмите «Снимок экрана» в меню вкладки или выберите «Записать экран». Сохраняется как MP4 (WebM, если MP4 недоступен), до 50 МиБ.",
+ "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 1 GiB.": "Плавность записи вкладки браузера: удерживайте Shift и нажмите «Снимок экрана» в меню вкладки или выберите «Записать экран». Сохраняется как MP4 (WebM, если MP4 недоступен), до 1 ГиБ.",
  "How the Commit dialog words the commit message and the pull request title and description it writes.": "Как диалог коммита формулирует сообщение коммита, а также заголовок и описание пул-реквеста.",
  "How to tell me": "Как мне сообщить",
  "How to tell me about coding sessions": "Как сообщать мне о сеансах кодинга",

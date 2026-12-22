@@ -7,7 +7,10 @@ import { adoptDelivered, deliveredFile, postDelivered, storeDelivered } from '..
 import { BOX_FILES } from '../files/paths.js'
 import type { DeliveredData } from '../files/widgets.js'
 
-export const MAX_PATHS = 50, MAX_FOLDER_FILES = 2000, LOOSE_FOLDER_FILES = 10
+/** MAX_FOLDER_FILES is what one zip without zip64 can list. */
+export const MAX_FOLDER_FILES = 65_000, LOOSE_FOLDER_FILES = 10
+/** Bytes one delivery copies out of the box (see COPY_CALL_MAX). An object so a test can lower it. */
+export const deliverCaps = { call: COPY_CALL_MAX }
 
 /** Box paths delivered during a turn, so the end-of-turn scan does not offer them again. */
 const done = new WeakMap<TurnState, Set<string>>()
@@ -66,7 +69,7 @@ export const deliverTool: ToolDef = {
   description:
     'Hand files from your computer to the owner. Text files become Bot files (versioned); PDF, DOCX, XLSX, images and anything else are copied as they are. The owner gets a card with Open, Save as and Reveal. Folders are zipped with zip=true. Files you leave in your computer are invisible to the owner.',
   properties: {
-    paths: { type: 'array', items: { type: 'string' }, description: `Files or folders in your computer (absolute, or relative to /home/box; /home/box and /tmp only), at most ${MAX_PATHS}` },
+    paths: { type: 'array', items: { type: 'string' }, description: `Files or folders in your computer (absolute, or relative to /home/box; /home/box and /tmp only)` },
     note: S('Optional one line shown on the card'),
     zip: { type: 'boolean', description: 'Pack everything into one zip (use for folders and many files)' },
     name: S('Name of the zip when zip=true (default: the folder name, or delivery.zip)'),
@@ -78,7 +81,7 @@ export const deliverTool: ToolDef = {
   async run(i, c) {
     const { ctx, t } = c
     if (!ctx.plugins.idsFor(t.agent).includes('files')) throw new Error('Delivering needs the Files plugin (it holds delivered files). Ask the owner to turn it on.')
-    if (!Array.isArray(i.paths) || !i.paths.length || i.paths.length > MAX_PATHS) throw new Error(`"paths" must list 1-${MAX_PATHS} paths`)
+    if (!Array.isArray(i.paths) || !i.paths.length) throw new Error('"paths" must list at least one path')
     const requested = i.paths.map((p) => {
       try { return boxPath(str(p, 'paths')) } catch (e) {
         if (e instanceof PrivatePathError) ctx.audit.log('chrome_exfil_blocked', t.agent.id, { agentId: t.agent.id, tool: 'deliver', path: String(p) }) // tool and path only
@@ -122,7 +125,7 @@ export const deliverTool: ToolDef = {
     }
     if (!sb.copyOut) throw new Error('This sandbox cannot copy files out')
     const copyOut = (p: string) => sb.copyOut!(t.agent.id, p, { signal: c.signal })
-    const over = () => `Over ${COPY_CALL_MAX / 1_048_576} MB in one delivery; split it up`
+    const over = () => `Over ${deliverCaps.call / 1_048_576} MB in one delivery; split it up`
     let total = 0
     if (zip) {
       const base = (p: string) => path.posix.dirname(requested.find((r) => p === r || p.startsWith(`${r}/`)) ?? p)
@@ -133,7 +136,7 @@ export const deliverTool: ToolDef = {
       for (const [k, p] of files.entries()) {
         const data = await copyOut(p)
         total += data.length
-        if (total > COPY_CALL_MAX) throw new Error(over())
+        if (total > deliverCaps.call) throw new Error(over())
         z.add(names[k]!, data)
       }
       await keep(zipName, z.finish(), files)
@@ -143,7 +146,7 @@ export const deliverTool: ToolDef = {
         if (p.startsWith(`${BOX_FILES}/`)) { await adopt(p); continue }
         const data = await copyOut(p)
         total += data.length
-        if (total > COPY_CALL_MAX) { problems.push(`${files.slice(k).map((f) => path.posix.basename(f)).join(', ')}: ${over()}`); break }
+        if (total > deliverCaps.call) { problems.push(`${files.slice(k).map((f) => path.posix.basename(f)).join(', ')}: ${over()}`); break }
         await keep(names[k]!, data, [p])
       }
     }

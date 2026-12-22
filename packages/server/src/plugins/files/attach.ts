@@ -121,14 +121,18 @@ export async function prepareStaged(ctx: Ctx, agentId: string, rawName: string, 
   return { name: r.name, d: r.d, size: st.size, ...(blobId ? { blobId } : {}), text: r.text, ...(r.pages ? { pages: r.pages } : {}), ...(r.sheets ? { sheets: r.sheets } : {}) }
 }
 
+/** Whether a model API takes this picture as it is (MAX_IMAGE_BYTES, MAX_IMAGE_PX). A bigger one is still stored and in the Bot's computer; it is just never put in a request, which would fail the turn. */
+export function imageFitsModel(ctx: Ctx, a: Pick<Attachment, 'size' | 'blobId'>): boolean {
+  if (a.size > MAX_IMAGE_BYTES) return false
+  const f = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
+  let s: ReturnType<typeof imageSize>
+  try { s = f ? imageSize(readRange(f, 0, 65536)) : undefined } catch { s = undefined }
+  return !s || Math.max(s.w, s.h) <= MAX_IMAGE_PX
+}
+export const IMAGE_TOO_BIG = `over ${MAX_IMAGE_BYTES / MB} MB or ${MAX_IMAGE_PX} px on a side, which is more than a model can be shown; make a smaller copy to look at it`
+
 /** `extra`: a stored file that is not a composer upload (Gmail): its source taints reads, and it counts as already sent so attachment_read is offered. */
 export function addAttachment(ctx: Ctx, agentId: string, p: Prepared, extra: Partial<Pick<Attachment, 'source' | 'sentAt' | 'sessionId' | 'inline' | 'web'>> = {}): AttachmentRef {
-  if (p.d.kind === 'image') { // same limits as a pasted image: the API refuses bigger ones
-    const big = `"${p.name}" is too large; images can be up to ${MAX_IMAGE_BYTES / MB} MB and ${MAX_IMAGE_PX} px on a side`
-    if (p.size > MAX_IMAGE_BYTES) throw new HttpError(400, big)
-    const f = p.blobId ? blobPath(ctx.cfg.dataRoot, p.blobId) : undefined, s = f ? imageSize(readRange(f, 0, 65536)) : undefined
-    if (s && Math.max(s.w, s.h) > MAX_IMAGE_PX) throw new HttpError(400, big)
-  }
   const a: Attachment = {
     id: uid(), agentId, name: p.name, kind: p.d.kind, size: p.size, mediaType: p.d.mediaType, text: p.text, createdAt: Date.now(),
     ...(p.blobId ? { blobId: p.blobId } : {}), ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}), ...extra,
@@ -205,12 +209,15 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
       continue
     }
     if (a.kind === 'image') { // a vision model sees it this turn only (non-vision providers swap it for a note); history keeps a line
-      const src = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined
-      const t: ContentBlock = { type: 'text', text: `[image attachment ${a.name} id=${a.id}: use attachment_read {id: "${a.id}", image: true} to view again${caps.computer !== false ? `; in your computer at ${boxPath(a)}` : ''}]` }
+      const fits = imageFitsModel(ctx, a)
+      const src = fits && !a.inline && a.blobId && nativeBytes + a.size <= NATIVE_PDF_BYTES ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined
+      const t: ContentBlock = { type: 'text', text: fits
+        ? `[image attachment ${a.name} id=${a.id}: use attachment_read {id: "${a.id}", image: true} to view again${caps.computer !== false ? `; in your computer at ${boxPath(a)}` : ''}]`
+        : `[image attachment ${a.name} id=${a.id} (${kb(a.size)}): not shown, it is ${IMAGE_TOO_BIG}${caps.computer !== false ? `; the original is in your computer at ${boxPath(a)}` : ''}]` }
       history.push(t)
       native.push(t)
       if (a.inline) continue // the message already carries the picture
-      if (src && nativeBytes + a.size <= NATIVE_PDF_BYTES) { nativeBytes += a.size; native.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType as 'image/png', data: src.toString('base64') } }) }
+      if (src) { nativeBytes += a.size; native.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType as 'image/png', data: src.toString('base64') } }) }
       continue
     }
     if (a.source) { // untrusted web content (a page the owner attached): never inlined and not in the Bot's computer. Reading it through attachment_read taints the turn, exactly as reading a page does.

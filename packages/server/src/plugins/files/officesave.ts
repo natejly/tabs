@@ -11,21 +11,13 @@ import { fileMeta, files, MAX_TEXT, noteOwnerEdit, versions, writeFile } from '.
 import path from 'node:path'
 
 const KINDS = new Set(['docx', 'xlsx', 'pptx'])
-export const SAVE_MAX = 100 * 1_048_576
 
-/** The whole request body, refused past the cap while it streams. */
+/** The whole request body (the extraction below needs it in memory; the API body ceiling is the only size limit). */
 async function readBody(c: Context): Promise<Buffer> {
-  const len = Number(c.req.header('content-length')) || 0
-  if (len > SAVE_MAX) throw new HttpError(413, 'That file is too big to save')
   const parts: Buffer[] = []
-  let n = 0
   const body = c.req.raw.body as AsyncIterable<Uint8Array> | null
   if (!body) throw new HttpError(400, 'No file in the request')
-  for await (const chunk of body) {
-    n += chunk.length
-    if (n > SAVE_MAX) throw new HttpError(413, 'That file is too big to save')
-    parts.push(Buffer.from(chunk))
-  }
+  for await (const chunk of body) parts.push(Buffer.from(chunk))
   return Buffer.concat(parts)
 }
 

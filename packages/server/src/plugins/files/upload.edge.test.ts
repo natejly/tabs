@@ -70,9 +70,7 @@ test('security: blob route rejects non-hex and traversal ids; headers hold for e
 }))
 
 test('hostile archives and corrupt files get a 400 message, and leave no row and no blob', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => { // heavy fixtures: the default timeout flaked under load
-  const many = zip(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [i === 0 ? 'word/document.xml' : `f${i}.xml`, 'x'])))
   const cases: [string, Buffer, RegExp][] = [
-    ['many.docx', many, /too many files/],
     ['bomb.docx', zip({ 'word/document.xml': '<w:document/>' }, 150 * 1048576), /zip bomb/],
     ['broken.pdf', Buffer.from('%PDF-1.4\n1 0 obj\ngarbage\n'), /Couldn't read that PDF/],
     ['broken.docx', zip({ 'word/document.xml': '<<<' }), /Couldn't read that DOCX/],

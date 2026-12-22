@@ -10,7 +10,7 @@ import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { docx, pptx } from '../../uploads/fixtures/make-fixtures.js'
 import { createFile } from './tools.js'
-import { libraryExport, MAX_EXPORT_BYTES } from './export.js'
+import { libraryExport } from './export.js'
 
 const A = { authorization: 'Bearer tok' }
 const NAME = 'Econ Memo Final Draft.docx'
@@ -71,7 +71,10 @@ test('library_export: scoping. Another Bot\'s file is refused by id, path and na
   const out = await run(ctx, a, { files: [mine.id, mine.id] }) // duplicates collapse
   try { assert.equal(pathsOf(out).length, 1) } finally { rmDirOf(out) }
   await assert.rejects(run(ctx, a, { files: [] }), /files is empty/)
-  await assert.rejects(run(ctx, a, { files: Array.from({ length: 21 }, (_, i) => `f${i}`) }), /At most 20/)
+  const many: string[] = []
+  for (let i = 0; i < 21; i++) many.push((await seed(ctx, a, `f${i}.docx`)).id) // was capped at 20 files per call
+  const all = await run(ctx, a, { files: many })
+  try { assert.equal(pathsOf(all).length, 21) } finally { rmDirOf(all) }
 }))
 
 test('library_export: a text Library file exports its bytes too, two with one name get distinct names', () => withCtx(async ({ ctx, a }) => {
@@ -104,17 +107,6 @@ test('library_export: a custom dir is refused when it is a protected location, h
 }))
 
 
-test('library_export: over the byte cap is refused before anything is written', () => withCtx(async ({ ctx, a }) => {
-  const f = await seed(ctx, a)
-  const { files: store } = await import('./tools.js')
-  const real = store(ctx)
-  const big = { ...f, size: MAX_EXPORT_BYTES + 1 }
-  const orig = real.get.bind(real)
-  real.get = ((id: string) => (id === f.id ? big : orig(id))) as never
-  const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tabs-export-')).length
-  await assert.rejects(run(ctx, a, { files: [f.id] }), /one call copies at most 100\.0 MB/)
-  assert.equal(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tabs-export-')).length, before)
-}))
 
 test('library_export: a computer target goes through the daemon upload path, into its own root, with the approval carried', () => withCtx(async ({ ctx, a }) => {
   const f = await seed(ctx, a)

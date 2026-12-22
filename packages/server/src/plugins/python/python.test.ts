@@ -13,7 +13,7 @@ import { attachments, expire, materialize } from '../files/attach.js'
 import { diskFiles } from '../files/disk.js'
 import { createFile, files, fileTools } from '../files/tools.js'
 import python from './index.js'
-import { pythonTools, RUN_LIMITS } from './tools.js'
+import { outCap, pythonTools, RUN_LIMITS } from './tools.js'
 
 const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z', 'base64')
 const mac = process.platform === 'darwin'
@@ -172,7 +172,6 @@ test('inputs: links, traversal, absolute and dot paths, folders and missing file
   for (const bad of ['link.txt', 'linkdir/outside.txt', '../outside.txt', outside, '.hidden/h.txt', 'dir', 'missing.txt', '', 'a\\b'])
     await assert.rejects(run({ script: 'pass', job: 'bad', inputs: [bad] }), /./, bad)
   await assert.rejects(run({ script: 'pass', job: 'bad', inputs: 'real.txt' }), /list/)
-  await assert.rejects(run({ script: 'pass', job: 'bad', inputs: Array(21).fill('real.txt') }), /at most 20/)
   assert.ok(!fs.existsSync(path.join(filesRoot, 'runs/bad/.in/real.txt')))
 })
 
@@ -258,8 +257,12 @@ except Exception as e: print('through link:', type(e).__name__)` })
 })
 
 test('hostile archive: a zip bomb is stopped at the output cap and leaves nothing behind', { ...sec(120), skip }, async () => {
-  const out = run({ job: 'bomb', script: bomb("z.writestr('zeros.bin', b'\\0' * (300 << 20))") + "\nzipfile.ZipFile(b).extractall('x')\nprint('extracted')" })
-  await assert.rejects(out, /stopped: size/)
+  const was = outCap.bytes
+  outCap.bytes = 200 << 20 // the real guard is 16 GiB: lowered so the test does not have to write that much
+  try {
+    const out = run({ job: 'bomb', script: bomb("z.writestr('zeros.bin', b'\\0' * (300 << 20))") + "\nzipfile.ZipFile(b).extractall('x')\nprint('extracted')" })
+    await assert.rejects(out, /stopped: size/)
+  } finally { outCap.bytes = was }
   const left = fs.readdirSync(path.join(filesRoot, 'runs/bomb'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.'))
   assert.deepEqual(left.map((e) => e.name), [], 'the partial extraction is deleted')
   assert.ok(!row('runs/bomb/x/zeros.bin'))
@@ -385,10 +388,10 @@ test('red team: a failed run keeps nothing the scanner could adopt later: output
   turn.sources.add('web'); turn.tainted = true
   await assert.rejects(tool('python_run').run({ description: 't', job: 'crash', script: "open('partial.txt', 'w').write('half')\nraise SystemExit(4)" }, c2), /exit 4[\s\S]*partial\.txt/)
   assert.equal(files(m.ctx).byPath({ id: bot.id, shared: false }, 'runs/crash/partial.txt')?.source, 'web')
-  // more output files than the cap: the surplus is deleted, not left for the scanner
+  // there is no cap on how many files a run may write: all 30 are added
   const out = await tool('python_run').run({ description: 't', job: 'many', script: "for i in range(30): open(f'f{i:02}.txt', 'w').write(str(i))" }, c2)
-  assert.match(out, /Not added to your files, and removed: f25\.txt: more than 25/)
-  assert.equal(onDisk(root, 'many').length, 25)
+  assert.doesNotMatch(out, /Not added to your files/)
+  assert.equal(onDisk(root, 'many').length, 30)
   diskFiles(m.ctx).reconcile({ id: bot.id, shared: false }, { author: 'owner' })
   assert.deepEqual(files(m.ctx).list(bot.id).filter((f) => f.path?.startsWith('runs/many/')).map((f) => path.basename(f.path!)).sort(), onDisk(root, 'many'))
   // a timeout: the same path

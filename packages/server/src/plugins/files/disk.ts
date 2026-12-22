@@ -20,8 +20,8 @@ export const MAX_TEXT = 1_048_576, KEEP_VERSIONS = 50, TRASH_DAYS = 30
 export const UNKNOWN_SOURCE = 'unknown-source'
 /** How long a file written by an untrusted turn stays tainted. */
 export const TAINT_WINDOW_MS = 15 * 60_000
-/** Files per Bot or crew. An object so a test can lower it. */
-export const caps = { files: 500 }
+/** Files per Bot or crew: no limit. An object so a test can set one and exercise the refusals. */
+export const caps = { files: Infinity }
 const DAY = 86_400_000
 /** A blob-backed file whose disk copy changed less than this ago may still be mid-write: it is picked up once quiet. */
 const SETTLE_MS = 500

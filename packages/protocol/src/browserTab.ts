@@ -32,9 +32,6 @@ export type BrowserClientMsg =
   | { t: 'chooser-cancel' }
 
 export const MAX_TEXT = 10_000
-/** Streamed tabs: the most files, and the most bytes each, one file chooser takes (T3's limits). */
-export const CHOOSER_MAX_FILES = 20
-export const CHOOSER_MAX_BYTES = 100 * 1024 * 1024
 const MAX_COORD = 50_000
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 const coord = (n: unknown): number | undefined => (finite(n) && Math.abs(n) <= MAX_COORD ? Math.round(n * 100) / 100 : undefined)

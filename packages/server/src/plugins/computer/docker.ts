@@ -13,7 +13,8 @@ export interface BoxSpawnOpts {
 }
 
 export const BOX_HOME = '/home/box'
-export const COPY_FILE_MAX = 100 * 1_048_576, COPY_CALL_MAX = 500 * 1_048_576
+// Not a policy: a copy out of the box arrives as one tar in memory, and a delivery zip is built in memory without zip64 (4 GiB at most). Files the Bot leaves in ~/files are adopted where they are and have no limit.
+export const COPY_FILE_MAX = 1024 * 1_048_576, COPY_CALL_MAX = 2048 * 1_048_576
 
 /** The browser user's private places: its home (profile, sealed login copy), the old in-home profile, and the RAM-backed cookie store (Default/Cookies* are links into it). */
 const PRIVATE = ['/home/chrome', `${BOX_HOME}/.chrome-profile`, '/dev/shm/chrome-net']

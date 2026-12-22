@@ -306,7 +306,7 @@ export const codeTools: ToolDef[] = [
       worktree: S("start: 'none' (the repo checkout; only if the owner asked), 'new' (new worktree off the base branch; the default) or an existing worktree path"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
       from: S("start: continue an existing session on the engine/model above, seeded with its goal, files and plan. Default: same worktree, the old one ends. worktree 'new': a fork, the old one keeps running."),
-      attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
+      attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along: ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
       queue: { type: 'boolean', description: 'message: true to hold it until the current turn ends instead of interrupting the turn (the owner may be typing too)' },
       session: S("message, finish, end, join: session id or words from its title/repo/engine (omit: the one running). end: also 'all idle', or several in `sessions`"),
       sessions: { type: 'array', items: { type: 'string' }, description: 'end: several sessions (ids or words), each reported. One approval card covers any that are the owner\'s, another Bot\'s or remote. Mid-turn ones are cut; sleeping ones end without waking.' },

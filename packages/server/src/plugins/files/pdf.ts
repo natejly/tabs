@@ -30,7 +30,7 @@ const findPlantuml = (): string | undefined => {
 }
 
 const CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"
-const TIMEOUT = 60_000, IMG_MAX = 2_000_000, SVG_MAX = 5_000_000
+const TIMEOUT = 60_000, IMG_MAX = 256 * 1_048_576, SVG_MAX = 5_000_000
 const IMG_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
 const DATA_IMG = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/
 

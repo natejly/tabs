@@ -121,7 +121,6 @@ export function createExecutor(o: ExecutorOpts) {
     const id = f.requestId
     const st = await stat(path)
     if (!st.isFile()) return send({ type: 'file_error', requestId: id, message: 'Not a regular file' })
-    if (st.size > MAX_FILE_BYTES) return send({ type: 'file_error', requestId: id, message: 'File exceeds the 100 MiB limit' })
     if (!Number.isSafeInteger(f.offset) || f.offset < 0 || f.offset > st.size) return send({ type: 'file_error', requestId: id, message: 'Offset is past the end of the file' })
     const n = Math.max(0, Math.min(Number.isSafeInteger(f.length) ? f.length : TRANSFER_CHUNK_BYTES, TRANSFER_CHUNK_BYTES, st.size - f.offset))
     const buf = Buffer.alloc(n)

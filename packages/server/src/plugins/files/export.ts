@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { MAX_FILE_BYTES, type BotFile } from '@boathouse/protocol'
+import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { readBlob } from '../../uploads/blobs.js'
 import { S, type ToolCtx, type ToolDef } from '../../tools/types.js'
@@ -10,10 +10,6 @@ import { secretDest } from '../claude-code/secretpaths.js'
 import { diskFiles } from './disk.js'
 import { baseName, readFileSafe } from './paths.js'
 import { bytes, canTouch, files, find, scopeIds, taint } from './tools.js'
-
-/** One call copies at most this many files and bytes (the daemon's own per-file limit; the Library has no other one). */
-export const MAX_EXPORT_FILES = 20
-export const MAX_EXPORT_BYTES = MAX_FILE_BYTES
 
 /** The stored bytes of the current version: the blob (or the file on disk when it was rewritten since), else the disk file, else the text. Only ever reads through the Library's own store, never a path from the model. */
 export function libraryBytes(ctx: Ctx, f: BotFile): Buffer {
@@ -24,7 +20,7 @@ export function libraryBytes(ctx: Ctx, f: BotFile): Buffer {
     return b
   }
   const at = d.locate(f.id)?.file
-  return (at ? readFileSafe(at, MAX_EXPORT_BYTES + 1) : undefined) ?? Buffer.from(f.text, 'utf8')
+  return (at ? readFileSafe(at) : undefined) ?? Buffer.from(f.text, 'utf8')
 }
 
 /** A file the Bot may use, by id, by path (@crew/... for a shared one), or by its name alone when that is unambiguous. */
@@ -91,7 +87,7 @@ export const libraryExport: ToolDef = {
   name: 'library_export',
   description: 'Use this when a command needs a Library file on disk (convert, analyze): copies Library files to a temp folder and returns their real paths; shell commands cannot read the Tabs data folder directly.',
   properties: {
-    files: { type: 'array', items: { type: 'string' }, description: `Library file ids, paths or names, up to ${MAX_EXPORT_FILES}` },
+    files: { type: 'array', items: { type: 'string' }, description: 'Library file ids, paths or names' },
     machine: S('Computer to put them on: its name from "Your computers" (default: where host_shell runs)'),
     dir: S('Absolute folder to copy into instead of a fresh temp folder (never a protected location)'),
     overwrite: { type: 'boolean', description: 'Replace same-named files already in dir (default: no)' },
@@ -110,11 +106,8 @@ export const libraryExport: ToolDef = {
   async run(i, c) {
     const refs = list(i)
     if (!refs.length) throw new Error('files is empty: name the Library files to copy')
-    if (refs.length > MAX_EXPORT_FILES) throw new Error(`At most ${MAX_EXPORT_FILES} files per call`)
     const rows: BotFile[] = []
     for (const r of refs) { const f = resolveLibraryFile(c, r); if (!rows.some((x) => x.id === f.id)) rows.push(f) }
-    const total = rows.reduce((n, f) => n + bytes(f), 0)
-    if (total > MAX_EXPORT_BYTES) throw new Error(`Those files are ${kb(total)}; one call copies at most ${kb(MAX_EXPORT_BYTES)}. Export fewer files.`)
     for (const f of rows) taint(c, f.source) // a file from outside content is still outside content once it is on disk
     const machineId = typeof i.deviceId === 'string' ? i.deviceId : undefined
     const machine = machineId ? c.ctx.bridge.machines.get(machineId)?.label ?? machineId : 'the Tabs server'
@@ -125,7 +118,6 @@ export const libraryExport: ToolDef = {
     if (!machineId) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     for (const f of rows) {
       const buf = libraryBytes(c.ctx, f)
-      if (buf.length > MAX_EXPORT_BYTES) throw new Error(`"${f.path ?? f.name}" is ${kb(buf.length)}, over the ${kb(MAX_EXPORT_BYTES)} limit`)
       const name = i.overwrite === true ? safeName(f) : unique(safeName(f), used)
       const to = machineId ? path.posix.join(dir, name) : path.join(dir, name)
       if (machineId) await c.ctx.bridge.uploadFile(machineId, to, buf, c.authorizedBy, { signal: c.signal })

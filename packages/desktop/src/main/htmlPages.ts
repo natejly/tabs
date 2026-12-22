@@ -34,7 +34,8 @@ const api = async <T>(path: string): Promise<T | null> => {
 }
 interface LibFile { id: string; name: string; path?: string; agentId: string; ownerKind?: string; blobId?: string; text?: string }
 const libPath = (f: LibFile): string => f.path ?? f.name
-const MAX = 100 * 1024 * 1024
+/** An HTML page is read whole (its policy is written into it); the files beside it are streamed and have no size limit. */
+const MAX_PAGE = 1024 ** 3
 
 export type OpenResult = { ok: true; url: string; name: string; net: boolean } | { ok: false; error: string }
 
@@ -67,7 +68,7 @@ async function register(src: HtmlSource, setNet?: boolean): Promise<OpenResult> 
     const s = scopeOf(src.path)
     if (!s) return { ok: false, error: 'Tabs will not open this file as a page.' }
     const st = await stat(s.entry).catch(() => null)
-    bytes = st && st.size <= MAX && isHtmlFileName(s.entry) ? await readFile(s.entry).catch(() => null) : null // a PDF never gets the switch
+    bytes = st && st.size <= MAX_PAGE && isHtmlFileName(s.entry) ? await readFile(s.entry).catch(() => null) : null // a PDF never gets the switch
     make = (net) => ({ kind: 'dir', root: s.root, entry: s.entry, served: new Map(), key, name: basename(s.entry), net })
   } else {
     const att = src.kind === 'attachment'
@@ -103,7 +104,7 @@ async function serveDir(reg: Extract<Reg, { kind: 'dir' }>, urlPath: string, ran
   const real = resolveInRoot(reg.root, urlPath === '/' ? reg.entry.slice(reg.root.length) : urlPath)
   if (!real || !mayServe(reg.net, real === reg.entry)) return text(404, 'Not found') // an internet page is its own file and nothing beside it
   const st = await stat(real).catch(() => null)
-  if (!st || st.size > MAX) return text(404, 'Not found')
+  if (!st || (st.size > MAX_PAGE && /\.html?$/i.test(real))) return text(404, 'Not found')
   reg.served.set(real, st.mtimeMs)
   if (/\.html?$/i.test(real)) return body(reg, real, await readFile(real))
   const r = await net.fetch(pathToFileURL(real).toString(), { bypassCustomProtocolHandlers: true, ...(range ? { headers: { range } } : {}) }) // streams, and answers ranges for video

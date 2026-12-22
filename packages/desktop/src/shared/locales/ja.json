@@ -1683,7 +1683,7 @@
  "How often it looks.": "確認する頻度です。",
  "How rarely-used tools are loaded": "あまり使わないツールの読み込み方法",
  "How see-through the glass is. Lower shows more of the desktop.": "ガラスの透け具合です。低いほどデスクトップが多く見えます。",
- "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.": "ブラウザタブの録画の滑らかさです。Shift を押しながらタブメニューの「スクリーンショットを撮る」をクリックするか、「画面を収録」を選びます。MP4(使えない場合は WebM)で最大 50 MiB まで保存されます。",
+ "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 1 GiB.": "ブラウザタブの録画の滑らかさです。Shift を押しながらタブメニューの「スクリーンショットを撮る」をクリックするか、「画面を収録」を選びます。MP4(使えない場合は WebM)で最大 1 GiB まで保存されます。",
  "How the Commit dialog words the commit message and the pull request title and description it writes.": "コミットダイアログが、コミットメッセージと、作成するプルリクエストのタイトルと説明をどのように書くかを決めます。",
  "How to tell me": "通知方法",
  "How to tell me about coding sessions": "コーディングセッションの通知方法",
