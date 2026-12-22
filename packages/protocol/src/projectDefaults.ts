@@ -31,7 +31,7 @@ export type ProjectScalar = (typeof PROJECT_SCALARS)[number]
 export type ProjectValue = string | boolean
 export type ProjectLayerName = 'project' | 'environment' | 'default'
 export const PROJECT_LAYER_LABELS: Record<ProjectLayerName, string> = { project: 'This project', environment: 'All projects', default: 'Built-in default' }
-export const PROJECT_BUILTIN: Record<ProjectScalar, ProjectValue> = { model: '', fallbackModel: '', workspace: 'new', autoPull: false, mergeMethod: 'squash', commitStyle: 'repo', commitNotes: '', submodules: 'recursive', responseStreaming: 'full' }
+export const PROJECT_BUILTIN: Record<ProjectScalar, ProjectValue> = { model: '', fallbackModel: '', workspace: 'new', autoPull: false, mergeMethod: 'squash', commitStyle: 'repo', commitNotes: '', submodules: 'recursive', responseStreaming: 'paragraph' }
 export const PROJECT_LABELS: Record<ProjectScalar, string> = { model: 'Default model', fallbackModel: 'Fallback model', workspace: 'Workspace for new sessions', autoPull: 'Keep checkouts up to date', mergeMethod: 'Pull request merge method', commitStyle: 'Commit and PR wording', commitNotes: 'Extra writing instructions', submodules: 'Submodules in new worktrees', responseStreaming: 'Response streaming' }
 
 export interface ProjectChainLink { layer: ProjectLayerName; /** Absent = this layer does not set it. */ value?: ProjectValue }
