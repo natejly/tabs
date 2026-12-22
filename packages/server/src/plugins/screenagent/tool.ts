@@ -1,5 +1,5 @@
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
-import { botAct, MAX_TASK_CHARS, refusal, report, startRun } from './runs.js'
+import { botAct, enabled, MAX_TASK_CHARS, refusal, report, startRun } from './runs.js'
 
 /** A Bot hands a screen task to the screen agent loop on its own computer. The tool itself is not gated: every click and key it makes is a `computer` call through the turn's own pipeline. */
 export const screenAgentTool: ToolDef = {
@@ -15,14 +15,17 @@ export const screenAgentTool: ToolDef = {
   required: ['task'],
   callsTools: true,
   parentOnly: true,
+  // Off until the owner turns the plugin's switch on: not offered, and no prompt text.
+  when: (ctx) => enabled(ctx),
+  whenNot: 'The screen agent is turned off in Settings.',
   summary: (i) => `Screen agent: ${String(i.task ?? '').slice(0, 120)}`,
   async run(input, c) {
     const task = str(input.task, 'task').trim()
     if (!task) throw new Error('"task" must not be empty')
     if (task.length > MAX_TASK_CHARS) throw new Error(`"task" is limited to ${MAX_TASK_CHARS} characters`)
-    if (!c.callTool) throw new Error('The screen agent can only be started from a Bot turn here. The owner starts one with /screenagent.')
+    if (!c.callTool) throw new Error('The screen agent runs inside a Bot turn. Type /screenagent and the task in the chat.')
     const agent = c.ctx.agents.get(c.t.agent.id) ?? c.t.agent
-    const no = refusal(c.ctx, agent, c.ctx.settings.modelFor(agent, c.t.mSessionId))
+    const no = refusal(c.ctx, agent, { model: c.ctx.settings.modelFor(agent, c.t.mSessionId), adopting: true })
     if (no) throw new Error(no.message)
     const cap = Number(c.ctx.settings.pluginSetting('screenagent', 'maxTurns')) || 25
     const maxTurns = Math.min(40, Math.max(1, Math.round(optNum(input.max_turns) ?? cap)))

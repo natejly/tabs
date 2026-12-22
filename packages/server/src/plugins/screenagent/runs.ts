@@ -1,19 +1,17 @@
 /**
- * Screen agent runs against a Bot computer: who is running, their live card, Stop, and the two ways an action reaches the `computer` tool
- * (inside a Bot's turn through the loop's own pipeline; for an owner-started run through the gate and an owner tool call).
+ * Screen agent runs against a Bot computer: who is running, their live card and Stop. A run always lives inside a turn of the Bot, so every
+ * action is a `computer` call through the loop's own pipeline; an owner-typed command is a run the Bot is told to start (see index.ts).
  */
 import type { Agent, Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { capsOf } from '../../providers/caps.js'
 import { unattendedAgent } from '../../providers/background.js'
-import { toolSurface, type Target, type ToolCtx, type TurnState } from '../../tools/types.js'
-import { errMsg, HttpError, uid } from '../../util.js'
-import { auditView } from '../../toolpipeline.js'
+import type { Target, ToolCtx } from '../../tools/types.js'
+import { errMsg, uid } from '../../util.js'
 import { controlFor } from '../computer/control.js'
 import { sandboxFor } from '../computer/sandbox.js'
-import type { ComputerInput } from './actions.js'
-import { runLoop, type ActResult, type Deps, type Frame, type Limits, type LoopEvent, type PlanRequest, type RunResult, type RunStatus } from './loop.js'
+import { runLoop, type Deps, type Frame, type Limits, type LoopEvent, type PlanRequest, type RunResult, type RunStatus } from './loop.js'
 import { VERIFY_SYSTEM, verifyPrompt } from './prompt.js'
 
 export const PLUGIN = 'screenagent'
@@ -30,7 +28,8 @@ export interface RunView {
   bot: string
   task: string
   by: 'owner' | 'bot'
-  status: 'running' | RunStatus
+  /** `starting`: the owner asked for it and the Bot has not picked it up yet. */
+  status: 'starting' | 'running' | RunStatus
   summary?: string
   said?: string
   turns: number
@@ -40,32 +39,66 @@ export interface RunView {
   endedAt?: number
 }
 
-interface Run { view: RunView; ac: AbortController; entryId?: string; done: Promise<RunResult> }
+interface Run { view: RunView; ac: AbortController; entryId?: string; done: Promise<RunResult>; /** The owner message that asked for it (a `starting` run). */ messageId?: string }
 const all = new CtxWeakMap<Map<string, Run>>()
 const runs = (ctx: Ctx): Map<string, Run> => all.get(ctx) ?? (all.set(ctx, new Map()), all.get(ctx)!)
 
 export const listRuns = (ctx: Ctx, agentId?: string): RunView[] => [...runs(ctx).values()].map((r) => r.view).filter((v) => !agentId || v.agentId === agentId).sort((a, b) => b.startedAt - a.startedAt)
 export const getRun = (ctx: Ctx, id: string): RunView | undefined => runs(ctx).get(id)?.view
-export const activeRun = (ctx: Ctx, agentId: string): RunView | undefined => listRuns(ctx, agentId).find((v) => v.status === 'running')
+export const activeRun = (ctx: Ctx, agentId: string): RunView | undefined => listRuns(ctx, agentId).find((v) => v.status === 'running' || v.status === 'starting')
 
-/** Stop one run. True when it was running. The loop lets go of held keys and buttons on its way out. */
+const live = (v: RunView): boolean => v.status === 'running' || v.status === 'starting'
+
+/** A run the owner asked for that never reached the loop ends here. */
+function close(r: Run, status: RunStatus, summary: string): void {
+  Object.assign(r.view, { status, summary, endedAt: Date.now() })
+}
+
+/**
+ * The owner typed a command: remember it until the Bot's turn for `messageId` starts it. The Bot's own `screenagent_run` call then runs this task
+ * as the owner wrote it, whatever the model passed.
+ */
+export function expectRun(ctx: Ctx, agent: Agent, task: string, messageId: string): RunView {
+  const view: RunView = { id: uid(), agentId: agent.id, bot: agent.name, task: task.slice(0, MAX_TASK_CHARS), by: 'owner', status: 'starting', turns: 0, actions: 0, steps: [], startedAt: Date.now() }
+  runs(ctx).set(view.id, { view, ac: new AbortController(), done: Promise.resolve({ status: 'stopped', summary: '', turns: 0, actions: 0 }), messageId })
+  return view
+}
+/** The `starting` run of this Bot, if the owner asked for one. */
+const expected = (ctx: Ctx, agentId: string): Run | undefined => [...runs(ctx).values()].find((r) => r.view.agentId === agentId && r.view.status === 'starting')
+export const expectedFor = (ctx: Ctx, messageId: string): RunView | undefined => [...runs(ctx).values()].find((r) => r.messageId === messageId)?.view
+/** The turn that was to start it ended (or was stopped) without doing so. */
+export function unexpect(ctx: Ctx, o: { messageId?: string; agentId?: string }, status: RunStatus, summary: string): void {
+  for (const r of runs(ctx).values()) if (r.view.status === 'starting' && (o.messageId ? r.messageId === o.messageId : r.view.agentId === o.agentId)) close(r, status, summary)
+}
+
+/** Stop one run. True when it was live. A running loop lets go of held keys and buttons on its way out; one not started yet is withdrawn with its turn. */
 export function stopRun(ctx: Ctx, id: string): boolean {
   const r = runs(ctx).get(id)
-  if (!r || r.view.status !== 'running') return false
+  if (!r || !live(r.view)) return false
+  if (r.view.status === 'starting') {
+    close(r, 'stopped', 'Stopped before it started.')
+    if (r.messageId) ctx.loop.interrupt(r.view.agentId, r.messageId)
+    return true
+  }
   r.ac.abort()
   return true
 }
-/** Stop every run (of one Bot, or all). Returns how many were running. */
+/** Stop every run (of one Bot, or all). Returns how many were live. */
 export function stopRuns(ctx: Ctx, agentId?: string): number {
   let n = 0
-  for (const r of runs(ctx).values()) if ((!agentId || r.view.agentId === agentId) && r.view.status === 'running') { r.ac.abort(); n++ }
+  for (const r of runs(ctx).values()) {
+    if ((agentId && r.view.agentId !== agentId) || !live(r.view)) continue
+    if (r.view.status === 'starting') close(r, 'stopped', 'Stopped before it started.')
+    else r.ac.abort()
+    n++
+  }
   return n
 }
 /** Resolves when no run is left (tests, shutdown). */
 export const settled = (ctx: Ctx): Promise<unknown> => Promise.allSettled([...runs(ctx).values()].map((r) => r.done))
 
 const STATUS_WORDS: Record<RunView['status'], string> = {
-  running: 'Working', done: 'Done', asked: 'Needs you', stopped: 'Stopped', denied: 'Denied', blocked: 'Paused: you have the screen', max_turns: 'Ran out of steps', timeout: 'Ran out of time', stuck: 'Got stuck', error: 'Failed',
+  starting: 'Starting', running: 'Working', done: 'Done', asked: 'Needs you', stopped: 'Stopped', denied: 'Denied', blocked: 'Paused: you have the screen', max_turns: 'Ran out of steps', timeout: 'Ran out of time', stuck: 'Got stuck', error: 'Failed',
 }
 export const statusWords = (s: RunView['status']): string => STATUS_WORDS[s]
 export const fallbackOf = (v: RunView): string =>
@@ -158,42 +191,10 @@ export function verifyWith(ctx: Ctx, agent: Agent, model: string, source: Initia
 /** A refusal that came from the owner or a policy, not from the screen: the run ends on it. */
 const DENIED = /^(Denied|Cancelled|Blocked by|Skipped:|Not run:|The approval request expired|Everything is halted|\{"denied")|"expired":true|is blocked by the owner's settings/
 
-/** Inside a Bot's turn: the loop's own pipeline runs the call (policy, approval card, taint, audit, a tool card with its thumbnail). */
+/** The loop's own pipeline runs the call: policy, approval card, taint, audit, and a tool card with its thumbnail. */
 export const botAct = (c: ToolCtx): Deps['act'] => async (input) => {
   const r = await c.callTool!('computer', input)
   return { ...r, denied: r.isError && DENIED.test(r.text) }
-}
-
-/**
- * Owner-started: there is no turn, so the plugin asks the gate itself (the Bot's own mode for its screen decides whether a card shows; login,
- * payment and send clicks always ask) and then runs the call as an audited owner tool call, which also makes the tool card.
- */
-export function ownerAct(ctx: Ctx, t: Target, task: string, runId: string = uid()): Deps['act'] {
-  const def = ctx.plugins.get('computer')?.tools.find((d) => d.name === 'computer')
-  const turn: TurnState = { quiet: false, tainted: true, sources: new Set(['computer']), source: 'user', task, taskAuthor: 'owner' }
-  return async (raw: ComputerInput, signal): Promise<ActResult> => {
-    if (!def) return { text: 'Bot computers are not available.', isError: true, denied: true }
-    try {
-      let input: Record<string, unknown> = def.prepare ? await def.prepare(raw, { ctx, t, turn, signal }) : raw
-      const surface = toolSurface(def, input)
-      if (surface) {
-        const agent = ctx.agents.get(t.agent.id) ?? t.agent
-        // The planner has read the screen (untrusted) before every action, so this asks as the loop does on a tainted turn: the owner is asked
-        // unless the Bot's Skip permissions are on, and a login, payment or send click asks even then. Repeat cards of one run fold into one.
-        const g = await ctx.gate.ask({
-          t, surface, toolName: def.name, toolUseId: uid(), toolEntryId: uid(), input, auditInput: auditView(def.auditRedact, input), auditRedact: def.auditRedact, autoSeesInput: def.autoSeesInput,
-          summary: def.summary(input, { ctx, agent }), detail: def.detail?.(input, { ctx, agent }) ?? def.summary(input, { ctx, agent }),
-          presentation: await def.present?.(ctx, input, { agent }).catch(() => undefined),
-          signal, source: 'user', force: true, autoForced: !def.destructive?.(input), turnTainted: true, chatRule: false, grant: false, task, taskAuthor: 'owner', coalesce: 'screenagent', run: runId,
-        })
-        if (!g.ok) return { text: g.reason, isError: true, denied: true }
-        if (g.input) input = g.input
-      }
-      return { text: await ctx.gate.runOwnerTool({ t, plugin: 'computer', tool: def.name, input, signal, source: 'user' }), isError: false }
-    } catch (e) {
-      return { text: errMsg(e), isError: true, denied: e instanceof HttpError && e.status === 403 }
-    }
-  }
 }
 
 export interface StartOpts {
@@ -213,16 +214,19 @@ export interface StartOpts {
   onEvent?(e: LoopEvent): void
 }
 
-/** Why a run cannot start for this Bot, as a sentence; undefined when it can. */
-export function refusal(ctx: Ctx, agent: Agent | undefined, model?: string): { status: 404 | 409 | 403; message: string } | undefined {
+export const enabled = (ctx: Ctx): boolean => ctx.settings.pluginSetting(PLUGIN, 'enabled') === true
+
+/** Why a run cannot start for this Bot, as a sentence; undefined when it can. `adopting`: the owner's own pending run is not "already working". */
+export function refusal(ctx: Ctx, agent: Agent | undefined, o: { model?: string; adopting?: boolean } = {}): { status: 404 | 409 | 403; message: string } | undefined {
   if (!agent || agent.kind !== 'bot') return { status: 404, message: 'No such Bot' }
+  if (!enabled(ctx)) return { status: 403, message: 'The screen agent is turned off. Turn it on in Settings > Plugins > Screen agent.' }
   const on = ctx.plugins.idsFor(agent)
   if (!on.includes(PLUGIN)) return { status: 403, message: `The screen agent is off for ${agent.name}. Turn it on in the Bot's plugins.` }
   if (!on.includes('computer')) return { status: 409, message: `${agent.name} has no computer. Turn on Bot computers for it first.` }
   if (ctx.settings.get().halted) return { status: 403, message: 'Everything is halted' }
-  if (activeRun(ctx, agent.id)) return { status: 409, message: `The screen agent is already working on ${agent.name}'s computer. Stop it or wait.` }
-  const m = model ?? ctx.settings.modelFor(agent)
-  if (!capsOf(m).vision) return { status: 409, message: `${agent.name}'s model cannot see pictures, so it cannot work from the screen. Pick a model that reads images.` }
+  const cur = activeRun(ctx, agent.id)
+  if (cur && !(o.adopting && cur.status === 'starting')) return { status: 409, message: `The screen agent is already working on ${agent.name}'s computer. Stop it or wait.` }
+  if (!capsOf(o.model ?? ctx.settings.modelFor(agent)).vision) return { status: 409, message: `${agent.name}'s model cannot see pictures, so it cannot work from the screen. Pick a model that reads images.` }
   return undefined
 }
 
@@ -231,7 +235,9 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
   const agent = o.t.agent
   const ac = new AbortController()
   const signal = o.signal ? AbortSignal.any([ac.signal, o.signal]) : ac.signal
-  const view: RunView = { id: uid(), agentId: agent.id, bot: agent.name, task: o.task.slice(0, MAX_TASK_CHARS), by: o.by, status: 'running', turns: 0, actions: 0, steps: [], startedAt: Date.now() }
+  // The owner's pending command becomes this run: same id (the one their client holds), their task as typed.
+  const mine = expected(ctx, agent.id)
+  const view: RunView = mine ? Object.assign(mine.view, { status: 'running' as const }) : { id: uid(), agentId: agent.id, bot: agent.name, task: o.task.slice(0, MAX_TASK_CHARS), by: o.by, status: 'running', turns: 0, actions: 0, steps: [], startedAt: Date.now() }
   const model = plannerModel(ctx, agent, o.source, o.t.mSessionId)
   const entryId = o.quiet ? undefined : ctx.tx.add(o.t.tAgentId, o.t.tSessionId, { kind: 'widget', pluginId: PLUGIN, type: WIDGET, data: { ...view }, fallback: fallbackOf(view), state: 'active' }, o.t.author).entryId
 
