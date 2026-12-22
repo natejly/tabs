@@ -6,8 +6,8 @@ export const MB = 1_048_576
 export const NATIVE_PDF_PAGES = 100, MAX_EXTRACT_CHARS = MB, NATIVE_TEXT_CHARS = 60_000
 /** Text inlined across ALL attachments of one message; the rest is listed as attached-but-not-inlined for the Bot to open on demand. */
 export const MESSAGE_TEXT_CHARS = 200_000
-/** Zip bomb check: unpacked/packed ratio (not absolute size). Small expansions are harmless, so the ratio only counts past the floor. */
-export const ZIP_MAX_RATIO = 100, ZIP_RATIO_FLOOR = 64 * MB, ZIP_MAX_ENTRIES = 2000
+/** Zip bomb check: unpacked/packed ratio (not absolute size). Small expansions are harmless, so the ratio only counts past the floor. ZIP_MAX_ENTRIES is all a zip's directory can declare (a real deck with thousands of pictures is not a bomb); a caller may pass a lower one. */
+export const ZIP_MAX_RATIO = 100, ZIP_RATIO_FLOOR = 64 * MB, ZIP_MAX_ENTRIES = 65_535
 /** Originals above this are stored but not parsed (the whole file would have to sit in the worker's 512 MB heap): the Bot gets a note, the file stays attached. */
 export const EXTRACT_READ_MAX = 100 * MB
 /** The disk must keep at least this much free (or 2x the incoming upload when that is bigger). */

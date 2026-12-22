@@ -86,7 +86,7 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, declar
   return Buffer.concat(parts, n)
 }
 
-/** Checks the caps, then writes `<id>.bin` (exclusive create, no links followed, owner-only) and its sidecar. */
+/** Checks the size a model request takes, then writes `<id>.bin` (exclusive create, no links followed, owner-only) and its sidecar. */
 export function store(ctx: Ctx, sid: string, name: string, bytes: Buffer, by: Meta['by']): Meta {
   if (bytes.length > L.fileBytes) throw new HttpError(413, `That file is over the ${L.fileBytes / 1024 / 1024} MB limit.`)
   const t = sniff(bytes)
@@ -94,13 +94,8 @@ export function store(ctx: Ctx, sid: string, name: string, bytes: Buffer, by: Me
     const d = imageSize(bytes) ?? (bytes.toString('latin1', 0, 3) === 'GIF' ? { w: bytes.readUInt16LE(6), h: bytes.readUInt16LE(8) } : undefined)
     if (bytes.length > L.imageBytes || (d && Math.max(d.w, d.h) > L.imagePx)) throw new HttpError(413, 'That picture is too large to send. Shrink it first.')
   }
-  assertRoom(ctx.cfg.dataRoot, bytes.length) // a nearly full disk is the one reason besides the caps
+  assertRoom(ctx.cfg.dataRoot, bytes.length) // a nearly full disk is the one reason besides what a model request takes
   sweep(ctx)
-  if (totalBytes(ctx) + bytes.length > L.globalBytes) throw new HttpError(413, 'Attachment storage is full. Delete old sessions to free space.')
-  // Synchronous from here to the write, so the per-session caps below cannot be raced by a second upload.
-  const have = listMeta(ctx, sid)
-  if (have.length >= L.perSession) throw new HttpError(413, `A session takes at most ${L.perSession} attachments.`)
-  if (have.reduce((n, m) => n + m.size, 0) + bytes.length > L.sessionBytes) throw new HttpError(413, `A session takes at most ${L.sessionBytes / 1024 / 1024} MB of attachments.`)
   const id = crypto.randomBytes(16).toString('hex')
   const d = mine(ctx, sid)
   const fd = fs.openSync(path.join(d, `${id}.bin`), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600)
@@ -125,12 +120,6 @@ export function load(ctx: Ctx, sid: string, id: string): Loaded {
   const bytes = fs.readFileSync(bin)
   if (sniff(bytes).mime !== meta.mime) throw new HttpError(409, 'That attachment changed on disk, so it was not used.')
   return { meta, bytes }
-}
-/** Bytes of every stored attachment of every session (the global cap). */
-const totalBytes = (ctx: Ctx): number => {
-  let n = 0
-  for (const d of fs.existsSync(root(ctx)) ? fs.readdirSync(root(ctx)) : []) for (const f of fs.existsSync(path.join(root(ctx), d)) && fs.statSync(path.join(root(ctx), d)).isDirectory() ? fs.readdirSync(path.join(root(ctx), d)) : []) if (f.endsWith('.bin')) { try { n += fs.lstatSync(path.join(root(ctx), d, f)).size } catch { /* gone */ } }
-  return n
 }
 let swept = 0
 /** An attachment nobody sent within a day goes (a pasted picture that was never used). At most once a minute. */
@@ -171,7 +160,6 @@ export const dropAll = (ctx: Ctx, sid: string): void => void fs.rmSync(dirOf(ctx
  * (and checked again as it is). Never a path. A chat upload that came from the web (`source`) is untrusted page content and is not passed on.
  */
 export async function resolve(ctx: Ctx, sid: string, ids: readonly string[], botId?: string): Promise<Loaded[]> {
-  if (new Set(ids).size > L.perMessage) throw new HttpError(400, `A message takes at most ${L.perMessage} attachments.`)
   const out: Loaded[] = []
   let total = 0
   const pre = new Map<string, Buffer | undefined>() // chat uploads are read once, and the message's size is checked before anything is copied into the session

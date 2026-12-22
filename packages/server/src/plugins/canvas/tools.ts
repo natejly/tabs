@@ -17,9 +17,8 @@ import { readBlob } from '../../uploads/blobs.js'
 import { exportCanvasPdf } from './pdf.js'
 import { embedImages, mimeOf, plain } from './htmlrender.js'
 
-export const MAX_HTML = 1_048_576
-/** An html_render page (inline images included) may be this big; a TSX canvas stays under MAX_HTML. */
-export const MAX_RENDER = 25 * 1_048_576
+/** Not a policy: a canvas or html_render page (inline images included) is one string in one database row, and a JS string holds about 512 MiB. Half of that leaves room for the JSON around it. */
+export const MAX_RENDER = 256 * 1_048_576
 const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_RENDER, readTool: 'canvas_read', extra: ['format'], trash: (ctx, id) => trashCanvas(ctx, id), versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id); clearRefresh(ctx, id) } })
 /** `deleteCanvas` removes for good (a deleted Bot, a revoked source); the owner's Delete and canvas_delete use trashCanvas. */
 export const canvases = V.items, versions = V.versions, deleteCanvas = V.remove, restoreVersion = V.restore, writeVersion = V.write, canvasRoutes = V.routes
@@ -30,9 +29,9 @@ export const applyOps = (html: string, title: string, ops: CanvasOp[]) => { cons
 /** A replace_all {tsx} turns a legacy html canvas into a tsx one. */
 const fmtOf = (cv: Pick<Canvas, 'format'>, ops: unknown) => (Array.isArray(ops) && ops.some((o) => o?.op === 'replace_all' && o.tsx !== undefined) ? 'tsx' as const : cv.format)
 /** Compile-check a tsx body before it is written: the error (with line:col) goes back to the agent. */
-const check = (cv: Pick<Canvas, 'format'>, body: string) => { if (cv.format === 'tsx') { bigTsx(body); compileCanvas(body) } }
-const bigTsx = (body: string) => { if (Buffer.byteLength(body) > MAX_HTML) throw new Error(`tsx is too large (max ${MAX_HTML} bytes)`) }
-export const STATE_MAX = 65_536
+const check = (cv: Pick<Canvas, 'format'>, body: string) => { if (cv.format === 'tsx') compileCanvas(body) }
+/** What a canvas keeps between visits (one JSON row, rewritten as the owner uses it). */
+export const STATE_MAX = 16 * 1_048_576
 export const SELF_REVIEW = 'Before you finish, self-review against the canvas_style checklist and fix issues with canvas_edit.'
 const styleBody = (id: string) => parseFrontmatter(fs.readFileSync(resourcePath('docs', 'skills', `dashboard-${id}`, 'SKILL.md'), 'utf8')).body
 /** The owner's selected dashboard style; custom = their prompt plus the baseline's checklist and self-review sections. */
@@ -70,7 +69,7 @@ const card = (c: ToolCtx, cv: Canvas) => c.ctx.tx.add(c.t.tAgentId, c.t.tSession
 export const canvasTools: ToolDef[] = [
   {
     name: 'html_render',
-    description: 'Publish a self-contained HTML page (a chart, diagram, mockup or collage) as a sandboxed page shown above your reply. Check it first with html_preview. Pictures from your files (src="images/a.png") are embedded for you (10 MiB each, 25 MiB page); remote images and network requests are blocked, so embed data inline. The page follows the owner\'s light or dark theme. Returns its id; change it with canvas_edit.',
+    description: 'Publish a self-contained HTML page (a chart, diagram, mockup or collage) as a sandboxed page shown above your reply. Check it first with html_preview. Pictures from your files (src="images/a.png") are embedded for you; remote images and network requests are blocked, so embed data inline. The page follows the owner\'s light or dark theme. Returns its id; change it with canvas_edit.',
     properties: { title: S('Page title'), html: S('The full HTML document') },
     required: ['title', 'html'],
     auditRedact: ['html'],
@@ -82,13 +81,13 @@ export const canvasTools: ToolDef[] = [
         taint(c, f.source)
         return mime && f.blobId ? { mime, bytes: readBlob(c.ctx.cfg.dataRoot, f.blobId) ?? Buffer.alloc(0) } : undefined
       }
-      const r = embedImages(str(i.html, 'html'), load)
-      if (Buffer.byteLength(r.html) > MAX_RENDER) throw new Error(`The page is too large (max ${MAX_RENDER / 1_048_576} MiB, pictures included)`)
+      const r = embedImages(str(i.html, 'html'), load, MAX_RENDER)
+      if (Buffer.byteLength(r.html) > MAX_RENDER) throw new Error(`The page is too large to store (${MAX_RENDER / 1_048_576} MiB, pictures included, is the most one page holds)`)
       const now = Date.now()
       const source = [...c.turn.sources][0]
       const cv = writeVersion(c.ctx, { id: uid(), agentId: c.t.agent.id, title: str(i.title, 'title'), version: 0, html: r.html, format: 'html', createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, 'agent')
       card(c, cv)
-      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found or too big, left as written: ${r.missing.join(', ')}.` : ''}`
+      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found (or the page would no longer fit), left as written: ${r.missing.join(', ')}.` : ''}`
     },
   },
   {
@@ -102,7 +101,6 @@ export const canvasTools: ToolDef[] = [
     },
     async run(i, c) {
       const tsx = str(i.tsx, 'tsx')
-      bigTsx(tsx)
       compileCanvas(tsx)
       const now = Date.now()
       const source = [...c.turn.sources][0]

@@ -95,7 +95,7 @@ public extension BoathouseAPI {
         c.path = base + "/api/boathouse-browser/\(agentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? agentId)/ws"
         return c.url.map { ($0, token) }
     }
-    /// One file for the page's open file chooser (the last one hands them all to the page). 20 files, 100 MB each.
+    /// One file for the page's open file chooser (the last one hands them all to the page). No limit on how many; each is sent whole in one request.
     func browserChooserFile(_ agentId: String, name: String, data: Data, last: Bool) async throws {
         var r = try request("POST", "/api/boathouse-browser/\(agentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? agentId)/chooser", query: ["name": name, "last": last ? "1" : "0"], timeout: 120)
         r.httpBody = data

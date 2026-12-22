@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { CHOOSER_MAX_BYTES, CHOOSER_MAX_FILES, type BrowserClientMsg, type BrowserServerMsg } from '@boathouse/protocol'
+import { type BrowserClientMsg, type BrowserServerMsg } from '@boathouse/protocol'
 import type { CdpEvent, Session } from './session.js'
 
 /**
@@ -84,8 +84,7 @@ export class StreamExtras {
   async stage(name: string, bytes: Buffer, last: boolean): Promise<number> {
     const c = this.chooser
     if (!c) throw new Error('No file chooser is open')
-    if (bytes.length > CHOOSER_MAX_BYTES) throw new Error('That file is larger than 100 MB')
-    if (c.files.length >= (c.multiple ? CHOOSER_MAX_FILES : 1)) throw new Error(c.multiple ? 'At most 20 files' : 'This field takes one file')
+    if (!c.multiple && c.files.length >= 1) throw new Error('This field takes one file')
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
     const dir = join(this.dir, randomBytes(8).toString('hex'))
     mkdirSync(dir, { mode: 0o700 })

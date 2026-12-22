@@ -117,10 +117,10 @@ struct BrowserWatchView: View {
         .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.item], allowsMultipleSelection: chooser == true) { r in
             guard case .success(let urls) = r, let api = state.api else { return send(.chooserCancel) }
             Task {
-                for (i, u) in urls.prefix(20).enumerated() {
+                for (i, u) in urls.enumerated() {
                     let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
                     guard let d = try? Data(contentsOf: u) else { continue }
-                    do { try await api.browserChooserFile(browser.agentId, name: u.lastPathComponent, data: d, last: i == min(urls.count, 20) - 1) } catch { note = Visibility.errorText(error.localizedDescription) }
+                    do { try await api.browserChooserFile(browser.agentId, name: u.lastPathComponent, data: d, last: i == urls.count - 1) } catch { note = Visibility.errorText(error.localizedDescription) }
                 }
             }
         }

@@ -33,10 +33,9 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   const x = q.questions[Math.min(step, last)]!
   const base = buildAnswers(q.questions, picks, others)
   const answers = base && JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(base) as Record<string, object>).map(([id, a]) => [id, files[id]?.length ? { ...a, files: files[id]!.map((f) => f.id) } : a])))
-  const total = Object.values(files).reduce((n, l) => n + l.length, 0)
   const attach = async (list: File[]) => {
     setErr(null)
-    for (const f of list.slice(0, Math.max(0, 100 - total))) {
+    for (const f of list) {
       setUp((n) => n + 1)
       try { const ref = await tabApi.upload(sessionId, f); setFiles((p) => ({ ...p, [x.id]: [...(p[x.id] ?? []), ref] })) } catch (e) { setErr(errText(e)) } finally { setUp((n) => n - 1) }
     }
@@ -69,7 +68,7 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
         <input className="ct-plan-reason" aria-label={`Other answer for ${x.question}`} placeholder={t('Other…')} maxLength={500} value={others[x.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [x.id]: e.target.value }))} onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); void attach(fs) } }} />
         <div className="ct-q-files">
           <input ref={pickFile} type="file" multiple hidden aria-label={t('Attach files to this answer')} onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = '' }} />
-          <Button size="sm" variant="ghost" disabled={busy || total >= 100} onClick={() => pickFile.current?.click()}>{t('Attach files')}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => pickFile.current?.click()}>{t('Attach files')}</Button>
           {up > 0 && <span className="ct-q-head">{t('Uploading…')}</span>}
           {(files[x.id] ?? []).map((f) => <span key={f.id} className="ct-q-head">{visible(f.name)} <Button size="sm" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => detach(x.id, f.id)}>×</Button></span>)}
         </div>

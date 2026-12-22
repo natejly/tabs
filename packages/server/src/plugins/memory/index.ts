@@ -110,7 +110,6 @@ const tools: ToolDef[] = [
 ]
 
 const line = z.object({ scope: z.enum(['bot', 'owner']), agentId: z.string(), text: z.string(), createdAt: z.number(), source: z.string().optional() })
-const IMPORT_MAX = 5_000_000
 
 /** Run a provider cleanup; a missing provider is logged, not thrown. */
 async function viaProvider<T>(ctx: Ctx, what: string, fallback: T, fn: (m: MemoryStore) => Promise<T>): Promise<T> {
@@ -238,7 +237,6 @@ const memory: PluginManifest = {
     app.post('/api/memories/import', async (c) => {
       const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
       const raw = await c.req.text()
-      if (raw.length > IMPORT_MAX) throw new HttpError(413, 'Import is over 5 MB')
       const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim()
       const m = provider()
       // Every row is checked before anything is written: one bad line refuses the whole file, named by its line in the file.

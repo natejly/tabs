@@ -219,18 +219,25 @@ const fx = (n: string) => fs.readFileSync(new URL(n, FX))
 const GIF = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64')
 const WEBP = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64')
 
-test('images upload as attachments (png, jpeg, gif, webp); oversized ones get a readable 400', () => withCtx(async ({ app, a }) => {
+test('images upload as attachments (png, jpeg, gif, webp); one too big for a model is still stored, and kept out of the request', () => withCtx(async ({ ctx, app, a }) => {
   for (const [n, b] of [['receipt.png', fx('receipt.png')], ['photo.jpg', fx('photo.jpg')], ['a.gif', GIF], ['a.webp', WEBP]] as const) {
     const r = await upload(app, a, n, b)
     assert.equal(r.kind, 'image')
   }
   const f = new FormData(); f.set('agentId', a); f.set('file', new File([new Uint8Array(Buffer.concat([fx('receipt.png'), Buffer.alloc(5 * MB + 1)]))], 'big.png'))
   const r = await app.request('/api/attachments', { method: 'POST', headers: A, body: f })
-  assert.equal(r.status, 400)
-  assert.match(JSON.stringify(await r.json()), /too large; images can be up to 5 MB/)
+  assert.equal(r.status, 200) // was a 400 "too large; images can be up to 5 MB"
+  const big = (await r.json()) as AttachmentRef
+  assert.equal(big.size, fx('receipt.png').length + 5 * MB + 1)
   const tall = Buffer.from(fx('receipt.png')); tall.writeUInt32BE(9000, 20) // IHDR height
   const g = new FormData(); g.set('agentId', a); g.set('file', new File([new Uint8Array(tall)], 'tall.png'))
-  assert.equal((await app.request('/api/attachments', { method: 'POST', headers: A, body: g })).status, 400)
+  const tr = await app.request('/api/attachments', { method: 'POST', headers: A, body: g })
+  assert.equal(tr.status, 200)
+  // neither goes into the model request (the API would refuse the turn); the Bot is told why and where the original is
+  const c = await content(ctx, [big, (await tr.json()) as AttachmentRef], { documents: true })
+  assert.ok(!c.native.some((b) => b.type === 'image'))
+  assert.match(JSON.stringify(c.native), /big\.png id=[^:]+ \(5\.\d MB\): not shown, it is over 5 MB or 8000 px/)
+  assert.match(JSON.stringify(c.native), /tall\.png[^\]]*not shown/)
 }))
 
 test('an image attachment is a vision block this turn, a text line in history; non-vision models get IMAGE_NOTE', () => withCtx(async ({ ctx, a, app }) => {

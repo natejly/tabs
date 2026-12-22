@@ -3,7 +3,8 @@ import path from 'node:path'
 
 /** Only these are ever handed to the OS handler: shell.openPath would run an executable, so the extension is checked here, never trusted from the renderer. */
 const EXT = new Set(['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'rtf', 'odt', 'ods', 'odp'])
-export const MAX_BYTES = 100 * 1024 * 1024
+/** The file crosses from the renderer in one message, whole in memory: 2 GiB is what that can carry, not a policy. */
+export const MAX_BYTES = 2 * 1024 ** 3
 const DEBOUNCE_MS = 800
 const POLL_MS = 1500
 const STALE_MS = 24 * 3_600_000

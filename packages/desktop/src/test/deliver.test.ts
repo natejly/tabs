@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDelivered, safeName } from '../main/deliver'
+import { createDelivered, MAX_DELIVERED_BYTES, safeName } from '../main/deliver'
 
 function io(pick: string | undefined = '/Users/o/Downloads/r.pdf') {
   const log = { writes: [] as [string, number][], revealed: [] as string[], picked: [] as string[] }
@@ -34,7 +34,8 @@ test('save: the path comes from the dialog only; cancel writes nothing; oversize
   assert.equal(await createDelivered(c.io).save('k', 'a.pdf', buf(1)), false)
   assert.equal(c.log.writes.length, 0)
   await assert.rejects(d.save('k', 'a', 'not bytes'), /No file data/)
-  await assert.rejects(d.save('k', 'a', buf(111 * 1_048_576)), /too large/)
+  assert.equal(await d.save('k2', 'big.bin', buf(111 * 1_048_576)), true) // was refused over 110 MiB
+  await assert.rejects(d.save('k', 'a', new Uint8Array(new ArrayBuffer(MAX_DELIVERED_BYTES + 1))), /too large/) // what one message can carry
 })
 test('reveal: shows the saved copy; otherwise needs data and writes under the app scratch folder only', async () => {
   const a = io()

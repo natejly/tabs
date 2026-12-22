@@ -70,6 +70,38 @@ test('a 300 MB file streams to the blob store: right hash, bounded memory, no te
   assert.ok(peak < 220 * MB, `rss grew by ${Math.round(peak / MB)} MB`)
 }))
 
+test('a 200 MB file uploads to the Library whole: right hash and size, no temp left, memory stays flat', { timeout: 120_000 }, () => withCtx(async ({ ctx, a, app }) => {
+  const h = crypto.createHash('sha256')
+  const total = 200 * MB // made on the fly, a chunk at a time
+  let peakHeap = 0
+  const base = process.memoryUsage()
+  const sample = setInterval(() => { const m = process.memoryUsage(); peakHeap = Math.max(peakHeap, m.heapUsed + m.arrayBuffers - base.heapUsed - base.arrayBuffers) }, 20)
+  const r = await app.request('/api/files/upload', { method: 'POST', headers: { ...A, 'content-type': CT }, body: Readable.toWeb(body(a, 'huge.txt', total, h)) as ReadableStream, duplex: 'half' } as RequestInit)
+  clearInterval(sample)
+  assert.equal(r.status, 200, await r.clone().text())
+  const f = (await r.json()) as { id: string; size: number; blobId?: string }
+  assert.equal(f.size, total)
+  const row = diskFiles(ctx).get(f.id)!
+  assert.equal(row.blobId, h.digest('hex'))
+  assert.equal(fs.statSync(path.join(blobDir(ctx), row.blobId!)).size, total)
+  assert.deepEqual(blobs(ctx), [row.blobId]) // temp file gone
+  assert.ok(peakHeap < 100 * MB, `heap + buffers grew by ${Math.round(peakHeap / MB)} MB while streaming 200 MB`)
+}))
+
+test('an upload has no size ceiling of its own: readUpload takes what it is given unless the caller sets one', () => withCtx(async ({ ctx, a }) => {
+  const u = await readUpload(body(a, 'big.bin', 40 * MB), CT, ctx.cfg.dataRoot) // no maxBytes: the default is none (it was 2 GiB)
+  assert.equal(u.file!.staged.size, 40 * MB)
+  discardStaged(u.file!.staged)
+  assert.equal(readUpload.length, 3) // body, content type, root: a cap is opt-in
+}))
+
+test('a message may name more than 10 attachments (the request schema has no count cap)', () => withCtx(async ({ a, app }) => {
+  const r = await app.request('/api/sendPrompt', { method: 'POST', headers: { ...A, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: a, messageId: 'm-many', text: 'see these', attachments: Array.from({ length: 40 }, (_, i) => `none-${i}`) }) })
+  const text = await r.text()
+  assert.doesNotMatch(text, /at most|too_big/i) // it gets past the schema; these ids are made up, so the claim refuses them
+  assert.match(text, /Unknown attachment/)
+}))
+
 test('an aborted upload removes its temp file and leaves no row', () => withCtx(async ({ ctx, a }) => {
   await assert.rejects(readUpload(body(a, 'x.txt', 50 * MB, undefined, 5 * MB), CT, ctx.cfg.dataRoot), /client went away/)
   assert.deepEqual(blobs(ctx), [])

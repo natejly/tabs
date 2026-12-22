@@ -30,4 +30,4 @@ export const downloadNote = (state: 'asked' | 'declined' | 'saved' | 'blocked' |
   }
 }
 /** Why a download is refused before the owner is asked: a fixed phrase for each case. */
-export const BLOCKED = { size: 'larger than 1 GiB', busy: 'the owner already has downloads waiting to be answered', scheme: 'only web addresses can be saved' } as const
+export const BLOCKED = { busy: 'the owner already has downloads waiting to be answered', scheme: 'only web addresses can be saved' } as const

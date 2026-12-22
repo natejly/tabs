@@ -1,6 +1,7 @@
 import path from 'node:path'
 
-export const MAX_DELIVERED_BYTES = 110 * 1_048_576
+/** The file crosses from the renderer in one message, whole in memory: 2 GiB is what that can carry, not a policy. */
+export const MAX_DELIVERED_BYTES = 2 * 1024 ** 3
 
 /** A file name that is safe to offer in a dialog or create on disk: no path parts, no control characters. */
 export const safeName = (name: unknown): string =>

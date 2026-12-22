@@ -43,7 +43,6 @@ export const soQueue = <T>(fn: () => Promise<T>): Promise<T> => { const r = soTa
 
 /** First page or slide (or the top of the first sheet) of an Office file as a PNG, via `soffice --convert-to png`. Same sandbox as the PDF path. */
 export async function officePng(bin: string, name: string, bytes: Buffer, runner: Runner = run, timeoutMs = PDF_TIMEOUT_MS): Promise<Buffer | undefined> {
-  if (bytes.length > PDF_INPUT_MAX) return undefined
   return soQueue(async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-officepng-'))
     try {
@@ -60,7 +59,7 @@ export async function officePng(bin: string, name: string, bytes: Buffer, runner
 
 export const resetSofficeLookup = (): void => { found = undefined }
 
-export const PDF_INPUT_MAX = 50 * 1_048_576, PDF_TIMEOUT_MS = 60_000, PDF_CACHE_MAX = 300 * 1_048_576
+export const PDF_TIMEOUT_MS = 60_000, PDF_CACHE_MAX = 300 * 1_048_576
 
 const RELS_MAX = 4 * 1_048_576
 /** One `<Relationship .../>` element, attribute values may contain `>`. */
@@ -136,7 +135,6 @@ export function createPdfConverter(o: { dir: string; soffice: () => string | nul
       try { const b = fs.readFileSync(hit); const now = new Date(); fs.utimesSync(hit, now, now); return b } catch { /* convert */ }
       const bin = o.soffice()
       if (!bin) throw new NoSoffice()
-      if (bytes.length > PDF_INPUT_MAX) throw new TooBig()
       const job = soQueue(async () => {
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-office-'))
         try {

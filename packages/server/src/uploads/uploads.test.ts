@@ -34,7 +34,8 @@ test('zip bombs: entry count and unpacked/packed ratio (never absolute size)', (
   checkZip(docx())
   assert.throws(() => checkZip(zip({ 'a.xml': 'x' }, 101 * MB)), /zip bomb/)
   const many = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`f${i}`, 'x']))
-  assert.throws(() => checkZip(zip(many)), /too many files/)
+  assert.throws(() => checkZip(zip(many), undefined, 2000), /too many files/)
+  assert.equal(checkZip(zip(many)).length, 2001) // an Office file with over 2000 parts is no longer refused
   assert.throws(() => detectKind('b.docx', zip({ 'word/document.xml': 'x' }, 200 * MB)), /zip bomb/)
   checkZip(zip({ 'a.xml': 'x' }, 30 * MB)) // a big expansion under the floor is harmless
 })

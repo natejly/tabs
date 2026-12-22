@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
-import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, summarize, tempOf } from './sendmedia.js'
+import { classify, mediaTool, NAME, readMedia, Refused, resolveShare, share, shareFiles, summarize, tempOf } from './sendmedia.js'
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(32, 1)])
 const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sendmedia-')))
@@ -96,24 +96,45 @@ test('shareFiles copies bytes at send time, per-file failures do not stop the re
   assert.deepEqual(fs.readFileSync(readMedia(c, 'sess1', r.ok[0]!.id)!.path), PNG)
   assert.equal(readMedia(c, 'sess1', '../../etc/passwd'), undefined)
   assert.equal(readMedia(c, 'other', r.ok[0]!.id), undefined)
-  const small = fake(data, { mediaMaxMb: 1 }) // configurable: 1 MB per file
+  const small = fake(data, { mediaMaxMb: 1 }) // the owner may set a limit: 1 MB per file
   const big = shareFiles(small, rec(wt), ['big.bin'])
   assert.match(big.failed[0]!.reason, /Too large/)
   assert.equal(shareFiles(c, rec(wt), ['big.bin']).ok[0]!.kind, 'file')
   assert.throws(() => shareFiles(c, rec(wt), []), Refused)
-  assert.throws(() => shareFiles(c, rec(wt), Array(LIMITS.perCall + 1).fill('a.png')), /At most/)
+  assert.equal(shareFiles(c, rec(wt), Array(11).fill('a.png')).ok.length, 11) // was capped at 10 files per call
 })
 
-test('a file over the kind limit, and a session over its total, are refused', () => {
-  const wt = tmp(), data = tmp()
-  fs.writeFileSync(path.join(wt, 't.txt'), 'x'.repeat(6 * 1024 * 1024))
-  assert.match(shareFiles(fake(data), rec(wt), ['t.txt']).failed[0]!.reason, /Too large for a text/)
+test('with no limit set nothing is refused for size or count: a text file past the old 5 MB cap, and more files than a session once could send', () => {
+  const wt = tmp(), data = tmp(), c = fake(data)
+  const text = 'x'.repeat(6 * 1024 * 1024)
+  fs.writeFileSync(path.join(wt, 't.txt'), text)
+  const t = shareFiles(c, rec(wt), ['t.txt'])
+  assert.deepEqual([t.failed.length, t.ok[0]!.kind, t.ok[0]!.size], [0, 'text', text.length])
   fs.writeFileSync(path.join(wt, 'a.png'), PNG)
-  const keep = LIMITS.perSession; LIMITS.perSession = 2
+  for (let i = 0; i < 11; i++) assert.equal(shareFiles(c, rec(wt), Array(10).fill('a.png')).ok.length, 10) // 110 files: was capped at 100 per session
+})
+
+test('a file past the whole-read size is copied in chunks: same bytes, media keeps its kind, text becomes a download, key material is still refused', () => {
+  const wt = tmp(), data = tmp(), c = fake(data)
+  const was = share.wholeBytes
+  share.wholeBytes = 1024 * 1024 // really 64 MB: lowered so the chunked path runs on small files
   try {
-    const r = shareFiles(fake(data), rec(wt), ['a.png', 'a.png', 'a.png'])
-    assert.equal(r.ok.length, 2); assert.match(r.failed[0]!.reason, /already sent/)
-  } finally { LIMITS.perSession = keep }
+    const video = Buffer.concat([Buffer.from('000000186674797069736f6d', 'hex'), Buffer.alloc(9 * 1024 * 1024, 5)]) // an mp4 header, then 9 MB: more than one 4 MB chunk
+    fs.writeFileSync(path.join(wt, 'v.mp4'), video)
+    const v = shareFiles(c, rec(wt), ['v.mp4'])
+    assert.deepEqual([v.ok[0]!.kind, v.ok[0]!.mime, v.ok[0]!.size], ['video', 'video/mp4', video.length])
+    assert.ok(fs.readFileSync(readMedia(c, 'sess1', v.ok[0]!.id)!.path).equals(video))
+    fs.writeFileSync(path.join(wt, 'log.txt'), 'line\n'.repeat(400_000))
+    assert.equal(shareFiles(c, rec(wt), ['log.txt']).ok[0]!.kind, 'file') // too big to vet whole as text: offered as a download, never shown inline
+    // a key that straddles two chunks is found
+    const at = 4 * 1024 * 1024 - 10
+    fs.writeFileSync(path.join(wt, 'dump.txt'), 'a'.repeat(at) + '-----BEGIN RSA PRIVATE KEY-----\n' + 'b'.repeat(1024 * 1024))
+    const k = shareFiles(c, rec(wt), ['dump.txt'])
+    assert.match(k.failed[0]!.reason, /private key/)
+    assert.equal(fs.readdirSync(path.join(data, 'claude-code', 'media', 'sess1')).length, 2, 'the refused copy is removed')
+    fs.writeFileSync(path.join(wt, 'tool'), Buffer.concat([Buffer.from('\x7fELF', 'latin1'), Buffer.alloc(2 * 1024 * 1024)]))
+    assert.match(shareFiles(c, rec(wt), ['tool']).failed[0]!.reason, /Programs/)
+  } finally { share.wholeBytes = was }
 })
 
 test('summaries read like words', () => {

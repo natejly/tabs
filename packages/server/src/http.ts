@@ -30,8 +30,8 @@ import { isStreamedUploadPath } from './uploads/multipart.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
-/** One JSON request body on /api/*: a prompt with 10 base64 images fits well inside it. */
-const MAX_API_BODY = 64 * 1024 * 1024
+/** A body a route holds in memory (JSON, or raw bytes such as an Office save). Not a policy on what the owner may send: only what one buffer can sensibly carry. Files go through the streamed multipart routes, which have no limit. */
+export const apiBody = { max: 4 * 1024 ** 3 } // an object so a test can lower it
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
@@ -111,9 +111,9 @@ const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
   text: z.string().max(1_000_000),
-  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
+  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(100).optional(), // inline pictures go straight into the model request; 100 is the most a provider takes in one
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
-  attachments: z.array(z.string().min(1)).max(10).optional(),
+  attachments: z.array(z.string().min(1)).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
   now: z.boolean().optional(),
@@ -142,18 +142,19 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: redact(err.message) }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
+    if ((err as { code?: string }).code === 'ERR_STRING_TOO_LONG' || (err instanceof RangeError && /string length/i.test(err.message))) return c.json({ error: 'Request body too large' }, 413) // a JSON body past what one string holds (~512 MB)
     recordError(err, { source: 'http', scope: 'http' })
     return c.json({ error: 'Internal error' }, 500)
   })
 
   app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
-  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
+  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and have no cap.
   // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
   app.use('/api/*', async (c, next) => {
     // Only the routes that stream with readUpload are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped.
     if (isStreamedUploadPath(new URL(c.req.url).pathname) && /^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
     const len = c.req.header('content-length')
-    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
+    if (len && !c.req.header('transfer-encoding')) return Number(len) > apiBody.max ? c.json({ error: 'Request body too large' }, 413) : next()
     const raw = c.req.raw.body
     if (!raw) return next()
     const reader = raw.getReader()
@@ -163,7 +164,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         const { done, value } = await reader.read()
         if (done) return ctl.close()
         size += value.length
-        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
+        if (size > apiBody.max) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
         ctl.enqueue(value)
       },
       cancel: (why) => reader.cancel(why),

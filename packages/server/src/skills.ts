@@ -8,8 +8,6 @@ import { HttpError, uid } from './util.js'
 export const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const MAX_NAME = 64
 const MAX_DESC = 1024
-const MAX_FILES = 200
-const MAX_BYTES = 5_000_000
 const MAX_BODY = 100_000
 const SKIP = new Set(['.git', 'node_modules', '.DS_Store'])
 
@@ -75,7 +73,6 @@ export function validateSkillMd(src: string, folder: string): Parsed {
 /** Regular files under `dir` (no symlinks), relative POSIX paths, sorted. Throws when over the limits. */
 export function listFiles(dir: string): string[] {
   const out: string[] = []
-  let bytes = 0
   const walk = (rel: string, depth: number): void => {
     if (depth > 6) return
     for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
@@ -83,9 +80,7 @@ export function listFiles(dir: string): string[] {
       const r = rel ? `${rel}/${e.name}` : e.name
       if (e.isDirectory()) walk(r, depth + 1)
       else if (e.isFile()) {
-        bytes += fs.statSync(path.join(dir, r)).size
-        if (out.push(r) > MAX_FILES) throw new Error(`Skill has more than ${MAX_FILES} files`)
-        if (bytes > MAX_BYTES) throw new Error(`Skill is larger than ${MAX_BYTES / 1_000_000} MB`)
+        out.push(r)
       }
     }
   }

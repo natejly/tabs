@@ -1,14 +1,13 @@
 import type { Hono } from 'hono'
 import { mayDrive, ownerOrWatchPhone } from './phonegate.js'
 import { feedFor } from './view.js'
-import { CHOOSER_MAX_BYTES } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import * as B from './session.js'
 
-/** The body, counted as it streams: past `max` bytes the read stops and the request is refused, whatever Content-Length said (a chunked body has none, and a header can lie). */
-export async function readCapped(body: ReadableStream<Uint8Array> | null, max: number): Promise<Buffer> {
+/** The body, whole (it is handed to the page's file input as one file; the API body ceiling is the only size limit). A caller may pass `max`: past it the read stops and the request is refused, whatever Content-Length said. */
+export async function readCapped(body: ReadableStream<Uint8Array> | null, max = Infinity): Promise<Buffer> {
   const parts: Uint8Array[] = []
   let n = 0
   const r = body?.getReader()
@@ -17,7 +16,7 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, max: n
       const x = await r?.read()
       if (!x || x.done) break
       n += x.value.byteLength
-      if (n > max) throw new HttpError(413, 'That file is larger than 100 MB')
+      if (n > max) throw new HttpError(413, 'That file is larger than this takes')
       parts.push(x.value)
     }
   } catch (e) { await r?.cancel().catch(() => {}); throw e }
@@ -67,8 +66,7 @@ export function phonePeekRoutes(app: Hono, ctx: Ctx): void {
     if (!mayDrive(ctx, owner ? 'owner' : 'phone')) return c.json({ error: 'Turn on "Let a paired phone take control of Bot browsers" in Browser settings to send files' }, 403)
     const id = c.req.param('id')
     if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    if (Number(c.req.header('content-length') ?? 0) > CHOOSER_MAX_BYTES) throw new HttpError(413, 'That file is larger than 100 MB')
-    const bytes = await readCapped(c.req.raw.body, CHOOSER_MAX_BYTES)
+    const bytes = await readCapped(c.req.raw.body)
     try { return c.json({ staged: await feedFor(ctx, id).stage(c.req.query('name') ?? 'file', bytes, c.req.query('last') === '1') }) } catch (e) { throw new HttpError(409, (e as Error).message) }
   })
 }

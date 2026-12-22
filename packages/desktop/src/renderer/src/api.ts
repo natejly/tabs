@@ -20,7 +20,7 @@ import { approvalPath } from './lib/peerApprovals'
 import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_CAP_MS, UPLOAD_IDLE_MS, ApiTimeoutError, fetchWithTimeout, guardUpload, request, withAuthRetry, type ReqEnv } from './lib/net'
+import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_IDLE_MS, ApiTimeoutError, fetchWithTimeout, guardUpload, request, withAuthRetry, type ReqEnv } from './lib/net'
 import { setAuthExpired } from './lib/authState'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 
@@ -172,8 +172,8 @@ async function upload<T>(path: string, agentId: string, file: File, onProgress?:
   const conn = await getConnection()
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
-    // No progress for a while (half-open path) or an absurdly long upload: abort so the caller's failure path runs instead of hanging.
-    const g = guardUpload({ idleMs: UPLOAD_IDLE_MS, capMs: UPLOAD_CAP_MS, onTimeout: () => { x.abort(); reject(new ApiTimeoutError(UPLOAD_IDLE_MS, 'The upload stalled. Check the connection and try again.')) } })
+    // No progress for a while (half-open path): abort so the caller's failure path runs instead of hanging.
+    const g = guardUpload({ idleMs: UPLOAD_IDLE_MS, onTimeout: () => { x.abort(); reject(new ApiTimeoutError(UPLOAD_IDLE_MS, 'The upload stalled. Check the connection and try again.')) } })
     x.open('POST', conn.url + path)
     x.setRequestHeader('authorization', `Bearer ${conn.token}`)
     x.upload.onprogress = (e) => { g.progress(); if (e.lengthComputable) onProgress?.(e.loaded / e.total) }

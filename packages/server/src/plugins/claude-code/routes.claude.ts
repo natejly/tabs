@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import { CODE_CC_MODES, type CodeControl } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
@@ -124,9 +125,8 @@ export function claudeRoutes(app: Hono, ctx: Ctx): void {
     const nm = (c.req.query('name') ?? 'file').replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 120) || 'file'
     const ext = c.req.param('name').split('.').pop()!
     const filename = ext === 'bin' || /\.[A-Za-z0-9]{1,6}$/.test(nm) ? nm : `${nm}.${ext}`
-    const body = fs.readFileSync(m.path)
-    return new Response(new Uint8Array(body), { headers: {
-      'content-type': m.mime, 'content-length': String(body.length), 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=3600',
+    return new Response(Readable.toWeb(fs.createReadStream(m.path)) as ReadableStream<Uint8Array>, { headers: {
+      'content-type': m.mime, 'content-length': String(m.size), 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=3600',
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'; sandbox", 'cross-origin-resource-policy': 'same-origin',
     } })

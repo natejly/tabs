@@ -1,4 +1,4 @@
-import { libraryUploadError, type UploadKind } from '@boathouse/protocol'
+import type { UploadKind } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { assertRoom, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'
@@ -63,8 +63,6 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/files/upload', async (c) => {
     const { agentId, ownerKind, folder, name, staged } = await form(c, true)
     try {
-      const big = libraryUploadError('x.txt', staged.size) // the size cap applies to every type
-      if (big) throw new HttpError(400, big)
       if (!isBotReadable(name)) return c.json(fileMeta(await serial(() => storeLibraryUpload(ctx, agentId, name, staged, ownerKind, folder).catch((e) => { sweep(ctx); throw e }))))
       return c.json(fileMeta(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) })))
     } finally { discardStaged(staged) }

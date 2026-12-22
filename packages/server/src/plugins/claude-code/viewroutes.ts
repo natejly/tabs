@@ -29,7 +29,7 @@ import { MAX_INDEX } from './searchindex.js'
 import { rankMatches } from './filesearch.js'
 import { hostFolderRoutes } from './hostfolders.js'
 import { cancelGrep, moreGrep, startGrep } from './grepjob.js'
-import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, readRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
+import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, streamRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
 /** A script run names the script AND the body the owner confirmed: if package.json changed since, the run is refused. */
@@ -150,16 +150,16 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Media opens only on the computer the session runs on')
-    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? ''))
-    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': r.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+    const r = refuse(() => streamRaw(confine(s.cwd), c.req.query('path') ?? ''))
+    return c.body(r.body, 200, { 'content-type': r.mime, 'content-length': String(r.size), 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
   // The tree's Download: any file the tree may read (same containment), always as an attachment and never rendered.
   app.get(`${base}/file/download`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Downloads work only on the computer the session runs on')
-    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? '', true))
-    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+    const r = refuse(() => streamRaw(confine(s.cwd), c.req.query('path') ?? '', true))
+    return c.body(r.body, 200, { 'content-type': 'application/octet-stream', 'content-length': String(r.size), 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
