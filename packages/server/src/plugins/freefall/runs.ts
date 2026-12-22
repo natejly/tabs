@@ -43,7 +43,12 @@ interface Run { view: RunView; ac: AbortController; entryId?: string; done: Prom
 const all = new CtxWeakMap<Map<string, Run>>()
 const runs = (ctx: Ctx): Map<string, Run> => all.get(ctx) ?? (all.set(ctx, new Map()), all.get(ctx)!)
 
-export const listRuns = (ctx: Ctx, agentId?: string): RunView[] => [...runs(ctx).values()].map((r) => r.view).filter((v) => !agentId || v.agentId === agentId).sort((a, b) => b.startedAt - a.startedAt)
+/** A command the Bot never picked up (its turn failed before any hook could say so) stops counting as live after this long. */
+const STARTING_MS = 10 * 60_000
+export const listRuns = (ctx: Ctx, agentId?: string): RunView[] => {
+  for (const r of runs(ctx).values()) if (r.view.status === 'starting' && Date.now() - r.view.startedAt > STARTING_MS) Object.assign(r.view, { status: 'error', summary: 'It never started.', endedAt: Date.now() })
+  return [...runs(ctx).values()].map((r) => r.view).filter((v) => !agentId || v.agentId === agentId).sort((a, b) => b.startedAt - a.startedAt)
+}
 export const getRun = (ctx: Ctx, id: string): RunView | undefined => runs(ctx).get(id)?.view
 export const activeRun = (ctx: Ctx, agentId: string): RunView | undefined => listRuns(ctx, agentId).find((v) => v.status === 'running' || v.status === 'starting')
 
@@ -264,7 +269,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
     o.onEvent?.(e)
   }
 
-  ctx.audit.log('freefall_run', agent.id, { agentId: agent.id, runId: view.id, by: o.by, taskChars: view.task.length, model })
+  ctx.audit.log('freefall_run', agent.id, { agentId: agent.id, runId: view.id, by: view.by, taskChars: view.task.length, model })
   const done = (async (): Promise<RunResult> => {
     let result: RunResult
     try {
@@ -293,7 +298,7 @@ export function startRun(ctx: Ctx, o: StartOpts): { view: RunView; done: Promise
     ctx.audit.log('freefall_run_end', agent.id, { agentId: agent.id, runId: view.id, status: result.status, turns: result.turns, actions: result.actions })
     // Finished runs stay readable for a while, newest first.
     const m = runs(ctx)
-    const old = [...m.values()].filter((r) => r.view.status !== 'running').sort((a, b) => (b.view.endedAt ?? 0) - (a.view.endedAt ?? 0)).slice(KEEP_FINISHED)
+    const old = [...m.values()].filter((r) => !live(r.view)).sort((a, b) => (b.view.endedAt ?? 0) - (a.view.endedAt ?? 0)).slice(KEEP_FINISHED)
     for (const r of old) m.delete(r.view.id)
     return result
   })()

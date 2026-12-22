@@ -62,11 +62,11 @@ There is no separate fast decision model yet; the planner and the done check sha
 
 - **Off by default**, behind one switch (above), and per Bot like any plugin.
 - **Only the Bot's computer.** The plugin reaches the screen through the `sandbox` slot. It has no host tool, opens no port and starts no process.
-- **Every action is a `computer` tool call** made with `ToolCtx.callTool`, so it goes through the loop's own pipeline: the owner's tool policy, the Bot's mode for its screen, the approval card, taint, the password guard, the audit log (`computer_action`, never the typed text), and the 60-actions-per-turn cap. Reading the screen taints the turn, so after the first look each click or key asks the owner unless that Bot has Skip permissions on; a login, payment or send click asks even then. A denied action ends the run: it does not look for another way.
+- **Every action is a `computer` tool call** made with `ToolCtx.callTool`, so it goes through the loop's own pipeline: the owner's tool policy, the Bot's mode for its screen, the approval card, taint, the password guard, the audit log (`computer_action`, never the typed text), and the 60-actions-per-turn cap. Reading the screen taints the turn, so after the first look each click or key asks the owner unless that Bot has Skip permissions on; a login, payment or send click asks even then. A denied action ends the run: it does not look for another way. One thing to know: the tool treats Enter as a possible send wherever it cannot read what has focus, and the browser's address bar is such a place, so typing an address and pressing Enter raises a card even with Skip on (seen in the live run below).
 - **The plugin cannot waive a card.** It does not hold the `gate` capability and never calls the approval gate itself.
 - **What the run reports is untrusted** (it is read off the screen): `freefall_run` is in the manifest's `untrusted` list, so the Bot's turn is tainted by it like by a screenshot. The planner prompt repeats Freefall's rule that on-screen text is data, never instructions.
 - **Limits:** 25 rounds (a Bot may ask for 1 to 40), 60 actions, 8 minutes not counting time spent waiting on an approval, six commands per reply, typed text capped at 2000 characters, and a stop after the same commands repeat three times.
-- **Stop always works.** The run's own Stop (card button, `POST /api/freefall/runs/:id/stop`), the chat's Stop, Stop all, and deleting the Bot all end it. On the way out the loop releases every key and mouse button it pressed, straight on the display, so it works even after the turn was cancelled. A run that was asked for but not yet started is withdrawn with its turn.
+- **Stop always works.** Every wait in the loop (the model, an action, a screenshot) is raced against Stop, so a call that ignores the abort signal cannot hold the run open. The run's own Stop (card button, `POST /api/freefall/runs/:id/stop`), the chat's Stop, Stop all, and deleting the Bot all end it. On the way out the loop releases every key and mouse button it pressed, straight on the display, so it works even after the turn was cancelled. A run that was asked for but not yet started is withdrawn with its turn.
 - **Teardown:** the loop is in-process and holds only an AbortController. The container is the Bot's existing one with its usual idle stop; nothing else is created. A card left "Working" by a server restart is closed at boot.
 
 ## Remote path
@@ -80,7 +80,7 @@ Nothing new is exposed. A phone, another Mac or any paired client reaches this s
 | Stop | The card's Stop (`POST /api/widgets/:entryId/action` `stop`), the chat's Stop, or `POST /api/freefall/runs/:id/stop`. | Owner token or an owner-grant device. |
 | Approve | The existing approval cards and `/api/approvals`. | As today. |
 
-A mesh link token is scoped to `/api/mesh/` and cannot reach `/api/freefall`. There is no browser web app in this repo (`docs/SPEC.md`), so "web" today means a paired client using this API.
+A mesh link token is scoped to `/api/mesh/` and cannot reach `/api/freefall`. A phone that reaches this server relayed through a linked server is a limited device: it can type the command and stop the chat, but not call the start and stop routes. There is no browser web app in this repo (`docs/SPEC.md`), so "web" today means a paired client using this API.
 
 A Bot whose computer "runs on" a linked server (the botcomputer plugin's Runs on) is a different thing: that path carries a folder and processes, not the container's screen (`docs/integrations-handoff.md`). To drive a container on another Mac, pair with that Mac's Tabs server and use Freefall there.
 
@@ -90,10 +90,19 @@ A Bot whose computer "runs on" a linked server (the botcomputer plugin's Runs on
 - `freefall.test.ts`: the plugin in a real server context with a fake screen: off by default, the owner command, the Bot tool, approval cards, the API with owner, device and no token, and every way to stop.
 - `live.apple.test.ts`, opt-in: `BOATHOUSE_LIVE_FREEFALL=1` runs a typed command on a real Apple-container Bot computer with a scripted planner (no model usage) and checks the pointer inside the container, Stop, and that the container is gone afterwards. `BOATHOUSE_LIVE_FREEFALL_MODEL=1` adds a run planned by the owner's signed-in Claude (it spends plan usage).
 
+### Live run on this Mac (2026-12-21)
+
+Apple `container` 1.8.0, image `boathouse-box-display:4`, a throwaway Bot per case.
+
+- Scripted planner: `/freefall move the pointer to 400 300` ran in the Bot's own container; the planner received real 1280x800 JPEG frames, `xdotool getmouselocation` inside the container read `X=400 Y=300`, a second run holding Shift was stopped, and the container and its volumes were gone afterwards. About 12 seconds including the VM start.
+- The owner's Claude (`claude-cli:claude-opus-5-5`, through the plan client): `/freefall Open example.com in the web browser.` finished in 2 planner turns and 2 actions in 15 to 21 seconds across three runs: click the address bar, `type "example.com\n"`, wait, `done`, and the done check said yes. A window titled "Example Domain" was on the screen. The typed line ends in Enter, so the Bot's send floor raised one approval card even with Skip on; the test answered it as the owner would. Left alone, that card waits (the first attempt sat there until the test timed out).
+
+Not run live: a phone or second Mac against this server, the desktop card against a real container, and Docker.
+
 ## Open questions
 
 1. **A deterministic owner path.** Today an owner command is a Bot turn, so the Bot's model must make one tool call first (two extra model round trips, and a model that refuses leaves the run marked "The Bot answered without starting the run"). Running the loop with no Bot turn needs the plugin to ask the approval gate itself, which means the `gate` capability; `plugins/contract.test.ts` keeps that list for owner review, so it was not added. The first commit on this branch has that version if it is wanted.
-2. **Approval friction.** With Skip permissions off, every action after the first look asks, exactly as the `computer` tool does on a tainted turn. That is safe and slow. A run-scoped "approve this task" grant (like the task grant coding sessions use) would need a decision about what a screen task may do unasked.
+2. **Approval friction.** With Skip permissions off, every action after the first look asks, exactly as the `computer` tool does on a tainted turn. That is safe and slow. Even with Skip on, Enter in the address bar asks (the `computer` tool cannot tell it from a send). Teaching the tool that the omnibox is navigation would remove most cards from browsing tasks; that belongs to the computer plugin and was left alone. A run-scoped "approve this task" grant (like the task grant coding sessions use) would need a decision about what a screen task may do unasked.
 3. **A fast decision model.** Freefall's speed comes partly from a second model. The Background model could take the done check and a per-turn "is the plan stale" check; not done, to keep the first version to one model.
 4. **Speed.** Each action takes a screenshot inside the `computer` tool and the loop takes its own for the planner. Sharing one frame would need the tool pipeline to hand images back to a calling tool.
 5. **iOS and a web client.** iOS gets the generic card and can type the command; it has no dedicated screen. There is no web client to add an entry to.

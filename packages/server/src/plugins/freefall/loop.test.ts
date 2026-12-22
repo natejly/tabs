@@ -192,3 +192,22 @@ test('loop: inspect attaches the zoom to the next turn; element numbers come fro
   assert.match(r.reqs[0]!.context, /\[4\] button Go/)
   assert.match(r.reqs[0]!.system, /Element commands/)
 })
+
+test('loop: Stop ends the run even when an action or the model never returns', async () => {
+  const never = new Promise<never>(() => {})
+  const act = rig(['hold shift\nclick 1 1\n'])
+  const base = act.deps.act
+  act.deps.act = (input, signal) => (input.action === 'left_click' ? never : base(input, signal))
+  const p = runLoop(act.deps)
+  while (acting(act.acts).length < 1) await new Promise((res) => setTimeout(res, 1))
+  await new Promise((res) => setTimeout(res, 5))
+  act.ac.abort()
+  assert.equal((await p).status, 'stopped')
+  assert.deepEqual(act.released, [['key:shift']])
+  const model = rig([])
+  model.deps.plan = () => ({ [Symbol.asyncIterator]: () => ({ next: () => never }) })
+  const q = runLoop(model.deps)
+  await new Promise((res) => setTimeout(res, 5))
+  model.ac.abort()
+  assert.equal((await q).status, 'stopped')
+})

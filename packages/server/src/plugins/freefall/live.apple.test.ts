@@ -96,7 +96,10 @@ test('live: the owner\'s Claude plans one simple typed task on a real Bot comput
     // Progress on the console, so a slow or stuck step is visible while it runs (step labels only: typed text is shortened in them).
     const t0 = Date.now()
     let shown = ''
+    // Nobody is at this test's screen, so it answers the Bot's approval cards as the owner would (Enter in the address bar counts as a possible send and asks even with Skip on).
+    const approved: string[] = []
     const tick = setInterval(() => {
+      for (const p of s.ctx.approvals.pending()) if (p.agentId === s.bot.id && s.ctx.approvals.resolve(p.approvalId, 'allow-once')) approved.push(p.summary)
       const r = listRuns(s.ctx)[0]
       const line = r ? `${r.status} turn ${r.turns}: ${r.steps.map((x) => `${x.label} [${x.status}]`).join(' | ')}` : 'no run yet'
       if (line !== shown) { shown = line; console.log(`[${Math.round((Date.now() - t0) / 1000)} s] ${line}`) }
@@ -104,9 +107,11 @@ test('live: the owner\'s Claude plans one simple typed task on a real Bot comput
     try { await waitFor(() => listRuns(s.ctx).some((r) => r.status !== 'starting' && r.status !== 'running'), 780_000) } finally { clearInterval(tick) }
     await s.ctx.loop.idle(s.bot.id)
     const run = listRuns(s.ctx)[0]!
+    console.log(`approved for the owner: ${approved.join(' | ') || 'nothing'}`)
+    console.log(`planner model: ${s.ctx.settings.modelFor(s.ctx.agents.get(s.bot.id)!)}`)
     console.log(`live run: ${run.status} in ${run.turns} turns, ${run.actions} actions, ${Math.round(((run.endedAt ?? Date.now()) - run.startedAt) / 1000)} s; steps: ${run.steps.map((x) => `${x.label} [${x.status}]`).join(' | ')}`)
     const title = (await s.box.exec(s.bot.id, 'DISPLAY=:1 xdotool search --onlyvisible --name "Example Domain" getwindowname 2>/dev/null | head -1', { timeoutSec: 15 })).output
     assert.equal(run.status, 'done', JSON.stringify(run))
     assert.match(title, /Example Domain/)
-  } finally { await s.end() }
+  } finally { await s.end(); raw.stopAll() } // the plan client keeps its `claude` process for the next call: end it, or this test never exits
 })

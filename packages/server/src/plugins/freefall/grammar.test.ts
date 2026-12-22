@@ -90,6 +90,7 @@ test('actions: key names and labels', () => {
   assert.equal(keyName('nope'), undefined)
   assert.equal(describe(cmd(`type "${'a'.repeat(40)}"`)), `Type "${'a'.repeat(24)}…"`)
   assert.equal(describe(cmd('click 1 2 x2')), 'Double-click (1, 2)')
+  assert.equal(describe(cmd('type "example.com\\n"')), 'Type "example.com\\n"') // a line break is spelled out, never printed
 })
 
 test('elementsOf / feedbackOf: read the computer tool result', () => {

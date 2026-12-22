@@ -103,6 +103,14 @@ export async function runLoop(d: Deps): Promise<RunResult> {
   let waited = 0 // ms spent waiting on the owner
   let mutatedEver = false
   const end = (status: RunStatus, summary: string, verified?: boolean): RunResult => ({ status, summary, turns, actions, ...(verified === undefined ? {} : { verified }) })
+  /** Stop must end the run even when a model call or an action ignores the abort signal: every wait is raced against it. */
+  const STOPPED = Symbol('stopped')
+  const until = <T>(p: Promise<T>): Promise<T | typeof STOPPED> => new Promise((resolve, reject) => {
+    if (d.signal.aborted) { p.catch(() => undefined); return resolve(STOPPED) }
+    const stop = (): void => resolve(STOPPED)
+    d.signal.addEventListener('abort', stop, { once: true })
+    p.then((v) => { d.signal.removeEventListener('abort', stop); resolve(v) }, (e) => { d.signal.removeEventListener('abort', stop); reject(e) })
+  })
 
   try {
     while (turns < lim.maxTurns) {
@@ -113,15 +121,15 @@ export async function runLoop(d: Deps): Promise<RunResult> {
 
       // The first look goes through the tool: it starts the screen and the browser, and lists the elements.
       if (lastText === undefined) {
-        const r = await d.act({ action: 'screenshot' }, d.signal)
-        if (d.signal.aborted) return end('stopped', 'Stopped.')
+        const r = await until(d.act({ action: 'screenshot' }, d.signal))
+        if (r === STOPPED || d.signal.aborted) return end('stopped', 'Stopped.')
         if (r.denied) return end('denied', firstLine(r.text))
         if (OWNER_HAS_SCREEN.test(r.text)) return end('blocked', 'The owner has the screen. Run it again when they hand it back.')
         if (r.isError || !RAN.test(r.text)) return end('error', firstLine(r.text) || 'The computer has no screen.')
         lastText = r.text
       }
-      const seen = await d.look(d.signal)
-      if (d.signal.aborted) return end('stopped', 'Stopped.')
+      const seen = await until(d.look(d.signal))
+      if (seen === STOPPED || d.signal.aborted) return end('stopped', 'Stopped.')
       if ('held' in seen) return end('blocked', seen.held)
       const frame = seen
       const scale = d.screen.width / Math.max(1, frame.width)
@@ -174,7 +182,8 @@ export async function runLoop(d: Deps): Promise<RunResult> {
         }
         if (cmd.verb === 'inspect') {
           const region = { x: Math.round(cmd.x * scale), y: Math.round(cmd.y * scale), width: Math.round(cmd.width * scale), height: Math.round(cmd.height * scale) }
-          const z = await d.zoom?.(region, signal).catch(() => undefined)
+          const z = d.zoom ? await until(d.zoom(region, signal).catch(() => undefined)) : undefined
+          if (z === STOPPED) return
           if (!z) return fail('zoom is not available on this computer')
           zooms.push({ label: `the region x=${cmd.x} y=${cmd.y} w=${cmd.width} h=${cmd.height}`, frame: z })
           emit({ type: 'step', id, turn: turns, label, status: 'done' })
@@ -186,9 +195,9 @@ export async function runLoop(d: Deps): Promise<RunResult> {
           if (actions >= lim.maxActions) { ending = end('max_turns', `Stopped after ${lim.maxActions} actions.`); emit({ type: 'step', id, turn: turns, label, status: 'failed', note: 'action limit' }); return }
           actions++
           const t0 = now()
-          const r = await d.act(input, signal)
+          const r = await until(d.act(input, signal))
           waited += Math.max(0, now() - t0 - ACT_BUDGET_MS)
-          if (d.signal.aborted) { emit({ type: 'step', id, turn: turns, label, status: 'failed', note: 'stopped' }); return }
+          if (r === STOPPED || d.signal.aborted) { emit({ type: 'step', id, turn: turns, label, status: 'failed', note: 'stopped' }); return }
           if (r.denied) { ending = end('denied', firstLine(r.text) || 'Denied.'); emit({ type: 'step', id, turn: turns, label, status: 'failed', note: 'denied' }); return }
           if (OWNER_HAS_SCREEN.test(r.text)) { ending = end('blocked', 'The owner took the screen. Run it again when they hand it back.'); emit({ type: 'step', id, turn: turns, label, status: 'failed', note: 'the owner has the screen' }); return }
           if (ACTION_LIMIT.test(r.text)) { ending = end('max_turns', firstLine(r.text)); emit({ type: 'step', id, turn: turns, label, status: 'failed', note: 'action limit' }); return }
@@ -210,9 +219,12 @@ export async function runLoop(d: Deps): Promise<RunResult> {
 
       const stopReading = (): boolean => !!ending || d.signal.aborted || doneText !== undefined || rejected || over
       let planError: unknown
+      const reply = d.plan({ system: systemPrompt({ elements: els.ids.size > 0 }), context, images, signal })[Symbol.asyncIterator]()
       try {
-        for await (const chunk of d.plan({ system: systemPrompt({ elements: els.ids.size > 0 }), context, images, signal })) {
-          for (const p of parser.feed(chunk)) await handle(p)
+        for (;;) {
+          const n = await until(reply.next())
+          if (n === STOPPED || n.done) break
+          for (const p of parser.feed(n.value)) await handle(p)
           if (stopReading()) break
         }
         if (!stopReading()) for (const p of parser.flush()) await handle(p)
@@ -220,6 +232,7 @@ export async function runLoop(d: Deps): Promise<RunResult> {
         if (!d.signal.aborted && !turnAc.signal.aborted) planError = e
       } finally {
         turnAc.abort() // the model stops writing once the turn is decided
+        void reply.return?.()?.catch(() => undefined)
       }
 
       if (d.signal.aborted) return end('stopped', 'Stopped.')
@@ -235,10 +248,10 @@ export async function runLoop(d: Deps): Promise<RunResult> {
       if (doneText !== undefined) {
         // `done` is checked against the screen once the run changed something; one refusal, then the planner's word stands.
         if (d.verify && mutatedEver && verifyRefusals < 1) {
-          const after = mutated ? await d.look(d.signal) : frame
-          if (d.signal.aborted) return end('stopped', 'Stopped.')
-          const ok = 'held' in after ? undefined : await d.verify(doneText, after, d.signal).catch(() => undefined)
-          if (d.signal.aborted) return end('stopped', 'Stopped.')
+          const after = mutated ? await until(d.look(d.signal)) : frame
+          if (after === STOPPED || d.signal.aborted) return end('stopped', 'Stopped.')
+          const ok = 'held' in after ? undefined : await until(d.verify(doneText, after, d.signal).catch(() => undefined))
+          if (ok === STOPPED || d.signal.aborted) return end('stopped', 'Stopped.')
           if (ok === false) {
             verifyRefusals++
             feedback.push('You wrote done, but the screen does not show the task as complete. Check the screenshot and continue, or say what is wrong.')
