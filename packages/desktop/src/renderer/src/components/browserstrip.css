@@ -108,8 +108,13 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .bs-ug { position: relative; flex: none; display: flex; align-items: flex-end; margin: 0 16px; }
 .bs-ug::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: var(--r-tick); background: var(--tg); pointer-events: none; }
 .bs-ug .bs-tab.on { box-shadow: inset 0 0 0 2px var(--tg); }
-.bs-gh { flex: none; align-self: center; height: 20px; max-width: 160px; box-sizing: border-box; padding: 0 6px; margin: 0 var(--s-1) 0 0; border: 0; border-radius: 6px; background: var(--tg); color: var(--tg-ink); font: inherit; font-size: var(--t-12); font-weight: 500; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-gh[data-untitled] { width: 20px; padding: 0; }
+/* The chip is two controls on one coloured box: its name folds the group (.bs-gt), the pencil opens the editor (.bs-ge). The box itself is what drags the group. */
+.bs-gh { position: relative; flex: none; align-self: center; display: inline-flex; align-items: center; height: 20px; max-width: 184px; box-sizing: border-box; margin: 0 var(--s-1) 0 0; border-radius: 6px; background: var(--tg); color: var(--tg-ink); }
+.bs-gt { flex: 0 1 auto; min-width: 0; height: 100%; box-sizing: border-box; padding: 0 2px 0 6px; border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; font-size: var(--t-12); font-weight: 500; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-gh[data-untitled] .bs-gt { width: 12px; padding: 0; }
+.bs-gh .bs-ge.ui-btn { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0 2px 0 0; padding: 0; border: 0; border-radius: var(--r-mini); background: transparent; color: color-mix(in srgb, var(--tg-ink) 72%, var(--tg)); }
+.bs-gh .bs-ge.ui-btn:hover:not(:disabled), .bs-gh .bs-ge.ui-btn:focus-visible { background: color-mix(in srgb, var(--tg-ink) 16%, transparent); color: var(--tg-ink); }
+.bs-gh .bs-ge svg { width: 11px; height: 11px; }
 .bs-ug[data-collapsed] { margin-right: 14px; }
 .bs-ug[data-collapsed] .bs-gh { margin-right: 0; }
 /* Collapse: the group's other tabs shrink to nothing over the motion duration (the tab in front stays), then leave the focus order. */

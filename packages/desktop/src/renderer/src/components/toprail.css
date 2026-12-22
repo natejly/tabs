@@ -5,10 +5,10 @@
 /* The first column clears the lights + toggle (--lead-end) when the sidebar is too narrow to; the main panel's inner left edge is --rail-live-w + 9px (8px margin, 1px border). */
 .top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); }
 .top-rail button, .top-rail input, .top-rail [role='tab'] { -webkit-app-region: no-drag; }
-/* Tabs in the scrollers: Chromium takes each app region's box unclipped and the later one in tree order wins, so a tab scrolled out of the strip still punched a no-drag hole in the bar beside it (over the Bot pill's column, the window row). Nothing inside a scroller is a region of its own; each tab's .bs-hit is its no-drag box, cut to the strip's visible part (lib/stripHit.ts). A tab drags as a tab (reorder, hand off), never as the window. */
+/* Tabs in the scrollers: Chromium takes each app region's box unclipped and the later one in tree order wins, so a tab scrolled out of the strip still punched a no-drag hole in the bar beside it (over the Bot pill's column, the window row). Nothing inside a scroller is a region of its own; each tab's (and each group chip's) .bs-hit is its no-drag box, cut to the strip's visible part (lib/stripHit.ts). A tab drags as a tab (reorder, hand off), never as the window. */
 .top-rail .bs-scroll *, .top-rail .bs-bot-list * { -webkit-app-region: initial; } /* initial = no region; Chromium rejects a literal "none" */
-.top-rail :is(.bs-scroll, .bs-bot-list) .bs-tab > .bs-hit { position: absolute; top: 0; bottom: 0; left: var(--hit-l, 0px); right: var(--hit-r, 0px); pointer-events: none; -webkit-app-region: no-drag; }
-.top-rail :is(.bs-scroll, .bs-bot-list) .bs-tab[data-off] > .bs-hit { display: none; }
+.top-rail :is(.bs-scroll, .bs-bot-list) :is(.bs-tab, .bs-gh) > .bs-hit { position: absolute; top: 0; bottom: 0; left: var(--hit-l, 0px); right: var(--hit-r, 0px); pointer-events: none; -webkit-app-region: no-drag; }
+.top-rail :is(.bs-scroll, .bs-bot-list) :is(.bs-tab, .bs-gh)[data-off] > .bs-hit { display: none; }
 .tr-chat { max-width: clamp(136px, 16vw, 276px); /* a very long Bot name truncates (full name in the tooltip) instead of widening the pill's column and squeezing the tabs; a % max-width on the pill would not count in the auto column's size */ min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
 .native-fs .top-rail:not([data-layout='full']) .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on ⌘⇧I and the Layout menu); in Full the pill is the way to the chat, so it stays */
 .tr-chat { padding-bottom: 3px; } /* the 41px row's centre is 20.5; the lights, toggle and pill share 19 (main/frame.ts TOP_RAIL_CENTRE) */
@@ -56,6 +56,8 @@
 .top-rail .bs-scroll[data-cut-l][data-cut-r] { -webkit-mask-image: linear-gradient(to right, transparent 24px, var(--black) 56px, var(--black) calc(100% - 56px), transparent calc(100% - 24px)); mask-image: linear-gradient(to right, transparent 24px, var(--black) 56px, var(--black) calc(100% - 56px), transparent calc(100% - 24px)); }
 .top-rail .bs-scroll { scroll-snap-type: x proximity; }
 .top-rail .bs-scroll :is(.bs-tab, .bs-group) { scroll-snap-align: start; }
+.top-rail .bs-scroll .bs-gh { scroll-snap-align: start; } /* a group snaps at its chip, not at its first tab: that snap hid the chip of a group at the cut edge */
+.top-rail .bs-scroll .bs-gh + :is(.bs-tab, .bs-group) { scroll-snap-align: none; }
 .top-rail .bs-body, .top-rail .bs-title { flex: 1 1 auto; }
 /* The close ×: a 16px circle on every tab (dimmer on a resting one, browserstrip.css), round fill on hover; a resting tab under 64px drops it (below). */
 .top-rail .bs-x { position: static; flex: none; width: 24px; min-width: 24px; height: 24px; margin: 0 2px 0 0; padding: 0; border-radius: var(--radius-full); opacity: 1; }
@@ -94,6 +96,11 @@
 .top-rail .bs-group .bs-tab::before, .top-rail .bs-group .bs-tab::after { content: none; }
 .top-rail .bs-group:not([data-on]) .bs-tab + .bs-tab::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); }
 .top-rail .bs-group[data-on] .bs-tab.on .bs-dot { border-color: transparent; }
+
+/* Your own tab groups (browserstrip.css "User tab groups") in the rail: a group gives way with the strip so its tabs stay as wide as the loose ones, and the chip lines up with the 28px tabs, which sit 7px off the rail's foot.
+   Flex shrinks an item by its base size times its factor, and the group's base holds a chip that cannot shrink: the factor is the share of the base that is tabs (--n of them at 232px, the chip taken as 64px), so each grouped tab loses what a loose tab does. */
+.top-rail .bs-ug { flex: 0 calc(232 * var(--n, 1) / (64 + 232 * var(--n, 1))) auto; min-width: 0; }
+.top-rail .bs-gh { align-self: flex-end; margin-bottom: 11px; }
 
 /* The dividers between your tabs and a Bot's, and between Bots: a thin plain line (the Bot is named on each tab and in the divider's aria-label). */
 .top-rail .bs-sep { align-self: center; margin-bottom: 7px; }
