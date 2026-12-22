@@ -25,9 +25,13 @@ import { config, repoOf, sessions } from './store.js'
 import { preparePr } from './prcheckout.js'
 import { linkPr } from './prwatch.js'
 import { git } from './git.js'
-import { folderCaps, peekProbe } from './caps.js'
+import { folderCaps, peekProbe, probe } from './caps.js'
 import { validateCc } from './ccopts.js'
 import { isClaudeModel } from './intent.js'
+import { claudeChoices, cliCatalog } from './claudemodel.js'
+import { resolveClaudeCli } from './cli.js'
+import os from 'node:os'
+import { setCatalogCli } from '../../providers/modelcatalog.js'
 import { EFFORTS } from './modelswitch.js'
 
 /** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
@@ -46,7 +50,7 @@ async function claudeStatus(ctx: Ctx, discover = false): Promise<EngineStatus> {
   const ok = await Promise.race([(claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false), new Promise<false>((r) => setTimeout(() => r(false), probeLimit.ms).unref())]) // a hung `claude auth status` is not signed in, never a stalled list
   return ok ? { ready: true, models: discover ? await discoveredModels(ctx) : known() } : { ready: false, hint: SIGN_IN, models: [] }
 }
-const asModels = (ms: { id: string; label: string }[]): EngineStatus['models'] => { const rest = ms.filter((m) => m.id !== 'default'); return rest.length ? [CLAUDE_MODELS[0]!, ...rest.map((m) => ({ id: m.id, label: m.label }))] : CLAUDE_MODELS }
+const asModels = (ms: { id: string; label: string }[]): EngineStatus['models'] => { const rest = ms.filter((m) => m.id !== 'default'); return rest.length ? [CLAUDE_MODELS[0]!, ...claudeChoices(rest).map((m) => ({ id: m.id, label: m.label }))] : CLAUDE_MODELS }
 /** What the start box was shown: the cached probe's models, else the short list. A start never spawns a probe. */
 export const isShortList = (ms: unknown): boolean => ms === CLAUDE_MODELS
 const known = (): EngineStatus['models'] => { const c = peekProbe(); return c?.models?.length ? [...new Map([...asModels(c.models), ...CLAUDE_MODELS].map((m) => [m.id, m])).values()] : CLAUDE_MODELS }
@@ -57,6 +61,16 @@ async function discoveredModels(ctx: Ctx): Promise<EngineStatus['models']> {
     return asModels(caps.models ?? [])
   } catch { return CLAUDE_MODELS }
 }
+
+// The app's Claude model list can come from Claude Code itself (the subscription path has no API key): the same idle probe the start box uses, only when signed in.
+setCatalogCli(async (ctx) => {
+  if (ownerEnv.fake || ctx.plugins.isOff('claude-code')) return undefined
+  if (!(await (claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false))) return undefined
+  // The owner's installed CLI when there is one: it is the one chats run on, and newer than the SDK's bundled binary, so its list is fresher.
+  let cli: string | undefined
+  try { cli = resolveClaudeCli(config(ctx).cliPath, { preferInstalled: true }) } catch { /* a bad path override: the probe's own default */ }
+  return cliCatalog((await probe(ctx, { cwd: os.homedir(), owner: true, ...(cli ? { cli } : {}) })).models ?? [])
+})
 
 /** An engine whose own check hangs is not ready (never guessed ready). */
 export const TOO_SLOW = 'The check took too long. Try again.'

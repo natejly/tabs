@@ -48,6 +48,9 @@ function mapModel(w: string | undefined, engine: CodeEngineId, notes: string[]):
     if (CLAUDE_ID.test(raw)) return raw
     const fable = fableId(m)
     if (fable) return fable
+    // A named version ("opus 5.6", "sonnet 5") is that exact model, whether or not a list holds it: never the family's alias, which would quietly run another version.
+    const v = /\b(opus|sonnet|haiku)-(\d{1,2})(?:[.-](\d{1,2}))?\b/.exec(m)
+    if (v) return `claude-${v[1]}-${v[2]}${v[3] ? `-${v[3]}` : ''}`
     if (alias) return alias
     if (m === 'default' || m === 'best') return
     notes.push(`I did not know the model "${raw.slice(0, 40)}", so it uses the default.`)

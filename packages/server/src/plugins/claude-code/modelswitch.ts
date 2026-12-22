@@ -6,6 +6,7 @@ import { windowFor } from './ctxcalc.js'
 import { liveQuery } from './runner.js'
 import { save } from './save.js'
 import type { Rec } from './store.js'
+import { ccModel } from './claudemodel.js'
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Effort = (typeof EFFORTS)[number]
@@ -31,7 +32,7 @@ export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effo
   try {
     if (eng === 'codex') q?.setTurnConfig?.({ ...(want.model ? { model: want.model } : {}), ...(want.effort ? { effort: want.effort } : {}), ...(want.fast !== undefined ? { serviceTier: want.fast ? 'fast' : 'default' } : {}) })
     else if (q && typeof q.setModel === 'function') {
-      if (want.model) await q.setModel(want.model === 'default' ? undefined : want.model) // 'default' is the chip's Default entry: the engine's own pick
+      if (want.model) await q.setModel(want.model === 'default' ? undefined : eng === 'claude-code' ? ccModel(want.model) : want.model) // 'default' is the chip's Default entry: the engine's own pick
       if (want.effort && typeof q.applyFlagSettings === 'function') await q.applyFlagSettings({ effortLevel: want.effort } as never)
       if (want.fast !== undefined && typeof q.applyFlagSettings === 'function') await q.applyFlagSettings({ fastMode: want.fast } as never)
       applied = 'now'

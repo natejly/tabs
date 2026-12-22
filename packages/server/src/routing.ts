@@ -8,11 +8,11 @@ export type JobType = keyof typeof JOB_TIERS
 export const JOB_TYPES = Object.keys(JOB_TIERS) as JobType[]
 export interface Check { json?: boolean; contains?: string[]; pattern?: string }
 
-const MEDIUM: Record<string, string> = { 'claude-cli': providerTier('claude-cli', 'medium'), openai: OPENAI_DEFAULT } // keyed by providerOf(): 'anthropic' and 'fireworks' ids read as claude-cli now, so a Haiku Bot's medium job never got the default model
+const medium = (p: string): string | undefined => (p === 'claude-cli' ? providerTier('claude-cli', 'medium') : p === 'openai' ? OPENAI_DEFAULT : undefined) // read at use: the Claude tier follows the live model list; // keyed by providerOf(): 'anthropic' and 'fireworks' ids read as claude-cli now, so a Haiku Bot's medium job never got the default model
 
 /** `low` is the Background model (`settings.lowModel(bot)`). Medium stays on the Bot's provider (a cross-provider model would reset its session); a provider without an entry keeps the Bot's model. */
 export function tierModel(tier: Tier, botModel: string, low: string): string {
-  return tier === 'low' ? low : (tier === 'medium' ? MEDIUM[providerOf(botModel)] : botModel) ?? botModel
+  return tier === 'low' ? low : (tier === 'medium' ? medium(providerOf(botModel)) : botModel) ?? botModel
 }
 
 /** Ordered attempts (an explicit `model` makes it one): a validated job tries low then medium (one attempt if they resolve alike); anything else runs once on its type's tier. */

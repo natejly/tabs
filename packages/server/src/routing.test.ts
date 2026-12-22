@@ -15,7 +15,7 @@ test('fixed job to tier map', () => {
   assert.equal(JOB_TYPES.length, 7)
 })
 test('every job type resolves to its tier model per provider', () => {
-  const want = { 'claude-cli': { low: H, medium: DEFAULT_MODEL, high: A }, openai: { low: low(O), medium: OPENAI_DEFAULT, high: O } }
+  const want = { 'claude-cli': { low: H, medium: providerTier('claude-cli', 'medium'), high: A }, openai: { low: low(O), medium: OPENAI_DEFAULT, high: O } }
   for (const [bot, p] of [[A, 'claude-cli'], [O, 'openai']] as const)
     for (const job of JOB_TYPES) {
       const r = routeJob({ job, validated: false, botModel: bot, low: low(bot) })
@@ -25,13 +25,14 @@ test('every job type resolves to its tier model per provider', () => {
 test('validated: low then medium; deduped when they resolve alike; unvalidated low job runs once', () => {
   assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: A, low: H }).map((a) => a.tier), ['low', 'medium'])
   assert.deepEqual(routeJob({ job: 'lookup', validated: false, botModel: A, low: H }).length, 1)
-  assert.deepEqual(routeJob({ job: 'lookup', validated: true, botModel: DEFAULT_MODEL, low: H }).map((a) => a.model), [H, DEFAULT_MODEL])
+  assert.deepEqual(routeJob({ job: 'lookup', validated: true, botModel: providerTier('claude-cli', 'medium'), low: H }).map((a) => a.model), [H, providerTier('claude-cli', 'medium')])
   assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: 'local:x', low: 'local:x' }), [{ tier: 'low', model: 'local:x' }]) // no low/medium entry: one attempt
 })
 // Removed with Fireworks: "fireworks Bot: low is glm-5p3-flash, medium is glm-5p3". A Bot on a smaller plan model still gets the default model for its medium jobs:
 test('a Haiku Bot on the Claude plan still escalates a medium job to the default model', () => {
   const haiku = 'claude-cli:claude-haiku-5-5'
-  assert.equal(tierModel('medium', haiku, low(haiku)), DEFAULT_MODEL)
+  assert.equal(tierModel('medium', haiku, low(haiku)), providerTier('claude-cli', 'medium'))
+  assert.equal(providerTier('claude-cli', 'medium'), 'claude-cli:claude-opus-5-6') // the newest Opus of the model list (the built-in one here)
   assert.equal(tierModel('high', haiku, low(haiku)), haiku)
 })
 test('low is whatever the Background model resolves to, even on another provider', () => {

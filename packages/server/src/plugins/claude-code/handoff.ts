@@ -17,6 +17,7 @@ import { admit, assertRunning, defaultBranch, LOW_MEMORY_PCT, env as runnerEnv, 
 import { getProfile } from './profiles.js'
 import { resolveShip } from './ship.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, type Rec } from './store.js'
+import { claudeChoices } from './claudemodel.js'
 
 /**
  * Switch the engine of a session ("continue this on Codex") and fork one (docs/t3-parity.md rows 7 and 15), after T3's portable handoffs.
@@ -196,7 +197,7 @@ export async function engineOptions(ctx: Ctx): Promise<CodeEngineOption[]> {
     if (id === 'claude-code') {
       if (ctx.plugins.isOff('claude-code')) return undefined
       try { runnerEnv.resolveCli(config(ctx).cliPath) } catch { return undefined }
-      return { id, label: CODE_ENGINE_LABELS[id], models: CLAUDE_MODELS, enforcesAsk: true, fast: true }
+      return { id, label: CODE_ENGINE_LABELS[id], models: claudeChoices(CLAUDE_MODELS).map((m) => ({ id: m.id, label: m.label })), enforcesAsk: true, fast: true }
     }
     const e = engineFor({ engine: id })
     if (!e) return undefined

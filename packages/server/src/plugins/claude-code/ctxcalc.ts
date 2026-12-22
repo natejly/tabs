@@ -1,4 +1,5 @@
 import { capsOf } from '../../providers/caps.js'
+import { defaultClaudeId } from '../../providers/modelcatalog.js'
 import type { Rec } from './store.js'
 
 type Usage = Record<string, number | undefined>
@@ -18,7 +19,7 @@ export const cachedPct = (u: Usage | undefined): number | undefined => {
 export function windowFor(model: string | undefined, reported: Record<string, { contextWindow?: number }> | undefined, picked?: string): number {
   const own = model ? reported?.[model]?.contextWindow : undefined
   if (own && own > 0) return own
-  const id = model || picked || 'claude-opus-5-5'
+  const id = model || picked || defaultClaudeId()
   return capsOf(`claude-cli:${id}${/\[1m\]/i.test(picked ?? '') && !/\[1m\]/i.test(id) ? '[1m]' : ''}`).contextWindow
 }
 

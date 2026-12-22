@@ -226,6 +226,7 @@ const CLASS: Record<string, Class> = {
   'DELETE /api/providers/:id': 'owner',
   'PUT /api/providers/:id': 'owner',
   'POST /api/providers/custom': 'owner',
+  'POST /api/providers/models/refresh': 'owner',
   'DELETE /api/providers/custom/:id': 'owner',
   'PATCH /api/providers/custom/:id': 'owner',
   'POST /api/providers/custom/:id/models': 'owner',

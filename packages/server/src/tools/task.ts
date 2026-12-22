@@ -5,7 +5,8 @@ import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } 
 import { contextLine } from '../prompt.js'
 import { describeApiError } from '../claude.js'
 import { normModel } from '../providers/models.js'
-import { usableModels } from '../providers/keys.js'
+import { usableIn, usableModels } from '../providers/keys.js'
+import { resolveClaudeAlias } from '../providers/modelcatalog.js'
 import { errMsg, regexTest } from '../util.js'
 import { checkOutput, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
@@ -35,7 +36,8 @@ export async function resolveModel(ctx: ToolCtx['ctx'], raw: string): Promise<st
   const want = raw.trim()
   const ok = await usableModels(ctx)
   // Exact id, or an old `anthropic:` / bare Claude id (read as the plan). normModel alone would turn any unknown id into the plan default, so a typo ran on Opus instead of failing.
-  const hit = ok.find((m) => m === want) ?? (/^(anthropic:)?claude-/.test(want) ? ok.find((m) => m === normModel(want)) : undefined)
+  const claude = /^(anthropic:|claude-cli:)?claude-/.test(want) || !!resolveClaudeAlias(want)
+  const hit = ok.find((m) => m === want) ?? (claude ? ok.find((m) => m === normModel(want)) ?? (usableIn(ok, normModel(want)) ? normModel(want) : undefined) : undefined) // an exact Claude id the list lacks still runs as asked, never as another model // a Claude word ("opus") is its alias row
   if (!hit) throw new Error(`task failed because model "${raw}" is not an enabled model. Use one of: ${ok.slice(0, 6).join(', ') || 'none are enabled'}${ok.length > 6 ? ', ...' : ''}, or omit model.`)
   return hit
 }

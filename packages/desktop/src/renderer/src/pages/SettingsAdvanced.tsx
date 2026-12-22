@@ -1,4 +1,4 @@
-import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type ModelCatalogStatus, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { BackgroundModelFix } from '../components/BackgroundModelFix'
@@ -102,7 +102,31 @@ export function ProvidersSec() {
         <ChatGptPlan openaiKey={false} />
         <PluginSettings place="models" />
       </div>
+      <ModelList reload={reload} />
     </Sec>
+  )
+}
+
+/** Where the Claude model list came from, and the owner's "Refresh models": new models show up without an app update. */
+function ModelList({ reload }: { reload: () => Promise<void> }) {
+  const [st, setSt] = useState<ModelCatalogStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => { void api.modelCatalog().then(setSt, () => undefined) }, [])
+  const refresh = async () => {
+    setBusy(true); setNote(null)
+    try { setSt(await api.refreshModels()); await reload() } catch (e) { setNote(errText(e)) } finally { setBusy(false) }
+  }
+  const when = st?.at ? new Date(st.at).toLocaleString() : ''
+  const from = !st ? t('Claude models are listed by Anthropic, not by the app.')
+    : st.source === 'api' ? t('{count} Claude models, listed by Anthropic. Updated {when}.', { count: st.count, when })
+    : st.source === 'cli' ? t('{count} Claude models, from the Claude CLI and the built-in list. Updated {when}.', { count: st.count, when })
+    : t('Using the built-in list of Claude models. Sign in to Claude, then refresh.')
+  const why = note ?? st?.error
+  return (
+    <SettingRow setting="models.refresh" label={t('Model list')} desc={why ? `${from} ${t('The last refresh did not work: {why}', { why })}` : from}>
+      <Button size="sm" disabled={busy} loading={busy} onClick={() => void refresh()}>{t('Refresh models')}</Button>
+    </SettingRow>
   )
 }
 
