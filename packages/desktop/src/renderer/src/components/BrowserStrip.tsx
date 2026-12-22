@@ -1,6 +1,6 @@
 import { fileSourceOf, fileTitle, isFileRef, newFileTab } from '../lib/htmlPage'
 import { isDropPageName } from '../../../shared/htmlPage'
-import type { DragEvent, ReactNode, WheelEvent } from 'react'
+import type { CSSProperties, DragEvent, ReactNode, WheelEvent } from 'react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { useApp } from '../context'
@@ -29,12 +29,12 @@ import { isHanded, newWebTab, openWebTab, webUrlOf } from '../lib/webTab'
 import { liveTabs, tabLiveOf, useAlert, useTabLive } from '../lib/tabLive'
 import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
 import { pinTab } from '../lib/pinnedActions'
-import { Avatar, Tooltip } from '../ui'
+import { Avatar, Button, Tooltip } from '../ui'
 import { api } from '../api'
 import { tunnelMoves, type TunnelMove } from '../lib/previewTunnel'
 import { Favicon } from './Favicon'
 import { GroupBubble } from './GroupBubble'
-import { addToGroup, editGroup, groupOf, newGroup, placeBeforeGroup, placeInGroup, dropGroup, pruneGroups, removeFromGroup, useTabGroups, type TabGroup } from '../lib/tabGroups'
+import { addToGroup, editGroup, gather, groupOf, moveGroup, newGroup, placeBeforeGroup, placeInGroup, dropGroup, pruneGroups, removeFromGroup, useTabGroups, type TabGroup } from '../lib/tabGroups'
 import { LayerPortal } from './BotWebHost'
 import { Icon, type IconName } from './icons'
 import { popOutApp } from '../lib/popout'
@@ -63,6 +63,8 @@ function FileBadge({ name }: { name: string }) {
 }
 
 export const BS_MIME = 'application/x-boathouse-tab'
+/** A whole tab group picked up by its chip (the group's id). Its own type, so the Stage and the sidebar, which take one tab, ignore it. */
+export const BSG_MIME = 'application/x-boathouse-tab-group'
 /** The icon of a panel tab. */
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
@@ -93,7 +95,7 @@ export function TabGlyph({ item, bot, size = 16 }: { item: StageItem; bot?: Agen
 }
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
-function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onDragBegin, onDragOverTab, onDragFinish, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** Part of a multi-selection (shift or cmd-click). */ selected?: boolean; onSelect(how: 'range' | 'toggle' | 'clear'): void; /** The other half of a split that is on show. */ peer?: boolean; /** One of the two chips of a split group. */ grouped?: boolean; onDropTab(from: string, over: string, after: boolean): void; /** The tab was picked up, hovered by another tab, or let go (`over`: where it landed, null when no tab took it). */ onDragBegin(e: DragEvent<HTMLElement>): void; onDragOverTab(e: DragEvent<HTMLElement>, over: string, after: boolean): void; onDragFinish(e: DragEvent<HTMLElement>): void; onNudge(dir: 1 | -1): void; onClose(mouse?: boolean): void; onMenu(el: HTMLElement): void }) {
+function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onDropGroup, onDragBegin, onDragOverTab, onDragFinish, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** Part of a multi-selection (shift or cmd-click). */ selected?: boolean; onSelect(how: 'range' | 'toggle' | 'clear'): void; /** The other half of a split that is on show. */ peer?: boolean; /** One of the two chips of a split group. */ grouped?: boolean; onDropTab(from: string, over: string, after: boolean): void; /** A group dragged by its chip was let go on this tab. */ onDropGroup(gid: string, over: string, after: boolean): void; /** The tab was picked up, hovered by another tab, or let go (`over`: where it landed, null when no tab took it). */ onDragBegin(e: DragEvent<HTMLElement>): void; onDragOverTab(e: DragEvent<HTMLElement>, over: string, after: boolean): void; onDragFinish(e: DragEvent<HTMLElement>): void; onNudge(dir: 1 | -1): void; onClose(mouse?: boolean): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
   useDriven()
   const botOf = item.kind === 'botweb' || item.kind === 'browser' ? item.botId : drivenBy(item.id) // a page a Bot is driving wears that Bot's face
@@ -138,9 +140,9 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onDragBeg
     <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} data-pinned={isPinnedTab(item.id) || undefined} data-sel={selected || undefined} aria-selected={selected || undefined} style={botStyleOf(bot)} data-tab-id={item.id} data-fresh={fresh || undefined} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined} data-new={isNew || undefined}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }} onDoubleClick={item.preview ? () => stageDispatch({ t: 'pin', id: item.id }) : undefined}
       draggable onDragStart={(e) => { e.dataTransfer.setData(BS_MIME, item.id); e.dataTransfer.setData(PAGE_MIME, item.id); if (item.kind === 'web') e.dataTransfer.setData(HAND_MIME, item.id); e.dataTransfer.effectAllowed = 'copyMove'; onDragBegin(e) }}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2; setMark(after ? 'after' : 'before'); onDragOverTab(e, item.id, after) } }}
+      onDragOver={(e) => { const tab = e.dataTransfer.types.includes(BS_MIME); if (tab || e.dataTransfer.types.includes(BSG_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2; setMark(after ? 'after' : 'before'); if (tab) onDragOverTab(e, item.id, after) } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null) }} onDragEnd={(e) => { setMark(null); onDragFinish(e) }}
-      onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
+      onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), grp = e.dataTransfer.getData(BSG_MIME), after = mark === 'after'; setMark(null); if (grp) { e.preventDefault(); onDropGroup(grp, item.id, after) } else if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(true) } }}>
       <Tooltip card side="bottom" delay={(el) => cardDelay((el.closest('.bs-tab') ?? el).getBoundingClientRect().width)} label={card}><button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.shiftKey) onSelect('range'); else if (e.metaKey || e.ctrlKey) onSelect('toggle'); else if (e.altKey) openItem(item, { beside: true }); else { onSelect('clear'); stageDispatch({ t: 'focus', id: item.id }) } }}>
         <span className="bs-ico" data-discarded={lv.discarded || undefined}>{lv.crashed ? <span className="bs-sad" role="img" aria-label={t('Page crashed')}><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label={t('Loading')} /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label={t('You have control')} /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label={t('Done')}><Icon name="check" size={8} /></span> : null}</span>
@@ -204,6 +206,14 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     playFlip(el, flipDeltas(lefts.current, next))
     lefts.current = next
   })
+  // A folding group moves the tabs after it through layout, with no render at the end: note where they came to rest, or the next render reads that as a move and slides them again.
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const rest = (e: TransitionEvent) => { if (e.propertyName === 'width' || e.propertyName === 'flex-basis') lefts.current = tabLefts(el) }
+    el.addEventListener('transitionend', rest)
+    return () => el.removeEventListener('transitionend', rest)
+  }, [])
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   const groups = useTabGroups()
@@ -237,15 +247,15 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   }
   const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir), id, pair?.[pair.indexOf(id) + dir]); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
   // Dragging a tab along the strip (lib/stripMotion.ts): nothing moves until the pointer is 10 px from where it was picked up, the neighbours then slide aside to open the slot (re-read every 16 px), and a tab let go more than 15 px above or below the strip leaves for its own window.
-  const drag = useRef<{ from: string; x0: number; y0: number; ex: number; slot: number | null; w: number; moved: boolean } | null>(null)
-  const settle = () => { if (root.current) { lefts.current = tabLefts(root.current); clearShift(root.current) } } // keep where the tabs sit now, so the slide after the drop starts from there
-  const dragBegin = (t: StageItem, e: DragEvent<HTMLElement>) => { drag.current = { from: t.id, x0: e.clientX, y0: e.clientY, ex: e.clientX, slot: null, w: e.currentTarget.getBoundingClientRect().width, moved: false } }
+  const drag = useRef<{ from: string; x0: number; y0: number; ex: number; slot: number | null; /** The tab and half the open slot was read from. */ over: string | null; after: boolean; w: number; moved: boolean } | null>(null)
+  const settle = () => { if (root.current) { lefts.current = tabLefts(root.current, true); clearShift(root.current) } } // keep where the tabs sit now, so the slide after the drop starts from there
+  const dragBegin = (t: StageItem, e: DragEvent<HTMLElement>) => { drag.current = { from: t.id, x0: e.clientX, y0: e.clientY, ex: e.clientX, slot: null, over: null, after: false, w: e.currentTarget.getBoundingClientRect().width, moved: false } }
   const dragOver = (e: DragEvent<HTMLElement>, over: string, after: boolean) => {
     const d = drag.current
     if (!d || !root.current || !dragStarted(d.x0, d.y0, e.clientX, e.clientY)) return
     d.moved = true
     if (pair || (d.slot !== null && Math.abs(e.clientX - d.ex) < DRAG_STEP)) return
-    d.ex = e.clientX; d.slot = dropSlot(ids, d.from, over, after, new Set(ids.filter(isPinnedTab)))
+    d.ex = e.clientX; d.over = over; d.after = after; d.slot = dropSlot(ids, d.from, over, after, new Set(ids.filter(isPinnedTab)))
     previewShift(root.current, shiftSigns(ids, d.from, d.slot), d.w)
   }
   const dragFinish = (t: StageItem, e: DragEvent<HTMLElement>) => {
@@ -255,7 +265,9 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     const r = root.current.getBoundingClientRect()
     if (e.dataTransfer.dropEffect === 'none' && shouldDetach(e.clientY, r.top, r.bottom) && window.desktop?.popOut && ((t.kind === 'web' && !isFileRef(t.ref)) || t.kind === 'code')) popOutApp({ type: t.kind as 'web' | 'code', id: t.ref, kind: t.botId, title: t.title }, { onOpen: () => close(t.id) })
   }
-  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} selected={sel.has(t.id)} onSelect={(how) => { if (how === 'clear') { if (sel.size) setSel(new Set()); anchor.current = t.id } else if (how === 'range') setSel(selectRange(ids, anchor.current ?? active, t.id)); else { setSel(toggleSelect(sel, t.id, active)); anchor.current = t.id } }} grouped={!!pair && pair.includes(t.id)} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onDragBegin={(e) => dragBegin(t, e)} onDragOverTab={dragOver} onDragFinish={(e) => dragFinish(t, e)} onClose={(mouse) => { if (mouse && root.current) holdWidths(root.current); const el = root.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(t.id)}"]`); if (el) collapseGhost(el); close(t.id) }} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => { const moved = drag.current?.moved; settle(); if (drag.current && !moved) return; apply(planTabDrop(ids, pair, from, over, after), from, over); const to = dropGroup(groups, ids, over, after); if (to && to.id !== groupOf(groups, from)?.id) addToGroup(to.id, from); else if (!to) removeFromGroup(from) }} onNudge={(dir) => nudge(t.id, dir)} />
+  /** A tab let go on the tab `over`: it moves there, and joins that tab's group or leaves its own. */
+  const dropTab = (from: string, over: string, after: boolean) => { apply(planTabDrop(ids, pair, from, over, after), from, over); const to = dropGroup(groups, ids, over, after); if (to && to.id !== groupOf(groups, from)?.id) addToGroup(to.id, from); else if (!to) removeFromGroup(from) }
+  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} selected={sel.has(t.id)} onSelect={(how) => { if (how === 'clear') { if (sel.size) setSel(new Set()); anchor.current = t.id } else if (how === 'range') setSel(selectRange(ids, anchor.current ?? active, t.id)); else { setSel(toggleSelect(sel, t.id, active)); anchor.current = t.id } }} grouped={!!pair && pair.includes(t.id)} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onDragBegin={(e) => dragBegin(t, e)} onDragOverTab={dragOver} onDragFinish={(e) => dragFinish(t, e)} onClose={(mouse) => { if (mouse && root.current) holdWidths(root.current); const el = root.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(t.id)}"]`); if (el) collapseGhost(el); close(t.id) }} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => { const moved = drag.current?.moved; settle(); if (drag.current && !moved) return; dropTab(from, over, after) }} onDropGroup={(gid, over, after) => { settle(); setOrder(moveGroup(ids, groups, gid, over, after)) }} onNudge={(dir) => nudge(t.id, dir)} />
   const { toast } = useApp()
   /** Every tab action (the tab menu, the menu bar's Tab menu, Ctrl+Shift+PageUp/Down). `id`: the tab it was asked on; null = the tab in front. A selection of several covers all of them. */
   const act = (a: string, id: string | null) => {
@@ -309,10 +321,15 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const groupEl = (g: TabGroup, list: StageItem[]) => {
     const members = list.filter((x) => g.tabs.includes(x.id))
     const shown = members // a collapsed group's other tabs shrink to nothing in CSS (so the collapse animates); the tab in front stays
-    return <div key={`g-${g.id}`} className="bs-ug" role="group" aria-label={g.name || t('Tab group')} data-c={g.color} data-collapsed={g.collapsed || undefined} data-testid="tab-group">
-      <button type="button" className="bs-gh" data-group-id={g.id} data-untitled={!g.name || undefined} aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' : 'expanded'}`} title={g.name || t('Untitled group')}
-        onClick={() => editGroup(g.id, { collapsed: !g.collapsed })} onContextMenu={(e) => { e.preventDefault(); setBubble({ id: g.id, el: e.currentTarget }) }}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => dropOnChip(e, g)}>{g.name}</button>
+    return <div key={`g-${g.id}`} className="bs-ug" role="group" aria-label={g.name || t('Tab group')} data-c={g.color} data-collapsed={g.collapsed || undefined} data-testid="tab-group" style={{ '--n': g.collapsed ? members.filter((x) => x.id === active).length : members.length } as CSSProperties /* how many of its tabs show: the rail shrinks the group by that many tabs' worth (toprail.css) */}>
+      {/* The chip: click folds the group, the pencil (or a right-click) opens its editor, and it drags the whole group along the strip. */}
+      <span className="bs-gh" data-group-id={g.id} data-untitled={!g.name || undefined} draggable onDragStart={(e) => { e.dataTransfer.setData(BSG_MIME, g.id); e.dataTransfer.effectAllowed = 'move' }}
+        onContextMenu={(e) => { e.preventDefault(); setBubble({ id: g.id, el: e.currentTarget }) }}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME) || e.dataTransfer.types.includes(BSG_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }} onDrop={(e) => dropOnChip(e, g)}>
+        <button type="button" className="bs-gt" aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' : 'expanded'}`} title={g.name || t('Untitled group')} onClick={() => editGroup(g.id, { collapsed: !g.collapsed })}>{g.name}</button>
+        <Button variant="ghost" size="sm" icon="edit" className="bs-ge" data-testid="group-edit" aria-label={`Edit ${g.name || 'Untitled'} group`} tip={t('Edit group')} onClick={(e) => { const el = e.currentTarget.closest<HTMLElement>('.bs-gh'); if (el) setBubble({ id: g.id, el }) }} />
+        <span className="bs-hit" aria-hidden="true" />
+      </span>
       {shown.map((x) => one(x, list, 0, false))}
     </div>
   }
@@ -326,9 +343,17 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const [justMade, setJustMade] = useState<string | null>(null) // a group just created: open its editor under the chip once drawn
   useEffect(() => { if (!justMade) return; const el = root.current?.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(justMade)}"]`); if (el) setBubble({ id: justMade, el }); setJustMade(null) }, [justMade])
   const groupable = (t: StageItem) => !botSide(t)
-  const join = (gid: string, tabId: string) => { const g = groups.find((x) => x.id === gid); if (g) setOrder(placeInGroup(ids, g, tabId)); addToGroup(gid, tabId) }
-  // A tab dropped on a group's chip joins that group at its start.
+  /** The tabs a group action on the tab menu covers: that tab, or the whole selection it is part of (Bot-side pages left out). */
+  const groupTargets = (id: string) => menuTargets(ids, id, sel).filter((x) => { const t = tabs.find((y) => y.id === x); return !!t && groupable(t) })
+  const join = (gid: string, tabIds: readonly string[]) => {
+    const g = groups.find((x) => x.id === gid)
+    if (g) { const m = [...g.tabs]; let o = ids; for (const id of tabIds) { o = placeInGroup(o, { tabs: m }, id); m.push(id) } setOrder(o) } // each joiner after the one before it
+    addToGroup(gid, tabIds)
+  }
+  // A tab dropped on a group's chip joins that group at its start; another group dropped there lands before this one.
   const dropOnChip = (e: DragEvent<HTMLElement>, g: TabGroup) => {
+    const grp = e.dataTransfer.getData(BSG_MIME)
+    if (grp) { e.preventDefault(); e.stopPropagation(); if (grp !== g.id) { settle(); setOrder(moveGroup(ids, groups, grp, ids.find((x) => g.tabs.includes(x)) ?? null)) } return }
     const from = e.dataTransfer.getData(BS_MIME), t = tabs.find((x) => x.id === from)
     if (!t || !groupable(t)) return
     e.preventDefault(); e.stopPropagation(); settle(); drag.current = null
@@ -338,7 +363,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const bg = bubble ? groups.find((g) => g.id === bubble.id) : undefined
   return (
     <div className="bs" ref={root} data-testid="browser-strip" data-many={tabs.length >= SEPARATORS_HIDE_AT || undefined} onMouseLeave={() => root.current && releaseWidths(root.current)} onDragLeave={(e) => { if (root.current && !root.current.contains(e.relatedTarget as Node | null)) { clearShift(root.current); if (drag.current) drag.current.slot = null } }}>
-      <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME) || e.dataTransfer.types.includes('text/uri-list') || e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); const moved = drag.current?.moved; settle(); if (!drag.current || moved) apply(planTabDrop(ids, pair, from, null), from, null) } else if (!from && !e.defaultPrevented && e.dataTransfer.files.length && dropFile([...e.dataTransfer.files])) e.preventDefault(); else if (!from && !e.defaultPrevented) { const url = e.dataTransfer.getData('text/uri-list').split('\n').find((l) => /^https?:\/\//i.test(l.trim()))?.trim(); if (url) { e.preventDefault(); openWebTab(tabs.find((t) => t.kind === 'web')?.botId ?? tabs[0]?.botId ?? '', url) } } }} onWheel={wheelX}>
+      <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME) || e.dataTransfer.types.includes(BSG_MIME) || e.dataTransfer.types.includes('text/uri-list') || e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), grp = e.dataTransfer.getData(BSG_MIME); if (grp && !e.defaultPrevented) { e.preventDefault(); settle(); setOrder(moveGroup(ids, groups, grp, null)) } else if (from && !e.defaultPrevented) { e.preventDefault(); const d = drag.current, moved = d?.moved; settle(); if (d && d.slot !== null && d.over !== null && d.over !== from) dropTab(from, d.over, d.after) /* let go in the slot the neighbours opened (they slid from under the pointer): it lands where the preview showed */; else if (!d || moved) { apply(planTabDrop(ids, pair, from, null), from, null); removeFromGroup(from) } } else if (!from && !e.defaultPrevented && e.dataTransfer.files.length && dropFile([...e.dataTransfer.files])) e.preventDefault(); else if (!from && !e.defaultPrevented) { const url = e.dataTransfer.getData('text/uri-list').split('\n').find((l) => /^https?:\/\//i.test(l.trim()))?.trim(); if (url) { e.preventDefault(); openWebTab(tabs.find((t) => t.kind === 'web')?.botId ?? tabs[0]?.botId ?? '', url) } } }} onWheel={wheelX}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label={t('Browser tabs')}>{row(mine)}</div>}
       </div>
       {theirs.length > 0 && <div className="bs-bot" role="group" aria-label={theirs.length ? [...new Set(theirs.map((t) => agents.find((a) => a.id === who0(t))?.name ?? 'Bot'))].map((n) => `${n}\'s browser`).join(', ') : t('Bot browser tabs')} data-testid="bot-tabs">
@@ -346,7 +371,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
         <div className="bs-bot-list" role="tablist" aria-label={t('Bot browser tabs')} onWheel={wheelX}>{row(theirs, true)}</div>
       </div>}
       {end}
-      {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} onAct={(a) => act(a, menu.id)} count={menuTargets(ids, menu.id, sel).length} groups={groupable(tabs.find((t) => t.id === menu.id)!) ? groups : undefined} onNewGroup={() => setJustMade(newGroup(tabs.find((t) => t.id === menu.id)!.botId, menu.id))} onJoin={(gid) => join(gid, menu.id)} onLeave={() => removeFromGroup(menu.id)} />}
+      {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} onAct={(a) => act(a, menu.id)} count={menuTargets(ids, menu.id, sel).length} groups={groupable(tabs.find((t) => t.id === menu.id)!) ? groups : undefined} targets={groupTargets(menu.id)} onNewGroup={() => { const m = groupTargets(menu.id); if (m.length > 1) setOrder(gather(ids, m)); setJustMade(newGroup(tabs.find((t) => t.id === menu.id)!.botId, m)) }} onJoin={(gid) => join(gid, groupTargets(menu.id))} onLeave={() => removeFromGroup(groupTargets(menu.id))} />}
       {bubble && bg && <GroupBubble group={bg} anchor={bubble.el} onClose={() => setBubble(null)} onNewTab={() => { const it = newWebTab(bg.botId); const id = itemId(it.kind, it.ref, it.botId); setOrder(placeInGroup(ids, bg, id)); openItem(it); addToGroup(bg.id, id) }} onMoveWindow={window.desktop?.popOut ? () => moveGroupToWindow(bg) : undefined} onCloseGroup={() => [...bg.tabs].forEach(close)} />}
     </div>
   )
@@ -356,7 +381,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
 /** A menu row: `kbd` its chord, `off` why it cannot be used now (shown in place of the chord). */
 interface MenuEntry { label: string; run(): void; kbd?: string; off?: string }
 
-function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups, onNewGroup, onJoin, onLeave }: { tab?: StageItem; anchor: HTMLElement; bots: Agent[]; onClose(): void; onCloseTab(): void; /** A strip action on this tab (or the whole selection). */ onAct(a: string): void; /** How many tabs the menu acts on (1, or the selection). */ count: number; /** The owner's groups (undefined: this tab cannot be grouped). */ groups?: TabGroup[]; onNewGroup(): void; onJoin(gid: string): void; onLeave(): void }) {
+function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups, targets, onNewGroup, onJoin, onLeave }: { tab?: StageItem; anchor: HTMLElement; bots: Agent[]; onClose(): void; onCloseTab(): void; /** A strip action on this tab (or the whole selection). */ onAct(a: string): void; /** How many tabs the menu acts on (1, or the selection). */ count: number; /** The owner's groups (undefined: this tab cannot be grouped). */ groups?: TabGroup[]; /** The tabs a group action covers (this tab, or the selection). */ targets: readonly string[]; onNewGroup(): void; onJoin(gid: string): void; onLeave(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('button')?.focus()
@@ -411,13 +436,14 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   const mineLive = liveTabs().find(([id]) => id === tab.id)?.[1]
   const siblings = mineLive?.host ? liveTabs().filter(([, l]) => l.host === mineLive.host && l.setMute) : [] // Mute site: every open tab on this host
   const siteMuted = siblings.length > 0 && siblings.every(([, l]) => l.muted)
-  const myGroups = (groups ?? []).filter((g) => g.botId === tab.botId), inGroup = (groups ?? []).some((g) => g.tabs.includes(tab.id))
+  const myGroups = (groups ?? []).filter((g) => g.botId === tab.botId), inGroup = (groups ?? []).some((g) => targets.some((x) => g.tabs.includes(x)))
+  const joinable = myGroups.filter((g) => !targets.every((x) => g.tabs.includes(x))), many = targets.length > 1 // a group that already holds every target is not offered
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   return (
     <LayerPortal anchor={anchor} align="left">
       {sub ? <div ref={ref} className="bs-menu" role="menu" aria-label={sub === 'move' ? t('Move to') : sub === 'group' ? t('Add to group') : t('Send to')}>
         <div className="bs-menu-head">{sub === 'move' ? t('Move to') : sub === 'group' ? t('Add to group') : t('Send to')}</div>
-        {sub === 'group' ? myGroups.filter((g) => !g.tabs.includes(tab.id)).map((g) => <button key={g.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); onJoin(g.id) }}><span className="bs-gsw" data-c={g.color} aria-hidden="true" /><span className="truncate">{g.name || t('Untitled group')}</span></button>) : bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, sub === 'move' ? move : send))}
+        {sub === 'group' ? joinable.map((g) => <button key={g.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); onJoin(g.id) }}><span className="bs-gsw" data-c={g.color} aria-hidden="true" /><span className="truncate">{g.name || t('Untitled group')}</span></button>) : bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, sub === 'move' ? move : send))}
       </div> :
       <div ref={ref} className="bs-menu" role="menu" aria-label={t('Tab menu')}>
         {splitItems.map(entry)}
@@ -432,8 +458,8 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
           </>}
         </>}
         {groups && <>
-          {entry({ label: t('Add tab to new group'), run: () => { onClose(); onNewGroup() } })}
-          {myGroups.some((g) => !g.tabs.includes(tab.id)) && entry({ label: t('Add tab to group…'), run: () => setSub('group') })}
+          {entry({ label: many ? `Add ${targets.length} tabs to new group` : t('Add tab to new group'), run: () => { onClose(); onNewGroup() } })}
+          {joinable.length > 0 && entry({ label: many ? `Add ${targets.length} tabs to group…` : t('Add tab to group…'), run: () => setSub('group') })}
           {inGroup && entry({ label: t('Remove from group'), run: () => { onClose(); onLeave() } })}
           <div className="bs-menu-sep" role="separator" />
         </>}

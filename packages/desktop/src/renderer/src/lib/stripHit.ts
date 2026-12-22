@@ -11,9 +11,9 @@ export function hitInsets(tab: Span, view: Span): { l: number; r: number } | nul
   return l + r >= tab.right - tab.left ? null : { l, r }
 }
 
-/** Apply hitInsets to every tab under `root` (each against its own scroller). */
+/** Apply hitInsets to every tab and group chip under `root` (each against its own scroller). */
 export function clipTabHits(root: HTMLElement): void {
-  for (const tab of root.querySelectorAll<HTMLElement>('.bs-tab')) {
+  for (const tab of root.querySelectorAll<HTMLElement>('.bs-tab, .bs-gh')) {
     const box = tab.closest<HTMLElement>('.bs-scroll, .bs-bot-list')
     if (!box) continue
     const v = box.getBoundingClientRect(), t = tab.getBoundingClientRect()
