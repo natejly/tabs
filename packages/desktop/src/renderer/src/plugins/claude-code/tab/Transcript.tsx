@@ -25,6 +25,7 @@ import { msgTime } from '../../../lib/msgTime'
 import { useReadAloud } from '../../../lib/readAloud'
 import { MediaRow } from './MediaRow'
 import { McpAppCard } from '../../mcp/McpAppCard'
+import { CanvasCard } from '../../canvas/CanvasCard'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
 import { WorkflowBlock } from './WorkflowBlock'
@@ -104,7 +105,7 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
 /** Items to markup: messages as before, work as T3-style lines, groups, the live row, folds and subagent cards. */
 export function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
-  const { settings, devMode } = useApp()
+  const { settings, devMode, openInLibrary } = useApp()
   const showTools = settings.showCodeToolCalls !== false
   const open = sessionId ? (w: Work) => openSubagentTab(session, w) : undefined // a subagent opens as its own tab (Settings > Chat decides which click)
   const target = useContext(FindTarget)
@@ -140,6 +141,7 @@ export function Rows(p: RowsProps) {
           : b.kind === 'task' ? (b.detail ? <details key={b.seq} className="ct-line task" data-seq={b.seq}><summary>{visible(b.text)}</summary><pre className="ct-task-detail">{visible(capped(b.detail, 4000))}</pre></details> : <p key={b.seq} className="ct-line task" data-seq={b.seq}>{visible(b.text)}</p>)
           : b.kind === 'media' ? (sessionId ? <MediaRow key={b.seq} sessionId={sessionId} items={b.items} caption={b.caption} /> : null)
           : b.kind === 'mcpapp' ? (sessionId ? <div key={b.seq} className="ct-mcpapp" data-seq={b.seq}><McpAppCard data={{ ref: b.ref, title: b.title, base: appBase(sessionId) }} state="done" createdAt={0} act={async () => false} /><Button variant="ghost" size="sm" data-testid="ct-mcpapp-open" onClick={() => openAppTab(session, b.ref, b.title)}>{t('Open in panel')}</Button></div> : null)
+          : b.kind === 'page' ? <div key={b.seq} className="ct-page" data-testid="ct-page" data-seq={b.seq}>{b.caption && <p className="ct-text cm-caption">{b.caption}</p>}<CanvasCard id={b.id} title={b.title} version={b.version} onOpen={(bg) => openInLibrary({ type: 'canvas', id: b.id, title: b.title, version: b.version }, session.agentId, bg ? { focus: false } : undefined)} /></div>
           : b.kind === 'workflow' ? <WorkflowBlock key={b.seq} row={b} session={session} sessionId={sessionId} />
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`} data-seq={b.seq}>{visible(b.text)}</p>
           : null
