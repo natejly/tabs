@@ -44,8 +44,31 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
-/** Main model for a fresh install (Opus 5.5). Per-provider defaults live in server providers/models.ts TIERS. */
-export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
+/** One Claude model as the provider's own list reports it (server providers/modelcatalog.ts). `id` is bare (`claude-opus-5-5`). */
+export interface CatalogModel { id: string; /** The provider's display name; absent = derived from the id. */ label?: string; /** ms since the epoch. */ createdAt?: number; contextWindow?: number; maxOutput?: number }
+/**
+ * FALLBACK ONLY: the one place a Claude model id is hard-coded. The live list comes from the provider at runtime (Models API or the
+ * Claude CLI); this is what is left on a fresh install with no cached list and no way to ask. Newest first within each family.
+ */
+export const FALLBACK_CLAUDE_MODELS: readonly CatalogModel[] = [
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+]
+/** GET /api/providers/models and POST /api/providers/models/refresh: where the Claude model list came from. */
+export interface ModelCatalogStatus {
+  /** `api` = Anthropic's Models API, `cli` = what the Claude CLI reports, `fallback` = the built-in list. */
+  source: 'api' | 'cli' | 'fallback'
+  /** When the list was fetched (ms); absent for the fallback. */
+  at?: number
+  /** True when the list was read from disk or kept after a failed fetch, not fetched by this refresh. */
+  cached: boolean
+  count: number
+  /** Why the last fetch did not produce a list, in words for the owner. Never contains a credential. */
+  error?: string
+}
+/** Main model for a fresh install: the first fallback model. Stored as the marker of "never chosen"; per-provider defaults live in server providers/models.ts. */
+export const DEFAULT_MODEL = `claude-cli:${FALLBACK_CLAUDE_MODELS[0]!.id}`
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */

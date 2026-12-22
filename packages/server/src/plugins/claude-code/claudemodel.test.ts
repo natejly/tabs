@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { claudeCodingModel, isClaudeModel } from './claudemodel.js'
+import { claudeCodingModel, cliCatalog, isClaudeModel } from './claudemodel.js'
 import { isClaudeModel as fromIntent } from './intent.js'
 
 test('a Bot\'s coding model reaches Claude Code only when it is a Claude alias or claude-* id and the Bot\'s coding engine is Claude Code (or unset)', () => {
@@ -19,4 +19,16 @@ test('a Bot\'s coding model reaches Claude Code only when it is a Claude alias o
     assert.equal(model(''), undefined)
     assert.equal(fromIntent, isClaudeModel)
   } finally { cleanup() }
+})
+
+test('what Claude Code lists becomes full model ids: a row that is an id, or the id its alias resolves to; bare aliases add nothing', () => {
+  assert.deepEqual(cliCatalog([
+    { id: 'default', label: 'Default (recommended)', resolved: 'claude-opus-5-6[1m]' },
+    { id: 'opus', label: 'Opus', resolved: 'claude-opus-5-6' },
+    { id: 'sonnet', label: 'Sonnet', resolved: 'claude-sonnet-5-5' },
+    { id: 'claude-fable-5-2', label: 'Fable 5.2' },
+    { id: 'haiku', label: 'Haiku' }, // an older CLI: no resolved id
+    { id: 'weird', label: 'x', resolved: 'not a model' },
+  ]), [{ id: 'claude-opus-5-6' }, { id: 'claude-sonnet-5-5' }, { id: 'claude-fable-5-2' }])
+  assert.deepEqual(cliCatalog([]), [])
 })

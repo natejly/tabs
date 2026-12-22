@@ -28,6 +28,8 @@ import { git } from './git.js'
 import { folderCaps, peekProbe } from './caps.js'
 import { validateCc } from './ccopts.js'
 import { isClaudeModel } from './intent.js'
+import { cliCatalog } from './claudemodel.js'
+import { setCatalogCli } from '../../providers/modelcatalog.js'
 import { EFFORTS } from './modelswitch.js'
 
 /** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
@@ -57,6 +59,13 @@ async function discoveredModels(ctx: Ctx): Promise<EngineStatus['models']> {
     return asModels(caps.models ?? [])
   } catch { return CLAUDE_MODELS }
 }
+
+// The app's Claude model list can come from Claude Code itself (the subscription path has no API key): the same idle probe the start box uses, only when signed in.
+setCatalogCli(async (ctx) => {
+  if (ownerEnv.fake || ctx.plugins.isOff('claude-code')) return undefined
+  if (!(await (claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false))) return undefined
+  return cliCatalog((await folderCaps(ctx)).models ?? [])
+})
 
 /** An engine whose own check hangs is not ready (never guessed ready). */
 export const TOO_SLOW = 'The check took too long. Try again.'

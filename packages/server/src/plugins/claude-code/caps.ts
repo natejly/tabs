@@ -16,7 +16,7 @@ import { config, env as clock, originOf, sessions, useGlobalSetup, type Rec } fr
 type Loose = Record<string, unknown>
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
-export const modelsOf = (ms: readonly ModelInfo[]): CodeCaps['models'] => ms.map((m) => ({ id: m.value, label: m.displayName || m.value, ...(m.description ? { description: m.description } : {}), ...(m.supportedEffortLevels?.length ? { efforts: [...m.supportedEffortLevels] } : {}) }))
+export const modelsOf = (ms: readonly ModelInfo[]): CodeCaps['models'] => ms.map((m) => ({ id: m.value, label: m.displayName || m.value, ...(m.resolvedModel ? { resolved: m.resolvedModel } : {}), ...(m.description ? { description: m.description } : {}), ...(m.supportedEffortLevels?.length ? { efforts: [...m.supportedEffortLevels] } : {}) }))
 export const commandsOf = (cs: readonly SlashCommand[]): CodeCaps['commands'] => cs.map((c) => ({ name: c.name, ...(c.description ? { description: c.description } : {}), ...(c.argumentHint ? { hint: c.argumentHint } : {}) }))
 export const agentsOf = (as: readonly AgentInfo[]): CodeCaps['agents'] => as.map((a) => ({ name: a.name, ...(a.description ? { description: a.description } : {}), ...((a as { model?: string }).model ? { model: (a as { model?: string }).model } : {}) }))
 export const mcpOf = (v: readonly (McpServerStatus | Loose)[]): CodeCaps['mcp'] => v.map((y) => {

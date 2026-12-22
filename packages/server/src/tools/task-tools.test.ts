@@ -1,3 +1,4 @@
+import { splitModel } from '../providers/models.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseTools } from './task.js'
@@ -414,6 +415,15 @@ test('task model: unknown or not-usable ids are a clear error before any task ex
     }
     assert.equal(r.ctx.tasks.list(r.agent.id).length, n)
     assert.equal(r.seen.length, 0)
+  } finally { r.cleanup() }
+})
+
+test('task model: a Claude word ("opus") is the alias row, which runs the newest model of that family', async () => {
+  const r = modelRig()
+  try {
+    await r.task.run({ description: 'a', prompt: 'p', background: false, model: 'opus' }, r.mk())
+    assert.deepEqual(r.seen, ['claude-cli:opus'])
+    assert.deepEqual(splitModel('claude-cli:opus'), { provider: 'claude-cli', id: 'claude-opus-5-5' }) // the built-in list here; a fetched list moves it (modelcatalog.test.ts)
   } finally { r.cleanup() }
 })
 

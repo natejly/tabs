@@ -1,5 +1,6 @@
 import { isLocalRun } from '@boathouse/protocol'
 import type { AnyProviderId, ModelCapsInfo } from '@boathouse/protocol'
+import { catalogModel } from './modelcatalog.js'
 import { OPENAI_MODELS, priceOf, splitModel } from './models.js'
 import { listedModel, overrideOf } from './registry.js'
 
@@ -35,6 +36,7 @@ export interface ModelCaps {
 }
 
 export const DEFAULT_WINDOW = 200_000
+const DEFAULT_WINDOW_4_6 = 200_000
 /** Last resort for a local model nobody reported a window for: small local models are the common case, and a 200K guess would never trim before the server overflows. */
 export const LOCAL_DEFAULT_WINDOW = 32_768
 /**
@@ -47,11 +49,14 @@ const CLAUDE = /^(?:anthropic|claude-cli):claude-/
 const WINDOWS: [RegExp, number][] = [
   [/\[1m\]/i, 1_000_000],
   [new RegExp(CLAUDE.source + '(?:(?:fable|mythos)-5|opus-(?:4-[7-9]|[5-9])|sonnet-[5-9]|haiku-5-5)'), 1_000_000],
+  [new RegExp(CLAUDE.source + '(?:opus|sonnet)-4-6'), DEFAULT_WINDOW_4_6], // the Models API says 1M, the CLI runs them at 200K without `[1m]`: this row beats the live list
   [/^openai:gpt-6/, 1_050_000],
 ]
 /** The OpenAI catalog's documented window for an id, else the table above. */
 const tableWindow = (full: string, provider: string, id: string): number | undefined =>
   (provider === 'openai' ? OPENAI_MODELS.find((m) => m.id === id)?.ctx : undefined) ?? WINDOWS.find(([re]) => re.test(full))?.[1]
+/** What the live Claude list said (the Models API's max_input_tokens): how a model no table row knows gets its real window. */
+const liveWindow = (provider: string, id: string): number | undefined => (provider === 'claude-cli' || provider === 'anthropic' ? catalogModel(id)?.contextWindow : undefined)
 /**
  * Image reading by model family, for models served by a host that publishes no modality of its own (fireworks, local, custom endpoints).
  * Anchored on the last path segment (a hosted `google/gemini-2.5-flash` is matched as `gemini-2.5-flash`); first match wins.
@@ -113,6 +118,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'];
   const full = `${provider}:${id}`
   const b = base(provider, id), o = overrideOf(full) ?? overrideOf(model), l = listedModel(full) ?? listedModel(model)
   const table = tableWindow(full, provider, id)
+  const fromList = l?.contextWindow ?? (table ? undefined : liveWindow(provider, id))
   const price = priceOf(full)
   const fam = b.vision === undefined ? matchesFamily(VISION_IDS, id) : b.vision
   const vision = o?.vision ?? l?.vision ?? fam
@@ -124,7 +130,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'];
   const imageResults = pick('imageResults', undefined, (b.imageResults ?? true) && !!vision) // a base of false (Cursor, Grok) stays false; otherwise images in results need a model that reads images
   const structured = pick('structuredOutput', undefined, b.structuredOutput)
   const from: ModelCapsInfo['from'] = {
-    contextWindow: o?.contextWindow ? 'override' : l?.contextWindow ? 'provider' : table ? 'built-in' : 'default',
+    contextWindow: o?.contextWindow ? 'override' : fromList ? 'provider' : table ? 'built-in' : 'default',
     vision: o?.vision !== undefined ? 'override' : l?.vision !== undefined ? 'provider' : visionKnown ? 'built-in' : 'unknown',
     reasoning: o?.reasoning !== undefined ? 'override' : 'built-in',
     price: o?.priceIn !== undefined || o?.priceOut !== undefined ? 'override' : !price ? 'none' : (l?.priceIn !== undefined || l?.priceOut !== undefined) ? 'provider' : 'built-in',
@@ -135,7 +141,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'];
     from, visionKnown,
     caps: {
       ...rest,
-      contextWindow: o?.contextWindow ?? l?.contextWindow ?? table ?? (isLocalRun(provider) ? LOCAL_DEFAULT_WINDOW : DEFAULT_WINDOW),
+      contextWindow: o?.contextWindow ?? fromList ?? table ?? (isLocalRun(provider) ? LOCAL_DEFAULT_WINDOW : DEFAULT_WINDOW),
       vision: !!vision, imageResults: imageResults.v, tools: tools.v, documents: documents.v, parallelTools: parallel.v, structuredOutput: structured.v,
       reasoning: o?.reasoning ?? b.reasoning,
       ...(price ? { priceIn: price.in, priceOut: price.out } : {}),

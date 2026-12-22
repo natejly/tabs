@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { setCliClient } from '../../providers/cliclient.js'
 import { setCliProvider } from '../../providers/keys.js'
+import { setCatalogToken } from '../../providers/modelcatalog.js'
+import { readClaudeAuth } from '../usage/credits.js'
 import { setClaudeCliState } from '../claude-code/clistate.js'
 import type { PluginManifest } from '../types.js'
 import { createCliClient } from './client.js'
@@ -32,7 +34,9 @@ const claudePlan: PluginManifest = {
     client = createCliClient({ enabled: () => planConfig(ctx).enabled, prewarmOn: () => planConfig(ctx).prewarm, bin: defaultBin, onAuth: noteAuth, onLimit: noteLimit })
     setCliClient(client)
     setCliProvider(async (c) => ({ enabled: planConfig(c).enabled, state: (await claudeStatus(c)).state }))
-    return () => { stop(); cancelSignin(); setCliClient(undefined) }
+    // The Models API takes the CLI's own sign-in where its file is readable (never the macOS Keychain); elsewhere the list comes from the CLI itself.
+    setCatalogToken((c) => (planConfig(c).enabled ? readClaudeAuth().token : undefined))
+    return () => { stop(); cancelSignin(); setCliClient(undefined); setCatalogToken(undefined) }
   },
   // From the cache only: /health must never wait on a process. Nothing is reported while the backend is off.
   health: (ctx) => {

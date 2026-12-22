@@ -295,6 +295,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
   e('models.providers', 'Connect', 'models', { kw: ['api key', 'anthropic', 'openai', 'fireworks', 'providers'], was: ['Providers'] }),
+  e('models.refresh', 'Model list', 'models', { kw: ['refresh models', 'new models', 'latest models', 'model catalog'] }),
   e('models.local-backend', 'Server for local models', 'models', { kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend', 'Models on this Mac'] }),
 
   // Usage (the Usage page: spend and spending caps)

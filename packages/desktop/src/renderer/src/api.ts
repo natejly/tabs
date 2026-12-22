@@ -1,5 +1,5 @@
 import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
-import type { HostPressure, IntegrationsResponse } from '@boathouse/protocol'
+import type { HostPressure, IntegrationsResponse, ModelCatalogStatus } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
 import { redact } from '@boathouse/protocol/redact'
@@ -609,6 +609,10 @@ export const api = {
   /** Settings an organization's MDM profile fixes (keys only), and the organization's name when it gave one. */
   managedSettings: () => req<{ managed: boolean; keys: string[]; organization?: string }>('GET', '/api/settings/managed'),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  /** Where the Claude model list came from (the provider's API, the Claude CLI, or the built-in fallback). */
+  modelCatalog: () => req<ModelCatalogStatus>('GET', '/api/providers/models'),
+  /** Fetch the model list now; a failure answers with the kept list and why. */
+  refreshModels: () => req<ModelCatalogStatus>('POST', '/api/providers/models/refresh'),
   /** The models offered for background work, the cheapest preselected, and what is stored. */
   backgroundModelOptions: () => req<BackgroundModelInfo>('GET', '/api/providers/background-model'),
   claudePlan: () => req<ClaudePlanStatus>('GET', '/api/claude-plan/status'),

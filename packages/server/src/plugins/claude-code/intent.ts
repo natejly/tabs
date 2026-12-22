@@ -2,6 +2,7 @@ import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@boathouse/
 import type { Ctx } from '../../ctx.js'
 import { joinable, visibleTo } from './control.js'
 import { CLAUDE_ID, isClaudeModel } from './claudemodel.js'
+import { catalogModel } from '../../providers/modelcatalog.js'
 import { originOf, type Rec } from './store.js'
 
 /** The owner's words for how a session should run, mapped to values the engines know. Nothing here throws: a word we do not know falls back to the default with one line saying so. */
@@ -48,6 +49,10 @@ function mapModel(w: string | undefined, engine: CodeEngineId, notes: string[]):
     if (CLAUDE_ID.test(raw)) return raw
     const fable = fableId(m)
     if (fable) return fable
+    // A named version the live list holds ("opus 5.5" once a newer Opus exists) is that model, not the family's newest.
+    const v = /\b(opus|sonnet|haiku)-(\d{1,2})(?:[.-](\d{1,2}))?\b/.exec(m)
+    const exact = v ? catalogModel(`claude-${v[1]}-${v[2]}${v[3] ? `-${v[3]}` : ''}`)?.id : undefined
+    if (exact) return exact
     if (alias) return alias
     if (m === 'default' || m === 'best') return
     notes.push(`I did not know the model "${raw.slice(0, 40)}", so it uses the default.`)
