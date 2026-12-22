@@ -29,7 +29,7 @@ It is off until the owner turns on **Settings > Labs > Screen agent (unverified)
 | Vendor the Python brain | No. About 30,000 lines of Python with exact-pinned dependencies, and Tabs ships no Python. Most of it is voice, the Mac app's protocol and a safety gate Tabs already has its own version of. |
 | Depend on it as a package | No. It is not an npm package, and its PyPI metadata targets a Mac with screen-recording permissions. |
 | Run it as a sidecar (`screenagent serve` or `screenagent mcp`) | No. The brain talks to model vendors itself and needs its own API keys (or the Codex sign-in); it cannot plan through Tabs' model routing or the owner's Claude plan. It would also add a process to supervise and a WebSocket to guard, and its Linux client is an x86_64 AppImage, while Bot computers on Apple containers are arm64. Its safety gate would sit beside Tabs' approvals instead of inside them. |
-| **Reimplement its loop** | **Chosen.** The valuable part is small: the line grammar, the prompt contract, and the look, plan, act-as-it-streams loop. Written again in TypeScript it is about 600 lines in one plugin, and everything else it needs already exists in Tabs. |
+| **Reimplement its loop** | **Chosen.** The valuable part is small: the line grammar, the prompt contract, and the look, plan, act-as-it-streams loop. Written again in TypeScript it is about 700 lines (grammar, prompt, loop, action mapping) in one plugin, and everything else it needs already exists in Tabs. |
 
 The loop's rules: run a line when its newline arrives, at most six commands per reply, a rejected line stops the rest of the reply, lines after `done` never run, one retry after a model failure that ran nothing, check `done` against the screen once. See `THIRD_PARTY_NOTICES.md`.
 
