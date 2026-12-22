@@ -110,16 +110,19 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible()
   await expect(tab.locator('.ct-scroll')).toContainText('Done. The helper', { timeout: 15_000 })
-  // header: title + state; the composer bar carries engine, model, branch and cost
-  await expect(tab.locator('.ct-title')).toHaveText('Add a greeting helper')
+  // the title moved into Session details with the session's actions (c78815272); the panel starts closed, and the composer bar carries the model
+  const details = page.getByTestId('code-details')
+  const opened = !(await details.isVisible())
+  if (opened) await tab.getByTestId('ct-details-toggle').click()
+  await expect(details.locator('.ct-title')).toHaveText('Add a greeting helper')
+  if (opened) { await tab.getByTestId('ct-details-toggle').click(); await expect(details).toHaveCount(0) }
   const bar = tab.locator('.ct-composer .ct-bar') // the model, branch and cost sit in the composer bar, not under the title
   await expect(tab.locator('.ct-meta')).toHaveCount(0)
   await expect(bar.getByTestId('ct-model')).toContainText('Opus') // the compact ModelChip label (#1174)
   await expect(bar.getByTestId('ct-branch')).toHaveCount(0) // branch and cost moved to Details
   await expect(bar.getByTestId('ct-usage')).toHaveCount(0)
   const names = await tab.locator('.ct-head').getByRole('button').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()).filter(Boolean))
-  expect(names.filter((n) => !/^(Diff|Files|Terminal|Details|Rename session|Switch session|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
-  expect(names).toEqual(expect.arrayContaining(['Diff', 'Files', 'Terminal'])) // Terminal is the ⌘J dock toggle (#1232), not a view
+  expect(names, 'the header keeps only the ⌘J terminal toggle (#1232) and Session details; Diff and Files open from Session details and the slash menu').toEqual(['Terminal', 'Session details'])
   for (const t of ['Only you', 'Hand to', 'Review guide', 'Commit', 'Handoff', 'Open in editor']) await expect(tab.locator('.ct-head')).not.toContainText(t)
   await expect(tab.getByRole('combobox', { name: 'Hand to a Bot' })).toHaveCount(0) // the composer has its own mode and model selects now
   await expect(tab.locator('.ct-head').getByRole('button', { name: /Stop|Hide tool calls|Keyboard shortcuts|More actions/ })).toHaveCount(0) // Stop lives in the composer now (#1172), not the header
