@@ -110,11 +110,12 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const surface = surfaceOf(def, outboundOf(m).includes(o.tool), policy, o.input)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
-  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output, eventLine: def.eventLine })
+  let thumb: Thumb | undefined // the card keeps the still a tool attaches, as a model call's card does; the full images have no model to go to
+  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output, ...(thumb ? { thumb } : {}), eventLine: def.eventLine })
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
-      ctx: ownerCtx(ctx, o.plugin), t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach() {},
+      ctx: ownerCtx(ctx, o.plugin), t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach(_images, th) { if (th) thumb = th },
       widget: widgetPoster(ctx, o.plugin, t, turn, toolUseId),
     })
     fin('done', out)
