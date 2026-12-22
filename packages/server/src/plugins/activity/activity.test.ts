@@ -17,7 +17,7 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: { q: 'Acme', token: 'secret-value' }, status: 'running', startedAt: 1 })
     assert.equal(got[0], 'Searching inbox')
     await waitFor(() => got.includes('Searching your inbox for the Acme invoice'))
-    assert.equal(claude.reviews[0]!.model, 'claude-cli:claude-sonnet-5-5')
+    assert.equal(claude.reviews[0]!.model, 'claude-cli:claude-sonnet-5-6')
     assert.ok(!claude.reviews[0]!.user.includes('secret-value'))
     ctx.agents.setStatus(main.id, 'idle')
     assert.equal(got.at(-1), null)

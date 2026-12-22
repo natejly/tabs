@@ -94,6 +94,10 @@ test('chatprefs: a phone can read but never write; a model that is not usable is
     }
     assert.equal((await app.request(url, { method: 'PUT', headers: H, body: 'nope' })).status, 400)
     assert.deepEqual(await (await app.request(url, { headers: H })).json().then((v: ChatPrefsView) => [v.model, v.effort]), [undefined, undefined], 'nothing stuck')
+    // An exact, versioned Claude id no list holds yet is kept as asked (the plan is connected here): never swapped for the Bot's model.
+    assert.equal((await app.request(url, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'claude-cli:claude-opus-5-9' }) })).status, 200)
+    assert.deepEqual(await (await app.request(url, { headers: H })).json().then((v: ChatPrefsView) => [v.model, v.usable]), ['claude-cli:claude-opus-5-9', undefined])
+    assert.equal((await app.request(url, { method: 'PUT', headers: H, body: JSON.stringify({ model: null }) })).status, 200)
     assert.equal((await app.request('/api/agents/nope/chatprefs', { method: 'PUT', headers: H, body: '{}' })).status, 404)
   } finally { cleanup() }
 })

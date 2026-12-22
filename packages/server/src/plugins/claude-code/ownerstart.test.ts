@@ -122,7 +122,7 @@ test('a start: source user, no start card, a new worktree when asked, the prompt
   const { id } = (await r.json()) as { id: string }
   const s = sessions(w.ctx).get(id)!
   assert.equal(s.source, 'user'); assert.equal(s.origin, 'user'); assert.equal(s.parent?.agentId, 'owner')
-  assert.equal(w.fakes[0]!.options.model, 'opus')
+  assert.equal(w.fakes[0]!.options.model, 'claude-opus-5-6') // Claude Code gets the family's newest full id, not its own alias (which can trail a release)
   assert.equal(modeLevel(s), 'careful')
   assert.deepEqual(s.bots, []) // owner-only: no Bot participant
   assert.ok(s.madeWt && s.madeWt === s.cwd && s.cwd !== w.repo, 'its own worktree, made by Tabs')

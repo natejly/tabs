@@ -339,7 +339,7 @@ test('task worker model: low tier on the Bot provider by default; an explicit ru
     assert.equal(models.at(-1), 'openai:gpt-6.1-sol') // explicit job tier wins
     agent = ctx.agents.update(agent.id, { model: 'claude-cli:claude-sonnet-5-5' })
     await task.run({ description: 'a', prompt: 'p', background: false }, c())
-    assert.equal(models.at(-1), 'claude-cli:claude-sonnet-5-5') // the Background model: Sonnet through the plan
+    assert.equal(models.at(-1), 'claude-cli:claude-sonnet-5-6') // the Background model: Sonnet through the plan
   } finally { cleanup() }
 })
 
@@ -423,7 +423,7 @@ test('task model: a Claude word ("opus") is the alias row, which runs the newest
   try {
     await r.task.run({ description: 'a', prompt: 'p', background: false, model: 'opus' }, r.mk())
     assert.deepEqual(r.seen, ['claude-cli:opus'])
-    assert.deepEqual(splitModel('claude-cli:opus'), { provider: 'claude-cli', id: 'claude-opus-5-5' }) // the built-in list here; a fetched list moves it (modelcatalog.test.ts)
+    assert.deepEqual(splitModel('claude-cli:opus'), { provider: 'claude-cli', id: 'claude-opus-5-6' }) // the built-in list here; a fetched list moves it (modelcatalog.test.ts)
   } finally { r.cleanup() }
 })
 

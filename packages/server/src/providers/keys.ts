@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { FALLBACK_CLAUDE_MODELS, SETTINGS_PATHS } from '@boathouse/protocol'
 import type { AnyProviderId, ClaudePlanStatus, CursorStatus, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
@@ -78,6 +78,17 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   const models = await planModels(ctx).catch(() => [])
   noteModels(models)
   return { id: p, name: NAMES[p], connected: models.length > 0, source: null, models }
+}
+/**
+ * A full Claude id that no list holds (released after the list was read) on a connected Claude plan. It is usable: the plan runs any id the account may use,
+ * and one it may not fails at the CLI with its own message. Without this an exact pick was dropped for the Bot's default, a quiet swap.
+ */
+const UNLISTED_CLAUDE = /^claude-cli:(claude-[a-z]+-\d{1,2}(?:-\d{1,2})?(?:-\d{8})?)(?:\[1m\])?$/ // a versioned id of a family the list knows: a typo is still refused
+export function usableIn(ids: Iterable<string>, model: string): boolean {
+  let plan = false
+  for (const id of ids) { if (id === model) return true; if (id.startsWith('claude-cli:')) plan = true }
+  const id = UNLISTED_CLAUDE.exec(model)?.[1]
+  return plan && !!id && [...familiesOf(), ...familiesOf(FALLBACK_CLAUDE_MODELS)].includes(claudeFamily(id) ?? '')
 }
 /** Model ids the owner can pick right now: the same set the composer's picker offers (plan models, connected providers, a custom provider's models, local when it runs). */
 export async function usableModels(ctx: Ctx, f?: typeof fetch): Promise<string[]> {

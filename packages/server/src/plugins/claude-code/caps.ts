@@ -61,15 +61,15 @@ export const forgetProbes = (): void => probes.clear()
 const probeSetup = (ctx: Ctx, owner: boolean, folder?: string, configDir?: string): Partial<Options> => (owner ? { settingSources: ['user', 'project', 'local'], strictMcpConfig: true, mcpServers: userMcpServers(undefined, configDir ?? process.env.CLAUDE_CONFIG_DIR, folder) } : isolation(useGlobalSetup(ctx)))
 
 /** What Claude Code offers in a folder: an idle query's initialize answer and MCP status. Cached 10 minutes per folder, kind and account. */
-export function probe(ctx: Ctx, o: { cwd: string; owner: boolean; env?: Record<string, string> }): Promise<CodeCaps> {
+export function probe(ctx: Ctx, o: { cwd: string; owner: boolean; env?: Record<string, string>; /** Ask this binary instead of the one sessions run on. */ cli?: string }): Promise<CodeCaps> {
   if (process.env.NODE_TEST_CONTEXT !== undefined && runnerEnv.query === sdkQuery) return Promise.reject(new Error('Unit tests never start the real Claude Code')) // a test that wants discovery installs the fake SDK
-  const key = `${o.cwd}\0${o.owner}\0${o.env?.CLAUDE_CONFIG_DIR ?? ''}`
+  const key = `${o.cwd}\0${o.owner}\0${o.env?.CLAUDE_CONFIG_DIR ?? ''}${o.cli ? `\0${o.cli}` : ''}`
   const hit = probes.get(key)
   if (hit && clock.now() - hit.at < PROBE_MS) return hit.p
   const input = new PushQueue<SDKUserMessage>()
   const abort = new AbortController()
   const p = (async (): Promise<CodeCaps> => {
-    const cli = runnerEnv.resolveCli(config(ctx).cliPath)
+    const cli = o.cli ?? runnerEnv.resolveCli(config(ctx).cliPath)
     const options: Options = { cwd: o.cwd, permissionMode: 'default', canUseTool: async () => ({ behavior: 'deny', message: 'Capability probe' }), abortController: abort, ...probeSetup(ctx, o.owner, o.cwd, o.env?.CLAUDE_CONFIG_DIR), env: { ...buildEnv(ctx), ...o.env }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}) }
     assertSafe(options)
     const q = runnerEnv.query({ prompt: input, options })

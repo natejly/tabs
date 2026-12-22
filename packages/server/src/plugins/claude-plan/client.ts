@@ -66,6 +66,8 @@ function checkArgs(args: string[]): void {
 /** The locked argv of a long-lived session. `extra` exists so a test can prove a forbidden flag is refused. */
 /** The id the CLI is started with: an alias (`claude-cli:opus`) becomes the newest model of its family in the live list. */
 export const cliModel = (model: string): string => { const id = model.replace(/^claude-cli:/, ''); return resolveClaudeAlias(id) ?? id }
+/** The same model, whatever the spelling: a `[1m]` choice and a dated snapshot (`claude-haiku-4-5-20251001`) are the model asked for. */
+export const sameModel = (a: string, b: string): boolean => { const n = (x: string): string => x.replace(/\[1m\]$/i, '').replace(/-\d{8}$/, ''); return n(a) === n(b) }
 export function buildArgs(o: { mcpConfig: string; sysFile: string; model: string; effort?: Effort; extra?: string[] }): string[] {
   // `--tools ""` is variadic, so a flag must follow it. Every effort level of ours is one the CLI accepts (low..max).
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--restricted', '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--mcp-config', o.mcpConfig, '--permission-mode', 'default', '--permission-prompt-tool', PREFIX + PROMPT, '--system-prompt-file', o.sysFile, '--model', o.model, ...(o.effort ? ['--effort', o.effort] : []), '--no-session-persistence', ...(o.extra ?? [])]
@@ -207,6 +209,8 @@ interface Session {
   h?: StreamHandlers
   streamTools?: string[]
   reqModel: string
+  /** The last model the CLI answered on that was not the one asked for (logged once per model). */
+  warnedModel?: string
   msg?: { id?: string; blocks: Map<number, Live>; usage: Record<string, number>; stop?: string }
   err: string
   watch: boolean
@@ -372,6 +376,9 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     switch (e?.type) {
       case 'message_start': {
         if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Tabs')) // e.g. it answered an unknown tool itself
+        // The CLI names the model that answers. It must be the one asked for: anything else is logged by name, so a swap is never silent.
+        const ran = typeof e.message?.model === 'string' ? e.message.model : undefined
+        if (ran && !sameModel(ran, cliModel(s.reqModel)) && s.warnedModel !== ran) { s.warnedModel = ran; log.warn('claude-plan', 'the Claude CLI answered on another model than asked', { asked: cliModel(s.reqModel), ran }) }
         const u = e.message?.usage ?? {}
         s.msg = { id: typeof e.message?.id === 'string' ? e.message.id : undefined, blocks: new Map(), usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0 } }
         reportUsage(h, s.msg.usage)

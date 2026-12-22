@@ -120,7 +120,7 @@ function ModelList({ reload }: { reload: () => Promise<void> }) {
   const when = st?.at ? new Date(st.at).toLocaleString() : ''
   const from = !st ? t('Claude models are listed by Anthropic, not by the app.')
     : st.source === 'api' ? t('{count} Claude models, listed by Anthropic. Updated {when}.', { count: st.count, when })
-    : st.source === 'cli' ? t('{count} Claude models, listed by the Claude CLI. Updated {when}.', { count: st.count, when })
+    : st.source === 'cli' ? t('{count} Claude models, from the Claude CLI and the built-in list. Updated {when}.', { count: st.count, when })
     : t('Using the built-in list of Claude models. Sign in to Claude, then refresh.')
   const why = note ?? st?.error
   return (

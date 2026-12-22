@@ -71,6 +71,13 @@ const byVersion = (a: string, b: string): number => {
 const newer = (a: CatalogModel, b: CatalogModel): number =>
   (a.createdAt !== undefined && b.createdAt !== undefined && a.createdAt !== b.createdAt ? b.createdAt - a.createdAt : byVersion(a.id, b.id)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 export const sortNewest = (list: readonly CatalogModel[]): CatalogModel[] => [...list].sort(newer)
+/**
+ * A list with no dates (the CLI's, the built-in one) reads best by family: families in the order they first appear, newest version first inside each.
+ */
+export function byFamily(list: readonly CatalogModel[]): CatalogModel[] {
+  const fams = [...new Set(list.map((m) => claudeFamily(m.id) ?? ''))]
+  return fams.flatMap((f) => sortNewest(list.filter((m) => (claudeFamily(m.id) ?? '') === f)))
+}
 /** The newest model of a family in a list, or undefined when the list has none. */
 export const newestOf = (family: string, list: readonly CatalogModel[] = claudeCatalog()): CatalogModel | undefined => sortNewest(list.filter((m) => claudeFamily(m.id) === family))[0]
 /** The families a list holds, in the list's order (newest model first). */
@@ -155,7 +162,7 @@ export function loadCatalog(dataRoot: string): void {
     const j: unknown = JSON.parse(fs.readFileSync(path.join(dataRoot, CACHE_FILE), 'utf8'))
     const c = isObj(j) && isObj(j.claude) ? j.claude : undefined
     const models = clean(c?.models)
-    if (c && models.length && (c.source === 'api' || c.source === 'cli')) { live = { models: sortNewest(models), source: c.source, at: pos(c.at) ?? 0 }; cached = true }
+    if (c && models.length && (c.source === 'api' || c.source === 'cli')) { live = { models, source: c.source, at: pos(c.at) ?? 0 }; cached = true } // saved in display order
   } catch { /* no cache yet */ }
   if (live) emit()
 }
@@ -220,8 +227,10 @@ async function fetchLive(ctx: Root, o: RefreshOpts): Promise<{ models: CatalogMo
   const cli = o.cli ?? (fake || !cliSource ? undefined : () => cliSource!(ctx as Ctx))
   if (cli) {
     try {
-      const models = sortNewest(clean(await cli()))
-      if (models.length) return { models, source: 'cli' }
+      const listed = clean(await cli())
+      // The CLI's list is its menu, not what the account may run: it can trail a release (2.1.352 listed Opus 5.5 as newest while claude-opus-5-6 ran on the same sign-in).
+      // So the built-in list is added to it; a model the account cannot use fails at the CLI with its own message, never a quiet swap.
+      if (listed.length) return { models: byFamily([...FALLBACK_CLAUDE_MODELS, ...listed].filter((m, i, a) => a.findIndex((x) => x.id === m.id) === i)), source: 'cli' }
     } catch { errors.push('The Claude CLI could not be asked for its models.') }
   }
   return { error: errors[0] ?? 'Sign in to Claude (or set an Anthropic API key) to list models.' }

@@ -45,7 +45,7 @@ test('triage model follows the Background model setting and the Bot (a local Bot
   try {
     const main = ctx.agents.ensureMain()
     await triage(ctx, 'q', 'x', { agentId: main.id })
-    assert.equal(claude.reviews.at(-1)!.model, 'claude-cli:claude-sonnet-5-5')
+    assert.equal(claude.reviews.at(-1)!.model, 'claude-cli:claude-sonnet-5-6')
     ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }, 'owner')
     await triage(ctx, 'q', 'x', { agentId: main.id })
     assert.equal(claude.reviews.at(-1)!.model, 'openai:gpt-6-luna')

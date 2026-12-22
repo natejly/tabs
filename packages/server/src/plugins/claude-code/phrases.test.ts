@@ -113,7 +113,7 @@ test('h. "use opus, think harder": model and effort reach the session', () => wo
   await w.say('make it faster, use opus and think harder', [['code', { action: 'start', repo: 'login-app', prompt: 'Make it faster.', title: 'Faster', model: 'opus', effort: 'think harder' }]])
   assert.equal(sessions(w.ctx).list()[0]!.effort, 'high')
   await waitFor(() => w.fakes.length === 1)
-  assert.deepEqual([w.fakes[0]!.options.model, (w.fakes[0]!.options as { effort?: string }).effort], ['opus', 'high'])
+  assert.deepEqual([w.fakes[0]!.options.model, (w.fakes[0]!.options as { effort?: string }).effort], ['claude-opus-5-6', 'high'])
 }))
 
 test('i. two repos fit "web": no card, no session; the Bot is told to ask in words', () => world(async (w) => {
