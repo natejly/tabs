@@ -7,6 +7,7 @@ import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, CODE_NOTIFY_LABELS, CODE_NOTI
 import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { SettingsSchema } from '@boathouse/protocol'
 import { setForgesOff } from './forge/offer.js'
+import { codeChecklist, type CodeTodo } from '@boathouse/protocol'
 import type { CodeAttachmentRef, CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -182,7 +183,22 @@ export function syncCard(ctx: Ctx, s: Rec): void {
 }
 
 export type EventBody = CodeEvent extends infer E ? (E extends unknown ? Omit<E, 'seq' | 'at'> : never) : never
-const KEEP = 5000
+/** How many events a session keeps (`n` is a test seam). */
+export const eventKeep = { n: 5000 }
+
+/**
+ * The checklist as it stands, when the rows about to be trimmed (seq <= `cut`) are part of what it is built from: a task list is many small calls, and
+ * losing the early ones would show a reopened session a shorter (or no) list. undefined = the kept events still give the same list.
+ */
+function checklistLost(ctx: Ctx, sessionId: string, cut: number): CodeTodo[] | undefined {
+  const going = ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? AND seq<=?').all(sessionId, cut) as { data: string }[]
+  if (!going.some((r) => /"name":"(?:TodoWrite|TaskCreate|TaskUpdate)"|"tail":"Task #/.test(r.data))) return undefined
+  // A newer whole list of the session's own (not a subagent's) replaces everything before it: the common case for Codex and ACP, answered without reading the log.
+  if (ctx.db.prepare("SELECT 1 FROM claude_code_events WHERE session_id=? AND seq>? AND json_extract(data,'$.kind')='tool_use' AND json_extract(data,'$.name')='TodoWrite' AND json_extract(data,'$.agent') IS NULL LIMIT 1").get(sessionId, cut)) return undefined
+  const all = events(ctx, sessionId, 0, eventKeep.n + going.length + 1)
+  const whole = codeChecklist(all)
+  return JSON.stringify(whole) === JSON.stringify(codeChecklist(all.filter((e) => e.seq > cut))) ? undefined : whole
+}
 
 export function addEvent(ctx: Ctx, sessionId: string, ev: EventBody): CodeEvent {
   const seq = ((ctx.db.prepare('SELECT MAX(seq) m FROM claude_code_events WHERE session_id=?').get(sessionId) as { m: number | null }).m ?? 0) + 1
@@ -191,9 +207,12 @@ export function addEvent(ctx: Ctx, sessionId: string, ev: EventBody): CodeEvent 
   const full = scrub({ ...ev, seq, at: env.now() }) as CodeEvent
   const json = JSON.stringify(full)
   ctx.db.prepare('INSERT INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)').run(sessionId, seq, json)
-  if (seq > KEEP) ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=? AND seq<=?').run(sessionId, seq - KEEP)
+  const lost = seq > eventKeep.n ? checklistLost(ctx, sessionId, seq - eventKeep.n) : undefined
+  if (seq > eventKeep.n) ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=? AND seq<=?').run(sessionId, seq - eventKeep.n)
   if (!termIsPty(ctx, sessionId)) termAppend(ctx, sessionId, codeEventText(full))
   codeBus.emit('event', sessionId, full)
+  // After this event is out (seq order), so it is the newest list; `snapshot` keeps the task ids for the updates that follow.
+  if (lost) addEvent(ctx, sessionId, { kind: 'tool_use', id: `checklist-${seq}`, name: 'TodoWrite', input: { snapshot: true, todos: lost } })
   return full
 }
 /** A row an older build corrupted (redaction cut its JSON) is skipped: one bad row must not blank the whole session. */

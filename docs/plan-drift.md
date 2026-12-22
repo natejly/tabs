@@ -36,3 +36,23 @@ Model behaviour that remains: deciding when a step is done, and sending `todo_wr
 Composition with nudges: no new loop nudge. The reminders ride on messages and boundaries, so they cannot stack with the loop's `recover`, `promise` and `plan` nudges, which each `continue` after one note.
 
 Not done: an LLM reconciler (not needed so far), a `step` parameter on `task`, and an end-of-turn nudge for turns that did not write the plan.
+
+## Follow-up (2026-12-22): keeping the list current through the work
+
+Rule for everything below: a status moves only when the Bot or engine writes it (or, as before, when a worker linked to a step ends). A turn ending, a session stopping, a tool or job succeeding, and rounds passing never complete a step.
+
+Bot chat (`steerplan`, no change to loop.ts):
+
+- `stepBoundary` counts tool rounds since the open plan last changed. After 6 unchanged rounds the Bot gets one `<plan-check>` note with the plan; while it stays unchanged the next comes after 12 more, then 24, four a turn at most. A `todo_write` or an owner edit resets the count. This also covers a later turn that works on an earlier turn's plan.
+- `taskEvent`: a job or worker that finishes, fails or stalls with the plan open and no step of its own adds an `<open-plan>` reminder to the wake message. No status changes.
+- A turn that fails on a provider error keeps its checkpoint and card as written; the resumed turn (a restart, or the retry in `plugins/failures`) gets the `<resume>` note and carries on the same card.
+
+Coding sessions (Claude Code, Codex, ACP):
+
+- The checklist fold is `codeChecklist` in `packages/protocol/src/codeChecklist.ts`, shared by the tab, the hand-off digest (`openTodos` did not see TaskCreate / TaskUpdate lists) and the server.
+- `capEventInput` keeps TaskCreate / TaskUpdate inputs as objects. A description over 2 KB used to turn the input into a string, and the task never reached the list.
+- A TaskUpdate (or delete, or create) whose result is an error is taken back.
+- The event log keeps 5,000 rows per session. When a trim would remove calls the list is built from, the server first writes one `TodoWrite` event with `snapshot: true` and the task ids, so a reopened long session shows the same list and later updates still land.
+- With no turn, ask or agent running, an item left in progress reads "Not finished: ..." in the tab. It stays in progress in the data.
+
+Still not done: an end-of-turn reminder for a short turn (under 6 rounds) that never wrote the plan (the turn starts with `<open-plan>`, nothing asks at its end); a turn that ends on a returned error card (refusal, cut-off) returns normally, so by the code its checkpoint is dropped like any finished turn's and a retry would have the card and history but no `<resume>` note (read, not tested); the iOS app was not looked at.

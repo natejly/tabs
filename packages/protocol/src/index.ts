@@ -3254,6 +3254,7 @@ export * from './display.js'
 export * from './browserTab.js'
 export * from './plugin.js'
 export * from './codeImport.js'
+export * from './codeChecklist.js'
 export * from './library.js'
 export * from './missions.js'
 

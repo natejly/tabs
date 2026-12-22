@@ -447,6 +447,38 @@ export function takeRevise(ctx: Ctx, agentId: string, tSid: string): string | un
   return card ? `<plan-check>\nThe owner sent a message while your plan was open. If it changes the work, revise the plan before your next step:\n${listingOf(card)}\n${UPDATE}\n</plan-check>` : undefined
 }
 
+/** Tool rounds a turn may run with its open plan unchanged before it is asked to bring it up to date: 6, then 12, then 24 while it stays unchanged, four asks a turn at most. */
+export const STALE_ROUNDS = 6
+const STALE_STREAK = 3
+const STALE_TURN = 4
+const stale = new Map<string, { since: number; sig: string; at: number; streak: number; total: number }>()
+const sigOf = (card: Card): string => `${card.entryId}|${card.body.todos.map((t, i) => `${t.id ?? i}:${t.status}:${t.content}`).join('|')}`
+/**
+ * A long stretch of work with no plan change is where the card goes stale: the step finished rounds ago and nobody said so. Called at every step boundary;
+ * returns one note when the stretch is long enough. It only asks: no status is changed here, since rounds passing say nothing about what is done.
+ */
+export function staleCheck(ctx: Ctx, agentId: string, tSid: string, round: number, since: number): string | undefined {
+  const card = livePlan(ctx, agentId, tSid)
+  if (!card) { stale.delete(tSid); return undefined }
+  const sig = sigOf(card)
+  const s = stale.get(tSid)
+  if (!s || s.since !== since) { stale.set(tSid, { since, sig, at: round, streak: 0, total: 0 }); return undefined }
+  if (s.sig !== sig) { s.sig = sig; s.at = round; s.streak = 0; return undefined } // the Bot (or the owner) just changed it
+  if (s.total >= STALE_TURN || s.streak >= STALE_STREAK || round - s.at < STALE_ROUNDS << s.streak) return undefined
+  const n = round - s.at
+  s.at = round; s.streak++; s.total++
+  return `<plan-check>\nYou have run ${n} tool rounds without changing your plan. If a step is finished, say so now: mark it completed only when its work is really done and checked, start the next one, and cancel what no longer applies. If the step in progress is simply still running, change nothing and carry on.\n${listingOf(card)}\n${UPDATE}\n</plan-check>`
+}
+export const forgetStale = (tSid: string): void => void stale.delete(tSid)
+
+/** A background task ended (or stalled) with the plan open and no step of its own: the Bot is told to look, and nothing is marked for it. */
+export function taskReminder(ctx: Ctx, task: { agentId: string; sessionId?: string; kind: string; title?: string }, what: 'finished' | 'failed' | 'stalled'): string | undefined {
+  const sid = task.sessionId ?? ctx.agents.get(task.agentId)?.currentSessionId
+  const card = sid ? livePlan(ctx, task.agentId, sid) : undefined
+  if (!card) return undefined
+  return `<open-plan>\n${task.kind === 'subagent' ? 'A worker' : 'A background job'}${task.title ? ` ("${task.title.slice(0, 80)}")` : ''} ${what} while your plan is open. That alone finishes no step: check what it produced against the plan, then bring the plan up to date.\n${listingOf(card)}\n${UPDATE}\n</open-plan>`
+}
+
 /** worker (or task) id → step id, per plan card. */
 const linkKey = (card: string) => `planlink:${card}`
 const links = (ctx: Ctx, card: string): Record<string, string> => { try { return JSON.parse(kvGet(ctx.db, linkKey(card)) || '{}') } catch { return {} } }
