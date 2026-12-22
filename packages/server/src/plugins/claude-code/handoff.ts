@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { CODE_ENGINES, CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, codeChecklist, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg, uid } from '../../util.js'
@@ -50,6 +50,8 @@ export const eventsUntil = (evs: CodeEvent[], endAtMs: number): CodeEvent[] => e
 
 /** The last todo list the worker wrote that still has open items. */
 export function openTodos(evs: CodeEvent[]): string[] {
+  const now = codeChecklist(evs) // TodoWrite, or the task list built with TaskCreate / TaskUpdate
+  if (now.length) return now.flatMap((t) => (t.status !== 'completed' ? [`- [${t.status === 'in_progress' ? '~' : ' '}] ${one(t.content, 200)}`] : [])).slice(0, 30)
   for (let i = evs.length - 1; i >= 0; i--) {
     const e = evs[i]!
     if (e.kind !== 'tool_use' || !/^(todowrite|update_plan)$/i.test(e.name)) continue

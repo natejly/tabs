@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { cancelAllTyped } from '../../gateapi.js'
-import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, takeRevise } from './steer.js'
+import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, forgetStale, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, staleCheck, takeRevise, taskReminder } from './steer.js'
 
 /** Waiting loops by chat: Resume (or Stop, through the signal) lets them go. */
 const holds = new Map<string, Set<() => void>>()
@@ -30,6 +30,7 @@ const steerplan: PluginManifest = {
   alwaysOn: true,
   // Stop marks the card stopped and takes every in_progress step back to pending (with the reason), so nothing is left spinning; the Bot resumes at the first unfinished step.
   onInterrupt(ctx, t) {
+    forgetStale(t.sessionId)
     const card = latestCard(ctx, t.agentId, t.sessionId)
     if (!card || !card.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) return
     const todos = card.body.todos.map((x) => x.status === 'in_progress' ? { ...x, status: 'pending' as const, reason: 'Stopped before it finished' } : x)
@@ -55,7 +56,9 @@ const steerplan: PluginManifest = {
   // A worker started under a running step belongs to that step; when it ends the step follows (and the Bot is told, on its wake message).
   taskEvent(ctx, { event, task }) {
     if (event === 'started') return linkTask(ctx, task)
-    if (event === 'finished' || event === 'failed') return settleTask(ctx, task, event === 'finished' ? 'done' : 'failed')
+    // A task with no step of its own (a job, a coding session, an unlinked worker) changes no status: its end is only a cue to look at the plan.
+    if (event === 'finished' || event === 'failed') return settleTask(ctx, task, event === 'finished' ? 'done' : 'failed') ?? taskReminder(ctx, task, event)
+    if (event === 'stalled') return taskReminder(ctx, task, 'stalled')
   },
   // The owner spoke into a running turn: ask for a plan revision at its next boundary.
   onSteer(ctx, t) { askRevise(ctx, t.agentId, t.sessionId) },
@@ -131,7 +134,7 @@ const steerplan: PluginManifest = {
       return c.json({ ok: true })
     })
   },
-  async stepBoundary(ctx, t, { signal, since }) {
+  async stepBoundary(ctx, t, { round, signal, since }) {
     const sid = t.mSessionId
     const clear = () => { saveSteer(ctx, sid, { ...loadSteer(ctx, sid), paused: false, pausedAt: undefined }); markPause(ctx, t.tAgentId, t.tSessionId, undefined) }
     captureProposal(ctx, t.agent.id, sid, t.tSessionId) // a replan turn's todo_write becomes a proposal, not the plan
@@ -154,6 +157,8 @@ const steerplan: PluginManifest = {
     if (loadSteer(ctx, sid).replan?.status === 'proposed' && latestCard(ctx, t.agent.id, t.tSessionId)?.body.replan) notes.push('<replan-request>The owner will review your new plan. Do not run any step. Reply with one short sentence.</replan-request>')
     const revise = takeRevise(ctx, t.agent.id, t.tSessionId)
     if (revise) notes.push(revise)
+    const late = staleCheck(ctx, t.agent.id, t.tSessionId, round, since) // many rounds with the plan untouched
+    if (late && !notes.length) notes.push(late) // another note this boundary already carries the plan
     return notes.length ? { notes } : undefined
   },
   /** The owner's next turn after changes made while nothing ran, and the replan request itself. */
@@ -165,6 +170,7 @@ const steerplan: PluginManifest = {
   },
   /** A turn that ended with a pause still pending (no boundary came) must not leave the next one paused. */
   turnEnd: async (ctx, t) => {
+    forgetStale(t.tSessionId)
     takeRevise(ctx, t.agent.id, t.tSessionId) // a revise ask that met no boundary is stale by the next turn (its notes carry the plan)
     if (!captureProposal(ctx, t.agent.id, t.mSessionId, t.tSessionId)) dropUnanswered(ctx, t.agent.id, t.mSessionId, t.tSessionId)
     const st = loadSteer(ctx, t.mSessionId)
