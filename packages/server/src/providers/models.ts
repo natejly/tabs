@@ -1,4 +1,5 @@
-import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, DEFAULT_MODEL, FALLBACK_CLAUDE_MODELS, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
+import { catalogModel, claudeFamily, defaultClaudeId, newestOf, resolveClaudeAlias } from './modelcatalog.js'
 import { customProvider, listedModel, overrideOf } from './registry.js'
 
 /** True for a built-in provider id. */
@@ -12,17 +13,23 @@ export const isCliChat = (p: string): p is CliChatProvider => (CLI_CHAT_PROVIDER
  * custom provider is returned as-is, so the router can refuse it by name instead of silently calling Anthropic.
  */
 export function splitModel(m: string): { provider: AnyProviderId; id: string } {
+  const s = splitStored(m)
+  // A Claude alias ("opus", "latest") runs on the newest model of its family in the live list; the stored value stays the alias, so it follows new releases.
+  return s.provider === 'claude-cli' ? { provider: s.provider, id: resolveClaudeAlias(s.id) ?? s.id } : s
+}
+/** The stored form: like splitModel, but a Claude alias is kept as written. */
+function splitStored(m: string): { provider: AnyProviderId; id: string } {
   const i = m.indexOf(':')
   const p = i > 0 ? m.slice(0, i) : ''
   if (isBuiltin(p) && p !== 'anthropic' && p !== 'fireworks') return { provider: p, id: m.slice(i + 1) }
   if (isCliChat(p)) return { provider: p, id: m.slice(i + 1) } // an unknown prefix means the Claude plan below: `cursor:` / `grok:` must never silently run Claude
   // Old rows (anthropic:, fireworks:, custom slugs, bare ids): API keys are gone, so they run on the Claude plan.
   const id = p === 'anthropic' ? m.slice(i + 1) : i < 0 ? m : ''
-  return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : 'claude-opus-5-5' }
+  return { provider: 'claude-cli', id: /^claude-/.test(id) || resolveClaudeAlias(id) ? id : defaultClaudeId() }
 }
-/** Read-time migration: bare ids become anthropic:<id>. */
+/** Read-time migration: bare ids become claude-cli:<id>. An alias stays an alias (`opus` -> `claude-cli:opus`); splitModel resolves it at use. */
 export const normModel = (m: string): string => {
-  const s = splitModel(m)
+  const s = splitStored(m)
   return `${s.provider}:${s.id}`
 }
 export const providerOf = (m: string): AnyProviderId => splitModel(m).provider
@@ -34,7 +41,11 @@ export interface Price {
   long?: { over: number; in: number; out: number }
 }
 const A = (i: number, o: number, cr = 0.1, long?: Price['long']): Price => ({ in: i, out: o, cr, cw: 1.25, ...(long ? { long } : {}) })
-/** Anthropic list prices, USD per 1M (2026-11-03). First match wins; an id matching none is unpriced, like unknown Fireworks ids. */
+/**
+ * Anthropic list prices, USD per 1M (2026-11-03). The Models API publishes no prices, so this table stays; first match wins.
+ * The family rows (/opus/, /sonnet/, /haiku/) price a model released later at its family's rate until a row is added; an id of a family
+ * not listed here is unpriced ($0 in Usage, FALLBACK_PRICE for caps), and the owner can set a price in Usage.
+ */
 const ANTHROPIC: [RegExp, Price][] = [
   [/^claude-(fable|mythos)-5-2(?!\d)/i, A(8, 40, 0.025)],
   [/^claude-(fable|mythos)-/i, A(10, 50)],
@@ -81,18 +92,20 @@ export const OPENAI_DEFAULT = 'openai:gpt-6.1-terra'
 export const OPENAI_CHEAP = 'openai:gpt-6.1-terra'
 export const FIREWORKS_LOW = 'fireworks:accounts/fireworks/models/glm-5p3-flash'
 
+/** Claude's tiers follow the live list: the newest Opus for chat, the newest Sonnet for background work. */
+const claudeTier = (tier: 'medium' | 'low'): string => (tier === 'medium' ? defaultClaudeId() : (newestOf('sonnet') ?? newestOf('sonnet', FALLBACK_CLAUDE_MODELS))?.id ?? defaultClaudeId())
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
-const TIERS: Record<ProviderId, { medium: string; low: string }> = {
-  anthropic: { medium: DEFAULT_MODEL, low: 'anthropic:claude-sonnet-5-5' },
-  openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
-  fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_LOW },
-  local: { medium: 'local:default', low: 'local:default' },
-  'claude-cli': { medium: 'claude-cli:claude-opus-5-5', low: 'claude-cli:claude-sonnet-5-5' },
+const TIERS: Record<ProviderId, (tier: 'medium' | 'low') => string> = {
+  anthropic: (t) => (t === 'medium' ? DEFAULT_MODEL : `anthropic:${claudeTier(t)}`),
+  openai: (t) => (t === 'medium' ? OPENAI_DEFAULT : OPENAI_CHEAP),
+  fireworks: (t) => (t === 'medium' ? 'fireworks:accounts/fireworks/models/glm-5p3' : FIREWORKS_LOW),
+  local: () => 'local:default',
+  'claude-cli': (t) => `claude-cli:${claudeTier(t)}`,
 }
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
 /** A custom provider has no known tiers: its own models stay on themselves (no cheaper sibling to guess). */
-export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) ? TIERS[provider][tier] : own)
+export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) ? TIERS[provider](tier) : own)
 /** Fireworks ids drop `accounts/<org>/(models|routers)/` for labels and the price table. */
 const fwShort = (id: string) => id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '')
 /** Fireworks serverless, USD per 1M (fireworks.ai/pricing + two aggregators, checked 2026-11-09). Exact ids only: a new model stays unpriced until added. No cache-write charge, so cw = 1. */
@@ -134,12 +147,16 @@ const tablePrice = (model: string): Price | undefined => {
   return undefined
 }
 
-/** Short labels and one-word hints for models we know; everything else shows its raw id. */
-const KNOWN: [RegExp, string, string?][] = [
-  [/^claude-opus/, 'Claude Opus', 'Best'],
-  [/^claude-sonnet/, 'Claude Sonnet'],
-  [/^claude-haiku/, 'Claude Haiku', 'Fast'],
-]
+/** One-word hints by Claude family (not by model): shown on the newest model of the family only. */
+const FAMILY_HINT: Record<string, string> = { opus: 'Best', haiku: 'Fast' }
+const cap = (w: string): string => `${w[0]!.toUpperCase()}${w.slice(1)}`
+/** "Claude Opus 5.6" from `claude-opus-5-6`, for any family: a model the list gives no display name for still reads as a name, never a raw id. */
+export function claudeLabel(id: string): string | undefined {
+  const c = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|\[|$)/.exec(id)
+  if (c) return `Claude ${cap(c[1]!)} ${c[2]}${c[3] ? '.' + c[3] : ''}`
+  const fam = claudeFamily(id)
+  return fam ? `Claude ${cap(fam)}` : undefined
+}
 const SKIP = /embed|whisper|tts|audio|realtime|transcribe|dall-e|image|moderation|davinci|babbage|computer-use|search-preview/i
 /** Voice, images, embeddings and moderation stay off the chat catalog. */
 export const isChatModel = (id: string): boolean => !SKIP.test(id)
@@ -151,12 +168,15 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
     const m = openAiModel(id)
     return m && { id: `openai:${id}`, label: m.label, ...(m.ctx ? { contextWindow: m.ctx } : {}), ...(m.hint ? { hint: m.hint } : {}), group: m.latest ? 'latest' : 'older', price: priceHint(m) }
   }
-  const k = KNOWN.find(([re]) => re.test(id))
-  const c = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id)
   const short = provider === 'fireworks' ? fwShort(id) : id
   const fw = provider === 'fireworks' ? FIREWORKS[short] : undefined
-  const label = c ? `Claude ${c[1]![0]!.toUpperCase()}${c[1]!.slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : k?.[1] ?? short
-  return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(k?.[2] ? { hint: k[2] } : {}), ...(fw ? { price: priceHint(fw) } : {}) }
+  const claude = provider === 'anthropic' || provider === 'claude-cli'
+  const fam = claude ? claudeFamily(id) : undefined
+  // The provider's own display name when the list gave one, else a name built from the id.
+  const label = (claude ? catalogModel(id)?.label ?? claudeLabel(id) : undefined) ?? short
+  const top = fam ? newestOf(fam) : undefined
+  const hint = fam && (!top || top.id === id) ? FAMILY_HINT[fam] : undefined
+  return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(hint ? { hint } : {}), ...(fw ? { price: priceHint(fw) } : {}) }
 }
 
 /**

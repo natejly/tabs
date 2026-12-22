@@ -2,7 +2,7 @@
 
 /** What Claude Code itself reports for a session or a folder (system/init, supportedModels/Commands/Agents, mcpServerStatus, initializationResult). Never a hard-coded list. */
 export interface CodeCaps {
-  models?: { id: string; label: string; description?: string; efforts?: string[] }[]
+  models?: { id: string; label: string; description?: string; efforts?: string[]; /** The full model id an alias row resolves to, when Claude Code says. */ resolved?: string }[]
   commands?: { name: string; description?: string; hint?: string }[]
   agents?: { name: string; description?: string; model?: string }[]
   mcp?: { name: string; status: string; scope?: string; error?: string; tools?: number }[]

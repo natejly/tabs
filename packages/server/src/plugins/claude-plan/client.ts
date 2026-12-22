@@ -9,6 +9,7 @@ import type { Effort } from '@boathouse/protocol'
 import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
 import { contextWindow } from '../../context.js'
 import { log } from '../../log.js'
+import { resolveClaudeAlias } from '../../providers/modelcatalog.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
 import { NATIVE_PDF_BYTES } from '../../uploads/limits.js'
@@ -63,6 +64,8 @@ function checkArgs(args: string[]): void {
 }
 
 /** The locked argv of a long-lived session. `extra` exists so a test can prove a forbidden flag is refused. */
+/** The id the CLI is started with: an alias (`claude-cli:opus`) becomes the newest model of its family in the live list. */
+export const cliModel = (model: string): string => { const id = model.replace(/^claude-cli:/, ''); return resolveClaudeAlias(id) ?? id }
 export function buildArgs(o: { mcpConfig: string; sysFile: string; model: string; effort?: Effort; extra?: string[] }): string[] {
   // `--tools ""` is variadic, so a flag must follow it. Every effort level of ours is one the CLI accepts (low..max).
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--restricted', '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--mcp-config', o.mcpConfig, '--permission-mode', 'default', '--permission-prompt-tool', PREFIX + PROMPT, '--system-prompt-file', o.sysFile, '--model', o.model, ...(o.effort ? ['--effort', o.effort] : []), '--no-session-persistence', ...(o.extra ?? [])]
@@ -497,7 +500,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       await startMcp(s)
       const cfg = path.join(w.dir, 'mcp.json')
       fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { boathouse: { type: 'http', url: `http://127.0.0.1:${s.mcp!.port}/mcp`, headers: { Authorization: `Bearer ${s.mcp!.token}` } } } }), { mode: 0o600 })
-      const proc = spawn(deps.bin(), buildArgs({ mcpConfig: cfg, sysFile: w.sys, model: model.replace(/^claude-cli:/, ''), effort }), { cwd: w.cwd, env: env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'] })
+      const proc = spawn(deps.bin(), buildArgs({ mcpConfig: cfg, sysFile: w.sys, model: cliModel(model), effort }), { cwd: w.cwd, env: env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'] })
       s.proc = proc
       proc.stdin!.on('error', () => {})
       proc.stderr!.on('data', (d: Buffer) => { s.err = (s.err + d.toString()).slice(-4000) }) // only ever shown through safeProviderText
@@ -691,7 +694,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const signal = AbortSignal.any([AbortSignal.timeout(REVIEW_MS), stopper.signal, ...(req.signal ? [req.signal] : [])])
     reviewing++
     try {
-      const proc = spawn(deps.bin(), reviewArgs({ sysFile: w.sys, model: req.model.replace(/^claude-cli:/, ''), schema: JSON.stringify(req.schema) }), { cwd: w.cwd, env: env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'], signal })
+      const proc = spawn(deps.bin(), reviewArgs({ sysFile: w.sys, model: cliModel(req.model), schema: JSON.stringify(req.schema) }), { cwd: w.cwd, env: env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'], signal })
       reviews.add(stopper)
       // spawn's signal sends SIGTERM once; a child that ignores it must still die
       let k: ReturnType<typeof setTimeout> | undefined

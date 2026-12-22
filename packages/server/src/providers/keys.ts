@@ -3,7 +3,8 @@ import type { AnyProviderId, ClaudePlanStatus, CursorStatus, ModelInfo, Provider
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { listedLocal } from '../plugins/local/index.js'
-import { describeModel, type CliChatProvider } from './models.js'
+import { claudeCatalog, claudeFamily, familiesOf, newestOf } from './modelcatalog.js'
+import { claudeLabel, describeModel, type CliChatProvider } from './models.js'
 import { noteModels } from './registry.js'
 
 export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'ChatGPT', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
@@ -12,7 +13,24 @@ const cacheKey = (ctx: Ctx, p: AnyProviderId) => `${ctx.cfg.dataRoot}:${p}`
 /** Filled by the Claude plan plugin when it loads: its switch and the CLI's sign-in state, from a cache (never blocks long). */
 let cliProvider: (ctx: Ctx) => Promise<{ enabled: boolean; state: ClaudePlanStatus['state'] }> = async () => ({ enabled: false, state: 'not_installed' })
 export const setCliProvider = (fn: typeof cliProvider): void => { cliProvider = fn }
-const CLI_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+/**
+ * The Claude plan's rows: every model of the live list (providers/modelcatalog.ts), newest first, then one alias row per family
+ * (`claude-cli:opus`) that always runs that family's newest model. Models older than their family's newest are marked `older`.
+ */
+export function claudePlanRows(): ModelInfo[] {
+  const list = claudeCatalog()
+  const rows = list.flatMap((m) => {
+    const d = describeModel('claude-cli', m.id)
+    const fam = claudeFamily(m.id)
+    return d ? [{ ...d, group: fam && newestOf(fam, list)?.id !== m.id ? 'older' as const : 'latest' as const }] : []
+  })
+  const aliases = familiesOf(list).flatMap((fam): ModelInfo[] => {
+    const n = newestOf(fam, list)
+    const name = n ? (n.label ?? claudeLabel(n.id) ?? n.id) : ''
+    return n ? [{ id: `claude-cli:${fam}`, label: `Newest ${fam[0]!.toUpperCase()}${fam.slice(1)}`, hint: `Now ${name.replace(/^Claude\s+/i, '')}`, group: 'latest' }] : []
+  })
+  return [...rows, ...aliases]
+}
 const CLI_WHY = { off: `Turn on Claude plan in ${SETTINGS_PATHS.claudePlan}`, not_installed: 'Install the claude CLI', signed_out: `Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude`, expired: `Claude sign-in expired: go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude` }
 /** Filled by the ChatGPT plugin when it loads. Empty until then. */
 let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
@@ -51,7 +69,7 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   if (p === 'claude-cli') {
     // No key and no model list call: the owner's CLI login is the only credential, so resolveKey/LIST never run for it.
     const st = await cliProvider(ctx).catch(() => ({ enabled: false, state: 'not_installed' as const }))
-    const rows = CLI_MODELS.flatMap((id) => describeModel(p, id) ?? [])
+    const rows = claudePlanRows()
     if (st.enabled && st.state === 'signed_in') return { id: p, name: NAMES[p], connected: true, source: null, models: rows.map((m) => ({ ...m, pays: 'plan' as const })) }
     const why = !st.enabled ? CLI_WHY.off : st.state === 'signed_in' ? CLI_WHY.off : CLI_WHY[st.state]
     return { id: p, name: NAMES[p], connected: false, source: null, models: [], unavailable: rows.map((m) => ({ ...m, unavailable: why })) }

@@ -38,6 +38,8 @@ test('model words: aliases and ids pass, another engine\'s ids pass, a Claude al
   assert.equal(r({ model: 'opus' }).model, 'opus')
   assert.equal(r({ model: 'use Sonnet 5' }).model, 'sonnet')
   assert.equal(r({ model: 'claude-opus-5-5' }).model, 'claude-opus-5-5')
+  assert.equal(r({ model: 'opus 5.5' }).model, 'claude-opus-5-5') // a version the model list holds is that model, not the family's newest
+  assert.equal(r({ model: 'opus 9.9' }).model, 'opus') // an unknown version stays the alias
   assert.equal(r({ model: 'default' }).model, undefined)
   assert.equal(r({ model: 'fable' }).model, 'fable')
   assert.equal(r({ model: 'Fable 5.2' }).model, 'claude-fable-5-2')
