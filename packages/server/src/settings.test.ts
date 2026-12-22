@@ -14,6 +14,20 @@ test('fresh store follows the system zone', () => {
   cleanup()
 })
 
+test('look defaults reach only values the owner never saved', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    const fresh = ctx.settings.get()
+    assert.deepEqual([fresh.theme, fresh.themeLight, fresh.themeDark, fresh.chatWidth, fresh.responseStreaming], ['t3-chat-dark', 't3-chat', 't3-chat-dark', 'wide', 'paragraph'])
+    kvSet(ctx.db, 'settings', JSON.stringify({ theme: 'dark', chatWidth: 'default' })) // an install that saved these two and nothing else
+    const kept = ctx.settings.get()
+    assert.deepEqual([kept.theme, kept.chatWidth], ['dark', 'default'])
+    assert.deepEqual([kept.themeLight, kept.themeDark, kept.responseStreaming], ['t3-chat', 't3-chat-dark', 'paragraph'])
+    ctx.settings.put({ theme: 'dark', themeLight: 'light', themeDark: 'dark', chatWidth: 'default', responseStreaming: 'full' }, 'owner') // the old defaults are still valid choices
+    assert.equal(ctx.settings.get().responseStreaming, 'full')
+  } finally { cleanup() }
+})
+
 test('legacy stuck UTC is reset once; an explicit UTC afterwards sticks', () => {
   const { ctx, cleanup } = mk()
   kvSet(ctx.db, 'settings_tz_migrated', '') // makeCtx already built a store; un-mark it
@@ -83,7 +97,7 @@ test('theme migration: known themes stay, system -> the OS at migration time, on
   assert.equal(run('midnight', false), 'midnight')
   assert.equal(run('system', true), 'dark')
   assert.equal(run('system', false), 'light')
-  assert.equal(run(undefined, false), 'dark') // fresh install default
+  assert.equal(run(undefined, false), 't3-chat-dark') // fresh install default
   // saved once: a later boot with the opposite OS appearance leaves it alone
   run('system', false)
   assert.equal(new SettingsStore(ctx.db, () => true).get().theme, 'light')
