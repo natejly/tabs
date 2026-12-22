@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
 import { cardModel } from '../renderer/src/plugins/claude-code/cardModel'
-import { buildRows, drawable, lastPlanText, planTextFor, planAskId, todoSummary, todosFrom, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'
+import { buildRows, drawable, lastPlanText, planTextFor, planAskId, todoHead, todoSummary, todosFrom, todosIdle, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'
 import { visible } from '../renderer/src/plugins/claude-code/tab/clean'
 
 const ev = (...e: object[]): CodeEvent[] => e.map((x, i) => ({ seq: i + 1, at: 1, ...x })) as CodeEvent[]
@@ -93,4 +93,30 @@ test('a Codex plan is answered only by the owner: a Bot\'s message after it does
   const plan = [{ kind: 'tool_use', id: 'p', name: 'ExitPlanMode', input: { plan: 'x' } }, { kind: 'tool_result', toolUseId: 'p', tail: 'Plan proposed. Waiting for the owner.', isError: false }]
   assert.equal(plans(ev(...plan, { kind: 'note', text: 'Bot: go ahead', from: 'bot', botId: 'b1' }))[0]!.status, 'proposed')
   assert.equal(plans(ev(...plan, { kind: 'note', text: 'Owner: go', from: 'owner' }))[0]!.status, 'answered')
+})
+
+test('checklist: an item left in progress reads Not finished once nothing is running, and is never shown as done', () => {
+  const todos = todosOf(ev(
+    { kind: 'tool_use', id: 'a', name: 'TaskCreate', input: { subject: 'Read the code' } },
+    { kind: 'tool_use', id: 'b', name: 'TaskCreate', input: { subject: 'Write the fix', activeForm: 'Writing the fix' } },
+    { kind: 'tool_use', id: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } },
+    { kind: 'tool_use', id: 'u2', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress' } },
+    { kind: 'result', failed: true },
+    { kind: 'status', state: 'failed' },
+  ))
+  assert.deepEqual(todoSummary(todos), { done: 1, total: 2, current: 'Writing the fix' })
+  assert.deepEqual(todoHead(todos, false), { done: 1, total: 2, current: 'Writing the fix', unfinished: false, allDone: false })
+  assert.deepEqual(todoHead(todos, true), { done: 1, total: 2, current: 'Writing the fix', unfinished: true, allDone: false }) // the tab writes "Not finished: Writing the fix"
+  assert.equal(todoHead([{ content: 'a', status: 'completed' }], true).allDone, true)
+  assert.equal(todoHead([{ content: 'a', status: 'completed' }, { content: 'b', status: 'pending' }], true).allDone, false)
+  // idle = no turn, no ask and no agent: a session waiting on the owner or with a background agent up is still at work
+  assert.equal(todosIdle('running', 0), false)
+  assert.equal(todosIdle('needs_you', 0), false)
+  assert.equal(todosIdle('ready', 1), false)
+  for (const p of ['ready', 'no_changes', 'failed', 'stopped', 'done'] as const) assert.equal(todosIdle(p, 0), true, p)
+})
+test('checklist: the server snapshot of a trimmed task list is the list, and is not drawn as an ACP plan card', () => {
+  const e = ev({ kind: 'tool_use', id: 'checklist-9', name: 'TodoWrite', input: { snapshot: true, todos: [{ id: '4', content: 'Read', status: 'completed' }, { id: '7', content: 'Write', status: 'in_progress' }] } }, { kind: 'tool_use', id: 'u', name: 'TaskUpdate', input: { taskId: '7', status: 'completed' } })
+  assert.deepEqual(todosOf(e).map((x) => [x.content, x.status]), [['Read', 'completed'], ['Write', 'completed']])
+  assert.equal(plans(e, 'acp').length, 0)
 })
