@@ -812,7 +812,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 /* Animated disclosure (components/entries/Collapse.tsx). Reduced motion zeroes transitions and animations globally. */
 .collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-snap) var(--ease-out), opacity var(--dur-snap) var(--ease-out), visibility 0s linear var(--dur-snap); }
-.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: inherit; transition-delay: 0s; } /* inherit, not visible: an open disclosure inside a parked page (.stage-item.kept, visibility:hidden) must stay hidden, or its rows are drawn over the tab in front */
 .collapse-in { min-height: 0; overflow: hidden; }
 /* Leading icon slot: neutral icon cross-fades to the chevron on hover, focus and open. */
 .row-lead { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; }
