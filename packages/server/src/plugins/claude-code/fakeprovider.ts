@@ -82,6 +82,17 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           push(say(`Fake share: ${r.slice(0, 900)}`))
         } catch (e) { push(say(`Fake share failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
+      const pg = /^render (.+)/is.exec(t.trim()) // e2e: "render <html>" calls the session's html_render tool over MCP (permission check first, as the engine would)
+      if (pg && srv && options?.canUseTool) {
+        const args = { title: 'Fake page', html: pg[1]!, caption: 'Fake caption' }
+        const ok = await options.canUseTool('mcp__boathouse__html_render', args, { signal: options.abortController!.signal, toolUseID: 'fake-render' } as never)
+        const c = new Client({ name: 'fake-claude', version: '1' })
+        try {
+          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } }))
+          const r = ok?.behavior === 'allow' ? ((await c.callTool({ name: 'html_render', arguments: args })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join(' | ') : 'not allowed'
+          push(say(`Fake render: ${r.slice(0, 300)}`))
+        } catch (e) { push(say(`Fake render failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
+      }
       const rn = /^rename (.+)/is.exec(t.trim()) // e2e: "rename <title>" calls the session's own rename_session tool over MCP, with the tool_use and tool_result rows the CLI would show
       if (rn && srv && options?.canUseTool) {
         const args = { title: rn[1]!.trim() }

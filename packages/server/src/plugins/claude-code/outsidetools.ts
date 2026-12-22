@@ -53,7 +53,7 @@ export const MORE_READS: readonly string[] = ['list_groups', 'list_queue', 'sess
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const off = (what: string): Error => new Error(`This agent may not ${what}. The owner can allow it in ${SETTINGS_PATHS.outsideAgents}.`)
 /** Milestones: what changes the picture, not each tool call. */
-export const MILESTONES: ReadonlySet<CodeEvent['kind']> = new Set(['status', 'result', 'task_end', 'media', 'mcp_app', 'rewind'])
+export const MILESTONES: ReadonlySet<CodeEvent['kind']> = new Set(['status', 'result', 'task_end', 'media', 'page', 'mcp_app', 'rewind'])
 
 export async function runMore(e: Env, name: string, args: Record<string, unknown>): Promise<string> {
   const { ctx, a } = e

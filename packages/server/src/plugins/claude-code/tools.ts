@@ -89,6 +89,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'rewind': return `rewound to turn ${e.to}`
     case 'mcp_app': return `app view: ${flat1(e.title, 80)}`
     case 'media': return `sent ${e.items.length} file${e.items.length === 1 ? '' : 's'} to the owner`
+    case 'page': return `showed the owner a page: ${flat1(e.title, 80)}`
     case 'mcp_app': return `an interactive view: ${flat1(e.title, 80)}`
   }
 }

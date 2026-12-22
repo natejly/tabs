@@ -3705,6 +3705,8 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'media'; items: CodeMediaRef[]; caption?: string }
     /** An MCP App view the session's own MCP server linked to a tool call (the HTML stays on the server; the tab fetches it by `ref`). */
     | { kind: 'mcp_app'; ref: string; title: string; toolUseId: string }
+    /** An HTML page the agent published (its `html_render` tool): a canvas of the session's Bot, shown inline in the tab through the same sandbox as a Bot's page. */
+    | { kind: 'page'; id: string; title: string; version: number; caption?: string }
     /** The server's own word on held owner messages (the ones logged as "(queued)"): `sent` = that many went to the model (one joined message), `dropped` = that many never will (the session ended; `stopped` = the owner pressed Stop, which keeps no offer to send again). The tab clears its queue from this, never from guessing. */
     | { kind: 'queue'; state: 'sent' | 'dropped' | 'withdrawn'; count: number; stopped?: true; /** `withdrawn`: the log position (seq) of the owner row the owner took back (Edit or Remove), which the tab drops. */ of?: number }
     | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }
