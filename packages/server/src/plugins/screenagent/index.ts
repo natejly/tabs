@@ -15,7 +15,7 @@ const screenagent: PluginManifest = {
   version: '0.1.0',
   description: "Give a Bot computer a typed task and watch it click through it, step by step",
   tools: [screenAgentTool],
-  hot: [],
+  hot: ['screenagent_run'], // in view whenever the switch is on: the owner's /screenagent tells the Bot to call it at once
   outbound: [],
   // What it reports is read off the screen (web pages): the turn is tainted like after a screenshot.
   untrusted: ['screenagent_run'],
@@ -26,11 +26,9 @@ const screenagent: PluginManifest = {
   consumes: ['sandbox'],
   capabilities: ['box'],
   childExcluded: true,
-  // Off until the owner flips this: with it off there is no tool, no prompt text, and the API and /screenagent refuse.
+  // Off until the owner flips this (Settings > Labs): with it off there is no tool, no prompt text, and the API and /screenagent refuse.
   settings: { fields: [
-    { key: 'enabled', kind: 'toggle', label: 'Screen agent (experimental)', desc: "Lets you (/screenagent in a Bot's chat) or a Bot hand a typed task to a screen agent that works on the Bot's computer from screenshots. Each click and key still goes through that Bot's approvals.", default: false },
-    { key: 'maxTurns', kind: 'number', label: 'Most rounds per task', desc: 'How many times the screen agent may look at the screen and act before it gives up.', min: 1, max: 40, default: 25 },
-    { key: 'verifyDone', kind: 'toggle', label: 'Check the screen before saying done', desc: 'One more look at the end to confirm the task really finished.', default: true },
+    { key: 'enabled', kind: 'toggle', label: 'Screen agent (unverified)', desc: "Type /screenagent and a task in a Bot's chat, or let a Bot call it, and a screen agent works on that Bot's computer from screenshots. Each click and key still goes through that Bot's approvals.", default: false },
   ] },
   widgets: screenAgentWidgets,
   // iOS and other clients without a renderer draw this: the status, the last steps and Stop.

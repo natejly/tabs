@@ -219,7 +219,7 @@ export const enabled = (ctx: Ctx): boolean => ctx.settings.pluginSetting(PLUGIN,
 /** Why a run cannot start for this Bot, as a sentence; undefined when it can. `adopting`: the owner's own pending run is not "already working". */
 export function refusal(ctx: Ctx, agent: Agent | undefined, o: { model?: string; adopting?: boolean } = {}): { status: 404 | 409 | 403; message: string } | undefined {
   if (!agent || agent.kind !== 'bot') return { status: 404, message: 'No such Bot' }
-  if (!enabled(ctx)) return { status: 403, message: 'The screen agent is turned off. Turn it on in Settings > Plugins > Screen agent.' }
+  if (!enabled(ctx)) return { status: 403, message: 'The screen agent is turned off. Turn it on in Settings > Labs.' }
   const on = ctx.plugins.idsFor(agent)
   if (!on.includes(PLUGIN)) return { status: 403, message: `The screen agent is off for ${agent.name}. Turn it on in the Bot's plugins.` }
   if (!on.includes('computer')) return { status: 409, message: `${agent.name} has no computer. Turn on Bot computers for it first.` }

@@ -51,6 +51,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/watches/:id/check': 'owner',
   'POST /api/watches/:id/:decision': 'owner', // allows a Bot-made watch that reaches outside its computer
   'PUT /api/botcomputer/hosts/:machineId/always-on': 'owner',
+  'POST /api/screenagent/runs': 'owner', // starts a screen agent on a Bot's computer: the owner or an owner-grant device (a limited device types /screenagent in the chat instead)
+  'POST /api/screenagent/runs/:id/stop': 'owner',
   'PUT /api/botcomputer/:id/settings': 'owner', // autonomy, budgets, host: what a Bot may do unattended
   'POST /api/botcomputer/:id/stop-all': 'owner',
   'POST /api/botcomputer/:id/wipe': 'owner',

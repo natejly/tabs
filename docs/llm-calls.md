@@ -60,6 +60,7 @@ Terms used below:
 | 39 | iOS hold-to-talk fallback | `ios/Boathouse/App/VoiceSession.swift:111` `deviceTranscript` | Apple | SFSpeechURLRecognitionRequest | Speech framework | free | no |
 | 40 | iOS read-aloud | `ios/Boathouse/App/VoiceSession.swift:96`, `HandsFree.swift:268` | Apple | AVSpeechSynthesizer | AVFoundation | free | yes |
 | 41 | Main Bot router (pre-turn pick) | `plugins/crew/route.ts:55` `pickBot` | lowModel's | lowModel | review (JSON schema) | per provider | no |
+| 42 | Screen agent: planner turns and the done check (off by default) | `plugins/screenagent/runs.ts` `planWith`, `verifyWith` | Bot's provider | Bot model (the Background model for an unattended run on an attended-only model); effort low; one screenshot per call | stream | per provider | yes |
 
 Quick-check **callers** (they all reach #20 through `triage`, `triageChoice` or `predicate`, an alias of `triage`) are listed in [Quick checks](#quick-checks-the-background-model). Dev-only scripts are listed in [Dev scripts and evals](#dev-scripts-and-evals).
 

@@ -92,3 +92,36 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Freefall (Freefall contributors)
+
+The `screenagent` plugin (`packages/server/src/plugins/screenagent/`) follows [Freefall](https://github.com/walidboulanouar/freefall),
+read at commit `67d375713405aab12cea4bc5eadab121d822af71` (version 0.3.0, shallow clone, 2026-12-21). `grammar.ts` implements its
+line-command grammar (`src/freefall/commands.py`) again in TypeScript, `prompt.ts` adapts the planner prompt and per-turn context of
+`src/freefall/brain/prompt.py` (several sentences are taken as written), and `loop.ts` follows the turn rules of
+`src/freefall/brain/loop.py`. No Freefall code, binary or model is bundled or run; the voice, overlay, pointer-lane and safety-gate
+parts are not used. See `docs/screen-agent.md`.
+
+```
+MIT License
+
+Copyright (c) 2026 Freefall contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
