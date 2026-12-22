@@ -18,6 +18,7 @@ const seen = (): boolean => { try { return localStorage.getItem(SEEN) === '1' } 
 export function LabsPage() {
   const { settings, patchSettings, devMode, setDevMode } = useApp()
   const codeMcp = (settings.plugins?.['code-mcp'] ?? {}) as Record<string, unknown>
+  const freefall = (settings.plugins?.freefall ?? {}) as Record<string, unknown>
   const [warn, setWarn] = useState(() => !seen())
   const [err, setErr] = useState<string | null>(null)
   const [flows, setFlows] = useState(() => takeWorkflows() && settings.workflowsEnabled === true)
@@ -48,6 +49,9 @@ export function LabsPage() {
       </SettingRow>
       <SettingRow setting="labs.agent-mcp" label={t('Let agents propose MCP servers (unverified)')} desc={t('A coding agent may propose adding, replacing or removing an MCP server. Every change asks you on a card first; keys come only through a secret card.')}>
         <Switch checked={codeMcp.agentAdd === true} label={t('Let agents propose MCP servers')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'agentAdd', v) as never).catch(notifyError)} />
+      </SettingRow>
+      <SettingRow setting="labs.freefall" label={t('Freefall screen agent (unverified)')} desc={t("Type /freefall and a task in a Bot's chat, or let a Bot call it, and a screen agent works on that Bot's computer from screenshots, step by step. Each click and key still goes through that Bot's approvals, and Stop ends it.")}>
+        <Switch checked={freefall.enabled === true} label={t('Freefall screen agent')} onChange={(v) => void patchSettings(schemaPatch('freefall', 'enabled', v) as never).catch(notifyError)} />
       </SettingRow>
       {devMode && (
         <SettingRow setting="apps.unsigned" label={t('Allow unsigned plugins')} desc={t('Plugins not signed by Tabs can add skills and MCP servers. Only turn this on for plugins you trust.')}>

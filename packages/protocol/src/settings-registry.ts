@@ -211,6 +211,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.unsigned', 'Allow unsigned plugins', 'labs', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
   e('labs.mcp-gateway', 'MCP gateway (unverified)', 'labs', { scope: 'mac', kw: ['mcp', 'gateway', 'oauth', 'token', 'loopback', 'labs', 'agents'] }),
   e('labs.agent-mcp', 'Let agents propose MCP servers (unverified)', 'labs', { scope: 'mac', kw: ['mcp', 'agent', 'add server', 'approve', 'labs', 'coding'] }),
+  e('labs.freefall', 'Freefall screen agent (unverified)', 'labs', { kw: ['freefall', 'skydive', 'computer use', 'screen', 'bot computer', 'click', 'labs', 'agent'] }),
   // Tools (MCP servers for coding sessions)
   e('tools.share', 'Share MCP servers with coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'coding', 'claude', 'codex', 'servers', 'tools', 'share'] }),
   e('tools.servers', 'MCP servers for coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'add server', 'approve', 'secret', 'variable', 'env', 'oauth', 'sign in'] }),
