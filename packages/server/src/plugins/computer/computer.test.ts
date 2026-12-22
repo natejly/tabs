@@ -6,14 +6,14 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { BotFile, Entry } from '@boathouse/protocol'
 import type { BoxResponse } from '@boathouse/protocol'
-import { boxName, boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
+import { boxName, boxPath, COPY_CALL_MAX, COPY_FILE_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { hello, png } from '../../uploads/fixtures/make-fixtures.js'
 import { zipFiles } from '../../uploads/zip.js'
-import { deliverTool, readExpanded, uniqueNames } from './deliver.js'
+import { deliverCaps, deliverTool, readExpanded, uniqueNames } from './deliver.js'
 import { impliesDeliverable, keep, offer, parseScan, scanScript } from './detect.js'
 import computer, { dockerInstalled } from './index.js'
 import { diskFiles } from '../files/disk.js'
@@ -91,7 +91,7 @@ test('keep/offer: ignores dotfiles, caches, node_modules, oversize and other roo
   assert.ok(keep(f('/tmp/outputs/chart.png')))
   for (const p of ['/home/box/.bashrc', '/home/box/.cache/x.png', '/home/box/proj/node_modules/a/b.md', '/home/box/x/__pycache__/a.csv', '/tmp/scratch.pdf', '/etc/x.pdf', '/home/box/.git/config'])
     assert.ok(!keep(f(p)), p)
-  assert.ok(!keep(f('/home/box/huge.zip', 100 * 1048576 + 1)))
+  assert.ok(!keep(f('/home/box/huge.zip', COPY_FILE_MAX + 1))) // past what one in-memory copy out of the box carries
   assert.ok(!keep(f('/home/box/empty.pdf', 0)))
   const found = [f('/home/box/report.pdf'), f('/home/box/chart.png'), f('/home/box/run.py'), f('/home/box/.hidden.pdf')]
   assert.deepEqual(offer(found, 'ok').map((x) => x.path), ['/home/box/report.pdf', '/home/box/chart.png'])
@@ -207,24 +207,27 @@ test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive
     assert.equal(s.cards().at(-1)!.data.zipped, true)
   } finally { s.cleanup() }
 })
-test('deliver: 500 MB per call cap and outside paths refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
+test('deliver: the in-memory per call ceiling and outside paths refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
   const s = setup()
+  const was = deliverCaps.call
+  deliverCaps.call = 3 * 1_048_576 // the real ceiling is what one in-memory zip holds (COPY_CALL_MAX): lowered so the test stays small
   try {
-    const big = Buffer.alloc(COPY_CALL_MAX / 3 + 1)
+    assert.ok(COPY_CALL_MAX >= 2 * 1024 ** 3)
+    const big = Buffer.alloc(deliverCaps.call / 3 + 1)
     for (const n of ['a', 'b', 'c']) s.box.files.set(`/home/box/${n}.bin`, big)
-    // no per-Bot file budget any more: the 500 MB per-call copy cap (box-copy abuse guard) is what stops the third
     const r = await s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] })
     assert.match(r, /Delivered to the owner: a\.bin/)
-    assert.match(r, /Not delivered: c\.bin: Over 500 MB/)
+    assert.match(r, /Not delivered: c\.bin: Over 3 MB/)
     assert.equal(s.rows().length, 2)
-    await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'], zip: true }), /Over 500 MB/)
+    await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'], zip: true }), /Over 3 MB/)
+    deliverCaps.call = was
     await assert.rejects(s.run({ paths: ['/etc/passwd'] }), /outside the box home/)
-    await assert.rejects(s.run({ paths: [] }), /1-50 paths/)
+    await assert.rejects(s.run({ paths: [] }), /at least one path/)
     // Files is part of Core, so a narrow stored list still delivers
     s.ctx.agents.update(s.main.id, { plugins: ['core', 'computer'] })
     s.t.agent = s.ctx.agents.get(s.main.id)!
     assert.match(await s.run({ paths: ['a.bin'] }), /Delivered to the owner: a\.bin/)
-  } finally { s.cleanup() }
+  } finally { deliverCaps.call = was; s.cleanup() }
 })
 test('deliver: files from a tainted turn keep the source; only an owner click can carry one forward, never the model', async () => {
   const s = setup()

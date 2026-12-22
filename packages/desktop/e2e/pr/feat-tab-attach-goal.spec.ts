@@ -88,7 +88,7 @@ test('coding tab: attach by picking, pasting and dropping, thumbnails in the tra
 
   // Limits and types are the server's call and are said in plain words; nothing half-attached is left behind.
   await tab.getByTestId('ct-file-input').setInputFiles({ name: 'huge.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(11 * 1024 * 1024, 65) })
-  await expect(tab.getByTestId('ct-attach-notice')).toContainText('10 MB limit')
+  await expect(tab.getByTestId('ct-attach-notice')).toContainText('at most 1 MB') // 11 MB of text: under what a message carries (20 MB), over what is put in the prompt as text
   await tab.getByTestId('ct-file-input').setInputFiles({ name: 'tool.png', mimeType: 'image/png', buffer: Buffer.from('MZ\x90\0\x03\0\0\0') })
   await expect(tab.getByTestId('ct-attach-notice')).toContainText("can't be attached")
   await expect(tab.getByTestId('ct-attach')).toHaveCount(0)

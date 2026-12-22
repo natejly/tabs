@@ -4,11 +4,11 @@ import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { putBlob } from '../../uploads/blobs.js'
 import { byExt, cleanName, textKindOf } from '../../uploads/detect.js'
+import { EXTRACT_READ_MAX } from '../../uploads/limits.js'
 import { HttpError, uid } from '../../util.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { DELIVERED, parseDelivered, type DeliveredData } from './widgets.js'
 import { prepare, serial, sweep } from './attach.js'
-import { COPY_FILE_MAX } from '../computer/docker.js'
 import { caps, diskFiles } from './disk.js'
 import { baseName, dirName, readFileSafe, resolveIn, type OwnerRef } from './paths.js'
 import { files, MAX_TEXT, uploadFile } from './tools.js'
@@ -73,7 +73,9 @@ export async function adoptDelivered(ctx: Ctx, agentId: string, rel: string, by:
   const st = fs.lstatSync(r.abs, { throwIfNoEntry: false })
   if (!st?.isFile()) throw new Error(`${rel} is not a file in your files folder`)
   const d = byExt(baseName(r.rel))
-  if (d && d.kind !== 'text' && d.kind !== 'csv') return storeDelivered(ctx, agentId, baseName(r.rel), readFileSafe(r.abs, COPY_FILE_MAX) ?? Buffer.alloc(0), { ...by, folder: dirName(r.rel) })
+  // PDF, Office and images are read whole for their text and viewer; one too big to parse is adopted where it is, like any other file, with no size limit.
+  const whole = d && d.kind !== 'text' && d.kind !== 'csv' && st.size <= EXTRACT_READ_MAX ? readFileSafe(r.abs, EXTRACT_READ_MAX) : undefined
+  if (whole) return storeDelivered(ctx, agentId, baseName(r.rel), whole, { ...by, folder: dirName(r.rel) })
   store.reconcile(ref, { author: 'bot', ...(by.source ? { source: by.source } : {}) })
   const f = store.byPath(ref, r.rel)
   if (!f) throw new Error(`${rel} could not be added to your files`)
@@ -95,7 +97,7 @@ export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string, attemp
   if (!f || !d || d.kind === 'text' || d.kind === 'csv' || cleanName(f.name) !== f.name) return // (an odd name would land on a different path)
   try {
     const abs = resolveIn(store.ensure(ref), f.path ?? f.name).abs
-    const bytes = readFileSafe(abs, COPY_FILE_MAX)
+    const bytes = readFileSafe(abs, EXTRACT_READ_MAX)
     if (!bytes) return
     await serial(async () => {
       const cur = store.get(id)

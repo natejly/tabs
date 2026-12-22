@@ -1687,7 +1687,7 @@
  "How often it looks.": "Com que frequência ele verifica.",
  "How rarely-used tools are loaded": "Como as ferramentas pouco usadas são carregadas",
  "How see-through the glass is. Lower shows more of the desktop.": "Quão transparente é o vidro. Menos mostra mais da mesa.",
- "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.": "Qual a fluidez de uma gravação de uma aba do navegador: segure Shift e clique em Capturar tela no menu da aba, ou escolha Gravar tela. Salva em MP4 (WebM onde o MP4 não estiver disponível), até 50 MiB.",
+ "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 1 GiB.": "Qual a fluidez de uma gravação de uma aba do navegador: segure Shift e clique em Capturar tela no menu da aba, ou escolha Gravar tela. Salva em MP4 (WebM onde o MP4 não estiver disponível), até 1 GiB.",
  "How the Commit dialog words the commit message and the pull request title and description it writes.": "Como a caixa de diálogo Commit redige a mensagem do commit e o título e a descrição do pull request que ela escreve.",
  "How to tell me": "Como me avisar",
  "How to tell me about coding sessions": "Como me avisar sobre sessões de programação",

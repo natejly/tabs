@@ -1685,7 +1685,7 @@
  "How often it looks.": "Hur ofta den tittar.",
  "How rarely-used tools are loaded": "Hur sällan använda verktyg läses in",
  "How see-through the glass is. Lower shows more of the desktop.": "Hur genomskinligt glaset är. Lägre visar mer av skrivbordet.",
- "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.": "Hur mjuk en inspelning av en webbläsarflik är: håll ned Skift och klicka på Ta skärmavbild i flikmenyn, eller välj Spela in skärmen. Sparas som MP4 (WebM där MP4 inte finns), upp till 50 MiB.",
+ "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 1 GiB.": "Hur mjuk en inspelning av en webbläsarflik är: håll ned Skift och klicka på Ta skärmavbild i flikmenyn, eller välj Spela in skärmen. Sparas som MP4 (WebM där MP4 inte finns), upp till 1 GiB.",
  "How the Commit dialog words the commit message and the pull request title and description it writes.": "Hur dialogrutan Commit formulerar commit-meddelandet samt pull request-titeln och -beskrivningen den skriver.",
  "How to tell me": "Hur du vill bli underrättad",
  "How to tell me about coding sessions": "Hur du vill bli underrättad om kodsessioner",

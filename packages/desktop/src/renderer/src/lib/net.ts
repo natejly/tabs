@@ -20,8 +20,6 @@ export const DEFAULT_TIMEOUT_MS = 30_000
 export const LONG_TIMEOUT_MS = 10 * 60_000
 /** XHR upload: abort when no byte of progress (or reply) for this long. */
 export const UPLOAD_IDLE_MS = 45_000
-/** XHR upload: absolute cap however much progress it makes. */
-export const UPLOAD_CAP_MS = 20 * 60_000
 
 /**
  * Runs `run` with an abort signal that fires after `ms`; the timeout rejects even when `run` ignores the signal (a never-settling fetch).
@@ -123,15 +121,15 @@ export interface Timers { setTimeout: typeof setTimeout; clearTimeout: typeof cl
 
 /**
  * Stall guard for one XHR upload: `onTimeout` fires when nothing has moved for `idleMs` (call `progress()` on every progress event and on upload end),
- * or when the whole upload exceeds `capMs`. Call `done()` on any outcome.
+ * or, when a caller passes `capMs`, when the whole upload exceeds it (uploads have no time limit of their own: a large file on a slow link is not a stall). Call `done()` on any outcome.
  */
 export function guardUpload(o: { idleMs?: number; capMs?: number; onTimeout: (why: 'idle' | 'cap') => void; timers?: Timers }): { progress(): void; done(): void } {
-  const { idleMs = UPLOAD_IDLE_MS, capMs = UPLOAD_CAP_MS, onTimeout } = o
+  const { idleMs = UPLOAD_IDLE_MS, capMs, onTimeout } = o
   const tm = o.timers ?? { setTimeout: ((f: () => void, ms?: number) => setTimeout(f, ms)) as typeof setTimeout, clearTimeout: ((t?: Parameters<typeof clearTimeout>[0]) => clearTimeout(t)) as typeof clearTimeout } // wrapped: a bare setTimeout called as tm.setTimeout has the wrong `this` and throws Illegal invocation in a browser
   let finished = false
   const fire = (why: 'idle' | 'cap') => { if (finished) return; finished = true; tm.clearTimeout(idle); tm.clearTimeout(cap); onTimeout(why) }
   let idle = tm.setTimeout(() => fire('idle'), idleMs)
-  const cap = tm.setTimeout(() => fire('cap'), capMs)
+  const cap = capMs === undefined ? undefined : tm.setTimeout(() => fire('cap'), capMs)
   return {
     progress() { if (finished) return; tm.clearTimeout(idle); idle = tm.setTimeout(() => fire('idle'), idleMs) },
     done() { finished = true; tm.clearTimeout(idle); tm.clearTimeout(cap) },

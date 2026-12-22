@@ -2226,6 +2226,7 @@ export interface HostPressure { machines: MachinePressure[]; /** Another compute
 export interface HostSignals { onBattery: boolean; thermal: 'unknown' | 'nominal' | 'fair' | 'serious' | 'critical'; idle: 'active' | 'idle' | 'locked' | 'unknown'; speedLimit?: number; lowPower?: boolean; metrics: { type: string; name?: string; pid: number; cpu: number; rssMb: number }[] }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
+/** One file sent whole in a single frame (base64 in JSON). Chunked transfers go to disk a piece at a time and have no size limit. */
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
 
 // ---- 3. Daemon local settings / state ----

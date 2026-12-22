@@ -4,7 +4,7 @@ import type { Canvas, CanvasVersion } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { embedImages, plain } from './plugins/canvas/htmlrender.js'
 import { compileCanvas } from './plugins/canvas/compile.js'
-import { applyOps, CANVAS_GUIDE, MAX_HTML, MAX_RENDER, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
+import { applyOps, CANVAS_GUIDE, MAX_RENDER, restoreVersion, STATE_MAX, writeVersion } from './plugins/canvas/tools.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -91,12 +91,10 @@ test('writeVersion is transactional: a failing version put rolls back the canvas
 }))
 
 test('caps and unknown id', () => withCtx(async ({ ctx, a }) => {
-  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
   const id = await mk(ctx, a)
   const ops = Array.from({ length: 51 }, () => ({ op: 'set_title', title: 'q' }))
   await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops }), /50/)
   await assert.rejects(call(ctx, a, 'canvas_read', { id: 'nope' }), /No such canvas/)
-  assert.throws(() => applyOps('a', 't', [{ op: 'replace_all', html: 'x'.repeat(MAX_RENDER + 1) }]), /too large/) // a page may hold inline pictures, so only a TSX body stays at MAX_HTML (checked in canvas_create and canvas_edit)
 }))
 
 test('history keeps 50 versions; restore makes a new version', () => withCtx(async ({ ctx, a }) => {
@@ -239,7 +237,7 @@ test('http: canvas state roundtrip, size cap, kept in Trash, cleared on purge', 
   assert.deepEqual(await (await f(`/api/canvases/${id}/state`)).json(), { state: {} })
   assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: [1, 2] } }) })).status, 200)
   assert.deepEqual(await (await f(`/api/canvases/${id}/state`)).json(), { state: { k: [1, 2] } })
-  assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: 'x'.repeat(70_000) } }) })).status, 413)
+  assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: 'x'.repeat(STATE_MAX + 1) } }) })).status, 413)
   assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: 'no' }) })).status, 400)
   assert.equal((await f('/api/canvases/nope/state')).status, 404)
   await f(`/api/canvases/${id}`, { method: 'DELETE' })
@@ -260,5 +258,23 @@ test('html_render publishes an html canvas, embeds local pictures and hides them
   assert.match(r.html, /url\(data:image\/png;base64,/)
   assert.ok(r.html.includes('https://e.com/y.png'))
   assert.equal(plain(r.html).includes(png.toString('base64')), false)
-  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
+}))
+
+test('html_render takes a page past the old 25 MiB cap, and a picture past the old 10 MiB one', () => withCtx(async ({ ctx, a }) => {
+  const OLD_PAGE = 25 * 1_048_576, OLD_PICTURE = 10 * 1_048_576
+  assert.ok(MAX_RENDER > OLD_PAGE)
+  const html = `<!doctype html><title>big</title><pre>${'x'.repeat(OLD_PAGE + 1_048_576)}</pre>` // 26 MiB, made here
+  const out = await call(ctx, a, 'html_render', { title: 'Big', html })
+  const id = /Published page (\S+) /.exec(out)![1]!
+  const cv = ctx.store<Canvas>('canvases').get(id)!
+  assert.equal(cv.format, 'html')
+  assert.equal(Buffer.byteLength(cv.html), Buffer.byteLength(html)) // stored whole, not cut
+  const pic = Buffer.alloc(OLD_PICTURE + 1024, 7)
+  const r = embedImages('<img src="big.png">', () => ({ mime: 'image/png', bytes: pic }))
+  assert.equal(r.embedded, 1)
+  assert.deepEqual(r.missing, [])
+  assert.ok(r.html.length > OLD_PICTURE)
+  // the one ceiling left is what the store holds: a picture that would push the page past it stays as written and is named
+  const tight = embedImages('<img src="big.png">', () => ({ mime: 'image/png', bytes: pic }), 1_048_576)
+  assert.deepEqual([tight.embedded, tight.missing], [0, ['big.png']])
 }))

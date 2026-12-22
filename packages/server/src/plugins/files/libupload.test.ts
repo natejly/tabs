@@ -47,11 +47,11 @@ test('library allow-list: accept by extension and sniffed type, reject fakes, ar
   } finally { cleanup() }
 })
 
-test('library size cap: protocol check rejects over the limit with a clear reason', async () => {
-  const { libraryUploadError, LIBRARY_UPLOAD_MAX } = await import('@boathouse/protocol')
-  assert.equal(libraryUploadError('big.mp4', LIBRARY_UPLOAD_MAX), undefined)
-  assert.match(libraryUploadError('big.mp4', LIBRARY_UPLOAD_MAX + 1)!, /the limit is 1 GB/)
-  assert.match(libraryUploadError('a.zip', 1)!, /Archives/)
+test('library upload check: by type only, there is no size cap', async () => {
+  const { libraryUploadError } = await import('@boathouse/protocol')
+  assert.equal(libraryUploadError('big.mp4'), undefined)
+  assert.equal(libraryUploadError.length, 1) // name only: a size is not looked at
+  assert.match(libraryUploadError('a.zip')!, /Archives/)
 })
 
 test('SVG is stored as a download: never inline, never with a renderable type, sandboxed', async () => {

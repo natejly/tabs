@@ -8,7 +8,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { HOME_SECRET_DIRS } from './secretpaths.js'
-import { FileRefused, listDir, readFile, readRange, readRaw, type Confine } from './worktreefiles.js'
+import { FileRefused, listDir, readFile, readRange, streamRaw, type Confine } from './worktreefiles.js'
 
 /**
  * Host folders outside the workspace (files there open read-only). The owner picks a folder with the native dialog; its realpath joins an allowlist in this plugin's store. The tree routes below take
@@ -81,12 +81,12 @@ export function hostFolderRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/:rid/file/range`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(refuse(() => readRange(hostConfine(ctx, c.req.param('rid')), q(c), Number(c.req.query('offset') ?? 0)))) })
   app.get(`${B}/:rid/file/download`, (c) => { // a copy of a file there, as an attachment and never rendered (the viewer's Save)
     const no = denyNonOwner(c); if (no) return no
-    const r = refuse(() => readRaw(hostConfine(ctx, c.req.param('rid')), q(c), true))
-    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+    const r = refuse(() => streamRaw(hostConfine(ctx, c.req.param('rid')), q(c), true))
+    return c.body(r.body, 200, { 'content-type': 'application/octet-stream', 'content-length': String(r.size), 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
   app.get(`${B}/:rid/file/raw`, (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const r = refuse(() => readRaw(hostConfine(ctx, c.req.param('rid')), q(c)))
-    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': r.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+    const r = refuse(() => streamRaw(hostConfine(ctx, c.req.param('rid')), q(c)))
+    return c.body(r.body, 200, { 'content-type': r.mime, 'content-length': String(r.size), 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
 }

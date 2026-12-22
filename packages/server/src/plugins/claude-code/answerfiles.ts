@@ -5,20 +5,14 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { dirOf, listMeta, load, markSent, sniff } from './attach.js'
 
-/** Up to 100 files are taken across one set of answers. */
-export const ANSWER_FILES_MAX = 100
-
-/** The attachment ids each question's answer names (the `files` list inside the answers JSON), checked for count and shape. */
+/** The attachment ids each question's answer names (the `files` list inside the answers JSON), checked for shape. */
 export function answerFileIds(answers: unknown): Record<string, string[]> {
   let raw: unknown
   try { raw = JSON.parse(typeof answers === 'string' ? answers : '') } catch { return {} }
   const out: Record<string, string[]> = {}
-  let n = 0
   for (const [q, a] of Object.entries((raw && typeof raw === 'object' ? raw : {}) as Record<string, { files?: unknown }>)) {
     const ids = Array.isArray(a?.files) ? [...new Set(a.files.map(String))] : []
     if (!ids.length) continue
-    n += ids.length
-    if (n > ANSWER_FILES_MAX) throw new HttpError(400, `An answer takes at most ${ANSWER_FILES_MAX} files.`)
     out[q] = ids
   }
   return out

@@ -70,7 +70,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const fail = (e: unknown) => showError(errText(e))
   const upload = async (list: FileList | File[], folder = '') => {
     for (const f of Array.from(list)) {
-      const why = libraryUploadError(f.name, f.size)
+      const why = libraryUploadError(f.name)
       if (why) { showError(`${displayName(f.name)}: ${why}`); continue }
       try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { showError(`${displayName(f.name)}: ${errText(e)}`) }
     }

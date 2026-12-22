@@ -9,7 +9,6 @@ export type ExportFormat = keyof typeof FORMATS
 /** The renderer's arguments, checked: a safe file name (no path), an allow-listed format, a text payload. */
 export function parseExport(name: unknown, format: unknown, payload: unknown): { file: string; ext: ExportFormat; label: string; payload: string } {
   if (typeof name !== 'string' || typeof format !== 'string' || typeof payload !== 'string' || !Object.hasOwn(FORMATS, format)) throw new Error('Bad export')
-  if (payload.length > 64_000_000) throw new Error('Document too large to export')
   const stem = (name.split(/[\\/]/).pop() ?? '').replace(/[:*?"<>|\u0000-\u001f]/g, '_').trim().replace(/^\.+/, '').slice(0, 100) || 'document'
   const ext = format as ExportFormat
   return { file: `${stem}.${ext}`, ext, label: FORMATS[ext], payload: redactSecrets(payload) } // secret shapes only: `redact` would rewrite /Users paths in the user's document

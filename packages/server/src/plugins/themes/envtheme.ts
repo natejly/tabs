@@ -34,7 +34,7 @@ export function imageOf(root: string, id: string): { file: string; type: ImageTy
       const file = path.join(themesDir(root), id + ext)
       try {
         const st = fs.statSync(file)
-        if (!st.isFile() || st.size > IMAGE_MAX || st.size < 12) continue
+        if (!st.isFile() || st.size < 12) continue
         const fd = fs.openSync(file, 'r')
         try { const head = Buffer.alloc(12); fs.readSync(fd, head, 0, 12, 0); if (sniffImage(head) === type) return { file, type, size: st.size } } finally { fs.closeSync(fd) }
       } catch { /* not there */ }
@@ -84,7 +84,6 @@ export function writeThemeFile(root: string, id: string, text: string, image?: B
   if ('error' in r) throw new Error(r.error)
   let type: ImageType | null = null
   if (image) {
-    if (image.length > IMAGE_MAX) throw new Error('A background image is at most 16 MB')
     type = sniffImage(image)
     if (!type) throw new Error('A background image must be a JPEG, PNG or WebP')
   }

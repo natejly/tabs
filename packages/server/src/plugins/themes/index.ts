@@ -38,7 +38,7 @@ export function applyPublished(ctx: Ctx, id: string, now = Date.now()): { ids: s
 }
 
 const body = z.object({ id: z.string().regex(THEME_ID) }).strict()
-const publish = z.object({ id: z.string().regex(THEME_ID), text: z.string().max(260_000), imageBase64: z.string().max(23_000_000).optional(), set: z.boolean().optional() }).strict()
+const publish = z.object({ id: z.string().regex(THEME_ID), text: z.string().max(260_000), imageBase64: z.string().optional(), set: z.boolean().optional() }).strict()
 const add = z.object({ follow: z.boolean(), pick: z.boolean().optional() }).strict()
 const inst = z.object({ ext: z.string().max(170) }).strict()
 

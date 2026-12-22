@@ -191,7 +191,7 @@ export class BotShim {
   /** The files a Bot may put in a file input: real files, not links, inside its own uploads or downloads folder (a link or `..` cannot lead out). */
   private staged(agentId: string, files: unknown): string[] {
     const roots = [this.host.uploadsDir?.(agentId), this.host.downloadsDir?.(agentId)].filter((r): r is string => !!r)
-    if (!roots.length || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
+    if (!roots.length || !Array.isArray(files) || !files.length) throw new Error('That file is not one the browser staged for this Bot')
     return files.map((f) => {
       try {
         if (typeof f !== 'string' || !path.isAbsolute(f) || fs.lstatSync(f).isSymbolicLink()) throw new Error('x')

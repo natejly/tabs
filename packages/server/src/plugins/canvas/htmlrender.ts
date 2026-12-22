@@ -1,4 +1,3 @@
-const IMG_MAX = 10 * 1_048_576
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' }
 const REMOTE = /^([a-z][a-z0-9+.-]*:|\/\/|#)/i
 // src="x" and CSS url(x): the only places a page can load a picture from.
@@ -8,17 +7,19 @@ const REF = /(\bsrc\s*=\s*)(["'])([^"']+)\2|(url\()(["']?)([^)"']+)\5\)/gi
 export type ImageLoader = (path: string) => { mime: string; bytes: Buffer } | undefined
 export const mimeOf = (name: string): string | undefined => MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()]
 
-/** Replaces every relative image reference with a data: URI of that file (the page runs sandboxed with no way to fetch files). Unresolved or oversized ones stay and are listed. */
-export function embedImages(html: string, load: ImageLoader): { html: string; embedded: number; missing: string[] } {
+/** Replaces every relative image reference with a data: URI of that file (the page runs sandboxed with no way to fetch files). A picture has no size limit of its own; one that is unresolved, or would push the page past `max` bytes (what the store can hold), stays as written and is listed. */
+export function embedImages(html: string, load: ImageLoader, max = Infinity): { html: string; embedded: number; missing: string[] } {
   const missing: string[] = []
-  let embedded = 0
+  let embedded = 0, size = html.length
   const out = html.replace(REF, (all, a, q, p1, b, q2, p2) => {
     const p = String(p1 ?? p2).trim()
     if (REMOTE.test(p)) return all
     let img: ReturnType<ImageLoader>
     try { img = load(p) } catch { img = undefined }
-    if (!img || img.bytes.length > IMG_MAX) { missing.push(p); return all }
+    const adds = img ? Math.ceil(img.bytes.length / 3) * 4 + img.mime.length + 13 : 0 // base64 plus `data:;base64,`
+    if (!img || size + adds > max) { missing.push(p); return all }
     embedded++
+    size += adds
     const uri = `data:${img.mime};base64,${img.bytes.toString('base64')}`
     return a ? `${a}${q}${uri}${q}` : `${b}${q2}${uri}${q2})`
   })

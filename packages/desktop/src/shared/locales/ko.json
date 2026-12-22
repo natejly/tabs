@@ -1683,7 +1683,7 @@
  "How often it looks.": "확인하는 주기입니다.",
  "How rarely-used tools are loaded": "자주 쓰지 않는 도구를 불러오는 방식",
  "How see-through the glass is. Lower shows more of the desktop.": "유리가 얼마나 비치는지 정합니다. 낮을수록 데스크탑이 더 많이 보입니다.",
- "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.": "브라우저 탭 녹화의 부드러움입니다. 탭 메뉴에서 Shift를 누른 채 스크린샷 캡처를 클릭하거나 화면 녹화를 선택하세요. MP4로 저장되며(MP4를 사용할 수 없으면 WebM), 최대 50 MiB입니다.",
+ "How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 1 GiB.": "브라우저 탭 녹화의 부드러움입니다. 탭 메뉴에서 Shift를 누른 채 스크린샷 캡처를 클릭하거나 화면 녹화를 선택하세요. MP4로 저장되며(MP4를 사용할 수 없으면 WebM), 최대 1 GiB입니다.",
  "How the Commit dialog words the commit message and the pull request title and description it writes.": "커밋 대화상자가 커밋 메시지와, 함께 작성하는 풀 리퀘스트 제목 및 설명의 문체를 정하는 방식입니다.",
  "How to tell me": "알리는 방법",
  "How to tell me about coding sessions": "코딩 세션을 알리는 방법",

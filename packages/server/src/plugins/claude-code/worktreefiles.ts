@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { Readable } from 'node:stream'
 import { readEnv, repoExecPairs } from './git.js'
 
 /** The Files view's reads, all confined to one session worktree. A path is a relative, `..`-free string; it is resolved with realpath and must stay inside the worktree's own realpath (a symlink out, or a path through one, is refused). `.git` and secret files/folders are never served. */
@@ -177,7 +178,6 @@ export function readFile(c: Confine, rel: string): Preview {
 }
 
 export const MAX_RANGE = 1024 * 1024
-export const MAX_RAW = 64 * 1024 * 1024
 /** Previewable media by extension; anything else is not served raw. */
 export const MEDIA_MIME: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif', apng: 'image/apng', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
@@ -219,13 +219,28 @@ function toPng(bytes: Buffer, ext: string): Buffer {
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
-/** The bytes of an image, video or audio file (by extension) up to MAX_RAW, with its content type. */
-export function readRaw(c: Confine, rel: string, anyType = false): { bytes: Buffer; mime: string } {
+const rawMime = (rel: string, anyType: boolean): string => {
   const mime = MEDIA_MIME[path.extname(rel).slice(1).toLowerCase()] ?? (anyType ? 'application/octet-stream' : undefined) // anyType: a download of any file the tree may read
   if (!mime) throw new FileRefused(400, 'No preview for this kind of file')
+  return mime
+}
+const CONVERTED = new Set(['image/heic', 'image/heif', 'image/tiff'])
+/**
+ * An image, video or audio file (by extension), or any file as a download, for a response body. Streamed from the checked descriptor, so there is no size limit and memory stays
+ * at one chunk; only the picture formats the app cannot draw are read whole, to convert them.
+ */
+export function streamRaw(c: Confine, rel: string, anyType = false): { body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer>; mime: string; size: number } {
+  const mime = rawMime(rel, anyType)
+  if (!anyType && CONVERTED.has(mime)) { const r = readRaw(c, rel); return { body: new Uint8Array(r.bytes), mime: r.mime, size: r.bytes.length } }
+  const { fd, size } = openChecked(c, rel, fs.constants.O_RDONLY)
+  return { body: Readable.toWeb(fs.createReadStream('', { fd, autoClose: true })) as ReadableStream<Uint8Array>, mime, size }
+}
+
+/** The bytes of an image, video or audio file (by extension), whole in memory, with its content type. Responses use `streamRaw`. */
+export function readRaw(c: Confine, rel: string, anyType = false): { bytes: Buffer; mime: string } {
+  const mime = rawMime(rel, anyType)
   const { fd, size } = openChecked(c, rel, fs.constants.O_RDONLY)
   try {
-    if (size > MAX_RAW) throw new FileRefused(413, `Too large to preview (over ${MAX_RAW / 1024 / 1024} MB)`)
     const bytes = Buffer.alloc(size)
     fs.readSync(fd, bytes, 0, size, 0)
     if (!anyType && (mime === 'image/heic' || mime === 'image/heif' || mime === 'image/tiff')) return { bytes: toPng(bytes, path.extname(rel)), mime: 'image/png' }

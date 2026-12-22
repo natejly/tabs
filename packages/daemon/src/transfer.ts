@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, open, readdir, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES } from '@boathouse/protocol'
+import { TRANSFER_CHUNK_BYTES } from '@boathouse/protocol'
 
 /**
  * Daemon side of a chunked upload: bytes are appended to `<target>.partial-<transferId>` (same directory, so the final rename is
@@ -84,7 +84,6 @@ export function createTransfers(o: TransfersOpts = {}) {
         const fail = async (message: string): Promise<ChunkOutcome> => { await drop(c.transferId, partial); return { kind: 'error', message } }
         const { offset, total, bytes } = c
         if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(total) || offset < 0 || total < 0) return { kind: 'error', message: 'Bad chunk offset' }
-        if (total > MAX_FILE_BYTES) return fail('File exceeds the 100 MiB limit')
         if (bytes.length > TRANSFER_CHUNK_BYTES) return { kind: 'error', message: 'Chunk is larger than 1 MiB' }
         if (offset + bytes.length > total) return fail('Chunk runs past the size the upload declared')
         let held = await heldBytes(partial)

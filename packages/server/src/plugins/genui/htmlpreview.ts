@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { CdpEvent } from '../boathouse-browser/session.js'
 
-export const MAX_HTML = 25 * 1024 * 1024, MAX_SHOT_H = 4000, MAX_LINES = 20
+export const MAX_SHOT_H = 4000, MAX_LINES = 20
 const WAIT_MS = 10_000
 
 /** Console and page errors from the CDP events of one tab, as short lines; repeats are folded and the list is capped. */
@@ -74,7 +74,6 @@ export const htmlPreviewTool: ToolDef = {
   summary: (i) => `Preview HTML (${String(i.html ?? '').length} chars)`,
   async run(i, c) {
     const html = str(i.html, 'html')
-    if (Buffer.byteLength(html) > MAX_HTML) throw new Error(`The page is too large (max ${MAX_HTML / 1024 / 1024} MiB)`)
     const width = Math.min(1920, Math.max(320, Math.round(Number(i.width) || 800)))
     const r = await renderHtml(html, { width, dark: i.theme === 'dark' })
     c.attach?.([{ mediaType: 'image/png', dataBase64: r.png }])
