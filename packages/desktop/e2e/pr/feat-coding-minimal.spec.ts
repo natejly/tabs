@@ -125,12 +125,13 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   await expect(tab.locator('.ct-head').getByRole('button', { name: /Stop|Hide tool calls|Keyboard shortcuts|More actions/ })).toHaveCount(0) // Stop lives in the composer now (#1172), not the header
   // tool calls stay in the transcript
   await expect(tab.locator('.tl-entry')).toHaveCount(1) // a work row, not the old .ct-tool (#1153)
-  // the transcript text and the message box are the chat's size (--fs-3)
+  // the transcript text and the message box are a Bot chat's reading size (.chat .assistant, 15px)
   const sizes = await page.evaluate(() => {
-    const probe = document.createElement('div'); probe.className = 'assistant'; probe.textContent = 'x'; document.body.appendChild(probe)
+    const wrap = document.createElement('div'); wrap.className = 'chat'; wrap.style.cssText = 'position:absolute;visibility:hidden'
+    const probe = document.createElement('div'); probe.className = 'assistant'; probe.textContent = 'x'; wrap.appendChild(probe); document.body.appendChild(wrap)
     const fs = (el: Element | null) => (el ? getComputedStyle(el).fontSize : '')
     const out = { chat: fs(probe), text: fs(document.querySelector('.ct-text')), box: fs(document.querySelector('.ct-composer textarea')) }
-    probe.remove()
+    wrap.remove()
     return out
   })
   expect(sizes.text).toBe(sizes.chat); expect(sizes.box).toBe(sizes.chat)
