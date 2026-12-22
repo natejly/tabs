@@ -9,6 +9,7 @@ import { CertDetails } from './CertDetails'
 import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
+import { useViewActive } from './KeepAlive'
 import { botStyleOf } from '../lib/botColor'
 import { HAND_MIME, attachPage, registerWebView } from '../lib/pageAttach'
 import { pageContextOf } from '../lib/pageContext'
@@ -259,9 +260,13 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const openBookmark = (u: string, how: BookmarkOpen) => { if (how === 'same') go(u); else openFromOmnibox(tab.botId, u, how, tab.id) } // the bookmarks bar: a click goes here, ⌘-click behind
   const focusedRef = useRef(focused)
   focusedRef.current = focused
+  // In front in a view that is itself hidden (the Bot's tab behind a pinned site): its keys and menu commands belong to the page on screen, not to it.
+  const keys = useViewActive() && focused
+  const keysRef = useRef(keys)
+  keysRef.current = keys
   // Swipe and the mouse's Back/Forward buttons (main/window.ts) step the tab in front.
   useEffect(() => window.desktop.web?.onNav((d) => {
-    if (!focusedRef.current) return
+    if (!keysRef.current) return
     const el = wv.current as unknown as { goBack(): void; goForward(): void; stop(): void; reloadIgnoringCache(): void; print(): void; getWebContentsId(): number } | null
     try {
       if (d === 'back') el?.goBack(); else if (d === 'forward') el?.goForward()
@@ -443,7 +448,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     try { e.hard ? (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() : wv.current?.reload() } catch { /* not ready */ }
   }), [tab.id])
   useEffect(() => {
-    if (!focused) return
+    if (!keys) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && loading && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !finding && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) { try { wv.current?.stop() } catch { /* not ready */ } return } // Esc stops a load (Chrome); a forwarded page Esc arrives only while loading (main/web.ts)
       if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h' && modOnly(e, mac)) { e.preventDefault(); emit('new-tab'); return } // ⌘⇧H: Home (the New tab page)
@@ -463,7 +468,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     }
     window.addEventListener('keydown', onKey, true) // capture: KeyNav also binds ⌘L (focus composer) and ⌘F (search) and skips events already handled
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [focused, loading, finding, openFind, openAddr])
+  }, [keys, loading, finding, openFind, openAddr])
   useEffect(() => { if (focused && !webStart && !fsrc) openAddr() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- a blank page asks where to go
 
   const runFind = (q: string, forward = true, next = false) => {
