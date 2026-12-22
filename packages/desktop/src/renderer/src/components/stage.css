@@ -24,6 +24,7 @@
 .stage-body { flex: 1; min-height: 0; position: relative; }
 .stage-item { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .stage-item.kept { visibility: hidden; pointer-events: none; } /* a parked page: mounted at full size, never display:none, so it keeps its state */
+.stage-item.kept * { visibility: hidden !important; } /* visibility is only inherited: a descendant that sets it back to visible would be drawn over the page in front, at full size and on top when the parked page comes later in the strip */
 .stage-item-x { position: absolute; z-index: 3; top: var(--s-1); right: var(--s-1); opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
 .stage-item:is(:hover, :focus-within) > .stage-item-x { opacity: 1; }
 
