@@ -28,6 +28,8 @@ test('Freefall is off by default, turns on in Labs, and /freefall posts a run ca
     expect(off.status).toBe(403)
     expect(((await (await call(env, 'GET', '/api/freefall/runs')).json()) as { runs: unknown[] }).runs).toEqual([])
 
+    await openBotChat(page, 'Bot 11') // first, so closing Settings lands back in this chat
+
     // Settings > Labs: the switch is there, off, and turns it on.
     await openSettingsPage(page, 'Labs')
     const row = page.locator('[data-setting="labs.freefall"]')
@@ -40,7 +42,8 @@ test('Freefall is off by default, turns on in Labs, and /freefall posts a run ca
 
     // The owner's command, typed in the Bot's own chat.
     await page.getByRole('button', { name: 'Close settings' }).click()
-    await openBotChat(page, 'Bot 11')
+    const composer = page.locator('.composer textarea[placeholder^="Message Bot 11"]')
+    if (!(await composer.waitFor({ timeout: 5000 }).then(() => true, () => false))) await openBotChat(page, 'Bot 11')
     await send(page, '/freefall e2e ff press the button')
     const chat = page.locator(`${SHOWN_CHAT} .transcript:visible`)
     const card = chat.getByLabel('Freefall run')
