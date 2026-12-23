@@ -98,6 +98,20 @@ test('chatprefs: a phone can read but never write; a model that is not usable is
   } finally { cleanup() }
 })
 
+test('chatprefs: a newer Claude id the list does not name yet (Opus 5.6, a later 5.9) is accepted and reaches the turn', async () => {
+  const { ctx, fake, app, cleanup } = setup()
+  try {
+    const a = ctx.agents.ensureMain()
+    for (const [n, model] of [[1, 'claude-cli:claude-opus-5-6'], [2, 'claude-cli:claude-opus-5-9']] as const) {
+      const r = await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model }) })
+      assert.equal(r.status, 200, model)
+      assert.equal(((await r.json()) as ChatPrefsView).usable, undefined, 'not shown as dead')
+      await turn(ctx, a.id, n)
+      assert.equal(fake.calls.at(-1)!.model, model)
+    }
+  } finally { cleanup() }
+})
+
 test('chatprefs: deleting the Bot deletes its picks', async () => {
   const { ctx, app, cleanup } = setup()
   try {

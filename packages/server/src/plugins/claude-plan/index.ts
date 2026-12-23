@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
+import { addClaudeModelSource, anthropicModelsSource, idsFromCliModels } from '../../providers/claudeModels.js'
 import { setCliClient } from '../../providers/cliclient.js'
 import { setCliProvider } from '../../providers/keys.js'
+import { folderCaps } from '../claude-code/caps.js'
 import { setClaudeCliState } from '../claude-code/clistate.js'
 import type { PluginManifest } from '../types.js'
 import { createCliClient } from './client.js'
@@ -32,7 +34,10 @@ const claudePlan: PluginManifest = {
     client = createCliClient({ enabled: () => planConfig(ctx).enabled, prewarmOn: () => planConfig(ctx).prewarm, bin: defaultBin, onAuth: noteAuth, onLimit: noteLimit })
     setCliClient(client)
     setCliProvider(async (c) => ({ enabled: planConfig(c).enabled, state: (await claudeStatus(c)).state }))
-    return () => { stop(); cancelSignin(); setCliClient(undefined) }
+    // The Bot chat picker's Claude models: the CLI's own list (an idle query, no model call, cached in caps.ts), plus the models endpoint when the server has a key.
+    const offCli = addClaudeModelSource('claude-cli', async (c) => idsFromCliModels((await folderCaps(c)).models ?? []))
+    const offApi = addClaudeModelSource('anthropic-api', anthropicModelsSource())
+    return () => { stop(); cancelSignin(); setCliClient(undefined); offCli(); offApi() }
   },
   // From the cache only: /health must never wait on a process. Nothing is reported while the backend is off.
   health: (ctx) => {
