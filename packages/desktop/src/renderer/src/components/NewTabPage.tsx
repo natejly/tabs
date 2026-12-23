@@ -16,10 +16,12 @@ import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { codeApi } from '../plugins/claude-code/api'
 import { terminalsApi } from '../plugins/coding/api'
+import { PEEK_MS, useScreenPeek } from '../plugins/computer/useScreenPeek'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { BookmarksBar } from './BookmarksBar'
 import { Favicon } from './Favicon'
 import { FileThumb } from './FileThumb'
+import { useViewActive } from './KeepAlive'
 import { Button } from '../ui'
 import { Icon, type IconName } from './icons'
 import { TabIcon } from './TabIcon'
@@ -78,7 +80,6 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     api.library({ limit: 200, agentId: botId }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
-    if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
     codeApi.sessions().then((l) => { if (!dead) setPinnedSessions(l.filter((x) => x.pinnedAt && !x.settledAt).map((x) => ({ id: x.id, botId, title: x.title, status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt, pinnedAt: x.pinnedAt! }))) }).catch(() => {})
     // The scan runs while the page is open: lsof is cheap and the route answers [] when discovery is off.
     const scan = () => {
@@ -90,6 +91,17 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
     return () => { dead = true; clearInterval(poll) }
   }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Whether the Bot's computer is on, asked again while the page is showing so its row and preview follow it. GET /box only reads the state: it never starts the computer.
+  const viewActive = useViewActive()
+  const hasBox = !!owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))
+  useEffect(() => {
+    if (!hasBox || !viewActive) return
+    let dead = false
+    const look = () => { if (!document.hidden) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {}) }
+    look()
+    const poll = setInterval(look, PEEK_MS)
+    return () => { dead = true; clearInterval(poll) }
+  }, [botId, hasBox, viewActive])
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
     const current = ask() // also cancels any lookup still out for an earlier keystroke
@@ -115,6 +127,8 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     ]
     return { screens: boxExists(boxState) ? [{ botId, name: owner.name, state: boxState === 'running' ? 'running' : 'stopped' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxState, botId])
+  // The listed screen's preview: only while it is running and this page is the one showing.
+  const peek = useScreenPeek(botId, viewActive && computer?.screens[0]?.state === 'running')
   const codingOn = useDesktopPlugins().enabled.includes('coding') // the Start coding session button: coding is on, and the owner is a Bot (not a crew)
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const terminalOn = useDesktopPlugins().enabled.includes('claude-code') // owner shells come from that plugin
@@ -182,8 +196,8 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
               {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
               {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-prev${at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
               {!s.rows.length && s.empty && <p className="ntp-hint">{s.empty}</p>}
-              {s.layout === 'list' && s.rows.length > 0 && <div className="ntp-list">{s.rows.map((r) => (
-                <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} data-testid={r.id === 'startcode' ? 'ntp-start-coding' : undefined} {...common(r)}>
+              {s.layout === 'list' && s.rows.length > 0 && <div className="ntp-list">{s.rows.map((r) => {
+                const line = <>
                   <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
                   <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
                   {r.alias && <span className="ntp-alias">{r.alias}</span>}
@@ -196,8 +210,16 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
                   </>}
                   {r.id.startsWith('remote-') && r.url && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = remoteOf(r.id); if (v?.forwardId) api.unforwardPort(v.forwardId).then(() => setRemote((l) => l.map((x) => (x === v ? { ...x, localPort: undefined, forwardId: undefined } : x)))).catch(() => {}) }}>{t('Unforward')}</Button>}
                   {at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
-                </div>
-              ))}</div>}
+                </>
+                // The Bot's screen row carries its preview on the page's own Computer list (not in typed results): one entry, and a still image, so nothing typed or clicked reaches the screen.
+                const shot = !text.trim() && s.id === 'computer' && r.act.do === 'screen' && r.act.botId === botId ? peek : null
+                return shot
+                  ? <div key={r.id} className={`ntp-row ntp-peek-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
+                      <div className="ntp-row-line">{line}</div>
+                      <span className="ntp-peek" data-testid="ntp-screen-preview" style={{ aspectRatio: `${shot.width} / ${shot.height}` }}><img src={shot.url} alt="" draggable={false} /></span>
+                    </div>
+                  : <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} data-testid={r.id === 'startcode' ? 'ntp-start-coding' : undefined} {...common(r)}>{line}</div>
+              })}</div>}
             </section>
           ))}
           {!sections.length && <p className="ntp-none" role="presentation">{t('Nothing matches.')}</p>}
