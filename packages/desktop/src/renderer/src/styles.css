@@ -158,6 +158,8 @@
   --set-nav-w: 240px; --set-content-w: 896px; --set-header-h: 48px; --set-sec-title: 16px; --set-row-title: 14px;
   --set-select-w: 160px; --set-select-w-wide: 224px; --set-slider-w: 208px; --set-pulse: 650ms;
   --col-w: 960px;
+  /* In-chat visual items (live page card, UI card): the inset between the frame and what it holds, and the height of its header row. One place, so the frames stay equally thin. */
+  --frame-pad: var(--s-2); --frame-head-h: var(--row-h-medium);
   --bot: #8e8cf8; --bot-contrast: #0b0b10; --bot-tint: color-mix(in srgb, var(--bot) 22%, transparent); --bot-ring: color-mix(in srgb, var(--bot) 40%, transparent); /* per-Bot color: lib/botColor.ts overrides these on .app; lavender until then */
   --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
   color-scheme: dark;

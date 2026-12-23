@@ -5,10 +5,11 @@ import { botWebCtl, useBotWeb, type BotWebEntry } from '../../lib/botWeb'
 import { pendingFor, useBrowserStates } from '../../lib/browserStates'
 import { usePendingApprovals } from '../../lib/botApprovals'
 import { feedSend, useBrowserFeed } from '../../lib/browserFeed'
+import type { BrowserState } from '../../lib/browserTab'
 import { CARD_FRAME_MS } from '../../lib/browserPeek'
 import { addrParts } from '../../lib/browserTab'
 import { presentTense } from '../../lib/browserTabs'
-import { pageActed, pageExpanded, pageItemId, pageState, PAGE_STATE_LABEL } from '../../lib/pageCard'
+import { pageActed, pageExpanded, pageItemId, pageShown, pageState, PAGE_STATE_LABEL, type PageState } from '../../lib/pageCard'
 import { stageDispatch } from '../../lib/stage'
 import { Avatar, Button } from '../../ui'
 import './pagecard.css'
@@ -16,7 +17,7 @@ import { useViewActive } from '../../components/KeepAlive'
 import { t } from '../../../../shared/i18n'
 
 const frames = new Map<string, string>() // the last still per page, so a card that remounts (switching chats) or folds keeps its picture
-const THUMB_PX = 640 // bitmap width: the card shows it at most 320 CSS px wide, so 2x
+const THUMB_PX = 480 // bitmap width: the card shows it at most 240 CSS px wide, so 2x
 
 /** A page still, shrunk to a small JPEG. */
 async function shrink(dataUrl: string): Promise<string> {
@@ -75,18 +76,26 @@ function openPage(_ownerId: string, e: BotWebEntry): void {
 /**
  * One live card per Bot page, in the chat: the page's still, its title and site, the Bot's face and a state line (Driving, Your turn, Needs you, Done), with Open and Take over.
  * It follows the page in place as the Bot navigates (the title and thumbnail change, no new card), and folds to one line when Done. Page text is page data: text only.
+ * An Idle page renders nothing (no card, no wrapper); this stays mounted, so the card is back the moment the page is active again.
  */
 function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const { agents } = useApp()
   const bot = agents.find((a) => a.id === e.agentId)
-  const name = bot?.name ?? 'The Bot'
-  const { pages } = useBotWeb()
   const { done } = useBrowserStates()
   const { state, live } = useBrowserFeed(e.agentId, true)
   const needs = !!pendingFor(usePendingApprovals(), e.agentId)
   const acted = pageActed(e, state?.tabId)
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
   const st = pageState({ held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
+  return pageShown(st) ? <PageCardView e={e} ownerId={ownerId} st={st} state={state} live={live} acted={acted} tab={tab} /> : null
+}
+
+/** The card itself: its own component so the on-screen observer and the thumbnail capture start when the card appears. */
+function PageCardView({ e, ownerId, st, state, live, acted, tab }: { e: BotWebEntry; ownerId: string; st: PageState; state: BrowserState | undefined; live: boolean; acted: boolean; tab: string | undefined }) {
+  const { agents } = useApp()
+  const bot = agents.find((a) => a.id === e.agentId)
+  const name = bot?.name ?? 'The Bot'
+  const { pages } = useBotWeb()
   const open = pageExpanded(st)
   const [ref, visible] = useOnScreen()
   const thumb = useThumb(e.key, open && visible)
@@ -100,7 +109,7 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const give = () => feedSend(e.agentId, { t: 'control', on: false, ...(tab ? { tab } : {}) })
   const face = bot ? <Avatar agent={bot} size={20} /> : null
   return (
-    <section ref={ref} className="pc bot-scope" style={botStyleOf(bot)} data-testid="page-card" data-state={st} data-page={e.key} aria-label={`${name}’s page`}>
+    <section ref={ref} className="pc bot-item bot-scope" style={botStyleOf(bot)} data-testid="page-card" data-state={st} data-page={e.key} aria-label={`${name}’s page`}>
       <header className="pc-head">
         {face}
         <span className="pc-title truncate">{title}</span>
@@ -127,7 +136,6 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
 /** The cards for these Bots' pages (a Bot's chat: itself; a crew's: its members). `ownerId` is the chat's own id, where the panel opens. */
 export function BotPageCards({ botIds, ownerId }: { botIds: readonly string[]; ownerId: string }) {
   const { entries } = useBotWeb()
-  const mine = entries.filter((e) => botIds.includes(e.agentId))
-  if (!mine.length) return null
-  return <div className="pc-list bot-item">{mine.map((e) => <PageCard key={e.key} e={e} ownerId={ownerId} />)}</div>
+  // No wrapper: each card is its own item of the transcript column, so a chat whose pages are all Idle leaves nothing (and no gap) behind.
+  return <>{entries.filter((e) => botIds.includes(e.agentId)).map((e) => <PageCard key={e.key} e={e} ownerId={ownerId} />)}</>
 }
