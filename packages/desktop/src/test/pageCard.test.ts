@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { countPages, pageActed, pageExpanded, pageState } from '../renderer/src/lib/pageCard'
+import { countPages, pageActed, pageExpanded, pageShown, pageState } from '../renderer/src/lib/pageCard'
 
 const base = { held: false, needs: false, working: false, done: false, acted: true }
 
@@ -13,8 +13,8 @@ test('pageState: Your turn beats Needs you beats Driving; Done only when nothing
   assert.equal(pageState({ ...base, done: true, working: true }), 'driving') // a new run clears Done
 })
 
-test('pageState: control and approvals land on the page the Bot acted on; its other pages stay Done or Idle', () => {
-  assert.equal(pageState({ ...base, acted: false, held: true }), 'idle')
+test('pageState: approvals land on the page the Bot acted on; its other pages stay Done or Idle. A held page is Your turn wherever the Bot last acted', () => {
+  assert.equal(pageState({ ...base, acted: false, held: true }), 'yours')
   assert.equal(pageState({ ...base, acted: false, needs: true, working: true }), 'idle')
   assert.equal(pageState({ ...base, acted: false, working: true, done: true }), 'idle')
   assert.equal(pageState({ ...base, acted: false, done: true }), 'done')
@@ -22,8 +22,12 @@ test('pageState: control and approvals land on the page the Bot acted on; its ot
   assert.equal(pageState({ ...base, done: true, needs: true }), 'needs')
 })
 
-test('pageExpanded: live states show the thumbnail, Done and Idle fold to a line', () => {
+test('pageExpanded: live states show the thumbnail, Done folds to a line', () => {
   assert.deepEqual((['driving', 'yours', 'needs', 'done', 'idle'] as const).map(pageExpanded), [true, true, true, false, false])
+})
+
+test('pageShown: an Idle page has no card; every other state keeps one', () => {
+  assert.deepEqual((['driving', 'yours', 'needs', 'done', 'idle'] as const).map(pageShown), [true, true, true, true, false])
 })
 
 test('pageActed: the feed tab id is t<guest id>; unknown on either side counts as acted', () => {
