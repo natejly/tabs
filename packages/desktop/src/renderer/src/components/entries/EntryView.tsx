@@ -5,7 +5,7 @@ import { ProviderLogo } from '../ProviderLogo'
 import { NEEDS_UNATTENDED_MODEL, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@boathouse/protocol'
 import { BackgroundModelFix } from '../BackgroundModelFix'
 import { type ReactNode, memo, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { api } from '../../api'
+import { api, ApiError } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { backgroundClick } from '../../lib/openClick'
 import { answerText, showsQuote } from '../../lib/replies'
@@ -14,7 +14,7 @@ import { editQueued } from '../../lib/queuedEdit'
 import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { clipLong } from '../../lib/clipLong'
-import { isQueuedSend, isWaitingSend, sendChipText, useSendMode } from '../../lib/sendState'
+import { answeredAfter, isQueuedSend, isWaitingSend, sendChipText, useSendMode } from '../../lib/sendState'
 import { pendingActions, usePending } from '../../lib/pendingSends'
 import { QuoteLine, useChatSelect, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
@@ -246,7 +246,7 @@ function UserText({ text }: { text: string }) {
 /** What the server did with a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
 function useSendInfo(entry: Entry, unsent?: boolean) {
   const mode = useSendMode(entry.entryId)
-  const answered = useChatSelect((entries) => { const i = entries.findIndex((e) => e.entryId === entry.entryId); return i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming) })
+  const answered = useChatSelect((entries) => answeredAfter(entries, entry.entryId))
   return { unsent, mode, answered } // what the server did (reply mode, entry flags), never a client guess
 }
 
@@ -301,7 +301,8 @@ function UserReactions({ entry }: { entry: Entry }) {
 function QueuedActions({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   const [busy, setBusy] = useState(false)
   if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && (entry.body.queued || entry.body.steering) })) return null
-  const go = (action: 'now' | 'cancel' | 'remove') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
+  // 409: no longer waiting (a turn already took it up); the server settles the bubble's flags, so nothing to report and nothing is sent twice.
+  const go = (action: 'now' | 'cancel' | 'remove') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch((e) => { if (!(e instanceof ApiError && e.status === 409)) notifyError(e) }).finally(() => setBusy(false)) }
   return (
     <div className="queued-actions" role="group" aria-label={t('Waiting to send')}>
       <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={() => go('now')}>{t('Send now')}</Button>

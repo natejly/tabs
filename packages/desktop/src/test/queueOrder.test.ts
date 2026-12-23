@@ -30,3 +30,19 @@ test('a steer typed into the running turn stays last until the model reads it', 
   const read = { entryId: 's', seq: 3, updatedSeq: 9, body: { kind: 'user_message', steering: false, deliveredSeq: 5 } } as unknown as Entry
   assert.equal(ids(chatOrder([um('a', 1), read, ai('y', 4), ai('z', 6)])), 'a,y,s,z')
 })
+
+const st = (id: string, seq: number, steering?: boolean, deliveredSeq?: number) => ({ entryId: id, seq, updatedSeq: seq, body: { kind: 'user_message', steering, deliveredSeq } }) as unknown as Entry
+const ack = (id: string, seq: number, replyTo: string) => ({ entryId: id, seq, updatedSeq: seq, body: { kind: 'assistant_text', ack: true, replyTo } }) as unknown as Entry
+
+test('a steer acknowledgement sits right under its message while it waits, never above it like an answer', () => {
+  // steer s sent at 3, its ack at 4, the turn still working (y at 5): s is pinned at the foot and its ack comes with it
+  assert.equal(ids(chatOrder([um('a', 1), ai('x', 2), st('s', 3, true), ack('k', 4, 's'), ai('y', 5)])), 'a,x,y,s,k')
+  // two waiting: each ack under its own message
+  assert.equal(ids(chatOrder([st('s1', 1, true), st('s2', 2, true), ack('k1', 3, 's1'), ai('y', 4)])), 'y,s1,k1,s2')
+})
+
+test('once the turn takes the steer up, its ack follows it to where it landed', () => {
+  assert.equal(ids(chatOrder([um('a', 1), ai('x', 2), st('s', 3, false, 5), ack('k', 4, 's'), ai('y', 5), ai('z', 6)])), 'a,x,y,s,k,z')
+  // an ack whose message is not loaded keeps its own place
+  assert.equal(ids(chatOrder([ai('x', 2), ack('k', 4, 'gone'), ai('y', 5)])), 'x,k,y')
+})
