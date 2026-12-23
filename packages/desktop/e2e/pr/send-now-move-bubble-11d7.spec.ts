@@ -37,6 +37,7 @@ async function queueBehind(env: E, bot: string, text: string) {
 
 /** A running turn with three messages waiting, in this order: one held behind the turn, one typed into it (a steer), one more held behind it. */
 async function queueThree(page: Page, env: E, bot: string) {
+  await page.locator('.rail').waitFor()
   await openBotChat(page, bot)
   await say(page, 'snm seq go')
   await expect(page.locator('.presence')).toBeVisible()
@@ -114,7 +115,8 @@ test.describe('Send now on a waiting message', () => {
     expect(await order(page)).toEqual(['snm seq go', 'snm one', 'snm hold two', 'snm three'])
     await page.unroute('**/api/queued/**')
     await page.waitForTimeout(600) // past the double-press guard
-    await sendNow(page, 'snm hold two').click() // retry
+    await sendNow(page, 'snm hold two').focus() // retry, by keyboard: in a narrow window the error toast still covers the button
+    await page.keyboard.press('Enter')
     await expect(bubbles(page, 'snm hold two')).not.toHaveClass(/queued/)
     await expect(page.locator(`${SHOWN_CHAT} .send-waiting .queued-actions`)).toHaveCount(2)
     expect(await order(page)).toEqual(['snm seq go', 'snm hold two', 'snm one', 'snm three'])
