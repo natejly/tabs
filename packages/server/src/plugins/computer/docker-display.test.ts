@@ -77,6 +77,11 @@ test('screenshot: parses base64, honours maxWidth, rejects bad widths', async ()
   assert.equal(s.calls[0].at(-1), '640')
   assert.deepEqual(await s.d.screenshot('a'), { jpegBase64: 'QUJD', width: 1280, height: 800 })
   await assert.rejects(s.d.screenshot('a', { maxWidth: 4000 }))
+  const p = setup(() => ({ stdout: 'QUJD\n' }))
+  await p.d.screenshot('a', { maxWidth: 480, peek: true })
+  assert.deepEqual(p.execs, []) // a peek is not a use: no box.exec, so nothing starts and the idle stop is not held off
+  await p.d.screenshot('a')
+  assert.deepEqual(p.execs, [':'])
   await assert.rejects(setup(() => ({ code: 1, stderr: 'no x' })).d.screenshot('a'), /Screenshot failed: no x/)
 })
 

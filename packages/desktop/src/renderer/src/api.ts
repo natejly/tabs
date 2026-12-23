@@ -699,6 +699,14 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
     return URL.createObjectURL(await res.blob())
   },
+  /** A preview's look at the screen: a small still as an object URL (revoke it when done), or null when the screen is off. Never starts the Bot's computer and is not counted as use of it. */
+  displayPeek: async (agentId: string): Promise<string | null> => {
+    const conn = await getConnection()
+    const res = await fetch(`${conn.url}/api/agents/${agentId}/display/screenshot?peek=1`, { headers: { authorization: `Bearer ${conn.token}` } })
+    if (res.status === 204) return null
+    if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
+    return URL.createObjectURL(await res.blob())
+  },
   // themes: Open VSX search and install, and the server's themes folder
   openVsxSearch: (q: string, sort: string, offset = 0) => req<{ total: number; offset: number; items: OpenVsxHit[] }>('GET', `/api/themes/openvsx/search?q=${encodeURIComponent(q)}&sort=${sort}&offset=${offset}`),
   openVsxInstall: (ext: string) => req<{ version: string; ids: string[]; skipped: string[] }>('POST', '/api/themes/openvsx/install', { ext }),

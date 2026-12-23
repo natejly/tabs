@@ -33,16 +33,17 @@ function fakeStream() {
 
 const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
 
-async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped'; claude?: FakeClaude } = {}) {
+async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped'; display?: 'ready' | 'asleep'; claude?: FakeClaude } = {}) {
   const m = makeCtx(opts.claude ?? new FakeClaude([]), undefined, [devPlugin])
   const streams: ReturnType<typeof fakeStream>[] = []
   const inputs: DisplayAction[] = []
   let execs = 0
+  const shots: { maxWidth?: number; peek?: boolean }[] = []
   const sb = {
     exec: async () => (execs++, { output: '', exitCode: 0 }), state: async () => opts.state ?? ('running' as const),
     display: {
-      size: { width: 1280, height: 800 }, ensure: async () => { if (opts.ensureThrows) throw new Error('chown failed'); return opts.ensure ?? ('ready' as const) }, status: async () => 'ready' as const,
-      screenshot: async () => ({ jpegBase64: '/9j/', width: 640, height: 400 }), input: async (_i: string, a: DisplayAction) => void inputs.push(a),
+      size: { width: 1280, height: 800 }, ensure: async () => { if (opts.ensureThrows) throw new Error('chown failed'); return opts.ensure ?? ('ready' as const) }, status: async () => opts.display ?? ('ready' as const),
+      screenshot: async (_i: string, o?: { maxWidth?: number; peek?: boolean }) => (shots.push(o ?? {}), { jpegBase64: '/9j/', width: 640, height: 400 }), input: async (_i: string, a: DisplayAction) => void inputs.push(a),
       view: async () => ({ kind: 'rfb' as const, open: async () => { const s = fakeStream(); streams.push(s); return s } }),
     },
   } as unknown as Sandbox
@@ -61,7 +62,7 @@ async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavail
     w.once('error', () => res({ ok: false, code: 0 })) // 0: the server dropped the socket without answering
   })
   const app = createApp(m.ctx, token)
-  return { ...m, agent, token, url, open, settle, streams, inputs, app, execs: () => execs, close: () => (server.closeAllConnections(), server.close(), m.cleanup()) }
+  return { ...m, agent, token, url, open, settle, streams, inputs, shots, app, execs: () => execs, close: () => (server.closeAllConnections(), server.close(), m.cleanup()) }
 }
 
 test('ws auth: missing or wrong token 401, query-string token 400, bad Origin 403, unknown agent 404, container names in the path go nowhere', async () => {
@@ -185,6 +186,19 @@ test('routes: need the owner token; state does not start anything; control and w
     assert.equal(shot.headers.get('content-type'), 'image/jpeg')
     assert.equal(shot.headers.get('cache-control'), 'no-store')
     assert.equal((await s.app.request(`/api/agents/${id}/display/screenshot`, { headers: auth })).status, 429)
+    // A preview's peek has its own clock (it never costs the full screenshot its turn) and tells the screen it is not a use.
+    assert.equal((await s.app.request(`/api/agents/${id}/display/screenshot?peek=1`, { headers: auth })).status, 200)
+    assert.equal((await s.app.request(`/api/agents/${id}/display/screenshot?peek=1`, { headers: auth })).status, 429)
+    assert.deepEqual(s.shots, [{ maxWidth: 640 }, { maxWidth: 480, peek: true }])
+    // A screen that is off answers a peek with nothing (no error for a poller to log) and is never asked for a picture or started.
+    const off = await setup({ state: 'stopped', display: 'asleep' })
+    try {
+      const r = await off.app.request(`/api/agents/${off.agent.id}/display/screenshot?peek=1`, { headers: { authorization: `Bearer ${off.token}` } })
+      assert.equal(r.status, 204)
+      assert.equal((await off.app.request(`/api/agents/${off.agent.id}/display/screenshot`, { headers: { authorization: `Bearer ${off.token}` } })).status, 409)
+      assert.deepEqual(off.shots, [])
+      assert.equal(off.execs(), 0)
+    } finally { off.close() }
     assert.equal((await s.app.request(`/api/agents/nope/display`, { headers: auth })).status, 404)
   } finally { s.close() }
 })
