@@ -271,10 +271,13 @@ test('loop: a queued message can be sent into the running turn now, or kept as N
     assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })).mode, 'queued')
     assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'c', text: 'three', queue: true })).mode, 'queued')
     assert.equal((ctx.tx.get('b')!.body as { queued?: boolean }).queued, true)
-    // Send now: out of the queue, no longer muted, marked as a steer into the running turn
+    // Send now: out of the queue and a normal bubble at once, placed after the newest entry; a second press neither moves it nor sends it twice
     assert.equal(await ctx.loop.queued(main.id, 'b', 'now'), true)
-    const b = ctx.tx.get('b')!.body as { queued?: boolean; steering?: boolean }
-    assert.equal(b.queued, false); assert.equal(b.steering, true)
+    const b = ctx.tx.get('b')!.body as { queued?: boolean; steering?: boolean; deliveredSeq?: number }
+    assert.equal(b.queued, false); assert.equal(b.steering, false)
+    assert.equal(b.deliveredSeq, ctx.tx.get('c')!.seq) // after everything there when it was pressed
+    assert.equal(await ctx.loop.queued(main.id, 'b', 'now'), true)
+    assert.equal((ctx.tx.get('b')!.body as { deliveredSeq?: number }).deliveredSeq, b.deliveredSeq)
     // Don't send: stays in the chat as Not sent, never reaches the Bot
     assert.equal(await ctx.loop.queued(main.id, 'c', 'cancel'), true)
     assert.equal((ctx.tx.get('c')!.body as { unsent?: boolean }).unsent, true)

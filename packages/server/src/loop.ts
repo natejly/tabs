@@ -115,6 +115,8 @@ interface Queued {
   steer?: boolean
   /** Send now (⌘Enter): the steer also cuts the model step in flight, and is taken even before the step's tool calls run. */
   now?: boolean
+  /** Send now already put the owner's bubble in the transcript (see `sentNow`): reading it later must not move it. */
+  placed?: boolean
   /** A spoken turn routed to the fast model: it runs on this model, and only this turn. */
   turnModel?: string
   /** The plugin that supplied `turnModel` (audited as `<id>.escalated`). */
@@ -596,13 +598,13 @@ export class Loop {
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
-    // A steer is waiting on the running turn from the start (`steering`): its bubble shows that at once, and `delivered()` clears it when the model reads it.
+    // A steer is waiting on the running turn from the start (`steering`): its bubble shows that at once, and `delivered()` clears it when the model reads it. One sent with send-now is a normal bubble from the start (see `sentNow`).
     if (initiator !== 'heartbeat' && !req.hidden)
-      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(routed ? { steering: true } : {}), ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
+      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(routed && !req.now ? { steering: true } : {}), ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     if (stoppedEarly) { this.unsent(q); return { dispatched: true, mode: 'queued' } } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
-    if (routed) { q.steer = true; if (req.now) q.now = true }
+    if (routed) { q.steer = true; if (req.now) { q.now = true; q.placed = true } }
     if (sided) { this.startSide({ ...agent, currentSessionId: here }, q, this.liveTurns(agent.id, here)); return { dispatched: true, mode: 'started' } }
     return this.place(agent, q, carry)
   }
@@ -853,8 +855,20 @@ export class Loop {
     const was = q.held || q.steer
     q.held = false
     q.steer = false
-    const e = was ? this.ctx.tx.get(q.messageId) : undefined
-    if (was) this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
+    if (!was || q.placed) return // Send now placed it already: it stays where the owner sent it
+    const e = this.ctx.tx.get(q.messageId)
+    this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
+  }
+
+  /** Send now: the owner's bubble stops waiting at once and sits after the entry that is newest now, a normal bubble on every client. The queue still holds the message as a steer that cuts the step in flight; a Stop before it is read marks it Not sent. */
+  private sentNow(q: Queued): void {
+    q.held = false
+    q.steer = true
+    q.now = true
+    if (q.placed) return
+    q.placed = true
+    const e = this.ctx.tx.get(q.messageId)
+    this.ctx.tx.update(q.messageId, { queued: false, steering: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) })
   }
 
   /** A steer that did not make it into its turn is an ordinary message now: drop the chip. */
@@ -913,16 +927,16 @@ export class Loop {
         return true
       }
       if (waiting.steer && action === 'now') { // already typed into the running turn: just cut the step in flight so it is read now
-        if (!waiting.now) { waiting.now = true; this.save(agentId); this.abortSteer(run.sid, agentId, true) }
+        const cut = !waiting.now
+        this.sentNow(waiting)
+        this.save(agentId)
+        if (cut) this.abortSteer(run.sid, agentId, true)
         return true
       }
       const q = run.queue.splice(i, 1)[0]!
       this.save(agentId)
       if (action === 'cancel') { this.ctx.approvals.withdrawSteer(agentId, messageId); this.unsent(q); this.steerGone(run); this.changed(agentId); return true }
-      this.release(q)
-      q.steer = true
-      q.now = true // "Send now": it cuts the step in flight too
-      this.ctx.tx.update(messageId, { steering: true })
+      this.sentNow(q) // "Send now": it cuts the step in flight too
       await this.place(agent, q, []) // the turn ended meanwhile: place() makes it an ordinary message and starts it
       return true
     }
@@ -938,8 +952,7 @@ export class Loop {
       if ((chat && run.sid !== chat) || !this.mainLive(run.sid)) continue
       const hit = run.queue.filter((q) => q.initiator === 'user' && !q.now)
       for (const q of hit) {
-        if (!q.steer) { q.held = false; q.steer = true; this.ctx.tx.update(q.messageId, { queued: false, steering: true }) }
-        q.now = true
+        this.sentNow(q)
         this.ctx.approvals.steer(agentId, { id: q.messageId, text: q.text }, run.sid)
         this.onSteer(agent, run.turnAt, q, run.sid)
       }

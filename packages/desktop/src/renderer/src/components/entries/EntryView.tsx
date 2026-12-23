@@ -4,7 +4,7 @@ import { rich } from '../../lib/i18nRich'
 import { ProviderLogo } from '../ProviderLogo'
 import { NEEDS_UNATTENDED_MODEL, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@boathouse/protocol'
 import { BackgroundModelFix } from '../BackgroundModelFix'
-import { type ReactNode, memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type ReactNode, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { backgroundClick } from '../../lib/openClick'
@@ -15,8 +15,9 @@ import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { clipLong } from '../../lib/clipLong'
 import { isQueuedSend, isWaitingSend, sendChipText, useSendMode } from '../../lib/sendState'
-import { pendingActions, usePending } from '../../lib/pendingSends'
-import { QuoteLine, useChatSelect, ReactionBar, ReactionPills } from './reactions'
+import { pendingActions, pendingOf, usePending } from '../../lib/pendingSends'
+import { markSentNow, newestSeq, sentNowJustPressed, unmarkSentNow } from '../../lib/sentNow'
+import { ChatEntries, QuoteLine, useChatSelect, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative, formatShort } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
@@ -300,13 +301,20 @@ function UserReactions({ entry }: { entry: Entry }) {
 /** A message waiting for the running turn (queued behind it, or typed into it and not read yet): send it now (cutting the step in flight), or don't send it. No label: the muted bubble already says it waits. */
 function QueuedActions({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   const [busy, setBusy] = useState(false)
+  const chat = useContext(ChatEntries)
   if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && (entry.body.queued || entry.body.steering) })) return null
-  const go = (action: 'now' | 'cancel' | 'remove') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
+  const go = (action: 'cancel' | 'remove') => { if (sentNowJustPressed()) return; setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
+  // Send now: the bubble goes up into the transcript on the press (this row unmounts with it, so a second press cannot happen); a refused or failed request brings it back here, still waiting, to press again.
+  const now = () => {
+    const id = entry.entryId
+    if (sentNowJustPressed() || !markSentNow(id, newestSeq(chat.get(), (e) => !!pendingOf(e)))) return
+    api.queuedAction(entry.agentId, id, 'now').catch((e) => { unmarkSentNow(id); notifyError(e) })
+  }
   return (
     <div className="queued-actions" role="group" aria-label={t('Waiting to send')}>
-      <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={() => go('now')}>{t('Send now')}</Button>
+      <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={now}>{t('Send now')}</Button>
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => go('cancel')}>{t('Don\'t send')}</Button>
-      <Button variant="ghost" size="sm" icon="edit" disabled={busy} aria-label={t('Edit queued message')} onClick={() => { setBusy(true); void editQueued(entry).then((err) => { if (err) notifyError(new Error(err)) }).finally(() => setBusy(false)) }}>{t('Edit')}</Button>
+      <Button variant="ghost" size="sm" icon="edit" disabled={busy} aria-label={t('Edit queued message')} onClick={() => { if (sentNowJustPressed()) return; setBusy(true); void editQueued(entry).then((err) => { if (err) notifyError(new Error(err)) }).finally(() => setBusy(false)) }}>{t('Edit')}</Button>
       <Button variant="ghost" size="sm" icon="trash" disabled={busy} aria-label={t('Remove queued message')} onClick={() => go('remove')}>{t('Remove')}</Button>
     </div>
   )
