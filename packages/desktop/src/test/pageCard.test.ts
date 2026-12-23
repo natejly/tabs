@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { countPages, pageActed, pageExpanded, pageState } from '../renderer/src/lib/pageCard'
+import { countPages, newestPage, pageActed, pageExpanded, pageState } from '../renderer/src/lib/pageCard'
 
 const base = { held: false, needs: false, working: false, done: false, acted: true }
 
@@ -27,13 +27,25 @@ test('pageExpanded: live states show the thumbnail, Done and Idle fold to a line
 })
 
 test('pageActed: the feed tab id is t<guest id>; unknown on either side counts as acted', () => {
-  assert.equal(pageActed({ wc: 7 }, 't7'), true)
-  assert.equal(pageActed({ wc: 7 }, 't8'), false)
-  assert.equal(pageActed({ wc: undefined }, 't8'), true)
-  assert.equal(pageActed({ wc: 7 }, undefined), true)
+  assert.equal(pageActed({ key: 'k', wc: 7 }, 't7'), true)
+  assert.equal(pageActed({ key: 'k', wc: 7 }, 't8'), false)
+  assert.equal(pageActed({ key: 'k', wc: undefined }, 't8'), true)
+  assert.equal(pageActed({ key: 'k', wc: 7 }, undefined), true)
 })
 
 test('countPages: the top rail badge counts only this Bot', () => {
   assert.equal(countPages([{ agentId: 'a' }, { agentId: 'b' }, { agentId: 'a' }], 'a'), 2)
   assert.equal(countPages([], 'a'), 0)
+})
+
+test('pageActed: with the feed tab unknown, only the Bot\'s newest page counts, so an old page from an earlier task never also says Driving', () => {
+  const entries = [{ key: 'amazon', agentId: 'b' }, { key: 'ebay', agentId: 'b' }, { key: 'other', agentId: 'c' }]
+  assert.equal(newestPage(entries, 'b', {}), 'ebay') // no acts yet: the newest page opened
+  assert.equal(newestPage(entries, 'b', { amazon: { at: 2 }, ebay: { at: 1 } }), 'amazon') // the page last clicked or typed on
+  assert.equal(newestPage(entries, 'x', {}), undefined)
+  const newest = newestPage(entries, 'b', { ebay: { at: 5 } })
+  assert.equal(pageActed({ key: 'amazon', wc: 3 }, undefined, newest), false)
+  assert.equal(pageActed({ key: 'ebay', wc: 4 }, undefined, newest), true)
+  assert.equal(pageActed({ key: 'amazon', wc: undefined }, 't4', newest), false)
+  assert.equal(pageActed({ key: 'amazon', wc: 3 }, 't3', newest), true) // a known feed tab always wins
 })

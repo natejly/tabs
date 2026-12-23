@@ -926,7 +926,29 @@ export class Loop {
       await this.place(agent, q, []) // the turn ended meanwhile: place() makes it an ordinary message and starts it
       return true
     }
+    // No run holds it: already taken up (or lost). A bubble still marked waiting is stale: settle it, so Send now can never send it twice.
+    const e = this.ctx.tx.get(messageId)
+    if (e?.agentId === agentId) this.settleWaiting(agentId, e.sessionId, messageId)
     return false
+  }
+
+  /**
+   * Owner messages still marked waiting (`queued`/`steering`) that no run holds: a path took them out without `delivered()` or `unsent()`.
+   * Left alone they stay pinned at the foot as Queued with Send now. One the model read (in this chat's history) becomes a normal bubble; one it never read is Not sent.
+   * Safe against a send in progress: a message is only flagged waiting synchronously with its enqueue (a routed steer needs a live, unstopped run, so sendPrompt never awaits in between).
+   */
+  private settleWaiting(agentId: string, sid: string, only?: string): number {
+    const held = new Set(this.runsOf(agentId).flatMap((r) => [...r.queue, ...(r.turnQ ? [r.turnQ] : [])].map((q) => q.messageId)))
+    const stale = this.ctx.tx.waitingMessages(agentId).filter((e) => e.sessionId === sid && !held.has(e.entryId) && (!only || e.entryId === only))
+    if (!stale.length) return 0
+    const said = new Set(this.ctx.msgs.load(sid).flatMap((m) => (typeof m.content === 'string' ? [m.content] : m.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])))))
+    for (const e of stale) {
+      const text = e.body.kind === 'user_message' ? e.body.text : ''
+      const read = said.has(`<msg id="${e.entryId}"/>`) || (!!text && said.has(text)) || this.ctx.approvals.isTold(e.entryId)
+      this.ctx.tx.update(e.entryId, read ? { queued: false, steering: false } : { queued: false, steering: false, unsent: true })
+    }
+    this.ctx.audit.log('waiting_settled', agentId, { n: stale.length })
+    return stale.length
   }
 
   /** ⌘Enter on an empty box: everything the owner has waiting for the running turn (steers not read yet, and messages held behind it) goes in now, cutting the model step in flight. Returns how many. Idle: 0. */
@@ -1235,8 +1257,9 @@ export class Loop {
         ctx.settings.setTurnModel(agentId, run.sid, null)
         if (this.runs.get(run.sid) === run) this.runs.delete(run.sid)
         this.ctx.approvals.clearSteers(agentId, run.sid)
-        if (run.abort.signal.aborted) run.queue.length = 0 // L6: nothing queued behind a stopped run replays at the next boot
+        if (run.abort.signal.aborted) { run.queue.forEach((q) => this.unsent(q)); run.queue.length = 0 } // L6: nothing queued behind a stopped run replays at the next boot (and its bubbles say Not sent instead of staying Queued)
         this.save(agentId)
+        if (!this.runs.has(run.sid)) try { this.settleWaiting(agentId, run.sid) } catch (e) { log.error('loop', `[loop] settle waiting failed: ${errMsg(e)}`) } // the chat is idle: nothing it shows may still wait
         if (!this.sides.has(agentId) && !this.hasActiveRun(agentId)) ctx.agents.setStatus(agentId, 'idle') // a side turn or another thread still running keeps the Bot busy
         this.changed(agentId)
       }

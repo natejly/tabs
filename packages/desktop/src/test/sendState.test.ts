@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clearSend, isQueuedSend, markSend, pendingSendMode, sendChipText } from '../renderer/src/lib/sendState'
+import { answeredAfter, clearSend, isQueuedSend, markSend, pendingSendMode, sendChipText } from '../renderer/src/lib/sendState'
 import { suggestionText } from '../renderer/src/lib/apps'
 import { humanCron } from '../renderer/src/lib/routines'
 
@@ -37,4 +37,15 @@ test('a routine proposal says its schedule in words, not cron', () => {
   assert.equal(humanCron('0 9 * * 1'), 'Mondays at 9:00 AM')
   assert.match(suggestionText({ kind: 'routine', name: 'x', prompt: 'do x', cron: '0 9 * * 1' } as never), /Schedule: Mondays at 9:00 AM/)
   assert.match(suggestionText({ kind: 'routine', name: 'x', prompt: 'do x', cron: '5 4 1 2 *' } as never), /Schedule: 5 4 1 2 \*/)
+})
+
+test('a steer acknowledgement is not the Bot answering: the steer still says waiting to be read', () => {
+  const s = { entryId: 's', body: { kind: 'user_message' } }
+  const ack = { entryId: 'k', body: { kind: 'assistant_text', streaming: false, ack: true } }
+  const reply = { entryId: 'r', body: { kind: 'assistant_text', streaming: false } }
+  assert.equal(answeredAfter([s, ack], 's'), false)
+  assert.equal(sendChipText({ mode: 'steered', answered: answeredAfter([s, ack], 's') }), 'Steer \u00b7 waiting to be read')
+  assert.equal(answeredAfter([s, ack, { ...reply, body: { ...reply.body, streaming: true } }], 's'), false)
+  assert.equal(answeredAfter([s, ack, reply], 's'), true)
+  assert.equal(answeredAfter([reply, s], 's'), false) // a reply before it does not count
 })

@@ -22,7 +22,7 @@ test.describe('timestamps + short-chat message nav', () => {
       // no visible time; each message keeps it as a tooltip
       await expect(page.locator(`${SHOWN_CHAT} .msg-time`)).toHaveCount(0)
       for (const row of [page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).first(), page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).last()]) {
-        await expect(row).toHaveAttribute('title', /\d{1,2}:\d{2}/)
+        await expect(row).not.toHaveAttribute('title', /.+/) // no row-wide native tooltip: it sat over the bubble text (the time is in the hover action bar)
         await expect(row.locator('time')).toHaveCount(0) // the fake reply echoes a clock in its body, so check for the element, not text
       }
       // short chat: nothing scrolls
