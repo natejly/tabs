@@ -3,6 +3,7 @@ import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeSetting } from './themes.js'
 import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
+import { CLAUDE_DEFAULT_ID } from './claudeModels.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
 import type { WorkflowRun } from './workflows.js'
@@ -44,8 +45,8 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
-/** Main model for a fresh install (Opus 5.5). Per-provider defaults live in server providers/models.ts TIERS. */
-export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
+/** Main model for a fresh install. The id lives in claudeModels.ts (the one Claude registry); per-provider tiers in server providers/models.ts. */
+export const DEFAULT_MODEL = `claude-cli:${CLAUDE_DEFAULT_ID}` as const
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */
@@ -3256,6 +3257,7 @@ export * from './plugin.js'
 export * from './codeImport.js'
 export * from './library.js'
 export * from './missions.js'
+export * from './claudeModels.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
