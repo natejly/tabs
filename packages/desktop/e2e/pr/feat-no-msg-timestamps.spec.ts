@@ -19,7 +19,7 @@ async function expectNoTimes(page: Page, scope: Locator) {
   await expect(scope.locator('.transcript time')).toHaveCount(0)
   const rows = scope.locator('[data-nav-msg]')
   expect(await rows.count()).toBeGreaterThanOrEqual(2)
-  for (const row of await rows.all()) await expect(row).toHaveAttribute('title', /\d{1,2}:\d{2}/)
+  for (const row of await rows.all()) await expect(row).not.toHaveAttribute('title', /.+/) // no row-wide native tooltip: it sat over the bubble text (the time is in the hover action bar)
   // outside message bodies (the fake model echoes its prompt, which carries a clock)
   const chrome = await scope.locator('.transcript').evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll('.md').forEach((n) => n.remove()); return c.textContent ?? '' })
   expect(chrome).not.toMatch(CLOCK)

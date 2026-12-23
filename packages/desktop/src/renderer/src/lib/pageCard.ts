@@ -18,8 +18,20 @@ export function pageState(i: { held: boolean; needs: boolean; working: boolean; 
   return i.done && !i.held && !i.working && !i.needs ? 'done' : 'idle'
 }
 
-/** The page the Bot last acted on: its relay tab id (`t<guest id>`) is the feed's `tabId`. True while either side does not know yet (a lone page counts). */
-export const pageActed = (e: Pick<BotWebEntry, 'wc'>, feedTabId: string | undefined): boolean => e.wc === undefined || !feedTabId || `t${e.wc}` === feedTabId
+/**
+ * The page the Bot last acted on: its relay tab id (`t<guest id>`) is the feed's `tabId`. While either side does not know yet, only the Bot's newest page counts (`newestKey`, see `newestPage`):
+ * every page counting made an old page from an earlier task say Driving next to the one the Bot is really on. Without `newestKey` an unknown side counts (a lone page).
+ */
+export const pageActed = (e: Pick<BotWebEntry, 'wc' | 'key'>, feedTabId: string | undefined, newestKey?: string): boolean =>
+  e.wc !== undefined && feedTabId ? `t${e.wc}` === feedTabId : newestKey === undefined || newestKey === e.key
+
+/** The Bot's page it touched last: the newest click or type on it, else the newest page it opened. */
+export function newestPage(entries: readonly Pick<BotWebEntry, 'key' | 'agentId'>[], botId: string, acts: Readonly<Record<string, { at: number } | undefined>>): string | undefined {
+  const mine = entries.filter((e) => e.agentId === botId)
+  let best: string | undefined, at = -1
+  for (const e of mine) { const a = acts[e.key]?.at ?? -1; if (a > at) { at = a; best = e.key } }
+  return best ?? mine.at(-1)?.key
+}
 
 /**
  * Where the page cards go in a chat: just above the answer that closes a turn that did work (the pages were opened before the answer, so the cards come first).

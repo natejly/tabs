@@ -25,6 +25,12 @@ export function isQueuedSend(o: { unsent?: boolean; queued?: boolean }): boolean
 /** The bubble renders muted and marked Queued: held behind the turn (`queued`), waiting for the running turn to read it (`steering`, set the moment it is routed), or sent while the Bot was busy and not stored yet (`pending`). A failed or unsent one is not waiting. */
 export function isWaitingSend(o: { unsent?: boolean; queued?: boolean; steering?: boolean; pending?: boolean; failed?: boolean }): boolean { return !o.unsent && !o.failed && (!!o.queued || !!o.steering || !!o.pending) }
 
+/** A finished Bot reply follows this message. A steer acknowledgement (`ack`) does not count: it is posted before the model reads the message. */
+export function answeredAfter(entries: readonly { entryId: string; body: { kind: string; streaming?: boolean; ack?: boolean } }[], id: string): boolean {
+  const i = entries.findIndex((e) => e.entryId === id)
+  return i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming && !e.body.ack)
+}
+
 export function useSendMode(id: string): SendMode | undefined {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => modes.get(id))
 }

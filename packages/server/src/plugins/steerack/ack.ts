@@ -42,7 +42,7 @@ export async function ack(ctx: Ctx, t: { agentId: string; sessionId: string; sin
     const r = await raceAbort(ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: ctx.vault?.scrubAll?.(user) ?? user, schema: SCHEMA, agentId: t.agentId, sessionId: t.sessionId, source: 'steer_ack', signal: ac.signal }), ac.signal) as { ack?: unknown }
     const text = cleanAck(r?.ack)
     if (!text || ctx.agents.get(t.agentId)?.status === 'idle') return // late: the final answer already landed
-    ctx.tx.add(t.agentId, t.sessionId, { kind: 'assistant_text', text, streaming: false, replyTo: t.messageId })
+    ctx.tx.add(t.agentId, t.sessionId, { kind: 'assistant_text', text, streaming: false, replyTo: t.messageId, ack: true })
   } catch (e) {
     log.debug('steerack', `[steerack] skipped: ${e instanceof Error ? e.message : 'error'}`)
   } finally { clearTimeout(timer) }

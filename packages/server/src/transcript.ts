@@ -82,9 +82,10 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
-  /** Owner messages still marked waiting (`queued` behind a turn, `steering` into one): boot reconcile finds the ones no queue holds. */
-  waitingMessages(): Entry[] {
-    return this.db.prepare("SELECT data FROM entries WHERE kind='user_message' AND (json_extract(data,'$.body.queued')=1 OR json_extract(data,'$.body.steering')=1)").all().map(row)
+  /** Owner messages still marked waiting (`queued` behind a turn, `steering` into one): boot and run-end reconcile find the ones no queue holds. With `agentId`, one Bot's only (index scan). */
+  waitingMessages(agentId?: string): Entry[] {
+    const waiting = "kind='user_message' AND (json_extract(data,'$.body.queued')=1 OR json_extract(data,'$.body.steering')=1)"
+    return (agentId ? this.db.prepare(`SELECT data FROM entries WHERE agent_id=? AND ${waiting}`).all(agentId) : this.db.prepare(`SELECT data FROM entries WHERE ${waiting}`).all()).map(row)
   }
 
   /** Every entry of `kind` whose body.status is one of `statuses`, any age (boot reconcile; no paging window). */

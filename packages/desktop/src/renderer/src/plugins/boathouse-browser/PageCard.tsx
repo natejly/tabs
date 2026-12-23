@@ -8,7 +8,7 @@ import { feedSend, useBrowserFeed } from '../../lib/browserFeed'
 import { CARD_FRAME_MS } from '../../lib/browserPeek'
 import { addrParts } from '../../lib/browserTab'
 import { presentTense } from '../../lib/browserTabs'
-import { pageActed, pageExpanded, pageItemId, pageState, PAGE_STATE_LABEL } from '../../lib/pageCard'
+import { newestPage, pageActed, pageExpanded, pageItemId, pageState, PAGE_STATE_LABEL } from '../../lib/pageCard'
 import { stageDispatch } from '../../lib/stage'
 import { Avatar, Button } from '../../ui'
 import './pagecard.css'
@@ -80,11 +80,11 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const { agents } = useApp()
   const bot = agents.find((a) => a.id === e.agentId)
   const name = bot?.name ?? 'The Bot'
-  const { pages } = useBotWeb()
+  const { pages, entries, acts } = useBotWeb()
   const { done } = useBrowserStates()
   const { state, live } = useBrowserFeed(e.agentId, true)
   const needs = !!pendingFor(usePendingApprovals(), e.agentId)
-  const acted = pageActed(e, state?.tabId)
+  const acted = pageActed(e, state?.tabId, newestPage(entries, e.agentId, acts))
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
   const st = pageState({ held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
   const open = pageExpanded(st)
