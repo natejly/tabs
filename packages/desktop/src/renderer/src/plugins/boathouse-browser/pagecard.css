@@ -1,19 +1,19 @@
-/* The live page card in the chat: flat surface, hairline border, radius 12, no glow. The Bot's face is the only colour on it (Needs you is amber text and dot). */
-.pc-list { display: flex; flex-direction: column; gap: var(--s-2); }
-.pc { box-sizing: border-box; width: 100%; border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
-.pc-head { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: 0 var(--s-3); }
+/* The live page card in the chat: flat surface, hairline border, no glow. The Bot's face is the only colour on it (Needs you is amber text and dot). */
+/* Sized to its content and capped, on the Bot's side of the column: the column is a stretching flex column, so the card has to opt out of filling it. */
+.transcript-col > section.pc, .pc { box-sizing: border-box; align-self: flex-start; width: fit-content; min-width: 0; max-width: min(100%, 440px); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.pc + .pc { margin-top: calc(var(--s-2) - var(--chat-gap, var(--s-4))); } /* a Bot's cards stack 8px apart inside the column's own gap */
+.pc-head { display: flex; align-items: center; gap: var(--s-2); min-height: var(--frame-head-h); padding: 0 var(--frame-pad); }
 .pc-title { flex: 0 1 auto; min-width: 0; font-size: var(--t-13); font-weight: 600; color: var(--text); }
-.pc-site { flex: 1 1 0; min-width: 0; font-size: var(--t-12); color: var(--text-3); }
-.pc-state { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s-2); flex: none; font-size: var(--t-12); font-weight: 500; color: var(--text-2); }
-.pc-site + .pc-state { margin-left: 0; }
+.pc-site { flex: 0 1 auto; min-width: 0; font-size: var(--t-12); color: var(--text-3); }
+.pc-state { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s-1); flex: none; font-size: var(--t-12); font-weight: 500; color: var(--text-2); }
 .pc-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text-3); flex: none; }
 .pc[data-state='driving'] .pc-dot, .pc[data-state='yours'] .pc-dot { background: var(--text); }
 .pc[data-state='needs'] .pc-state { color: var(--warn); }
 .pc[data-state='needs'] .pc-dot { background: var(--warn); }
-.pc[data-state='done'] .pc-dot, .pc[data-state='idle'] .pc-dot { background: transparent; border: var(--hairline) solid var(--text-3); }
-.pc-body { display: flex; flex-wrap: wrap; gap: var(--s-4); padding: var(--s-3); border-top: var(--hairline) solid var(--border); }
-.pc-thumb { position: relative; flex: 0 1 320px; width: 320px; max-width: 100%; aspect-ratio: 16 / 10; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); border: var(--hairline) solid var(--border); display: grid; place-items: center; font-size: var(--t-12); color: var(--text-3); }
+.pc[data-state='done'] .pc-dot { background: transparent; border: var(--hairline) solid var(--text-3); }
+.pc-body { display: flex; flex-wrap: wrap; gap: var(--s-3); padding: var(--frame-pad); border-top: var(--hairline) solid var(--border); }
+.pc-thumb { position: relative; flex: 0 1 240px; width: 240px; max-width: 100%; aspect-ratio: 16 / 10; border-radius: var(--r-mini); overflow: hidden; background: var(--surface-2); border: var(--hairline) solid var(--border); display: grid; place-items: center; font-size: var(--t-12); color: var(--text-3); }
 .pc-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
-.pc-side { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: var(--s-3); }
+.pc-side { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: var(--s-2); }
 .pc-line { font-size: var(--t-13); line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
 .pc-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }
