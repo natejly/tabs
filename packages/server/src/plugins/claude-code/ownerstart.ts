@@ -9,7 +9,7 @@ import { assemble } from './attachmap.js'
 import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { registeredEngine, type EngineStatus } from './engines.js'
-import { SCRATCH_REPO } from '@boathouse/protocol'
+import { CLAUDE_ALIASES, SCRATCH_REPO } from '@boathouse/protocol'
 import { REF_OK } from './git.js'
 import { beginSetup, SETUP_ID } from './wtsetup.js'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
@@ -35,7 +35,8 @@ export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
 
 export type EngineView = CodeEngineView
 
-const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'fable', label: 'Fable' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
+/** Only when the CLI cannot be asked: Default plus the registry's aliases (each always means that family's newest). */
+const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, ...CLAUDE_ALIASES.map((id) => ({ id, label: `${id[0]!.toUpperCase()}${id.slice(1)}` }))]
 /** Each engine probe (a CLI status, the model list) is cut off after this: a hung CLI cannot stall a refresh. */
 export const probeLimit = { ms: 8000 } // a field so a test can shorten it
 const SIGN_IN = 'Sign in to Claude Code in Settings → Models.'

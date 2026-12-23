@@ -1,8 +1,9 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { AnyProviderId, ClaudePlanStatus, CursorStatus, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
-import { PROVIDER_IDS } from '@boathouse/protocol'
+import { isVersionedClaudeId, latestPerFamily, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { listedLocal } from '../plugins/local/index.js'
+import { claudeModelIds } from './claudeModels.js'
 import { describeModel, type CliChatProvider } from './models.js'
 import { noteModels } from './registry.js'
 
@@ -12,7 +13,6 @@ const cacheKey = (ctx: Ctx, p: AnyProviderId) => `${ctx.cfg.dataRoot}:${p}`
 /** Filled by the Claude plan plugin when it loads: its switch and the CLI's sign-in state, from a cache (never blocks long). */
 let cliProvider: (ctx: Ctx) => Promise<{ enabled: boolean; state: ClaudePlanStatus['state'] }> = async () => ({ enabled: false, state: 'not_installed' })
 export const setCliProvider = (fn: typeof cliProvider): void => { cliProvider = fn }
-const CLI_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const CLI_WHY = { off: `Turn on Claude plan in ${SETTINGS_PATHS.claudePlan}`, not_installed: 'Install the claude CLI', signed_out: `Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude`, expired: `Claude sign-in expired: go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude` }
 /** Filled by the ChatGPT plugin when it loads. Empty until then. */
 let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
@@ -51,7 +51,10 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   if (p === 'claude-cli') {
     // No key and no model list call: the owner's CLI login is the only credential, so resolveKey/LIST never run for it.
     const st = await cliProvider(ctx).catch(() => ({ enabled: false, state: 'not_installed' as const }))
-    const rows = CLI_MODELS.flatMap((id) => describeModel(p, id) ?? [])
+    // The list is discovered (claudeModels.ts); a signed-out plan shows the last list or the seed without probing.
+    const { ids } = await claudeModelIds(ctx, { discover: st.enabled && st.state === 'signed_in' })
+    const latest = latestPerFamily(ids)
+    const rows = ids.flatMap((id) => { const m = describeModel(p, id); if (!m) return []; if (latest.has(id)) return { ...m, group: 'latest' as const }; const { hint: _h, ...rest } = m; return { ...rest, group: 'older' as const } })
     if (st.enabled && st.state === 'signed_in') return { id: p, name: NAMES[p], connected: true, source: null, models: rows.map((m) => ({ ...m, pays: 'plan' as const })) }
     const why = !st.enabled ? CLI_WHY.off : st.state === 'signed_in' ? CLI_WHY.off : CLI_WHY[st.state]
     return { id: p, name: NAMES[p], connected: false, source: null, models: [], unavailable: rows.map((m) => ({ ...m, unavailable: why })) }
@@ -67,6 +70,17 @@ export async function usableModels(ctx: Ctx, f?: typeof fetch): Promise<string[]
   const ids = new Set<string>()
   for (const p of list) for (const m of p.models) if (m.pays === 'plan' || p.connected) ids.add(m.id)
   return [...ids]
+}
+/**
+ * A pick is allowed when it is listed, or when it is a well-formed claude-* id on the Claude plan while the plan offers models: the list
+ * is discovery, not an allowlist, and the CLI is the judge of a newer id (claude-opus-5-7) it has not listed yet.
+ */
+export const modelAllowed = (ids: Iterable<string>, model: string): boolean => {
+  const all = ids instanceof Set ? ids as Set<string> : new Set(ids)
+  if (all.has(model)) return true
+  if (!model.startsWith('claude-cli:') || !isVersionedClaudeId(model.slice('claude-cli:'.length))) return false
+  for (const id of all) if (id.startsWith('claude-cli:')) return true
+  return false
 }
 /** The model a first chat can use when Claude cannot run: the first model of the first connected route, in the order ChatGPT, local server, Cursor, Grok. Claude is not a candidate (the caller keeps it while the plan is on). Pure. */
 const ROUTE_ORDER: AnyProviderId[] = ['openai', 'local', 'cursor', 'grok']

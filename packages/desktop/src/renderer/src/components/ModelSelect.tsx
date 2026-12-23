@@ -86,7 +86,7 @@ export function modelLine(list: ProviderInfo[] | null, value: string): string {
   return full.slice(full.indexOf(':') + 1)
 }
 
-/** One dropdown grouped by connected provider. `none` adds a first "Use default" option (value ''). */
+/** One dropdown grouped by connected provider, plus "Custom model id…" for an id the list has not caught up with. `none` adds a first "Use default" option (value ''). */
 export function ModelSelect({ id, list, value, onChange, none, label }: {
   id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string
 }) {
@@ -95,7 +95,7 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
   return (
     <ModelPicker id={id} label={label ?? t('Model')} value={cur} onChange={onChange}
       options={none ? [{ id: '', label: none }] : []}
-      groups={groupModels(list, devMode)} nameOf={modelName(list)} />
+      groups={groupModels(list, devMode)} nameOf={modelName(list)} custom />
   )
 }
 

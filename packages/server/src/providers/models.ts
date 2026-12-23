@@ -1,4 +1,4 @@
-import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
+import { CLAUDE_CHEAP_ID, CLAUDE_DEFAULT_ID, claudeLabel, claudeParts, CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId, type UsagePriceOverride } from '@boathouse/protocol'
 import { customProvider, listedModel, overrideOf } from './registry.js'
 
 /** True for a built-in provider id. */
@@ -18,7 +18,7 @@ export function splitModel(m: string): { provider: AnyProviderId; id: string } {
   if (isCliChat(p)) return { provider: p, id: m.slice(i + 1) } // an unknown prefix means the Claude plan below: `cursor:` / `grok:` must never silently run Claude
   // Old rows (anthropic:, fireworks:, custom slugs, bare ids): API keys are gone, so they run on the Claude plan.
   const id = p === 'anthropic' ? m.slice(i + 1) : i < 0 ? m : ''
-  return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : 'claude-opus-5-5' }
+  return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : CLAUDE_DEFAULT_ID }
 }
 /** Read-time migration: bare ids become anthropic:<id>. */
 export const normModel = (m: string): string => {
@@ -83,11 +83,11 @@ export const FIREWORKS_LOW = 'fireworks:accounts/fireworks/models/glm-5p3-flash'
 
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
 const TIERS: Record<ProviderId, { medium: string; low: string }> = {
-  anthropic: { medium: DEFAULT_MODEL, low: 'anthropic:claude-sonnet-5-5' },
+  anthropic: { medium: DEFAULT_MODEL, low: `anthropic:${CLAUDE_CHEAP_ID}` },
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
   fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_LOW },
   local: { medium: 'local:default', low: 'local:default' },
-  'claude-cli': { medium: 'claude-cli:claude-opus-5-5', low: 'claude-cli:claude-sonnet-5-5' },
+  'claude-cli': { medium: DEFAULT_MODEL, low: `claude-cli:${CLAUDE_CHEAP_ID}` },
 }
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
@@ -152,10 +152,9 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
     return m && { id: `openai:${id}`, label: m.label, ...(m.ctx ? { contextWindow: m.ctx } : {}), ...(m.hint ? { hint: m.hint } : {}), group: m.latest ? 'latest' : 'older', price: priceHint(m) }
   }
   const k = KNOWN.find(([re]) => re.test(id))
-  const c = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id)
   const short = provider === 'fireworks' ? fwShort(id) : id
   const fw = provider === 'fireworks' ? FIREWORKS[short] : undefined
-  const label = c ? `Claude ${c[1]![0]!.toUpperCase()}${c[1]!.slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : k?.[1] ?? short
+  const label = /^claude-/.test(id) && claudeParts(id)?.major !== undefined ? claudeLabel(id) : k?.[1] ?? short // any family and version, listed or not
   return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(k?.[2] ? { hint: k[2] } : {}), ...(fw ? { price: priceHint(fw) } : {}) }
 }
 

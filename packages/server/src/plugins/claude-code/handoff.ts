@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { CODE_ENGINES, CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CLAUDE_ALIASES, CODE_ENGINES, CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { isClaudeModel } from './claudemodel.js'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg, uid } from '../../util.js'
@@ -187,7 +188,7 @@ export function snapshotContext(title: string, prompt: string, evs: CodeEvent[])
 }
 
 // ---- engines ----
-const CLAUDE_MODELS = [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
+const CLAUDE_MODELS = CLAUDE_ALIASES.map((id) => ({ id, label: `${id[0]!.toUpperCase()}${id.slice(1)}` })) // the registry's aliases; a full id is accepted too (modelProblem)
 const within = <T>(p: Promise<T>, ms: number, dflt: T): Promise<T> => Promise.race([p.catch(() => dflt), new Promise<T>((r) => setTimeout(() => r(dflt), ms).unref())])
 
 /** The engines the Continue on menu may list: installed, turned on and signed in. An engine whose own check fails or hangs is left out, never guessed ready. */
@@ -208,11 +209,11 @@ export async function engineOptions(ctx: Ctx): Promise<CodeEngineOption[]> {
 }
 
 /** Why this model cannot run on this engine, or undefined. The menu only offers listed models; a Bot's words (mapped by intent.ts) may also be a full claude-* id for Claude Code. */
-export async function modelProblem(ctx: Ctx, engine: CodeEngineId, model: string | undefined, bot = false): Promise<string | undefined> {
+export async function modelProblem(ctx: Ctx, engine: CodeEngineId, model: string | undefined, _bot = false): Promise<string | undefined> {
   if (!model) return undefined
   const e = (await engineOptions(ctx)).find((x) => x.id === engine)
   if (!e) return undefined // targetProblem says the engine is not set up
-  if (bot && engine === 'claude-code' && /^claude-[\w.-]{2,60}$/.test(model)) return undefined
+  if (engine === 'claude-code' && isClaudeModel(model)) return undefined // the menu lists aliases; a full id (a newer one too) is the CLI's to judge
   return e.models.length && !e.models.some((m) => m.id === model) ? `${model} is not a model ${e.label} can run here (${e.models.map((m) => m.id).join(', ')}).` : undefined
 }
 
