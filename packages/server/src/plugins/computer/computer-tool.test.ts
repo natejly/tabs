@@ -400,7 +400,7 @@ function bounded(onExec: (args: string[], o?: RunOpts) => Promise<{ stdout: stri
     if (args[0] === 'exec') return onExec(args, o)
     return ok
   }
-  return { calls, box: createDockerBox('img', { docker }) }
+  return { calls, box: createDockerBox('img', { lazyStart: true, docker }) }
 }
 const hang = (_a: string[], o?: RunOpts) => new Promise<never>((_, no) => o?.signal?.addEventListener('abort', () => no(new Error('killed'))))
 

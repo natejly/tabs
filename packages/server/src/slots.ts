@@ -66,7 +66,9 @@ export interface Sandbox {
   writeFile(agentId: string, path: string, content: string, o?: { signal?: AbortSignal }): Promise<void>
   list(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
   reset(agentId: string): Promise<void>
-  /** Stop the sandbox without erasing it; a later call starts it again. */
+  /** Create and start the sandbox because the owner asked. A provider that has it never starts from any other call. */
+  start?(agentId: string): Promise<void>
+  /** Stop the sandbox without erasing it. */
   stop?(agentId: string): Promise<void>
   /** Snapshot, then recreate the container from the current image and limits on next start; volumes (files, logins) are kept. */
   update?(agentId: string): Promise<void>
