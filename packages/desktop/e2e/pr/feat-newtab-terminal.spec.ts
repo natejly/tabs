@@ -7,7 +7,7 @@ test('New terminal on the New tab opens a working shell', async ({ page, env }) 
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await openNewTab(page)
-  await page.getByText('New terminal', { exact: true }).click()
+  await page.getByRole('option', { name: 'New terminal', exact: true }).click()
   const tab = page.getByTestId('terminal-tab')
   await expect(tab).toBeVisible()
   await expect(page.getByTestId('newtab')).toHaveCount(0) // the New tab turned into the terminal

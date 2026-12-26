@@ -42,6 +42,7 @@ import { sessionDraftKey } from '../plugins/claude-code/tab/draftKey'
 import { itemFor, openItem } from '../lib/stage'
 import { pushedFor } from '../lib/fileview'
 import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
+import { ZoomRow } from './ZoomRow'
 import { crashPlan, setTabLive } from '../lib/tabLive'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import { pickedText, type PickedElement } from '../../../shared/pickElement'
@@ -678,7 +679,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">{t('Press Esc to exit')}</div>}
       <div className="web-fs-hot" aria-hidden="true" />
-      <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source(), ...(netSwitch ? { net: { on: netOn, set: setNet } } : {}) } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState, <ZoomRow percent={barState.zoom} by={zoomBy} />)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source(), ...(netSwitch ? { net: { on: netOn, set: setNet } } : {}) } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         {...(codeSess ? { pickFor: barState.code! } : {})} picking={picking} onPick={() => { if (picking) setPicking(false); else { pickTo.current = codeSess ? 'code' : 'bot'; wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />

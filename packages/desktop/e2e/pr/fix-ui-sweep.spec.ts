@@ -118,17 +118,15 @@ test('library toolbar buttons line up', async ({ page }) => {
   expect(new Set(boxes.map((b) => b.h)).size, JSON.stringify(boxes)).toBe(1)
 })
 
-// The web tab's More menu: Back points back (it reused the right-pointing chevron Forward has).
-test('web More menu: Back and Forward icons differ', async ({ page }) => {
+// The web tab's toolbar: Back points back (it once reused the right-pointing chevron Forward has). The ⋯ menu no longer repeats either.
+test('web toolbar: Back and Forward icons differ', async ({ page }) => {
   const srv = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>t</title><p>hi</p>') })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   try {
     await openNewTab(page)
     await gotoUrl(page, `http://127.0.0.1:${(srv.address() as { port: number }).port}/`)
-    await page.getByRole('button', { name: 'More', exact: true }).click()
-    const d = (name: string) => page.getByRole('menuitem', { name: new RegExp('^' + name) }).locator('svg path').first().getAttribute('d')
+    const d = (name: string) => page.locator('.stage-item[data-kind="web"]:not(.kept) .wtb').getByRole('button', { name, exact: true }).locator('svg path').first().getAttribute('d')
     expect(await d('Back')).not.toBe(await d('Forward'))
-    await page.keyboard.press('Escape')
   } finally { srv.close() }
 })
 

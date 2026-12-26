@@ -52,7 +52,7 @@
 @keyframes ab-swap { from { opacity: 0; transform: rotate(-90deg) scale(.8); } }
 @keyframes ab-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .wtb-reload svg, .ab-drop { animation: none; } }
-.wtb-back:disabled, .wtb-fwd:disabled { color: var(--label-3); }
+.wtb .ui-btn:is(.wtb-back, .wtb-fwd, .wtb-reload):disabled { color: var(--label-3); }
 .wtb .ab { margin: 0 7px; min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
 .wtb-agent { flex: none; gap: var(--s-2); padding: 0 var(--s-2); }
 .wtb-agent { max-width: 160px; min-width: 0; overflow: hidden; }
@@ -116,3 +116,8 @@
 /* The ⋯ button while an update waits (chrome-visual-071): a tinted pill with a label, padding 7/4/7/6, 2px gap. */
 .wtb .ui-btn.wtb-more-update { width: auto; height: 34px; flex: none; padding: 0 4px 0 6px; gap: 2px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font-weight: 400; animation: ab-chip-in 250ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .ab .wtb-zoom, .ab .wtb-popup, .wtb .ui-btn.wtb-more-update { animation: none; } }
+/* The ⋯ menu's zoom line (ZoomRow.tsx): the label sits in line with the rows' labels, the three controls at the right. */
+.wtb-zoomrow { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 2px 0 var(--s-2); }
+.wtb-zoomrow-t { flex: 1; padding-left: 24px; font-size: var(--t-13); color: var(--text); }
+.wtb-zoomrow .ui-btn { width: 28px; height: 28px; min-height: 0; padding: 0; }
+.wtb-zoomrow .wtb-zoomrow-n.ui-btn { width: 48px; font-size: var(--t-13); font-variant-numeric: tabular-nums; }

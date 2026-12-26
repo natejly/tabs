@@ -38,15 +38,17 @@ test('the selected tab is clearly stronger than an unselected one', async ({ pag
     return { bg: cs.backgroundColor, color: tc.color, weight: Number(tc.fontWeight), h: el.getBoundingClientRect().height, rail: getComputedStyle(document.querySelector('.top-rail')!).backgroundColor }
   })
   await page.mouse.move(700, 500) // no hover on a resting tab while measuring
+  const glass = await page.evaluate(() => document.documentElement.classList.contains('glass'))
+  await expect.poll(async () => alpha((await px(on)).bg), { message: 'the colour transition of the newly selected tab has ended' }).toBeGreaterThan(glass ? 0.999 : 0.8)
+  if (glass) await expect.poll(async () => alpha((await px(off)).bg)).toBeLessThan(0.05)
   const [a, i] = [await px(on), await px(off)]
   await page.screenshot({ path: shotPath('browser-theme', `tabs-${process.env.SHOT_TAG ?? 'after'}-${theme}.png`), clip: { x: 0, y: 0, width: 1000, height: 120 } })
   // Not colour alone: the selected tab is filled (the resting one is not), taller, and heavier.
-  // With Liquid Glass on (LG-TABS, DECISIONS "Rail and tabs" item 4) the selected tab is a raised translucent glass pill, marked by its fill, sheen and keyline, at the same height and weight as its neighbours.
-  const glass = await page.evaluate(() => document.documentElement.classList.contains('glass'))
+  // With Liquid Glass on, the selected tab is Chrome's joined shape (2026-12-25, the owner's request): the panel's own opaque surface and taller, over unfilled resting tabs, with no sheen or keyline.
   if (glass) {
-    expect(alpha(a.bg), 'selected tab has a glass fill').toBeGreaterThan(0.05)
-    expect(alpha(i.bg), 'resting tab is not filled').toBeLessThan(alpha(a.bg))
-    expect(await on.evaluate((el) => getComputedStyle(el).outlineStyle + ' ' + getComputedStyle(el).backgroundImage.startsWith('linear-gradient'))).toBe('solid true')
+    expect(a.bg, 'one surface with the panel under it').toBe(await page.locator('.stage').first().evaluate((el) => getComputedStyle(el).backgroundColor))
+    expect(a.h).toBeGreaterThan(i.h)
+    expect(await on.evaluate((el) => getComputedStyle(el).outlineStyle + ' ' + getComputedStyle(el).backgroundImage)).toBe('none none')
   } else {
     expect(alpha(a.bg), 'selected tab has a fill').toBeGreaterThan(0.8)
     expect(alpha(i.bg), 'resting tab is far less filled').toBeLessThan(alpha(a.bg) - 0.5)
@@ -54,10 +56,7 @@ test('the selected tab is clearly stronger than an unselected one', async ({ pag
     expect(a.weight).toBeGreaterThan(i.weight)
   }
   // Text: full strength on the selected tab, and dimmer on the resting one, still readable.
-  // A translucent glass fill is composited over the window's --bg first (vibrancy sits under that, so this is the plain-surface case).
-  const under = await page.evaluate(() => { const p = document.createElement('div'); p.style.background = 'var(--bg)'; document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c })
-  const flat = (fg: string, bg: string) => { const f = fg.match(/[\d.]+/g)!.map(Number), b = bg.match(/[\d.]+/g)!.map(Number), al = f.length > 3 ? f[3]! : 1; return `rgb(${[0, 1, 2].map((k) => Math.round(f[k]! * al + b[k]! * (1 - al))).join(',')})` }
-  expect(ratio(a.color, glass ? flat(a.bg, under) : a.bg), 'selected text AA').toBeGreaterThanOrEqual(4.5)
+  expect(ratio(a.color, a.bg), 'selected text AA').toBeGreaterThanOrEqual(4.5)
   expect(lum(a.color), 'selected text is the stronger').not.toBeCloseTo(lum(i.color), 2)
   // The indicator is distinct from hover.
   await off.hover()

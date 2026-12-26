@@ -122,38 +122,41 @@ test('Tab and ⇧Tab jump between groups, wrapping', () => {
 
 const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: i % 2 ? 'canvas' as const : 'file' as const, id: `f${i}`, title: `File ${i}` }, botId: 'a', updatedAt: 1_000_000 + i * 3_600_000 }))
 
-test('New tab, empty: Favorites (only with items), Library, Computer; no Recent, no Bookmarks; empty groups are left out (open pages are the strip chips)', () => {
-  const bare = tabModel('', src()).sections
-  assert.deepEqual(bare.map((x) => x.title), ['Library']) // an empty Favorites is not shown; Library stays (empty, with Show library) so a Bot with no files still reaches it
-  assert.equal(bare[0]!.empty, 'No files yet')
+const sec = (t: ReturnType<typeof tabModel>, id: string) => t.sections.find((x) => x.id === id)
+test('New tab, empty: site tiles, then the Bot\'s own tiles, then cards only for what there is (open pages are the strip chips, bookmarks the bar)', () => {
+  const bare = tabModel('', src())
+  assert.deepEqual(bare.all.map((r) => r.tile), ['Library']) // nothing yet: Library is always a tile, and no empty cards
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
-  const t = tabModel('', src({ pages, computer, botId: 'a', files: lib(6), home: { bookmarks: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
-  assert.deepEqual(t.sections.map((x) => x.title), ['Library', 'Computer'])
-  assert.deepEqual(t.sections[0]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1', 'File 0']) // newest 8 as preview tiles (6 here)
-  assert.equal(t.sections[0]!.rows[0]!.age, '5 h')
-  assert.equal(t.sections[0]!.layout, 'previews')
-  assert.equal(t.sections[0]!.more!.label, 'Show library')
-  assert.deepEqual(t.sections[0]!.more!.act, { do: 'library' })
-  assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'computer' || r.label === 'Computer')) // no generic Computer row: the Bot's screen is the way in
-  assert.equal(t.sections[1]!.rows[0]!.label, "Scout's computer")
-  assert.equal(t.sections[1]!.rows[0]!.sub, 'Live')
-  assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'newcode')) // Start coding session is its own row, 'startcode'
+  const t = tabModel('', src({ pages, computer, coding: true, terminal: true, botId: 'a', files: lib(6), shortcuts: [{ ...site('https://gh.test/', 'GH'), mine: true }, site('https://news.test/', 'News')], home: { bookmarks: [site('https://f.test/', 'F', 'bookmark')], recent: [site('https://old.test/', 'Old')] } }), 1_000_000 + 10 * 3_600_000)
+  assert.deepEqual(t.sections.map((x) => x.id), ['shortcuts', 'computer', 'running', 'library'])
+  assert.deepEqual(sec(t, 'shortcuts')!.rows.map((r) => [r.label, r.mine ?? false]), [['GH', true], ['News', false]])
+  assert.deepEqual(sec(t, 'computer')!.rows.map((r) => r.tile), ['Computer', 'Coding', 'Terminal', 'Library'])
+  assert.equal(sec(t, 'computer')!.rows[0]!.label, "Scout's computer") // the tile's full name is what a screen reader and a tooltip say
+  assert.equal(sec(t, 'computer')!.rows[0]!.live, true)
+  assert.ok(sec(t, 'running')!.rows.every((r) => r.status === 'running' && r.kind !== 'computer'))
+  assert.deepEqual(sec(t, 'library')!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2']) // one row of the newest
+  assert.equal(sec(t, 'library')!.rows[0]!.age, '5 h')
+  assert.deepEqual(sec(t, 'library')!.more!.act, { do: 'library' })
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
 })
 
-test('New tab, before any Chrome import', () => {
-  assert.deepEqual(tabModel('', src({ files: lib(2) })).sections.map((x) => x.title), ['Library'])
+test('Local servers: three, and how many more there are, until Show all', () => {
+  const servers = [1, 2, 3, 4, 5].map((n) => ({ port: 3000 + n, pid: n, name: 'node', ours: false }))
+  const t = sec(tabModel('', src({ servers })), 'servers')!
+  assert.deepEqual([t.rows.length, t.rest], [3, 2])
+  const all = sec(tabModel('', src({ servers, allServers: true })), 'servers')!
+  assert.deepEqual([all.rows.length, all.rest], [5, undefined])
 })
 
 test('Favorites are what is starred in Tabs, never bookmarks: pinned Bots, canvases and sessions', () => {
   const pinned = (n: number) => ({ ...lib(2)[1]!, pinned: true, updatedAt: n })
   const stars = { bots: [{ id: 'b1', name: 'Ada' }], files: [pinned(50), { ...lib(1)[0]!, updatedAt: 99 }], sessions: [{ id: 's1', botId: 'a', title: 'Fix login', status: 'done' as const, startedAt: 1, pinnedAt: 70 }] }
   const t = tabModel('', src({ stars, home: { bookmarks: [site('https://mail.test/', 'Mail', 'bookmark')], recent: [] } }))
-  const fav = { rows: [...t.sections[0]!.rows, ...t.sections[1]!.rows] }
+  const fav = { rows: [...sec(t, 'favorites')!.rows, ...sec(t, 'favorites-rows')!.rows] }
   assert.deepEqual(fav.rows.map((r) => r.label), ['File 1', 'Fix login', 'Ada']) // doc tiles, then sessions, then Bots; the unpinned file is not a favorite
   assert.deepEqual(fav.rows[2]!.act, { do: 'bot', botId: 'b1' })
   assert.ok(fav.rows.every((r) => r.group === 'Favorites' && r.url !== 'https://mail.test/'))
-  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Favorites', 'Library']) // the bookmark has no group of its own on the empty page
+  assert.deepEqual(t.sections.map((x) => x.id), ['computer', 'favorites', 'favorites-rows']) // the bookmark has no group of its own on the empty page
 })
 
 test('New tab, typed: Go, Library, Open pages, Computer, History, Bookmarks', () => {
@@ -174,7 +177,7 @@ test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browse
   const s = src({ botId: 'a', files, pages, computer: comp, stars, home: { bookmarks: [site('https://bm.test/', 'BM', 'bookmark')], recent: [site('https://news.test/', 'News')] }, sites: [site('https://h.test/a', 'hist a')] })
   const labels = (t: ReturnType<typeof tabModel>) => t.all.map((r) => r.label)
   const t = tabModel('', s)
-  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Favorites', 'Library', 'Computer'])
+  assert.deepEqual(t.sections.map((x) => x.id), ['computer', 'favorites', 'favorites-rows', 'library'])
   const l = labels(t)
   assert.ok(l.includes('a-1') && l.includes('A job') && l.includes("A's computer"))
   assert.ok(!l.some((x) => /^b-|B job|B's computer|Bee|News|BM/.test(x)))
@@ -182,6 +185,9 @@ test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browse
   assert.ok(!typed.sections.some((x) => x.title === 'History'))
   assert.deepEqual(typed.sections.find((x) => x.title === 'Open pages')?.rows.map((r) => r.label), ['Ax']) // Bot-driven pages of this Bot only
   assert.ok(!labels(typed).some((x) => /^b-|B job|By|Mine|hist/.test(x)))
+  const own = tabModel('a', { ...s, own: true }) // the main Bot's New tab is the owner's own browser: history matches, still no other Bot's things
+  assert.ok(labels(own).includes('hist a'))
+  assert.ok(!labels(own).some((x) => /^b-|B job|By/.test(x)))
 })
 
 test('ago: minutes, hours, days', () => {
@@ -205,7 +211,7 @@ test("a stopped computer still lists the Bot's screen, marked Stopped, and no ge
   const stopped: BoxComputer = { screens: [{ botId: 'a', name: 'Scout', state: 'stopped' }], sessions: [] }
   const t = tabModel('', src({ computer: stopped, botId: 'a' }))
   const rows = t.sections.find((x) => x.id === 'computer')!.rows
-  assert.deepEqual(rows.map((r) => [r.label, r.sub, r.live]), [["Scout's computer", 'Stopped', false]])
+  assert.deepEqual([rows[0]!.label, rows[0]!.sub, rows[0]!.live], ["Scout's computer", 'Stopped', false])
   assert.deepEqual(rows[0]!.act, { do: 'screen', botId: 'a' })
   for (const m of [boxModel('', src({ computer, botId: 'a' })).all, tabModel('', src({ computer, botId: 'a' })).all, boxModel('comp', src({ computer })).results]) assert.ok(!m.some((r) => r.label === 'Computer'))
 })
@@ -216,11 +222,11 @@ test('Computer: active first (live screen, running sessions), then sessions newe
   assert.deepEqual(computerRows(c, '', 9).map((r) => r.label), ["L's computer", 'run', 'new', 'old', "S's computer"])
 })
 
-test('Computer starts with Start coding session (above New terminal), only when coding is on', () => {
+test('The Bot\'s tiles: its computer, then Start coding session (only when coding is on), then New terminal', () => {
   const rows = (coding: boolean) => tabModel('', src({ coding, terminal: true, computer })).sections.find((x) => x.id === 'computer')!.rows
-  assert.deepEqual(rows(true).slice(0, 2).map((r) => r.label), ['Start coding session', 'New terminal'])
-  assert.deepEqual(rows(true)[0]!.act, { do: 'compose' })
-  assert.equal(rows(true)[0]!.kind, 'code')
+  assert.deepEqual(rows(true).slice(-3).map((r) => r.label), ['Start coding session', 'New terminal', 'Library'])
+  assert.deepEqual(rows(true).at(-3)!.act, { do: 'compose' })
+  assert.equal(rows(true).at(-3)!.kind, 'code')
   assert.ok(!rows(false).some((r) => r.id === 'startcode'))
 })
 
@@ -232,10 +238,10 @@ test('Favorites split: docs to preview tiles, sessions then Bots to rows, runnin
   assert.deepEqual(x.docs.map((r) => r.label), ['d2', 'd1'])
   assert.deepEqual(x.rows.map((r) => r.label), ['s3', 's2', 's1', 'Ada'])
   const t = tabModel('', src({ stars }), 100)
-  assert.deepEqual(t.sections.slice(0, 2).map((s) => [s.layout, s.noHead ?? false]), [['previews', false], ['list', true]])
+  assert.deepEqual(['favorites', 'favorites-rows'].map((id) => [sec(t, id)!.layout, sec(t, id)!.noHead ?? false]), [['previews', false], ['list', true]])
   const none = tabModel('', src({ stars: { ...stars, files: [] } }), 100)
-  assert.deepEqual(none.sections[0]!.noHead, false) // no doc favorites: no empty tile area, the rows keep the heading
-  assert.equal(none.sections[0]!.layout, 'list')
+  assert.equal(sec(none, 'favorites'), undefined)
+  assert.equal(sec(none, 'favorites-rows')!.noHead, false) // no doc favorites: no empty tile area, the rows keep the heading
 })
 
 test('New terminal: on the New tab only when the claude-code plugin is on; typing terminal or shell finds it', () => {
