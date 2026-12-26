@@ -44,6 +44,8 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-card-chat { display: flex; flex-direction: column; gap: var(--s-2); max-width: 100%; padding: var(--s-2) var(--s-3); background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); min-width: 0; }
 .gu-card-head { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-13); color: var(--text-2); min-width: 0; }
 .gu-card-body { min-width: 0; } /* the whole widget shows: the transcript scrolls, never the card */
+.gu-card-chat:fullscreen { overflow: auto; border: 0; border-radius: 0; padding: var(--s-6); }
+.gu-card-chat:fullscreen .gu-card-body { width: 100%; max-width: 900px; margin: 0 auto; } /* the size a chart is drawn for, not scaled up to the screen */
 .gu-note { color: var(--text-3); font-size: var(--t-13); }
 .gu-panel { padding: var(--s-4); overflow: auto; }
 
@@ -59,15 +61,33 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-table th { background: var(--surface-2); font-weight: 400; white-space: nowrap; }
 .gu-table th button { background: none; border: 0; padding: 0; font: inherit; color: inherit; }
 .gu-table .num { text-align: right; }
-.gu-chart { margin: 0; display: flex; flex-direction: column; gap: var(--s-2); width: 100%; }
+.gu-fig { display: flex; flex-direction: column; gap: var(--s-1); width: 100%; min-width: 0; }
+.gu-chart { margin: 0; display: flex; flex-direction: column; gap: var(--s-2); width: 100%; border-radius: var(--radius-md); }
+.gu-chart:focus-visible { outline-offset: 4px; }
+.gu-plot { position: relative; }
+.gu-mark { transition: fill-opacity 200ms var(--ease), stroke-opacity 200ms var(--ease), r 200ms var(--ease); }
+.gu-dim { fill-opacity: .3; stroke-opacity: .3; }
+.gu-cross { stroke: var(--border-strong); stroke-width: 1px; pointer-events: none; }
+.gu-tip { position: absolute; z-index: 2; top: 0; left: 0; min-width: 140px; max-width: 100%; padding: var(--s-2) var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); font-size: var(--t-12); color: var(--text); pointer-events: none; opacity: 0; white-space: nowrap; }
+.gu-tip.on { opacity: 1; transition: opacity var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
+.gu-tip-title { color: var(--text-2); margin-bottom: var(--s-1); }
+.gu-tip-row { display: flex; align-items: center; gap: var(--s-2); }
+.gu-tip-row b { margin-left: auto; padding-left: var(--s-3); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gu-tip-row i { flex: none; width: 8px; height: 8px; border-radius: var(--radius-sm); }
 .gu-chart svg { width: 100%; height: auto; display: block; } /* the viewBox is the measured card width, so it draws 1:1 */
-.gu-tick { fill: var(--text-3); font-size: var(--t-11); }
 .gu-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--t-13); color: var(--text-2); }
-.gu-legend i { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-sm); margin-right: var(--s-1); }
+.gu-legend button { display: inline-flex; align-items: center; gap: var(--s-1); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; color: inherit; }
+.gu-legend button[aria-pressed='false'] { color: var(--text-3); }
+.gu-legend i { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid transparent; border-radius: var(--radius-sm); }
+.gu-source { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; }
+.gu-tick { fill: var(--text-3); font-size: var(--t-11); }
 .gu-stat { display: flex; flex-direction: column; gap: 2px; }
 .gu-stat-v { font-size: var(--t-22); line-height: var(--lh-5); font-weight: 600; }
 .gu-stat-v small { font-size: var(--t-13); font-weight: 400; color: var(--text-2); }
 .gu-stat-v.good { color: var(--ok); } .gu-stat-v.warn { color: var(--warn); } .gu-stat-v.bad { color: var(--bad); } .gu-stat-v.info { color: var(--info); } .gu-stat-v.muted { color: var(--text-3); }
+.gu-change { font-size: var(--t-12); color: var(--text-3); }
+.gu-delta { color: var(--text-2); }
+.gu-delta.ok { color: var(--ok); } .gu-delta.bad { color: var(--bad); }
 .gu-math { display: block; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
 
 /* links and images */
