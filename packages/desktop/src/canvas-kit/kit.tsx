@@ -72,7 +72,8 @@ const W = 480, PAD = { l: 40, r: 12, t: 12, b: 28 }
 const COLORS = ['var(--bh-accent)', '#e0833a', '#3aa57a', '#a463d1', '#d1486b']
 const fmt = (n: number) => (Math.abs(n) >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(+n.toFixed(2)))
 
-const full = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 6 })
+// agent-written data can hold a gap (null): a tooltip must not take the whole canvas down
+const full = (n: number) => (typeof n === 'number' ? n.toLocaleString('en-US', { maximumFractionDigits: 6 }) : String(n ?? '-'))
 
 export function BarChart({ data, height = 220 }: { data: Pt[]; height?: number }) {
   const max = Math.max(0, ...data.map((d) => d.value)), min = Math.min(0, ...data.map((d) => d.value)), span = max - min || 1
@@ -153,9 +154,9 @@ button,input,select,textarea{font:inherit;color:inherit}button{background:var(--
 .bh-table th{background:var(--bh-soft)}.bh-sort{cursor:pointer;user-select:none}.bh-num{text-align:right!important;font-variant-numeric:tabular-nums}
 .bh-chart{margin:0 0 8px;width:100%;max-width:640px}.bh-chart:focus-visible{outline:2px solid var(--bh-accent);outline-offset:4px}.bh-plot{position:relative}.bh-plot svg{display:block;width:100%;height:auto}
 .bh-mark{transition:fill-opacity .2s,stroke-opacity .2s,r .2s}.bh-dim{fill-opacity:.3;stroke-opacity:.3}.bh-cross{stroke:var(--bh-mute);stroke-width:1px;pointer-events:none}
-.bh-tip{position:absolute;top:0;left:0;min-width:140px;padding:6px 10px;background:var(--bh-bg);border:1px solid var(--bh-line);border-radius:8px;box-shadow:0 6px 20px color-mix(in srgb,#000 24%,transparent);font-size:12px;white-space:nowrap;pointer-events:none;opacity:0}
+.bh-tip{position:absolute;top:0;left:0;box-sizing:border-box;width:max-content;min-width:140px;max-width:min(100%,320px);overflow-wrap:anywhere;padding:6px 10px;background:var(--bh-bg);border:1px solid var(--bh-line);border-radius:8px;box-shadow:0 6px 20px color-mix(in srgb,#000 24%,transparent);font-size:12px;pointer-events:none;opacity:0}
 .bh-tip.on{opacity:1;transition:opacity .12s,transform .14s}.bh-tip-title{color:var(--bh-mute)}
-.bh-tip-row{display:flex;align-items:center;gap:6px}.bh-tip-row i{flex:none;width:8px;height:8px;border-radius:2px}.bh-tip-row b{margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums}
+.bh-tip-row{display:flex;align-items:center;gap:6px}.bh-tip-row i{flex:none;width:8px;height:8px;border-radius:2px}.bh-tip-row b{white-space:nowrap;margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums}
 .bh-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}.bh-legend button,.bh-legend button:hover{display:inline-flex;align-items:center;gap:4px;padding:0;background:none;border:0}
 .bh-legend button[aria-pressed=false]{color:var(--bh-mute)}.bh-legend i{box-sizing:border-box;width:10px;height:10px;border:2px solid;border-radius:2px}
 @media (prefers-reduced-motion:reduce){.bh-mark,.bh-tip.on{transition:none}}.bh-axis{stroke:var(--bh-line)}.bh-tick{fill:var(--bh-mute);font-size:11px}

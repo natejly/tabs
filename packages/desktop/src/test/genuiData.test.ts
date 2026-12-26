@@ -131,6 +131,8 @@ test('a number tile says how it changed: percent, points for a percent, nothing 
   assert.equal(statChange(-5, -10, undefined)?.text, '+50%')
   assert.equal(statChange(5, 5, undefined)?.dir, null)
   assert.equal(statChange(5, 0, undefined), null)
+  assert.deepEqual(statChange(100.04, 100, undefined), { dir: 'up', text: '<0.1%', points: false }) // not "No change"
+  assert.equal(statChange(99.96, 100, '%')?.dir, 'down')
   assert.equal(statChange('n/a', 4, undefined), null)
   const up = draw('root = Stat("Spend", 125, "USD", null, 100, "down")')
   assert.match(up, /gu-delta bad/)
