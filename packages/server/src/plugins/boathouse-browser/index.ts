@@ -35,7 +35,7 @@ const boathouseBrowser: PluginManifest = {
   capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'gate'],
   tools: [browserTool], hot: [], outbound: [],
   // The only way a Bot browses (the Chrome extension is gone). Page content is untrusted; the site allowlist and the `browser` approval surface are the gate.
-  defaultEnabled: true, suggestable: false, listed: true,
+  everyBot: true, defaultEnabled: true, suggestable: false, listed: true,
   guide: "boathouse_browser browses in your own tabs (in the owner's app, or in a browser on the server when this Bot is set to run in the cloud, which keeps going when their laptop is closed), with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). When you need to be signed in somewhere, call request_login (site, why) to ask to use the owner's login. On a sign-in wall call handoff (reason login; the owner may share their own login with one click); do not type credentials.",
   untrusted: [NAME],
   status: ready,

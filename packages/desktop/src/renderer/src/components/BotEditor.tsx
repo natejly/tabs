@@ -33,7 +33,7 @@ import { RoutineList } from './Lists'
 import { RecoveryPanel } from './Recovery'
 import { Sec } from '../pages/common'
 import { formatUsd } from '../lib/format'
-import { groupPage } from '../lib/plugins'
+import { botApps } from '../lib/plugins'
 import type { BotTab } from '../lib/nav'
 import type { AppRow } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
@@ -139,7 +139,7 @@ function BotApps({ agentId }: { agentId: string }) {
   const [err, setErr] = useState<string | null>(null)
   const load = () => api.managePlugins().then(setRows).catch((e) => setErr(errText(e)))
   useEffect(() => { void load() }, [])
-  const apps = groupPage(rows ?? [], '', false).apps.filter((r) => !r.alwaysOn)
+  const apps = botApps(rows ?? [])
   const toggle = (r: AppRow, v: boolean) => api.setAppAgent(r.id, agentId, v).then(load).catch((e) => setErr(errText(e)))
   return (
     <fieldset data-setting="apps.used-by">
@@ -147,7 +147,7 @@ function BotApps({ agentId }: { agentId: string }) {
       {err && <span className="error-text" role="alert">{err}</span>}
       {rows && apps.length === 0 && <span className="hint">{t('No apps connected.')}</span>}
       {apps.map((r) => (
-        <Checkbox key={r.id} checked={r.usedBy.includes(agentId)} onChange={(v) => void toggle(r, v)} label={<>{r.name}</>} />
+        <Checkbox key={r.id} checked={r.usedBy.includes(agentId)} onChange={(v) => void toggle(r, v)} label={<>{r.name}{r.state !== 'ready' && <span className="hint"> {t('(needs setup)')}</span>}{!r.enabledGlobally && <span className="hint"> {t('(off for the whole app)')}</span>}</>} />
       ))}
     </fieldset>
   )
