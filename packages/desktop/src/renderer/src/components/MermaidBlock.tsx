@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
 import { Modal, Button } from '../ui'
 import { Icon } from './icons'
+import { PanZoom } from './PanZoom'
 import { t } from '../../../shared/i18n'
 
 /** Light/dark as the app has applied it (documentElement data-theme); re-renders the diagram on change. */
@@ -83,7 +84,7 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
       {showSource ? <pre tabIndex={0}><code>{code}</code></pre>
         : drawn ? <div className="mermaid-img"><img src={drawn.url} width={drawn.w} height={drawn.h} alt={t('Diagram')} /></div>
         : <p className="hint mermaid-wait">{t('Drawing diagram…')}</p>}
-      {big && drawn && <Modal title={t('Diagram')} size="lg" onClose={() => setBig(false)}><div className="mermaid-img big"><img src={drawn.url} alt={t('Diagram')} /></div></Modal>}
+      {big && drawn && <Modal title={t('Diagram')} size="xl" onClose={() => setBig(false)}><PanZoom url={drawn.url} w={drawn.w} h={drawn.h} alt={t('Diagram')} /></Modal>}
     </div>
   )
 }

@@ -4,7 +4,9 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MAX_TABLE_ROWS } from '@boathouse/protocol'
 import { GenUi } from '../renderer/src/plugins/genui/GenUi'
-import { barGeometry, cellText, drawMath, fmtNumber, KATEX_OPTS, lineGeometry, nextSort, niceScale, normCols, normSeries, pieGeometry, tableView } from '../renderer/src/plugins/genui/logic'
+import { barGeometry, cellText, drawMath, fmtNumber, KATEX_OPTS, lineGeometry, nextSort, niceScale, normCols, normSeries, pieGeometry, statChange, tableView } from '../renderer/src/plugins/genui/logic'
+import { nearestBand, stepPick, toggleOff } from '../canvas-kit/chartPick'
+import { fitView, panBy, zoomAt } from '../renderer/src/lib/panZoom'
 
 const cols = normCols([{ key: 'name', label: 'Name' }, { key: 'price', label: 'Price', type: 'number', format: 'currency' }, { key: 'day', label: 'Day', type: 'date' }])
 const rows = [{ name: 'b', price: 20, day: '2026-03-02' }, { name: 'a', price: 5, day: '2026-03-09' }, { name: 'C', price: 1234.5, day: '2026-01-01' }, { name: 'd', price: null, day: '' }]
@@ -119,4 +121,60 @@ test('KaTeX is called with trust off and cannot throw', () => {
   assert.equal(got!.o.trust, false)
   assert.equal(got!.o.throwOnError, false)
   assert.equal(got!.tex.length, 2000)
+})
+
+const draw = (spec: string, data: unknown = {}) => renderToStaticMarkup(createElement(GenUi, { spec, data }))
+
+test('a number tile says how it changed: percent, points for a percent, nothing from 0', () => {
+  assert.equal(statChange(125, 100, 'USD')?.text, '+25%')
+  assert.deepEqual(statChange(8, 11, '%'), { dir: 'down', text: '-3', points: true })
+  assert.equal(statChange(-5, -10, undefined)?.text, '+50%')
+  assert.equal(statChange(5, 5, undefined)?.dir, null)
+  assert.equal(statChange(5, 0, undefined), null)
+  assert.equal(statChange('n/a', 4, undefined), null)
+  const up = draw('root = Stat("Spend", 125, "USD", null, 100, "down")')
+  assert.match(up, /gu-delta bad/)
+  assert.match(up, /\+25%/)
+  assert.match(up, /from 100/)
+  assert.match(draw('root = Stat("Sales", 125, "USD", null, 100, "up")'), /gu-delta ok/)
+  assert.match(draw('root = Stat("Sales", 125, "USD", null, 100)'), /class="gu-delta"/) // neither way is good unless said
+  assert.doesNotMatch(draw('root = Stat("Sales", 125, "USD", null, 0, "up")'), /gu-change/)
+  assert.doesNotMatch(draw('root = Stat("Sales", 125, "USD")'), /gu-change/)
+})
+
+test('charts and tables carry a source line when given one', () => {
+  assert.match(draw('root = Chart("bar", ["a"], [{name: "n", values: [1]}], "Bank export, as of 1 May")'), /Source: Bank export, as of 1 May/)
+  assert.match(draw('root = Table(data.c, data.r, "Ledger")', { c: [{ key: 'a', label: 'A' }], r: [{ a: 1 }] }), /Source: Ledger/)
+  assert.doesNotMatch(draw('root = Chart("bar", ["a"], [{name: "n", values: [1]}])'), /Source/)
+})
+
+test('a chart is focusable, has no native tooltips and its legend is buttons', () => {
+  const html = draw('root = Chart("line", ["a", "b"], [{name: "x", values: [1, 2]}, {name: "y", values: [3, 4]}])')
+  assert.match(html, /<figure[^>]*tabindex="0"/)
+  assert.doesNotMatch(html, /<title>/)
+  assert.equal((html.match(/<button type="button" aria-pressed="true"/g) ?? []).length, 2)
+})
+
+test('keys step over the shown bands, the pointer takes the nearest, one legend entry always stays', () => {
+  assert.equal(stepPick('ArrowRight', null, [0, 1, 2]), 0)
+  assert.equal(stepPick('ArrowLeft', null, [0, 1, 2]), 2)
+  assert.equal(stepPick('ArrowRight', 0, [0, 2]), 2)
+  assert.equal(stepPick('ArrowRight', 2, [0, 2]), 2)
+  assert.equal(stepPick('End', 0, [0, 2]), 2)
+  assert.equal(stepPick('a', 0, [0, 2]), null)
+  assert.equal(nearestBand(61, 3, (i) => 20 + i * 40), 1)
+  assert.deepEqual([...toggleOff(new Set([0]), 1, 2)], [0])
+  assert.deepEqual([...toggleOff(new Set([0]), 0, 2)], [])
+})
+
+test('a diagram starts fitted with a margin and zooms about the pointer, between half of fit and 8x', () => {
+  const img = { w: 1000, h: 100 }, box = { w: 548, h: 400 }
+  const fit = fitView(img, box)
+  assert.deepEqual(fit, { s: 0.5, x: 24, y: 175 })
+  const z = zoomAt(fit, 2, 124, 200, img, box)
+  assert.equal(z.s, 1)
+  assert.equal((124 - z.x) / z.s, (124 - fit.x) / fit.s) // the point under the pointer stays
+  assert.equal(zoomAt(fit, 1000, 0, 0, img, box).s, 8)
+  assert.equal(zoomAt(fit, 0.001, 0, 0, img, box).s, 0.25)
+  assert.equal(panBy(fit, 1e6, 0, img, box).x, 500) // a strip of it stays in the window
 })

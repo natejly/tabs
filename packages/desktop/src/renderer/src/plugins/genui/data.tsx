@@ -2,9 +2,10 @@ import { Button } from '../../ui'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/icons'
 import { MermaidBlock } from '../../components/MermaidBlock'
+import { PickChart, type Picked, type TipData } from '../../../../canvas-kit/chartPick'
 import type { CP } from './GenUi'
 import {
-  barGeometry, cellText, drawMath, fmtNumber, fmtTick, FILTER_MIN_ROWS, lineGeometry, nextSort, normCols, normSeries, pieGeometry, PLOT, show, tableView, MAX_TEX,
+  barGeometry, cellText, drawMath, fmtNumber, fmtTick, FILTER_MIN_ROWS, lineGeometry, nextSort, normCols, normSeries, pieGeometry, PLOT, show, statChange, tableView, MAX_TEX,
   type Sort,
 } from './logic'
 import { t } from '../../../../shared/i18n'
@@ -40,6 +41,7 @@ export function Table({ p }: CP) {
         </table>
       </div>
       {!all && v.rows.length > FIRST_ROWS && <Button type="button" className="gu-more" onClick={() => setAll(true)} variant="ghost" size="sm">{t('Show all {n} rows', { n: v.rows.length })}</Button>}
+      <Source of={p.source} />
       {((v.capped && all) || filter) && <p className="hint">{v.capped && all ? `Showing ${Math.min(v.total, 500)} of ${v.total} rows` : ''}{v.capped && all && filter ? ' · ' : ''}{filter ? `${v.rows.length} match` : ''}</p>}
     </div>
   )
@@ -47,8 +49,8 @@ export function Table({ p }: CP) {
 
 const color = (i: number) => `var(--chart-${(i % 8) + 1})`
 /** The chart's own width in px (ResizeObserver), so the SVG is drawn at 1:1 and text keeps its size on any card width. */
-function useWidth(): [React.RefObject<HTMLElement>, number] {
-  const ref = useRef<HTMLElement>(null)
+function useWidth(): [React.RefObject<HTMLDivElement>, number] {
+  const ref = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(PLOT.w)
   useEffect(() => {
     const el = ref.current
@@ -60,25 +62,41 @@ function useWidth(): [React.RefObject<HTMLElement>, number] {
   return [ref, w]
 }
 
+/** One muted line under a chart or table: where the figures came from. */
+const Source = ({ of }: { of: unknown }) => (show(of).trim() ? <p className="gu-source">{t('Source: {source}', { source: show(of).slice(0, 200) })}</p> : null)
+
 export function Chart({ p }: CP) {
   const [ref, width] = useWidth()
   const plot = { ...PLOT, w: width, h: Math.round(Math.min(340, Math.max(180, width * 0.5))) }
   const { labels, series } = normSeries(p.labels, p.series)
   const type = p.type === 'line' || p.type === 'pie' ? p.type : 'bar'
   const W = plot.w, H = plot.h
-  const legend = type === 'pie' ? labels.map((l, i) => ({ name: l, c: i })) : series.map((s, i) => ({ name: s.name, c: i }))
   if (!series.length || !labels.length) return <div className="gu-ph">{t('No data')}</div>
-  let body
-  if (type === 'pie') {
-    const vals = series[0]!.values
-    body = pieGeometry(vals, W / 2, H / 2, Math.min(W, H) / 2 - 12).map((s) => {
-      const tip = <title>{`${labels[s.i]}: ${fmtNumber(s.v)} (${Math.round(s.frac * 1000) / 10}%)`}</title>
-      return s.full ? <circle key={s.i} cx={W / 2} cy={H / 2} r={Math.min(W, H) / 2 - 12} style={{ fill: color(s.i) }}>{tip}</circle> : <path key={s.i} d={s.d} style={{ fill: color(s.i), stroke: 'var(--surface-2)', strokeWidth: 1 }}>{tip}</path>
-    })
-  } else {
-    const g = type === 'bar' ? barGeometry(labels, series, plot) : lineGeometry(labels, series, plot)
+  const pie = type === 'pie'
+  const legend = pie ? labels.map((l, i) => ({ name: l, color: color(i) })) : series.length > 1 ? series.map((s, i) => ({ name: s.name, color: color(i) })) : []
+  const cx = W / 2, cy = H / 2, r = Math.min(W, H) / 2 - 12
+  const slicesOf = (off: ReadonlySet<number>) => pieGeometry(series[0]!.values.map((v, i) => (off.has(i) ? null : v)), cx, cy, r)
+  const geo = (off: ReadonlySet<number>) => {
+    const ids = series.map((_, i) => i).filter((i) => !off.has(i)), shown = ids.map((i) => series[i]!)
+    return { ids, g: type === 'bar' ? barGeometry(labels, shown, plot) : lineGeometry(labels, shown, plot) }
+  }
+  const bandX = (i: number) => plot.l + ((i + 0.5) * (W - plot.l - plot.r)) / labels.length
+  const sliceX = (i: number) => { const sl = slicesOf(new Set()); const total = sl.reduce((a, s) => a + s.frac, 0); let at = 0; for (const s of sl) { if (s.i === i) return cx + (r / 2) * Math.sin((at + s.frac / 2) * 2 * Math.PI / (total || 1)); at += s.frac } return cx }
+  const tip = (i: number, off: ReadonlySet<number>): TipData => {
+    if (pie) {
+      const s = slicesOf(off).find((x) => x.i === i)
+      return { title: labels[i]!, rows: [{ color: color(i), name: series[0]!.name, value: s ? `${fmtNumber(s.v)} (${Math.round(s.frac * 1000) / 10}%)` : fmtNumber(series[0]!.values[i] ?? 0) }] }
+    }
+    return { title: labels[i]!, rows: series.flatMap((s, k) => (off.has(k) || s.values[i] === null ? [] : [{ color: color(k), name: s.name, value: fmtNumber(s.values[i]) }])) }
+  }
+  const cls = (dim: boolean) => (dim ? 'gu-mark gu-dim' : 'gu-mark')
+  const body = ({ pick, off, dim, dimSeries }: Picked) => {
+    if (pie) return slicesOf(off).map((s) => (s.full
+      ? <circle key={s.i} data-i={s.i} className={cls(dim(0, s.i))} cx={cx} cy={cy} r={r} style={{ fill: color(s.i) }} />
+      : <path key={s.i} data-i={s.i} className={cls(dim(0, s.i))} d={s.d} style={{ fill: color(s.i), stroke: 'var(--surface-2)', strokeWidth: 1 }} />))
+    const { ids, g } = geo(off)
     const every = Math.ceil(labels.length / 8)
-    body = (
+    return (
       <>
         {g.scale.ticks.map((t) => (
           <g key={t}>
@@ -86,32 +104,46 @@ export function Chart({ p }: CP) {
             <text x={plot.l - 6} y={g.y(t)} dy="0.32em" textAnchor="end" className="gu-tick">{fmtTick(t)}</text>
           </g>
         ))}
-        {labels.map((l, i) => i % every === 0 && <text key={i} x={g.bandX(i)} y={H - 10} textAnchor="middle" className="gu-tick">{l.length > 12 ? l.slice(0, 11) + '…' : l}</text>)}
+        {labels.map((l, i) => i % every === 0 && <text key={i} x={bandX(i)} y={H - 10} textAnchor="middle" className="gu-tick">{l.length > 12 ? l.slice(0, 11) + '…' : l}</text>)}
+        {type === 'line' && pick !== null && <line className="gu-cross" x1={bandX(pick)} x2={bandX(pick)} y1={plot.t} y2={H - plot.b} />}
         {'bars' in g
-          ? g.bars.map((b) => <rect key={`${b.s}-${b.i}`} x={b.x} y={b.y} width={Math.max(1, b.w - 1)} height={b.h} rx={2} style={{ fill: color(b.s) }}><title>{`${series[b.s]!.name}, ${labels[b.i]}: ${fmtNumber(b.v)}`}</title></rect>)
-          : g.lines.map((l) => (
-            <g key={l.s}>
-              <path d={l.d} fill="none" style={{ stroke: color(l.s), strokeWidth: 2 }} />
-              {l.pts.map((pt) => <circle key={pt.i} cx={pt.x} cy={pt.y} r={3} style={{ fill: color(l.s) }}><title>{`${series[l.s]!.name}, ${labels[pt.i]}: ${fmtNumber(pt.v)}`}</title></circle>)}
-            </g>
-          ))}
+          ? g.bars.map((b) => <rect key={`${ids[b.s]}-${b.i}`} data-s={ids[b.s]} className={cls(dim(ids[b.s]!, b.i))} x={b.x} y={b.y} width={Math.max(1, b.w - 1)} height={b.h} rx={2} style={{ fill: color(ids[b.s]!) }} />)
+          : g.lines.map((l) => {
+            const k = ids[l.s]!
+            return (
+              <g key={k}>
+                <path data-s={k} className={cls(dimSeries(k))} d={l.d} fill="none" style={{ stroke: color(k), strokeWidth: 2 }} />
+                {l.pts.map((pt) => <circle key={pt.i} data-s={k} className={cls(dim(k, pt.i))} cx={pt.x} cy={pt.y} r={pt.i === pick ? 5 : 3} style={{ fill: color(k) }} />)}
+              </g>
+            )
+          })}
       </>
     )
   }
   return (
-    <figure className="gu-chart" ref={ref as React.RefObject<HTMLElement>}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${type} chart: ${series.map((s) => s.name).join(', ')}`}>{body}</svg>
-      {(legend.length > 1 || type === 'pie') && <figcaption className="gu-legend">{legend.map((l) => <span key={l.c}><i style={{ background: color(l.c) }} />{l.name}</span>)}</figcaption>}
-    </figure>
+    <div className="gu-fig" ref={ref}>
+      <PickChart cls="gu" label={t('{type} chart: {names}', { type, names: series.map((s) => s.name).join(', ') })} width={W} height={H}
+        count={labels.length} bandX={pie ? sliceX : bandX} slices={pie} legend={legend} tip={tip}>{body}</PickChart>
+      <Source of={p.source} />
+    </div>
   )
 }
 
+/** The change against `previous`: percent of it, or points when the value is itself a percent. */
 export function Stat({ p }: CP) {
   const v = typeof p.value === 'number' ? fmtNumber(p.value) : show(p.value)
+  const c = statChange(p.value, p.previous, p.unit)
+  const good = c && c.dir && (p.goodWhen === 'up' || p.goodWhen === 'down') ? (c.dir === p.goodWhen ? ' ok' : ' bad') : ''
   return (
     <div className="gu-stat">
       <span className="gu-label">{show(p.label)}</span>
       <span className={`gu-stat-v tnum${toneCls(p)}`}>{v}{p.unit !== undefined && p.unit !== null && <small> {show(p.unit)}</small>}</span>
+      {c && (
+        <span className="gu-change tnum">
+          <span className={`gu-delta${good}`}>{c.dir && <span aria-hidden="true">{c.dir === 'up' ? '▲ ' : '▼ '}</span>}{c.dir === null ? t('No change') : c.points ? t('{n} pts', { n: c.text }) : c.text}</span>
+          {' '}{t('from {n}', { n: fmtNumber(p.previous) })}
+        </span>
+      )}
     </div>
   )
 }
