@@ -15,8 +15,10 @@ public struct WidgetCardModel: Equatable, Sendable {
         public var url: URL?
         /// Ask before running (the server marks sends/RSVPs `confirm`).
         public var confirm: Bool
-        public init(label: String, action: String, input: [String: JSONValue] = [:], primary: Bool = false, textKey: String? = nil, url: URL? = nil, confirm: Bool = false) {
-            self.label = label; self.action = action; self.input = input; self.primary = primary; self.textKey = textKey; self.url = url; self.confirm = confirm
+        /// Face ID first, like a sensitive approval card.
+        public var faceID: Bool
+        public init(label: String, action: String, input: [String: JSONValue] = [:], primary: Bool = false, textKey: String? = nil, url: URL? = nil, confirm: Bool = false, faceID: Bool = false) {
+            self.label = label; self.action = action; self.input = input; self.primary = primary; self.textKey = textKey; self.url = url; self.confirm = confirm; self.faceID = faceID
         }
         public static func open(_ s: String?) -> Action? {
             guard let s, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else { return nil }
@@ -293,7 +295,10 @@ public enum CodeCard {
             let whole = !isApproval || wholeCommandShown(detail: cmd, cut: w?["detailCut"]?.boolValue == true, toolName: s(w?["toolName"]))
             if let det = lines(cmd, whole ? 4 : 2) { m.lines.append(det) }
             if isApproval {
-                if whole { m.actions = [.init(label: "Approve", action: "approve", primary: true), .init(label: "Deny", action: "deny")] }
+                if whole {
+                    let sensitive = ApprovalSensitivity.isSensitive(surface: "", title: s(w?["title"]) ?? "", summary: cmd ?? "")
+                    m.actions = [.init(label: "Approve", action: "approve", primary: true, faceID: sensitive), .init(label: "Deny", action: "deny")]
+                }
                 else {
                     m.lines.append("This command is long or has characters that could hide something. Open the session on your Mac to read all of it before approving.")
                     m.actions = [.init(label: "Deny", action: "deny")]

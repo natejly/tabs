@@ -1,68 +1,64 @@
 import BoathouseKit
 import SwiftUI
 
-/// Settings, regrouped to the desktop's eight pages (iOS-Settings mockup): a usage card on top, then two inset groups with icons.
+/// Settings as a grouped list: this phone, the usage card, the app-wide places (only from Home), then the desktop's pages.
 /// Pages the phone has a screen for open it; the rest say so and point at the Mac. The page list is `SettingsIA` in BoathouseKit.
 struct SettingsPagesView: View {
     @Environment(AppState.self) private var state
     @AppStorage("devMode") private var devMode = false
+    /// Leaves the sheet for a full screen; nil when Settings is itself a pushed screen.
+    private let open: ((NavDestination) -> Void)?
+
+    init(open: ((NavDestination) -> Void)? = nil) { self.open = open }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                NavigationLink { ThisPhoneSettingsView() } label: { phoneRow }.buttonStyle(.plain)
-                NavigationLink { UsageSettingsView() } label: { UsageCard() }.buttonStyle(.plain)
-                ForEach(Array(SettingsIA.groups(devMode: devMode).enumerated()), id: \.offset) { _, group in
-                    VStack(spacing: 0) {
-                        ForEach(Array(group.enumerated()), id: \.element.id) { i, e in
-                            NavigationLink { page(e.id, e.title) } label: { row(e) }.buttonStyle(.plain)
-                            if i < group.count - 1 { Divider().overlay(Theme.border).padding(.leading, 56) }
-                        }
-                    }
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
-                }
+        List {
+            Section {
+                NavigationLink { ThisPhoneSettingsView() } label: { phoneRow }
+            }.listRowBackground(Theme.surface)
+            Section {
+                NavigationLink { UsageSettingsView() } label: { UsageCard() }
+            }.listRowBackground(Theme.surface)
+            if let open { work(open).listRowBackground(Theme.surface) }
+            ForEach(Array(SettingsIA.groups(devMode: devMode).enumerated()), id: \.offset) { _, group in
+                Section {
+                    ForEach(group, id: \.id) { row($0) }
+                }.listRowBackground(Theme.surface)
             }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
-        .background(Theme.page)
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.large)
     }
 
     /// The first row: this phone (name, Face ID, backend, devices), with the connection state.
     private var phoneRow: some View {
-        HStack(spacing: 12) {
-            Text(state.ownerInitials).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                .frame(width: 36, height: 36).background(Theme.surface2, in: Circle())
-            VStack(alignment: .leading, spacing: 0) {
-                Text("This phone").font(.system(size: 16)).foregroundStyle(Theme.text)
-                Text(state.banner.message ?? (state.isOwner ? "Connected · full control" : "Connected · limited access")).font(.caption).foregroundStyle(Theme.text3)
+        HStack(spacing: Metrics.inner) {
+            Text(state.ownerInitials).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                .frame(width: Metrics.tap, height: Metrics.tap).background(Theme.surface2, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text("This phone").font(.body).foregroundStyle(Theme.text)
+                Text(state.banner.message ?? (state.isOwner ? "Connected · full control" : "Connected · limited access")).font(.footnote).foregroundStyle(Theme.text3)
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
         }
-        .padding(.horizontal, 14).frame(minHeight: 60).contentShape(Rectangle())
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
+    }
+
+    private func work(_ open: @escaping (NavDestination) -> Void) -> some View {
+        Section("Work") {
+            place("Library", "books.vertical") { open(.library) }
+            place("Coding", "chevron.left.forwardslash.chevron.right") { open(.coding(nil)) }
+            place("Crews", "person.3") { open(.crews) }
+            place("Apps", "square.grid.2x2") { open(.apps) }
+        }
+    }
+
+    private func place(_ title: String, _ symbol: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Label(title, systemImage: symbol).foregroundStyle(Theme.text) }
     }
 
     private func row(_ e: SettingsIA.Entry) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: e.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.onMate)
-                .frame(width: 30, height: 30).background(Bean.color(e.tint), in: RoundedRectangle(cornerRadius: 8))
-            Text(e.title).font(.system(size: 16)).foregroundStyle(Theme.text)
-            Spacer(minLength: 8)
-            if e.id == "safety", state.approvalBadge > 0 {
-                Text("\(state.approvalBadge)").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onMate)
-                    .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Bean.color(e.tint), in: Capsule())
-            } else if let n = detail(e.id) { Text(n).font(.system(size: 14)).foregroundStyle(Theme.text3) }
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
-        }
-        .padding(.horizontal, 14).frame(minHeight: 52).contentShape(Rectangle())
-    }
-
-    private func detail(_ id: String) -> String? {
-        nil
+        NavigationLink { page(e.id, e.title) } label: { Label(e.title, systemImage: e.symbol).foregroundStyle(Theme.text) }
+            .badge(e.id == "safety" ? state.approvalBadge : 0)
     }
 
     @ViewBuilder private func page(_ id: String, _ title: String) -> some View {
@@ -134,8 +130,8 @@ struct UsageCard: View {
         let sum = max(bots.reduce(0) { $0 + $1.usd }, 0.0001)
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("THIS WEEK").font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3)
-                Text(usage.map { Self.money($0.total) } ?? "–").font(.system(size: 32, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+                Text("THIS WEEK").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text(usage.map { Self.money($0.total) } ?? "–").font(.system(.largeTitle, design: .rounded, weight: .bold)).foregroundStyle(Theme.text)
             }
             if !bots.isEmpty {
                 GeometryReader { g in
@@ -148,15 +144,13 @@ struct UsageCard: View {
                     ForEach(bots, id: \.id) { b in
                         HStack(spacing: 6) {
                             Circle().fill(color(b.id)).frame(width: 8, height: 8)
-                            Text("\(state.name(of: b.id)) \(Self.money(b.usd))").font(.system(size: 12)).foregroundStyle(Theme.text3)
+                            Text("\(state.name(of: b.id)) \(Self.money(b.usd))").font(.caption).foregroundStyle(Theme.text3)
                         }
                     }
                 }
-            } else if usage != nil { Text("No spend yet this week.").font(.system(size: 13)).foregroundStyle(Theme.text3) }
+            } else if usage != nil { Text("No spend yet this week.").font(.footnote).foregroundStyle(Theme.text3) }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
+        .padding(.vertical, Metrics.tight).frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Open usage")
         .task { usage = try? await state.api?.usageRange("7d") }
@@ -329,6 +323,7 @@ struct PluginsSettingsView: View {
 struct AutonomySettingsView: View {
     @Environment(AppState.self) private var state
     @State private var waiting: [PendingApproval] = []
+    @State private var reading: PendingApproval?
     @State private var domains: [String] = []
     @State private var draft = ""
     @State private var level = "high"
@@ -357,10 +352,11 @@ struct AutonomySettingsView: View {
                         // Non-inline cards (Touch ID, vault) are answered in chat or on the Mac.
                         if r.inline {
                             HStack {
-                                if r.canApprove { Button("Approve") { answer(r, .allowOnce) }.buttonStyle(.borderedProminent) }
+                                // The sheet shows the exact command, then Approve.
+                                if r.canApprove { Button("Approve") { reading = r }.buttonStyle(.borderedProminent).accessibilityHint("Opens the whole request first") }
                                 else { Text(ApprovalDetail.cutNote).font(.caption).foregroundStyle(Theme.text3) }
                                 Button("Deny") { answer(r, .deny) }.buttonStyle(.bordered)
-                            }
+                            }.controlSize(.large)
                         } else { Text("Open this in its chat or on your Mac.").font(.caption).foregroundStyle(Theme.text3) }
                     }
                 }
@@ -400,6 +396,9 @@ struct AutonomySettingsView: View {
         .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
             Button("Turn on", role: .destructive) { applyLevel("high") }
         } message: { Text(PermissionSteps.actConfirmationCopy) }
+        .sheet(item: $reading, onDismiss: { Task { await load() } }) { r in
+            ApprovalSheet(approvalId: r.approvalId, agentId: r.botId, fallback: ApprovalBody(r), sensitive: ApprovalSensitivity.isSensitive(r))
+        }
         .task { await load() }
     }
 
