@@ -1,5 +1,5 @@
 // Pure logic for sidepanel.js (no DOM, no chrome.*), so node:test can run it. Entries are full snapshots: SSE and the transcript send the whole body each time.
-import { ACCENTS, THEMES } from './themes.js';
+import { ACCENTS, RENAMED_THEMES, THEMES } from './themes.js';
 import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, answeringStartedAt, approvalTitle, chatScopeHint, grantHint, lastActivityAt, statusBots, statusClock, statusPaused, stripInjected, toolLabel, typingBots } from './display.js';
 
 export { APPROVAL_WAITING };
@@ -256,7 +256,8 @@ export function accentFgOn(accent, preferDark) {
 
 /** The server's theme/accent settings -> CSS custom properties, as iOS Appearance does: 'system' (or unknown) follows the OS between light and dark; accent 'default' is the theme's own, else the swatch for its base. */
 export function resolveTheme(settings, systemDark) {
-  const th = THEMES.find((t) => t.id === settings?.theme) ?? THEMES.find((t) => t.id === (systemDark ? 'dark' : 'light'));
+  const id = Object.hasOwn(RENAMED_THEMES, settings?.theme) ? RENAMED_THEMES[settings.theme] : settings?.theme;
+  const th = THEMES.find((t) => t.id === id) ?? THEMES.find((t) => t.id === (systemDark ? 'dark' : 'light'));
   const sw = Object.hasOwn(ACCENTS, settings?.accent) ? ACCENTS[settings.accent] : null;
   const t = th.t;
   const accent = sw ? (th.dark ? sw.d : sw.l) : t.accent;

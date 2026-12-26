@@ -141,11 +141,11 @@ struct AppearanceSection: View {
                     Button { theme = id; save(["theme": .string(ThemeSync.server(theme: id))]) } label: {
                         VStack(spacing: 8) {
                             ThemeThumb(id: id, accent: accent)
-                                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(theme == id ? Theme.accent : .clear, lineWidth: 2))
-                            Text(Appearance.label(id)).font(.caption).fontWeight(theme == id ? .bold : .regular).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(ThemeCatalog.current(theme) == id ? Theme.accent : .clear, lineWidth: 2))
+                            Text(Appearance.label(id)).font(.caption).fontWeight(ThemeCatalog.current(theme) == id ? .bold : .regular).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
                         }
                     }.buttonStyle(.plain)
-                        .accessibilityAddTraits(theme == id ? .isSelected : [])
+                        .accessibilityAddTraits(ThemeCatalog.current(theme) == id ? .isSelected : [])
                 }
             }.padding(.vertical, 4)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.tap), spacing: Metrics.tight)], spacing: Metrics.tight) {

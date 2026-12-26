@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions, setLayout } from '../stage'
 
-// The coding tabs laid out like T3 Code: thread list at the left, thread beside it, a start screen that asks what to build. Sessions are STUBBED.
+// The coding tabs' layout: thread list at the left, thread beside it, a start screen that asks what to build. Sessions are STUBBED.
 test.beforeEach(({}, info) => {
   test.skip(!info.project.name.startsWith('large'), 'a small window floats the chat over the tabs')
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
@@ -105,14 +105,14 @@ test('beside the chat there is no room: the list is its own page and the thread 
   await shot(page, info, 'thread-split')
 })
 
-test('the T3 Code colours follow light and dark, and a finished reply keeps its actions on screen', async ({ page, env }, info) => {
+test('the Onyx code colours follow light and dark, and a finished reply keeps its actions on screen', async ({ page, env }, info) => {
   const panel = await boot(page, env)
   const dark = info.project.name.includes('dark')
-  await expect(panel).toHaveAttribute('data-theme-id', dark ? 't3-code-dark' : 't3-code')
+  await expect(panel).toHaveAttribute('data-theme-id', dark ? 'onyx-dark' : 'onyx')
   await panel.locator('[data-session="s1"]').click()
   const tab = page.getByTestId('code-session').filter({ visible: true })
   await expect(tab.locator('.ct-scroll')).toContainText('Adding farewell', { timeout: 15_000 })
-  await expect(page.locator('.ct-frame')).toHaveAttribute('data-theme-id', dark ? 't3-code-dark' : 't3-code')
+  await expect(page.locator('.ct-frame')).toHaveAttribute('data-theme-id', dark ? 'onyx-dark' : 'onyx')
   const bars = tab.getByRole('toolbar', { name: 'Message actions' })
   await expect(bars.locator('xpath=self::*[@data-end]')).toHaveCount(1) // the finished turn's last reply; the one still being written waits
   await page.mouse.move(0, 0)

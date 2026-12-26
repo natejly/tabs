@@ -1,6 +1,6 @@
 import { contrast } from './botid.js'
-import { THEMES, THEME_TOKENS, isCustomThemeId, registerCustomThemes, themeById, type ThemeDef, type ThemeToken } from './themes.js'
-// Owner-made themes (settings key `customThemes`): editor, import, export and per-theme CSS. The design follows T3 Code's theme editor and theme files (MIT, see THIRD_PARTY_NOTICES.md); the code is written for Tabs.
+import { THEMES, THEME_TOKENS, currentThemeId, isCustomThemeId, registerCustomThemes, themeById, type ThemeDef, type ThemeToken } from './themes.js'
+// Owner-made themes (settings key `customThemes`): editor, import, export and per-theme CSS. See THIRD_PARTY_NOTICES.md.
 
 export interface CustomTheme {
   /** `custom-<slug>`. */
@@ -26,7 +26,8 @@ const HEX6 = /^#[0-9a-f]{6}$/i
 
 /** A custom theme as a full ThemeDef: its overrides on top of its starting theme (or the stock theme of its base). */
 export function themeFromCustom(c: CustomTheme): ThemeDef {
-  const start = c.from && THEMES.some((t) => t.id === c.from && t.base === c.base) ? themeById(c.from) : themeById(c.base)
+  const from = c.from && currentThemeId(c.from)
+  const start = from && THEMES.some((t) => t.id === from && t.base === c.base) ? themeById(from) : themeById(c.base)
   const t = { ...start.t }
   for (const k of THEME_TOKENS) { const v = c.t[k]; if (v && HEX6.test(v)) t[k] = v.toLowerCase() }
   return { id: c.id, label: c.label, base: c.base, t }
@@ -121,7 +122,7 @@ export function toHex(input: unknown, over = '#ffffff'): string | null {
 
 // ---- Quick mode ----------------------------------------------------------------------------------------------------
 
-/** Quick mode: two colours (background and accent) and the rest derived, in T3's editor. Status colours stay the stock ones for the base. */
+/** Quick mode: two colours (background and accent) and the rest derived. Status colours stay the stock ones for the base. */
 export function quickTokens(base: 'light' | 'dark', bg: string, accent: string): Partial<Record<ThemeToken, string>> {
   const ink = '#0b0d18', white = '#ffffff'
   const text = contrast(white, bg) >= contrast(ink, bg) ? white : ink
@@ -165,7 +166,7 @@ export function themeCssBlocked(css: string): string | null {
 export const THEME_FILE_VERSION = 1
 export const THEME_FILE_MAX_BYTES = 256 * 1024
 
-/** The theme as a shareable file: T3's theme-file shape (version, name, appearance, colors, css) with Tabs' own token names as the colour roles. */
+/** The theme as a shareable file: the theme-file shape (version, name, appearance, colors, css) with Tabs' own token names as the colour roles. */
 export function exportTheme(c: CustomTheme): string {
   const def = themeFromCustom(c)
   return JSON.stringify({ version: THEME_FILE_VERSION, id: c.id.replace(/^custom-/, ''), name: c.label, appearance: c.base, colors: def.t, ...(c.css ? { css: c.css } : {}) }, null, 2)
@@ -181,7 +182,7 @@ export function freeThemeId(name: string, taken: Iterable<string>): string {
   return id
 }
 
-// T3 colour roles (and Tabs' own token names) -> Tabs tokens. First one present wins.
+// Theme-file colour roles (and Tabs' own token names) -> Tabs tokens. First one present wins.
 const ROLE_MAP: Record<ThemeToken, string[]> = {
   bg: ['bg', 'canvas'], surface: ['surface'], surface2: ['surface2', 'surfaceRaised'], surfaceHover: ['surfaceHover', 'sidebarRowHover', 'secondary', 'muted'],
   border: ['border'], borderStrong: ['borderStrong', 'input'], text: ['text'], text2: ['text2', 'textMuted', 'secondaryForeground'], text3: ['text3', 'mutedForeground', 'placeholder'],
@@ -270,8 +271,8 @@ function fromVsCode(v: Record<string, unknown>, name: string): { base: 'light' |
 export type ThemeImport = { themes: CustomTheme[] } | { error: string }
 
 /**
- * Parse a pasted or dropped theme file: T3 Code's theme-file JSON (version 1; `canvas` + `accent` seeds, `colors`, `variants`, `css`) or a VS Code colour theme (colors + tokenColors, JSONC allowed).
- * A T3 file with a variant for the other appearance gives two themes. Ids are `custom-<slug>`, left for the caller to make unique.
+ * Parse a pasted or dropped theme file: theme-file JSON (version 1; `canvas` + `accent` seeds, `colors`, `variants`, `css`) or a VS Code colour theme (colors + tokenColors, JSONC allowed).
+ * A theme file with a variant for the other appearance gives two themes. Ids are `custom-<slug>`, left for the caller to make unique.
  */
 export function parseThemeImport(text: string, fallbackName = 'Imported theme'): ThemeImport {
   if (text.length > THEME_FILE_MAX_BYTES) return { error: `Theme files are only a few KB: this one is over ${THEME_FILE_MAX_BYTES / 1024} KB and was not read.` }
@@ -284,12 +285,12 @@ export function parseThemeImport(text: string, fallbackName = 'Imported theme'):
     if (typeof r === 'string') return { error: r }
     return { themes: [mk(r.label, r.base, r.t)] }
   }
-  // T3 Code theme file
+  // theme file (version 1)
   if (v.version !== undefined && v.version !== THEME_FILE_VERSION) return { error: `This theme file uses an unsupported version. Expected ${THEME_FILE_VERSION}.` }
   const name = typeof v.name === 'string' ? v.name.trim() : ''
   if (!name || name.length > 48) return { error: 'Theme files need a name (48 characters or fewer).' }
   if (v.appearance !== 'light' && v.appearance !== 'dark') return { error: 'Theme files need an appearance of "light" or "dark".' }
-  const seeded = v.canvas !== undefined && v.accent !== undefined // T3's minimal file: name, appearance, canvas and accent
+  const seeded = v.canvas !== undefined && v.accent !== undefined // the minimal file: name, appearance, canvas and accent
   if (v.colors === undefined && seeded) v.colors = {}
   if (!isRec(v.colors)) return { error: 'Theme files need a colors object.' }
   const css = typeof v.css === 'string' && v.css ? v.css : undefined
