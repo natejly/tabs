@@ -476,7 +476,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [picking, setPicking] = useState(false)
   const stopPick = useCallback(() => { pickTo.current = 'bot'; setPicking(false) }, [])
   useEffect(() => { if (!focused || loading || fail) setPicking(false) }, [focused, loading, fail, url])
-  // Where the pick goes: the Bot's composer (the toolbar button) or the open coding session's (the ⋯ menu): the element, markup and screenshots become chips there.
+  // Where the pick goes: beside a coding session the toolbar button means that session (the ⋯ menu still offers the Bot); otherwise the Bot's composer.
   const pickTo = useRef<'bot' | 'code'>('bot')
   const stage = useStage()
   const codeSess = useMemo(() => (fsrc ? null : codeSessionOf(stage.items, stage.current, tab.botId)), [stage.items, stage.current, tab.botId, fsrc])
@@ -603,7 +603,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
     zoom: (op) => zoomBy(op),
-    pickCode: () => { if (!picking) { pickTo.current = 'code'; wv.current?.blur(); setPicking(true) } },
+    pickBot: () => { if (!picking) { pickTo.current = 'bot'; wv.current?.blur(); setPicking(true) } },
     toggleDevice: () => setDeviceBar((o) => { if (o) setDevice(null); return !o }),
     record: () => {
       const g = guestId()
@@ -637,7 +637,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), savePage: () => act.current!.savePage(), savePdf: () => act.current!.savePdf(), settings: () => navigate('settings:browser'), importLogins: () => act.current!.importLogins(),
-    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), pickCode: () => act.current!.pickCode(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), record: () => act.current!.record(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
+    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), pickBot: () => act.current!.pickBot(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), record: () => act.current!.record(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, recording, appearance, zoom: zoom?.percent ?? 100, ...(codeSess ? { code: codeSess.title || 'the coding session' } : {}), act: proxy }), [codeSess?.id, codeSess?.title, shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, recording, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
@@ -680,7 +680,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       <div className="web-fs-hot" aria-hidden="true" />
       <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source(), ...(netSwitch ? { net: { on: netOn, set: setNet } } : {}) } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
-        picking={picking} onPick={() => { if (picking) setPicking(false); else { pickTo.current = 'bot'; wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
+        {...(codeSess ? { pickFor: barState.code! } : {})} picking={picking} onPick={() => { if (picking) setPicking(false); else { pickTo.current = codeSess ? 'code' : 'bot'; wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       {settings.showBookmarksBar === true && <BookmarksBar open={openBookmark} />}
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? t('Loading') : t('Loaded')} />

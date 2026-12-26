@@ -64,6 +64,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/profile-login': 'owner',
   'POST /api/claude-code/profile-login/cancel': 'owner',
   'POST /api/claude-code/profile-login/code': 'owner',
+  'POST /api/claude-code/sessions/:id/zip/:file/inspect': 'owner',
   'POST /api/claude-code/sessions/:id/resume-now': 'owner', // denyNonOwner
   'PATCH /api/claude-code/sessions/:id': 'owner', // rename (denyNonOwner)
   'POST /api/claude-code/sessions/:id/plan': 'owner',
@@ -560,6 +561,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/pulls/action': 'owner',
   'POST /api/pulls/comment': 'owner',
   'POST /api/pulls/edit': 'owner',
+  'POST /api/pulls/guide': 'owner',
   'POST /api/pulls/react': 'owner',
   'POST /api/pulls/stack-action': 'owner',
   'POST /api/pulls/submit-review': 'owner',

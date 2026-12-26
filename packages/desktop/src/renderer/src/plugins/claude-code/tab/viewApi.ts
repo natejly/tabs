@@ -63,6 +63,8 @@ export const viewApi = {
   file: (id: string, path: string) => req<Preview>('GET', `${at(id)}/file?path=${encodeURIComponent(path)}`),
   range: (id: string, path: string, offset: number) => req<Slice>('GET', `${at(id)}/file/range?path=${encodeURIComponent(path)}&offset=${offset}`),
   /** Bytes of an image, video or audio file. */
+  /** InspectView asks `${base}/inspect`: the ZIP's path is one segment of it. */
+  zipBase: (id: string, path: string) => `${at(id)}/zip/${encodeURIComponent(path)}`,
   raw: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/raw?path=${encodeURIComponent(path)}`, { timeoutMs: 60_000 }))).blob(),
   /** Bytes of any file the tree may read (the context menu's Download). */
   download: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/download?path=${encodeURIComponent(path)}`, { timeoutMs: 60_000 }))).blob(),
