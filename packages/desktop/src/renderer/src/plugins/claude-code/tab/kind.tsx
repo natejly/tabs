@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { CodeTab } from '../../../components/CodeTab'
 import type { TabKind, TabViewProps } from '../../../lib/tabKinds'
 import type { StageItem } from '../../../lib/stage'
@@ -8,11 +8,14 @@ import { ensureMeta, metaOf, useEnsureMeta } from './sessionMeta'
 import { sessionTabName, sessionTabTip, type SessionNameInfo } from './tabName'
 import { Spinner } from '../../../ui'
 import './views'
+import { escToComposer } from './panelBack'
+import { keepPanels } from './panelKeep'
 import { closeHomeShell } from './homeShell'
 import { codeviewSession } from '../../../lib/codeNote'
 import { t } from '../../../../../shared/i18n'
 
 const SessionTab = lazy(() => import('./CodeSessionTab').then((m) => ({ default: m.CodeSessionTab })))
+const Launcher = lazy(() => import('./PanelLauncher').then((m) => ({ default: m.PanelLauncher })))
 const TerminalTab = lazy(() => import('./TerminalTab').then((m) => ({ default: m.TerminalTab })))
 const ViewTab = lazy(() => import('./ViewTab').then((m) => ({ default: m.ViewTab })))
 const fb = <div className="stage-panel"><Spinner label={t('Loading…')} /></div>
@@ -35,10 +38,13 @@ function viewTitle(t: StageItem): string {
   return `${label} \u00b7 ${sessionTabName(infoOf({ ...t, ref: id, title: rest.join(' \u00b7 ') }))}`
 }
 const termRef = (t: StageItem): boolean => t.ref.startsWith('term:')
+keepPanels()
+/** A bare terminal has no panel choices: its empty pane is the tab picker. */
+function PickTabs({ search }: { search(): void }) { useEffect(search, []); return null } // eslint-disable-line react-hooks/exhaustive-deps
 
 /** Secondary views (Diff, Terminal, Files) as their own Stage item, so they open through the Stage split beside the transcript. */
 export const codeKinds: TabKind[] = [
-  { kind: 'code', scope: 'coding', icon: 'terminal', Icon: SessionIcon, title: (t) => (termRef(t) ? t.title || 'Terminal' : sessionTabName(infoOf(t))), tip: (t) => (termRef(t) ? undefined : [sessionTabTip(infoOf(t)), t.hint].filter(Boolean).join('\n')), component: CodeKind },
+  { kind: 'code', scope: 'coding', icon: 'terminal', Icon: SessionIcon, title: (t) => (termRef(t) ? t.title || 'Terminal' : sessionTabName(infoOf(t))), tip: (t) => (termRef(t) ? undefined : [sessionTabTip(infoOf(t)), t.hint].filter(Boolean).join('\n')), component: CodeKind, launcher: (p) => (termRef(p.tab) ? <PickTabs {...p} /> : <Suspense fallback={fb}><Launcher {...p} /></Suspense>), escBack: (t, from) => !termRef(t) && escToComposer(t.id, from) },
   { kind: 'terminal', icon: 'terminal', title: (t) => t.title || 'Terminal', component: (p: TabViewProps) => <Suspense fallback={fb}><TerminalTab {...p} /></Suspense>, onClose: (t) => closeHomeShell(t.ref) },
   { kind: 'codeview', scope: 'coding', icon: 'file', title: viewTitle, tip: (t) => t.title, component: (p: TabViewProps) => <Suspense fallback={fb}><ViewTab {...p} /></Suspense> },
 ]
