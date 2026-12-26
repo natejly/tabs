@@ -10,15 +10,16 @@ const num = (v: unknown): number => Number(v) || 0
 const text = (v: unknown, max = 500): string => String(v ?? '').slice(0, max)
 export const NEEDS_FDA = 'Safari is protected by macOS. Give Tabs Full Disk Access in System Settings > Privacy & Security, then try again.'
 
-/** Where one browser's profiles can be: one folder on macOS; on Linux the package's, snap's and flatpak's. */
+/** Where one browser's profiles can be: one folder on macOS and Windows; on Linux the package's, snap's and flatpak's. */
 export function rootsOf(s: BrowserSource, home = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform === 'win32') return s.win ? [join((s.win.roaming ? env.APPDATA : env.LOCALAPPDATA) || join(home, 'AppData', s.win.roaming ? 'Roaming' : 'Local'), ...s.win.dir)] : []
   if (platform !== 'linux') return [join(home, 'Library', ...s.lib)]
   const config = env.XDG_CONFIG_HOME?.startsWith('/') ? env.XDG_CONFIG_HOME : join(home, '.config')
   return (s.linux?.roots ?? []).map((r) => (r.startsWith('.config/') ? join(config, r.slice(8)) : join(home, r)))
 }
 /** The one that holds profiles (on Linux an empty leftover folder must not hide a snap or flatpak install). ponytail: the first such install only. */
 function liveRoot(s: BrowserSource, home: string, exists: (p: string) => boolean, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | undefined {
-  const marker = platform !== 'linux' ? '' : s.engine === 'firefox' ? 'profiles.ini' : 'Local State'
+  const marker = platform === 'darwin' ? '' : s.engine === 'firefox' ? 'profiles.ini' : 'Local State'
   return rootsOf(s, home, platform, env).find((r) => exists(marker ? join(r, marker) : r))
 }
 /** The folder holding a browser's profiles, or a test's override. */
