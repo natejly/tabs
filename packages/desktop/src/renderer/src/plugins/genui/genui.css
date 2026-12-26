@@ -73,11 +73,11 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-mark { transition: fill-opacity 200ms var(--ease), stroke-opacity 200ms var(--ease), r 200ms var(--ease); }
 .gu-dim { fill-opacity: .3; stroke-opacity: .3; }
 .gu-cross { stroke: var(--border-strong); stroke-width: 1px; pointer-events: none; }
-.gu-tip { position: absolute; z-index: 2; top: 0; left: 0; min-width: 140px; max-width: 100%; padding: var(--s-2) var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); font-size: var(--t-12); color: var(--text); pointer-events: none; opacity: 0; white-space: nowrap; }
+.gu-tip { position: absolute; z-index: 2; top: 0; left: 0; box-sizing: border-box; width: max-content; min-width: 140px; max-width: min(100%, 320px); overflow-wrap: anywhere; padding: var(--s-2) var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); font-size: var(--t-12); color: var(--text); pointer-events: none; opacity: 0; }
 .gu-tip.on { opacity: 1; transition: opacity var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
 .gu-tip-title { color: var(--text-2); margin-bottom: var(--s-1); }
 .gu-tip-row { display: flex; align-items: center; gap: var(--s-2); }
-.gu-tip-row b { margin-left: auto; padding-left: var(--s-3); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gu-tip-row b { white-space: nowrap; margin-left: auto; padding-left: var(--s-3); font-weight: 600; font-variant-numeric: tabular-nums; }
 .gu-tip-row i { flex: none; width: 8px; height: 8px; border-radius: var(--radius-sm); }
 .gu-chart svg { width: 100%; height: auto; display: block; } /* the viewBox is the measured card width, so it draws 1:1 */
 .gu-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--t-13); color: var(--text-2); }
