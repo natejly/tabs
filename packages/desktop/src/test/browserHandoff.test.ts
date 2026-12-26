@@ -120,8 +120,8 @@ test('take back: the login returns first, then only this Bot\'s share is revoked
   assert.match(read('renderer/src/components/tabKinds.tsx'), /takeBackLogin\(tab\.botId, at, toast, handedSiteOf\(tab\.id\)\)/, 'the Take back button goes through it')
 })
 
-test('the import sheet opens with every part on, passwords included, and uses that default', () => {
-  assert.deepEqual(DEFAULT_WANT, { cookies: true, passwords: true, bookmarks: true, history: true })
+test('the import sheet opens with bookmarks and history on, and sign-ins and passwords off until ticked', () => {
+  assert.deepEqual(DEFAULT_WANT, { cookies: false, passwords: false, bookmarks: true, history: true })
   assert.match(read('renderer/src/plugins/chromeimport/ChromeImportSheet.tsx'), /useState<OwnerWant>\(\{ \.\.\.DEFAULT_WANT \}\)/)
 })
 

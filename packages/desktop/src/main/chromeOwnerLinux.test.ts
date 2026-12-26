@@ -76,5 +76,5 @@ test('Firefox and Zen need only the Linux folders', async () => {
 
 test('Linux roots follow XDG_CONFIG_HOME, and browsers with none are not offered', () => {
   assert.equal(rootOf(browserSource('brave')!, '/h', () => false, 'linux', { XDG_CONFIG_HOME: '/x' }), '/x/BraveSoftware/Brave-Browser')
-  assert.deepEqual(installedSources('/h', () => true, 'linux', {}).map((s) => s.id), ['chrome', 'chromium', 'edge', 'brave', 'firefox', 'zen'])
+  assert.deepEqual(installedSources('/h', () => true, 'linux', {}).map((s) => s.id), ['chrome', 'chromium', 'edge', 'brave', 'vivaldi', 'opera', 'firefox', 'zen'])
 })

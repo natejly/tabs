@@ -13,6 +13,8 @@ export interface BrowserSource {
   keychain?: { service: string; account: string }
   /** Linux profile folders under the home folder (`.config/…` follows XDG_CONFIG_HOME): the package's, then snap and flatpak. `secret` is the keyring's `application` name. Absent: not offered on Linux. */
   linux?: { roots: string[]; secret?: string }
+  /** Windows profile folders under %LOCALAPPDATA% (`roaming`: %APPDATA%). Absent: not offered on Windows. */
+  win?: { dir: string[]; roaming?: boolean }
   /** Opera keeps its one profile in the root folder itself. */
   flat?: boolean
 }
@@ -23,6 +25,8 @@ const LINUX: Partial<Record<BrowserSourceId, NonNullable<BrowserSource['linux']>
   chromium: { roots: ['.config/chromium', 'snap/chromium/common/chromium', '.var/app/org.chromium.Chromium/config/chromium'], secret: 'chromium' },
   edge: { roots: ['.config/microsoft-edge', '.var/app/com.microsoft.Edge/config/microsoft-edge'], secret: 'msedge' },
   brave: { roots: ['.config/BraveSoftware/Brave-Browser', 'snap/brave/current/.config/BraveSoftware/Brave-Browser', '.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser'], secret: 'brave' },
+  vivaldi: { roots: ['.config/vivaldi', '.var/app/com.vivaldi.Vivaldi/config/vivaldi'], secret: 'chrome' },
+  opera: { roots: ['.config/opera', 'snap/opera/current/.config/opera', '.var/app/com.opera.Opera/config/opera'], secret: 'chromium' },
   firefox: { roots: ['.mozilla/firefox', '.config/mozilla/firefox', 'snap/firefox/common/.mozilla/firefox', '.var/app/org.mozilla.firefox/.mozilla/firefox'] },
   zen: { roots: ['.config/zen', '.zen', '.var/app/app.zen_browser.zen/.zen', '.var/app/app.zen_browser.zen/zen'] },
 }
@@ -39,5 +43,15 @@ const SOURCES: readonly BrowserSource[] = [
   { id: 'zen', name: 'Zen', engine: 'firefox', lib: ['Application Support', 'zen'] },
   { id: 'safari', name: 'Safari', engine: 'safari', lib: ['Containers', 'com.apple.Safari', 'Data', 'Library', 'Cookies'] },
 ]
-export const BROWSER_SOURCES: readonly BrowserSource[] = SOURCES.map((s) => (LINUX[s.id] ? { ...s, linux: LINUX[s.id]! } : s))
+const WIN: Partial<Record<BrowserSourceId, NonNullable<BrowserSource['win']>>> = {
+  chrome: { dir: ['Google', 'Chrome', 'User Data'] },
+  chromium: { dir: ['Chromium', 'User Data'] },
+  edge: { dir: ['Microsoft', 'Edge', 'User Data'] },
+  brave: { dir: ['BraveSoftware', 'Brave-Browser', 'User Data'] },
+  vivaldi: { dir: ['Vivaldi', 'User Data'] },
+  opera: { dir: ['Opera Software', 'Opera Stable'], roaming: true },
+  firefox: { dir: ['Mozilla', 'Firefox'], roaming: true },
+  zen: { dir: ['zen'], roaming: true },
+}
+export const BROWSER_SOURCES: readonly BrowserSource[] = SOURCES.map((s) => ({ ...s, ...(LINUX[s.id] ? { linux: LINUX[s.id]! } : {}), ...(WIN[s.id] ? { win: WIN[s.id]! } : {}) }))
 export const browserSource = (id: unknown): BrowserSource | undefined => BROWSER_SOURCES.find((s) => s.id === id)
