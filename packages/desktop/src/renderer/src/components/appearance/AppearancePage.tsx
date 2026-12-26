@@ -39,7 +39,7 @@ export function AppearancePage({ save }: { save: Save }) {
   return (
     <>
     <Sec title={t('Look and feel')}>
-      <SettingRow setting="appearance.theme" label={t('Mode')} desc={t('System follows this computer between your light and dark themes.')} block>
+      <SettingRow setting="appearance.theme" label={t('Mode')} desc={t('System follows your computer.')} block>
         <ModeSwitch settings={settings} onChange={(p) => void save(p)} />
       </SettingRow>
     </Sec>
@@ -48,10 +48,10 @@ export function AppearancePage({ save }: { save: Save }) {
       <Button variant="secondary" size="sm" icon="upload" onClick={() => setImporting(true)}>{t('Add theme')}</Button>
       <Button variant="secondary" size="sm" icon="search" onClick={search}>{t('Find themes')}</Button>
     </div>}>
-      <SettingRow setting="appearance.theme-light" label={t('Light theme')} desc={t('Pick the light picture on a card.')}>
+      <SettingRow setting="appearance.theme-light" label={t('Light theme')} desc={t('Pick it on a card below.')}>
         <span data-testid="light-theme-name">{themeById(used.light).label}</span>
       </SettingRow>
-      <SettingRow setting="appearance.theme-dark" label={t('Dark theme')} desc={t('Pick the dark picture on a card.')}>
+      <SettingRow setting="appearance.theme-dark" label={t('Dark theme')} desc={t('Pick it on a card below.')}>
         <span data-testid="dark-theme-name">{themeById(used.dark).label}</span>
       </SettingRow>
       <div className="set-row block">
@@ -60,11 +60,11 @@ export function AppearancePage({ save }: { save: Save }) {
       <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={themes.length ? undefined : t('Make your own, or add a VS Code theme file.')} block>
         {themes.length > 0 && <ThemeCards label={t('Your themes')} cards={ownCards(themes)} {...cards} actions={(c) => <ThemeActions theme={c.custom!} themes={themes} onChange={(next) => { void saveThemes(next) }} />} />}
       </SettingRow>
-      <SettingRow setting="appearance.environment-themes" label={t('Themes on this computer')} desc={t('Themes published from this computer\'s themes folder with the tabs theme command, or by a Bot you approved. Use switches to one; Follow keeps it updated; Duplicate makes your own copy.')} block>
+      <SettingRow setting="appearance.environment-themes" label={t('Themes on this computer')} desc={t('From your themes folder, or a Bot you approved.')} block>
         <EnvironmentThemes themes={themes} />
       </SettingRow>
       <div ref={community}>
-        <SettingRow setting="appearance.community-themes" label={t('Community themes')} desc={t('Search VS Code theme extensions on Open VSX and install them. One extension can bring several variants.')} block>
+        <SettingRow setting="appearance.community-themes" label={t('Community themes')} desc={t('VS Code themes from Open VSX.')} block>
           <CommunityThemes themes={themes} onChange={(next) => { void saveThemes(next) }} />
         </SettingRow>
       </div>
@@ -76,24 +76,24 @@ export function AppearancePage({ save }: { save: Save }) {
     </Sec>
     <TypographySection save={save} />
     <Sec title={t('Motion and glass')}>
-      <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in your system settings always wins.')} block>
+      <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('Milliseconds. 0 turns them off.')} block>
         <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Panel animations')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
         <PanelPreview />
       </SettingRow>
-      <SettingRow setting="appearance.liquid-glass" label={t('Liquid Glass')} desc={t('Frosted, reflective surfaces like Messages on macOS 27.')}>
+      <SettingRow setting="appearance.liquid-glass" label={t('Liquid Glass')} desc={t('Frosted, see-through surfaces.')}>
         <Switch checked={settings.liquidGlass !== false} label={t('Liquid Glass')} onChange={(v) => void save({ liquidGlass: v })} />
       </SettingRow>
       {settings.liquidGlass !== false && (
-        <SettingRow setting="appearance.glass-opacity" label={t('Glass opacity')} desc={t('How see-through the glass is. Lower shows more of the desktop.')}>
+        <SettingRow setting="appearance.glass-opacity" label={t('Glass opacity')} desc={t('Lower is more see-through.')}>
           <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label={t('Glass opacity')} onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
         </SettingRow>
       )}
-      <SettingRow setting="appearance.contrast" label={t('Contrast')} desc={t('Makes secondary text and borders stronger (above 100) or softer (below 100). Works with Liquid Glass on or off.')}>
+      <SettingRow setting="appearance.contrast" label={t('Contrast')} desc={t('Higher makes text and borders stronger.')}>
         <span className="g-opacity"><input type="range" min={50} max={200} step={10} value={settings.contrast ?? 100} aria-label={t('Contrast')} onChange={(e) => void save({ contrast: Number(e.target.value) })} /><span aria-hidden>{settings.contrast ?? 100}</span></span>
       </SettingRow>
     </Sec>
     <LayoutSection save={save}>
-      <SettingRow setting="appearance.panel-side" label={t('Panel side')} desc={t('Where the tabs sit: on the left of the chat, or on the right.')}>
+      <SettingRow setting="appearance.panel-side" label={t('Panel side')} desc={t('Where tabs sit next to the chat.')}>
         <Segmented label={t('Panel side')} value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: t('Left') }, { value: 'right', label: t('Right') }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
       <SettingRow setting="appearance.bot-names" label={t('Show Bot names')} desc={glass ? t('The sidebar shows names when Liquid Glass is off.') : t('Show each Bot\'s name under its icon in the sidebar. Pinned sites show their names too.')}>

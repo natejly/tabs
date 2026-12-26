@@ -941,6 +941,9 @@ export interface Proactivity {
   activeHours: { start: string; end: string } | null
   digestTime: string | null
 }
+/** Phone alerts wait inside these hours. `days` are the weekdays (0 Sunday) the window starts on. */
+export interface QuietHours { on: boolean; start: string; end: string; days: number[] }
+export const DEFAULT_QUIET_HOURS: QuietHours = { on: false, start: '22:00', end: '07:00', days: [0, 1, 2, 3, 4, 5, 6] }
 export const DEFAULT_PROACTIVITY: Proactivity = {
   heartbeat: { enabled: false, everyMinutes: 120 },
   activeHours: { start: '09:00', end: '21:00' },

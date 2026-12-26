@@ -54,7 +54,7 @@ test('registry labels match the labels the rows render', () => {
 /** Files that only ever mount rows for known pages: a registry row tagged there must name one of them (a row moved without its registry entry fails here). */
 const FILE_PAGES: Record<string, string[]> = {
   'pages/SettingsSafety.tsx': ['safety', 'advanced/tuning', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsSpending.tsx': ['models'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
-  'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['backends', 'models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['connections'], 'pages/Integrations.tsx': ['integrations'],
+  'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['backends', 'models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['general'], 'pages/Integrations.tsx': ['integrations'],
   'components/BotEditor.tsx': ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer'],
 }
 test('rows mounted in a single-page file are registered for that page', () => {

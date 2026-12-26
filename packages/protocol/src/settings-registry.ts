@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'integrations' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | 'snapshots' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'integrations' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | 'snapshots' | 'browser' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -29,9 +29,11 @@ export interface SettingsEntry {
   target: SettingsTarget
   /** Not on a fresh default page: needs data, a plugin, a native helper, or a detail view to be open. */
   conditional?: boolean
+  /** Only a Mac can do it: not shown, and not found by search, elsewhere. */
+  macOnly?: boolean
 }
 
-type Opt = { g?: string; kw?: string[]; was?: string[]; scope?: SettingsScope; key?: string; tier?: SettingsTier; ios?: true; cond?: true }
+type Opt = { g?: string; kw?: string[]; was?: string[]; scope?: SettingsScope; key?: string; tier?: SettingsTier; ios?: true; cond?: true; mac?: true }
 
 /** Pages that only exist in Dev mode: every row on them is dev tier unless it says otherwise. */
 const DEV_PAGES = new Set(['computer', 'context', 'limits', 'loop', 'rawhealth', 'diagnostics'])
@@ -43,7 +45,7 @@ const e = (id: string, label: string, target: SettingsTarget, o: Opt = {}): Sett
     scope: o.scope ?? 'account', ...(o.key ? { key: o.key } : {}),
     tier: o.tier ?? (DEV_PAGES.has(prefix) ? 'dev' : 'everyday'),
     platforms: o.ios ? ['mac', 'ios'] : ['mac'],
-    target, ...(o.cond ? { conditional: true } : {}),
+    target, ...(o.cond ? { conditional: true } : {}), ...(o.mac ? { macOnly: true } : {}),
   }
 }
 
@@ -62,24 +64,29 @@ export const SETTINGS_CONTEXT_FIELDS = [
 
 export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // General
-  e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
+  e('general.notifications', 'Phone alerts', 'general', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
+  e('general.quiet-hours', 'Quiet hours', 'general', { kw: ['do not disturb', 'dnd', 'night', 'sleep', 'phone', 'push', 'notifications', 'alerts', 'mute'] }),
+  e('general.phone-setup', 'Set up phone alerts', 'general', { kw: ['ntfy', 'topic', 'send test', 'notifications', 'push', 'iphone', 'android'] }),
+  e('general.new-bot', 'New Bot', 'general', { kw: ['create bot', 'add bot', 'agent'] }),
   e('general.keep-awake', 'Keep this Mac awake while work runs', 'general', { scope: 'mac', key: 'keepAwake', kw: ['sleep', 'caffeinate', 'power', 'suspend', 'runs'] }),
   e('general.hold-to-quit', 'Warn before quitting', 'general', { scope: 'mac', key: 'warnBeforeQuit', kw: ['quit', 'hold to quit', 'hold command q', 'confirm', 'double press', 'command q'], was: ['Hold ⌘Q to quit'] }),
   e('general.quit-mode', 'Quit shortcut', 'general', { scope: 'mac', key: 'quitMode', cond: true, kw: ['quit', 'command q', 'hold', 'double press', 'press twice', 'warn before quitting'] }),
   e('general.power-check', 'Check power state every', 'general', { scope: 'mac', key: 'powerCheckSeconds', kw: ['battery', 'low power mode', 'screen lock', 'poll', 'interval', 'seconds', 'background', 'power monitor'] }),
   e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'performance', 'indexing', 'battery', 'background'] }),
   e('general.pause-locked', 'Pause background work when locked', 'general', { scope: 'mac', key: 'pauseWhenLocked', kw: ['lock screen', 'indexing', 'background', 'power'] }),
-  e('general.pause-low-power', 'Pause background work in Low Power Mode', 'general', { scope: 'mac', key: 'pauseWhenLowPower', kw: ['low power', 'indexing', 'background', 'power', 'battery'] }),
+  e('general.pause-low-power', 'Pause background work in Low Power Mode', 'general', { mac: true, scope: 'mac', key: 'pauseWhenLowPower', kw: ['low power', 'indexing', 'background', 'power', 'battery'] }),
   e('general.provider-check', 'Check coding engines every', 'general', { scope: 'mac', key: 'providerCheckMinutes', kw: ['provider health', 'claude', 'codex', 'cli', 'sign in', 'interval', 'background', 'power profile'] }),
   e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
-  e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
-  e('general.browser-profiles', 'Profiles', 'general', { scope: 'mac', kw: ['private', 'incognito', 'cookies', 'sessions', 'accounts', 'work', 'personal', 'default profile', 'clear cookies', 'new window'] }),
-  e('general.browser-passwords', 'Saved passwords', 'general', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
-  e('general.browser-history', 'Browsing history', 'general', { scope: 'mac', kw: ['clear', 'address bar', 'suggestions'] }),
-  e('general.browser-downloads', 'Downloads', 'general', { scope: 'mac', kw: ['ask where to save', 'save as', 'location', 'folder', 'always open', 'file type', 'pause', 'downloads page'] }),
-  e('general.browser-tabs-on', 'Bot tabs open on', 'general', { scope: 'mac', kw: ['computer', 'device', 'laptop', 'which app', 'cloud', 'server', 'most recently used', 'where bots browse'] }),
-  e('general.browser-shared', 'Logins for Bots', 'general', { scope: 'mac', kw: ['chrome logins', 'cookies', 'login', 'revoke', 'hand to', 'stop sharing', 'copy logins', 'sign out', 'passwords', 'cloud', 'server'], was: ['Shared with Bots', 'Logins', 'Chrome logins'] }),
-  e('general.browser-sites', 'Site permissions', 'general', { scope: 'mac', kw: ['camera', 'microphone', 'location', 'geolocation', 'notifications', 'clipboard', 'allow', 'block', 'site settings'] }),
+  e('general.browser', 'Browser', 'browser', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
+  e('general.bot-browser', "Bots' browser", 'browser', { scope: 'mac', cond: true, kw: ['window', 'hidden', 'visible', 'where it runs', 'cloud', 'server', 'dev servers', 'port forwarding', 'terminal', 'phone watch', 'phone control', 'address', 'idle', 'browsers at once', 'take over'] }),
+  e('general.browser-import', 'Import from Chrome', 'browser', { scope: 'mac', kw: ['bookmarks', 'favorites', 'cookies', 'logins', 'history', 'passwords', 'chrome', 'import again', 'remove imported'] }),
+  e('general.browser-profiles', 'Profiles', 'browser', { scope: 'mac', kw: ['private', 'incognito', 'cookies', 'sessions', 'accounts', 'work', 'personal', 'default profile', 'clear cookies', 'new window'] }),
+  e('general.browser-passwords', 'Saved passwords', 'browser', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
+  e('general.browser-history', 'Browsing history', 'browser', { scope: 'mac', kw: ['clear', 'address bar', 'suggestions'] }),
+  e('general.browser-downloads', 'Downloads', 'browser', { scope: 'mac', kw: ['ask where to save', 'save as', 'location', 'folder', 'always open', 'file type', 'pause', 'downloads page'] }),
+  e('general.browser-tabs-on', 'Bot tabs open on', 'browser', { scope: 'mac', kw: ['computer', 'device', 'laptop', 'which app', 'cloud', 'server', 'most recently used', 'where bots browse'] }),
+  e('general.browser-shared', 'Logins for Bots', 'browser', { scope: 'mac', kw: ['chrome logins', 'cookies', 'login', 'revoke', 'hand to', 'stop sharing', 'copy logins', 'sign out', 'passwords', 'cloud', 'server'], was: ['Shared with Bots', 'Logins', 'Chrome logins'] }),
+  e('general.browser-sites', 'Site permissions', 'browser', { scope: 'mac', kw: ['camera', 'microphone', 'location', 'geolocation', 'notifications', 'clipboard', 'allow', 'block', 'site settings'] }),
   e('general.dev-mode', 'Dev mode', 'labs', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
   e('general.setup', 'Get started', 'general', { scope: 'mac', kw: ['onboarding', 'set up again', 'run setup again', 'welcome', 'setup', 'import from chrome', 'connect a model', 'first bot'] }),
 
@@ -94,26 +101,26 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.glass-opacity', 'Glass opacity', 'appearance', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
   e('appearance.contrast', 'Contrast', 'appearance', { key: 'contrast', kw: ['accessibility', 'increase contrast', 'text', 'borders', 'legibility', 'low vision', 'dim'] }),
   e('appearance.panel-animation', 'Panel animations', 'appearance', { key: 'panelAnimation', kw: ['animation', 'motion', 'speed', 'duration', 'sidebar', 'slide', 'reduce motion'] }),
-  e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
-  e('general.search-template', 'Custom search address', 'general', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),
-  e('general.search-suggestions', 'Search suggestions', 'general', { key: 'searchSuggestions', kw: ['autocomplete', 'address bar', 'omnibox', 'suggest', 'privacy', 'browser'] }),
-  e('general.show-home-button', 'Show home button', 'general', { key: 'showHomeButton', kw: ['home', 'toolbar', 'browser', 'chrome', 'address bar'] }),
-  e('general.homepage', 'Home page', 'general', { key: 'homepage', cond: true, kw: ['home', 'start page', 'new tab', 'browser', 'chrome'] }),
-  e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
-  e('general.auto-float-preview', 'Auto-show floating preview', 'general', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
-  e('general.agent-pages', 'Show pages agents open', 'general', { key: 'agentPages', kw: ['browser', 'bot page', 'coding session', 'preview', 'beside', 'floating', 'pop up'] }),
-  e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
-  e('general.memory-saver', 'Memory Saver', 'general', { key: 'memorySaver', kw: ['memory', 'discard', 'inactive tabs', 'sleep', 'performance', 'ram', 'browser', 'chrome'] }),
-  e('general.memory-saver-minutes', 'Free up tabs after', 'general', { key: 'memorySaverMinutes', cond: true, kw: ['memory saver', 'inactive', 'discard', 'timer', 'hours', 'minutes', 'browser'] }),
-  e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
-  e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
-  e('general.passkeys', 'Passkeys', 'general', { scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),
-  e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
-  e('general.browser-recording-fps', 'Screen recording frame rate', 'general', { key: 'browserRecordingFps', kw: ['record', 'recording', 'video', 'mp4', 'webm', 'fps', 'screen', 'browser'] }),
-  e('general.browser-recording-overlays', 'Show keys and clicks in recordings', 'general', { key: 'browserRecordingOverlays', kw: ['record', 'recording', 'video', 'overlay', 'keys', 'mouse', 'clicks', 'password', 'browser'] }),
-  e('general.browser-device', 'Default device size', 'general', { key: 'browserDevice', kw: ['device toolbar', 'viewport', 'responsive', 'phone', 'tablet', 'iphone', 'ipad', 'size', 'browser'] }),
-  e('general.browser-appearance', 'Default page appearance', 'general', { key: 'browserAppearance', kw: ['dark', 'light', 'prefers-color-scheme', 'color scheme', 'page theme', 'browser'] }),
-  e('general.browser-artifacts-days', 'Keep page captures for', 'general', { key: 'browserArtifactsAfterDays', kw: ['screenshot', 'capture', 'retention', 'days', 'browser-artifacts', 'storage', 'cleanup', 'browser'] }),
+  e('general.search-engine', 'Search engine', 'browser', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
+  e('general.search-template', 'Custom search address', 'browser', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),
+  e('general.search-suggestions', 'Search suggestions', 'browser', { key: 'searchSuggestions', kw: ['autocomplete', 'address bar', 'omnibox', 'suggest', 'privacy', 'browser'] }),
+  e('general.show-home-button', 'Show home button', 'browser', { key: 'showHomeButton', kw: ['home', 'toolbar', 'browser', 'chrome', 'address bar'] }),
+  e('general.homepage', 'Home page', 'browser', { key: 'homepage', cond: true, kw: ['home', 'start page', 'new tab', 'browser', 'chrome'] }),
+  e('general.show-full-urls', 'Always show full URLs', 'browser', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
+  e('general.auto-float-preview', 'Auto-show floating preview', 'browser', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
+  e('general.agent-pages', 'Show pages agents open', 'browser', { key: 'agentPages', kw: ['browser', 'bot page', 'coding session', 'preview', 'beside', 'floating', 'pop up'] }),
+  e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'browser', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
+  e('general.memory-saver', 'Memory Saver', 'browser', { key: 'memorySaver', kw: ['memory', 'discard', 'inactive tabs', 'sleep', 'performance', 'ram', 'browser', 'chrome'] }),
+  e('general.memory-saver-minutes', 'Free up tabs after', 'browser', { key: 'memorySaverMinutes', cond: true, kw: ['memory saver', 'inactive', 'discard', 'timer', 'hours', 'minutes', 'browser'] }),
+  e('general.open-links-in', 'Open links in', 'browser', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
+  e('general.default-browser', 'Default web browser', 'browser', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
+  e('general.passkeys', 'Passkeys', 'browser', { mac: true, scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),
+  e('general.browser-zoom', 'Default page zoom', 'browser', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
+  e('general.browser-recording-fps', 'Screen recording frame rate', 'browser', { key: 'browserRecordingFps', kw: ['record', 'recording', 'video', 'mp4', 'webm', 'fps', 'screen', 'browser'] }),
+  e('general.browser-recording-overlays', 'Show keys and clicks in recordings', 'browser', { key: 'browserRecordingOverlays', kw: ['record', 'recording', 'video', 'overlay', 'keys', 'mouse', 'clicks', 'password', 'browser'] }),
+  e('general.browser-device', 'Default device size', 'browser', { key: 'browserDevice', kw: ['device toolbar', 'viewport', 'responsive', 'phone', 'tablet', 'iphone', 'ipad', 'size', 'browser'] }),
+  e('general.browser-appearance', 'Default page appearance', 'browser', { key: 'browserAppearance', kw: ['dark', 'light', 'prefers-color-scheme', 'color scheme', 'page theme', 'browser'] }),
+  e('general.browser-artifacts-days', 'Keep page captures for', 'browser', { key: 'browserArtifactsAfterDays', kw: ['screenshot', 'capture', 'retention', 'days', 'browser-artifacts', 'storage', 'cleanup', 'browser'] }),
   // Voice
   e('voice.transcribe-with', 'Transcribe with', 'voice', { scope: 'mac', kw: ['dictation', 'speech', 'whisper', 'openai', 'engine', 'local', 'microphone', 'mic'] }),
   e('voice.language', 'Language', 'voice', { key: 'voiceLanguage', kw: ['dictation', 'speech', 'auto', 'detect', 'english', 'multilingual', 'translate'] }),
@@ -122,17 +129,17 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('voice.idle-unload', 'Unload the speech model when idle', 'voice', { key: 'voiceIdleUnload', kw: ['memory', 'ram', 'idle', 'timeout', 'never', 'immediately', 'unload now', 'free'] }),
   e('voice.live', 'Live call transcription (unverified)', 'voice', { key: 'voiceLive', kw: ['realtime', 'socket', 'openai', 'gpt-live-transcribe', 'call', 'talk', 'phone', 'apple', 'on-device', 'unverified'] }),
   e('voice.streaming', 'Streaming transcription', 'voice', { key: 'voiceStreaming', kw: ['live', 'partial', 'while recording', 'dictation', 'interim', 'recognition'] }),
-  e('voice.apple-locale', 'Apple speech language', 'voice', { scope: 'mac', cond: true, kw: ['apple', 'on-device', 'speechanalyzer', 'language', 'locale', 'download', 'prepare', 'dictation', 'macos 26'] }),
+  e('voice.apple-locale', 'Apple speech language', 'voice', { mac: true, scope: 'mac', cond: true, kw: ['apple', 'on-device', 'speechanalyzer', 'language', 'locale', 'download', 'prepare', 'dictation', 'macos 26'] }),
   e('voice.restart-audio', 'Restart the audio service', 'voice', { scope: 'mac', cond: true, kw: ['microphone', 'mic', 'stuck', 'no sound', 'audio', 'chromium', 'reset', 'silent'] }),
-  e('voice.dictate', 'Dictate anywhere', 'voice', { scope: 'mac', cond: true, kw: ['dictation', 'paste', 'other apps', 'global', 'shortcut', 'accessibility', 'speak', 'type for me'] }),
-  e('voice.dictate-shortcut', 'Dictate anywhere shortcut', 'voice', { scope: 'mac', cond: true, kw: ['dictation', 'global shortcut', 'keys', 'chord'] }),
-  e('voice.commands', 'Instant commands', 'voice', { scope: 'mac', cond: true, kw: ['hold fn', 'voice commands', 'open app', 'move window', 'pause music', 'accessibility', 'no model'] }),
-  e('voice.commands-search', 'Instant command search', 'voice', { scope: 'mac', cond: true, kw: ['search for', 'engine', 'duckduckgo', 'google', 'voice search'] }),
+  e('voice.dictate', 'Dictate anywhere', 'voice', { mac: true, scope: 'mac', cond: true, kw: ['dictation', 'paste', 'other apps', 'global', 'shortcut', 'accessibility', 'speak', 'type for me'] }),
+  e('voice.dictate-shortcut', 'Dictate anywhere shortcut', 'voice', { mac: true, scope: 'mac', cond: true, kw: ['dictation', 'global shortcut', 'keys', 'chord'] }),
+  e('voice.commands', 'Instant commands', 'voice', { mac: true, scope: 'mac', cond: true, kw: ['hold fn', 'voice commands', 'open app', 'move window', 'pause music', 'accessibility', 'no model'] }),
+  e('voice.commands-search', 'Instant command search', 'voice', { mac: true, scope: 'mac', cond: true, kw: ['search for', 'engine', 'duckduckgo', 'google', 'voice search'] }),
   e('voice.talk-listen', 'Talk mode listening', 'voice', { key: 'talkListen', kw: ['hands-free', 'push to talk', 'ptt', 'fn', 'globe', 'call', 'conversation', 'always', 'microphone'] }),
-  e('voice.talk-voice', 'Spoken reply voice', 'voice', { key: 'talkVoice', kw: ['talk', 'tts', 'say', 'siri', 'samantha', 'read aloud', 'speak', 'replies'] }),
+  e('voice.talk-voice', 'Spoken reply voice', 'voice', { mac: true, key: 'talkVoice', kw: ['talk', 'tts', 'say', 'siri', 'samantha', 'read aloud', 'speak', 'replies'] }),
   e('voice.talk-wpm', 'Speaking speed', 'voice', { key: 'talkWpm', kw: ['talk', 'tts', 'words per minute', 'wpm', 'faster', 'slower', 'rate', 'spoken'] }),
   e('voice.talk-silence', 'Pause that ends your turn', 'voice', { key: 'talkSilenceMs', kw: ['talk', 'silence', 'endpoint', 'vad', 'wait', 'milliseconds', 'pause', 'turn'] }),
-  e('voice.talk-wake', 'Wake phrase "Hey Tabby"', 'voice', { key: 'talkWake', kw: ['talk', 'wake word', 'hey tabby', 'hands-free', 'always listening', 'on-device', 'microphone'] }),
+  e('voice.talk-wake', 'Wake phrase "Hey Tabby"', 'voice', { mac: true, key: 'talkWake', kw: ['talk', 'wake word', 'hey tabby', 'hands-free', 'always listening', 'on-device', 'microphone'] }),
   e('appearance.panel-side', 'Panel side', 'appearance', { key: 'stageSide', kw: ['left', 'right', 'stage', 'tabs', 'panel', 'side'] }),
   e('appearance.bot-tool-calls', 'Show tool calls in Bot chats', 'chat', { key: 'showBotToolCalls', kw: ['tools', 'hide', 'chat', 'commands', 'activity', 'transcript', 'compact', 'crew'], was: ['Show tool calls'] }),
   e('chat.tool-call-filter', 'Tool calls to keep', 'chat', { key: 'toolCallFilter', kw: ['tools', 'hide successful', 'failures', 'errors only', 'transcript', 'compact'] }),
@@ -165,7 +172,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.code-font-size', 'Code text size', 'appearance', { key: 'codeFontSize', kw: ['code blocks', 'diff', 'file preview', 'font size', 'typography', 'monospace'] }),
   e('appearance.code-font-family', 'Code font', 'appearance', { key: 'codeFontFamily', kw: ['monospace', 'code blocks', 'diff', 'font family', 'typography', 'terminal'] }),
   e('appearance.terminal-font-family', 'Terminal font', 'appearance', { key: 'terminalFontFamily', cond: true, kw: ['monospace', 'shell', 'font family', 'typography'] }),
-  e('appearance.font-smoothing', 'Smooth text', 'appearance', { key: 'fontSmoothing', kw: ['antialiasing', 'font smoothing', 'thin', 'crisp', 'macos'] }),
+  e('appearance.font-smoothing', 'Smooth text', 'appearance', { mac: true, key: 'fontSmoothing', kw: ['antialiasing', 'font smoothing', 'thin', 'crisp', 'macos'] }),
   e('appearance.code-word-wrap', 'Wrap long code lines', 'appearance', { key: 'codeWordWrap', kw: ['word wrap', 'code blocks', 'diff', 'file preview', 'horizontal scroll'] }),
   e('general.confirm-unpin', 'Confirm before unpinning', 'general', { key: 'confirmUnpin', kw: ['unpin', 'pinned', 'bot', 'site', 'session', 'ask first', 'confirmation', 'prompt'] }),
   e('general.confirm-archive', 'Confirm before archiving', 'general', { key: 'confirmArchive', kw: ['archive', 'settle', 'session', 'put away', 'ask first', 'confirmation', 'prompt'] }),
@@ -201,6 +208,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'safety', { g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, kw: ['approval mode', 'per-action'] })),
 
   // Apps
+  e('apps.library-backup', 'Library backup', 'connections', { cond: true, kw: ['google drive', 'backup', 'restore', 'files'] }),
+  e('apps.cloud', 'Tabs Cloud', 'connections', { cond: true, kw: ['sync', 'cloudflare', 'coding sessions', 'backup', 'computers'] }),
   e('apps.list', 'Apps', 'connections', { ios: true, kw: ['accounts', 'google', 'mcp'], was: ['Plugins'] }),
   e('integrations.list', 'Integrations', 'integrations', { kw: ['slack', 'notion', 'linear', 'sentry', 'airtable', 'mcp', 'connect', 'sign in', 'accounts', 'services', 'integrations'] }),
   e('integrations.add-server', 'Add a custom server', 'integrations', { kw: ['mcp', 'connect', 'server', 'custom', 'url'] }),
@@ -247,13 +256,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('shortcuts.recent-switcher', 'Ctrl+Tab switches by recent use', 'shortcuts', { g: 'shortcuts', key: 'recentSwitcher', kw: ['recent tabs', 'most recently used', 'mru', 'switcher', 'ctrl tab', 'hold', 'list', 'strip order'] }),
   e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
-  e('shortcuts.snapshot', 'SnapShots', 'snapshots', { scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
-  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'snapshots', { scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
-  e('shortcuts.snapshot-text', 'Include app text', 'snapshots', { scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
-  e('shortcuts.snapshot-sound', 'SnapShot sound', 'snapshots', { scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
-  e('shortcuts.snapshot-flash', 'Screen flash', 'snapshots', { scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
-  e('shortcuts.snapshot-animation', 'Fly into the composer', 'snapshots', { scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
-  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'snapshots', { scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
+  e('shortcuts.snapshot', 'SnapShots', 'snapshots', { mac: true, scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
+  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'snapshots', { mac: true, scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
+  e('shortcuts.snapshot-text', 'Include app text', 'snapshots', { mac: true, scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
+  e('shortcuts.snapshot-sound', 'SnapShot sound', 'snapshots', { mac: true, scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
+  e('shortcuts.snapshot-flash', 'Screen flash', 'snapshots', { mac: true, scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
+  e('shortcuts.snapshot-animation', 'Fly into the composer', 'snapshots', { mac: true, scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
+  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'snapshots', { mac: true, scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),

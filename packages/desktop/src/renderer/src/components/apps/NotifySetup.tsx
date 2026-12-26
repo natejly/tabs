@@ -31,6 +31,8 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
       <h2 className="sec-title">{t('Phone alerts')}</h2>
       {lead}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      <details data-setting="general.phone-setup" open={fresh ? true : undefined}>
+      <summary>{t('Set up your phone')}</summary>
       <ol className="stack steps">
         <li className="stack">
           <strong>{t('1. Install ntfy on your phone')}</strong>
@@ -68,7 +70,7 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
         </li>
         <li className="stack">
           <strong>{t('3. Send a test')}</strong>
-          <span className="hint desc">{t('Send test posts one real notification through {v0}, so it leaves this computer.', { v0: cfg?.server ?? 'ntfy.sh' })}</span>
+          <span className="hint desc">{t('Posts one real notification through {v0}.', { v0: cfg?.server ?? 'ntfy.sh' })}</span>
           <span className="row gap">
             <Button disabled={busy || !cfg?.configured} onClick={() => act(async () => {
               try { const r = await api.testNotify(); setTest(r.ok ? { ok: true, text: 'Sent. Check your phone.' } : { ok: false, text: r.result === 'limited' ? 'Too many notifications this hour.' : r.result === 'off' ? 'Notifications are switched off above.' : 'The push did not go through. Check the topic and server.' }) } catch (e) { setTest({ ok: false, text: errText(e) }) }
@@ -78,7 +80,8 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
           {test && <span className={`badge ${test.ok ? 'ok' : 'bad'}`} role="status">{test.text}</span>}
         </li>
       </ol>
-      <p className="hint">{t('ntfy topics are not private channels: anyone who guesses the topic can read it, and messages are not end-to-end encrypted. Tabs sends short headlines only.')}</p>
+      <p className="hint">{t('ntfy topics are not encrypted, so Tabs sends short headlines only.')}</p>
+      </details>
     </section>
   )
 }

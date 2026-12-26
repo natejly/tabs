@@ -7,7 +7,7 @@ import { openSettingsPage } from '../settingsNav'
 
 /** The simpler Settings: five pages and Advanced, Dev mode's three pages, rows that moved onto the Bot, and search. */
 const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
-const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
+const DEV = ['Agent tuning', 'Engines & plugins', 'Server & logs']
 
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
 const names = (page: Page) => page.locator('.set-nav [role=tab]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
@@ -41,7 +41,7 @@ test('every page renders its own sections', async ({ page }) => {
     for (const s of sections) await expect(page.locator('.settings-page').getByRole('heading', { name: s, exact: true }).first(), `${name}: ${s}`).toBeVisible()
   }
   await devOn(page)
-  for (const [name, section] of [['Agent tuning', 'Agent loop'], ['Engines & Macs', 'Engines & Macs'], ['Server & logs', 'Errors by surface']] as const) {
+  for (const [name, section] of [['Agent tuning', 'Agent loop'], ['Engines & plugins', 'Engines & plugins'], ['Server & logs', 'Errors by surface']] as const) {
     await page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
     await expect(page.locator('.settings-page').getByRole('heading', { name: section }).first(), name).toBeVisible()
   }
@@ -96,7 +96,7 @@ test('the daily limit still saves the same budget fields, now from Models', asyn
   await expect.poll(async () => (await budget()).dailyUsdTotal).toBe(25)
   await page.getByRole('combobox', { name: 'Daily limit, all Bots' }).selectOption('0')
   await expect.poll(async () => (await budget()).dailyUsdTotal).toBe(0)
-  await page.getByRole('button', { name: 'See usage' }).click()
+  await page.getByRole('button', { name: 'Open usage' }).click()
   await expect(page.locator('.settings-page').getByRole('heading', { name: 'Usage' })).toBeVisible()
   await page.getByRole('button', { name: 'Models', exact: true }).click()
   await expect(page.getByRole('combobox', { name: 'Daily limit, all Bots' })).toBeVisible()

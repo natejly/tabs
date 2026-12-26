@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { forPlatform } from '../../../../shared/platformWords'
 import { errText } from '../../api'
 import { Button, MenuTrigger, Select, Spinner, Switch, askConfirm, Dialog, SegmentedControl, type MenuEntry } from '../../ui'
 import { Combobox, PopoverTrigger } from '../../ui/index'
@@ -114,8 +115,8 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
   if (!d) return <Spinner />
   const open = d.state === 'open'
   const menu: MenuEntry[] = [
-    { label: t('Copy link'), icon: 'copy', shortcut: '⌘⇧C', onSelect: () => copy(d.url) },
-    { label: t('Copy number'), icon: 'copy', shortcut: '⌘⇧K', onSelect: () => copy(String(d.number)) },
+    { label: t('Copy link'), icon: 'copy', shortcut: forPlatform('⌘⇧C'), onSelect: () => copy(d.url) },
+    { label: t('Copy number'), icon: 'copy', shortcut: forPlatform('⌘⇧K'), onSelect: () => copy(String(d.number)) },
     { label: t('Copy branch name'), icon: 'copy', onSelect: () => copy(d.head) },
     { label: t('Copy checkout command'), icon: 'copy', onSelect: () => copy(`gh pr checkout ${d.number} -R ${d.repo}`) },
     { label: t('Open on GitHub'), icon: 'branch', onSelect: () => void window.desktop.openExternal(d.url) },

@@ -592,7 +592,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
     importLogins: () => setImporting(true),
-    settings: () => navigate('settings:general'), // Settings > General > Tabs browser
+    settings: () => navigate('settings:browser'),
     print: () => { try { (wv.current as unknown as { print(): void } | null)?.print() } catch { /* not ready */ } },
     hardReload: () => { try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } },
     clearCookies: () => { let o = ''; try { o = new URL(url).origin } catch { /* no address */ } if (o) void window.desktop.web?.clearSiteData(o, profileOfTab(tab.ref)).then(() => toast(t('Cleared cookies and site data for this site'))).catch(() => toast(t('Could not clear the site data'))) },

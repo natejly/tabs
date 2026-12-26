@@ -1,4 +1,5 @@
 import { isMac } from '../ShortcutList'
+import { forPlatform } from '../../../../shared/platformWords'
 import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitleMsg, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
 import { tMsg } from '../../lib/msgText'
 import { rich } from '../../lib/i18nRich'
@@ -315,7 +316,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       // Touch ID: the Electron main process prompts, then resolves with an HMAC proof; a plain click is never enough.
       if (touchid && r !== 'deny') {
         const t = window.desktop.touchid
-        if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Tabs on your Mac')
+        if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Tabs on a Mac')
         await t.approve(approval.approvalId, approval.nonce ?? '', `Tabs: ${approval.summary}`, approval.actionHash ?? '')
       } else {
         setGuess(r === 'deny' ? 'denied' : 'approved')
@@ -488,7 +489,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           {pending && (
             <>
               <Button disabled={busy} onClick={() => resolve('allow-once')} title={t('Approve (⌘↵)')} variant="primary">
-                {Object.keys(edits).length ? t('Approve with changes') : t('Approve')} <Kbd>⌘↵</Kbd>
+                {Object.keys(edits).length ? t('Approve with changes') : t('Approve')} <Kbd>{forPlatform('⌘↵')}</Kbd>
               </Button>
               <Button disabled={busy} onClick={() => resolve('deny')} title={t('Not now: deny this request (Esc)')}>
                 {t('Not now')} <Kbd>{t('Esc')}</Kbd>

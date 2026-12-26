@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { forPlatform } from '../../../../shared/platformWords'
 import { errText, req } from '../../api'
 import { useApp } from '../../context'
 import { Sec } from '../../pages/common'
@@ -91,7 +92,7 @@ export function DeviceSources() {
             <li key={s.id} className="row gap-3">
               <div className="grow stack">
                 <span className="item-title">{s.name}</span>
-                <span className="hint">{KIND_LABEL[s.kind]}{s.host ? ` · ${s.user ? `${s.user}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}` : ''}{s.apiUrl ? ` · ${s.apiUrl}` : ''}{s.kind === 'cloud' || s.kind === 'pool' ? ` · ${s.sessionMinutes} min session, ${s.idleMinutes} min idle, ${s.maxSessions} at once` : ''}</span>
+                <span className="hint">{forPlatform(KIND_LABEL[s.kind] ?? '')}{s.host ? ` · ${s.user ? `${s.user}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}` : ''}{s.apiUrl ? ` · ${s.apiUrl}` : ''}{s.kind === 'cloud' || s.kind === 'pool' ? ` · ${s.sessionMinutes} min session, ${s.idleMinutes} min idle, ${s.maxSessions} at once` : ''}</span>
                 {i?.checks?.map((c) => <span key={c.name} className={`hint${c.ok ? '' : ' error'}`}>{c.ok ? t('OK') : t('Problem')}: {c.name} ({c.detail})</span>)}
                 {i?.versions && <span className="hint">{Object.keys(i.versions).length ? Object.entries(i.versions).map(([k, v]) => `${k} ${v}`).join(' · ') : t('No device tools reported a version')}</span>}
               </div>

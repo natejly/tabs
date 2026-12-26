@@ -3888,7 +3888,7 @@
  "Tabs is available.": "Tabs를 사용할 수 있습니다.",
  "Tabs is ready to install.": "Tabs를 설치할 준비가 되었습니다.",
  "Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.": "Tabs가 기본 브라우저입니다. 다른 앱의 링크는 열려 있는 채팅에 브라우저 탭으로 열립니다.",
- "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.": "Tabs는 채팅, 파일, 키를 컴퓨터에 보관합니다. 선택한 모델 제공자에게 보내는 내용만 컴퓨터 밖으로 나갑니다. iPhone 앱은 연결에서 이 Mac과 페어링합니다.",
+ "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this computer from Connections.": "Tabs는 채팅, 파일, 키를 컴퓨터에 보관합니다. 선택한 모델 제공자에게 보내는 내용만 컴퓨터 밖으로 나갑니다. iPhone 앱은 연결에서 이 컴퓨터와 페어링합니다.",
  "Tabs only (no plugins, apps or MCP servers)": "Tabs만(플러그인, 앱, MCP 서버 없음)",
  "Tabs profile": "Tabs 프로필",
  "Tabs signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs & Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.": "Tabs는 사용자의 Google Cloud OAuth 클라이언트로 로그인합니다. Google Cloud 콘솔에서 API 및 서비스 → 사용자 인증 정보 → 사용자 인증 정보 만들기 → OAuth 클라이언트 ID를 열고 애플리케이션 유형으로 데스크톱 앱을 선택한 뒤, ID와 시크릿을 여기에 붙여넣으세요.",
