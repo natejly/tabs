@@ -2496,6 +2496,7 @@
  "Offline: it snoozes when Tabs reconnects": "オフライン: Tabs が再接続するとスヌーズされます",
  "Offline: {n} sessions come back when Tabs reconnects": "オフライン: Tabs が再接続すると {n} 件のセッションが戻ります",
  "Offline: {n} sessions settle when Tabs reconnects": "オフライン: Tabs が再接続すると {n} 件のセッションが完了済みになります",
+ "Old drafts deleted": "古い下書きを削除しました",
  "Old thread · read only": "古いスレッド · 読み取り専用",
  "Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.": "古いメッセージは Bot が書く要約にまとめられます。Anthropic 以外のモデルではデフォルトでオンです。ここで上書きできます。",
  "Older tool results are cleared and long chats are compacted automatically.": "古いツール結果は消去され、長いチャットは自動的に圧縮されます。",

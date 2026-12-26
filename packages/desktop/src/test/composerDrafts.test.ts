@@ -46,14 +46,20 @@ const stale = async () => {
 }
 const age = (id: string, ms: number) => { store.set('boathouse.drafts.at', JSON.stringify({ ...JSON.parse(store.get('boathouse.drafts.at')!), [id]: Date.now() - ms })); resetDraftsCache() }
 
-test('a draft not edited for a week moves to the stash; a fresh one stays', async () => {
-  const { expireDrafts, listStash, DRAFT_TTL } = await stale()
-  setDraft('old', 'old words'); setDraft('new', 'new words')
-  age('old', DRAFT_TTL + 1000)
-  assert.equal(getDraft('old'), '', 'gone on the first read')
+test('a draft not edited for a week is deleted and handed back, not stashed; a fresh one stays', async () => {
+  const { expireDrafts, onDraftReplaced, listStash, DRAFT_TTL } = await stale()
+  setDraft('old', 'old words'); setDraft('new', 'new words'); setDraft('blank', '  ')
+  age('old', DRAFT_TTL + 1000); age('blank', DRAFT_TTL + 1000)
+  assert.equal(getDraft('old'), 'old words', 'reading alone deletes nothing: the list does, with an Undo')
+  const heard: string[] = []
+  const off = onDraftReplaced((id, from, to) => heard.push(`${id}:${from}>${to}`))
+  assert.deepEqual(expireDrafts(), [{ id: 'old', text: 'old words' }])
+  off()
+  assert.deepEqual(heard, ['old:old words>'])
+  resetDraftsCache()
+  assert.equal(getDraft('old'), ''); assert.equal(getDraft('blank'), '')
   assert.equal(getDraft('new'), 'new words')
-  assert.deepEqual(listStash().map((e) => e.text), ['old words'], 'recoverable')
-  assert.equal(expireDrafts(), 0)
+  assert.deepEqual(listStash(), [])
 })
 
 test('saving the same words again is not an edit', async () => {
@@ -61,23 +67,24 @@ test('saving the same words again is not an edit', async () => {
   setDraft('a', 'same')
   age('a', DRAFT_TTL - 1000)
   setDraft('a', 'same') // the composer mounting
-  assert.equal(expireDrafts(Date.now() + 2000), 1)
+  assert.equal(expireDrafts(Date.now() + 2000).length, 1)
 })
 
-test('a full stash keeps the draft rather than dropping a stashed prompt', async () => {
-  const { expireDrafts, pushStash, listStash, DRAFT_TTL, STASH_MAX } = await stale()
-  for (let i = 0; i < STASH_MAX; i++) pushStash({ text: `kept ${i}` })
-  setDraft('a', 'words')
-  assert.equal(expireDrafts(Date.now() + DRAFT_TTL + 1000), 0)
-  assert.equal(getDraft('a'), 'words')
-  assert.equal(listStash().at(-1)!.text, 'kept 0')
-})
-
-test('a draft saved before drafts had dates is dated on first read, not expired', async () => {
+test('a draft saved before drafts had dates is dated on first read, not deleted', async () => {
   const { expireDrafts, DRAFT_TTL } = await stale()
   store.set('boathouse.drafts', JSON.stringify({ legacy: 'kept' }))
+  assert.deepEqual(expireDrafts(), [])
   assert.equal(getDraft('legacy'), 'kept')
-  assert.equal(expireDrafts(Date.now() + DRAFT_TTL + 1000), 1, 'and ages from then')
+  assert.equal(expireDrafts(Date.now() + DRAFT_TTL + 1000).length, 1, 'and ages from then')
+})
+
+test('dropDraft forgets a deleted chat’s words, and leaves the others', async () => {
+  const { dropDraft, listStash } = await stale()
+  setDraft('gone', 'words'); setDraft('kept', 'other')
+  dropDraft('gone'); dropDraft('never')
+  resetDraftsCache()
+  assert.equal(getDraft('gone'), ''); assert.equal(getDraft('kept'), 'other')
+  assert.deepEqual(listStash(), [])
 })
 
 test('replaceDraft changes only the words it was told about, and never drops the ones it brings back', async () => {

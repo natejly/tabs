@@ -14,7 +14,12 @@ const PREFIX = sessionDraftKey('')
 export function UnsentDrafts({ byId, onOpen }: { byId: Map<string, CodeSession>; onOpen: (s: CodeSession) => void }) {
   const { agents } = useApp()
   const [, bump] = useState(0)
-  useEffect(() => { const off = subscribeDrafts(() => bump((n) => n + 1)); expireDrafts(); return off }, []) // the app can stay open for weeks: stale ones also go when the list shows
+  useEffect(() => {
+    const off = subscribeDrafts(() => bump((n) => n + 1))
+    const old = expireDrafts() // here and not on load, so the Undo is on screen when they go
+    if (old.length) showToast(t('Old drafts deleted'), { ms: 10_000, undo: { label: t('Undo'), run: () => { for (const d of old) replaceDraft(d.id, '', d.text) } } })
+    return off
+  }, [])
   const rows = listDrafts(PREFIX).flatMap((d) => { const s = byId.get(d.id); return s ? [{ s, text: d.text }] : [] })
   // A Bot's chat draft is stored under the Bot's own id: it lists beside the coding ones and opens that chat.
   const bots = listDrafts('').flatMap((d) => { const a = agents.find((x) => x.id === d.id); return a ? [{ a, text: d.text }] : [] })

@@ -9,6 +9,7 @@ import { instanceLabel, runOnLabelOf, runOnOf, runOnPatch, type RunOnValue } fro
 import { roleFields } from '../lib/botIdForm'
 import { contrastOn } from '../lib/botColor'
 import { botDeleteCopy } from '../lib/undoDelete'
+import { dropDraft } from '../lib/composerDrafts'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { ALL_TOOLS, TOOL_CHOICES, applyToolChoices } from '../lib/recommendTools'
 import './editor-fidelity.css'
@@ -293,6 +294,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
     if (!existing || !await askConfirm({ ...botDeleteCopy(existing.name), danger: true })) return
     try {
       await api.deleteAgent(existing.id)
+      dropDraft(existing.id)
       removeAgent(existing.id)
       await refreshAgents()
       close()

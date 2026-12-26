@@ -2496,6 +2496,7 @@
  "Offline: it snoozes when Tabs reconnects": "오프라인: Tabs가 다시 연결되면 일시 중지됩니다",
  "Offline: {n} sessions come back when Tabs reconnects": "오프라인: Tabs가 다시 연결되면 세션 {n}개가 돌아옵니다",
  "Offline: {n} sessions settle when Tabs reconnects": "오프라인: Tabs가 다시 연결되면 세션 {n}개가 정리됩니다",
+ "Old drafts deleted": "오래된 초안을 삭제했습니다",
  "Old thread · read only": "이전 스레드 · 읽기 전용",
  "Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.": "오래된 메시지는 Bot이 작성하는 요약으로 접힙니다. Anthropic 이외의 모델에서는 기본으로 켜져 있으며, 여기서 바꿀 수 있습니다.",
  "Older tool results are cleared and long chats are compacted automatically.": "오래된 도구 결과는 지워지고 긴 채팅은 자동으로 압축됩니다.",

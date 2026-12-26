@@ -2499,6 +2499,7 @@
  "Offline: it snoozes when Tabs reconnects": "Offline: den vilar när Tabs återansluter",
  "Offline: {n} sessions come back when Tabs reconnects": "Offline: {n} sessioner kommer tillbaka när Tabs återansluter",
  "Offline: {n} sessions settle when Tabs reconnects": "Offline: {n} sessioner avslutas när Tabs återansluter",
+ "Old drafts deleted": "Gamla utkast har tagits bort",
  "Old thread · read only": "Gammal tråd · skrivskyddad",
  "Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.": "Äldre meddelanden viks ihop till sammanfattningar som Boten skriver. På som standard för modeller som inte är från Anthropic; ange det här för att åsidosätta.",
  "Older tool results are cleared and long chats are compacted automatically.": "Äldre verktygsresultat rensas och långa chattar komprimeras automatiskt.",

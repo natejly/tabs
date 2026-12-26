@@ -2502,6 +2502,7 @@
  "Offline: it snoozes when Tabs reconnects": "Offline: é adiada quando o Tabs reconectar",
  "Offline: {n} sessions come back when Tabs reconnects": "Offline: {n} sessões voltam quando o Tabs reconectar",
  "Offline: {n} sessions settle when Tabs reconnects": "Offline: {n} sessões são concluídas quando o Tabs reconectar",
+ "Old drafts deleted": "Rascunhos antigos excluídos",
  "Old thread · read only": "Thread antiga · somente leitura",
  "Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.": "As mensagens mais antigas são resumidas pelo Bot. Ativado por padrão para modelos que não são da Anthropic; defina aqui para substituir.",
  "Older tool results are cleared and long chats are compacted automatically.": "Resultados antigos de ferramentas são limpos e chats longos são compactados automaticamente.",

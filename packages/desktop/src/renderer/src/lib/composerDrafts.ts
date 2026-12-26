@@ -1,9 +1,9 @@
 // Per-chat unsent composer text: in memory, mirrored to localStorage so it survives a reload.
 // ponytail: text only; attachments upload on add and are not restored.
 import { serverScoped as scoped } from './workspace' // not window-scoped: a pop-out window shares its chat's draft
-import { pushStash, stashCount, STASH_MAX } from './composerStash'
+import { pushStash } from './composerStash'
 
-/** A draft not edited for this long leaves the "Unsent drafts" list; its words move to the prompt stash, so nothing typed is lost. */
+/** A draft not edited for this long is deleted the next time the "Unsent drafts" list shows. */
 export const DRAFT_TTL = 7 * 86_400_000
 const KEY = 'boathouse.drafts'
 const AT_KEY = 'boathouse.drafts.at'
@@ -15,7 +15,6 @@ const load = () => {
   if (loaded) return
   loaded = true
   read()
-  expireDrafts()
 }
 /** Replaces the in-memory copy with storage's; unchanged when storage cannot be read. */
 const read = () => {
@@ -30,19 +29,26 @@ const save = () => {
   try { localStorage.setItem(AT_KEY, JSON.stringify(Object.fromEntries(at))); localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(mem))) } catch { /* quota or no storage */ } // stamps first: another window reloads on KEY
 }
 
-/** Moves this server's stale drafts to the stash. One the stash cannot take without dropping an older entry stays where it is. Returns how many went. */
-export function expireDrafts(now = Date.now()): number {
+/** Deletes this server's stale drafts and returns them, so the caller can offer them back. Blank ones go unreported. */
+export function expireDrafts(now = Date.now()): { id: string; text: string }[] {
   loaded = true; read()
   const base = scoped('')
-  let n = 0
+  const gone: { id: string; text: string }[] = []
   for (const [k, text] of [...mem]) {
     if (!k.startsWith(base) || now - (at.get(k) ?? now) < DRAFT_TTL) continue
-    if (text.trim() && (stashCount() >= STASH_MAX || !pushStash({ text }, now))) continue
-    mem.delete(k); at.delete(k); n++
+    mem.delete(k); at.delete(k)
+    if (text.trim()) gone.push({ id: k.slice(base.length), text })
   }
   save() // also keeps the first stamp of an old draft
-  if (n) subs.forEach((f) => f())
-  return n
+  for (const { id, text } of gone) boxes.forEach((f) => f(id, text, '')) // a box left open that long lets go too
+  if (gone.length) subs.forEach((f) => f())
+  return gone
+}
+
+/** Its chat was deleted: the words go with it, from the store and from an open box. */
+export function dropDraft(id: string): void {
+  const text = getDraft(id)
+  if (text) replaceDraft(id, text, '')
 }
 
 export function getDraft(id: string): string { load(); return mem.get(scoped(id)) ?? '' }

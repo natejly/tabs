@@ -2505,6 +2505,7 @@
  "Offline: it snoozes when Tabs reconnects": "Offline: zostanie odłożone po ponownym połączeniu Tabs",
  "Offline: {n} sessions come back when Tabs reconnects": "Offline: sesje ({n}) wrócą po ponownym połączeniu Tabs",
  "Offline: {n} sessions settle when Tabs reconnects": "Offline: sesje ({n}) zakończą się po ponownym połączeniu Tabs",
+ "Old drafts deleted": "Usunięto stare wersje robocze",
  "Old thread · read only": "Stary wątek · tylko do odczytu",
  "Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.": "Starsze wiadomości są zwijane do podsumowań pisanych przez Bota. Domyślnie włączone dla modeli innych niż Anthropic; ustaw tutaj, aby to zmienić.",
  "Older tool results are cleared and long chats are compacted automatically.": "Starsze wyniki narzędzi są czyszczone, a długie czaty kompaktowane automatycznie.",
