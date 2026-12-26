@@ -3346,7 +3346,10 @@ export interface MeetingNotesView {
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 
 // ---- claude code (plugins/claude-code) ----
-export interface CodeRepo { id: string; path: string; label: string; base: string; /** 'none' = a plain folder, not a git work tree: works in place, no branches, worktrees, checkpoints or pull requests. Missing = 'git' (every record from before plain folders). */ vcs?: 'git' | 'none'; /** The computer the folder is on (a bridge machine id, or CODE_LOCAL_MACHINE for the server's own). Missing = the server's own. */ machineId?: string; mergeInto?: string; qa?: string
+/** A named shell command of a project (`.tabs/project.json`, `t3.json`, or written by the owner in Settings). */
+export const CODE_ACTION_ICONS = ['play', 'test', 'lint', 'configure', 'build', 'debug'] as const
+export interface CodeProjectAction { id: string; name: string; command: string; icon?: (typeof CODE_ACTION_ICONS)[number]; runOnWorktreeCreate?: boolean; runOnSettle?: boolean; autoOpenPreview?: boolean; async?: boolean; previewUrl?: string; stopOnSettle?: boolean }
+export interface CodeRepo { /** The owner's own actions from Settings; one with the id of a project-file action replaces it. */ actions?: CodeProjectAction[]; id: string; path: string; label: string; base: string; /** 'none' = a plain folder, not a git work tree: works in place, no branches, worktrees, checkpoints or pull requests. Missing = 'git' (every record from before plain folders). */ vcs?: 'git' | 'none'; /** The computer the folder is on (a bridge machine id, or CODE_LOCAL_MACHINE for the server's own). Missing = the server's own. */ machineId?: string; mergeInto?: string; qa?: string
   /** 'ask' (default): every edit asks. 'edits': file edits inside the task's own worktree run without a card (UI: "Auto-approve file edits in the task worktree"). Shell, web and MCP always behave as in 'ask'. */
   permissionMode?: 'ask' | 'edits'
   /** Where this repo's task worktrees go when `CodeConfig.worktreeLocation` is 'perRepo': an absolute folder. */

@@ -27,7 +27,10 @@ import { claimGoal, commandRefusal, goalDelivered, goalLine, markGoal, pinnedGoa
 import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
-import { runAutomatic, setupPlan } from './projectactions.js'
+import { blockingSetup, runAutomatic, setupPlan } from './projectactions.js'
+import { copiedLine, copyIncluded } from './wtinclude.js'
+import { readT3File } from './t3file.js'
+import { portEnv } from './portblock.js'
 import { fastOpt } from './fastcheckout.js'
 import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
 import { readEnv, repoExecPairs, repoExecPairsSync, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
@@ -1326,7 +1329,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { eng?.admit(ctx, { remote }) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let sdkEnv: Record<string, string | undefined>
   // Background tasks stay on for every session: a turn end waits for them (turnEnded). A server started inside a Claude Code session may carry the switch in its env, so it is dropped here.
-  try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id, ...portEnv(ctx, s) } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id, ...portEnv(ctx, s) } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
@@ -1757,11 +1760,12 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
   const setup = o.setup ?? beginSetup(ctx, undefined)
   const multi = !!o.repos?.length && !remote && !o.scratch && !o.resume && (o.worktree === undefined || o.worktree === 'new')
-  const wt = multi ? 'new' : plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && (repo?.defaults?.workspace ?? defaultWorkspace(ctx, engine)) === 'current') ? 'none' : 'new') // a resume names its own folder
+  const wt = multi ? 'new' : plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && (repo?.defaults?.workspace ?? (repo && !remote ? readT3File(repo.path).workspace : undefined) ?? defaultWorkspace(ctx, engine)) === 'current') ? 'none' : 'new') // a resume names its own folder
   let cwd = repo?.path ?? ''
   let branch: string | undefined
   let madeWt: string | undefined
   let task: MadeTask | undefined
+  let blocking: string[] = [] // setup actions the agent waits for
   let ship: CodeShip
   try {
     if (o.scratch) {
@@ -1813,8 +1817,10 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       branch = made.branch
       madeWt = made.path
       await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', made.path, setup)
-      { const plan = o.origin === 'user' && repo.projectScripts ? setupPlan(repo) : { run: [], waiting: [] }; queueSetupActions(plan.run, setup, plan.waiting) } // only pinned commands run (sec-7-07); the rest are named as waiting
-      setup.stage('start')
+      const scripted = { ...repo, projectScripts: !!repo.projectScripts }
+      { const plan = o.origin === 'user' ? setupPlan(scripted) : { run: [], waiting: [] }; queueSetupActions(plan.run, setup, plan.waiting) } // only approved commands run (sec-7-07); the rest are named as waiting
+      if (o.origin === 'user' && !o.tainted) blocking = blockingSetup(scripted)
+      if (!blocking.length) setup.stage('start')
       ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
     } else if (repo) {
       const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
@@ -1830,6 +1836,8 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     if (repo && madeWt && !o.scratch) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {})
     throw e instanceof HttpError ? e : setup.signal.aborted ? cancelled() : new HttpError(400, errMsg(e))
   }
+  // .env and the like, before anything runs in the new worktree; only for work the owner started from their own words
+  const included = repo && madeWt && !o.scratch && o.origin === 'user' && !o.tainted ? await copyIncluded(repo.path, madeWt).then(copiedLine, () => undefined) : undefined
   const rec: Rec = {
     id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(start.model ? { model: start.model } : {}), ...(start.usingFallback ? { usingFallback: start.usingFallback } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(engine === 'claude-code' && (o.cc || autoCompactAt) ? { cc: { ...o.cc, ...(autoCompactAt && o.cc?.autocompact === undefined ? { autocompact: autoCompactAt } : {}) } } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
@@ -1837,6 +1845,12 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (task) { rec.taskFolder = task.root; rec.taskRepos = task.repos; if (task.extraDirs.length && engine === 'claude-code') rec.cc = { ...rec.cc, addDirs: [...(rec.cc?.addDirs ?? []), ...task.extraDirs] } } // folders outside the project folder are the agent's extra folders
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
   const undoWt = async (): Promise<void> => { if (task && !sessions(ctx).get(id)) await removeTaskRepos({ id, taskFolder: task.root, taskRepos: task.repos }).catch(() => []); if (repo && madeWt && !o.scratch && !sessions(ctx).get(id)) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {}) }
+  if (blocking.length) {
+    setup.stage('script', `${blocking.join(', ')}: the agent starts when this finishes`)
+    await runAutomatic(ctx, rec, 'worktree-create', { only: 'blocking', signal: setup.signal }).catch(() => {}) // a failed script is in the session; the agent still starts
+    if (setup.signal.aborted) { await undoWt(); throw cancelled() }
+    setup.stage('start')
+  }
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
   if (why) { await undoWt(); throw new HttpError(409, `Not started: ${why}.`) }
   if (o.origin === 'user') setLastMachine(ctx, machine.id) // only the owner's own choice moves the picker's default
@@ -1846,9 +1860,10 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     else await startSession(ctx, rec, undefined, undefined, o.extra)
   } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
   setup.done()
+  if (included) note(ctx, rec, included)
   if (task) note(ctx, rec, `Task folder ready: ${task.repos.length + (task.primary ? 1 : 0)} repositories on ${task.primary?.branch ?? task.repos[0]?.branch ?? 'the session branch'} in ${task.root}`)
   if (wt === 'new' && madeWt && !o.scratch) note(ctx, rec, `Worktree ready: ${rec.branch ?? 'detached'} in ${rec.cwd}`)
-  if (wt === 'new' && madeWt && !o.scratch) void runAutomatic(ctx, rec, 'worktree-create').catch(() => {}) // project file setup actions (off unless the repo switched them on)
+  if (wt === 'new' && madeWt && !o.scratch) void runAutomatic(ctx, rec, 'worktree-create', blocking.length ? { only: 'background' } : {}).catch(() => {}) // project file setup actions (off unless the repo switched them on)
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   if (!o.title?.trim() && o.prompt.trim()) env.name(ctx, rec.id, o.prompt, title)

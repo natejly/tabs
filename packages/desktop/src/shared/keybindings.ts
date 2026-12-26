@@ -63,12 +63,14 @@ export function whenError(when: string): string | null {
 }
 
 export interface Binding { key: string; when?: string; custom: boolean }
+/** `script.<id>.run`: a project action, unbound until the owner picks a key. */
+export const SCRIPT_COMMAND = /^script\.([A-Za-z0-9_-]{1,40})\.run$/
 /** Effective bindings: defaults, then the owner's rules in order. A rule with no usable key or "-id" unbinds. */
 export function effective(rules: readonly KeyRule[]): Record<string, Binding> {
   const out: Record<string, Binding> = Object.fromEntries(Object.entries(DEFAULT_CHORDS).map(([id, key]) => [id, { key, ...(EXTRA_WHEN[id] ? { when: EXTRA_WHEN[id] } : {}), custom: false }]))
   for (const r of rules) {
     if (r.command.startsWith('-')) { delete out[r.command.slice(1)]; continue }
-    if (r.command in DEFAULT_CHORDS || r.command in UNBOUND_LABELS) out[r.command] = { key: r.key, ...(r.when ? { when: r.when } : {}), custom: true }
+    if (r.command in DEFAULT_CHORDS || r.command in UNBOUND_LABELS || SCRIPT_COMMAND.test(r.command)) out[r.command] = { key: r.key, ...(r.when ? { when: r.when } : {}), custom: true }
   }
   return out
 }

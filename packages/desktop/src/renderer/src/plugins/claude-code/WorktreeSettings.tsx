@@ -149,7 +149,7 @@ export function WorktreeSettings() {
       <SettingRow setting="coding.submodules" label={t('Submodules in new worktrees')} desc={t('What happens to a repository\'s submodules when a session gets its own worktree. Skip it for repositories with heavy nested submodules.')}>
         <Select label={t('Submodules in new worktrees')} value={config.worktreeSubmodules ?? 'recursive'} options={SUBMODULES} onChange={(v) => void save((c) => ({ ...c, worktreeSubmodules: v as CodeConfig['worktreeSubmodules'] }))} />
       </SettingRow>
-      <SettingRow setting="coding.fast-worktree" label={t('Fast worktree checkout (Labs)')} desc={t('macOS only. A new worktree is filled by an instant copy-on-write copy of a cached checkout of the same commit instead of a full checkout. Falls back to the normal checkout across drives, for sparse checkouts, submodules and LFS repositories.')}>
+      <SettingRow setting="coding.fast-worktree" label={t('Fast worktree checkout (Labs)')} desc={t('macOS, and Linux disks that can clone files (Btrfs, XFS). A new worktree is filled by an instant copy-on-write copy of a cached checkout of the same commit instead of a full checkout. Falls back to the normal checkout across drives, for sparse checkouts, submodules and LFS repositories.')}>
         <Switch checked={config.fastWorktree === true} label={t('Fast worktree checkout')} onChange={(v) => void save((c) => ({ ...c, fastWorktree: v }))} />
       </SettingRow>
       <SettingRow setting="coding.pr-templates" label={t('Follow pull request templates')} desc={t('When the repository has a pull request template, the written description fills in its sections.')}>

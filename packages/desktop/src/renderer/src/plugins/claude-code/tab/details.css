@@ -53,6 +53,9 @@
 .dp-note.bad { color: var(--bad); }
 
 .dp-servers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dp-srv-row { display: flex; align-items: center; min-width: 0; }
+.dp-srv-row > .dp-srv.ui-btn { flex: 1; width: auto; }
+.dp-srv-row > .dp-icon-btn { flex: none; }
 .dp-srv.ui-btn, .dp-srv { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px 10px; border-radius: var(--radius-sm); }
 .dp-srv-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .dp-srv-title { font-size: var(--t-13); font-weight: 500; line-height: 16px; color: var(--text); }
