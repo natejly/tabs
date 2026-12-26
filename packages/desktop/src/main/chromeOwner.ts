@@ -204,7 +204,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:bookmarkRows', () => load().bookmarks.slice(0, 5000)) // the one-time copy into the owner's own bookmarks (plugin bookmarks); owner window only
   handle('chromeOwner:home', () => homeSites(load()))
   handle('chromeOwner:history', (q: unknown, botId: unknown) => historyList(load(), String(q ?? ''), 500, typeof botId === 'string' && botId ? botId : undefined))
-  handle('chromeOwner:top', (botId: unknown) => topSites(load(), 6, typeof botId === 'string' && botId ? botId : undefined))
+  handle('chromeOwner:top', (botId: unknown) => topSites(load(), 12, typeof botId === 'string' && botId ? botId : undefined))
   handle('chromeOwner:tabBot', (guestId: unknown, botId: unknown) => { if (Number.isInteger(guestId) && typeof botId === 'string') tabBot.set(guestId as number, botId) })
   handle('chromeOwner:forget', async (u: unknown) => { const s = load(); if (!forgetVisit(s.history, String(u ?? ''))) return false; await save(s); return true })
   if (process.env.BOATHOUSE_E2E === '1') handle('chromeOwner:e2eHistory', (d: unknown) => { ready = Promise.resolve(); sealOk = true; const c = cleanStore({ ...emptyStore(), ...(d as object) }); const s = load(); s.history = c.history; s.bookmarks = c.bookmarks }) // test seam (BOATHOUSE_E2E only): fixture history and bookmarks in memory, never a real profile
