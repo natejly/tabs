@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { Gate, done, init, installFake, newRec, say, setup, toolResult, toolUse, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { queuedCount, recoverSessions, resume, sendHeldNow, startSession, steer, stop, withdrawQueued } from './runner.js'
+import { ownerSend, queuedCount, recoverSessions, resume, sendHeldNow, startSession, steer, stop, withdrawQueued } from './runner.js'
 import { env as clock, events, sessions, type Rec } from './store.js'
 
 /** Owner messages typed with Enter while a turn runs (priority `next`): handed to the CLI's own queue at once, taken into the same turn at its next tool result (or run as the next turn), echoed back so the tab's queued bubble clears, never lost. */
@@ -252,4 +252,22 @@ t('Edit/Remove a queued message withdraws it from the CLI queue (cancel_async_me
   await assert.rejects(withdrawQueued(x.ctx, id, seqOf('second')), /Already sent/) // and a second withdraw finds nothing
   g9.b.open()
   await waitFor(() => x.get(id).state === 'idle')
+})
+
+const gq = { a: new Gate(), b: new Gate() }
+t("the owner's Queue follow-up is held by the server past the step boundary, and goes when the turn ends", [[
+  init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gq.a.promise }, toolResult('t1', 'ok'), say('first part'), { wait: gq.b.promise }, done({ turns: 1 }), { wait: new Gate().promise },
+]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const before = pending(x, 0).length
+  assert.deepEqual(await ownerSend(x.ctx, id, 'after this turn', false, undefined, true), { queued: true })
+  gq.a.open()
+  await waitFor(() => events(x.ctx, id, 0, 1000).some((e) => e.kind === 'text'))
+  assert.equal(pending(x, 0).length, before, 'neither the CLI queue nor the step boundary took it')
+  assert.equal(queuedCount(x.ctx, id), 1)
+  gq.b.open()
+  await waitFor(() => pending(x, 0).length === before + 1)
+  assert.match(String(pending(x, 0)[before]!.message.content), /after this turn/)
+  assert.equal(queuedCount(x.ctx, id), 0)
 })

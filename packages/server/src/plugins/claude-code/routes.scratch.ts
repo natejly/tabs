@@ -10,7 +10,7 @@ import { usage } from './scratch.js'
 import { deleteScratch, scratchSession, turnIntoProject } from './scratchops.js'
 import { sessions, config } from './store.js'
 
-const Start = z.object({ prompt: z.string().trim().min(1).max(50_000), engine: z.enum(CODE_ENGINES).optional(), model: z.string().max(120).optional(), title: z.string().trim().max(200).optional() })
+const Start = z.object({ prompt: z.string().trim().min(1).max(120_000), engine: z.enum(CODE_ENGINES).optional(), model: z.string().max(120).optional(), title: z.string().trim().max(200).optional() })
 const Project = z.object({ path: z.string().min(1).max(1000), label: z.string().trim().min(1).max(80).optional() })
 const Delete = z.object({ confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {

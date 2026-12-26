@@ -64,6 +64,6 @@ test('removed settings are not rows, but search says where they went', () => {
   assert.ok(searchRemoved('opencode').length > 0)
   assert.ok(REMOVED_SETTINGS.length >= 10)
   // 145 rows survived the cuts (185 before, minus 20 removed and 21 merged); the OpenCode engine, model-page and per-provider rows since then make 150, and two more since: Get started (#961) and browser site permissions (#931)
-  assert.equal(SETTINGS_REGISTRY.length, 367) // + the coding session theme, pages agents open, the default coding permissions, outside agents, the handoff history cap, old tool calls
-  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 299)
+  assert.equal(SETTINGS_REGISTRY.length, 368) // + the coding session theme, pages agents open, the default coding permissions, outside agents, the handoff history cap, old tool calls, the suggested next prompt
+  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 300)
 })

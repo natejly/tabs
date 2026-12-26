@@ -9,10 +9,13 @@ import { codeModeEntries } from '../lib/composerMode'
 import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
 import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
-import { useCodeMachines } from '../plugins/claude-code/useCodeMachines'
+import { useCodeMachines, useFilesHere } from '../plugins/claude-code/useCodeMachines'
 import { chooseMachine, forPicker, reposOn } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
+import { enterSends, folderPathText, promptLengthError } from '../lib/composerPrefs'
+import { enterAction } from '../plugins/claude-code/tab/enterAction'
+import { pastedTextFile } from '../plugins/claude-code/tab/largePaste'
 import { startEngineId } from '../lib/startEngine'
 import { useEngineCommands } from '../plugins/claude-code/tab/useCommands'
 import { askConfirm, Button, Popover, Tip } from '../ui'
@@ -20,7 +23,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { fieldInput, fieldKeyDown, useAttachControllers, useFieldExtensions } from '../lib/fieldExtensions'
-import { DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
+import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
 import { dictateShortcut, getDictation } from '../lib/dictation'
 import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
@@ -29,6 +32,7 @@ import { scoped } from '../lib/workspace'
 import { chordOf, effective } from '../../../shared/keybindings'
 import { groupName, samePick, startVariant, toggleExtra, type Pick } from '../lib/sendVariants'
 import { showToast } from '../lib/toast'
+import { linkRepo, linkText, takeStartLink, type StartLink } from '../lib/startLink'
 import type { OpenItem } from '../lib/stage'
 import { t } from '../../../shared/i18n'
 import '../plugins/claude-code/tab/tab.css'
@@ -197,7 +201,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const [wts, setWts] = useState<{ path: string; branch?: string }[]>([])
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
   const [text, setText] = useState(() => { try { return localStorage.getItem(scoped(DRAFT_KEY)) ?? '' } catch { return '' } }) // a draft survives switching away (T3's background draft); a start clears it
-  useEffect(() => { try { if (text) localStorage.setItem(scoped(DRAFT_KEY), text.slice(0, 20_000)); else localStorage.removeItem(scoped(DRAFT_KEY)) } catch { /* private window: no draft kept */ } }, [text])
+  useEffect(() => { try { if (text) localStorage.setItem(scoped(DRAFT_KEY), text.slice(0, 120_000)); else localStorage.removeItem(scoped(DRAFT_KEY)) } catch { /* private window: no draft kept */ } }, [text])
   const [caret, setCaret] = useState(0)
   const [plan, setPlan] = useState(false)
   const [extras, setExtras] = useState<Pick[]>([]) // shift-clicked models: the same prompt goes to each, in its own session
@@ -217,6 +221,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   useAttachControllers(fx.textarea, box)
   useDictateInsert(DICTATE_ID, box, (v, c) => { setText(v); setCaret(c); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(c, c) }) })
   const pickFile = useRef<HTMLInputElement>(null)
+  const pasteInline = useRef(false) // ⌘/Ctrl+Shift+V pastes a long text inline
   const stage = useRef(newStage()) // the start page has no session id yet: files are uploaded under this one and the start request names it
   const io = useMemo<AttachIo>(() => ({ upload: (f) => tabApi.stageUpload(stage.current, f), unattach: (id) => tabApi.stageRemove(stage.current, id) }), [])
   const env = useCodeMachines()
@@ -240,6 +245,8 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const engines = useMemo(() => (awayId ? (theirs?.id === awayId ? theirs.list : (serverEngines ?? []).filter((e) => e.id === 'claude-code')) : serverEngines), [awayId, theirs, serverEngines]) // until it answers (or when it cannot): Claude Code, which runs there as is
   const repos = cfg ? forPicker(machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
   const folder = useFolderPicker(machine)
+  const filesHere = useFilesHere(machineId)
+  const addPath = (p: string | null) => { if (!p) return; setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${folderPathText([p])} `); box.current?.focus() }
   useEffect(() => { void revalidateStartCoding() }, [])
   const loadErr = (!cfgC.value && cfgC.error) || (!engC.value && engC.error) || null
   useEffect(() => { if (loadErr) setErr(loadErr) }, [loadErr])
@@ -298,7 +305,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   useEffect(() => { setBase(undefined); setRefs([]); if (!repoIdNow) return; let live = true; void codeApi.repoRefs(repoIdNow).then((r) => { if (live) setRefs(r) }).catch(() => undefined); return () => { live = false } }, [repoIdNow])
   useEffect(() => {
     if (!setupId) { setSetup(null); return }
-    const t = setInterval(() => void codeApi.setupView(setupId).then(setSetup).catch(() => undefined), 500)
+    const t = setInterval(() => void codeApi.setupView(setupId).then((v) => { if (v) setSetup(v) }).catch(() => undefined), 500)
     return () => clearInterval(t)
   }, [setupId])
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
@@ -316,6 +323,17 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const home = agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot')
   const repoKey = scratch ? SCRATCH : repo?.id
   useEffect(() => { setPicked(undefined); setModelTouched(false) }, [repoKey])
+  const [link, setLink] = useState<StartLink>()
+  useEffect(() => { const take = () => { const l = takeStartLink(); if (l) setLink(l) }; take(); return on('code-compose', take) }, [])
+  useEffect(() => { // after the reset above, so a link's model beats the project's default
+    if (!link || !repos || !engine) return
+    const named = link.repo ? linkRepo(repos, link.repo) : undefined
+    if (named && named.id !== repoKey) { set({ repoId: named.id }); return } // again once the box is on that project
+    if (link.repo && !named) showToast(t('The link names a project that is not here. Pick one.'))
+    if (link.model && engine.models.some((m) => m.id === link.model)) { setModelTouched(true); set({ models: { ...prefs.models, [engine.id]: link.model } }) }
+    else if (link.model) showToast(t('The link names a model this engine does not list. The model is unchanged.'))
+    setText((cur) => linkText(cur, link)); setLink(undefined)
+  }, [link, repoKey, !!repos, engine?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const caps = useCcCaps(scratch ? undefined : repo?.id, ccOn && ccOpen)
   useEffect(() => setCc((f) => (f.agent || f.outputStyle || f.tools.length ? { ...f, agent: '', outputStyle: '', tools: [] } : f)), [repoKey]) // picked from the last folder's lists: the new folder's may differ
   useEffect(() => { if (!ccBad || !ccOn) setErr((e) => (e === CC_FIX ? null : e)) }, [ccBad, ccOn])
@@ -372,10 +390,11 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const pickerOpen = !!(dollar ? dollarHits.length : at ? mentions.length || files : cmds.length)
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
-  const can = (!!text.trim() || !att.ids.length) && (!!repo || scratch) && !!engine && !busy && !att.busy // an empty box opens the folder idle; files need words to ride
+  const tooLong = promptLengthError(text)
+  const can = !tooLong && (!!text.trim() || !att.ids.length) && (!!repo || scratch) && !!engine && !busy && !att.busy // an empty box opens the folder idle; files need words to ride
   const go = async (override?: string, confirm = false, background = false) => {
     const body = skillForEngine((override ?? text).trim(), engine?.id, found.filter((f) => f.source === 'skill').map((f) => f.name))
-    if ((!body && att.ids.length) || (!repo && !scratch) || !engine || busy || att.busy) return
+    if (promptLengthError(body) || (!body && att.ids.length) || (!repo && !scratch) || !engine || busy || att.busy) return
     if (ccOn && ccBad) { setCcOpen(true); setErr(CC_FIX); return }
     const ccOpts = ccOn ? toCcOptions(cc) : undefined
     setBusy(true); setErr(null)
@@ -394,6 +413,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
         setExtras([])
       }
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
+      try { localStorage.removeItem(scoped(DRAFT_KEY)) } catch { /* no draft kept */ } // onStarted can take this box off the page before the effect sees the empty text
       if (background) showToast(`Started ${r.title ?? 'a session'} in the background`, { action: { label: t('Open'), run: () => onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title }) } }) // the box stays, ready for the next prompt
       else onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setSetupId(null); setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
@@ -475,7 +495,8 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const where = scratch ? 'Scratch folder' : plainOnly ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label
   const computers = env.machines.length > 1 // one computer: the chip names it, and there is nothing to pick
   const plusItems: MenuEntry[] = [
-    { label: t('Attach files…'), desc: t('Pictures, PDFs and text files'), icon: 'attach', onSelect: () => pickFile.current?.click() },
+    { label: t('Attach files…'), icon: 'attach', onSelect: () => pickFile.current?.click() },
+    ...(filesHere && window.desktop.pickFolder ? [{ label: t('Folder…'), desc: t('Add its path to the request'), icon: 'folder', onSelect: () => void window.desktop.pickFolder().then(addPath).catch(() => undefined) } satisfies MenuEntry] : []),
     { label: t('Mention a file or project'), shortcut: '@', onSelect: () => insertAt('@') },
     { label: t('Commands and skills'), shortcut: '/', onSelect: () => insertAt('/') },
     'sep',
@@ -506,12 +527,13 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? t('Skills') : at ? t('Files and projects') : t('Commands')} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         {dictOn && <DictateStatus target={DICTATE_ID} />}
         {(() => { const field = (
-        <textarea ref={box} data-dictate aria-label={t('Coding request')} rows={2} value={text} maxLength={50_000} placeholder={t('Ask anything. @ files, $ skills, / commands')} disabled={busy}
+        <textarea ref={box} data-dictate aria-label={t('Coding request')} rows={2} value={text} placeholder={t('Ask anything. @ files, $ skills, / commands')} disabled={busy}
           onChange={(e) => { fieldInput(fx.textarea, e); setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
+          onPaste={(e) => { const f = Array.from(e.clipboardData.files); const long = f.length ? null : pastedTextFile(e.clipboardData.getData('text/plain'), text, pasteInline.current, settings.largePasteAttach !== false); if (f.length || long) { e.preventDefault(); take(long ? [long] : f) } }}
           onKeyDown={(e) => {
             if (fieldKeyDown(fx.textarea, e)) return
+            pasteInline.current = (e.key === 'v' || e.key === 'V') && e.shiftKey && (MAC ? e.metaKey : e.ctrlKey)
             const dk = dictOn ? dictateShortcut(e, /Mac|iPhone|iPad/.test(navigator.platform), getDictation().target === DICTATE_ID) : null
             if (dk) { e.preventDefault(); e.stopPropagation(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', DICTATE_ID); return }
             if (pickerOpen && rows.length) {
@@ -519,11 +541,17 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
               if ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
             }
             if (pickerOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setHush(true); return }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (hasContent) submit(!!startVariant(e, /Mac|iPhone|iPad/.test(navigator.platform))) } // Enter on an empty box does nothing; the button opens the folder idle
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) { // the owner's send shortcut; ⌘ on top of what sends starts in the background
+              const act = enterAction(e, settings.sendShortcut, text)
+              if (act === 'newline') return
+              e.preventDefault()
+              if (hasContent) submit(act === 'opposite' && (!enterSends(settings.sendShortcut, false, text) || !!startVariant(e, MAC))) // Enter on an empty box does nothing; the button opens the folder idle
+            }
           }} />
         ); return fx.wrap ? <div className="field-wrap">{field}{fx.textarea.map((c, i) => <Fragment key={i}>{c.overlay()}</Fragment>)}</div> : field })()}
         <AttachStrip items={att.items} onRemove={att.remove} />
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
+        {tooLong && <p className="error-text ct-att-notice" role="alert" data-testid="ct-too-long">{tooLong}</p>}
         <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
         {plain && !scratch && <p className="ncs-note" role="status" data-testid="ncs-plain">{PLAIN_NOTE}</p>}
         {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} {t('This runs in your current checkout.')}</p>}
@@ -540,6 +568,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label={t('Agent decides what to ask')}><Icon name="lock" size={14} /><span className="mode-text">{t('Agent decides')}</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
+          {dictOn && <DictateButton target={DICTATE_ID} disabled={busy} />}
           <Button variant="primary" icon="send" className="ncs-send" aria-label={t('Start coding session')} tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>

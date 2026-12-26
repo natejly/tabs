@@ -24,13 +24,14 @@ const SEEN = 'See what I attached.'
 /** Same repo; scratch sessions all share one repo id, so they must also be the same Bot's or the same folder. */
 export const mentionable = (s: Rec, o: Rec): boolean => o.repoId === s.repoId && (s.repoId !== SCRATCH_REPO || o.agentId === s.agentId || o.cwd === s.cwd)
 
-export interface SendBody { text: string; steer?: boolean; attachments?: string[]; files?: string[]; /** `@session` mentions: other sessions of this repo whose record rides this message as context. */ sessions?: string[]; models?: string[]; prs?: number[]; machines?: string[] }
+export interface SendBody { text: string; steer?: boolean; hold?: boolean; attachments?: string[]; files?: string[]; /** `@session` mentions: other sessions of this repo whose record rides this message as context. */ sessions?: string[]; models?: string[]; prs?: number[]; machines?: string[] }
 /** The owner's message with its files: ids resolved, @file paths read (each checked), shaped for the session's engine, then sent. The files are marked sent only once the message is on its way. */
 export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ queued: boolean }> {
   const items = await resolve(ctx, s.id, b.attachments ?? [])
   const files: Awaited<ReturnType<typeof readFileRef>>[] = []
   const far = onOtherComputer(ctx, s) // the folder is on a paired computer: @files are read there, never from this disk
   for (const f of (b.files ?? []).slice(0, L.fileRefs)) files.push(far ? await remoteFileRef(ctx, s, f) : await readFileRef(s.cwd, f))
+  if (far && items.some((i) => i.meta.kind === 'file')) throw new HttpError(400, 'Only pictures, PDFs and text files can go to a session on another computer.')
   let extra: Extra | undefined = assemble(s.engine, items, files)
   for (const id of new Set(b.sessions ?? [])) { // the owner's own other sessions of the same repo, never this one
     const peer = sessions(ctx).get(id) ? undefined : await peerOwning(ctx, id)
@@ -60,7 +61,7 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
   const say = b.text.trim() || SEEN
   const cur = liveRec(ctx, s.id) ?? s
   if (compactOnReturn({ mode: ctx.settings.get().codeIdleCompaction, engine: cur.engine, tokens: cur.context?.tokens, idleSince: cur.state === 'idle' ? idleSinceOf(ctx, s.id) : undefined, now: Date.now(), ttl: cur.cacheTtlMs })) { const since = idleSinceOf(ctx, s.id); note(ctx, s, `Compacting the context after ${since ? `${Math.max(1, Math.round((Date.now() - since) / 60_000))} min` : 'a while'} idle`); await steer(ctx, s.id, '/compact', 'next').catch(() => undefined) }
-  const r = await ownerSend(ctx, s.id, (liveRec(ctx, s.id) ?? s).ultrathink && say !== SEEN && !say.startsWith('/') ? `Ultrathink: ${say}` : say, b.steer === true, extra) // the Ultrathink option: Claude Code reads the word as a request to think harder
+  const r = await ownerSend(ctx, s.id, (liveRec(ctx, s.id) ?? s).ultrathink && say !== SEEN && !say.startsWith('/') ? `Ultrathink: ${say}` : say, b.steer === true, extra, b.hold === true) // the Ultrathink option: Claude Code reads the word as a request to think harder
   markSent(ctx, items)
   return r
 }

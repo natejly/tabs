@@ -6,8 +6,11 @@ export const DRAFT_MAX = 8000
 // Zero-width, bidi and other invisible characters can hide text in a link that fills the composer: they are stripped, and the owner is told.
 const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F­​-‏‪-‮⁠-⁯﻿]/g
 
-/** boathouse://draft?text=…[&agent=<id>] -> what the composer gets. The text is only ever put in the draft; nothing sends. */
-export function parseDraftLink(link: string): { text: string; agentId: string; stripped: boolean } | undefined {
+/** What a draft link may name for a new coding session. Anything else in the link (a permission mode, a branch) is ignored. */
+export interface DraftStart { repo?: string; model?: string; pr?: string }
+
+/** boathouse://draft?text=…[&agent=<id>][&repo=…&model=…&pr=…] -> what the composer gets. The text is only ever put in the draft; nothing sends. */
+export function parseDraftLink(link: string): { text: string; agentId: string; stripped: boolean; start?: DraftStart } | undefined {
   try {
     const u = new URL(link)
     if (u.protocol !== 'boathouse:' || u.host !== 'draft') return undefined
@@ -15,7 +18,10 @@ export function parseDraftLink(link: string): { text: string; agentId: string; s
     const text = raw.replace(INVISIBLE, '').slice(0, DRAFT_MAX)
     if (!text.trim()) return undefined
     const agent = u.searchParams.get('agent') ?? ''
-    return { text, agentId: /^[\w-]{1,64}$/.test(agent) ? agent : '', stripped: text.length !== raw.length }
+    const param = (k: string, ok: RegExp): string | undefined => { const v = u.searchParams.get(k) ?? ''; return ok.test(v) ? v : undefined }
+    const repo = param('repo', /^[\w .\/-]{1,100}$/), model = param('model', /^[\w.:\/\[\]-]{1,100}$/), pr = param('pr', /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d{1,9}$/)
+    const start = repo || model || pr ? { start: { ...(repo ? { repo } : {}), ...(model ? { model } : {}), ...(pr ? { pr } : {}) } } : {}
+    return { text, agentId: /^[\w-]{1,64}$/.test(agent) ? agent : '', stripped: text.length !== raw.length, ...start }
   } catch { return undefined }
 }
 
@@ -34,7 +40,7 @@ export function parseSigninLink(link: string): { provider: string } | undefined 
 export function osLinkTarget(link: string): string | null {
   if (isWebUrl(link)) return `link:${link}`
   const d = parseDraftLink(link)
-  if (d) return `draft:${d.stripped ? 1 : 0}:${encodeURIComponent(d.agentId)}:${encodeURIComponent(d.text)}`
+  if (d) return `draft:${d.stripped ? 1 : 0}:${encodeURIComponent(d.agentId)}:${encodeURIComponent(d.text)}${d.start ? `:${encodeURIComponent(JSON.stringify(d.start))}` : ''}`
   const s = parseSigninLink(link)
   if (s) return s.provider ? `signin:${s.provider}` : 'signin:done'
   return null

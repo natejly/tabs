@@ -190,11 +190,6 @@
 .ct-chip[tabindex]:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; border-radius: var(--radius-sm); }
 .ct-usage { flex: none; }
 .ct-usage.warn { color: var(--warn); }
-.ct-suggest-row { display: flex; min-width: 0; padding: var(--s-2) var(--s-3) 0; }
-.ct-suggest.ui-btn { max-width: 100%; min-width: 0; justify-content: flex-start; gap: var(--s-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--t-12); }
-.ct-suggest > .ui-btn-label { display: contents; }
-.ct-suggest-k { flex: none; color: var(--text-3); }
-.ct-suggest-text { min-width: 0; }
 .ct-statusline { flex-wrap: nowrap; font: var(--t-12)/var(--lh-0) var(--mono); color: var(--text-3); white-space: nowrap; }
 .ct-statusline > .truncate { min-width: 0; }
 .ct-tasks .ct-todos-list li { align-items: center; }
@@ -299,3 +294,9 @@
 .cm-page iframe, .cm-page-fill iframe { display: block; width: 100%; border: 0; background: transparent; }
 .cm-page-note { margin: 0; padding: var(--s-2) var(--s-3); }
 .cm-page-fill { height: 100%; width: 100%; overflow: hidden; }
+
+/* A file chip's name opens its preview. */
+.ct-att-open.ui-btn { min-width: 0; padding: 0; }
+.ct-preview { min-width: 0; max-height: 60vh; overflow: auto; }
+.ct-preview img, .ct-preview video { display: block; max-width: 100%; }
+.ct-preview audio { width: 100%; }
