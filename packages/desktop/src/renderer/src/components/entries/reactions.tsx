@@ -8,6 +8,7 @@ import { Icon } from '../icons'
 import { Button, Menu, Popover, Tip } from '../../ui'
 import { clock } from '../../lib/timeFormat'
 import { msgTime } from '../../lib/msgTime'
+import { watchBar } from '../../lib/barPlace'
 import { useReadAloud } from '../../lib/readAloud'
 import { t } from '../../../../shared/i18n'
 
@@ -90,7 +91,7 @@ export function ReactionPills({ entry, reactions: server }: { entry: Entry; reac
     <div className="reaction-pills">
       {reactions.map((r) => r.by === 'owner'
         ? <button key={r.emoji + r.by} type="button" className="reaction-pill mine" aria-label={`Remove your ${r.emoji} reaction`} onClick={() => remove(r.emoji)}>{r.emoji}</button>
-        : <span key={r.emoji + r.by} className="reaction-pill bot" title={t('Reacted by the Bot')}>{r.emoji}<span className="sr-only">{t('from the Bot')}</span></span>)}
+        : <Tip key={r.emoji + r.by} label={t('Reacted by the Bot')}><span className="reaction-pill bot">{r.emoji}<span className="sr-only">{t('from the Bot')}</span></span></Tip>)}
     </div>
   )
 }
@@ -107,6 +108,8 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
   useEffect(() => () => clearTimeout(copiedT.current), [])
   const emojiBtn = useRef<HTMLButtonElement>(null)
   const moreBtn = useRef<HTMLButtonElement>(null)
+  const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => watchBar(bar.current!), [])
   const aloud = useReadAloud(entry.entryId)
   const react = (emoji: ReactionEmoji) => {
     const on = !reactions?.some((r) => r.emoji === emoji && r.by === 'owner')
@@ -124,16 +127,16 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
     api.saveToLibrary({ agentId: saveTo, text: quote, format: 'md' }).then(() => setSaveState('saved')).catch((e) => { reportChatError(entry.agentId, e); setSaveState('idle') })
   }
   return (
-    <div className={`reaction-bar${open || copied ? ' open' : ''}`} role="toolbar" aria-label={t('Message actions')}>
+    <div ref={bar} className={`reaction-bar${open || copied ? ' open' : ''}`} role="toolbar" aria-label={t('Message actions')}>
       <div className="reaction-tools">
         {/* Copy is one click and says it worked: the icon morphs into a check for a moment (the bar stays lit while it shows). */}
-        <Tip label={copied ? t('Copied') : t('Copy')}><Button variant="ghost" size="sm" className={`copy-btn${copied ? ' copied' : ''}`} aria-label={copied ? t('Copied') : t('Copy')} onClick={copy}><span className="copy-ico" aria-hidden="true"><Icon name="copy" size={14} /><Icon name="check" size={14} /></span></Button></Tip>
+        <Tip side="top" label={copied ? t('Copied') : t('Copy')}><Button variant="ghost" size="sm" className={`copy-btn${copied ? ' copied' : ''}`} aria-label={copied ? t('Copied') : t('Copy')} onClick={copy}><span className="copy-ico" aria-hidden="true"><Icon name="copy" size={14} /><Icon name="check" size={14} /></span></Button></Tip>
         <span className="sr-only" role="status">{copied ? t('Copied') : ''}</span>
-        {aloud.supported && quote.trim() && <Tip label={aloud.on ? t('Stop reading') : t('Read aloud')}><Button variant="ghost" size="sm" aria-label={aloud.on ? t('Stop reading') : t('Read aloud')} aria-pressed={aloud.on} onClick={(e) => aloud.toggle(text, e.currentTarget)}><Icon name={aloud.on ? 'stop' : 'speaker'} size={14} /></Button></Tip>}
-        <button ref={emojiBtn} type="button" aria-label={t('Add reaction')} aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
-        <button type="button" className="reply-btn" aria-label={t('Reply')} onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
-        <button ref={moreBtn} type="button" aria-label={t('More actions')} aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
-        {entry.createdAt > 0 && <time className="reaction-time hint" dateTime={new Date(entry.createdAt).toISOString()} title={msgTime(entry.createdAt)}>{clock(entry.createdAt)}</time>}
+        {aloud.supported && quote.trim() && <Tip side="top" label={aloud.on ? t('Stop reading') : t('Read aloud')}><Button variant="ghost" size="sm" aria-label={aloud.on ? t('Stop reading') : t('Read aloud')} aria-pressed={aloud.on} onClick={(e) => aloud.toggle(text, e.currentTarget)}><Icon name={aloud.on ? 'stop' : 'speaker'} size={14} /></Button></Tip>}
+        <Tip side="top" label={t('Add reaction')}><button ref={emojiBtn} type="button" aria-label={t('Add reaction')} aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button></Tip>
+        <Tip side="top" label={t('Reply')}><button type="button" className="reply-btn" aria-label={t('Reply')} onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button></Tip>
+        <Tip side="top" label={t('More actions')}><button ref={moreBtn} type="button" aria-label={t('More actions')} aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button></Tip>
+        {entry.createdAt > 0 && <Tip side="top" label={msgTime(entry.createdAt)} whenCut><time className="reaction-time hint" dateTime={new Date(entry.createdAt).toISOString()}>{clock(entry.createdAt)}</time></Tip>}
         {open === 'emoji' && (
           <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label={t('Reactions')} className="reaction-emoji-picker">
             {REACTION_EMOJI.map((e) => (

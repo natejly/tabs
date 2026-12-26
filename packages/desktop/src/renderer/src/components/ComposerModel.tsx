@@ -230,9 +230,9 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
 
   return (
     <span className={`mp${hidden ? ' mp-hidden' : ''}`} ref={root}>
-      {!hidden && <Tip label={dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
+      {!hidden && <Tip label={list && routes.length === 0 ? t('Connect a model provider') : dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
         <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger cshell-txt cshell-model${open ? ' on' : ''}${dead ? ' dead' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open} data-effort={hasEffort ? effort : undefined} data-picked={picked || undefined}
-          disabled={!list} title={list && routes.length === 0 ? t('Connect a model provider') : undefined} onClick={toggle}>
+          disabled={!list} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {dead && <Icon name="warn" size={13} />}

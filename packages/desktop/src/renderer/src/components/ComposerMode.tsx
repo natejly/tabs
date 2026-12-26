@@ -28,7 +28,7 @@ export function ComposerMode({ mode, plan, mac, onMode, onPlan }: { mode: Mode; 
   return (
     <>
       <Button ref={btn} variant="ghost" size="sm" className={`mode-label mode-chip cshell-txt cshell-perm${skip ? ' skip' : plan ? ' plan' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open}
-        title={`Permission mode (cycle Ask, Auto, Act: ${mod}M · Plan first: ${mod}P)`} onClick={() => setOpen((o) => !o)}>
+        tip={`Permission mode (cycle Ask, Auto, Act: ${mod}M · Plan first: ${mod}P)`} onClick={() => setOpen((o) => !o)}>
         <span className="mode-text truncate">{label}</span>
       </Button>
       {open && <Menu anchor={btn} side="top" align="start" label={t('Permission mode')} items={items} onClose={() => setOpen(false)} />}

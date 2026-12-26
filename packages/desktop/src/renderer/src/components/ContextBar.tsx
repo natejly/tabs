@@ -61,7 +61,7 @@ export function ContextBar({ agentId, tick, onNewChat, quiet, ctl }: { agentId: 
   if (ctl) ctl.current = { label: data ? t('{pct}% full', { pct }) : t('not measured yet'), open: press }
   if (quiet && level === 'ok' && !open) return null
   return (
-    <ContextRing ref={root} pct={pct} expanded={open} popup={devMode ? undefined : 'dialog'} onPress={press} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    <ContextRing ref={root} pct={pct} tip={devMode || !data ? t('Context {pct}% full', { pct }) : undefined} expanded={open} popup={devMode ? undefined : 'dialog'} onPress={press} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       {data && !devMode && (open || hover) && (
         <div className="ctx-pop g-surface" role="dialog" aria-label={t('Context breakdown')}>
           <div className="ctx-head"><strong>{t('Context {pct}% full', { pct })}</strong><span>{data.used ? `${data.used.toLocaleString(localeTag())} / ${data.window.toLocaleString(localeTag())} tokens` : `~${estimate.toLocaleString(localeTag())} tokens before your first message`}</span></div>

@@ -93,7 +93,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
   ]
   return (
     <span className="ct-modelbox">
-      <Button ref={btn} variant="ghost" size="sm" className="ct-model cshell-txt cshell-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? t('Model and effort') : CAN_SWITCH.has(eng) ? t('This session is closed. Resume it to change its model.') : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen(!open)}>
+      <Button ref={btn} variant="ghost" size="sm" className="ct-model cshell-txt cshell-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} tip={err || (switchable ? t('Model and effort') : CAN_SWITCH.has(eng) ? t('This session is closed. Resume it to change its model.') : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen(!open)}>
         <ProviderLogo model={model} engine={eng} size={14} fallback={<Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} />} />
         {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate" data-testid="ct-model-eff">{effortText}</span>}</>}
       </Button>
