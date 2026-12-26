@@ -1,5 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, grantName, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { Agent, CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 
@@ -123,7 +123,7 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
         {tools.length === 0 && <span className="hint">{t('Nothing yet. Choose Always allow on an approval card to add one.')}</span>}
         {tools.map((t) => (
           <div key={t} className="row gap">
-            <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
+            <span className="grow">{devMode ? <code>{t}</code> : <>{grantName(t)}</>}</span>
             <Button type="button" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })} variant="ghost" size="sm">{tr('Remove')}</Button>
           </div>
         ))}
