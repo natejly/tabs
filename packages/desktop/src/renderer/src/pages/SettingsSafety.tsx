@@ -12,7 +12,7 @@ import { AUTONOMY, botsWithOwnLevel, displayedAutonomy } from '../lib/nav'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { Activity } from './Activity'
-import { Sec, type Save } from './common'
+import { MoreBlocks, Sec, type Save } from './common'
 import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
 
@@ -56,7 +56,7 @@ function LocalExecution() {
   }
   return (
     <>
-      <SettingRow setting="health.local-exec" label={t('Commands on this computer')} desc={t('Whether a Bot may run commands on the computer you are using. Each paired computer, including the server, has its own choice under Settings > Connections > Paired devices.')}>
+      <SettingRow setting="health.local-exec" label={t('Commands on this computer')} desc={t('Whether Bots may run commands on this computer.')}>
         {(id) => (
           <>
             <select
@@ -97,7 +97,7 @@ function LocalExecution() {
 function StopAll() {
   return (
     <Sec title={t('Stop everything')}>
-      <SettingRow label={t('Stop all Bots')} desc={t('Stops every Bot, denies waiting approvals and pauses routines.')}>
+      <SettingRow label={t('Stop all Bots')} desc={t('Also denies waiting approvals and pauses routines.')}>
         <KillSwitch />
       </SettingRow>
     </Sec>
@@ -125,7 +125,7 @@ export function SafetyPage({ save }: { save: Save }) {
       <Sec title={t('What Bots can do')}>
         {custom && (
           <Banner kind="warn" retryLabel="Reset to this level" onRetry={async () => { await setAutonomy(stepOfAutonomy(settings.autonomy)); if (customLocal) await window.desktop.setLocalToolPermission('ask').then(() => setLocal('ask')).catch(() => {}) }}>
-            {t('Some areas have custom permissions{v0}. They are set under Approvals by area below.', { v0: customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
+            {t('Some areas have custom permissions{v0}. They are set under More, Approvals by area.', { v0: customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
         )}
         <SettingRow setting="autonomy.level" label={t('How much Bots do on their own')} desc={shown === 'custom' ? t('Pick a step to reset the custom areas.') : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
           <Segmented<string> label={t('Autonomy level')} value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
@@ -143,8 +143,10 @@ export function SafetyPage({ save }: { save: Save }) {
         <AppViewBlock id="vault" />
         <AppViewBlock id="backup" />
       </Sec>
-      <SecretProviders />
-      <ApprovalTuning save={save} />
+      <MoreBlocks key={custom ? 'custom' : 'level'} defaultOpen={custom}>
+        <SecretProviders />
+        <ApprovalTuning save={save} />
+      </MoreBlocks>
       {devMode && <Activity />}
     </>
   )
@@ -158,7 +160,7 @@ export function ApprovalTuning({ save }: { save: Save }) {
       <Sec title={t('Approvals by area')}>
         <ApprovalSection save={save} />
         {settings.autonomyOverride && (
-          <SettingRow setting="autonomy.override" label={t('Custom settings')} desc={t('You changed an area by hand, so the level reads Custom. Turn off to return to the level.')}>
+          <SettingRow setting="autonomy.override" label={t('Custom settings')} desc={t('Turn off to return to the level.')}>
             <Switch checked label={t('Custom settings')} onChange={(v) => save({ autonomyOverride: v })} />
           </SettingRow>
         )}
@@ -292,7 +294,7 @@ export function ResumeSetting() {
   const { autoResume } = useRecovery()
   const [err, setErr] = useState<string | null>(null)
   return (
-    <SettingRow setting="autonomy.resume" label={t('Unfinished work')} desc={t('What to do with work that was cut off when Tabs reopens, coding sessions included.')}>
+    <SettingRow setting="autonomy.resume" label={t('Unfinished work')} desc={t('Work that was cut off, when Tabs reopens.')}>
       {(id) => (
         <>
           <select id={id} aria-label={t('Unfinished work')} value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
@@ -317,7 +319,7 @@ export function ServiceSetting() {
   if (!st) return null
   const run = (p: Promise<ServiceState>) => { setBusy(true); setErr(null); p.then(setSt).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
   return (
-    <SettingRow setting="autonomy.service" label={t('Keep running after quit')} desc={st.supported ? t('Runs the Tabs server as a background service that starts at login, so quitting the app does not stop work.') : st.why}>
+    <SettingRow setting="autonomy.service" label={t('Keep running after quit')} desc={st.supported ? t('A background service keeps work going.') : st.why}>
       {() => (
         <>
           <Switch label={t('Keep running after quit')} checked={st.installed} disabled={!st.supported || busy} onChange={(on) => run(req<ServiceState>('PUT', '/api/recovery/service', { installed: on }))} />

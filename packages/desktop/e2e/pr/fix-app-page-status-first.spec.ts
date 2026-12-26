@@ -35,7 +35,7 @@ async function openSettings(page: Page, tab: string) {
 
 test('app pages show their status view before Used by', async ({ page }) => {
   await openSettings(page, 'Advanced')
-  await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & Macs
+  await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & plugins
   // Google's view shows even before an account exists (showWhenNotReady)
   await openSettingsPage(page, 'Connections')
   await page.getByRole('button', { name: /Google Workspace/ }).first().click()
@@ -84,11 +84,11 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     const dotOf = (t: string) => page.locator('.field').filter({ hasText: t }).locator('.dot').first()
     const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
     const reference = (cls: string) => page.evaluate((c) => { const d = document.createElement('span'); d.className = `dot ${c}`; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, cls)
-    const reopen = async () => { await openSettingsPage(page, 'Models'); await openSettingsPage(page, 'Engines & Macs') }
+    const reopen = async () => { await openSettingsPage(page, 'Models'); await openSettingsPage(page, 'Engines & plugins') }
     await setTs(ts); await setBox(status())
     await openSettings(page, 'Advanced')
     await enableDevMode(page)
-    await openSettingsPage(page, 'Engines & Macs') // the setup checklist (Container runtime) is on Engines & Macs
+    await openSettingsPage(page, 'Engines & plugins') // the setup checklist (Container runtime) is on Engines & plugins
     const idle = await reference('idle'), bad = await reference('bad')
     expect(idle).not.toBe(bad)
 

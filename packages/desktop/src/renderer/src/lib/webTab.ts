@@ -1,4 +1,5 @@
 import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
+import { forPlatform } from '../../../shared/platformWords'
 import { webLabel } from '../../../shared/webUrl'
 import { markFresh, placeAfterOpener } from './browserTabs'
 import { popOutApp } from './popout'
@@ -118,7 +119,7 @@ export const SENSITIVE_REASON = (site: string, bot = 'The Bot'): string => `${si
 export const canShareLogin = (site: string | null): site is string => !!site && !isSensitiveSite(site)
 /** `host` is the remote server's host when the app talks to one: the login goes there, not just to this Mac. */
 export const LOGIN_HINT = (host?: string): string => host ? `Copies only this site\u2019s login and sends it to ${host}.` : 'Copies only this site\u2019s login. It stays on this Mac.'
-export const SHARE_NOTE = (bot: string, host?: string): string => `Cookies for this site are sealed on ${host ?? 'this Mac'}. ${bot} never sees them, and sends still ask you first.`
+export const SHARE_NOTE = (bot: string, host?: string): string => `Cookies for this site are sealed on ${host ?? forPlatform('this Mac')}. ${bot} never sees them, and sends still ask you first.`
 
 /** The badge text: the picked Bot first when it is one of the sharers, then "+N" for the rest. Null when nobody has the login. */
 export function sharedLabel(rows: Pick<ChromeWebShare, 'agentId' | 'agentName'>[], prefer?: string): string | null {

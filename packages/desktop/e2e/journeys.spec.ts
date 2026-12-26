@@ -286,15 +286,15 @@ test('journey 7: settings apps tab, plugins section, dev gates the engines page'
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
   const apps = page.getByRole('region', { name: 'Apps', exact: true })
   await expect(apps).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & Macs
+  await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & plugins
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
   await shot('apps-tab')
-  // Dev mode on: Built-in features, the Background model on Advanced, and the catalog all on Engines & Macs
+  // Dev mode on: Built-in features, the Background model on Advanced, and the catalog all on Engines & plugins
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
   await openSettingsPage(page, 'General') // the Dev mode switch lives on General
   await dev.click()
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Engines & plugins')
   const plugins = page.getByRole('region', { name: 'Built-in features', exact: true })
   await expect(plugins).toBeVisible()
   await expect(plugins.getByRole('button', { name: /Meetings/ })).toBeVisible()

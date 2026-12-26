@@ -3894,7 +3894,7 @@
  "Tabs is available.": "Hay una versión de Tabs disponible.",
  "Tabs is ready to install.": "Tabs está listo para instalarse.",
  "Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.": "Tabs es tu navegador predeterminado. Los enlaces de otras apps se abren como una pestaña del navegador en tu chat abierto.",
- "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.": "Tabs guarda los chats, archivos y claves en tu equipo. Solo sale de él lo que envías a un proveedor de modelos que elegiste. La app para iPhone se vincula con este Mac desde Conexiones.",
+ "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this computer from Connections.": "Tabs guarda los chats, archivos y claves en tu equipo. Solo sale de él lo que envías a un proveedor de modelos que elegiste. La app para iPhone se vincula con este equipo desde Conexiones.",
  "Tabs only (no plugins, apps or MCP servers)": "Solo Tabs (sin plugins, apps ni servidores MCP)",
  "Tabs profile": "Perfil de Tabs",
  "Tabs signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs & Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.": "Tabs inicia sesión con tu propio cliente OAuth de Google Cloud. En la consola de Google Cloud abre APIs y servicios → Credenciales → Crear credenciales → ID de cliente de OAuth, elige el tipo de aplicación App de escritorio y pega aquí el ID y el secreto.",

@@ -7,6 +7,7 @@ import { useDismiss } from '../ui/index'
 import { Icon } from '../components/icons'
 import { setAppsFilter } from '../lib/appsFilter'
 import { flashSetting } from '../lib/settingsFocus'
+import { macHost } from '../../../shared/platformWords'
 import { revealCodingAgents } from '../components/CodingAgents'
 import type { BotTab, SettingsPage } from '../lib/nav'
 import { msg, t } from '../../../shared/i18n'
@@ -29,7 +30,7 @@ export function SettingsSearch() {
   const box = useRef<HTMLDivElement>(null)
   const onApps = page === 'connections' || page === 'integrations'
   useEffect(() => { setAppsFilter(onApps ? q : ''); return () => setAppsFilter('') }, [q, onApps])
-  const hits = useMemo(() => searchSettings(q).filter((x) => x.tier !== 'dev' || devMode).slice(0, 12), [q, devMode])
+  const hits = useMemo(() => searchSettings(q).filter((x) => (x.tier !== 'dev' || devMode) && (!x.macOnly || macHost())).slice(0, 12), [q, devMode])
   const gone = useMemo(() => searchRemoved(q), [q])
   useEffect(() => setActive(0), [q])
   // T3's shortcut: ⌘F or / focuses the search, unless a field, menu or dialog above Settings has the keys.
@@ -56,6 +57,7 @@ export function SettingsSearch() {
       return
     }
     revealCodingAgents(x.id)
+    if (x.id.startsWith('apps.view.') && x.section === 'connections') { openAppNext(x.id.slice('apps.view.'.length)); emit('apps:open') } // these live on the app's own page
     if (x.section === 'connections' && x.id.startsWith('coding.') && x.id !== 'coding.outside-agents') { openAppNext('claude-code'); emit('apps:open') } // these rows live inside the Claude Code app's page
     setPage(x.section as SettingsPage)
     flashSetting(x.id)

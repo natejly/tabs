@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { clear, clock, flushHeld, net, push, resetPushLimits, saveConfig } from './push.js'
-import { heldPushes, quiet } from './quiet.js'
+import { heldPushes, inQuietWindow, quiet, quietStore } from './quiet.js'
 import { ownerSeen } from '../../ownerseen.js'
 
 const real = net.fetch
@@ -65,4 +65,22 @@ test('a summary that could not be sent is kept and tried again', async () => {
     assert.deepEqual(bodies, ['While it was quiet: Routine failed'])
     assert.equal(heldPushes(ctx).list().length, 0)
   } finally { clock.now = now; cleanup() }
+})
+
+test("the owner's quiet hours replace the Bots' active hours, on the days the window starts", async () => {
+  // 2026-03-02 is a Monday. Overnight, the morning half belongs to the evening before.
+  const q = { on: true, start: '22:00', end: '07:00', days: [1] }
+  const in_ = (iso: string) => inQuietWindow(new Date(iso), 'UTC', q)
+  assert.deepEqual([in_('2026-03-02T23:00:00Z'), in_('2026-03-03T06:00:00Z'), in_('2026-03-02T06:00:00Z'), in_('2026-03-03T23:00:00Z'), in_('2026-03-02T12:00:00Z')], [true, true, false, false, false])
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ timezone: 'UTC' } as never, 'owner')
+    saveConfig(ctx, { topic: 'quiet-test-topic' })
+    const bot = ctx.agents.ensureMain().id
+    quietStore(ctx).put({ id: 'main', on: true, start: '12:00', end: '13:00', days: [1] })
+    at('12:30')
+    assert.equal(await push(ctx, bot, { message: 'New message' }), 'held', 'inside the window, though the Bot is active')
+    at('23:30')
+    assert.equal(await push(ctx, bot, { message: 'New message' }), 'sent', 'outside it, though the Bot is not')
+  } finally { cleanup() }
 })

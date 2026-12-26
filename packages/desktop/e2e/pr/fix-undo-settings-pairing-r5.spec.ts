@@ -114,7 +114,8 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
     await expect(page.getByText('No devices yet')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Pair a phone' })).toBeVisible()
     await expect(page.getByText(/Nothing is opened to the public internet/)).toBeVisible()
-    await expect(page.getByText(/posts one real notification through/)).toBeVisible()
+    await openSettingsPage(page, 'General') // phone alerts
+    await expect(page.getByText(/real notification through/)).toBeVisible()
     const remove = page.getByRole('button', { name: 'Remove address' })
     await remove.scrollIntoViewIfNeeded()
     await shot(page, 'phone-alerts', theme)
@@ -123,6 +124,7 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
     await expect(dlg).toBeVisible()
     await dlg.getByRole('button', { name: 'Cancel' }).click()
 
+    await openSettingsPage(page, 'Connections')
     const on = page.getByRole('button', { name: 'Turn on access' })
     await on.scrollIntoViewIfNeeded()
     await on.click()

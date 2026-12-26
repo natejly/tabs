@@ -19,7 +19,7 @@ test('Shared with Bots lists only active web-tab logins, with Revoke; the other 
       return orig(i, init)
     }
   }, ROWS)
-  await openSettingsPage(page, 'General') // Browser section
+  await openSettingsPage(page, 'Browser') // Browser section
   const shared = page.locator('[data-setting="general.browser-shared"]')
   await expect(shared.getByText('Your login for github.com')).toBeVisible()
   await expect(shared.getByText('example.org')).toHaveCount(0)

@@ -1534,6 +1534,10 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings-page .btn.sm, .settings-page .ui-btn.sm { padding: 0 var(--s-3); font-size: var(--t-13); }
 .set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-8); row-gap: var(--s-3); }
 .set-row.block { grid-template-columns: 1fr; }
+.set-row.quiet-when { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.quiet-when label { display: flex; flex-direction: row; align-items: center; margin: 0; }
+.quiet-when input[type="time"] { width: auto; }
+.set-anchor { display: contents; }
 .set-row-copy { min-width: 12rem; }
 .set-row-label { display: block; font-size: var(--t-13); font-weight: 500; color: var(--text); line-height: var(--lh-2); white-space: nowrap; }
 .set-row-desc { display: block; max-width: 42rem; margin-top: 2px; color: var(--text-3); font-size: var(--t-12); font-weight: 400; line-height: var(--lh-0); white-space: normal; }
