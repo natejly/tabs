@@ -1,0 +1,2 @@
+.page-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--text-3); }
+.page-mark.on-tile { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }

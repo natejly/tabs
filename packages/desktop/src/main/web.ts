@@ -5,7 +5,7 @@ import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { basename, join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
-import { chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
+import { chromeUA, PLAIN_UA_HOSTS, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
 import { installWebZoom } from './webZoom'
 import { displayMediaRequest, memoryPermStore, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
@@ -67,7 +67,8 @@ export function installWebGuard(appUrls: () => string[]): void {
     if (bot) botSessions.add(ses)
     if (profile) profileSessions.add(ses)
     if (priv) markPrivateSession(ses)
-    ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
+    const plainUa = chromeUA(ses.getUserAgent(), app.getName())
+    ses.webRequest.onBeforeSendHeaders({ urls: PLAIN_UA_HOSTS.map((h) => `https://${h}/*`) }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, 'User-Agent': plainUa } })) // per request, not setUserAgent: switching a page's user agent mid-load reloads the page it came from
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
     if (!bot) installCertProceed(ses) // the interstitial's Proceed, owner sessions only (main/certProceed.ts)

@@ -20,7 +20,9 @@ function composerReserve(area: HTMLElement): number {
   const a = area.getBoundingClientRect()
   for (const c of area.querySelectorAll<HTMLElement>('.composer-wrap')) {
     const r = c.getBoundingClientRect()
-    if (r.width > 0 && r.height > 0) return Math.max(0, Math.round(a.bottom - r.top))
+    if (r.width <= 0) continue
+    const top = Math.min(...[r, ...[...c.children].map((k) => k.getBoundingClientRect())].filter((x) => x.height > 0).map((x) => x.top)) // the docked wrap has no height: the box hangs above it
+    if (Number.isFinite(top)) return Math.max(0, Math.round(a.bottom - top))
   }
   return 0
 }
@@ -47,7 +49,7 @@ export function FloatingPreview({ item }: { item: StageItem }) {
     if (!p) return
     const read = () => setArea((o) => { const n = { w: p.clientWidth, h: p.clientHeight, reserve: composerReserve(p) }; return o && o.w === n.w && o.h === n.h && o.reserve === n.reserve ? o : n })
     const ro = new ResizeObserver(read); ro.observe(p)
-    const comp = p.querySelector<HTMLElement>('.composer-wrap'); if (comp) ro.observe(comp) // it grows as you type
+    for (const c of p.querySelectorAll('.composer-wrap, .composer-wrap > *')) ro.observe(c) // it grows as you type
     read()
     return () => ro.disconnect()
   }, [])

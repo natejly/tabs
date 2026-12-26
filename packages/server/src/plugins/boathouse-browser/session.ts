@@ -1,3 +1,5 @@
+import { WALL_JS, type Wall } from './wall.js'
+import { clipboardChord } from '@boathouse/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,6 +14,7 @@ import { findBrowser } from './binary.js'
 import { startGuardProxy } from './net.js'
 import { backendOf } from './prefs.js'
 import { launchDesktop, relayOf } from './relay.js'
+import { lineOf, readPage, remember, type Ids } from './outline.js'
 
 export const ID = 'boathouse-browser'
 /** Agent ids become a folder name: only the shapes the app mints. */
@@ -87,7 +90,7 @@ export const launcher: { launch(o: { profile: string; visible: boolean; proxyPor
 }
 
 /** `frames`: for an element inside an iframe, its frame (by backend id), and `parents`: each frame's parent frame, so a click can tell the iframe that holds its target from a page element laid over it. */
-export interface Snap { id: string; targetId: string; epoch: number; refs: Map<string, { backend: number; role: string; name: string }>; frames?: Map<number, string>; parents?: Map<string, string | undefined> }
+export interface Snap { id: string; targetId: string; epoch: number; doc?: string; refs: Map<string, { backend: number; role: string; name: string; doc?: string; url?: string }>; frames?: Map<number, string>; parents?: Map<string, string | undefined> }
 export interface Session {
   agentId: string
   l: Launched
@@ -97,6 +100,8 @@ export interface Session {
   current?: string
   sids: Map<string, string>
   snap?: Snap
+  /** Per tab: the ref number each element was given (outline.ts). */
+  ids?: Map<string, Ids>
   startedAt: number
   /** When each tab was last acted on: the tab cap closes the least recently used one. */
   touched?: Map<string, number>
@@ -201,7 +206,7 @@ export const removeProfile = (ctx: Ctx, agentId: string): void => { try { rmSync
 
 // ---- page operations over CDP ----
 const INTERACTIVE = new Set(['button', 'checkbox', 'combobox', 'link', 'listbox', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'searchbox', 'slider', 'spinbutton', 'switch', 'tab', 'textbox', 'treeitem'])
-interface AxNode { ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; properties?: { name?: string; value?: { value?: unknown } }[]; backendDOMNodeId?: number }
+export interface AxNode { ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; properties?: { name?: string; value?: { value?: unknown } }[]; backendDOMNodeId?: number }
 export interface El { ref: string; role: string; name: string; value?: string; disabled?: boolean; checked?: boolean; url?: string }
 
 export const sidOf = async (s: Session, targetId: string): Promise<string> => {
@@ -240,17 +245,17 @@ export const evalIn = async <T>(s: Session, targetId: string, expression: string
 }
 
 export const MAX_FRAMES = 8
-/** The iframes of the page (not the top document), at most MAX_FRAMES, each with the host that serves it. A page that has none, or a browser that cannot say, gives an empty list. */
-async function frameList(s: Session, sid: string): Promise<{ id: string; parentId?: string; where: string }[]> {
-  type Tree = { frame: { id: string; parentId?: string; url?: string }; childFrames?: Tree[] }
+/** The top document's load id, and the iframes (at most MAX_FRAMES) with their own and the host that serves each. A page that has none, or a browser that cannot say, gives an empty list. */
+export async function frameList(s: Session, sid: string): Promise<{ doc: string; frames: { id: string; parentId?: string; where: string; doc: string }[] }> {
+  type Tree = { frame: { id: string; parentId?: string; url?: string; loaderId?: string }; childFrames?: Tree[] }
   const t = (await s.cdp.send('Page.getFrameTree', {}, sid).catch(() => undefined)) as { frameTree?: Tree } | undefined
-  const out: { id: string; parentId?: string; where: string }[] = []
+  const out: { id: string; parentId?: string; where: string; doc: string }[] = []
   const walk = (n: Tree, top: boolean): void => {
-    if (!top) { let where = ''; try { where = new URL(n.frame.url ?? '').host } catch { /* srcdoc or about:blank */ } out.push({ id: n.frame.id, ...(n.frame.parentId ? { parentId: n.frame.parentId } : {}), where: where || 'on this page' }) }
+    if (!top) { let where = ''; try { where = new URL(n.frame.url ?? '').host } catch { /* srcdoc or about:blank */ } out.push({ id: n.frame.id, ...(n.frame.parentId ? { parentId: n.frame.parentId } : {}), where: where || 'on this page', doc: n.frame.loaderId ?? n.frame.id }) }
     for (const c of n.childFrames ?? []) if (out.length < MAX_FRAMES) walk(c, false)
   }
   if (t?.frameTree) walk(t.frameTree, true)
-  return out
+  return { doc: t?.frameTree?.frame.loaderId ?? '', frames: out }
 }
 
 export function elementsOf(nodes: AxNode[], query?: string): El[] {
@@ -274,40 +279,24 @@ export function elementsOf(nodes: AxNode[], query?: string): El[] {
 export async function snapshot(s: Session, epoch: number, o: { tabId?: string; query?: string; offset?: number } = {}): Promise<{ text: string; id: string }> {
   const t = await tabOf(s, o.tabId)
   await s.beforeRead?.(t.targetId).catch(() => undefined) // a sign-in form for a password the owner copied is filled before the Bot reads it
-  const sid = await sidOf(s, t.targetId)
-  await s.cdp.send('Accessibility.enable', {}, sid).catch(() => undefined)
-  const tree = await s.cdp.send('Accessibility.getFullAXTree', {}, sid) as { nodes?: AxNode[] }
-  const all = elementsOf(tree.nodes ?? [], o.query) as (El & { backend: number; frame?: string; where?: string })[]
-  // getFullAXTree answers for the top document only: an iframe (a payment or sign-in form, a picker, a help widget) is one empty node in it. Each frame has to be asked for itself.
-  const frames = new Map<number, string>(), parents = new Map<string, string | undefined>()
-  let unread = 0
-  for (const f of await frameList(s, sid)) {
-    parents.set(f.id, f.parentId)
-    const ft = await s.cdp.send('Accessibility.getFullAXTree', { frameId: f.id }, sid).catch(() => undefined) as { nodes?: AxNode[] } | undefined
-    if (!ft) unread++
-    for (const e of elementsOf(ft?.nodes ?? [], o.query) as (El & { backend: number; frame?: string; where?: string })[]) { e.frame = f.id; e.where = f.where; frames.set(e.backend, f.id); all.push(e) }
-  }
+  const page = await readPage(s, t.targetId, o.query)
+  const all = page.items
   const from = o.offset ?? 0
-  const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-  const refs = new Map<string, { backend: number; role: string; name: string }>()
   const lines: string[] = []
   let size = 0
-  for (const [i, e] of all.slice(from, from + MAX_ELEMENTS).entries()) {
-    const ref = `e${from + i + 1}`
-    const line = [`[${ref}]`, e.role, JSON.stringify(e.name), ...(e.value ? [`value=${JSON.stringify(e.value)}`] : []), ...(e.checked ? ['checked'] : []), ...(e.disabled ? ['disabled'] : []), ...(e.url ? [shortHref(e.url, t.url)] : []), ...(e.where ? [`(in iframe ${e.where})`] : [])].join(' ')
+  for (const e of all.slice(from, from + MAX_ELEMENTS)) {
+    const line = lineOf(e, page.url)
     if (lines.length && size + line.length > SNAP_CHARS) break // guard() would cut the middle: stop at a whole line and offer the rest instead
     lines.push(line); size += line.length + 1
-    refs.set(ref, { backend: e.backend, role: e.role, name: e.name })
   }
-  const shown = { length: lines.length }
-  s.snap = { id, targetId: t.targetId, epoch, refs, frames, parents }
-  const more = all.length > from + shown.length ? `\nshowing ${from + 1}-${from + shown.length} of ${all.length}; pass offset ${from + shown.length} for more` : ''
-  const hidden = unread ? `\n(${unread} iframe${unread > 1 ? 's' : ''} on this page could not be read, so any controls inside ${unread > 1 ? 'them are' : 'it is'} missing here)` : ''
+  const id = remember(s, epoch, page, all.slice(from, from + lines.length))
+  const more = all.length > from + lines.length ? `\nshowing ${from + 1}-${from + lines.length} of ${all.length}; pass offset ${from + lines.length} for more` : ''
+  const hidden = page.unread ? `\n(${page.unread} iframe${page.unread > 1 ? 's' : ''} on this page could not be read, so any controls inside ${page.unread > 1 ? 'them are' : 'it is'} missing here)` : ''
   return { id, text: `${t.title ?? ''}\n${t.url ?? ''}\nsnapshotId: ${id}\n${lines.join('\n') || '(no interactive elements)'}${more}${hidden}` }
 }
 
 /** Why a ref cannot be used, or the element. A stale id is refused so the Bot never clicks the wrong thing. */
-export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: string, tab?: string): { backend: number; role: string; name: string; targetId: string } {
+export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: string, tab?: string): { backend: number; role: string; name: string; doc?: string; url?: string; targetId: string } {
   const sn = s.snap
   if (!sn) throw new Error('You have no snapshot of this page. Call read_page, then use its snapshotId and ref.')
   if (typeof snapshotId !== 'string' || snapshotId !== sn.id || sn.epoch !== epoch) throw new Error('That snapshotId is stale (the page changed or the owner used the browser). Call read_page again and use the new snapshotId and ref.')
@@ -492,6 +481,16 @@ export async function viewport(s: Session, targetId: string): Promise<string> {
   return v?.clientWidth && v.clientHeight ? `${Math.round(v.clientWidth)}x${Math.round(v.clientHeight)}` : 'unknown'
 }
 
+const READ_BACK = `function(w){let e=this;if(e.value===undefined&&!e.isContentEditable)e=e.ownerDocument.activeElement||e;
+const n=(s)=>String(s).replace(/\\r\\n?/g,'\\n').replace(/\\u00a0/g,' ');const v=e.value!==undefined?e.value:e.innerText||e.textContent||'';let a=n(v),b=n(w.text);
+if(e.tagName==='INPUT')b=b.replace(/\\n/g,'');if(e.value===undefined){a=a.trim();b=b.trim()}
+return {secret:e.type==='password',ok:w.append?a.includes(b):a===b,have:String(v).length,max:e.maxLength>0?e.maxLength:0}}`
+/** Whether the field now holds what was sent. The compare happens in the page: the field's text never comes back. Undefined when the field is gone. */
+export async function readBack(s: Session, targetId: string, backend: number, text: string, append: boolean): Promise<{ secret: boolean; ok: boolean; have: number; max: number } | undefined> {
+  const r = await callOn<{ secret: boolean; ok: boolean; have: number; max: number }>(s, await sidOf(s, targetId), backend, READ_BACK, { text, append }).catch(() => undefined)
+  return typeof r?.ok === 'boolean' ? r : undefined
+}
+
 /** Replaces the field's text unless `append`. Returns nothing about the text. */
 export async function typeInto(s: Session, targetId: string, backend: number, text: string, append: boolean): Promise<void> {
   const sid = await sidOf(s, targetId)
@@ -507,7 +506,7 @@ const VK: Record<string, number> = { ...Object.fromEntries(Array.from({ length: 
 const KEYNAME: Record<string, string> = { ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`f${i + 1}`, `F${i + 1}`])), insert: 'Insert', enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', backspace: 'Backspace', delete: 'Delete', space: ' ', arrowleft: 'ArrowLeft', arrowup: 'ArrowUp', arrowright: 'ArrowRight', arrowdown: 'ArrowDown', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown' }
 /** What shift types on a US layout for the keys that change. */
 const SHIFTED: Record<string, string> = { '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^', '7': '&', '8': '*', '9': '(', '0': ')', '-': '_', '=': '+', '[': '{', ']': '}', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?', '`': '~', '\\': '|' }
-/** Edit chords the page does not run from a bare key event (Chromium runs them as commands). Never paste, copy or cut: paste reads the owner's system clipboard with no permission check, and copy and cut let a page-chosen text onto it. Desktop main refuses those commands too (protocol KEY_COMMANDS). */
+/** Edit chords the page does not run from a bare key event (Chromium runs them as commands). Never paste, copy or cut: paste reads the owner's system clipboard with no permission check, and copy and cut let a page-chosen text onto it. Desktop main refuses those commands too (protocol KEY_COMMANDS), and paste keys (clipboardChord). */
 const EDIT: Record<string, string> = { a: 'selectAll', z: 'undo' }
 /** The CDP key event(s) for a combination such as "Enter", "shift+a" or "ctrl+a". Exported for tests. */
 export function keyEvent(combo: string): { key: string; code?: string; modifiers: number; windowsVirtualKeyCode: number; text?: string; commands?: string[] } {
@@ -522,7 +521,9 @@ export function keyEvent(combo: string): { key: string; code?: string; modifiers
   const code = !named && /^[a-z]$/.test(main) ? `Key${main.toUpperCase()}` : !named && /^\d$/.test(main) ? `Digit${main}` : undefined
   const text = !(mods & 7) && (key.length === 1 || key === 'Enter') ? (key === 'Enter' ? '\r' : key) : undefined // alt, ctrl and meta make a shortcut, not a character
   const edit = mods & 6 && EDIT[main] ? [mods & 8 && main === 'z' ? 'redo' : EDIT[main]!] : undefined
-  return { key, ...(code ? { code } : {}), modifiers: mods, windowsVirtualKeyCode: VK[main] ?? main.toUpperCase().charCodeAt(0), ...(text ? { text } : {}), ...(edit ? { commands: edit } : {}) }
+  const vk = VK[main] ?? main.toUpperCase().charCodeAt(0)
+  // A clipboard chord goes out with no key code: the page still sees the key, and Chromium has nothing to run.
+  return { key, ...(code ? { code } : {}), modifiers: mods, windowsVirtualKeyCode: clipboardChord({ windowsVirtualKeyCode: vk, modifiers: mods }) ? 0 : vk, ...(text ? { text } : {}), ...(edit ? { commands: edit } : {}) }
 }
 export async function pressKey(s: Session, targetId: string, combo: string): Promise<void> {
   const sid = await sidOf(s, targetId)
@@ -576,11 +577,8 @@ export async function history(s: Session, targetId: string, step: 'back' | 'forw
 }
 
 export const pageText = (s: Session, targetId: string): Promise<string> => evalIn<string>(s, targetId, `(document.body&&document.body.innerText)||''`).catch(() => '')
-/** A bot-check or sign-in wall: handed to the owner, never solved. */
-export const wallOf = (s: Session, targetId: string): Promise<'captcha' | 'login' | null> => evalIn<'captcha' | 'login' | null>(s, targetId, `(()=>{const t=((document.body&&document.body.innerText)||'').slice(0,3000);
-if(document.querySelector('iframe[src*=recaptcha],iframe[src*=hcaptcha],iframe[src*="challenges.cloudflare"],#cf-challenge-running,.cf-turnstile,.g-recaptcha,.h-captcha')||/verify (that )?you are (a )?human|are you a robot|checking your browser before/i.test(t))return 'captcha';
-if(location.hostname==='accounts.google.com')return 'login';
-return document.querySelector('input[type=password]')?'login':null})()`).catch(() => null)
+/** A bot-check or sign-in wall (wall.ts): handed to the owner, never solved. */
+export const wallOf = (s: Session, targetId: string): Promise<Wall> => evalIn<Wall>(s, targetId, WALL_JS).catch(() => null)
 /** JPEG, scaled to at most 1280 CSS px wide: a retina viewport is several times the pixels the model can use. */
 export const SHOT_MAX_W = 1280
 export const screenshot = async (s: Session, targetId: string): Promise<string> => {

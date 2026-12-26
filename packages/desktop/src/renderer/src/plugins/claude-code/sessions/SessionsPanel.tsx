@@ -36,6 +36,7 @@ import './sessions.css'
 import { openCode } from './openCode'
 import { PluginPanels } from '../../../components/PluginSurfaces'
 import { useViewActive } from '../../../components/KeepAlive'
+import { SessionPageMark } from '../../../components/PageMark'
 import { emit, on } from '../../../lib/bus'
 import { t, tn, localeTag } from '../../../../../shared/i18n'
 
@@ -303,6 +304,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} aria-pressed={sel.size ? sel.has(s.id) : undefined} onClick={(e) => click(e, s)}>
             <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
             <span className="ss-main"><RowLines layout={layout} s={s} ctx={ctx} /></span>
+            <SessionPageMark sessionId={s.id} />
             {s.pinnedAt && <span className="ss-pinned" aria-label={t('Pinned')}><Icon name="pin" size={13} /></span>}
           </Button>
         </Tooltip>

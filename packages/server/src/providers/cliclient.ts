@@ -12,5 +12,10 @@ export const setProviderCompleter = (id: string, f: ((o: CompleterOpts) => Compl
 export const providerCompleterFactory = (id: string): ((o: CompleterOpts) => Completer) | undefined => completers.get(id)
 export const setCliClient = (c: ClaudeClient | undefined): void => setProviderClient('claude-cli', c)
 export const cliClient = (): ClaudeClient | undefined => providerClient('claude-cli')
+/** Web search on a CLI's own sign-in, set by the plugin that drives it (Claude plan). `ready` is read per call and never waits on a process. */
+export interface CliSearch { ready(): boolean; search(query: string, o: { signal?: AbortSignal }): Promise<string> }
+let cliSearchImpl: CliSearch | undefined
+export const setCliSearch = (s: CliSearch | undefined): void => { cliSearchImpl = s }
+export const cliSearch = (): CliSearch | undefined => (cliSearchImpl?.ready() ? cliSearchImpl : undefined)
 /** Chats the owner is sitting at. A CLI-driven model (Claude plan, Cursor, Grok) runs these only: it is the owner's own sign-in. */
 export const ATTENDED = new Set<string>(['user', 'task', 'triage'])

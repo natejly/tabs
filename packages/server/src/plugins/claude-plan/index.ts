@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
-import { setCliClient } from '../../providers/cliclient.js'
+import { setCliClient, setCliSearch } from '../../providers/cliclient.js'
 import { setCliProvider } from '../../providers/keys.js'
 import { setClaudeCliState } from '../claude-code/clistate.js'
 import type { PluginManifest } from '../types.js'
@@ -31,8 +31,10 @@ const claudePlan: PluginManifest = {
   start: (ctx) => {
     client = createCliClient({ enabled: () => planConfig(ctx).enabled, prewarmOn: () => planConfig(ctx).prewarm, bin: defaultBin, onAuth: noteAuth, onLimit: noteLimit })
     setCliClient(client)
+    const search = client.search
+    setCliSearch({ ready: () => planConfig(ctx).enabled && cachedStatus(ctx)?.state === 'signed_in', search })
     setCliProvider(async (c) => ({ enabled: planConfig(c).enabled, state: (await claudeStatus(c)).state }))
-    return () => { stop(); cancelSignin(); setCliClient(undefined) }
+    return () => { stop(); cancelSignin(); setCliClient(undefined); setCliSearch(undefined) }
   },
   // From the cache only: /health must never wait on a process. Nothing is reported while the backend is off.
   health: (ctx) => {

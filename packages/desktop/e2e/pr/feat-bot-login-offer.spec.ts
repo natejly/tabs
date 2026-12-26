@@ -42,7 +42,7 @@ const guestOf = (env: Env, part: string) => env.app.evaluate(({ webContents }, p
 
 /** The handoff card is posted once the Bot reaches the sign-in wall; the Bot's tab takes the 900px window when it opens, so bring the chat back after the card exists. */
 async function chatShows(page: Page, env: Env, id: string, button: import('@playwright/test').Locator) {
-  const posted = async () => ((await mkApi(env)('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; data?: { title?: string; closed?: boolean } } }[]).some((e) => e.body.kind === 'widget' && !!e.body.data?.title?.includes('sign-in needed') && !e.body.data.closed)
+  const posted = async () => ((await mkApi(env)('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; data?: { title?: string; closed?: boolean } } }[]).some((e) => e.body.kind === 'widget' && !!e.body.data?.title?.includes('Needs you: Sign in to') && !e.body.data.closed)
   await expect.poll(posted, { timeout: 60_000 }).toBe(true)
   await expect(async () => { await showChat(page); await expect(button).toBeVisible({ timeout: 1000 }) }).toPass({ timeout: 20_000 })
 }
@@ -63,7 +63,7 @@ async function setup(page: Page, env: Env) {
   return { api, id, start, idle, outputs, openBot }
 }
 
-test('no login for the site: the sign-in card is exactly what it was (I\'m done, Cancel)', async ({ page, env, theme, size: vp }) => {
+test('no login for the site: the waiting card offers Take over and Skip, no login', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(240_000)
   mkdirSync(SHOTS, { recursive: true })
   const { start, idle, openBot, outputs, id } = await setup(page, env)
@@ -72,14 +72,13 @@ test('no login for the site: the sign-in card is exactly what it was (I\'m done,
   await page.reload(); await page.locator('.rail').waitFor()
   await openBot()
   const stop = await start('lo no login')
-  await chatShows(page, env, id, page.getByRole('button', { name: "I'm done" }))
-  await expect(page.getByRole('button', { name: 'Cancel' }).last()).toBeVisible()
+  await chatShows(page, env, id, page.getByTestId('page-card').getByRole('button', { name: 'Skip' }))
   await expect(page.getByRole('button', { name: /^Use my .* login$/ })).toHaveCount(0)
-  await expect(page.getByText('Finish it in the browser window on localhost').last()).toBeVisible()
+  await expect(page.getByText('Sign in to localhost.').last()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-no-login-${theme}.png` })
-  await page.getByRole('button', { name: 'Cancel' }).last().click() // not "I'm done": that starts the 10 s hand-back grace, which would hold the Bot's tab for the next test
+  await page.getByTestId('page-card').getByRole('button', { name: 'Skip' }).click()
   await idle(); stop()
-  expect((await outputs()).some((o) => /The owner cancelled/.test(o))).toBe(true)
+  expect((await outputs()).some((o) => /The owner skipped this/.test(o))).toBe(true)
 })
 
 test('the owner is signed in on the site in their Browser tab: the card offers it, one click signs the Bot in, and the login is in Settings > Shared with Bots', async ({ page, env, theme, size: vp }) => {
@@ -100,9 +99,8 @@ test('the owner is signed in on the site in their Browser tab: the card offers i
   const stop = await start('lo offer login')
   const use = page.getByRole('button', { name: /Use my 127\.0\.0\.1 login/ })
   await chatShows(page, env, id, use)
-  await expect(page.getByRole('button', { name: "I'm done" }).last()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Cancel' }).last()).toBeVisible()
-  await expect(page.getByText("You're signed in to 127.0.0.1 in your Tabs browser").last()).toBeVisible()
+  await expect(page.getByTestId('page-card').getByRole('button', { name: 'Skip' })).toBeVisible()
+  await expect(page.getByTestId('page-card').getByText('never your password', { exact: false })).toBeVisible()
   await shot('offer')
   await use.click()
   await idle(); stop()
