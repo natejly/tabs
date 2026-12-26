@@ -1,15 +1,20 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { doneEvents, holdOf, setResume } from './hold.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. */
-export type Why = 'failed' | 'provider' | 'budget' | 'needs' | 'approval' | 'timeout' | 'plan'
+export type Why = 'failed' | 'provider' | 'unreachable' | 'budget' | 'needs' | 'approval' | 'timeout' | 'plan' | 'cut' | 'missed' | 'stopped'
 
 const PREFIX = 'routine-fail:'
+/** One incident hits every routine at once: these share a card. */
+const SHARED: Why[] = ['provider', 'unreachable', 'plan']
+const ALL = 'all'
 const id = (routineId: string, why: Why) => `${PREFIX}${routineId}:${why}`
-const WHYS: Why[] = ['failed', 'provider', 'budget', 'needs', 'approval', 'timeout', 'plan']
+const WHYS: Why[] = ['failed', 'provider', 'unreachable', 'budget', 'needs', 'approval', 'timeout', 'plan', 'cut', 'missed', 'stopped']
 const countKey = (routineId: string, why: Why) => `routinefail:${routineId}:${why}`
+export const MAY_HAVE_ACTED = 'It may already have sent or changed something.'
 
 /** Tools a retry may repeat: they only read. Anything else (or unknown) may have sent or changed something. */
 export function onlyReads(ctx: Ctx, routineId: string): boolean {
@@ -18,42 +23,94 @@ export function onlyReads(ctx: Ctx, routineId: string): boolean {
   return rows.every((r) => reads.has(r.n))
 }
 
+interface Options { href?: string; connect?: string; fix?: InboxFix; title?: string; /** A repeat could double something: the card says so before "Run again". */ acted?: boolean }
+interface Member { name: string; agentId: string; acted?: boolean }
+type Members = Record<string, Member>
+
+const membersOf = (ctx: Ctx, why: Why): Members => JSON.parse(kvGet(ctx.db, countKey(ALL, why)) || '{}') as Members
+/** The routines a card stands for. */
+const onCard = (ctx: Ctx, item: { id: string }): string[] => {
+  if (!item.id.startsWith(PREFIX)) return []
+  const [who, why] = item.id.slice(PREFIX.length).split(':') as [string, Why]
+  return who === ALL ? Object.keys(membersOf(ctx, why)) : [who]
+}
+
+function buttons(ctx: Ctx, ids: string[], acted: boolean, o: Options = {}): InboxPublish['actions'] {
+  return [
+    ...(o.connect ? [{ id: 'connect', label: 'Reconnect', style: 'primary' as const, navigate: `connect:${o.connect}` }] : []),
+    ...(o.fix ? [] : [{ id: 'run', label: acted ? 'Run again' : 'Run now' }]),
+    // A card with no button is never posted, so the model picker's card needs this one too.
+    ...(o.fix || ids.some((x) => holdOf(ctx, x)?.events.length) ? [{ id: 'dismiss', label: 'Dismiss' }] : []),
+  ]
+}
+
 /**
- * One live Inbox item per routine and reason, with a count of repeats; the first one also pings the phone (same push the routine report uses).
+ * One live Inbox item per routine and reason (per reason only, for a shared incident), with a count of repeats; the first one also pings the phone (same push the routine report uses).
  * `detail` is already scrubbed. Cleared by `clearFailures` on the next good run.
  */
-export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: string, detail: string, o: { href?: string; connect?: string; fix?: InboxFix; title?: string } = {}): void {
+export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: string, detail: string, o: Options = {}): void {
   try {
-    const key = id(r.id, why)
+    const shared = SHARED.includes(why) && !o.fix && !o.connect
+    const key = id(shared ? ALL : r.id, why)
     const fresh = !ctx.inbox.get(key)
+    const members: Members = { ...(shared && !fresh ? membersOf(ctx, why) : {}), [r.id]: { name: r.name, agentId: r.agentId, ...(o.acted ? { acted: true } : {}) } }
+    const ids = Object.keys(members)
     const n = fresh ? 1 : Number(kvGet(ctx.db, countKey(r.id, why)) ?? 1) + 1
     kvSet(ctx.db, countKey(r.id, why), String(n))
-    const title = o.title ?? `${r.name} did not run: ${reason}`
-    const summary = `${detail}${n > 1 ? ` (${n} times in a row)` : ''}`
+    if (shared) kvSet(ctx.db, countKey(ALL, why), JSON.stringify(members))
+    const many = ids.length > 1
+    const acted = ids.some((x) => members[x]!.acted)
+    const title = many ? `${ids.length} routines did not run: ${reason}` : o.title ?? `${r.name} did not run: ${reason}`
+    const summary = `${many ? `${ids.map((x) => members[x]!.name).join(', ')}. ` : ''}${detail}${n > 1 && !many ? ` (${n} times in a row)` : ''}${acted ? ` ${MAY_HAVE_ACTED}` : ''}`
     ctx.inbox.publish({
       id: key, pluginId: 'routines', agentId: r.agentId, kind: 'info', title, summary, href: o.href ?? `chat/${r.agentId}`, actionable: true, ...(o.fix ? { fix: o.fix } : {}),
-      actions: [...(o.connect ? [{ id: 'connect', label: 'Reconnect', style: 'primary' as const, navigate: `connect:${o.connect}` }] : []), ...(o.fix ? [] : [{ id: 'run', label: 'Run now' }])],
+      actions: buttons(ctx, ids, acted, o),
     })
     if (fresh) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://chat/${r.agentId}`, id: key })).catch(() => {})
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
 
-/** The routine ran: its failure items are stale. */
+/** The routine ran: its failure items are stale. Cards stay while it still holds events nobody has handled. */
 export function clearFailures(ctx: Ctx, routineId: string): void {
+  if (holdOf(ctx, routineId)?.events.length) return
   for (const w of WHYS) {
-    if (!ctx.inbox.get(id(routineId, w))) continue
-    ctx.inbox.retract(id(routineId, w))
-    kvSet(ctx.db, countKey(routineId, w), '0')
+    if (ctx.inbox.get(id(routineId, w))) {
+      ctx.inbox.retract(id(routineId, w))
+      kvSet(ctx.db, countKey(routineId, w), '0')
+    }
+    if (SHARED.includes(w)) leave(ctx, routineId, w)
   }
 }
 
-/** Inbox `act` for the "Run now" button. */
+/** Take one routine off a shared card; the last one closes it. */
+function leave(ctx: Ctx, routineId: string, why: Why): void {
+  const { [routineId]: mine, ...rest } = membersOf(ctx, why)
+  if (!mine) return
+  kvSet(ctx.db, countKey(ALL, why), JSON.stringify(rest))
+  kvSet(ctx.db, countKey(routineId, why), '0')
+  const cur = ctx.inbox.get(id(ALL, why))
+  if (!cur) return
+  const ids = Object.keys(rest)
+  if (!ids.length) return ctx.inbox.retract(id(ALL, why))
+  const names = ids.map((x) => rest[x]!.name).join(', ')
+  const reason = cur.title.slice(cur.title.indexOf(': ') + 2)
+  ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${ids.some((x) => rest[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
+}
+
+/** Inbox `act` for the card's buttons. A second press starts nothing: a routine already running is left alone. */
 export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promise<void> {
-  const routineId = item.id.startsWith(PREFIX) ? item.id.slice(PREFIX.length).split(':')[0] : undefined
-  if (actionId === 'run' && routineId && ctx.scheduler.get(routineId)) ctx.scheduler.runNow(routineId)
+  for (const routineId of onCard(ctx, item)) {
+    const r = ctx.scheduler.get(routineId)
+    if (!r) continue
+    if (actionId === 'run' && !ctx.triggers.busy(routineId)) ctx.scheduler.runNow(routineId)
+    if (actionId === 'dismiss') {
+      doneEvents(ctx, routineId, holdOf(ctx, routineId)?.events.map((e) => e.ref))
+      setResume(ctx, routineId, r.agentId, undefined)
+    }
+  }
 }
 
 /** Boot: keep the items of routines that still exist; items of deleted routines are retracted by core. */
 export function liveItems(ctx: Ctx): InboxPublish[] {
-  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && ctx.scheduler.get(i.id.slice(PREFIX.length).split(':')[0]!))
+  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && onCard(ctx, i).some((x) => ctx.scheduler.get(x)))
 }
