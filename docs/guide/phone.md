@@ -6,4 +6,6 @@ There is an **iPhone** app: chat with your Bots, answer permission cards, see a 
 
 To pair it: **Settings > Serving > Add a phone**, or **Settings > Connections > Paired devices > Pair a phone**. If the phone cannot reach this computer yet, press **Turn on access** (private access over your own network; nothing is opened to the public internet). Revoke a phone from the same list.
 
+Canvases show as a picture on the phone, drawn on your computer. Open them on the computer to use them.
+
 Phone alerts use the free **ntfy** app: set them up in **Settings > General > Phone alerts**.
