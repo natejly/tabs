@@ -34,13 +34,13 @@ export interface Price {
   long?: { over: number; in: number; out: number }
 }
 const A = (i: number, o: number, cr = 0.1, long?: Price['long']): Price => ({ in: i, out: o, cr, cw: 1.25, ...(long ? { long } : {}) })
-/** Anthropic list prices, USD per 1M (2026-11-03). First match wins; an id matching none is unpriced, like unknown Fireworks ids. */
+/** Anthropic list prices, USD per 1M (2026-12-10). First match wins; an id matching none is unpriced, like unknown Fireworks ids. */
 const ANTHROPIC: [RegExp, Price][] = [
   [/^claude-(fable|mythos)-5-2(?!\d)/i, A(8, 40, 0.025)],
   [/^claude-(fable|mythos)-/i, A(10, 50)],
-  [/^claude-opus-5-5(?!\d)/i, A(4, 20, 0.05)],
+  [/^claude-opus-5-[56](?!\d)/i, A(4, 20, 0.05)],
   [/opus/i, A(5, 25)],
-  [/^claude-sonnet-5-5(?!\d)/i, A(2, 10, 0.05)],
+  [/^claude-sonnet-5-[56](?!\d)/i, A(2, 10, 0.05)],
   [/^claude-sonnet-5(?!-\d{1,2}(?!\d))/i, A(2, 10)],
   [/sonnet/i, A(3, 15)],
   [/^claude-haiku-5-5(?!\d)/i, A(0.1, 0.5, 0.1, { over: 100_000, in: 0.5, out: 2.5 })],
@@ -134,9 +134,20 @@ const tablePrice = (model: string): Price | undefined => {
   return undefined
 }
 
+/** "claude-opus-5-6" and dated ids ("claude-haiku-4-5-20251001"): family, major, minor. */
+const CLAUDE_VERSION = /^claude-(fable|mythos|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/
+/** The Claude models offered when the CLI cannot be asked for its own list (claude-plan/models.ts): the current one of each family, then the ones before. */
+export const CLAUDE_FALLBACK = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']
+/** Whether no model of the same family in `ids` has a higher version. An id that names no version is never called old. */
+export function newestOfFamily(id: string, ids: readonly string[]): boolean {
+  const ver = (x: string) => { const c = CLAUDE_VERSION.exec(x); return c && { family: c[1], n: Number(c[2]) * 100 + Number(c[3] ?? 0) } }
+  const v = ver(id)
+  return !v || !ids.some((x) => { const o = ver(x); return !!o && o.family === v.family && o.n > v.n })
+}
 /** Short labels and one-word hints for models we know; everything else shows its raw id. */
 const KNOWN: [RegExp, string, string?][] = [
-  [/^claude-opus/, 'Claude Opus', 'Best'],
+  [/^claude-(?:fable|mythos)/, 'Claude Fable', 'Most capable'],
+  [/^claude-opus/, 'Claude Opus', 'Balanced'],
   [/^claude-sonnet/, 'Claude Sonnet'],
   [/^claude-haiku/, 'Claude Haiku', 'Fast'],
 ]
@@ -152,7 +163,7 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
     return m && { id: `openai:${id}`, label: m.label, ...(m.ctx ? { contextWindow: m.ctx } : {}), ...(m.hint ? { hint: m.hint } : {}), group: m.latest ? 'latest' : 'older', price: priceHint(m) }
   }
   const k = KNOWN.find(([re]) => re.test(id))
-  const c = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id)
+  const c = CLAUDE_VERSION.exec(id)
   const short = provider === 'fireworks' ? fwShort(id) : id
   const fw = provider === 'fireworks' ? FIREWORKS[short] : undefined
   const label = c ? `Claude ${c[1]![0]!.toUpperCase()}${c[1]!.slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : k?.[1] ?? short

@@ -3,16 +3,15 @@ import type { AnyProviderId, ClaudePlanStatus, CursorStatus, ModelInfo, Provider
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { listedLocal } from '../plugins/local/index.js'
-import { describeModel, type CliChatProvider } from './models.js'
+import { CLAUDE_FALLBACK, describeModel, newestOfFamily, type CliChatProvider } from './models.js'
 import { noteModels } from './registry.js'
 
 export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'ChatGPT', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
 const cache = new Map<string, { models?: ModelInfo[] }>()
 const cacheKey = (ctx: Ctx, p: AnyProviderId) => `${ctx.cfg.dataRoot}:${p}`
-/** Filled by the Claude plan plugin when it loads: its switch and the CLI's sign-in state, from a cache (never blocks long). */
-let cliProvider: (ctx: Ctx) => Promise<{ enabled: boolean; state: ClaudePlanStatus['state'] }> = async () => ({ enabled: false, state: 'not_installed' })
+/** Filled by the Claude plan plugin when it loads: its switch, the CLI's sign-in state and the models that CLI offers, from a cache (never blocks long). */
+let cliProvider: (ctx: Ctx) => Promise<{ enabled: boolean; state: ClaudePlanStatus['state']; models?: string[] }> = async () => ({ enabled: false, state: 'not_installed' })
 export const setCliProvider = (fn: typeof cliProvider): void => { cliProvider = fn }
-const CLI_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const CLI_WHY = { off: `Turn on Claude plan in ${SETTINGS_PATHS.claudePlan}`, not_installed: 'Install the claude CLI', signed_out: `Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude`, expired: `Claude sign-in expired: go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude` }
 /** Filled by the ChatGPT plugin when it loads. Empty until then. */
 let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
@@ -49,9 +48,11 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
     return { id: 'local', name: 'Local', connected: models.length > 0, source: null, models }
   }
   if (p === 'claude-cli') {
-    // No key and no model list call: the owner's CLI login is the only credential, so resolveKey/LIST never run for it.
-    const st = await cliProvider(ctx).catch(() => ({ enabled: false, state: 'not_installed' as const }))
-    const rows = CLI_MODELS.flatMap((id) => describeModel(p, id) ?? [])
+    // No key: the owner's CLI login is the only credential, so resolveKey/LIST never run for it. The models are the ones that CLI says it can run.
+    const st: Awaited<ReturnType<typeof cliProvider>> = await cliProvider(ctx).catch(() => ({ enabled: false, state: 'not_installed' as const }))
+    const ids = st.models?.length ? st.models : CLAUDE_FALLBACK
+    const described = ids.flatMap((id): ModelInfo[] => { const m = describeModel(p, id); return m ? [{ ...m, group: newestOfFamily(id, ids) ? 'latest' : 'older' }] : [] })
+    const rows = [...described.filter((m) => m.group === 'latest'), ...described.filter((m) => m.group === 'older')]
     if (st.enabled && st.state === 'signed_in') return { id: p, name: NAMES[p], connected: true, source: null, models: rows.map((m) => ({ ...m, pays: 'plan' as const })) }
     const why = !st.enabled ? CLI_WHY.off : st.state === 'signed_in' ? CLI_WHY.off : CLI_WHY[st.state]
     return { id: p, name: NAMES[p], connected: false, source: null, models: [], unavailable: rows.map((m) => ({ ...m, unavailable: why })) }
