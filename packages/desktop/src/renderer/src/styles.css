@@ -592,7 +592,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .rail-nav { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-2) 0 var(--s-3); flex: none; width: 100%; }
 .rail-tile { -webkit-app-region: no-drag; position: relative; flex: none; width: 48px; height: 48px; padding: 0; /* the browser's 6px sides pushed a full-size crew icon 4px right */ display: grid; place-items: center; border: 0; border-radius: var(--radius-lg); background: none; color: var(--text-3); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .rail-tile:hover { color: var(--text); }
-.rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not(.active):hover { background: var(--hv-fill); }
+html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not(.active):hover { background: var(--hv-fill); } /* with glass on, liquid-sidebar.css lays the fill over the material instead */
 .rail-tile.active { background: var(--surface-hover); color: var(--text); }
 .rail-tile:focus-visible { outline-offset: 0; border-radius: var(--radius-lg); }
 .rail-mark, .rail-mark.active { color: var(--accent-text); }

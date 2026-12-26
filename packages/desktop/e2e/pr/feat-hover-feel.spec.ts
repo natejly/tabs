@@ -93,6 +93,7 @@ test('icon buttons answer with their glyph and give way when held; rows do not',
   await gear.hover()
   await expect.poll(() => css(gear.locator('svg'), 'rotate')).toBe('30deg')
   expect(await css(gear, 'background-image')).not.toBe(rest)
+  expect(await css(gear, 'background-color'), 'the material stays under the fill').toBe(await css(page.locator('.rail-nav .rail-new'), 'background-color'))
   const hovered = await css(gear, 'background-image')
   await page.mouse.down()
   await expect.poll(() => css(gear, 'background-image'), { message: 'held darkens' }).not.toBe(hovered)
