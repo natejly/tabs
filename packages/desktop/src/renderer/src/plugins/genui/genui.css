@@ -57,7 +57,12 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-table td { max-width: 36ch; }
 .gu-table tbody tr:last-child td { border-bottom: 0; }
 .gu-table th { background: var(--surface-2); font-weight: 400; white-space: nowrap; }
-.gu-table th button { background: none; border: 0; padding: 0; font: inherit; color: inherit; }
+.gu-table th button { margin: -4px -6px; padding: 4px 6px; background: none; border: 0; border-radius: var(--radius-sm); font: inherit; color: inherit; } /* the hover fill has room without moving the label */
+.gu-table th button:hover { background: var(--hv-fill); color: var(--text); }
+.gu-sort::after { content: ' \25B2'; color: var(--text-3); visibility: hidden; } /* an unsorted column shows where the arrow will go; its width is always reserved */
+.gu-table th button:hover .gu-sort::after { visibility: visible; }
+.gu-table tbody tr:hover td { background: var(--hv-card); }
+.gu-field .ui-combo input.ui-field:not(#ui) { cursor: default; } /* reads as a select, so no text cursor */
 .gu-table .num { text-align: right; }
 .gu-chart { margin: 0; display: flex; flex-direction: column; gap: var(--s-2); width: 100%; }
 .gu-chart svg { width: 100%; height: auto; display: block; } /* the viewBox is the measured card width, so it draws 1:1 */

@@ -13,7 +13,26 @@ Variables live in `packages/desktop/src/renderer/src/motion.css`, which loads af
 - Nothing moves on first paint (`html[data-still]`, lifted by the first key or click).
 - **Never switch an animation off with `animation: none` under a state that can flip back** (input mode, a data attribute): giving it back replays it. Set `--view-from` / `--view-scale` / `--view-rise` instead.
 - Reduce Motion (the system setting) and Panel animations at 0 (`html[data-motion-off]`) are a full stop: nothing moves or fades. Spinners keep turning.
-- Buttons, rows, cards and tiles do not move when pressed; a button darkens while held (NM-013).
+- A button darkens while held. Only icon-only buttons and Send also shrink, to `--press-scale` (NM-013, G-07). Rows, cards, tiles, tabs, menu items, wide buttons, menu triggers and Bots do not move.
+
+## Hover and press
+
+One system for the whole app. Tokens are in `ui/primitives.css`, the shared rules in `ui/hover.css`.
+
+| Token | Dark / light | Use |
+| --- | --- | --- |
+| `--hv-fill` | text 9% / 6% | A control under the pointer: button, tab, menu item, composer control. |
+| `--hv-card` | text 5% / 3.5% | A row or card under the pointer: tool call, Details row, card, table row. |
+| `--hl-fill` | as `--hv-fill` | The keyboard highlight. Not cleared on touch. |
+| `--hv-edge` | text 22% / 18% | A card's edge under the pointer. |
+| `--ui-sel` / `--ui-pr` | 12% / 9% and 14% / 10% | Selected / held. |
+
+- The fill arrives at once and leaves over `--dur-hover` (100ms). Row actions fade in and out the same way, and stay while their menu is open.
+- A selected item does not change on hover. Touch (`hover: none`) has no hover fill.
+- Rows and cards light up only with `--hv-card` or `--hv-fill`, never another colour (G-18). No layout shift and no cursor change. Inputs get no hover border.
+- Icon-only buttons answer with their glyph (180ms, holds while hovered): it grows to 1.1; a gear turns, a plus spins, Send lifts, a chevron or arrow leans its way. Not on disabled, busy, stop or warning icons, and not on keyboard focus.
+- Anything that moves on hover or press sits in `@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)` under `html:not([data-motion-off]):not([data-lowfx])`. Keyboard focus shows the ring and highlight at once, with no movement.
+- Low effects (`html[data-lowfx]`, `lib/lowFx.ts`): set when there is no graphics card (no WebGL, or SwiftShader, llvmpipe, softpipe). Movement is off; fills, reveals and tooltips stay. `BOATHOUSE_LOWFX=1` or `0` forces it.
 
 ## Variables
 
@@ -21,7 +40,8 @@ Variables live in `packages/desktop/src/renderer/src/motion.css`, which loads af
 | --- | --- | --- |
 | `--ease-out` (`--ease`) | `cubic-bezier(0.23, 1, 0.32, 1)` | The one UI curve. |
 | `--spring-snappy` / `--spring-bouncy` | `linear()`, 0.6% / 4.6% overshoot | Tile morphs and chevrons / the Bot character and rare first-time moments. |
-| `--dur-hover` | 140ms | Hover and colour. |
+| `--dur-hover` | 100ms | Hover leaving, and colour. |
+| `--dur-release` | 120ms | A held icon button coming back. |
 | `--dur-snap` / `--dur-pop` | 160ms | Scrims, popovers, menus, the command palette, tabs. |
 | `--dur-enter` | 200ms | A sent message, a card, a row, Settings. |
 | `--dur-close` | 120ms | A dialog's dim lifting. |
@@ -44,8 +64,10 @@ Variables live in `packages/desktop/src/renderer/src/motion.css`, which loads af
 | Approval card | Rises 6px in; folds away when answered | 200ms |
 | Routines list | New row fades in, the rest slide (`useRowMotion`) | 200ms |
 | Sidebar Bot added | Rises 6px | 240ms |
-| Switch | The knob slides | 140ms |
-| New tab tiles | Page fades as one; hover colour eases | 140ms |
+| Switch | The knob slides | 100ms |
+| Icon button, Send | Glyph answers the pointer; shrinks while held | 180ms / down at once, 120ms back |
+| Rail Bot, crew | Leans toward the pointer (never for keyboard focus) | 280ms |
+| New tab tiles | Page fades as one; the hover colour leaves softly | 100ms |
 
 Deliberately still: keyboard list selection, menu and dialog content, chat history on open, streamed text (no per-word fade), New tab tiles (no stagger).
 

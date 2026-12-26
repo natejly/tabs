@@ -25,7 +25,10 @@ html.glass .rail-tile::after {
   opacity: 0; transition: opacity var(--dur-hover) var(--ease-out);
 }
 html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site)::after, html.glass .rail-tile:hover::after, html.glass .rail-tile.active::after { opacity: 1; }
+/* the foot answers with the shared fill over its sheen: a lighter material alone is the same white in light */
+html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):hover { background-image: linear-gradient(var(--hv-fill), var(--hv-fill)), var(--glass-sheen); }
 html.glass .rail-tile:active { background-color: var(--material-control-hover); }
+html.glass .rail .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); } /* held darkens, also where the solid material drops the sheen */
 html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 
 /* the selected Bot, crew or site: a rounded-square glass plate (radius 16, as rail-fidelity.css) tinted with its own colour, with the rim and sheen */
