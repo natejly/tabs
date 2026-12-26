@@ -52,7 +52,7 @@ import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
-import { getDraft, setDraft, subscribeDrafts } from '../lib/composerDrafts'
+import { getDraft, onDraftReplaced, setDraft, subscribeDrafts } from '../lib/composerDrafts'
 import { useComposerStash } from './ComposerStash'
 import { t } from '../../../shared/i18n'
 
@@ -199,6 +199,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
     setDraft(agentId, text)
   }, [agentId, text])
+  useEffect(() => onDraftReplaced((id, from, to) => { if (id === agentId) setText((t) => (t === from ? to : t)) }), [agentId]) // discarded or brought back from a list
   // The same chat in another window (a pop-out) changed the draft: show it, unless this window is the one being typed in.
   useEffect(() => subscribeDrafts(() => { const d = getDraft(agentId); if (!document.hasFocus()) setText((t) => (t === d ? t : d)) }), [agentId])
 

@@ -14,7 +14,7 @@ import { mentionsOf, NOT_RECALLING, recallKey, rememberMentions } from './recall
 import { sessionVariant } from '../../../lib/sendVariants'
 import { primeStartBox } from '../../../components/NewTabCoding'
 import { confirmCodeMode } from '../../../lib/codeMode'
-import { getDraft, setDraft } from '../../../lib/composerDrafts'
+import { getDraft, onDraftReplaced, replaceDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, modeOf } from '../../../lib/composerMode'
 import { ccModeOf } from './claude'
@@ -123,6 +123,9 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const draftKey = sessionDraftKey(s.id)
   const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
+  useEffect(() => onDraftReplaced((id, from, to) => { if (id === draftKey) setText((t) => (t === from ? to : t)) }), [draftKey])
+  // Words the session accepted are no longer a draft. Stored directly: the box may have left the page while the send was in flight, and then setText does nothing.
+  const sent = () => { replaceDraft(draftKey, text, ''); setText('') }
   const restoreFiles = useRef<(refs: CodeAttachmentRef[]) => void>(() => {})
   // An edited waiting message comes back here (the server has withdrawn it); saving sends it again at the end of the queue, Esc sends the original back.
   const [editing, setEditing] = useState<CodeWithdrawn | null>(null)
@@ -300,13 +303,13 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
       setGitBusy(true); setGit({ text: 'Running\u2026' })
-      try { setGit({ text: bashLine(await tabApi.bash(s.id, bash)) }); setText('') } catch (e) { setGit({ text: errText(e), error: true }) } finally { setGitBusy(false) }
+      try { setGit({ text: bashLine(await tabApi.bash(s.id, bash)) }); sent() } catch (e) { setGit({ text: errText(e), error: true }) } finally { setGitBusy(false) }
       return
     }
     const g = parseGoal(t)
     if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
-    if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
+    if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { sent(); setRefs([]) } return }
     if (compactChip && compactFirst) { if (!(await onSend('/compact', false))) return; setCompactFirst(false) } // Compact and send: the summary first, the message queues behind it
     const msg = withReviews(skillForEngine(t, s.engine, skillNames), reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
@@ -315,7 +318,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
     rememberMentions(s.id, msg, { refs: mentioned, picked, pickedMachs, pickedModels, pickedPrs })
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
     const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}), ...(machines.length ? { machines } : {}) }
-    if (att.ids.length) { if (await send(msg, extras)) { if (next) openNext(); clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) }; return }
+    if (att.ids.length) { if (await send(msg, extras)) { sent(); if (next) openNext(); clearSent(s.id); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
     setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
     if (!(await send(msg, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } else if (next) openNext() // the words stay in the transcript as a failed send with Retry
