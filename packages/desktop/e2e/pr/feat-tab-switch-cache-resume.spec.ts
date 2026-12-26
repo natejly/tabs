@@ -1,6 +1,8 @@
-import type { Page } from '@playwright/test'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openSessionTab } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // Switching between coding sessions paints what was there: no skeleton or "Loading…", the same scroll position, and no fade in from blank.
 const NAMES = { 's-a': 'Alpha work', 's-b': 'Bravo work' } as const
@@ -140,4 +142,46 @@ test('a reopened session is at the row it was left on, not just the same pixel',
   await expect(shown(page).locator('.ct-scroll')).toContainText('s-a reply 39')
   await expect.poll(async () => (await where()).seq).toBe(left.seq)
   expect(Math.abs((await where()).off - left.off)).toBeLessThanOrEqual(2)
+})
+
+test('after a visit to another main view, what was there is instant and what is new still fades in', async ({ page, env }, info) => {
+  const srv = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>Site</title><body>site') })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const bots = (await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; name: string }[]
+  const first = bots.find((b) => b.id === env.throwaway)!
+  const other = bots.find((b) => b.name === 'Bot 02' && b.id !== first.id) ?? bots.find((b) => b.name.startsWith('Bot ') && b.id !== first.id)!
+  const crew = (await (await fetch(`${env.url}/api/crews`, { method: 'POST', headers, body: JSON.stringify({ name: 'Keepers', memberIds: [first.id, other.id] }) })).json()) as { id: string }
+  try {
+    await page.evaluate((url) => localStorage.setItem('boathouse.pinnedSites', JSON.stringify([{ id: 'pin1', url, home: url, title: 'Site' }])), `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`)
+    await fake(page, first.id)
+    await showChat(page)
+    const chat = (name: string) => page.getByRole('region', { name, exact: true })
+    const animation = (l: Locator) => l.evaluate((el) => getComputedStyle(el).animationName)
+    await expect(chat(`Chat with ${first.name}`)).toBeVisible()
+
+    await page.locator('.rail [data-list="sites"]').getByRole('button').or(page.locator('.rail [data-list="sites"] > *')).first().click()
+    await expect(page.locator('.chat-stage')).toBeHidden()
+    await page.locator(`.rail-bot[data-id="${first.id}"]`).click()
+    await expect(chat(`Chat with ${first.name}`)).toBeVisible()
+    expect(await animation(chat(`Chat with ${first.name}`))).toBe('none')
+
+    await page.locator(`.rail-bot[data-id="${other.id}"]`).click()
+    await expect(chat(`Chat with ${other.name}`)).toBeVisible()
+    expect(await animation(chat(`Chat with ${other.name}`))).toBe('view-in')
+
+    await page.locator(`.rail [data-id="${crew.id}"]`).first().click()
+    await expect(chat('Crew Keepers')).toBeVisible()
+    expect(await animation(chat('Crew Keepers'))).toBe('view-in')
+    await expect(chat('Crew Keepers').locator('[class*="skel"]')).toHaveCount(0, { timeout: 20_000 })
+    await page.screenshot({ path: info.outputPath('crew-first-show.png') })
+
+    await page.locator(`.rail-bot[data-id="${first.id}"]`).click()
+    expect(await animation(chat(`Chat with ${first.name}`))).toBe('none')
+    await open(page, 's-a')
+    expect(await animation(shown(page))).toBe('tab-in')
+  } finally {
+    await fetch(`${env.url}/api/crews/${crew.id}`, { method: 'DELETE', headers })
+    srv.close()
+  }
 })
