@@ -34,7 +34,6 @@ import { keepEvents, keptEvents } from './viewKeep'
 import { CodeComposer } from './Composer'
 import { sentPrompts } from './recall'
 import { Pages } from './Pages'
-import { PrChip } from './PrChip'
 import { secondaryViews } from './index'
 import { Finder } from './Finder'
 import { requestOpenFile } from './openFile'
@@ -509,8 +508,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
     {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }}>
         <div className="ct-row">
+          <span className="dp-state truncate" data-testid="dp-state">{stat.label}</span>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
-          {s.vcs !== 'none' && <PrChip s={s} />}
         </div>
         <div className="ct-row">
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}

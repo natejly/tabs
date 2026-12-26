@@ -101,21 +101,21 @@ export function useHeavySessions(): Set<string> {
   return new Set((data?.machines ?? []).filter((m) => m.issues.length).flatMap((m) => m.heaviest.map((a) => a.sessionId)))
 }
 
-/** The Details panel row: this session's computer, how loaded it is, and the heaviest sessions on it. */
+/** The Details panel row, only while this session's computer is in trouble: what is wrong, how loaded it is, and the heaviest sessions on it. */
 export function MachineLoad({ machineId, sessionId }: { machineId?: string; sessionId: string }) {
   const { data, refresh } = useHostPressure()
   const m = data?.machines.find((x) => (machineId ? x.machineId === machineId : x.local))
-  if (!m) return null
+  if (!m?.issues.length) return null
   const heavy = m.heaviest.some((a) => a.sessionId === sessionId)
   return (
     <div className="hp-detail" data-testid="dp-machine-load">
       <div className="hp-detail-row">
-        <Icon name={m.issues.length ? 'warn' : 'activity'} size={14} />
-        <span className="hp-title truncate">{m.issues.length ? m.issues.map((i) => i.label).join(' · ') : t('Machine load is fine')}</span>
-        {heavy && m.issues.length > 0 && <span className="badge warn">{t('heavy')}</span>}
+        <Icon name="warn" size={14} />
+        <span className="hp-title truncate">{m.issues.map((i) => i.label).join(' · ')}</span>
+        {heavy && <span className="badge warn">{t('heavy')}</span>}
       </div>
       <p className="hp-stats tnum">{t('{memFreePct}% memory free · {diskFreeGb} GB disk free · load {cpuLoad}/core', { memFreePct: m.memFreePct, diskFreeGb: m.diskFreeGb, cpuLoad: m.cpuLoad })}</p>
-      {m.issues.length > 0 && <HeavyList m={m} refresh={refresh} />}
+      <HeavyList m={m} refresh={refresh} />
     </div>
   )
 }

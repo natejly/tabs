@@ -39,7 +39,7 @@
 .cd-code { min-width: 0; overflow: hidden; }
 .cd-cell + .cd-cell { border-left: var(--hairline) solid var(--border); }
 .cd-cell.add { background: var(--ok-soft); } .cd-cell.del { background: var(--bad-soft); }
-.cd-cell.empty { background: var(--surface-2, transparent); }
+.cd-cell.cd-blank { background: var(--surface-2, transparent); }
 .cd :is(.hljs-comment, .hljs-quote) { color: var(--hl-comment); }
 .cd :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-deletion) { color: var(--hl-kw); }
 .cd :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--hl-str); }

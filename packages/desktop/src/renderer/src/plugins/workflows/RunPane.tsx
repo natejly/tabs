@@ -25,16 +25,16 @@ function Step({ j, here }: { j: WorkflowJournalEntry; here: boolean }) {
 }
 
 /** The question a run waits on: its options (or a free answer), an optional reason that goes into the run log, and Withdraw. */
-function Question({ run, busy, onAnswer, reasonRef }: { run: WorkflowRunRow; busy: boolean; onAnswer(choice: string | null, reason?: string): void; reasonRef?: (el: HTMLInputElement | null) => void }) {
+function Question({ run, busy, onAnswer, pick, reasonRef }: { run: WorkflowRunRow; busy: boolean; onAnswer(choice: string | null, reason?: string): void; /** The answer a number key picked (Enter sends it). */ pick?: string | null; reasonRef?: (el: HTMLInputElement | null) => void }) {
   const [reason, setReason] = useState('')
   const w = run.waiting!
   return (
-    <div className="wf-question">
+    <div className="wf-question stack gap-2">
       <Meta>{w.text ?? w.name}</Meta>
-      <input ref={reasonRef} className="input" aria-label={t('Reason (optional)')} placeholder={t('Reason (optional, saved in the run log)')} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      <input ref={reasonRef} className="input" aria-label={t('Reason (optional)')} placeholder={t('Reason (optional, saved in the run log)')} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && pick) { e.preventDefault(); onAnswer(pick, reason) } }} />
       <div className="wg-actions">
         {!w.options?.length && <FreeAnswer disabled={busy} onSend={(c) => onAnswer(c, reason)} />}
-        {(w.options ?? []).map((o) => <Button key={o} size="sm" disabled={busy} onClick={() => onAnswer(o, reason)}>{o}</Button>)}
+        {(w.options ?? []).map((o, i) => <Button key={o} size="sm" variant={pick === o ? 'primary' : undefined} {...(pick !== undefined ? { tip: t('Answer {o}', { o }), shortcut: `${i + 1} ↵` } : {})} disabled={busy} onClick={() => onAnswer(o, reason)}>{o}</Button>)}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAnswer(null, reason)}>{t('Withdraw')}</Button>
       </div>
     </div>
@@ -58,7 +58,7 @@ export function StepAccess({ workflow, value, onChange }: { workflow: string; va
 }
 
 /** A run: its steps, agent threads, waits, signals, pools and result, with Resume, Cancel and answers. Used by the Workflows page (side pane) and by the Workflow run tab. */
-export function RunPane({ run, busy, onResume, onCancel, onClose, onAnswer, onOpenTab, access, reasonRef }: {
+export function RunPane({ run, busy, onResume, onCancel, onClose, onAnswer, onOpenTab, access, pick, reasonRef }: {
   run: WorkflowRunView & Partial<Pick<WorkflowRunRow, 'server'>>
   busy: boolean
   onResume(): void
@@ -68,6 +68,8 @@ export function RunPane({ run, busy, onResume, onCancel, onClose, onAnswer, onOp
   onOpenTab?(): void
   /** Set for a run on this server only: the workflow's step mode (a linked computer's modes are set on that computer). */
   access?: { value: 'ask' | 'auto_accept_edits' | 'full_access'; onChange(mode: 'ask' | 'auto_accept_edits' | 'full_access'): void }
+  /** Set by the Workflows page, whose number keys pick an answer. */
+  pick?: string | null
   reasonRef?: (el: HTMLInputElement | null) => void
 }) {
   const s = STATUS[run.status], p = progress(run.journal)
@@ -78,7 +80,7 @@ export function RunPane({ run, busy, onResume, onCancel, onClose, onAnswer, onOp
       <Row><strong className="wg-title truncate grow">{run.title ?? run.workflow}</strong><Chip tone={s.tone}>{s.label}</Chip>{onOpenTab && <Button variant="ghost" size="sm" icon="popout" aria-label={t('Open in a tab')} onClick={onOpenTab} />}{onClose && <Button variant="ghost" size="sm" icon="x" aria-label={t('Close run details')} onClick={onClose} />}</Row>
       <Meta>{tn(p.total, '{workflow} v{version} · started {v2} · {done} of {n} step so far', '{workflow} v{version} · started {v2} · {done} of {n} steps so far', { workflow: run.workflow, version: run.version, v2: when(run.startedAt), done: p.done })}{run.server ? ` · ${run.server.label}` : ''}</Meta>
       {w && w.kind !== 'ask' && <Meta>{w.kind === 'queue' ? `Queued in ${w.pool}${w.ahead ? `, ${w.ahead} ahead` : ''}` : `Waiting on ${w.kind} "${w.name}"${w.channel ? ` (channel ${w.channel})` : ''}${w.wakeAt ? ` until ${dateTime(w.wakeAt)}` : ''}`}</Meta>}
-      {w?.kind === 'ask' && (onAnswer ? <Question run={run} busy={busy} onAnswer={onAnswer} reasonRef={reasonRef} /> : <Meta>{`Asking you: ${w.text ?? w.name}`}</Meta>)}
+      {w?.kind === 'ask' && (onAnswer ? <Question run={run} busy={busy} onAnswer={onAnswer} pick={pick} reasonRef={reasonRef} /> : <Meta>{`Asking you: ${w.text ?? w.name}`}</Meta>)}
       {run.error && <pre className="wf-pre mono">{run.error}</pre>}
       {access && <StepAccess workflow={run.workflow} value={access.value} onChange={access.onChange} />}
       <div className="wg-actions">

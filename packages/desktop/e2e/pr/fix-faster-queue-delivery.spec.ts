@@ -60,7 +60,7 @@ test.describe('Claude Code composer steering keys', () => {
     info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
     const tab = await open(page, env, 'r1')
     const box = tab.getByLabel('Message to the session')
-    await expect(box).toHaveAttribute('placeholder', /Enter queues, .*Enter after turn, Esc interrupts/)
+    await expect(box).toHaveAttribute('placeholder', 'Message Claude Code') // which key does what is in the tips of the send and stop buttons
     await box.fill('once that is done, do this')
     await box.press('ControlOrMeta+Enter')
     await expect.poll(async () => (await calls(page)).filter((c) => c.path === '/send').length).toBe(1)

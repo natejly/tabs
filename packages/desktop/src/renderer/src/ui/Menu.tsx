@@ -56,13 +56,15 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
     if (e.key.length === 1 && ta.onKeyDown(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); return }
     rove(e)
   }
+  const slot = items.some((it) => it !== 'sep' && !('node' in it) && it.icon) // one row with an icon: the others keep its place, so every label starts at the same edge
+  const icon = (name?: IconName) => (name ? <Icon name={name} size={16} /> : slot && <span className="ui-menu-noicon" aria-hidden="true" />)
   return (
     <div ref={list} className="ui-menu-list" onKeyDown={key}>
       {items.map((it, i) => it === 'sep' ? <div key={`s${i}`} className="ui-menu-sep" role="separator" /> : 'node' in it ? <div key={`n${i}`} role="group" aria-label={it.label}>{it.node}</div> : 'sub' in it ? (
         <div key={it.label} onPointerEnter={(e) => hover(e, it.label)} onPointerLeave={() => { if (sub?.label !== it.label) clearTimeout(timer.current) }}>
           <button type="button" role="menuitem" className="ui-menu-item" aria-haspopup="menu" aria-expanded={sub?.label === it.label} disabled={it.disabled} data-label={it.label} tabIndex={-1}
             onClick={(e) => openSub(it.label, e.currentTarget)}>
-            {it.icon && <Icon name={it.icon} size={16} />}<span className="ui-menu-label">{it.label}</span><span className="ui-menu-chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>
+            {icon(it.icon)}<span className="ui-menu-label">{it.label}</span><span className="ui-menu-chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>
           </button>
           {sub?.label === it.label && (
             <Menu anchor={{ current: sub.el } as RefObject<HTMLElement>} side="right" offset={0} label={it.label} items={it.sub} onClose={onClose} onLeft={() => setSub(null)} onDismiss={() => setSub(null)} />
@@ -71,7 +73,7 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
       ) : (
         <button key={`${i}:${it.label}`} type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.checked === undefined ? undefined : it.checked} disabled={it.disabled} tabIndex={-1}
           className={cx('ui-menu-item', it.danger && 'danger', it.desc && 'has-desc')} onPointerEnter={hover} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
-          {it.icon && <Icon name={it.icon} size={16} />}
+          {icon(it.icon)}
           {it.desc ? <span className="ui-menu-label"><span className="ui-menu-title">{it.label}</span><span className="ui-menu-desc">{it.desc}</span></span> : <span className="ui-menu-label">{it.label}</span>}
           {(it.shortcut ?? it.letter) && <kbd className="ui-kbd">{it.shortcut ?? it.letter!.toUpperCase()}</kbd>}
           {it.checked && <Icon name="check" size={14} />}
