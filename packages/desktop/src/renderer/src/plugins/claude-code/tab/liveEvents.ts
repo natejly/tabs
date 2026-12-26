@@ -37,6 +37,11 @@ export function parseFrames(buffer: string): { frames: Frame[]; rest: string } {
   return { frames, rest }
 }
 
+/** An `output` frame: the latest output of one running call, or null for anything else. */
+export function outputFrame(data: string): { id: string; text: string } | null {
+  try { const o = JSON.parse(data) as { id?: unknown; text?: unknown } | null; return typeof o?.id === 'string' && typeof o.text === 'string' ? { id: o.id, text: o.text } : null } catch { return null }
+}
+
 /** A `partial` frame's text: a string, or null (clear) for anything else. */
 export function partialText(data: string): string | null {
   try { const t = (JSON.parse(data) as { text?: unknown } | null)?.text; return typeof t === 'string' ? t : null } catch { return null }
@@ -56,6 +61,7 @@ type Opts = {
   onUp: (up: boolean) => void
   /** The assistant text of the turn in flight (token streaming); null clears it. Never stored. */
   onPartial?: (text: string | null) => void
+  onOutput?: (id: string, text: string) => void
   sleep?: (ms: number) => Promise<void>
   /** No bytes (pings included) for this long: drop the stream and reconnect. */
   stallMs?: number
@@ -109,6 +115,7 @@ export function runEventStream(o: Opts): EventStream {
             if (f.event === 'ev') { try { o.onEvents([JSON.parse(f.data) as CodeEvent]) } catch { /* not ours */ } }
             else if (f.event === 'snapshot') o.onSnapshot()
             else if (f.event === 'partial') o.onPartial?.(partialText(f.data))
+            else if (f.event === 'output') { const x = outputFrame(f.data); if (x) o.onOutput?.(x.id, x.text) }
           }
         }
       } catch { /* aborted, stalled or dropped: reconnect below */ }

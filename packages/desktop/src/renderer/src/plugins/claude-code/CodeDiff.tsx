@@ -238,8 +238,8 @@ function Files({ sid, data, empty, hideTests, setHideTests, layoutDef, session, 
 }
 
 /** A pull request's files in the same viewer (tree, find, split, viewed marks), with its review threads under the lines (plugins/pulls). `id` keys the viewed marks; give a new `key` when `files` changes. */
-export function PrDiffFiles({ id, base, files, hideTests, setHideTests, extra }: { id: string; base: string; files: CodeDiffFile[]; hideTests: boolean; setHideTests: (v: boolean) => void; extra: LineExtra }) {
-  return <ExtraCtx.Provider value={extra}><Files sid={id} data={{ base, files }} hideTests={hideTests} setHideTests={setHideTests} layoutDef="stacked" noSelect empty={t('No changes.')} /></ExtraCtx.Provider>
+export function PrDiffFiles({ id, base, files, hideTests, setHideTests, extra, goto }: { goto?: Goto; id: string; base: string; files: CodeDiffFile[]; hideTests: boolean; setHideTests: (v: boolean) => void; extra: LineExtra }) {
+  return <ExtraCtx.Provider value={extra}><Files sid={id} data={{ base, files }} hideTests={hideTests} setHideTests={setHideTests} layoutDef="stacked" noSelect goto={goto} empty={t('No changes.')} /></ExtraCtx.Provider>
 }
 
 /** One diff view: loads `load` again when `k` changes. */

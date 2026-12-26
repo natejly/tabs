@@ -77,7 +77,7 @@ const sideOf = (kind: string): 'LEFT' | 'RIGHT' => (kind === 'del' ? 'LEFT' : 'R
 const keyOf = (path: string, side: string, line: number): string => `${path}\0${side}\0${line}`
 
 /** The "Files changed" view of one pull request. */
-export function PrFiles({ d, toast, onSubmitted }: { d: Detail; toast(m: string): void; onSubmitted(): void }) {
+export function PrFiles({ d, toast, onSubmitted, goto }: { /** A file to scroll to (a guide stop). */ goto?: { path: string; n: number }; d: Detail; toast(m: string): void; onSubmitted(): void }) {
   const url = d.url
   const [commit, setCommit] = useState('')
   const [files, setFiles] = useState<CodeDiffFile[] | null>(null)
@@ -159,7 +159,7 @@ export function PrFiles({ d, toast, onSubmitted }: { d: Detail; toast(m: string)
       {fresh && <Banner kind="info" onRetry={() => { setRev((r) => r + 1) }} retryLabel="Load new commits">{t('New commits were pushed to this branch. Merging or submitting a review waits until you load them.')}</Banner>}
       {err ? <Banner kind="error" onRetry={() => setRev((r) => r + 1)}>{err}</Banner>
         : !files ? <Spinner />
-        : <div className={`cd${wrap ? ' cd-wrap' : ''}`}><PrDiffFiles key={`${commit}:${rev}:${ws}`} id={`pr:${url}`} base={d.base} files={shownFiles} hideTests={hideTests} setHideTests={setHideTests} extra={extra} /></div>}
+        : <div className={`cd${wrap ? ' cd-wrap' : ''}`}><PrDiffFiles key={`${commit}:${rev}:${ws}`} id={`pr:${url}`} base={d.base} files={shownFiles} hideTests={hideTests} setHideTests={setHideTests} extra={extra} goto={goto} /></div>}
       {elsewhere.length > 0 && (
         <div className="pr-edit" aria-label={t('Conversations not on this diff')}>
           <strong>{t('Other conversations')}</strong>

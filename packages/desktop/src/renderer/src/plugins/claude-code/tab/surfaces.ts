@@ -21,6 +21,7 @@ registerPanelSurface({ id: 'browser', label: 'Browser', icon: 'globe', letter: '
 registerPanelSurface({ id: 'side', label: 'Side chat', icon: 'newchat', letter: 's', order: 0.6, unavailable: (c) => (c.session.sideOf ? 'This session is already a side chat' : null), open: (c) => c.openSide() })
 registerPanelSurface({ id: 'files', letter: 'f', label: 'Files', icon: 'folder', order: 1, unavailable: () => null, open: (c) => c.openView('files') })
 registerPanelSurface({ id: 'diff', letter: 'd', label: 'Diff', icon: 'filediff', order: 2, unavailable: noGit, open: (c) => c.openView('diff') })
+registerPanelSurface({ id: 'guide', letter: 'g', label: 'Review guide', icon: 'file', order: 2.5, unavailable: noGit, open: (c) => c.openView('guide') })
 registerPanelSurface({ id: 'terminal', letter: 't', label: 'Terminal', icon: 'terminal', order: 3, unavailable: () => null, open: (c) => c.openView('terminal') })
 registerPanelSurface({ id: 'subagents', letter: 'a', label: 'Subagents', icon: 'chat', order: 4, unavailable: (c) => (c.agents.length ? null : 'No subagent is running in this session'), open: (c) => { const a = c.agents[0]; if (a) c.openSub(a.id, a.label) } })
 registerPanelSurface({ id: 'pr', letter: 'p', label: 'Pull request', icon: 'branch', order: 5, unavailable: prReason, open: (c) => c.openView('pr') })

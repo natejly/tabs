@@ -45,3 +45,11 @@ export function termCmdKey(e: TermKey, mac: boolean): TermCmd | null {
   if (e.shiftKey) return e.code === 'BracketLeft' ? 'prev' : e.code === 'BracketRight' ? 'next' : isKeyLetter(e, 'd') ? 'stack' : null
   return isKeyLetter(e, 'n') ? 'new' : isKeyLetter(e, 'w') ? 'close' : isKeyLetter(e, 'd') ? 'split' : null
 }
+
+/** Scrollback chords: ⌘A / Ctrl+Shift+A selects all (Ctrl+A stays the shell's line start), ⌘⇧Home/End (Ctrl+Shift off the Mac) jump to the start and the latest output. Shift+PageUp/Down is xterm's own. */
+export type TermNav = 'selectAll' | 'start' | 'latest'
+export function termNavKey(e: TermKey, mac: boolean): TermNav | null {
+  if ((e.type ?? 'keydown') !== 'keydown' || e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return null
+  if (isKeyLetter(e, 'a')) return e.shiftKey === !mac ? 'selectAll' : null
+  return !e.shiftKey ? null : e.key === 'Home' ? 'start' : e.key === 'End' ? 'latest' : null
+}
