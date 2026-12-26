@@ -63,6 +63,7 @@ test('New tab lists coding sessions: needs you, then finished, then running, the
 })
 
 test('the coding model picker lists models, not harnesses', async ({ page }, info) => {
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) // the fixture server has no coding config yet
   await page.locator('.rail .rail-bot').nth(1).click()
   await openSessions(page)
   await page.getByTestId('ncs').getByRole('button', { name: /^Model:/ }).click()

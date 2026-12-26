@@ -128,8 +128,4 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
   .chat-stage[data-stage='on'] .stage { border-radius: var(--radius-panel); overflow: hidden; }
   .cs-chat .transcript.transcript { padding-top: calc(var(--row-over) + var(--s-4)); scroll-padding-top: calc(var(--row-over) + var(--s-4)); }
 }
-@media not (prefers-reduced-transparency: reduce) {
-  /* a short fade at the very edge; the old one was as tall as a header this chat no longer has and dimmed text at rest */
-  html.glass:not(.glass-solid) .cs-chat:not(:has(.chat-bar)) .chat[data-focused] .transcript.transcript { --edge-top: var(--s-4); }
-}
 .top-rail[data-layout='hidden'] .tr-right { height: auto; padding: 0; background: var(--bg); border-radius: var(--radius-md); }
