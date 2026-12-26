@@ -102,3 +102,13 @@ export async function sessionPorts(sessionId: string, root: number = process.pid
   for (const [p, id] of envOf) if (id && descends(p, root, tree)) owners.set(p, id)
   return attribute(last.listeners, owners, sessionId)
 }
+
+/** The owner's Stop on a server row. A fresh scan must still show that pid listening on that port for this session, so a stale row cannot end something else. */
+export async function stopServer(sessionId: string, pid: number, port: number, root: number = process.pid): Promise<boolean> {
+  last = undefined
+  envOf = new Map()
+  if (pid === root || !(await sessionPorts(sessionId, root)).some((p) => p.pid === pid && p.port === port)) return false
+  try { process.kill(pid, 'SIGTERM') } catch { return false }
+  last = undefined
+  return true
+}

@@ -203,7 +203,7 @@ const patchSchema = z
     pluginCatalog: z.string().max(300),
     allowUnsignedPlugins: z.boolean(),
     workflowsEnabled: z.boolean(),
-    keybindings: z.array(z.object({ command: z.string().regex(/^-?[a-z][a-z0-9:]{0,40}$/), key: z.string().regex(/^[A-Za-z0-9+\[\]\\,.\/;'`=-]{1,40}$/), when: z.string().max(100).regex(/^[a-zA-Z!&|() ]*$/).optional() })).max(200),
+    keybindings: z.array(z.object({ command: z.string().regex(/^-?[a-z][A-Za-z0-9:._-]{0,60}$/), key: z.string().regex(/^[A-Za-z0-9+\[\]\\,.\/;'`=-]{1,40}$/), when: z.string().max(100).regex(/^[a-zA-Z!&|() ]*$/).optional() })).max(200),
     allowWebhooks: z.boolean(),
     holdWebhooks: z.boolean(),
     routineGateScripts: z.boolean(),
