@@ -102,7 +102,7 @@ export type IconName = keyof typeof P
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   return (
     <svg
-      data-icon={name} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+      data-icon={name} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={name === 'moreH' || name === 'moreV' ? 2.6 : 1.4} // the three dots are round line ends: at 1.4 each was one pale pixel
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ flex: 'none' }}
     >
       <path d={P[name]} />

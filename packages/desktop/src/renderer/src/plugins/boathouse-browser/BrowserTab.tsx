@@ -214,7 +214,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
     <div className="bt bt-empty" role="status">
       <strong>{t('Browser is off')}</strong>
       <p>{t('The Tabs browser is a separate Chrome that only {name} uses, with its own profile. It is off until you turn it on in Apps, and it only opens public sites.', { name })}</p>
-      <button type="button" className="bt-btn" onClick={() => { openAppNext('boathouse-browser'); emit('apps:open'); navigate('apps') }}>{t('Open Apps')}</button>
+      <Button size="sm" onClick={() => { openAppNext('boathouse-browser'); emit('apps:open'); navigate('apps') }}>{t('Open Apps')}</Button>
     </div>
   )
   const url = page?.url || state?.url || ''
@@ -281,14 +281,14 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
                 {!live || !state ? <p>{t('Connecting…')}</p> : state.desktop ? <p>{t('{name} has not opened a page yet. Its pages show here as tabs.', { name })}</p> : state.running ? <p>{t('Waiting for the page…')}</p> : <>
                   <strong>{t('{name}’s browser is not open', { name })}</strong>
                   <p>{t('It opens the first time {name} needs a website. You can also open it now and browse alongside.', { name })}</p>
-                  <button type="button" className="bt-btn" onClick={() => void post('open')}>{t('Start browser')}</button>
+                  <Button size="sm" onClick={() => void post('open')}>{t('Start browser')}</Button>
                 </>}
               </div>}
           </div>
         </div>
         {drawer && (
           <aside className="bt-drawer" aria-label={t('Steps')}>
-            <div className="bt-dhead"><span className="bt-dt truncate">{t('Steps · {name}', { name })}</span><button type="button" className="bt-icon sm" aria-label={t('Close Steps')} onClick={() => setSteps(false)}><Icon name="x" size={12} /></button></div>
+            <div className="bt-dhead"><span className="bt-dt truncate">{t('Steps · {name}', { name })}</span><Button variant="ghost" size="sm" icon="x" aria-label={t('Close Steps')} onClick={() => setSteps(false)} /></div>
             <div className="bt-dbody">
               {lines.length === 0
                 ? <p className="bt-muted">{t('No steps yet. They appear as {name} uses the browser.', { name })}</p>

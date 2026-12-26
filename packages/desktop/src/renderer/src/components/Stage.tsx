@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { ScopedBot, useApp } from '../context'
 import { settleOpenSession } from '../plugins/claude-code/sessions/settleAdvance'
-import { Avatar, Button, modalOpen } from '../ui'
+import { Avatar, Button, modalOpen, Tooltip } from '../ui'
 import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
@@ -467,9 +467,9 @@ export function ChatStage() {
           {on_ && <NeedsToast chatShown={chatOver || !(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         {on_ && (narrow || strip) && ownerBot && ( // Full: the way back to the chat from the window edge, also where macOS full screen hides the pill. Avatar only (the name is in the label and tooltip). A click toggles the window (it stays up until closed); the window folds back into this tab. A narrow window has no window to float: a press goes back to Chat only.
-          <button type="button" className="chat-edge" data-testid="chat-edge-tab" data-open={strip && drawer ? '' : undefined} aria-pressed={strip ? drawer : undefined} aria-label={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} title={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} onClick={() => { if (narrow) setLayout('hidden'); else setDrawer((d) => !d) }}>
+          <Tooltip label={t('Show chat with {name}', { name: ownerBot.name })} shortcut={`${MAC ? '⌘' : 'Ctrl+'}L`} side={left ? 'right' : 'left'}><button type="button" className="chat-edge" data-testid="chat-edge-tab" data-open={strip && drawer ? '' : undefined} aria-pressed={strip ? drawer : undefined} aria-label={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} onClick={() => { if (narrow) setLayout('hidden'); else setDrawer((d) => !d) }}>
             <Avatar agent={ownerBot} size={26} />
-          </button>
+          </button></Tooltip>
         )}
         {floatItem_ && <FloatingPreview item={floatItem_} />}
         {drag && on_ && front && <SplitDrop target={body} group={real} panes={panes} paneRects={paneRects} current={front} dragId={drag.id} />}

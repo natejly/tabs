@@ -45,6 +45,9 @@
 .mode-wire.split .wire:first-child { clip-path: inset(0 50% 0 0); }
 .mode-wire.split .wire:last-child { clip-path: inset(0 0 0 50%); }
 
+.te-item > a.hint { display: inline-flex; align-items: center; min-height: 24px; }
+.te-item > a.hint:hover { color: var(--text); text-decoration: underline; }
+
 .theme-toolbar { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .theme-block { display: flex; flex-direction: column; gap: var(--s-3); width: 100%; }
 

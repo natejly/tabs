@@ -38,6 +38,11 @@ export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onR
 
 export const isUnavailable = (e: unknown) => e instanceof ApiError && e.notImplemented
 
+/** The words and arrow of a fold: the arrow turns when it is open. */
+const MoreToggle = ({ open, onToggle, children }: { open: boolean; onToggle(): void; children: ReactNode }) => (
+  <button type="button" className="more-toggle" aria-expanded={open} onClick={onToggle}>{children}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button>
+)
+
 /** The page's one collapsed "More" group: power settings that stay available without Dev mode. The toggle is the section title and the rows are its direct children, so the page card styles apply (no wrapper under .sec). */
 // data-more also stops styles.css from hiding the section while collapsed (a title-only section is treated as empty)
 export function MoreSec({ children, title, open: shown, onOpen }: { children: ReactNode; /** A named collapsed section (Models > Coding agents) instead of the page's one "More" group; it may be opened from outside. */ title?: string; open?: boolean; onOpen?(v: boolean): void }) {
@@ -46,7 +51,7 @@ export function MoreSec({ children, title, open: shown, onOpen }: { children: Re
   const setOpen = (v: boolean) => { setOwn(v); onOpen?.(v) }
   return (
     <section className="sec" aria-label={title ?? t('More')} data-more>
-      <h2 className="sec-title"><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{title ?? t('More')}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></h2>
+      <h2 className="sec-title"><MoreToggle open={open} onToggle={() => setOpen(!open)}>{title ?? t('More')}</MoreToggle></h2>
       {open && children}
     </section>
   )
@@ -57,7 +62,7 @@ export function MoreRows({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <div className="set-row" data-more><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{t('More')}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></div>
+      <div className="set-row" data-more><MoreToggle open={open} onToggle={() => setOpen(!open)}>{t('More')}</MoreToggle></div>
       {open && children}
     </>
   )
@@ -69,7 +74,7 @@ export function MoreBlocks({ children, defaultOpen = false }: { children: ReactN
   const open = own ?? defaultOpen
   return (
     <>
-      <section className="sec" aria-label={t('More')} data-more><h2 className="sec-title"><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOwn(!open)}>{t('More')}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></h2></section>
+      <section className="sec" aria-label={t('More')} data-more><h2 className="sec-title"><MoreToggle open={open} onToggle={() => setOwn(!open)}>{t('More')}</MoreToggle></h2></section>
       {open && children}
     </>
   )

@@ -15,8 +15,8 @@
 .approval-actions { gap: 8px; justify-content: flex-start; align-items: center; border-top: 0; padding-top: 0; margin-top: 4px; }
 .approval-actions .btn, .approval-actions .ui-btn { min-height: 32px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: var(--t-13); font-weight: 400; }
 /* Approve is neutral and the same on every Bot (inverted ink), never the Bot colour */
-.approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-.approval-actions .btn.primary:hover:not(:disabled), .approval-actions .ui-btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-fill-fg); }
+.approval-actions .btn.primary:hover:not(:disabled), .approval-actions .ui-btn.primary:hover:not(:disabled) { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
 .approval-actions .btn:not(.primary):not(.ghost), .approval-actions .ui-btn:not(.primary):not(.ghost) { order: 2; margin-left: auto; background: transparent; border: var(--hairline) solid var(--border-strong); color: var(--text); }
 .approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 0; padding: 0 8px; font-weight: 400; color: var(--text-2); }
 .approval-actions .approval-scope-hint { order: 1; flex: 0 1 auto; min-width: 0; font-size: var(--t-12); line-height: 16px; color: var(--text-3); }

@@ -673,9 +673,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     <div className="web-perm-bar" role="alertdialog" aria-label={t('Site permission')}>
       <span className="web-perm-t">{permOrigin(perm.origin)} {t('wants to {what}.', { what: wantsText(perm.kinds) })} <span className="hint">{t('Remembered for this site; change it in {browser}.', { browser: SETTINGS_PATHS.browser })}</span></span>
       <span className="web-perm-act">
-        <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>{t('Allow')}</button>
+        <Button size="sm" variant="primary" disabled={!armed} onClick={() => answerPerm(true)}>{t('Allow')}</Button>
         <Button size="sm" disabled={!armed} onClick={() => answerPerm('once')}>{t('Allow this time')}</Button>
-        <button type="button" className="btn sm" disabled={!armed} onClick={() => answerPerm(false)}>{t('Block')}</button>
+        <Button size="sm" disabled={!armed} onClick={() => answerPerm(false)}>{t('Block')}</Button>
         <button type="button" className="btn sm ghost icon" aria-label={t('Not now')} onClick={dismissPerm}><Icon name="x" size={12} /></button>
       </span>
     </div>

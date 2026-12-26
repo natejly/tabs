@@ -45,6 +45,9 @@
   --accent: var(--accent-sys, #007aff); /* the macOS accent (NM-004); 'Ink' in Settings swaps in near-white */
   --accent-hover: color-mix(in srgb, var(--accent-sys, #007aff) 88%, #000);
   --accent-fg: var(--accent-sys-fg, #ffffff);
+  --select-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23acacac' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6'/%3E%3C/svg%3E"); /* the arrow of the app's own Select (icons.tsx chevronDown), for a system <select> */
+  --accent-fill: var(--glass-sys-accent, #0b6cdb); /* the ground of a filled button: the accent darkened until white text passes 4.5:1 (shared/glassAccent.ts), the same blue as Send and the owner's bubbles. --accent stays for lines, switches and marks. */
+  --accent-fill-hover: color-mix(in srgb, var(--accent-fill) 88%, #000); --accent-fill-fg: var(--glass-sys-on-accent, #ffffff);
   --accent-text: color-mix(in srgb, var(--accent) 70%, #fff); /* the accent as text colour: lightened to stay >= 4.5:1 */
   --bad-fg: #0b0d18;
   --accent-soft: rgba(255, 255, 255, 0.07); /* selected row: neutral overlay */
@@ -69,7 +72,7 @@
   --sel-bg-inactive: var(--sys-unemphasized-selected-content-background); --sel-fg-inactive: var(--label); --sel-text-bg: var(--sys-selected-text-background); --sel-text-bg-inactive: var(--sys-unemphasized-selected-content-background);
   --ctl-accent: var(--accent); --ctl-accent-off: #6c6c70; /* controls tinted with the accent; html.inactive turns --accent into --ctl-accent-off (NM-005) */
   --link: var(--sys-link);
-  --focus-ring-color: color-mix(in srgb, var(--accent-sys, #007aff) 50%, transparent); /* keyboardFocusIndicatorColor: the accent at 0.498 (NM-006) */
+  --focus-ring-color: color-mix(in srgb, var(--accent-sys, #007aff) 90%, transparent); /* strong enough to find: 3:1 on every ground, light and dark (NM-006) */
   --focus-ring: 0 0 0 3px var(--focus-ring-color);
   --st-idle: var(--border-strong);
   --st-thinking: var(--info);
@@ -156,7 +159,7 @@
   --rail-w: 76px;
   /* Settings metrics: nav, content column, header, section and row titles, control widths, the deep-link pulse */
   --set-nav-w: 240px; --set-content-w: 896px; --set-header-h: 48px; --set-sec-title: 16px; --set-row-title: 14px;
-  --set-select-w: 160px; --set-select-w-wide: 224px; --set-slider-w: 208px; --set-pulse: 650ms;
+  --set-select-w: 160px; --set-select-w-wide: 256px; --set-slider-w: 208px; --set-pulse: 650ms;
   --col-w: 960px;
   --bot: #8e8cf8; --bot-contrast: #0b0b10; --bot-tint: color-mix(in srgb, var(--bot) 22%, transparent); --bot-ring: color-mix(in srgb, var(--bot) 40%, transparent); /* per-Bot color: lib/botColor.ts overrides these on .app; lavender until then */
   --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
@@ -179,6 +182,8 @@
   --accent: var(--accent-sys, #007aff);
   --accent-hover: color-mix(in srgb, var(--accent-sys, #007aff) 88%, #000);
   --accent-fg: var(--accent-sys-fg, #ffffff);
+  --select-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23606060' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6'/%3E%3C/svg%3E");
+  --accent-fill: var(--glass-sys-accent, #0b6cdb); --accent-fill-hover: color-mix(in srgb, var(--accent-fill) 88%, #000); --accent-fill-fg: var(--glass-sys-on-accent, #ffffff);
   --accent-text: color-mix(in srgb, var(--accent) 70%, #000);
   --sys-label: #000000d8; --sys-secondary-label: #0000007f; --sys-tertiary-label: #00000042; --sys-quaternary-label: #00000019;
   --sys-separator: #0000001a; --sys-window-background: #ffffff; --sys-control-background: #ffffff; --sys-under-page-background: #f6f6f6;
@@ -379,8 +384,8 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .btn:hover:not(:disabled) { background: var(--surface-hover); }
 .btn:active:not(:disabled) { background: var(--fill-2); } /* press darkens, never moves (NM-008) */
 .btn:disabled, .btn[aria-disabled='true'] { cursor: default; color: var(--label-3); background-color: var(--fill-disabled); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 400; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-fill-fg); font-weight: 400; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
 .btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); background: transparent; }
 .btn.danger:hover:not(:disabled) { background: var(--bad-soft); }
 .btn.danger.primary { background: var(--bad); border-color: var(--bad); color: var(--bad-fg); }
@@ -392,9 +397,10 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .btn.icon.pane-close, .ui-btn.icon.pane-close { height: 26px; min-height: 0; border-radius: var(--radius-sm); background: var(--surface-2); border-color: var(--border-strong); color: var(--text-2); }
 .btn.icon.pane-close:hover:not(:disabled), .ui-btn.icon.pane-close:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .btn.block { width: 100%; }
-.btn[aria-busy='true'] { position: relative; color: transparent; pointer-events: none; }
+.btn[aria-busy='true'] { position: relative; pointer-events: none; }
+.btn.btn.btn[aria-busy='true'] { color: transparent; } /* over every variant's own colour, so no label shows through the spinner */
 .btn[aria-busy='true']::after { content: ''; position: absolute; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--text-3); border-top-color: var(--text); animation: spin 0.7s linear infinite; }
-.btn.primary[aria-busy='true']::after { border-color: color-mix(in srgb, var(--accent-fg) 35%, transparent); border-top-color: var(--accent-fg); }
+.btn.primary[aria-busy='true']::after { border-color: color-mix(in srgb, var(--accent-fill-fg) 35%, transparent); border-top-color: var(--accent-fill-fg); }
 
 /* ---------- form controls ---------- */
 input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']),
@@ -407,14 +413,10 @@ input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='
 textarea, .textarea { height: auto; min-height: 72px; padding: var(--s-2) var(--s-3); resize: vertical; }
 select, .select {
   appearance: none; padding-right: var(--s-8); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 14px, calc(100% - 12px) 14px; background-size: 5px 5px; background-repeat: no-repeat;
+  background-image: var(--select-chev); background-position: right var(--s-3) center; background-size: 16px 16px; background-repeat: no-repeat;
 }
 input::placeholder, textarea::placeholder { color: var(--text-3); opacity: 1; }
 input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) { border-color: var(--text-3); }
-input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible {
-  outline: none; border-color: var(--text-2); box-shadow: none;
-}
 input:disabled, select:disabled, textarea:disabled { cursor: default; color: var(--label-3); background-color: var(--fill-disabled); }
 input[aria-invalid='true'], .invalid { border-color: var(--bad) !important; }
 input[type='time'], input[type='number'] { font-variant-numeric: tabular-nums; }
@@ -442,6 +444,7 @@ input[type='checkbox']:checked::after { content: ''; width: 8px; height: 4px; bo
 input[type='radio']:checked::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-fg); }
 input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: default; accent-color: var(--ctl-accent-off); }
 input[type='range'] { width: 100%; accent-color: var(--accent); }
+input[type='range']:hover:not(:disabled) { accent-color: var(--accent-hover); }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 
 
@@ -552,7 +555,7 @@ html [data-sileo-viewport] [data-sileo-description] { display: flex; flex-wrap: 
 [data-sileo-viewport] [data-sileo-badge] > * { display: none; }
 .bh-toast-body { flex: 0 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-bottom: var(--s-2); }
 /* Actions: the sileo action is the filled accent pill, Dismiss the faint one beside it. */
-[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; order: 1; --sileo-btn-color: var(--accent-fg); --sileo-btn-bg: var(--accent); --sileo-btn-bg-hover: var(--accent-hover); height: 36px; padding: 0 16px; margin: 0; border: 0; border-radius: var(--radius-full); font-size: var(--t-13); font-weight: 500; text-decoration: none; }
+[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; order: 1; --sileo-btn-color: var(--accent-fill-fg); --sileo-btn-bg: var(--accent-fill); --sileo-btn-bg-hover: var(--accent-fill-hover); height: 36px; padding: 0 16px; margin: 0; border: 0; border-radius: var(--radius-full); font-size: var(--t-13); font-weight: 500; text-decoration: none; }
 .bh-toast-dismiss.ui-btn { order: 2; height: 36px; padding: 0 16px; border: 0; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); font: inherit; font-size: var(--t-13); font-weight: 500; }
 .bh-toast-dismiss.ui-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
 .bh-toast-dismiss:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
@@ -618,7 +621,7 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 @keyframes tip-in { to { opacity: 1; } }
 /* Halted: an overlay on the chat (40px, r12, 8px inset, L3 surface, one shadow) that shifts nothing; Resume is a 32px primary, r8 (12 - 4). */
 .main > .halted-banner { position: absolute; z-index: 8; top: var(--s-2); left: 0; right: 0; margin: 0 auto; width: min(720px, calc(100% - var(--s-4))); min-height: 40px; padding: 4px 4px 4px var(--s-4); border: var(--hairline) solid var(--overlay-border); border-radius: var(--radius-md); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); -webkit-app-region: no-drag; }
-.halted-banner .banner-actions .btn, .halted-banner .banner-actions .ui-btn { height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-sm); background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 400; }
+.halted-banner .banner-actions .btn, .halted-banner .banner-actions .ui-btn { height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-sm); background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-fill-fg); font-weight: 400; }
 
 /* command palette */
 .palette-backdrop { align-items: start; padding-top: 14vh; }
@@ -627,6 +630,7 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .palette-input:focus-within { color: var(--text); box-shadow: inset 0 -2px 0 var(--text-2); }
 .palette-clear { display: grid; place-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); }
 .palette-clear:hover { background: var(--surface-hover); color: var(--text); }
+.palette-input input:focus { outline: none; } /* the frame around it draws the focus */
 .palette-input input, .palette-input input:hover:not(:disabled) { border: 0; background: transparent; box-shadow: none; height: 52px; padding: 0; flex: 1; min-width: 0; font-size: var(--t-13); color: var(--text); }
 .palette-list { list-style: none; margin: 0; padding: var(--s-2); overflow-y: auto; }
 .palette-list li { display: flex; align-items: center; gap: var(--s-3); height: 38px; padding: 0 var(--s-3); border-radius: var(--radius-md); color: var(--text); }
@@ -786,6 +790,14 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 /* thinking, tools */
 .chev { display: inline-grid; place-content: center; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
 .chev.open { transform: rotate(90deg); }
+/* A fold (<summary>) wears the same small arrow, unless it draws its own row. */
+:where(summary:not(:is(.sp-record, .cc-more, .wg-srow, .ct-tool, .ct-group, .notice-group, .error-mark, .approval-more, .ctx-source-row, .sysline details) > summary)) { list-style: none; }
+:where(summary:not(:is(.sp-record, .cc-more, .wg-srow, .ct-tool, .ct-group, .notice-group, .error-mark, .approval-more, .ctx-source-row, .sysline details) > summary))::after {
+  content: ''; display: inline-block; flex: none; width: 11px; height: 11px; margin-left: var(--s-2); vertical-align: -1px; background: var(--text-3);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform var(--dur-snap) var(--spring-snappy);
+}
+:where(details[open] > summary)::after { transform: rotate(90deg); }
 .thinking-head { display: inline-flex; align-items: center; gap: var(--s-1); border: 0; background: none; padding: 0; color: var(--text-3); font-size: var(--t-13); }
 .thinking-head:not(:disabled):hover { color: var(--text-2); }
 .thinking-head:disabled { cursor: default; }
@@ -935,7 +947,7 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .chat-rules { align-items: center; } /* inside .composer-wrap (floats over the transcript): in flow it sat under the composer at narrow widths */
 .chat-rules .chip { text-transform: none; }
 .approval-actions .kbd { margin-left: var(--s-1); }
-.approval-actions .btn.primary .kbd, .approval-actions .ui-btn.primary .kbd { background: color-mix(in srgb, var(--accent-fg) 18%, transparent); border-color: transparent; color: var(--accent-fg); }
+.approval-actions .btn.primary .kbd, .approval-actions .ui-btn.primary .kbd { background: color-mix(in srgb, var(--accent-fill-fg) 18%, transparent); border-color: transparent; color: var(--accent-fill-fg); }
 .approval-more { position: relative; margin-left: auto; }
 .approval-more > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-md); color: var(--text-2); }
 .approval-more > summary::-webkit-details-marker { display: none; }
@@ -1481,7 +1493,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .cmd-box > code.cmd-text { flex: 1; min-width: 0; background: none; border: 0; padding: 0; border-radius: 0; font-family: var(--mono); font-size: var(--t-13); line-height: var(--lh-2); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .pair-status { display: flex; align-items: center; gap: var(--s-2); min-height: var(--s-6); font-size: var(--t-13); color: var(--text-2); }
 .set-nav-wrap { position: relative; flex: none; width: var(--set-nav-w); display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; padding: var(--s-2); box-sizing: border-box; border-right: var(--hairline) solid var(--border); background: var(--material-chrome, var(--bg)); }
-.set-nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s-4); overflow-y: auto; }
+.set-nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s-4); margin: -4px; padding: 4px; overflow-y: auto; } /* 4px: room for a focused row's ring */
 .set-group-box { display: flex; flex-direction: column; gap: 2px; }
 .set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font-size: var(--t-13); line-height: var(--lh-2); font-weight: 400; text-align: left; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .set-nav [role='tab'] svg { flex: none; color: var(--text-3); transition: color var(--dur-1) var(--ease); }
@@ -1491,7 +1503,8 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-group { margin: 0 var(--s-2) var(--s-1); font-size: var(--t-12); line-height: var(--lh-0); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
 /* Settings search: a pill over the page, results drop from it. */
 .set-search { position: relative; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-3); }
-.set-search:focus-within { border-color: var(--text-2); }
+.set-search:hover { border-color: var(--text-3); }
+.set-search:has(input:focus) { outline: 3px solid var(--focus-ring-color); outline-offset: 0; }
 .settings .set-search input[type='search'] { flex: 1; min-width: 0; min-height: 0; height: 24px; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; outline: none; color: var(--text); font-size: var(--t-13); }
 .set-search-list { position: absolute; z-index: 5; top: calc(100% + var(--s-1)); left: 0; right: 0; display: flex; flex-direction: column; padding: var(--s-1); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop, 0 8px 24px color-mix(in srgb, var(--black) 26.7%, transparent)); }
 .set-search-list button { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--t-13); text-align: left; }
@@ -1511,14 +1524,16 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-crumb { display: flex; align-items: center; gap: var(--s-1); font-size: var(--t-13); color: var(--text-3); }
 .set-crumb [aria-current] { color: var(--text); font-weight: 500; }
 .set-row-title { display: flex; align-items: center; gap: var(--s-1); min-height: 20px; }
-.set-reset { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-3); }
+.set-reset { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-3); }
 .set-lock { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--text-3); }
 .set-row-control[data-managed] { color: var(--label-2); }
 .set-reset:hover { background: var(--ui-hv); color: var(--text); }
 .settings-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-6) var(--s-12); }
 .settings-page { max-width: var(--set-content-w); margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-8); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }
-.more-toggle { display: inline-flex; align-items: center; gap: var(--s-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+.more-toggle { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 24px; margin: 0 calc(-1 * var(--s-2)); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; }
+.settings summary { margin-inline: calc(-1 * var(--s-2)); padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); } /* the fill has room, the words stay in line */
+.more-toggle:hover, .settings summary:hover { background: var(--hv-fill); }
 /* title > section title (17/24, 32 above via the page gap, 12 below) > one card of rows (label left, control right), hairlines full-bleed. */
 .settings-page > .sec { gap: 0; }
 .settings-page > .sec > .sec-title { font-size: var(--t-15); line-height: var(--lh-3); font-weight: 600; letter-spacing: 0; color: var(--text); margin: 0 0 var(--s-2); padding-inline: var(--s-4); }
@@ -1537,7 +1552,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings-page > .sec > .field > label + :is(.hint, .error-text) { grid-column: 1; grid-row: 2; }
 .settings .settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select), .settings .settings-page :is(.ui-btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select) { min-height: 32px; border-radius: var(--radius-sm); } /* .settings prefix: glass.css makes inputs and selects pills with the same specificity and loads later */
 .settings .settings-page input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']) { padding-inline: var(--s-3); } /* not select: that padding-inline outranked the select's own padding-right below, so a long value ran under the chevron */
-.settings .settings-page select { padding-right: var(--s-8); background-position: calc(100% - 17px) 14px, calc(100% - 12px) 14px; }
+.settings .settings-page select { padding-right: var(--s-8); }
 .settings .settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select):not(.icon), .settings .settings-page :is(.ui-btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select):not(.icon) { height: 32px; }
 .settings-page .btn.sm, .settings-page .ui-btn.sm { padding: 0 var(--s-3); font-size: var(--t-13); }
 .set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-8); row-gap: var(--s-3); }
@@ -1552,16 +1567,17 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-row-control { justify-self: end; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); width: min(var(--set-select-w-wide), 100%); }
 .set-value { font-size: var(--t-13); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .notices { display: flex; flex-direction: column; gap: var(--s-1); width: 100%; }
-.notices summary { padding: var(--s-2) 0; font-size: var(--t-13); font-weight: 500; color: var(--text); }
+.notices summary { padding-block: var(--s-2); font-size: var(--t-13); font-weight: 500; color: var(--text); }
 .notices pre { margin: 0 0 var(--s-2); max-height: 16rem; overflow: auto; white-space: pre-wrap; font: var(--t-12) / var(--lh-0) var(--mono); color: var(--text-3); }
 .notices-search { margin-bottom: var(--s-2); width: 100%; }
 .set-log { margin: 0; max-height: 10rem; overflow: auto; white-space: pre-wrap; font: var(--t-12) / var(--lh-0) var(--mono); color: var(--text-3); width: 100%; }
 .set-list { margin: 0 0 var(--s-2); padding-left: var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); }
-.set-row-control > select, .set-row-control > .ui-combo { flex: 1; min-width: 0; width: auto; }
-.set-row-control > select { min-width: var(--set-select-w); max-width: var(--set-select-w-wide); }
+.set-row-control > select, .set-row-control > .ui-combo, .set-row-control > .ui-select:only-child { flex: 1; min-width: 0; width: auto; }
+.set-row-control > :is(select, .ui-select) { min-width: var(--set-select-w); max-width: var(--set-select-w-wide); }
+.set-row-control:where(:has(> :is(select, .ui-select):only-child)) { width: var(--set-select-w-wide); max-width: 100%; } /* one width for every dropdown, so a card has one left edge */
 .set-row-control > input[type='range'] { width: var(--set-slider-w); } /* equal select widths down a column; max: else a long option name sets the auto column's max-content and the control spills past the card */
 .set-row-control > .btn, .set-row-control > .ui-switch, .set-row-control > .ui-btn { flex: none; }
-.set-row-control:not(:has(select, input, .ui-combo, .ui-seg, .seg, .model-select)) { width: auto; }
+.set-row-control:not(:has(select, input, .ui-combo, > .ui-select:only-child, .ui-seg, .seg, .model-select)) { width: auto; }
 .set-row-control:has(> .ui-seg, > .seg) { width: auto; max-width: 100%; } /* a segmented control is as wide as its labels: the 16rem cap cut the last segment */
 .settings .ui-seg, .settings .seg { background: var(--ui-sel); border-color: transparent; }
 .settings .ui-seg-item[aria-checked='true'], .settings .seg > button[aria-pressed='true'], .settings .seg > button[aria-checked='true'], .settings .seg > button.active { background: var(--bg); border-color: var(--border-strong); box-shadow: none; color: var(--text); }
@@ -1576,7 +1592,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
   .set-row-label, .settings-page > .sec > .field > label { white-space: normal; }
   .set-row-copy { min-width: 0; }
   .set-row-control, .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { grid-column: 1; justify-self: start; justify-content: flex-start; width: 100%; max-width: 320px; }
-  .set-row-control > select { max-width: none; }
+  .set-row-control > :is(select, .ui-select) { max-width: none; }
 }
 @media (max-width: 1100px) { .settings-scrim { padding: var(--s-4); } .set-nav-wrap { width: 200px; } }
 @media (max-width: 760px) {
@@ -1794,7 +1810,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .cmp input.cmp-input, .cmp .cmp-select { height: 24px; }
 .cmp .cmp-input { flex: 1; width: auto; }
 .cmp .cmp-recip { flex: 1 1 20px; min-width: 20px; }
-.cmp .cmp-select { flex: 1; width: auto; padding-right: var(--s-6) !important; background-position: calc(100% - 10px) 10px, calc(100% - 5px) 10px; }
+.cmp .cmp-select { flex: 1; width: auto; padding-right: var(--s-6) !important; background-position: right 4px center; }
 .cmp .cmp-input:focus-visible, .cmp .cmp-select:focus-visible { outline: none; }
 .cmp-row:focus-within { background: var(--surface-hover); }
 .cmp-row:focus-within::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--text-2); }
@@ -2985,7 +3001,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .xl-tint { position: absolute; background: color-mix(in srgb, var(--sheet-accent) 16%, transparent); pointer-events: none; }
 .xl-sel { position: absolute; box-sizing: border-box; border: 2px solid var(--sheet-accent); pointer-events: none; }
 .xl-act { position: absolute; box-sizing: border-box; box-shadow: inset 0 0 0 var(--hairline) var(--white); pointer-events: none; }
-.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding: 0 4px; font: inherit; color: var(--black); background: var(--white); border: 2px solid var(--sheet-accent); outline: 0; }
+input.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding: 0 4px; font: inherit; color: var(--black); background: var(--white); border: 2px solid var(--sheet-accent); outline: 0; }
 .xl-hpane { position: absolute; overflow: hidden; z-index: 3; }
 .xl-ch, .xl-rh, .xl-corner { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--text-3); border-right: var(--hairline) solid var(--border-strong); border-bottom: var(--hairline) solid var(--border-strong); font-size: var(--t-12); user-select: none; overflow: hidden; }
 .xl-ch { top: 0; }
@@ -3253,7 +3269,7 @@ html:not(.inactive) .session-card[aria-current='true'] :where(svg, b, strong, sp
 html:not(.inactive) .ui-btn.pane-row[aria-current='true'] :where(svg, b, strong, span, div, p, i, em) { color: inherit; }
 html.inactive .rail-tile.active, html.inactive .rail-tile.rail-bot.active:not([data-drop]), html.inactive .rail-tile.rail-site.active:not([data-drop]) { background: var(--sel-bg-inactive); }
 /* Controls tinted with the accent go grey when the window is not key (AppKit: checked boxes, default buttons, progress, switches). */
-html.inactive { --sel-bg: var(--sel-bg-inactive); --sel-fg: var(--sel-fg-inactive); --accent: var(--ctl-accent-off) !important; --accent-hover: var(--ctl-accent-off) !important; caret-color: var(--label-3); }
+html.inactive { --sel-bg: var(--sel-bg-inactive); --sel-fg: var(--sel-fg-inactive); --accent: var(--ctl-accent-off) !important; --accent-hover: var(--ctl-accent-off) !important; --accent-fill: var(--ctl-accent-off) !important; --accent-fill-hover: var(--ctl-accent-off) !important; --accent-fill-fg: #ffffff !important; caret-color: var(--label-3); }
 
 /* ---- NM-060: Increase Contrast ----
    Separators and hairlines go to the full label colour; the control bezel and the focus ring come back at full strength (live: the media query, and html.hi-contrast from main). */

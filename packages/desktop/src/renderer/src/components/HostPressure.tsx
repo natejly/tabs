@@ -67,9 +67,9 @@ export function HostPressureNotice() {
   return (
     <div className="hp-rail" role="status" data-testid="host-pressure">
       <Tip label={text} side="right">
-        <button ref={btn} type="button" className={`rail-tile hp-tile ${bad ? 'bad' : 'warn'}`} data-nav-item="" data-id="host-pressure" aria-label={text} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Button ref={btn} variant="ghost" className={`rail-tile hp-tile ${bad ? 'bad' : 'warn'}`} data-nav-item="" data-id="host-pressure" aria-label={text} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <Icon name="warn" size={20} />
-        </button>
+        </Button>
       </Tip>
       {open && <Popover anchor={btn} onClose={() => setOpen(false)} side="right" align="end" offset={10} role="dialog" label={text} className="hp-panel"><div className="hp">{cards(shown, data, hide, refresh)}</div></Popover>}
     </div>

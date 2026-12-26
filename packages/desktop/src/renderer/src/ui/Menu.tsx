@@ -6,7 +6,7 @@
  * Changes: React 18, no touch bottom sheet or drill-in, submenus are nested Popovers (so Escape closes only the top layer), item model is a plain array, skin is ui/primitives.css.
  * See THIRD_PARTY_NOTICES.md.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent, type PointerEvent } from 'react'
 import { Icon, type IconName } from '../components/icons'
 import { isKeyLetter } from '../lib/keynav'
 import { useRovingFocus } from './hooks'
@@ -35,6 +35,20 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
   const els = () => Array.from(list.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])
   const ta = useTypeahead({ labels: () => els().map((e) => e.textContent), current: () => els().indexOf(document.activeElement as HTMLElement), onMatch: (i) => els()[i]?.focus() })
   const openSub = useCallback((label: string, el: HTMLElement) => setSub({ label, el }), [])
+  // The pointer opens a submenu and leaves it again. Both wait a moment: a quick pass over a row opens nothing, and a diagonal move into the open submenu does not close it.
+  const timer = useRef(0)
+  const later = (ms: number, f: () => void) => { clearTimeout(timer.current); timer.current = window.setTimeout(f, ms) }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const hover = (e: PointerEvent<HTMLElement>, group?: string) => {
+    if (e.pointerType === 'touch') return
+    clearTimeout(timer.current)
+    if (group && sub?.label === group) return // back from a neighbour, or into the submenu itself
+    const row = e.currentTarget.closest<HTMLElement>(ITEM) ?? e.currentTarget.querySelector<HTMLElement>(ITEM)
+    if (!row || (row as HTMLButtonElement).disabled) return
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) row.focus({ preventScroll: true })
+    if (group) later(120, () => openSub(group, row))
+    else if (sub) later(200, () => setSub(null))
+  }
   const key = (e: KeyboardEvent) => {
     if (e.key === 'ArrowRight' && (e.target as HTMLElement).getAttribute('aria-haspopup') === 'menu') { e.preventDefault(); e.stopPropagation(); openSub((e.target as HTMLElement).dataset.label ?? '', e.target as HTMLElement); return }
     if (e.key === 'ArrowLeft' && onLeft) { e.preventDefault(); e.stopPropagation(); onLeft(); return }
@@ -45,7 +59,7 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
   return (
     <div ref={list} className="ui-menu-list" onKeyDown={key}>
       {items.map((it, i) => it === 'sep' ? <div key={`s${i}`} className="ui-menu-sep" role="separator" /> : 'node' in it ? <div key={`n${i}`} role="group" aria-label={it.label}>{it.node}</div> : 'sub' in it ? (
-        <div key={it.label}>
+        <div key={it.label} onPointerEnter={(e) => hover(e, it.label)} onPointerLeave={() => { if (sub?.label !== it.label) clearTimeout(timer.current) }}>
           <button type="button" role="menuitem" className="ui-menu-item" aria-haspopup="menu" aria-expanded={sub?.label === it.label} disabled={it.disabled} data-label={it.label} tabIndex={-1}
             onClick={(e) => openSub(it.label, e.currentTarget)}>
             {it.icon && <Icon name={it.icon} size={16} />}<span className="ui-menu-label">{it.label}</span><span className="ui-menu-chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>
@@ -56,7 +70,7 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
         </div>
       ) : (
         <button key={`${i}:${it.label}`} type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.checked === undefined ? undefined : it.checked} disabled={it.disabled} tabIndex={-1}
-          className={cx('ui-menu-item', it.danger && 'danger', it.desc && 'has-desc')} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+          className={cx('ui-menu-item', it.danger && 'danger', it.desc && 'has-desc')} onPointerEnter={hover} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
           {it.icon && <Icon name={it.icon} size={16} />}
           {it.desc ? <span className="ui-menu-label"><span className="ui-menu-title">{it.label}</span><span className="ui-menu-desc">{it.desc}</span></span> : <span className="ui-menu-label">{it.label}</span>}
           {(it.shortcut ?? it.letter) && <kbd className="ui-kbd">{it.shortcut ?? it.letter!.toUpperCase()}</kbd>}
