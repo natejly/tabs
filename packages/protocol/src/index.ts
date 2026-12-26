@@ -1252,7 +1252,7 @@ export interface LibraryItem {
   /** First bit of the text, for a row thumbnail. */
   preview?: string
   /** Opens in the side-panel viewer. */
-  open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
+  open?: { type: 'canvas' | 'doc' | 'file' | 'ui'; id: string; version?: number; fileKind?: string }
   /** Opens outside the app (https on the Google web apps only). */
   external?: { url: string; provider: 'google'; account?: string }
 }
@@ -1741,7 +1741,7 @@ export interface Entry {
 
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
-export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number; /** Optional page-style context (a plugin treats both as untrusted data). */ url?: string; title?: string; /** Point-and-ask on a canvas: the element the owner pointed at (untrusted frame data: selector path, tag, human kind and name, role, text snippet). */ point?: PointedElement; /** Ask-to-change on a file: the 1-based, inclusive line range the owner selected in `version`. */ lines?: { from: number; to: number } }
+export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number; /** Optional page-style context (a plugin treats both as untrusted data). */ url?: string; title?: string; /** Point-and-ask on a canvas: the element the owner pointed at (untrusted frame data: selector path, tag, human kind and name, role, text snippet). */ point?: PointedElement; /** Several elements sent at once, in the order of the message's lines (at most 10). */ points?: PointedElement[]; /** Ask-to-change on a file: the 1-based, inclusive line range the owner selected in `version`. */ lines?: { from: number; to: number } }
 export interface PointedElement { sel: string; tag: string; kind: string; name?: string; role?: string; text?: string }
 export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Wait for the turn to finish instead of going into it (the dev-mode Queue button). */ queue?: boolean; /** ⌘/Ctrl+Enter: send now. The message goes into the running turn and cuts the model step in flight. */ now?: boolean; /** "Send as new request": answer this alongside the running turn as a side turn, instead of going into it. Only the owner asking for it starts one. */ parallel?: boolean; /** entryId of the message being replied to. */ replyTo?: string; }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
