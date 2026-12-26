@@ -7,7 +7,7 @@ import { frontSessionId } from './sessions/front'
 import { codeApi } from './api'
 import { tabApi } from './tab/api'
 import { startHere } from './tab/SideChat'
-import { copyPr } from './sessions/actions'
+import { canMoveAway, copyPr } from './sessions/actions'
 import { viewApi } from './tab/viewApi'
 import { confirmAndRun } from './tab/runAction'
 
@@ -63,6 +63,7 @@ export async function paletteActions(): Promise<PaletteAction[]> {
     }, 'pr github merge request attach'),
     ...(s.sideOf ? [] : [one('side', 'Ask in side chat…', () => emit('code:side', { text: picked ? `About this part of the session:\n\n"${picked}"\n\n` : '' }), 'side chat btw question ask selection')]),
     ...(s.scratch || s.peer ? [] : [one('new-here', `New session on ${s.branch ?? 'this worktree'}`, async (env) => { await startHere(s); env.toast('Started a session in this worktree') }, 'new thread worktree branch reuse existing')]),
+    ...(canMoveAway(s) ? [one('continue-machine', 'Continue on another computer…', () => emit('code:continue', { id: s.id }), 'move machine computer host handoff transfer')] : []),
     one('link-pr-dialog', 'Link pull request to thread', () => emit('code:link-pr', { id: s.id }), 'pr github merge request attach unlink'),
     one('copy-pr', 'Copy pull request link', () => void copyPr(s.id, 'url'), 'copy pr url'),
     one('copy-pr-number', 'Copy pull request number', () => void copyPr(s.id, 'number'), 'copy pr'),

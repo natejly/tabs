@@ -184,6 +184,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('about.links', 'Welcome and privacy', 'about', { scope: 'mac', kw: ['welcome page', 'privacy', 'data', 'phone', 'iphone', 'mobile app', 'ios'] }),
   e('about.cli', 'tabs command', 'about', { scope: 'mac', kw: ['terminal', 'command line', 'cli', 'path', 'shell', 'install', 'tabs .'] }),
   e('about.database', 'Database space', 'about', { scope: 'mac', kw: ['reclaim', 'compact', 'vacuum', 'storage', 'disk', 'size', 'maintenance', 'doctor'] }),
+  e('about.old-tools', 'Delete old tool calls', 'about', { key: 'codeDeleteOldTools', kw: ['prune', 'history', 'storage', 'database', 'size', 'coding', 'cleanup'] }),
   e('about.licenses', 'Open source licenses', 'about', { scope: 'mac', kw: ['third party', 'notices', 'legal', 'mit', 'attribution'] }),
 
   // Autonomy
@@ -271,6 +272,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.plan-fallback', 'If my ChatGPT plan runs out', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['When my ChatGPT plan runs out, use my API key', 'Never use my API key while signed in', 'Plan fallback', 'ChatGPT plan only'] }),
   e('models.coding-models', 'Coding model picker', 'models', { kw: ['favorite', 'hide', 'custom model', 'model id', 'coding', 'picker', 'claude code', 'codex'] }),
   e('models.coding-limits', 'When a coding session hits its usage limit', 'models', { key: 'codeLimitRecovery', kw: ['snooze', 'resume', 'limit', 'reset', 'usage', 'coding'] }),
+  e('models.coding-handoff', 'History a handoff carries', 'models', { key: 'codeHandoffTokens', kw: ['handoff', 'fork', 'continue on', 'history', 'tokens', 'coding'] }),
   e('models.coding-fallback', 'Fallback coding model', 'models', { key: 'codeFallbackModel', kw: ['fallback', 'out of usage', 'plan', 'coding', 'model'] }),
   e('models.coding-autocompact', 'Auto-compact after', 'models', { key: 'codeAutoCompact', kw: ['compact', 'tokens', 'context', 'coding'] }),
   e('models.coding-compaction', 'Compact long idle sessions', 'models', { key: 'codeIdleCompaction', kw: ['compact', 'auto-compact', 'context', 'idle', 'cache', 'coding'] }),

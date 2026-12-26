@@ -8,7 +8,10 @@ import { errMsg, HttpError } from '../../util.js'
 import { quiet } from './automove.js'
 import { addEvent, config, events, repoOf, sessions, type Rec } from './store.js'
 import { git } from './git.js'
+import { DEFAULT_PROJECTS_ROOT } from './addproject.js'
 import { buildDigest } from './handoff.js'
+import { budgetFor } from './handoffbudget.js'
+import { carried, insertMoved, Moved } from './movedevents.js'
 import { isServerMachine, machineLabel } from './machines.js'
 import { peerById, peerForMachine, relayJson, type PeerRow } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
@@ -34,7 +37,8 @@ export const Pack = z.object({
 }).strict()
 export const ContinueBody = z.object({
   id: z.string().min(1).max(100), from: z.string().max(100), label: z.string().min(1).max(200), title: z.string().max(200), engine: z.enum(CODE_ENGINES), model: z.string().max(100).optional(), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
-  digest: z.string().max(60_000), pack: Pack, clone: z.boolean().optional(),
+  digest: z.string().max(400_000), pack: Pack, clone: z.boolean().optional(),
+  events: Moved.optional(), taint: z.array(z.string().max(100)).max(50).optional(),
 }).strict()
 export type ContinueBody = z.infer<typeof ContinueBody>
 type Pack = z.infer<typeof Pack>
@@ -103,6 +107,9 @@ const write = (root: string, files: Pack['files']): void => { for (const f of fi
 const slug = (s: string): string => s.replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '').slice(0, 40) || 'project'
 const urlKey = (u: string | undefined): string => (u ?? '').trim().toLowerCase().replace(/\.git$/, '').replace(/^[a-z+]+:\/\/([^@/]+@)?/, '').replace(/^[^@/]+@/, '').replace(':', '/')
 
+/** Where a project that is not here yet goes: beside the other projects Tabs makes. Never the data folder, which no session may open (it holds the keys). */
+const arrivalDir = (h: Pick<ContinueBody, 'id' | 'label'>): string => path.join(DEFAULT_PROJECTS_ROOT(), `${slug(h.label)}-${h.id.replace(/[^\w-]/g, '').slice(0, 8)}`)
+
 /** The receiving half: find (or, if the sender said so, clone) the project here, make a worktree from the sender's commit, lay the edits on it, start the session. */
 export async function acceptContinue(ctx: Ctx, h: ContinueBody): Promise<{ id: string }> {
   const p = h.pack
@@ -110,13 +117,13 @@ export async function acceptContinue(ctx: Ctx, h: ContinueBody): Promise<{ id: s
   let cloned = false
   if (repo && p.remoteUrl && !p.plain) { const mine = (await git(repo.path, ['remote', 'get-url', 'origin']).catch(() => '')).trim(); if (mine && urlKey(mine) !== urlKey(p.remoteUrl)) repo = undefined } // same name, other project
   if (!repo && p.plain) {
-    const dest = path.join(ctx.cfg.dataRoot, 'handoffs', `${slug(h.label)}-${h.id.slice(0, 8)}`)
+    const dest = arrivalDir(h)
     fs.mkdirSync(dest, { recursive: true })
     write(dest, p.files)
     repo = (await addRepo(ctx, dest, h.label)).repo
   } else if (!repo) {
     if (!h.clone || !p.remoteUrl) throw new HttpError(409, `This computer does not have the project "${h.label}". Add its folder in ${SETTINGS_PATHS.codingAgents} here, or move it again with "Clone the project there" on.`)
-    const dest = path.join(ctx.cfg.dataRoot, 'clones', `${slug(h.label)}-${h.id.slice(0, 8)}`)
+    const dest = arrivalDir(h)
     fs.mkdirSync(path.dirname(dest), { recursive: true })
     await git(os.tmpdir(), ['clone', '--', p.remoteUrl, dest], { timeout: 600_000 }).catch((e) => { throw new HttpError(409, `Cloning "${h.label}" failed: ${errMsg(e).slice(0, 200)}`) })
     repo = (await addRepo(ctx, dest, h.label)).repo
@@ -144,6 +151,9 @@ export async function acceptContinue(ctx: Ctx, h: ContinueBody): Promise<{ id: s
     }
     try { write(rec.cwd, p.files) } catch (e) { problems.push(`some new files were not written (${errMsg(e).slice(0, 160)})`) }
   }
+  const cur = sessions(ctx).get(rec.id) ?? rec
+  if (h.taint) { cur.tainted = true; cur.taintSources = [...h.taint]; save(ctx, cur) } // what it read there still counts here
+  if (h.events?.length) insertMoved(ctx, rec.id, h.events)
   addEvent(ctx, rec.id, { kind: 'note', text: `Continued from another computer (session ${h.id}${cloned ? ', project cloned here' : ''}): ${p.plain ? `${p.files.length} files` : `${p.bundle ? 'its unpushed commits, ' : ''}${p.patch ? 'its uncommitted edits, ' : ''}${p.files.length} new files`}${problems.length ? `. Not everything arrived: ${problems.join('; ')}` : ''}.`, from: 'system' })
   ctx.audit.log('claude_code_session_continued_here', rec.id, { from: h.from, original: h.id, files: p.files.length, cloned })
   try { const m = await resume(ctx, rec.id, h.digest, undefined, undefined, { from: 'system' }); if (m) addEvent(ctx, rec.id, { kind: 'note', text: 'Memory is low here, so the session waits: send a message to start it.', from: 'system' }) } catch (e) { addEvent(ctx, rec.id, { kind: 'note', text: `The session did not start by itself (${errMsg(e).slice(0, 160)}). Send a message to start it.`, from: 'system' }) }
@@ -182,9 +192,14 @@ export async function continueOnMachine(ctx: Ctx, id: string, o: { target: strin
   const pack = await packOf(s.cwd, plain)
   const evs = events(ctx, s.id, 0, 5000)
   const engine: CodeEngineId = s.engine ?? 'claude-code'
-  const digest = await buildDigest({ src: s, evs, cwd: s.cwd, kind: 'continue', to: engine, by: { origin: by === 'agent' ? 'agent' : 'user' } })
-  const body: ContinueBody = { id: s.id, from: peer.machine?.id ?? 'owner', label: repo?.label ?? path.basename(s.cwd), title: s.title, engine, ...(s.model ? { model: s.model } : {}), ...(s.effort ? { effort: s.effort } : {}), digest: digest.text.slice(0, 60_000), pack, ...(o.clone ? { clone: true } : {}) }
-  const r = await relayJson(ctx, peer, 'POST', '/api/claude-code/accept-continue', body, 600_000)
+  const digest = await buildDigest({ src: s, evs, cwd: s.cwd, kind: 'continue', to: engine, budget: budgetFor(ctx, engine, s.model, undefined), by: { origin: by === 'agent' ? 'agent' : 'user' } })
+  const body: ContinueBody = { id: s.id, from: peer.machine?.id ?? 'owner', label: repo?.label ?? path.basename(s.cwd), title: s.title, engine, ...(s.model ? { model: s.model } : {}), ...(s.effort ? { effort: s.effort } : {}), digest: digest.text, pack, ...(o.clone ? { clone: true } : {}), events: carried(evs) as unknown as ContinueBody['events'], ...(s.tainted ? { taint: (s.taintSources ?? []).slice(0, 50) } : {}) }
+  const send = (b: ContinueBody) => relayJson(ctx, peer, 'POST', '/api/claude-code/accept-continue', b, 600_000)
+  let r = await send(body)
+  if (r.status === 400 && /Not a session handover/.test(r.message)) { // an older Tabs there: it knows the short digest only
+    const { events: _e, taint: _t, ...old } = body
+    r = await send({ ...old, digest: (await buildDigest({ src: s, evs, cwd: s.cwd, kind: 'continue', to: engine, budget: 40_000, by: { origin: by === 'agent' ? 'agent' : 'user' } })).text.slice(0, 60_000) })
+  }
   const got = r.body as { id?: string } | null
   if (!r.ok || !got?.id) throw new HttpError(r.status === 502 ? 503 : 409, `${peer.name} did not take the session (${r.message}). It stays here, unchanged.`)
   const cur = sessions(ctx).get(id) ?? s

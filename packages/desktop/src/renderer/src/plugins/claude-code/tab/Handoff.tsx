@@ -2,12 +2,14 @@ import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, profileInitials, type
 import { AccountBadge } from '../AccountBadge'
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
+import { useApp } from '../../../context'
 import { openItem } from '../../../lib/stage'
 import { Banner, Button, Dialog, Select } from '../../../ui'
 import { codeApi, profilesApi } from '../api'
 import { usePoll } from '../../coding/hooks'
 import { tabApi } from './api'
 import { t } from '../../../../../shared/i18n'
+import './handoff.css'
 
 /** Opens the session a handoff made (or the one a link names) as its own coding tab. */
 export const openSession = (id: string, agentId: string, title: string, beside = false): void => openItem({ kind: 'code', ref: id, botId: agentId, title }, beside ? { beside: true } : {})
@@ -19,7 +21,7 @@ export async function forkAndOpen(s: Pick<CodeSession, 'id' | 'agentId'>, turn?:
 }
 
 /** "Continue on…": the engines that are installed, on and signed in, their own models, and what to tell it first. The old session ends; the new one takes over the same worktree. */
-export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose: () => void; onDone: (e: unknown | null, id?: string) => void }) {
+export function ContinueDialog({ s, start = 'engine', onClose, onDone }: { s: CodeSession; /** What "Where" opens on. */ start?: 'engine' | 'machine'; onClose: () => void; onDone: (e: unknown | null, id?: string) => void }) {
   const [engines, setEngines] = useState<CodeEngineOption[] | null>(null)
   const [engine, setEngine] = useState('')
   const [model, setModel] = useState('')
@@ -28,8 +30,9 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
   const [profile, setProfile] = useState('default')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [where, setWhere] = useState<'engine' | 'machine'>('engine')
-  const [machines, setMachines] = useState<CodeMachine[]>([])
+  const [where, setWhere] = useState<'engine' | 'machine'>(start)
+  const [machines, setMachines] = useState<CodeMachine[] | null>(null)
+  const { navigate } = useApp()
   const [target, setTarget] = useState('')
   const [clone, setClone] = useState(false)
   useEffect(() => { void codeApi.machines().then((r) => { const m = r.machines.filter((x) => !x.server && x.peerId && x.canRun); setMachines(m); setTarget((cur) => cur || m[0]?.peerId || '') }).catch(() => setMachines([])) }, [])
@@ -52,10 +55,11 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
   return (
     <Dialog title={t('Continue on…')} size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" disabled={(where === 'machine' ? !target : !cur) || busy} onClick={() => void go()}>{t('Continue')}</Button></>}>
       <div className="ct-ho" data-testid="ct-continue">
-        {machines.length > 0 && <label className="ct-ho-row"><span>{t('Where')}</span><Select label={t('Where')} value={where} options={[{ value: 'engine', label: t('Another engine, on this computer') }, { value: 'machine', label: t('Another computer, with its code') }]} onChange={(v) => setWhere(v as 'engine' | 'machine')} /></label>}
-        {where === 'machine' && (
+        {machines && <label className="ct-ho-row"><span>{t('Where')}</span><Select label={t('Where')} value={where} options={[{ value: 'engine', label: t('Another engine, on this computer') }, { value: 'machine', label: t('Another computer, with its code') }]} onChange={(v) => setWhere(v as 'engine' | 'machine')} /></label>}
+        {where === 'machine' && machines && !machines.length && <Banner kind="info"><span data-testid="ct-move-none">{t('No other computer is linked yet. It needs its own Tabs, linked to this one.')}</span> <Button size="sm" variant="ghost" data-testid="ct-move-link" onClick={() => { onClose(); navigate('settings:models') }}>{t('Link a computer')}</Button></Banner>}
+        {where === 'machine' && !!machines?.length && (
           <>
-            <p className="hint" data-testid="ct-move-machine">{t('Its conversation summary, unpushed commits, uncommitted edits and new files move to the other computer\'s Tabs, into a new worktree there. This copy stays here, read-only, with a link. Up to 10,000 files and 44 MiB.')}</p>
+            <p className="hint" data-testid="ct-move-machine">{t('Its conversation, unpushed commits, uncommitted edits and new files move to the other computer\'s Tabs, into a new worktree there. This copy stays here, read-only, with a link. Up to 10,000 files and 44 MiB.')}</p>
             <label className="ct-ho-row"><span>{t('Computer')}</span><Select label={t('Computer')} value={target} options={machines.map((m) => ({ value: m.peerId!, label: m.label }))} onChange={setTarget} /></label>
             <label className="ct-ho-row"><input type="checkbox" checked={clone} onChange={(e) => setClone(e.target.checked)} /><span>{t('Clone the project there if it has no copy')}</span></label>
           </>
