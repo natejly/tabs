@@ -11,3 +11,6 @@ Web tabs have the usual browser tools: back and forward, find in page (Ctrl+F), 
 ## When a Bot browses
 
 A Bot uses its own tab with its own cookies, never yours. You can watch and take over. When a page needs a person (a sign-in, a bot check or a two-step code) the Bot asks; you take over, press **I'm done**, and it carries on. Tabs never solves or bypasses a check. To give a Bot your page, use **Hand to** on your tab; **Ask** sends the page to the Bot's chat as a question.
+
+- **Forms**: a Bot can fill several fields in one step, so there are fewer cards to answer. The card lists what goes in each field.
+- **Downloads**: when a page offers the Bot a file, you are asked once, with the file, the site and the size. It is saved in the Bot's own downloads, never opened, and never in your Downloads folder. If you say no, nothing is kept.
