@@ -121,3 +121,23 @@ test('a closed session reopens from what was read, with no skeleton', async ({ p
   expect((await seen(page)).busy).toEqual([])
   await page.screenshot({ path: info.outputPath('reopened.png') })
 })
+
+test('a reopened session is at the row it was left on, not just the same pixel', async ({ page, env }) => {
+  await fake(page, env.throwaway)
+  await open(page, 's-a')
+  await open(page, 's-b')
+  await page.getByRole('tab', { name: /Alpha work/ }).first().click()
+  await scrollUp(page, 's-a', 1500)
+  const where = () => lane(page, 's-a').evaluate((box) => {
+    const top = box.getBoundingClientRect().top
+    const row = [...box.querySelectorAll<HTMLElement>('.ct-text')].find((r) => r.getBoundingClientRect().top >= top)!
+    return { seq: row.dataset.seq, off: Math.round(row.getBoundingClientRect().top - top) }
+  })
+  const left = await where()
+  await page.keyboard.press('ControlOrMeta+w')
+  await expect(page.locator('.stage-item[data-tab="code:s-a"]')).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+Shift+t')
+  await expect(shown(page).locator('.ct-scroll')).toContainText('s-a reply 39')
+  await expect.poll(async () => (await where()).seq).toBe(left.seq)
+  expect(Math.abs((await where()).off - left.off)).toBeLessThanOrEqual(2)
+})

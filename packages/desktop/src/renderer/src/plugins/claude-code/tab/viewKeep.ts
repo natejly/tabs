@@ -5,7 +5,9 @@ import type { CodeEvent } from '@boathouse/protocol'
 const MAX = 12
 const MAX_EVENTS = 30_000
 const events = new Map<string, { events: CodeEvent[]; after: number }>()
-const scroll = new Map<string, { top: number; follow: boolean }>()
+/** `seq`/`off`: the row at the top of the view and where it sat. Pixels alone land elsewhere after a remount, since rows off screen are only estimated until drawn (content-visibility). */
+export type KeptScroll = { top: number; follow: boolean; seq?: string; off?: number }
+const scroll = new Map<string, KeptScroll>()
 
 const total = (): number => { let n = 0; for (const v of events.values()) n += v.events.length; return n }
 export const keptEvents = (id: string) => events.get(id)
@@ -14,8 +16,8 @@ export function keepEvents(id: string, e: CodeEvent[], after: number): void {
   while (events.size > 1 && (events.size > MAX || total() > MAX_EVENTS)) events.delete(events.keys().next().value!)
 }
 export const keptScroll = (id: string) => scroll.get(id)
-export function keepScroll(id: string, top: number, follow: boolean): void {
-  scroll.delete(id); scroll.set(id, { top, follow })
+export function keepScroll(id: string, top: number, follow: boolean, at?: { seq: string; off: number }): void {
+  scroll.delete(id); scroll.set(id, { top, follow, ...at })
   while (scroll.size > 50) scroll.delete(scroll.keys().next().value!)
 }
 /** The session was deleted: nothing of it stays. */
