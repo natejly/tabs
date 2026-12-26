@@ -12,8 +12,7 @@ A routine only speaks up when there is something to say. A read-only run that fa
 
 A **watch** wakes a Bot only when something really changes. **Check-ins** (off by default) read your mail, calendar and tasks every few hours and tell you what needs you. **Heartbeat** lets one Bot look in on its own, within active hours. All are in Bot settings.
 
-<!-- check: quiet hours have a control in Settings (changed by another worker) -->
-**Quiet hours** have a control in Settings. They hold back phone alerts until they end, except the ones that wait on you.
+Set your own quiet hours for phone alerts in **Settings > General > Quiet hours**: a start, an end and the days. Alerts wait until they end; approvals and reminders still arrive. With quiet hours off, each Bot's active hours decide.
 
 ## Workflows
 

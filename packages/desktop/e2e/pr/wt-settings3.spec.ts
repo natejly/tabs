@@ -10,7 +10,7 @@ const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = shotPath('settings3-qa', SHOTS)
 
 const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
-const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
+const DEV = ['Agent tuning', 'Engines & plugins', 'Server & logs']
 
 async function setDev(page: Page, on: boolean) {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), on)
@@ -60,7 +60,7 @@ test('general rows; the voice controls are gone', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0)
   await setDev(page, true)
   await openSettings(page)
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Engines & plugins')
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click() // the briefings card is in the Meetings app detail
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
@@ -75,8 +75,8 @@ test('general rows; the voice controls are gone', async ({ page }) => {
 test('t313: defaults on, dev-only Autonomy and Prompt size, no Model, Session view or Hands-free rows (Autonomy is on Approvals & privacy)', async ({ page }) => {
   await setDev(page, false)
   await openSettings(page)
-  await openSettingsPage(page, 'Connections') // Phone alerts
-  await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
+  await openSettingsPage(page, 'General') // Phone alerts
+  await expect(page.getByRole('switch', { name: 'Phone alerts' })).toBeChecked()
   for (const n of ['Prompt size', 'Model', 'Coding session view']) await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
   await openSettingsPage(page, 'Advanced') // webhooks: 'Let other apps start routines' is on Advanced
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()

@@ -1,7 +1,7 @@
 import {
   DEFAULT_SETTINGS, customThemeDefs, isThemePair, SETTINGS_PAGE_LABELS, THEMES, THEME_PAIRS, defaultsDiff, resetPatch, themeById, type Settings as SettingsT,
 } from '@boathouse/protocol'
-import { useCallback, useEffect, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
@@ -11,7 +11,9 @@ import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, v
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { isManaged, useManaged } from '../lib/managed'
-import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
+import { ErrorBanner, MoreBlocks, MoreRows, Sec, type Save, type SettingsBlock } from './common'
+import { QuietHoursRow } from './QuietHoursRow'
+import { isMac } from '../components/ShortcutList'
 import { SettingRow } from './settingRow'
 import { ScreenReaderSection } from './SettingsDisplay'
 import { HiddenSkills } from '../components/HiddenSkills'
@@ -26,7 +28,7 @@ import { CodingAgents } from '../components/CodingAgents'
 import { Apps } from './Apps'
 import { IntegrationsPage } from './Integrations'
 import { DevCaps, Usage } from './Usage'
-import { Spending } from './SettingsSpending'
+import { Spending, UsageToday } from './SettingsSpending'
 import { ApprovalTuning, ResumeSetting, ServiceSetting, SafetyPage } from './SettingsSafety'
 import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
@@ -52,7 +54,7 @@ const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: 
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
 const ICONS: Record<SettingsPage, IconName> = {
-  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', tools: 'plug', safety: 'lock', connections: 'apps', integrations: 'cube', shortcuts: 'key', voice: 'mic', snapshots: 'image', archive: 'folder', advanced: 'tool', labs: 'asterisk', about: 'info',
+  general: 'settings', appearance: 'pick', chat: 'chat', browser: 'globe', backends: 'laptop', models: 'sparkle', tools: 'plug', safety: 'lock', connections: 'apps', integrations: 'cube', shortcuts: 'key', voice: 'mic', snapshots: 'image', archive: 'folder', advanced: 'tool', labs: 'asterisk', about: 'info',
   'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
 const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
@@ -62,7 +64,10 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PA
 
 /** The plugin blocks that join `page`, after the page's own sections. */
 function PluginBlocks({ page, save, devMode }: { page: SettingsPage; save: Save; devMode: boolean }) {
-  return <>{BLOCKS.filter((b) => b.page === page).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((b, i) => <b.Page key={i} save={save} devMode={devMode} />)}</>
+  const all = BLOCKS.filter((b) => b.page === page).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  const show = (list: SettingsBlock[]) => list.map((b) => <b.Page key={all.indexOf(b)} save={save} devMode={devMode} />)
+  const more = all.filter((b) => b.more)
+  return <>{show(all.filter((b) => !b.more))}{more.length > 0 && <MoreBlocks>{show(more)}</MoreBlocks>}</>
 }
 
 /** Restore defaults: every row with a known default goes back to it, after a confirm that says how many. Safety rows stay (defaultsDiff `all: false`). */
@@ -146,25 +151,30 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <GetStarted />
-            <Placed title={t('Browser')} place="browser" setting="general.browser" />
-            <AppViewBlock id="boathouse-browser" bare />
+            <NotifySetup onChanged={() => {}} lead={<><PhoneAlertsSwitch save={save} /><QuietHoursRow /></>} />
             <Sec title={t('Bots')}>
-              <SettingRow label={t('New Bot')} desc={t('Create another Bot with its own name, model and permissions.')}>
+              <SettingRow setting="general.new-bot" label={t('New Bot')} desc={t('With its own name, model and permissions.')}>
                 <Button icon="plus" onClick={() => setEditor({})}>{t('New Bot')}</Button>
               </SettingRow>
             </Sec>
-            <Sec title={t('Time and work')}><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /><ServiceSetting /></Sec>
+            <Sec title={t('Time and work')}><TimezoneSection save={save} /><PowerSection save={save} /></Sec>
             <Sec title={t('Confirmations')}>
-              <SettingRow setting="general.confirm-delete" label={t('Confirm before deleting')} desc={t('Ask before a Bot or crew is deleted from the sidebar menu. Off deletes at once.')}>
+              <SettingRow setting="general.confirm-delete" label={t('Confirm before deleting')} desc={t('Ask before a Bot or crew is deleted.')}>
                 <Switch checked={settings.confirmDelete !== false} label={t('Confirm before deleting')} onChange={(v) => void save({ confirmDelete: v })} />
               </SettingRow>
-              <SettingRow setting="general.confirm-unpin" label={t('Confirm before unpinning')} desc={t('Ask before a pinned Bot, site or coding session is unpinned. Off unpins at once.')}>
+              <SettingRow setting="general.confirm-unpin" label={t('Confirm before unpinning')} desc={t('Ask before something pinned is unpinned.')}>
                 <Switch checked={settings.confirmUnpin === true} label={t('Confirm before unpinning')} onChange={(v) => void save({ confirmUnpin: v })} />
               </SettingRow>
-              <SettingRow setting="general.confirm-archive" label={t('Confirm before archiving')} desc={t('Ask before a coding session is archived or settled. Off does it at once; Undo still brings it back.')}>
+              <SettingRow setting="general.confirm-archive" label={t('Confirm before archiving')} desc={t('Ask before a coding session is archived.')}>
                 <Switch checked={settings.confirmArchive === true} label={t('Confirm before archiving')} onChange={(v) => void save({ confirmArchive: v })} />
               </SettingRow>
             </Sec>
+            </>
+          )}
+          {cur === 'browser' && (
+            <>
+            <Placed title={t('Browser')} place="browser" setting="general.browser" />
+            <div data-setting="general.bot-browser" className="set-anchor"><AppViewBlock id="boathouse-browser" bare /></div>
             </>
           )}
           {cur === 'appearance' && <AppearancePage save={save} />}
@@ -175,11 +185,7 @@ export function Settings() {
           {cur === 'about' && <AboutPage />}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
-            : <><Sec title={t('Usage')}>
-              <SettingRow label={t('Usage')} desc={t('Tokens and cost by Bot, model and day.')}>
-                <Button type="button" onClick={() => setUsage(true)} size="sm">{t('Open usage')}</Button>
-              </SettingRow>
-            </Sec><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><CliUpdates /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
+            : <><UsageToday onUsage={() => setUsage(true)} /><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><CliUpdates /><Spending save={save} /></>)}
           {cur === 'backends' && <BackendsSection setting="health.server" />}
           {cur === 'tools' && blocks}
           {cur === 'voice' && blocks}
@@ -187,7 +193,7 @@ export function Settings() {
           {cur === 'connections' && (
             <>
             <Apps view="connections" onDetail={setAppOpen} />
-            {!appOpen && <>{blocks}<NotifySetup onChanged={() => {}} lead={<PhoneAlertsSwitch save={save} />} /></>}
+            {!appOpen && blocks}
             </>
           )}
           {cur === 'integrations' && <IntegrationsPage />}
@@ -195,7 +201,7 @@ export function Settings() {
           {cur === 'advanced' && (
             <>
             <Sec title={t('Models')}><ModelsAdvanced save={save} /></Sec>
-            <Sec title={t('Work')}><Webhooks save={save} /><DashboardStyle save={save} /></Sec>
+            <Sec title={t('Work')}><Webhooks save={save}><DashboardStyle save={save} /></Webhooks></Sec>
             <CapabilityEngines />
             <Sec title={t('Setup')}><SetupChecklist setting="health.checklist" /></Sec>
             {blocks}
@@ -223,56 +229,58 @@ function ChatSettings({ save }: { save: Save }) {
   return (
     <>
     <Sec title={t('Bot chats')}>
-      <SettingRow setting="appearance.bot-tool-calls" label={t('Show tool calls')} desc={t('Show the tools a Bot runs in Bot and Crew chats. Off keeps just the messages, files and approvals.')}>
+      <SettingRow setting="appearance.bot-tool-calls" label={t('Show tool calls')} desc={t('Off keeps just messages, files and approvals.')}>
         <Switch checked={settings.showBotToolCalls === true} label={t('Show tool calls in Bot chats')} onChange={(v) => void save({ showBotToolCalls: v })} />
       </SettingRow>
     </Sec>
     <Sec title={t('Bot replies')}>
-      <SettingRow setting="chat.tool-call-filter" label={t('Tool calls to keep')} desc={t('With tool calls shown: keep every one, only the ones that failed (a call stays visible while it runs), or Zen: just your messages and the last reply of each turn. Applies to Bot chats and coding sessions; approvals, questions and errors always show. Turn tool calls off above to hide them all.')}>
+      <SettingRow setting="chat.tool-call-filter" label={t('Tool calls to keep')} desc={t('Zen keeps your messages and the last reply. Approvals, questions and errors always show.')}>
         <Segmented<string> label={t('Tool calls to keep')} value={settings.toolCallFilter ?? 'all'} options={[{ value: 'all', label: t('All') }, { value: 'failures', label: t('Failures only') }, { value: 'zen', label: t('Zen') }]} onChange={(v) => void save({ toolCallFilter: v as SettingsT['toolCallFilter'] })} />
       </SettingRow>
-      <SettingRow setting="chat.response-streaming" label={t('Response streaming')} desc={t('Wait shows a reply once it is finished. Paragraphs shows each finished paragraph or code block as it completes (Dev mode always shows the live text).')}>
+      <SettingRow setting="chat.response-streaming" label={t('Response streaming')} desc={t('When a reply appears while it is being written.')}>
         <Segmented<string> label={t('Response streaming')} value={settings.responseStreaming ?? 'full'} options={[{ value: 'full', label: t('Wait for full reply') }, { value: 'paragraph', label: t('Finished paragraphs') }]} onChange={(v) => void save({ responseStreaming: v as SettingsT['responseStreaming'] })} />
       </SettingRow>
     </Sec>
     <ScreenReaderSection save={save} />
     <Sec title={t('Composer')}>
-      <SettingRow setting="chat.composer-controls" label={t('Message box')} desc={t('Simple keeps mode, model and context in the + menu, and shows one only when it needs a look. Full keeps all three under the text. Applies to Bot chats.')}>
+      <SettingRow setting="chat.composer-controls" label={t('Message box')} desc={t('Simple tucks mode, model and context into the + menu.')}>
         <Segmented<string> label={t('Message box')} value={settings.composerControls ?? 'simple'} options={[{ value: 'simple', label: t('Simple') }, { value: 'full', label: t('Full') }]} onChange={(v) => void save({ composerControls: v as SettingsT['composerControls'] })} />
       </SettingRow>
       <SettingRow setting="chat.send-shortcut" label={t('Send shortcut')} desc={t('Shift+Enter always adds a new line.')}>
         <Segmented<string> label={t('Send shortcut')} value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: t('Enter') }, { value: 'modMultiline', label: t('⌘/Ctrl+Enter for multi-line') }, { value: 'mod', label: t('Always ⌘/Ctrl+Enter') }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />
       </SettingRow>
-      <SettingRow setting="chat.follow-up" label={t('Follow-ups while a reply runs')} desc={t('Steer hands a message you send to the running turn at its next step. Queue waits for the turn to finish. Applies to Enter; the buttons next to Send always say what they do.')}>
+      <SettingRow setting="chat.follow-up" label={t('Follow-ups while a reply runs')} desc={t('Steer joins the running reply; Queue waits for it.')}>
         <Segmented<string> label={t('Follow-ups while a reply runs')} value={settings.followUpDefault ?? 'steer'} options={[{ value: 'steer', label: t('Steer') }, { value: 'queue', label: t('Queue') }]} onChange={(v) => void save({ followUpDefault: v as SettingsT['followUpDefault'] })} />
       </SettingRow>
-      <SettingRow setting="chat.subagent-click" label={t('Subagents and side chats')} desc={t("Where they open. In the side panel (default): a subagent's timeline and a side chat open as a tab beside the session. In the main view: a subagent expands in place and a side chat replaces the open view. ⌘/Ctrl-click or middle-click on a subagent does the other.")}>
+      <MoreRows>
+      <SettingRow setting="chat.subagent-click" label={t('Subagents and side chats')} desc={t('Where they open. ⌘/Ctrl-click does the other.')}>
         <Segmented<string> label={t('Subagents and side chats')} value={settings.subagentClick ?? 'tab'} options={[{ value: 'tab', label: t('Side panel') }, { value: 'main', label: t('Main view') }]} onChange={(v) => void save({ subagentClick: v as SettingsT['subagentClick'] })} />
       </SettingRow>
-      <SettingRow setting="chat.resize-images" label={t('Resize images')} desc={t('Shrink attached images to 2000 px on the long edge. Off keeps the originals, up to 10 MB each.')}>
+      <SettingRow setting="chat.resize-images" label={t('Resize images')} desc={t('Shrink attached images to 2000 px.')}>
         <Switch checked={settings.resizeImages !== false} label={t('Resize images')} onChange={(v) => void save({ resizeImages: v })} />
       </SettingRow>
-      <SettingRow setting="chat.slash-skills" label={t('Skills in the slash menu')} desc={t('Type / to see the Bot\'s installed skills next to the commands. Picking one writes a line asking the Bot to use it.')}>
+      <SettingRow setting="chat.slash-skills" label={t('Skills in the slash menu')} desc={t('Type / to see the Bot\'s skills.')}>
         <Switch checked={settings.slashSkills !== false} label={t('Skills in the slash menu')} onChange={(v) => void save({ slashSkills: v })} />
       </SettingRow>
-      <SettingRow setting="chat.hidden-skills" label={t('Hidden skills')} desc={t('Kept out of the $ and / menus, and hidden from Claude Code, Codex and your Bots. Remove a name to show the skill again.')}>
+      <SettingRow setting="chat.hidden-skills" label={t('Hidden skills')} desc={t('Kept out of menus and hidden from Bots.')}>
         <HiddenSkills hidden={settings.disabledSkills ?? []} save={(next) => void save({ disabledSkills: next })} />
       </SettingRow>
-      <SettingRow setting="chat.open-last-message" label={t('Open chats at your last message')} desc={t('A chat opens with your last message at the top instead of at the newest reply.')}>
+      <SettingRow setting="chat.open-last-message" label={t('Open chats at your last message')} desc={t('Instead of at the newest reply.')}>
         <Switch checked={settings.openAtLastMessage === true} label={t('Open chats at your last message')} onChange={(v) => void save({ openAtLastMessage: v })} />
       </SettingRow>
-      <SettingRow setting="chat.rich-composer" label={t('Rich text composer')} desc={t('The message box shows Markdown as you type: bold, lists, quotes, headings and code blocks (with a language picker) look styled, and the markers show where the caret is. Shift+Enter continues a list or quote, Tab nests it. The agent still receives the exact Markdown. Off is the plain box.')}>
+      <SettingRow setting="chat.rich-composer" label={t('Rich text composer')} desc={t('Show Markdown formatting as you type.')}>
         <Switch checked={settings.richComposer === true} label={t('Rich text composer')} onChange={(v) => void save({ richComposer: v })} />
       </SettingRow>
-      <SettingRow setting="chat.large-paste" label={t('Attach large pastes')} desc={t('A paste of 32 KiB or more becomes a text file instead of filling the box. ⌘/Ctrl+Shift+V pastes it inline.')}>
+      <SettingRow setting="chat.large-paste" label={t('Attach large pastes')} desc={t('Long pastes become a text file. ⌘/Ctrl+Shift+V pastes inline.')}>
         <Switch checked={settings.largePasteAttach !== false} label={t('Attach large pastes')} onChange={(v) => void save({ largePasteAttach: v })} />
       </SettingRow>
-      <SettingRow setting="chat.secret-paste" label={t('Protect pasted API keys')} desc={t('A pasted API key becomes a chip you save to the vault; the message carries a reference, not the key. ⌘/Ctrl+Shift+V pastes it as text.')}>
+      <SettingRow setting="chat.secret-paste" label={t('Protect pasted API keys')} desc={t('Saves them to the vault instead of sending them.')}>
         <Switch checked={settings.secretPasteGuard !== false} label={t('Protect pasted API keys')} onChange={(v) => void save({ secretPasteGuard: v })} />
       </SettingRow>
+      </MoreRows>
     </Sec>
     <Sec title={t('Coding sessions')}>
-      <SettingRow setting="appearance.code-tool-calls" label={t('Show tool calls')} desc={t('Show the commands and edits a Claude Code or Codex session runs. Off keeps just the messages, files and approvals.')}>
+      <SettingRow setting="appearance.code-tool-calls" label={t('Show tool calls')} desc={t('Commands and edits a coding session runs.')}>
         <Switch checked={settings.showCodeToolCalls !== false} label={t('Show tool calls in coding sessions')} onChange={(v) => void save({ showCodeToolCalls: v })} />
       </SettingRow>
       <SettingRow setting="appearance.code-theme" label={t('Coding session theme')} desc={t('Give coding sessions their own theme, whatever the rest of the app uses. A pair follows the app between light and dark. Menus and dialogs keep the app theme.')}>
@@ -283,22 +291,25 @@ function ChatSettings({ save }: { save: Save }) {
   )
 }
 
-function Webhooks({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
+function Webhooks({ save, children }: { save: Save; children: ReactNode }) {
+  const { settings } = useApp()
   return (
     <>
-    <SettingRow setting="health.webhooks" label={t('Let other apps start routines')} desc={devMode ? t('Lets a routine be started by a web link (webhook).') : t('Lets another app start a routine by opening a private link.')}>
+    <SettingRow setting="health.webhooks" label={t('Let other apps start routines')} desc={t('By opening a private link.')}>
       <Switch checked={settings.allowWebhooks !== false} label={t('Let other apps start routines')} onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
-    <SettingRow setting="health.hold-webhooks" label={t('Replay held webhooks')} desc={t('Accepts webhooks that a relay you run kept while this computer was off, and runs them when it is back (a routine can skip old ones). Off by default. Needs a relay that Tabs does not provide; unverified.')}>
+    {children}
+    <MoreRows>
+    <SettingRow setting="health.hold-webhooks" label={t('Replay held webhooks')} desc={t('Runs webhooks your own relay kept while this computer was off. Unverified.')}>
       <Switch checked={settings.holdWebhooks === true} label={t('Replay held webhooks')} onChange={(v) => void save({ holdWebhooks: v })} />
     </SettingRow>
-    <SettingRow setting="health.gate-scripts" label={t('Gate scripts on routines')} desc={t('Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer. A line starting gate-message: is passed to the run; a line starting gate-state: comes back next time as TABS_GATE_STATE.')}>
+    <SettingRow setting="health.gate-scripts" label={t('Gate scripts on routines')} desc={t('A shell command on this computer can skip a timed run.')}>
       <Switch checked={settings.routineGateScripts === true} label={t('Gate scripts on routines')} onChange={(v) => void save({ routineGateScripts: v })} />
     </SettingRow>
-    <SettingRow setting="health.agent-schedules" label={t('Let coding agents schedule tasks')} desc={t('Lets a coding session\'s agent create, list, run and delete scheduled tasks. Off by default: the tasks run unattended later.')}>
+    <SettingRow setting="health.agent-schedules" label={t('Let coding agents schedule tasks')} desc={t('They run later, unattended.')}>
       <Switch checked={settings.agentSchedules === true} label={t('Let coding agents schedule tasks')} onChange={(v) => void save({ agentSchedules: v })} />
     </SettingRow>
+    </MoreRows>
     </>
   )
 }
@@ -307,8 +318,8 @@ function Webhooks({ save }: { save: Save }) {
 function PhoneAlertsSwitch({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
-    <SettingRow setting="general.notifications" label={t('Notifications')} desc={PLAIN.notifyHint}>
-      <Switch checked={settings.budget.ntfy} label={t('Notifications')} onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
+    <SettingRow setting="general.notifications" label={t('Phone alerts')} desc={PLAIN.notifyHint}>
+      <Switch checked={settings.budget.ntfy} label={t('Phone alerts')} onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
     </SettingRow>
   )
 }
@@ -321,32 +332,35 @@ function PowerSection({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <SettingRow setting="general.keep-awake" label={t('Keep this Mac awake while work runs')} desc={t('Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.')}>
+      <SettingRow setting="general.keep-awake" label={t('Keep this Mac awake while work runs')} desc={t('So sleep does not stop a running Bot. A closed lid still sleeps.')}>
         <Switch checked={settings.keepAwake !== false} label={t('Keep this Mac awake while work runs')} onChange={(v) => void save({ keepAwake: v })} />
       </SettingRow>
-      <SettingRow setting="general.hold-to-quit" label={t('Warn before quitting')} desc={t('Off, ⌘Q quits at once. On, a single ⌘Q only shows a hint: hold it or press it twice to quit. The Quit menu item and the tray always quit at once.')}>
+      <SettingRow setting="general.hold-to-quit" label={t('Warn before quitting')} desc={t('One press of ⌘Q only shows a hint.')}>
         <Switch checked={settings.warnBeforeQuit === true} label={t('Warn before quitting')} onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
       {settings.warnBeforeQuit === true && (
-        <SettingRow setting="general.quit-mode" label={t('Quit shortcut')} desc={t('Hold ⌘Q or press it twice (default), or press it twice only. Turn the switch above off to quit on one press.')}>
+        <SettingRow setting="general.quit-mode" label={t('Quit shortcut')} desc={t('Hold ⌘Q or press it twice.')}>
           <Segmented<string> label={t('Quit shortcut')} value={settings.quitMode ?? 'hold'} options={[{ value: 'hold', label: t('Hold or press twice') }, { value: 'double', label: t('Press twice') }]} onChange={(v) => void save({ quitMode: v as SettingsT['quitMode'] })} />
         </SettingRow>
       )}
-      <SettingRow setting="general.power-profile" label={t('Power profile')} desc={t('Battery saver pauses background indexing, fetches, pull request checks and engine checks whenever the Mac is on battery, and checks three times less often. Performance checks twice as often and never pauses for battery.')}>
+      <ResumeSetting /><ServiceSetting />
+      <MoreRows>
+      <SettingRow setting="general.power-profile" label={t('Power profile')} desc={t('Battery saver pauses background checks on battery.')}>
         <Segmented<string> label={t('Power profile')} value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: t('Balanced') }, { value: 'performance', label: t('Performance') }, { value: 'battery', label: t('Battery saver') }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
       </SettingRow>
-      <SettingRow setting="general.pause-locked" label={t('Pause background work when locked')} desc={t('Background indexing, fetches and engine checks wait while the screen is locked.')}>
+      <SettingRow setting="general.pause-locked" label={t('Pause background work when locked')} desc={t('Indexing and checks wait while the screen is locked.')}>
         <Switch checked={settings.pauseWhenLocked !== false} label={t('Pause background work when locked')} onChange={(v) => void save({ pauseWhenLocked: v })} />
       </SettingRow>
-      <SettingRow setting="general.pause-low-power" label={t('Pause background work in Low Power Mode')} desc={t('Background indexing, fetches and engine checks wait while macOS Low Power Mode is on.')}>
+      {isMac() && <SettingRow setting="general.pause-low-power" label={t('Pause background work in Low Power Mode')} desc={t('Indexing and checks wait while Low Power Mode is on.')}>
         <Switch checked={settings.pauseWhenLowPower !== false} label={t('Pause background work in Low Power Mode')} onChange={(v) => void save({ pauseWhenLowPower: v })} />
-      </SettingRow>
-      <SettingRow setting="general.power-check" label={t('Check power state every')} desc={t('How often Tabs reads whether the Mac is on battery, in Low Power Mode or locked, which the pauses above follow.')}>
+      </SettingRow>}
+      <SettingRow setting="general.power-check" label={t('Check power state every')} desc={t('For the two pauses above.')}>
         <Select label={t('Check power state every')} value={String(settings.powerCheckSeconds ?? 60)} options={[{ value: '15', label: t('Every 15 seconds') }, { value: '30', label: t('Every 30 seconds') }, { value: '60', label: t('Every minute (default)') }, { value: '120', label: t('Every 2 minutes') }, { value: '300', label: t('Every 5 minutes') }]} onChange={(v) => void save({ powerCheckSeconds: Number(v) as SettingsT['powerCheckSeconds'] })} />
       </SettingRow>
-      <SettingRow setting="general.provider-check" label={t('Check coding engines every')} desc={t('How often Tabs re-checks each coding engine\'s command-line tool (sign-in, version, models) in the background. The power profile stretches or shortens it. Git fetches have their own interval in the coding settings.')}>
+      <SettingRow setting="general.provider-check" label={t('Check coding engines every')} desc={t('Sign-in, version and models of each coding tool.')}>
         <Select label={t('Check coding engines every')} value={String(settings.providerCheckMinutes ?? 5)} options={[1, 2, 5, 10, 30].map((m) => ({ value: String(m), label: m === 1 ? t('Every minute') : m === 5 ? t('Every 5 minutes (default)') : t('Every {v0} minutes', { v0: m }) }))} onChange={(v) => void save({ providerCheckMinutes: Number(v) as SettingsT['providerCheckMinutes'] })} />
       </SettingRow>
+      </MoreRows>
     </>
   )
 }

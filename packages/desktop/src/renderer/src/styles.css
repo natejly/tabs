@@ -470,15 +470,15 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-left: auto; }
 /* Claude plan, ChatGPT plan, Codex and API keys are rows of the one Connect group: Settings row padding, a hairline between, no inner border; title and chip on one line, the action right-aligned under the text. */
 .provider-routes > .card { padding: var(--s-3) var(--s-4); background: none; border: 0; border-radius: 0; gap: var(--s-2); }
-.provider-routes > .card + .card { box-shadow: inset 0 1px 0 var(--border); } /* a hairline, not a border: openbot.css blanks card borders in dark */
+.provider-routes > .card + .card { box-shadow: inset 0 1px 0 var(--border); } /* a hairline, not a border: structure.css blanks card borders in dark */
 .provider-routes > .card > .row.gap:not(:first-child) { justify-content: flex-end; }
 .provider-routes :is(.skeleton, .skeleton-line) { display: none; } /* a loading bar inside a row reads as a second card; the row's title already says what is loading */
 /* a section nested in a group (Safety > Your data holds Secrets and Backups): a sub-heading inside the group, not a second titled card */
 .settings-page > .sec > .sec .sec-title { font-size: var(--t-15); line-height: var(--lh-3); }
 .settings-page > .sec > .stack:not(.provider-routes) > .card { padding: var(--s-3) 0; background: none; border: 0; border-radius: 0; } /* a list of cards in a group (System prompt parts): flat rows split by a hairline */
 .settings-page > .sec > .stack:not(.provider-routes) > .card + .card { box-shadow: inset 0 1px 0 var(--border); }
-.settings-page > .sec .empty-state { border: 0; padding: var(--s-6) var(--s-4); } /* openbot.css draws a dashed box; inside a group the group is the box */
-.app-cell > .app-card { border: 0; } /* the tile is the card: openbot.css's .card border drew a second one inside it */
+.settings-page > .sec .empty-state { border: 0; padding: var(--s-6) var(--s-4); } /* structure.css draws a dashed box; inside a group the group is the box */
+.app-cell > .app-card { border: 0; } /* the tile is the card: structure.css's .card border drew a second one inside it */
 .card.interactive { transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
 .card.interactive:active { background: var(--surface-hover); }
 
@@ -1533,6 +1533,10 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings-page .btn.sm, .settings-page .ui-btn.sm { padding: 0 var(--s-3); font-size: var(--t-13); }
 .set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-8); row-gap: var(--s-3); }
 .set-row.block { grid-template-columns: 1fr; }
+.set-row.quiet-when { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.quiet-when label { display: flex; flex-direction: row; align-items: center; margin: 0; }
+.quiet-when input[type="time"] { width: auto; }
+.set-anchor { display: contents; }
 .set-row-copy { min-width: 12rem; }
 .set-row-label { display: block; font-size: var(--t-13); font-weight: 500; color: var(--text); line-height: var(--lh-2); white-space: nowrap; }
 .set-row-desc { display: block; max-width: 42rem; margin-top: 2px; color: var(--text-3); font-size: var(--t-12); font-weight: 400; line-height: var(--lh-0); white-space: normal; }
@@ -1965,7 +1969,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .ip-raw { margin: 0 0 var(--s-3); border-radius: var(--radius-sm); }
 .ip-raw-view, .ip-raw-src { display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-family: var(--mono); font-size: var(--t-12); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; cursor: text; }
 .ip-raw-view:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
-.ip-raw .ip-raw-src:focus-visible, .ip-raw .ip-raw-src:hover { outline: none; border: 0; box-shadow: none; } /* beats the global textarea focus ring (openbot.css) */
+.ip-raw .ip-raw-src:focus-visible, .ip-raw .ip-raw-src:hover { outline: none; border: 0; box-shadow: none; } /* beats the global textarea focus ring (structure.css) */
 .ip-raw-view:focus-visible { outline: none; background: color-mix(in srgb, var(--text) 6%, transparent); }
 .ip-raw-src { min-height: 0; resize: none; overflow: hidden; outline: none; box-shadow: none; color: var(--text); }
 .ip-math { border-radius: var(--radius-sm); }

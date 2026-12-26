@@ -94,7 +94,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-field-chev { display: grid; flex: none; color: var(--text-3); transform: rotate(90deg); pointer-events: none; }
 .ui-combo { position: relative; }
 .ui-combo .ui-field-chev { position: absolute; right: var(--s-3); top: 8px; }
-/* the app's global input rules (styles.css, glass.css, openbot.css) outrank a single class: the id-less :not(#ui) below wins without !important */
+/* the app's global input rules (styles.css, glass.css, structure.css) outrank a single class: the id-less :not(#ui) below wins without !important */
 .ui-combo input.ui-field:not(#ui) { padding: 0 var(--s-8) 0 var(--s-3); border-radius: var(--radius-sm); border: var(--hairline) solid var(--control-border); background: var(--bg); box-shadow: none; }
 .ui-combo input.ui-field:not(#ui):hover:not(:disabled) { border-color: var(--text-3); }
 .ui-combo input.ui-field:not(#ui)[aria-invalid='true'] { border-color: var(--bad); }

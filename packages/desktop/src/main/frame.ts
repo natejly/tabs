@@ -15,11 +15,11 @@ export const TRAFFIC_PITCH_26 = 23
 export const TRAFFIC_CLUSTER = TRAFFIC_PITCH * 2 + TRAFFIC_BUTTON
 /** Cluster width on macOS 26 and later. */
 export const TRAFFIC_CLUSTER_26 = TRAFFIC_PITCH_26 * 2 + TRAFFIC_BUTTON
-/** Lights' left inset from the window corner: Chrome's x=20 on macOS 15 and earlier (chrome-visual-002). Mirrored by --traffic-inset in openbot.css. */
+/** Lights' left inset from the window corner: Chrome's x=20 on macOS 15 and earlier (chrome-visual-002). Mirrored by --traffic-inset in structure.css. */
 export const TRAFFIC_INSET = 20
 /** The window row's height (.window-row, .top-rail): one drag strip across the window top, above the sidebar and the main panel. Chrome's kTabStripHeight is 41 (6 top gap + 35 tab); the panel below is pulled up 1px so the toolbar overlaps it (kTabstripToolbarOverlap), 41 + 46 - 1 = 86. */
 export const TOP_RAIL_H = 41
-/** The line the traffic lights, the sidebar toggle and the Bot pill share: the centre of Chrome's 54x16 button box at y=11 (chrome-visual-002), 19px from the top. Mirrored by --top-rail-cy in openbot.css; frame.test checks both. */
+/** The line the traffic lights, the sidebar toggle and the Bot pill share: the centre of Chrome's 54x16 button box at y=11 (chrome-visual-002), 19px from the top. Mirrored by --top-rail-cy in structure.css; frame.test checks both. */
 export const TOP_RAIL_CENTRE = 19
 /** Lights' top inset: puts the 14px buttons' centre on TOP_RAIL_CENTRE. */
 export const TRAFFIC_Y = TOP_RAIL_CENTRE - TRAFFIC_BUTTON / 2 // 12

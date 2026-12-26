@@ -6,8 +6,8 @@
 
 /** Page names as the Settings page list shows them (desktop lib/nav.ts SETTINGS_PAGES keys). */
 export const SETTINGS_PAGE_LABELS = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', backends: 'Serving', models: 'Models', tools: 'Tools', safety: 'Safety', connections: 'Connections', integrations: 'Integrations', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
-  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
+  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', tools: 'Tools', safety: 'Safety', connections: 'Connections', integrations: 'Integrations', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
+  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/server': 'Server & logs',
 } as const
 export type SettingsPageId = keyof typeof SETTINGS_PAGE_LABELS
 
@@ -30,9 +30,9 @@ export const SETTINGS_WHERE = {
   meetings: ['connections', 'Meetings'],
   voice: ['voice'],
   skills: ['connections', 'Skills'],
-  phoneAlerts: ['connections', 'Phone alerts'],
+  phoneAlerts: ['general', 'Phone alerts'],
   devices: ['connections', 'Paired devices'],
-  browser: ['general', 'Tabs browser'],
+  browser: ['browser'],
   advanced: ['advanced'],
   webhooks: ['advanced', 'Let other apps start routines'],
   context: ['advanced/tuning', 'Context', 'dev'],

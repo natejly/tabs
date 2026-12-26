@@ -44,11 +44,11 @@ export function ModelDefaults({ save }: { save: Save }) {
       {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your main model', settings.model], ['Your background model', settings.reviewerModel]] as const).map(([name, id]) => (
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{t('{name} ({v1}) is not on your ChatGPT plan, so it is billed to your API key.', { name, v1: label(id) })}</Banner>
       ))}
-      <SettingRow setting="models.default" label={t('Main model')} desc={t('Used by every Bot that doesn\'t have its own model. Change a Bot\'s own model in its settings.')}>
+      <SettingRow setting="models.default" label={t('Main model')} desc={t('For every Bot without its own model.')}>
         {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label={t('Main model')} onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       {own > 0 && <p className="hint">{own === 1 ? t('1 Bot uses its own model.') : `${own} Bots use their own model.`}</p>}
-      <SettingRow setting="models.reviewer" label={t('Background model')} desc={t('Does small jobs: titles, safety checks and the status line.')}>
+      <SettingRow setting="models.reviewer" label={t('Background model')} desc={t('Titles, safety checks and the status line.')}>
         {(id) => (list ? <ModelPicker id={id} label={t('Background model')} value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: t('Automatic (matches your provider)') }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       <LocalFallbackHint feature="background" />
@@ -86,7 +86,7 @@ export function ModelEngines({ save }: { save: Save }) {
 /** Models page: which server runs models on this Mac. It decides where local models run, so everyone sees it. */
 export function LocalModels() {
   const { reload } = useProviders()
-  return <Sec title={t('Models on this Mac')}><LocalBackends reload={reload} /></Sec>
+  return <Sec title={t('Local models')}><LocalBackends reload={reload} /></Sec>
 }
 
 /** Connect: Claude plan, ChatGPT plan and API keys, then (Dev mode) models on this Mac. */
@@ -143,7 +143,7 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
       </div>
       {pasteUrl && st.kind !== 'connected' && <ChatGptPaste url={pasteUrl} onDone={() => { setPasteUrl(null); void load().then(providersChanged) }} onCancel={() => { setPasteUrl(null); void load() }} />}
       {billingShown(st, openaiKey) && (
-        <SettingRow setting="models.plan-fallback" label={t('If my ChatGPT plan runs out')} desc={t('Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.')}>
+        <SettingRow setting="models.plan-fallback" label={t('If my ChatGPT plan runs out')} desc={t('Using your API key bills the key.')}>
           {(id) => (
             <select id={id} value={settings.planOnly === true || settings.planFallback === false ? 'stop' : 'key'} onChange={(e) => { setNote(null); patchSettings(e.target.value === 'stop' ? { planFallback: false, planOnly: true } : { planFallback: true, planOnly: false }).catch((x) => setNote(shownError(errText(x), devMode))) }}>
               <option value="key">{t('Use my API key')}</option>
@@ -179,14 +179,13 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   }
   const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
   return (
-    <Field setting="models.local-backend" label={`Models on ${instance?.name ?? 'the server'}`}>
+    <Field setting="models.local-backend" label={t('Model server on {name}', { name: instance?.name ?? 'the server' })}>
       {(id) => (
         <>
-          <select id={id} aria-label={`Models on ${instance?.name ?? 'the server'}`} value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
+          <select id={id} aria-label={t('Model server on {name}', { name: instance?.name ?? 'the server' })} value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
             {!rows && <option value="">{t('Checking…')}</option>}
             {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
           </select>
-          <span className="hint">{t('Local models run on whichever of these servers is running on this Mac.')}</span>
           {active === 'openai-compat' && (
             <>
               <Select label={t('Preset')} value={presetFor(url)} options={HOSTED_PRESETS.map((p) => ({ value: p.id, label: t(p.label) }))} onChange={(v) => setUrl(applyPreset(v, url))} />
@@ -249,7 +248,7 @@ function RemoteOnlyRow() {
   useEffect(() => { void window.desktop.getRemoteOnly?.().then(setOn).catch(() => setOn(false)) }, [])
   if (on === null) return null
   return (
-    <SettingRow setting="health.remote-only" label={t('Use only the paired server')} desc={t('Never start or fall back to this Mac\'s own server. If the paired server is down, Tabs keeps retrying. Applies the next time Tabs starts.')}>
+    <SettingRow setting="health.remote-only" label={t('Use only the paired server')} desc={t('Never start a server on this computer. Applies at next start.')}>
       {() => <Switch label={t('Use only the paired server')} checked={on} onChange={(v) => { setOn(v); void window.desktop.setRemoteOnly!(v) }} />}
     </SettingRow>
   )

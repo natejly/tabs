@@ -458,7 +458,7 @@ const chromeimport: PluginManifest = {
   name: 'Chrome logins',
   icon: 'key',
   version: '1.0.0',
-  description: "Copy the logins of sites you choose from your Mac's Chrome into a Bot's browser",
+  description: "Copy the logins of sites you choose from your Chrome into a Bot's browser",
   // The owner's flow lives on the Bot's Computer tab; the Bot has no tools here and nothing to turn on.
   hidden: true, suggestable: false, ambient: true, defaultEnabled: false,
   capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged

@@ -3888,7 +3888,7 @@
  "Tabs is available.": "Tabs が利用できます。",
  "Tabs is ready to install.": "Tabs をインストールする準備ができました。",
  "Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.": "Tabs はデフォルトのブラウザです。他のアプリからのリンクは、開いているチャットにブラウザタブとして開きます。",
- "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.": "Tabs はチャット、ファイル、キーをお使いのコンピュータに保管します。選んだモデルプロバイダに送った内容だけが外に出ます。iPhone アプリは「接続」からこの Mac とペアリングします。",
+ "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this computer from Connections.": "Tabs はチャット、ファイル、キーをお使いのコンピュータに保管します。選んだモデルプロバイダに送った内容だけが外に出ます。iPhone アプリは「接続」からこのコンピュータとペアリングします。",
  "Tabs only (no plugins, apps or MCP servers)": "Tabs のみ(プラグイン、アプリ、MCP サーバなし)",
  "Tabs profile": "Tabs プロファイル",
  "Tabs signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs & Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.": "Tabs は、ご自身の Google Cloud OAuth クライアントでサインインします。Google Cloud コンソールで API とサービス → 認証情報 → 認証情報を作成 → OAuth クライアント ID を開き、アプリケーションの種類にデスクトップ アプリを選んで、ID とシークレットをここに貼り付けます。",

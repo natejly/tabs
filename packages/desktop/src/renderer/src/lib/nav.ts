@@ -1,4 +1,5 @@
 import { msg } from '../../../shared/i18n'
+import { macHost } from '../../../shared/platformWords'
 import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
@@ -7,7 +8,7 @@ export type View = (typeof VIEWS)[number] | 'site'
 
 /** The Settings nav groups, in T3 Code's order and grouping, over the pages Tabs has. `heading` false: T3 leaves the heading out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
-  { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice', 'snapshots'] },
+  { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'browser', 'shortcuts', 'voice', 'snapshots'] },
   { label: msg('Agents'), heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
   { label: msg('Connections'), heading: true, pages: ['backends', 'connections', 'integrations'] },
   { label: msg('More'), heading: false, pages: ['advanced', 'labs', 'about'] },
@@ -15,14 +16,14 @@ export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages:
 ]
 
 /** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
-export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'integrations', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'tools', 'safety', 'connections', 'integrations', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
 
 /** Settings pages for this mode. Dev mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {
-  return SETTINGS_PAGES.filter((p) => advanced || !ADVANCED_PAGES.includes(p))
+  return SETTINGS_PAGES.filter((p) => (advanced || !ADVANCED_PAGES.includes(p)) && (p !== 'snapshots' || macHost())) // SnapShots needs the Mac helper
 }
 
 /** Page to render: a listed page (a retired id from a stored selection counts as its new page), else General. */

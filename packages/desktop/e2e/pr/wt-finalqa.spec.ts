@@ -51,10 +51,10 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({
   await expect(page.getByRole('radiogroup', { name: 'Autonomy level' })).toBeVisible()
   await openSettingsPage(page, 'Agent tuning') // Prompt size became the Context preset
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Engines & plugins')
   await shot(page, 'settings-dev')
 
-  await openSettingsPage(page, 'Engines & Macs') // built-in features
+  await openSettingsPage(page, 'Engines & plugins') // built-in features
   await page.getByRole('button', { name: /^Meetings/ }).click()
   const trans = page.getByLabel('Transcription', { exact: true })
   await expect(trans).toBeVisible()

@@ -2,7 +2,7 @@
 
 [Guide](README.md) · Previous: [browser](browser.md) · Next: [coding](coding.md)
 
-**Settings > General > Browser > Import from Chrome…** (also on the setup page) brings your browsing into Tabs: sign-ins (cookies), passwords, bookmarks with their folders, and the last 90 days of history. Pick the browser, the profile and what to bring; **Count what is there** shows how much there is first. It stays on this computer, out of sync and backups, and Bots never get it. Open tabs and extensions do not come over.
+**Settings > Browser > Import from Chrome…** (also on the setup page) brings your browsing into Tabs: sign-ins (cookies), passwords, bookmarks with their folders, and the last 90 days of history. Pick the browser, the profile and what to bring; **Count what is there** shows how much there is first. It stays on this computer, out of sync and backups, and Bots never get it. Open tabs and extensions do not come over.
 
 Import again whenever you like: nothing doubles. If a part cannot be read, Tabs names it and keeps what you had. **Remove imported data** takes it all out again and leaves the other browser alone.
 

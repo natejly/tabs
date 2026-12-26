@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { backdropFor, vibrancyMaterial } from '../main/frame'
 
 const css = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const [glass, styles, openbot] = [css('glass.css'), css('styles.css'), css('openbot.css')]
+const [glass, styles, structure] = [css('glass.css'), css('styles.css'), css('structure.css')]
 
 test('under html.vibrant the frame (.app) is a tint over the vibrancy, not a solid fill, in both themes', () => {
   assert.match(glass, /html\.vibrant \.app\s*\{\s*background:\s*color-mix\(in oklab,\s*var\(--glass-rail-bg\)\s*var\(--frame-tint\),\s*transparent\)/)
@@ -14,7 +14,7 @@ test('under html.vibrant the frame (.app) is a tint over the vibrancy, not a sol
   for (const t of tints) assert.ok(t >= 52 && t <= 70, `--frame-tint ${t}% stays translucent and above the contrast floor`)
   // nothing between the frame and the vibrancy paints a solid fill: rail, window row and body stay clear
   for (const sel of ['\\.rail', '\\.window-row', '\\.app-body', '#top-rail-slot']) {
-    for (const m of (glass + openbot).matchAll(new RegExp(`(^|[},\\s])${sel}\\s*\\{([^}]*)\\}`, 'g'))) assert.doesNotMatch(m[2]!, /background:\s*var\(--(bg|surface|glass-rail-bg)/, `${sel} must not cover the vibrancy`)
+    for (const m of (glass + structure).matchAll(new RegExp(`(^|[},\\s])${sel}\\s*\\{([^}]*)\\}`, 'g'))) assert.doesNotMatch(m[2]!, /background:\s*var\(--(bg|surface|glass-rail-bg)/, `${sel} must not cover the vibrancy`)
   }
 })
 

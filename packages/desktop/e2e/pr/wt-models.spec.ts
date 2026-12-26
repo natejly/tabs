@@ -8,7 +8,7 @@ test('Models settings has provider keys; Engines has a models-on-this-Mac picker
   await expect(page.getByRole('group', { name: 'Anthropic' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'OpenAI' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Fireworks' })).toBeVisible()
-  await openSettingsPage(page, 'Engines & Macs') // the local backend moved to the Dev engines page
+  await openSettingsPage(page, 'Engines & plugins') // the local backend moved to the Dev engines page
   const backend = page.getByLabel('Models on this Mac')
   await expect(backend).toBeVisible()
   await expect(backend.locator('option', { hasText: 'Ollama' })).toBeAttached()
