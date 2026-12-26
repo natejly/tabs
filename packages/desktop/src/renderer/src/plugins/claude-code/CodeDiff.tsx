@@ -53,6 +53,8 @@ export const SPLIT_MIN = 640
 const BODY_LINES = 400
 const LINE_MAX = 600 // a minified line would stall the tokenizer
 const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : ' ')
+/** The row's own class. `ctx` and `empty` are global classes elsewhere (the context dial, the empty note), so a plain row carries none and a blank half has its own name. */
+const rowClass = (k: DiffLine['kind'] | undefined) => (!k ? ' cd-blank' : k === 'ctx' ? '' : ` ${k}`)
 
 function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; layout: Layout; hl: typeof import('../../lib/highlight') | null; hits: Set<number>; cur: number }) {
   const lang = langOf(f.path)
@@ -65,13 +67,13 @@ function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; lay
   const rows = useMemo(() => (layout === 'split' && !oneSide ? toSplit(p.lines) : []), [layout, oneSide, p.lines])
   const ex = useContext(ExtraCtx)
   if (layout === 'stacked' || oneSide) {
-    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <Fragment key={i}><div data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${marked(l)}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}>{ex?.pick && l.no !== undefined && l.kind !== 'hunk' && l.kind !== 'meta' && <Button size="sm" variant="ghost" className="cd-add" icon="plus" aria-label={`Comment on line ${l.no}`} onClick={() => ex.pick!(f.path, l)} />}<span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>{ex?.render(f.path, l)}</Fragment>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
+    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <Fragment key={i}><div data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line${rowClass(l.kind)}${marked(l)}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}>{ex?.pick && l.no !== undefined && l.kind !== 'hunk' && l.kind !== 'meta' && <Button size="sm" variant="ghost" className="cd-add" icon="plus" aria-label={`Comment on line ${l.no}`} onClick={() => ex.pick!(f.path, l)} />}<span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>{ex?.render(f.path, l)}</Fragment>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
   }
-  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}${marked(l)}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
+  const cell = (l: DiffLine | undefined) => <div className={`cd-cell${rowClass(l?.kind)}${marked(l)}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
   return (
     <div className="cd-patch cd-split" tabIndex={0}>
       <div className="cd-split-in">
-        {rows.map((r, i) => r.span ? <div key={i} className={`cd-line ${r.span.kind}`}>{r.span.text}</div> : <Fragment key={i}><div className="cd-srow">{cell(r.left)}{cell(r.right)}</div>{ex && (r.right ?? r.left) && ex.render(f.path, (r.right ?? r.left)!)}</Fragment>)}
+        {rows.map((r, i) => r.span ? <div key={i} className={`cd-line${rowClass(r.span.kind)}`}>{r.span.text}</div> : <Fragment key={i}><div className="cd-srow">{cell(r.left)}{cell(r.right)}</div>{ex && (r.right ?? r.left) && ex.render(f.path, (r.right ?? r.left)!)}</Fragment>)}
         {(p.cut || f.cut) && <div className="cd-line meta">{t('… more lines not shown (partial patch)')}</div>}
       </div>
     </div>

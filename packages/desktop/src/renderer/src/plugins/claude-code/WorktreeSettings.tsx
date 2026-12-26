@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { schemaPatch } from '../SchemaSettings'
 import { SettingRow } from '../../pages/settingRow'
-import { Banner, Button, Select, Switch } from '../../ui'
+import { askConfirm, Banner, Button, Select, Switch } from '../../ui'
 import { ModelField } from '../../components/ModelSelect'
 import { codeApi } from './api'
 import { useSavedConfig } from './codeConfig'
@@ -252,19 +252,28 @@ function RepoWorktree({ repo, save }: { repo: CodeRepo; save: (f: (r: CodeRepo) 
   )
 }
 
-/** "Delete now": preview what the rules would remove, run them, and read the last report (removed, kept and why, orphaned). */
+/** "Delete now": name what the rules would remove and ask, then run them, and read the last report (removed, kept and why, orphaned). */
 function CleanNow() {
   const [rep, setRep] = useState<CodeCleanupReport | null>(null)
   const [busy, setBusy] = useState<'dry' | 'run' | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { void codeApi.cleanupReport().then(setRep).catch(() => {}) }, [])
   const run = async (dry: boolean) => { setBusy(dry ? 'dry' : 'run'); setErr(null); try { setRep(await codeApi.cleanupRun(dry)) } catch (e) { setErr(errText(e)) } finally { setBusy(null) } }
+  const ask = async () => {
+    setBusy('run'); setErr(null)
+    try {
+      const { removed } = await codeApi.cleanupRun(true)
+      const body = <div className="stack gap-1">{removed.slice(0, 10).map((r) => <span key={r.id} className="mono pre-wrap">{r.path}</span>)}{removed.length > 10 && <span className="hint">{t('and {n} more', { n: removed.length - 10 })}</span>}</div>
+      if (removed.length && !(await askConfirm({ title: removed.length === 1 ? t('Delete this worktree?') : t('Delete {n} worktrees?', { n: removed.length }), body, confirmLabel: t('Delete'), danger: true }))) return
+      await run(false)
+    } catch (e) { setErr(errText(e)) } finally { setBusy(null) }
+  }
   return (
     <SettingRow setting="coding.cleanup-now" label={t('Clean up now')} desc={t('Runs the rules once. Preview removes nothing.')} block>
       <div className="stack gap-2">
         <div className="row gap">
           <Button type="button" size="sm" loading={busy === 'dry'} onClick={() => void run(true)}>{t('Preview')}</Button>
-          <Button type="button" size="sm" variant="danger" loading={busy === 'run'} onClick={() => void run(false)} data-testid="wt-clean-now">{t('Delete now')}</Button>
+          <Button type="button" size="sm" loading={busy === 'run'} onClick={() => void ask()} data-testid="wt-clean-now">{t('Delete now')}</Button>
         </div>
         {err && <Banner kind="error">{err}</Banner>}
         {rep && (

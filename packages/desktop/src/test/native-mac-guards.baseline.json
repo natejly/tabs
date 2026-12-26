@@ -122,7 +122,6 @@
   "plugins/claude-code/tab/MediaRow.tsx": 2,
   "plugins/claude-code/tab/ModelPicker.tsx": 1,
   "plugins/claude-code/tab/PlainMarkdown.tsx": 1,
-  "plugins/claude-code/tab/PrChip.tsx": 1,
   "plugins/claude-code/tab/PullRequests.tsx": 1,
   "plugins/claude-code/tab/ReviewChips.tsx": 1,
   "plugins/claude-code/tab/ScratchActions.tsx": 1,

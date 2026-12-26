@@ -5,7 +5,7 @@ import { connectionStep, planEntryToast, planNoticeEvent } from '../renderer/src
 import { visibleEntry } from '../renderer/src/lib/visibility'
 
 const NOW = 1_000_000
-const ctx = { viewed: true, startedAt: NOW - 60_000, dev: false, canRetry: true }
+const ctx = { viewed: true, inChat: false, startedAt: NOW - 60_000, dev: false, canRetry: true }
 const entry = (body: Entry['body'], over: Partial<Entry> = {}): Entry => ({ seq: 1, updatedSeq: 1, entryId: 'e1', agentId: 'a', sessionId: 's', body, createdAt: NOW - 1000, ...over })
 
 test('a status notice is a toast, an inline one is not', () => {
@@ -26,6 +26,10 @@ test('history, replays and chats off screen never toast', () => {
   assert.equal(planEntryToast(entry(n.body, { createdAt: NOW - 120_000 }), ctx, NOW), null)
   assert.equal(planEntryToast(entry(n.body, { createdAt: NOW - 40_000 }), ctx, NOW), null)
   assert.equal(planNoticeEvent({ agentId: 'a', sessionId: 's', key: 'k', text: 'x' }, false), null)
+})
+
+test('a failure whose line is on screen in the chat is no toast as well', () => {
+  assert.equal(planEntryToast(entry({ kind: 'error', message: 'Out of credit' }), { ...ctx, inChat: true }, NOW), null)
 })
 
 test('an error toast offers Try again for a generic failure and Open settings for a missing background model', () => {

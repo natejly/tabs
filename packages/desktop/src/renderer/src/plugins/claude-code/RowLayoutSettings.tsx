@@ -35,9 +35,9 @@ export function RowLayoutSettings() {
     try { await api.patchSettings(schemaPatch('claude-code', 'rowLayout', JSON.stringify(next))) } catch (e) { setLayout(was); setErr(errText(e)) }
   }
   return (
-    <div data-testid="row-layout" style={{ display: 'contents' }}>
+    <>
       <SettingRow setting="coding.row-layout" label={t('Session row layout')} desc={t('What each row shows and on which line.')} block>
-      <div className="stack gap-2">
+      <div className="stack gap-2 grow row-layout">
       <div className="row"><Button variant="ghost" size="sm" onClick={() => void save(DEFAULT_ROW_LAYOUT)}>{t('Reset')}</Button></div>
       {ROW_LINES.map((line) => (
         <div key={line} className="stack gap-1" data-line={line}>
@@ -61,6 +61,6 @@ export function RowLayoutSettings() {
       </div>
       </SettingRow>
       {err && <Banner kind="error">{err}</Banner>}
-    </div>
+    </>
   )
 }

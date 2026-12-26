@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ACCENTS, THEMES, contrast, themeById } from '@boathouse/protocol'
 import { appearanceVars, blend, contrastVars, glassVars, scopedTheme, systemAccentOn, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
+import { TABS_BLUE } from '../shared/glassAccent'
 
 const dark = themeById('dark'), light = themeById('light')
 
@@ -36,6 +37,23 @@ test('a chosen accent uses the variant for the theme base, with a readable fg', 
   assert.match(themeVars(dark, 'blue')['--accent-soft'], new RegExp(`${ACCENTS.blue.d[0]} 9%`))
   assert.equal(themeVars(light, 'ink')['--accent'], light.t.accent, "'ink' is the old near-black accent")
   assert.equal(themeVars(light, 'system')['--accent-fg'], 'var(--accent-sys-fg, #ffffff)')
+})
+
+test('filled buttons: the text on them keeps 4.5:1 for every accent and theme, at rest and under the pointer; --accent itself is unchanged', () => {
+  for (const def of [light, dark]) for (const id of Object.keys(ACCENTS) as (keyof typeof ACCENTS)[]) {
+    const v = themeVars(def, id)
+    assert.equal(v['--accent-fill-fg'], '#ffffff')
+    for (const k of ['--accent-fill', '--accent-fill-hover']) assert.ok(contrast('#ffffff', v[k]!) >= 4.5, `${def.id} ${id} ${k}: ${contrast('#ffffff', v[k]!).toFixed(2)}`)
+  }
+  const sys = themeVars(light, 'default')
+  assert.equal(sys['--accent-fill'], `var(--glass-sys-accent, ${TABS_BLUE})`, 'the same blue as Send and the bubbles')
+  assert.ok(contrast('#ffffff', TABS_BLUE) >= 4.5)
+  assert.equal(sys['--accent'], 'var(--accent-sys, #007aff)')
+  for (const def of THEMES.filter((x) => x.id !== 'light' && x.id !== 'dark')) {
+    const v = themeVars(def, 'default')
+    if (!v['--accent-fill']!.startsWith('#')) continue // takes the system pair, tested above
+    assert.ok(contrast(v['--accent-fill-fg']!, v['--accent-fill']!) >= 4.5, `${def.id}: ${contrast(v['--accent-fill-fg']!, v['--accent-fill']!).toFixed(2)}`)
+  }
 })
 
 test('the system accent: default in Dark and Light, explicit everywhere, never for ink or a swatch (NM-004)', () => {

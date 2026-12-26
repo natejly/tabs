@@ -27,7 +27,7 @@
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   /* ---------- colour swatches ---------- */
   html:not([data-motion-off]):not([data-lowfx]) .ed .crew-swatch { transition: scale 180ms var(--ease-out); }
-  html:not([data-motion-off]):not([data-lowfx]) .ed .crew-swatch:hover { scale: 1.12; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ed .crew-swatch, .swatches .swatch):hover { scale: 1.12; }
 
   /* ---------- the glyph of an icon-only button answers: it grows, or does what it says. The pose holds; nothing loops. ---------- */
   html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .send, .cshell-icon, .rail-nav .rail-tile) > svg[data-icon],

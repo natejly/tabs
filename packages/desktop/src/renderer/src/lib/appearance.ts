@@ -1,4 +1,5 @@
 import { INK_APP, WHITE } from './artColors'
+import { TABS_BLUE } from '../../../shared/glassAccent'
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
@@ -40,6 +41,11 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
     const pref = def.base === 'dark' ? INK : WHITE
     v['--accent-fg'] = contrast(pref, a[0]) >= 4.5 ? pref : pref === INK ? WHITE : INK // the swatch must stay readable under its own label
   }
+  // Filled buttons take the blue of Send and the owner's bubbles, never the raw system accent (white text on #007aff is 4.0:1). A picked swatch uses its dark half in both modes, as glassVars does; a named theme keeps its own tested pair.
+  const picked = a ? ACCENTS[accent as keyof typeof ACCENTS].l : undefined
+  v['--accent-fill'] = picked?.[0] ?? (sys ? `var(--glass-sys-accent, ${TABS_BLUE})` : v['--accent']!)
+  v['--accent-fill-hover'] = picked?.[1] ?? (sys ? 'color-mix(in srgb, var(--accent-fill) 88%, #000)' : v['--accent-hover']!)
+  v['--accent-fill-fg'] = picked ? WHITE : sys ? 'var(--glass-sys-on-accent, #ffffff)' : v['--accent-fg']!
   // NM-003: controls have a bezel, not a 3:1 outline. The 3:1 colour stays as --control-border-hc and returns under prefers-contrast: more / html.hi-contrast (styles.css).
   v['--control-border-hc'] = controlBorder(def.t); v['--control-border'] = 'var(--control-bezel)'
   if (def.id === 'dark' || def.id === 'light') { v['--text'] = 'var(--label)'; v['--border'] = 'var(--sys-separator)' } // alpha labels and separators from macOS (NM-003); the hex stays the fallback in def.t and for contrast maths

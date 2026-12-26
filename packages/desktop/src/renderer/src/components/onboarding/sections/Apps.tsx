@@ -5,6 +5,7 @@ import { Banner, Button } from '../../../ui'
 import { t } from '../../../../../shared/i18n'
 import { AppIcon } from '../../apps/AppIcon'
 import { ConnectButton } from '../../apps/ConnectButton'
+import { skillBlurb } from '../../../lib/skillText'
 import { connectableApps } from '../appsList'
 import { createShared } from './shared'
 import type { SetupSection } from './types'
@@ -27,10 +28,10 @@ function Body({ onDone, onLeave }: { onDone(): void; onLeave?(): void }) {
             {rows.map((r) => (
               <li key={r.id} className="sec-app" data-app={r.id}>
                 <AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />
-                <span className="sec-app-text"><b>{r.name}</b><span className="sec-note">{r.account?.label ?? r.description}</span></span>
+                <span className="sec-app-text"><b>{r.name}</b><span className="sec-note">{r.account?.label ?? skillBlurb(r.description)}</span></span>
                 {r.state === 'ready' ? <span className="sec-ok">{t('Connected')}</span>
                   : r.connect?.kind === 'open' ? <Button size="sm" aria-label={`${t('Connect')} ${r.name}`} onClick={() => { const c = r.connect; if (c?.kind === 'open') open(c.target === 'app' ? `connect:${r.id}` : c.target) }}>{r.connect.label ?? t('Connect')}</Button>
-                    : <ConnectButton row={r} onChanged={() => void list.refresh()} onOpenApp={() => open(`connect:${r.id}`)} />}
+                    : <ConnectButton quiet row={r} onChanged={() => void list.refresh()} onOpenApp={() => open(`connect:${r.id}`)} />}
               </li>
             ))}
           </ul>

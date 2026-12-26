@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Interface-language tooling (docs/i18n.md).
 //   node scripts/i18n.mjs check              fail on new hard-coded text (the ratchet) or a stale source catalog
-//   node scripts/i18n.mjs extract            rewrite packages/desktop/i18n/en.json (every t()/tn()/msg() message)
+//   node scripts/i18n.mjs extract            rewrite packages/desktop/i18n/en.json (every t()/tn()/msg() message) and drop translations of messages that are gone
 //   node scripts/i18n.mjs release-check     fail when any shipped locale lacks a key of en.json (the top-up before a release; between releases a gap shows English)
 //   node scripts/i18n.mjs baseline           record today's counts as the new ceiling (only ever lower it)
 //   node scripts/i18n.mjs codemod <files..>  wrap hard-coded text in t() (then run extract and baseline)
@@ -71,7 +71,12 @@ if (cmd === 'check') {
   if (bad.length) { console.error(bad.join('\n') + '\nTranslate the missing keys into every shipped locale before releasing.'); process.exit(1) }
   console.log('i18n release-check ok')
 } else if (cmd === 'extract') {
-  write(CATALOG, catalog()); console.log(`wrote ${rel(CATALOG)}: ${Object.keys(catalog()).length} messages`)
+  const en = catalog(), dir = join(desk, 'src/shared/locales')
+  write(CATALOG, en); console.log(`wrote ${rel(CATALOG)}: ${Object.keys(en).length} messages`)
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) {
+    const cat = readJson(join(dir, f), {}), kept = Object.fromEntries(Object.entries(cat).filter(([k]) => k in en)), gone = Object.keys(cat).length - Object.keys(kept).length
+    if (gone) { writeFileSync(join(dir, f), JSON.stringify(kept, null, 1) + '\n'); console.log(`${f}: dropped ${gone} unused`) }
+  }
 } else if (cmd === 'baseline') {
   const base = readJson(BASELINE, null), now = counts()
   if (base) for (const [f, n] of Object.entries(now)) if (n > (base[f] ?? 0) && !args.includes('--force')) { console.error(`${f} would raise its ceiling (${base[f] ?? 0} -> ${n}); fix it or pass --force`); process.exit(1) }

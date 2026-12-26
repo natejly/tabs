@@ -1,5 +1,5 @@
 import type { UsageLimitAccount, UsageLimitsResponse, UsageResetOutcome } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { PlanBars } from '../components/PlanBars'
 import { paceText } from '../lib/planBars'
@@ -35,7 +35,7 @@ function Credits({ a, onDone }: { a: UsageLimitAccount; onDone(msg: string): voi
 }
 
 /** Usage > Limits: every signed-in plan's quota windows in one list. The same account shows once; Cursor and Grok are read from their CLI's status text and marked unverified in Dev mode. */
-export function UsageLimits() {
+export function UsageLimits({ again }: { /** Counts presses of the page's Refresh: a new one reads every plan again. */ again: number }) {
   const { devMode } = useApp()
   const [rep, setRep] = useState<UsageLimitsResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -44,10 +44,11 @@ export function UsageLimits() {
     setError(null)
     try { setRep(await api.usageLimits(refresh)) } catch (e) { setError(e) }
   }, [])
-  useEffect(() => { void load() }, [load])
+  const seen = useRef(again)
+  useEffect(() => { const pressed = again !== seen.current; if (pressed) setRep(null); void load(pressed) }, [load, again])
   return (
     <section className="sec u-card" aria-label={t('Plan limits')}>
-      <h2 className="sec-title">{t('Plan limits')} <Button type="button" size="sm" variant="ghost" onClick={() => { setRep(null); void load(true) }}>{t('Refresh')}</Button></h2>
+      <h2 className="sec-title">{t('Plan limits')}</h2>
       <ErrorBanner error={error} onRetry={() => void load()} />
       {note && <p className="hint" role="status">{note}</p>}
       {rep?.notices?.map((n) => <p key={n} className="hint">{n}</p>)}

@@ -65,7 +65,7 @@ test('page toolbar (the rail, one row): the address is the Open box (click and �
   }
   await expect(sheet.locator('.hos-note')).toHaveCount(1)
   await expect(sheet.locator('.hos-note')).toContainText('uses its own browser and never sees your passwords. Take it back any time.')
-  await expect(sheet.locator('.hos-hint')).toHaveText('Copies only this site’s login. It stays on this Mac.')
+  await expect(sheet.locator('.hos-hint')).toHaveText('Copies only this site’s login. It stays on this computer.')
   await sheet.getByRole('button', { name: 'Hand off' }).click({ trial: true })
   await sheet.getByRole('button', { name: 'Cancel' }).click()
   await expect(sheet).toHaveCount(0)

@@ -16,6 +16,6 @@ export function changeField(a: string, b: string): { label: string; value: strin
 /** The thing could not be resolved or the edit does not apply: still show the id (and why) so nothing is hidden. */
 export const unavailable = (noun: string, id: string, why?: string): Presentation => ({
   title: `Details unavailable for 1 ${noun}?`,
-  warning: "Couldn't confirm what this will change. Check the id below before approving.",
+  warning: "Couldn't confirm what this will change. Check the id in Details before you approve.",
   fields: [{ label: 'Details', value: why ? `${id} (${why})` : id }],
 })

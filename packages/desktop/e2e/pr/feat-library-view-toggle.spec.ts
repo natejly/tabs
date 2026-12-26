@@ -7,8 +7,8 @@ deleteBotsItCreates()
 
 const SHOTS = process.env.LIBRARY_VIEW_SHOTS // set by the author to save screenshots of both layouts
 
-// Library layouts: Canvas (equal-height cards) and List (folders and files); the choice sticks; the .doc without a thumbnail shows the type icon.
-test('library toggles between Canvas and List, and List walks folders and opens files', async ({ page, env }, info) => {
+// Library layouts: Grid (equal-height cards) and List (folders and files); the choice sticks; the .doc without a thumbnail shows the type icon.
+test('library toggles between Grid and List, and List walks folders and opens files', async ({ page, env }, info) => {
   test.skip(info.project.name.startsWith('small'), 'the Library and the chat share the screen only in the large window; the small one shows the Stage over the chat') // library.ts helpers assume the composer is visible
   const h = { authorization: `Bearer ${env.token}` }
   const bot = await (await fetch(`${env.url}/api/agents`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'View Bot' }) })).json() as { id: string }
@@ -42,11 +42,11 @@ test('library toggles between Canvas and List, and List walks folders and opens 
   const pane = await openLibraryTab(page, 'View Bot')
   const shot = async (name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await expect(pane.locator('.lib-card-wait')).toHaveCount(0, { timeout: 60_000 }).catch(() => {}); await pane.page().waitForTimeout(600); await page.screenshot({ path: `${SHOTS}/${info.project.name}-${name}.png` }) } }
 
-  // Canvas is the default: cards only, every one the same height, the .doc with its type icon.
+  // Grid is the default: cards only, every one the same height, the .doc with its type icon.
   await expect(pane.locator('.lib-grid')).toBeVisible()
   await expect(pane.locator('.lib-lrows')).toHaveCount(0)
   await expect(pane.locator('.lib-folders-tree')).toHaveCount(0)
-  await expect(pane.getByRole('radio', { name: 'Canvas' })).toBeChecked()
+  await expect(pane.getByRole('radio', { name: 'Grid' })).toBeChecked()
   const cards = pane.locator('.lib-card')
   await expect(cards).toHaveCount(7) // every file, whatever its folder
   await expect(pane.locator('.lib-card', { hasText: 'view-old.doc' }).locator('.lib-fallback')).toBeVisible()
@@ -97,11 +97,11 @@ test('library toggles between Canvas and List, and List walks folders and opens 
   await again.locator('.lib-lmain', { hasText: 'view-inside.md' }).dblclick()
   await expect(page.locator('.viewer-head').last()).toBeVisible()
 
-  // Back in the Library, the breadcrumb returns to the top, and Canvas brings the cards back.
+  // Back in the Library, the breadcrumb returns to the top, and Grid brings the cards back.
   const lib = await openLibraryTab(page, 'View Bot')
   await lib.getByRole('button', { name: 'Files', exact: true }).click()
   await expect(lib.locator('.lib-lmain', { hasText: 'view-top.md' })).toBeVisible()
-  await lib.getByRole('radio', { name: 'Canvas' }).click()
+  await lib.getByRole('radio', { name: 'Grid' }).click()
   await expect(lib.locator('.lib-grid')).toBeVisible()
 
   // Naming in place: New note takes a typed name (the extension stays), Esc takes a new note back, a taken name becomes "(2)".

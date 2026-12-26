@@ -16,6 +16,10 @@
 .hp-name { flex: 1; min-width: 0; }
 .hp-use { color: var(--text-3); white-space: nowrap; }
 .hp-detail { padding: var(--s-1) var(--s-2); }
-.diag-table { width: 100%; border-collapse: collapse; font-size: var(--t-12); }
+.diag-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--t-12); } /* separate: a collapsed table drops the card's padding and round corners */
 .diag-table th { text-align: left; color: var(--text-3); font-weight: 500; padding: 4px 6px; }
 .diag-table td { padding: 4px 6px; border-top: var(--hairline) solid var(--border); vertical-align: middle; }
+.diag-table :is(th, td):first-child { padding-left: 0; }
+.diag-table :is(th, td):last-child { padding-right: 0; }
+.diag-table .diag-cmd { width: 100%; max-width: 0; } /* takes the free width and cuts there, instead of pushing the table wide */
+.diag-table:has(.diag-cmd) :is(th, td) { white-space: nowrap; }

@@ -27,7 +27,7 @@ import { openPanel, toggleStage, useStage } from '../lib/stage'
 import { replyOf, setLastReply } from '../lib/lastReply'
 import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
+import { Avatar, Banner, ChatIdentity, EmptyState, Tip, Button } from '../ui'
 import { Composer } from './Composer'
 import { ComposerBannerStack } from './ComposerBanners'
 import { useStreamActive, useViewActive } from './KeepAlive'
@@ -519,7 +519,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
         <div className="transcript-col" ref={col}>
           {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">{t('Show earlier messages')}</Button>}
           {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">{t('Load earlier messages')}</Button>}
-          {!loaded && <SkeletonList rows={4} />}
+          {!loaded && <div className="chat-loading" aria-busy="true" aria-label={t('Loading')}><span /><span /></div>}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {crew && loaded && !error && entries.length === 0 && <EmptyState title={t('No messages yet')} desc={t('Say something and the crew answers.')} />} {/* a Bot's chat greets; a crew room had a blank panel */}
           {foldCards(nodes.slice(0, qAt), docFlags.slice(0, qAt), docRow)}

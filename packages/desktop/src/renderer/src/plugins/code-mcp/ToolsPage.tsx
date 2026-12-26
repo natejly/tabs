@@ -41,7 +41,7 @@ const varsOf = (rows: ReturnType<typeof rowsOf>): NonNullable<McpForm['env']> =>
 /** Add or edit one server. Editing what runs voids the approval (the server says so on save). */
 function ServerDialog({ row, seed, onClose, onSaved }: { row?: McpRow; seed?: McpForm; onClose(): void; onSaved(): void }) {
   const { config } = useCodeConfig()
-  const [type, setType] = useState<'stdio' | 'http'>(row?.type ?? seed?.type ?? 'stdio')
+  const [type, setType] = useState<'stdio' | 'http'>(row?.type ?? seed?.type ?? 'http')
   const [name, setName] = useState(row?.name ?? seed?.name ?? '')
   const [command, setCommand] = useState(row?.command ?? seed?.command ?? '')
   const [args, setArgs] = useState((row?.args ?? seed?.args ?? []).join('\n'))
@@ -64,23 +64,24 @@ function ServerDialog({ row, seed, onClose, onSaved }: { row?: McpRow; seed?: Mc
   }
   const repos = config?.repos ?? []
   return (
-    <Modal title={row ? `Edit ${row.name}` : t('Add an MCP server')} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void save()}>{row ? t('Save') : t('Add')}</Button></>}>
+    <Modal title={row ? `Edit ${row.name}` : t('Add a custom server')} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void save()}>{row ? t('Save') : t('Add')}</Button></>}>
       <div className="stack gap">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-        {!row && <Segmented label={t('Kind')} value={type} options={[{ value: 'stdio', label: t('Command') }, { value: 'http', label: t('URL') }]} onChange={setType} />}
+        {!row && <Segmented label={t('Kind of server')} value={type} options={[{ value: 'http', label: t('Web address') }, { value: 'stdio', label: t('Local command') }]} onChange={setType} />}
         <Field label={t('Name')}>{(id) => <input id={id} value={name} disabled={!!row} placeholder={t('docs')} onChange={(e) => setName(e.target.value)} />}</Field>
         {type === 'stdio' ? (
           <>
             <Field label={t('Command')}>{(id) => <input id={id} value={command} placeholder={t('npx')} onChange={(e) => setCommand(e.target.value)} />}</Field>
-            <Field label={t('Arguments, one per line')}>{(id) => <textarea id={id} rows={3} value={args} onChange={(e) => setArgs(e.target.value)} />}</Field>
+            <Field label={t('Arguments (one per line)')}>{(id) => <textarea id={id} rows={3} placeholder={t('-y\nsome-mcp-server')} value={args} onChange={(e) => setArgs(e.target.value)} />}</Field>
+            <p className="hint">{t('Put keys and passwords in Environment variables below, not in the arguments.')}</p>
             <Field label={t('Environment variables')}><VarRows rows={env} onChange={setEnv} what="Variable" /></Field>
           </>
         ) : (
           <>
             <Field label={t('URL')}>{(id) => <input id={id} value={url} placeholder={t('https://example.com/mcp')} onChange={(e) => setUrl(e.target.value)} />}</Field>
             <Field label={t('Headers')}><VarRows rows={headers} onChange={setHeaders} what="Header" /></Field>
-            <Field label={t('OAuth client ID (only if the server needs one registered)')}>{(id) => <input id={id} value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
-            {clientId && <Field label={t('OAuth client secret')}>{(id) => <SecretSourceInput id={id} label={t('OAuth client secret')} value={clientSecret} onChange={setClientSecret} input={(p) => <input id={id} type="password" value={p.value} placeholder={row?.hasClientSecret ? t('Saved') : ''} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>}
+            <Field label={t('OAuth client ID (only if the server asks for one)')}>{(id) => <input id={id} value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
+            {clientId && <Field label={t('Client secret (optional)')}>{(id) => <SecretSourceInput id={id} label={t('Client secret')} value={clientSecret} onChange={setClientSecret} input={(p) => <input id={id} type="password" value={p.value} placeholder={row?.hasClientSecret ? t('Saved') : ''} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>}
           </>
         )}
         <p className="hint">{t('Write ${NAME}, ${NAME:-default} or ${env:NAME} to read a value from your environment when a session starts. A server naming an unset variable is left out.')}</p>

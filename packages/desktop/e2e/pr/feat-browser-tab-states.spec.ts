@@ -140,13 +140,15 @@ test('Hand to a Bot: right-click a tab, or drag it onto a Bot in the rail; both 
   const tab = page.locator('.bs-tab[data-kind="web"]').filter({ hasText: 'Shop' })
   await expect(tab).toBeVisible()
 
-  // The tab menu: Hand to <Bot>.
+  // The tab menu: Hand to…, then the Bot.
   await tab.click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Tab menu' })
   await expect(menu).toBeVisible()
-  await expect(menu.getByText('Hand to')).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Hand to…' }).click()
+  const hand = page.getByRole('menu', { name: 'Hand to' })
+  await expect(hand).toBeVisible()
   await shot('hand-menu')
-  await menu.getByRole('menuitem', { name: 'Bot 09' }).click()
+  await hand.getByRole('menuitem', { name: 'Bot 09' }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to Bot 09\?/ })
   await expect(sheet).toBeVisible() // never a silent hand-off
   await expect(sheet.getByLabel('Hand to')).toHaveValue(target.id)

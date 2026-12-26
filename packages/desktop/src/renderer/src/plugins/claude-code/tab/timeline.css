@@ -56,7 +56,7 @@ button.tl-row:hover { color: var(--text-2); }
 
 /* Turn fold */
 .tl-fold { border-bottom: var(--hairline) solid var(--border); padding: 4px 2px 8px; }
-.tl-foldbtn.ui-btn, .tl-foldbtn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0 4px; border-radius: var(--radius-sm); font: inherit; font-size: var(--t-13); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tl-foldbtn.ui-btn, .tl-foldbtn { display: inline-flex; align-items: center; min-height: 24px; gap: 4px; border: 0; background: none; padding: 0 4px; border-radius: var(--radius-sm); font: inherit; font-size: var(--t-13); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .tl-foldbtn:hover { color: var(--text); }
 .tl-foldbody { display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-2); }
 
@@ -71,9 +71,8 @@ button.tl-row:hover { color: var(--text-2); }
 .tl-agent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tl-agent-title { font-size: var(--t-12); font-weight: 500; }
 .tl-agent-line { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
-.tl-agent-model { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 45%; font-size: var(--t-11); color: var(--text-3); }
-.tl-agent-model.src-inherited, .tl-agent-model.src-input { color: var(--label-2); }
-.tl-agent-model.approx { font-style: italic; color: var(--label-2); }
+.tl-agent-model { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 45%; font-size: var(--t-11); color: var(--text-2); }
+.tl-agent-model.approx { font-style: italic; }
 .tl-agent-sub { font-size: var(--t-11); color: var(--text-3); line-height: var(--lh-2); }
 .tl-agent-sub.bad { color: var(--bad); }
 .tl-agent-time { flex: none; font-size: var(--t-12); color: var(--text-3); }
@@ -129,14 +128,6 @@ button.tl-row:hover { color: var(--text-2); }
 .tl-base { color: var(--text-2); }
 .tl-took { flex: none; font-size: var(--t-12); color: var(--text-3); }
 .tl-row:hover .tl-took, .tl-row:focus-visible .tl-took { display: none; }
-
-/* Lightbox */
-.cc-lb { z-index: 150; background: color-mix(in srgb, var(--bg) 94%, transparent); animation: none; grid-template-rows: auto 1fr; grid-template-columns: 1fr; padding: 0; outline: 0; }
-.cc-lb-bar { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); color: var(--text); font-size: var(--t-13); }
-.cc-lb-name { flex: 1; min-width: 0; }
-.cc-lb-img { place-self: center; max-width: min(94vw, 100%); max-height: calc(100vh - 72px); object-fit: contain; border-radius: var(--radius-md); background: var(--surface-2); grid-row: 2; }
-.cc-lb-nav.ui-btn { position: fixed; top: 50%; transform: translateY(-50%); }
-.cc-lb-nav.prev { left: var(--s-3); } .cc-lb-nav.next { right: var(--s-3); }
 
 /* Folded group: a compact strip; the lightbox has full size. */
 .tl-imgs.compact { align-items: center; gap: var(--s-1); }

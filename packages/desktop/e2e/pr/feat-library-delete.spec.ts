@@ -1,7 +1,8 @@
 import { expect, test } from '../fixtures'
+import { shotPath } from '../shot'
 import { openLibraryTab } from '../library'
 
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/details-after/library-delete'
+const SHOTS = shotPath('library-delete')
 const BOT = 'Bot 01'
 
 async function api(env: { url: string; token: string }, method: string, path: string, body?: unknown) {
@@ -48,7 +49,7 @@ test('Delete on a focused tile trashes it; Trash restores it, and Delete forever
   await lib(page).getByRole('button', { name: 'Restore' }).first().click()
   await expect(lib(page).getByText('extra-3.md')).toHaveCount(0)
   // delete forever: the confirm names the file, Cancel keeps it
-  await lib(page).getByRole('button', { name: 'Files', exact: true }).click()
+  await lib(page).getByRole('button', { name: 'Back to files', exact: true }).click()
   await tile(page, 'extra-4.md').locator('[data-lib-key]').focus()
   await page.keyboard.press('Backspace')
   await lib(page).getByRole('button', { name: 'Trash', exact: true }).click()

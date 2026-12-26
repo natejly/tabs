@@ -153,7 +153,7 @@ test('both composers: quiet at rest, accent border on file drag, same row order 
   await code.getByRole('textbox').blur()
   const codeIdle = await look(code)
   const codeH = (await code.boundingBox())!.height
-  expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toMatch(/^Message Claude Code: Enter queues, .*Esc interrupts$/)
+  expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toBe('Message Claude Code')
   const codeModel = (await code.getByTestId('ct-model').locator('.truncate').first().innerText()).trim()
   expect(codeModel, 'coding session keeps its own model').toMatch(/Opus/i)
   expect(`${botModel}|${codeModel}`, 'no raw model id').not.toMatch(/claude-|openai:/)

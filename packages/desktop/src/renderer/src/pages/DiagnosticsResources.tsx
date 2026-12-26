@@ -17,7 +17,7 @@ export function Spark({ values, label }: { values: number[]; label: string }) {
   if (values.length < 2) return <p className="hint">{t('Collecting samples (one every 30 seconds)…')}</p>
   const max = Math.max(...values, 1)
   const pts = values.map((v, i) => `${(i / (values.length - 1)) * 200},${38 - (v / max) * 36}`).join(' ')
-  return <svg role="img" aria-label={`${label}, highest ${Math.round(max)}`} viewBox="0 0 200 40" width="200" height="40" preserveAspectRatio="none"><polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" /></svg>
+  return <svg role="img" aria-label={`${label}, highest ${Math.round(max)}`} viewBox="0 0 200 40" width="100%" height="40" preserveAspectRatio="none"><polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" /></svg>
 }
 
 const THERMAL: Record<HostSignals['thermal'], string> = { unknown: 'Not reported', nominal: 'Normal', fair: 'Fair', serious: 'Serious (throttling)', critical: 'Critical (throttling hard)' }
@@ -67,7 +67,7 @@ export function Processes({ res }: { res: Reading }) {
               <tr key={g.category}><th colSpan={2} scope="colgroup">{d!.labels[g.category]} ({g.rows.length})</th><th className="tnum">{g.cpu}%</th><th className="tnum">{mbText(g.rssMb)}</th><th /></tr>,
               ...g.rows.map((p) => (
                 <tr key={p.pid}>
-                  <td className="tnum">{p.pid}</td><td><span className="truncate" style={{ display: 'block', maxWidth: 360 }} title={p.command}>{p.command}</span></td><td className="tnum">{p.cpu}%</td><td className="tnum">{mbText(p.rssMb)}</td>
+                  <td className="tnum">{p.pid}</td><td className="diag-cmd"><span className="truncate" style={{ display: 'block' }} title={p.command}>{p.command}</span></td><td className="tnum">{p.cpu}%</td><td className="tnum">{mbText(p.rssMb)}</td>
                   <td>{p.side === 'server' && p.category !== 'server' && (
                     <>
                       <Button size="sm" variant="ghost" onClick={() => void signal(p.pid, 'SIGINT', p.command)}>{t('Interrupt')}</Button>

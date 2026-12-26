@@ -88,6 +88,8 @@ export function Settings() {
 
   // Keyboard users start inside Settings, on the current page's nav item. Esc (in the Dialog) closes it; a field, menu or dialog that wants Esc keeps it.
   useEffect(() => { document.querySelector<HTMLElement>('.set-nav [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }) }, [])
+  // A page opened from search or a link shows its nav item, also in a short window.
+  useEffect(() => { document.querySelector('.set-nav [role="tab"][aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }) }, [cur])
 
   /** Autosave: every change is sent as it is made (context applies it immediately); on failure show the error. patchSettings re-reads the server's settings when a write fails, so the page shows what was saved. No write-back of the old values: a reply lost to a reload or a dropped connection may mean the write did land, and the write-back would revert it. */
   const save: Save = async (patch) => {
