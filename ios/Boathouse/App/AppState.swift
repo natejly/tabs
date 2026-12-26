@@ -867,8 +867,9 @@ final class AppState {
     }
 
     /// Re-read the pending approvals (also when an approval card changes, so resolving clears the count) and mirror the count on the app icon.
-    func refreshApprovals() async {
-        guard let api, let p = try? await api.pendingApprovals() else { return }
+    /// False when the server could not be asked; the old list stays.
+    @discardableResult func refreshApprovals(timeout: TimeInterval = 30) async -> Bool {
+        guard let api, let p = try? await api.pendingApprovals(timeout: timeout) else { return false }
         pendingList = p
         let n = approvalBadge
         let c = UNUserNotificationCenter.current()
@@ -878,6 +879,7 @@ final class AppState {
             _ = try? await c.requestAuthorization(options: [.badge, .alert, .sound])
         }
         try? await c.setBadgeCount(n)
+        return true
     }
 
     func loadTranscript(_ id: String) async {
@@ -987,8 +989,13 @@ final class AppState {
             var preview: String?
             switch en.body {
             case .approval(let a):
-                Task { await refreshApprovals() }
-                if a.status == .pending, a.folded != true { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
+                // Folded cards too: a coding session's card is folded, and it waits on the owner like any other.
+                Task {
+                    let bg = BackgroundTask.begin("approval notice")
+                    defer { bg.end() }
+                    await refreshApprovals(timeout: 6)
+                    if a.status == .pending { await Notify.approvalNeeded(a, pending: pendingList.first { $0.approvalId == a.approvalId }, botId: en.agentId, botName: name(of: en.agentId)) }
+                }
             case .taskEvent(let t) where t.event == "finished": Notify.finished(t, botId: en.agentId, botName: name(of: en.agentId))
             case .routineReport(let r) where r.done == true && r.name.localizedCaseInsensitiveContains("brief"): Notify.dailyBrief(r, botId: en.agentId, botName: name(of: en.agentId))
             case .widget(let w) where w.type == "core.notice" && w.state == "active" && !Visibility.isHiddenNotice(w):
@@ -1165,17 +1172,19 @@ final class AppState {
         do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on \(serverName.isEmpty ? "the server" : serverName).") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
-    func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
-        guard let api, let h = a.actionHash else { return }
+    /// True when the server took the answer.
+    @discardableResult func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async -> Bool {
+        guard let api, let h = a.actionHash else { return false }
         // Every grant path ends here: a card with part of the action hidden can only be declined.
-        if r != .deny, !ApprovalDetail.canApprove(a) { show(ApprovalDetail.cutNote); return }
-        do { try await resolveWithRetry(api, a.approvalId, r, h); Haptics.nudge() }
+        if r != .deny, !ApprovalDetail.canApprove(a) { show(ApprovalDetail.cutNote); return false }
+        do { try await resolveWithRetry(api, a.approvalId, r, h); Haptics.nudge(); return true }
         catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
         catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }
         catch APIError.server(410, _) { show("This request expired; the action did not run."); await loadTranscript(agentId) }
         catch APIError.server(400, _) where r == .always { show("This can't be always allowed. Approve it once instead.") }
         catch { show(OwnerOnly.text(error, doing: "answer this")) } // says "Is Tailscale on?" for a dead link, not a bare "Something went wrong"
+        return false
     }
 
     /// An answer lost on the way is asked once more. Safe: if the first one did arrive, the second gets 404 ("Already answered"),
@@ -1189,16 +1198,23 @@ final class AppState {
 
     /// Approve or decline a pending approval from Home without opening its chat. False when it could not be answered here (no action hash, offline, out of date).
     func resolvePending(_ p: PendingApproval, _ r: ApprovalResolution) async -> Bool {
-        guard let api, let h = p.actionHash else { open(agentId: p.botId); return false }
-        // A card the list cut is Deny-only here, whatever button or notification action asked.
-        if r != .deny && !p.canApprove { show(ApprovalDetail.cutNote); open(agentId: p.botId); return false }
-        do { try await resolveWithRetry(api, p.approvalId, r, h); Haptics.nudge(); await refreshApprovals(); return true }
-        catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
-        catch APIError.notFound { show("Already answered."); await refreshApprovals() }
-        catch APIError.server(409, _) { show("This card is out of date. Open the chat to see what will run."); await refreshApprovals() }
-        catch APIError.server(410, _) { show("This request expired; the action did not run."); await refreshApprovals() }
-        catch { show(OwnerOnly.text(error, doing: "answer this")) }
+        guard let why = await answerPending(p, r) else { return true }
+        show(why)
+        if p.actionHash == nil || (r != .deny && !p.canApprove) { open(agentId: p.botId) }
         return false
+    }
+
+    /// Nil when the server took the answer, else the line that says why not (a lock-screen answer has no toast to show it in).
+    func answerPending(_ p: PendingApproval, _ r: ApprovalResolution) async -> String? {
+        guard let api, let h = p.actionHash else { return "It can't be answered from here." }
+        // A card the list cut is Deny-only here, whatever button or notification action asked.
+        if r != .deny && !p.canApprove { return ApprovalDetail.cutNote }
+        do { try await resolveWithRetry(api, p.approvalId, r, h); Haptics.nudge(); await refreshApprovals(); return nil }
+        catch APIError.unauthorized { unauthorized = true; recomputeBanner(); return "This phone is not paired any more." }
+        catch APIError.notFound { await refreshApprovals(); return "Already answered." }
+        catch APIError.server(409, _) { await refreshApprovals(); return "This card is out of date. Open the chat to see what will run." }
+        catch APIError.server(410, _) { await refreshApprovals(); return "This request expired; the action did not run." }
+        catch { return OwnerOnly.text(error, doing: "answer this") }
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {

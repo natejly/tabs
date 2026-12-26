@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: swift test --package-path ios/BoathouseKit
       - run: xcodebuild build -project ios/Boathouse.xcodeproj -scheme Boathouse -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
       - run: xcodebuild build -project ios/Boathouse.xcodeproj -scheme Boathouse -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      # After the builds: a failing test must not hide whether the app compiles.
+      - run: swift test --package-path ios/BoathouseKit

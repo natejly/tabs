@@ -11,46 +11,39 @@ struct PairingView: View {
     @State private var scanning = false
     @State private var joining = false
     @State private var outcomes: [AppState.JoinOutcome]?
+    @State private var manual = false
 
     var body: some View {
+        NavigationStack { content }
+    }
+
+    private var content: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Boathouse").font(.largeTitle.weight(.bold)).padding(.top, 40)
-                Text("Pair this phone with Boathouse on the computer that runs the server. Both need Tailscale running.").foregroundStyle(Theme.text2)
+            VStack(spacing: Metrics.gutter) {
+                mates.padding(.top, Metrics.gutter)
+                Text("Tabs").font(.largeTitle.bold()).foregroundStyle(Theme.text)
+                Text("Pair this phone with the computer that runs the server. Both need Tailscale running.")
+                    .foregroundStyle(Theme.text3).multilineTextAlignment(.center)
                 if let outcomes { results(outcomes) }
 
                 Button { scanning = true } label: { Label("Scan the QR code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
                     .buttonStyle(AccentButtonStyle())
                 Button { pastePairingLink() } label: { Label("Paste pairing link", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered).disabled(busy)
+                    .buttonStyle(AccentButtonStyle(tone: Theme.text, filled: false)).disabled(busy)
+                if busy { ProgressView() }
+                if let error { Text(error).font(.footnote).foregroundStyle(Theme.bad).multilineTextAlignment(.center) }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Server address").font(.footnote).foregroundStyle(Theme.text3)
-                    TextField("http://100.x.y.z:4000 or https://name.ts.net", text: $url)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        .onChange(of: url) { _, v in if let l = PairingInput.link(in: v) { url = l.url.absoluteString; code = l.code } }
-                        .padding(12).card()
-                    if let note = PairingInput.warning(url) { Text(note).font(.footnote).foregroundStyle(Theme.warn) }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Pairing code").font(.footnote).foregroundStyle(Theme.text3)
-                    TextField("Code", text: $code)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.numberPad).textContentType(.oneTimeCode)
-                        .onChange(of: code) { _, v in if PairingInput.digits(v) != v { code = PairingInput.digits(v) } }
-                        .padding(12).card()
-                }
-                if let error { Text(error).font(.footnote).foregroundStyle(Theme.bad) }
-                Button { Task { await pair() } } label: {
-                    HStack { if busy { ProgressView() }; Text("Pair").frame(maxWidth: .infinity) }
-                }
-                .buttonStyle(AccentButtonStyle())
-                .disabled(busy || joining || url.isEmpty || code.count < 6)
+                DisclosureGroup("Enter a code instead", isExpanded: $manual) { fields.padding(.top, Metrics.inner) }
+                    .tint(Theme.text2)
             }
-            .padding(20)
+            .padding(Metrics.gutter)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
         }
-        .overlay(alignment: .topTrailing) {
-            Button("Cancel") { dismiss() }.padding()
-        }
+        .background(Theme.bg)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        .onChange(of: url) { _, v in if !v.isEmpty { manual = true } }
         .onAppear { if url.isEmpty { url = state.creds?.url.absoluteString ?? "" }; takePending() }
         // A link opened while this sheet is up (first run): the alert on RootView sits under the sheet, so ask here.
         .alert("Pair this phone?", isPresented: Binding(get: { state.pendingLink != nil && !state.locked }, set: { if !$0 { state.cancelPendingLink() } })) {
@@ -66,6 +59,43 @@ struct PairingView: View {
                 fill(l.url, l.code)
                 return true
             }
+        }
+    }
+
+    /// Our own Crewmates, still: decoration only.
+    private var mates: some View {
+        HStack(spacing: Metrics.gutter) {
+            mate(.circle, 1)
+            mate(.squircle, 0)
+            mate(.drop, 2)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func mate(_ shape: MateShape, _ i: Int) -> some View {
+        CrewmateView(shape: shape, color: Mate.colors[i].hex, mood: .idle, size: 56, seed: i + 1, animate: false, nudge: false, solid: true)
+    }
+
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: Metrics.inner) {
+            VStack(alignment: .leading, spacing: Metrics.gap) {
+                Text("Server address").font(.footnote).foregroundStyle(Theme.text3)
+                TextField("http://100.x.y.z:4000 or https://name.ts.net", text: $url)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .onChange(of: url) { _, v in if let l = PairingInput.link(in: v) { url = l.url.absoluteString; code = l.code } }
+                    .padding(Metrics.inner).card()
+                if let note = PairingInput.warning(url) { Text(note).font(.footnote).foregroundStyle(Theme.warn) }
+            }
+            VStack(alignment: .leading, spacing: Metrics.gap) {
+                Text("Pairing code").font(.footnote).foregroundStyle(Theme.text3)
+                TextField("Code", text: $code)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.numberPad).textContentType(.oneTimeCode)
+                    .onChange(of: code) { _, v in if PairingInput.digits(v) != v { code = PairingInput.digits(v) } }
+                    .padding(Metrics.inner).card()
+            }
+            Button { Task { await pair() } } label: { Text("Pair").frame(maxWidth: .infinity) }
+                .buttonStyle(AccentButtonStyle())
+                .disabled(busy || joining || url.isEmpty || code.count < 6)
         }
     }
 
@@ -99,7 +129,7 @@ struct PairingView: View {
                     }
                 }
             }
-            if rows.contains(where: { $0.error != nil }) { Button("Done") { dismiss() }.buttonStyle(.bordered) }
+            if rows.contains(where: { $0.error != nil }) { Button("Done") { dismiss() }.buttonStyle(AccentButtonStyle(filled: false)) }
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading).card()
     }

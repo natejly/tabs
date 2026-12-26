@@ -47,7 +47,7 @@ struct SubtitleRow: View {
             Text(title).foregroundStyle(Theme.text)
             Spacer(minLength: 8)
             if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(danger ? Theme.bad : Theme.text3).lineLimit(1) }
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.text3).accessibilityHidden(true)
         }.contentShape(Rectangle())
     }
 }

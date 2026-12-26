@@ -76,7 +76,7 @@ struct PendingQueueSheet: View {
                     ForEach(state.pendingList) { p in NeedsYouCard(pending: p) { answered = $0 } }
                 }.padding(16)
             }
-            .background(Theme.page)
+            .background(Theme.bg)
             .navigationTitle("Needs you").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task { await state.refreshApprovals() }
