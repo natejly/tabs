@@ -85,8 +85,9 @@ test('dock terminals split and close, Files previews documents and keeps both si
   await page.getByTestId('ct-dock-toggle').click()
 
   const openPanel = async (name: string) => {
-    await page.getByTestId('ct-plus').first().click()
-    await page.getByRole('menuitem', { name }).click()
+    await page.getByLabel('Message to the session').first().click()
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+Backslash`) // the empty panel lists every surface (the header "+" is gone)
+    await page.getByTestId('ct-launcher').getByRole('button', { name }).click()
   }
   await openPanel('Review guide')
   const guide = page.getByTestId('review-guide')
