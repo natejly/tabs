@@ -1,0 +1,18 @@
+# Solving problems
+
+[Guide](README.md) · Previous: [shortcuts](shortcuts.md)
+
+| Problem | Try |
+| --- | --- |
+| "Your main model is not connected" | **Settings > Models**: connect a plan or add a key, or pick another model. |
+| A Bot says it lacks a tool | Connect the app in **Settings > Connections** and check the Bot's settings. |
+| A Bot does nothing and waits | There is a card waiting: Ctrl+Shift+A. |
+| Nothing runs at all | Look for Stop all in **Settings > Safety**. |
+| Computer says Docker is not available | Start Docker, then refresh. |
+| A skill says it changed | Open it in Connections, review and accept. |
+| Daily limit reached | **Settings > Models**, spending. |
+| Another computer cannot be reached | **Settings > Serving** says why; check your private network. |
+| Coding agent unsupported or missing | **Settings > Models > Coding CLIs**: update or set up. |
+| Errors with no detail | Turn on **Dev mode** (**Settings > Labs**), then look at the Dev mode pages. |
+
+From a terminal, `tabs status` and `tabs doctor` check the server and the database. Logs are in `~/.boathouse/logs/`.
