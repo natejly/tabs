@@ -89,6 +89,7 @@ const agentPatch = z.object({
   skipPermissions: z.boolean(),
   autonomy: z.enum(AUTONOMY_LEVELS),
   autoMode: z.boolean(),
+  lasting: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
   // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
   avatar: z.object({
