@@ -13,7 +13,8 @@ import { useApp } from '../context'
 import { Banner, Dialog, Field, Segmented, Select, Skeleton, Switch, Button } from '../ui'
 import type { BackendView } from '@boathouse/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
-import { PairWithHome } from '../plugins/devices/SettingsDevices'
+import { PairWithHome, pairAndTell } from '../plugins/devices/SettingsDevices'
+import { TailnetComputers } from '../plugins/devices/TailnetComputers'
 import { AddPhoneDialog } from '../plugins/devices/JoinNodes'
 import { ServeComputers } from '../plugins/devices/ServeComputers'
 import { Environments } from '../plugins/devices/Environments'
@@ -258,7 +259,12 @@ function RemoteOnlyRow() {
 export function BackendsSection({ setting }: { setting?: string }) {
   const { list, status, refresh, reload } = useBackends()
   const [msg, setMsg] = useState<string | null>(null)
-  const [pairing, setPairing] = useState(false)
+  const [pairing, setPairing] = useState<string | null>(null) // the pair dialog: the address it starts from, '' for none
+  const [paired, setPaired] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [again, setAgain] = useState(0)
+  const recheck = () => { reload(); refresh(); setAgain((n) => n + 1) }
+  const pairNow = async (url: string, name: string) => { setBusy(true); setPaired(null); setPaired(await pairAndTell(url, null, name)); setBusy(false); recheck() }
   const [addPhone, setAddPhone] = useState(false)
   const [renaming, setRenaming] = useState<BackendView | null>(null)
   const [name, setName] = useState('')
@@ -272,31 +278,44 @@ export function BackendsSection({ setting }: { setting?: string }) {
   }
   return (
     <>
-      <p className="hint">{t('Serving: which Tabs server holds your chats and runs your Bots. Switching restarts the app.')}</p>
-      <div className="row gap-3">
-        {window.desktop.mintJoinBundle && <Button onClick={() => setAddPhone(true)} variant="primary" icon="plus">{t('Add a phone')}</Button>}
-        <Button onClick={() => setPairing(true)} icon="plus">{t('Pair another computer')}</Button>
-        <Button onClick={refresh} variant="ghost">{t('Re-check')}</Button>
-      </div>
-      {window.desktop.setRemoteOnly && list.some((b) => b.kind === 'remote' && b.active) && <RemoteOnlyRow />}
-      {window.desktop.localServing && <ServeComputers />}
       {w?.fallback && <Banner kind="warn">{t('Working in the local workspace because your home server did not answer. Nothing here is saved to it.')}</Banner>}
-      {list.map((b) => {
-        const st = statusOf(status, b.id)
-        return (
-          <SettingRow key={b.id} setting={b.id === list[0]?.id ? setting : undefined} label={b.name} desc={b.kind === 'local' ? t('Local · this computer’s own server') : `Remote · ${b.url}`}>
-            {b.active && <span className="badge ok">{t('Active')}</span>}
-            {b.active && !b.running && <span className="badge warn">{t('Not reachable')}</span>}
-            <span className={`badge ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : ''}`} aria-label={`${b.name}: ${statusLabel(st)}`}>{statusLabel(st)}</span>
-            {!(b.active && b.running) && <Button size="sm" variant="primary" onClick={() => void run(() => switchTo(b, st))}>{t('Switch')}</Button>}
-            <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>{t('Rename')}</Button>
-            {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>{t('Remove')}</Button>}
-          </SettingRow>
-        )
-      })}
-      {msg && <div className="error-text" role="alert">{msg}</div>}
-      <Environments setting="health.environments" />
-      {pairing && <Dialog title={t('Pair another computer')} size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
+      <Sec title={t('Servers')} actions={<Button size="sm" variant="ghost" onClick={recheck}>{t('Re-check')}</Button>}>
+        <p className="hint">{t('The Tabs server that holds your chats and runs your Bots. Switching restarts the app.')}</p>
+        {list.map((b) => {
+          const st = statusOf(status, b.id)
+          return (
+            <SettingRow key={b.id} setting={b.id === list[0]?.id ? setting : undefined} label={b.name} desc={b.kind === 'local' ? t('Local · this computer’s own server') : `Remote · ${b.url}`}>
+              {b.active && <span className="badge ok">{t('Active')}</span>}
+              {b.active && !b.running && <span className="badge warn">{t('Not reachable')}</span>}
+              <span className={`badge ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : ''}`} aria-label={`${b.name}: ${statusLabel(st)}`}>{statusLabel(st)}</span>
+              {!(b.active && b.running) && <Button size="sm" variant="primary" onClick={() => void run(() => switchTo(b, st))}>{t('Switch')}</Button>}
+              <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>{t('Rename')}</Button>
+              {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>{t('Remove')}</Button>}
+            </SettingRow>
+          )
+        })}
+        {window.desktop.setRemoteOnly && list.some((b) => b.kind === 'remote' && b.active) && <RemoteOnlyRow />}
+        {msg && <div className="error-text" role="alert">{msg}</div>}
+      </Sec>
+      <Sec title={t('Your other computers')}>
+        {window.desktop.tailnetComputers && <TailnetComputers busy={busy} again={again} onPair={(url, name) => void pairNow(url, name)} onCode={setPairing} />}
+        {paired && (paired.kind === 'ok' ? <span className="hint" role="status">{paired.text}</span> : <div className="error-text" role="alert">{paired.text}</div>)}
+        <SettingRow label={t('Use an address, code or link')} desc={t('For a computer that is not listed here.')}>
+          <Button size="sm" icon="plus" onClick={() => setPairing('')}>{t('Pair another computer')}</Button>
+        </SettingRow>
+      </Sec>
+      {(window.desktop.localServing || window.desktop.mintJoinBundle) && (
+        <Sec title={t('This computer’s server')}>
+          {window.desktop.localServing && <ServeComputers again={again} />}
+          {window.desktop.mintJoinBundle && (
+            <SettingRow label={t('Use Tabs on your phone')} desc={t('One code to scan. It joins every server this computer can reach.')}>
+              <Button size="sm" icon="plus" onClick={() => setAddPhone(true)}>{t('Add a phone')}</Button>
+            </SettingRow>
+          )}
+        </Sec>
+      )}
+      <Environments setting="health.environments" again={again} />
+      {pairing !== null && <Dialog title={t('Pair another computer')} size="md" onClose={() => { setPairing(null); recheck() }}><PairWithHome at={pairing} list={false} /></Dialog>}
       {addPhone && <AddPhoneDialog onClose={() => setAddPhone(false)} />}
       {renaming && (
         <Dialog title={t('Rename server')} size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>{t('Cancel')}</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>{t('Save')}</Button></>}>

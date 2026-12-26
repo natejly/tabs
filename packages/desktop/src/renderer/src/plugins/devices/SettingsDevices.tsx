@@ -8,7 +8,7 @@ import { formatRelative } from '../../lib/format'
 import { askConfirm, Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { JoinWithLink } from './JoinNodes'
-import { TailnetPicker } from './TailnetPicker'
+import { TailnetComputers } from './TailnetComputers'
 import { useViewActive } from '../../components/KeepAlive'
 import { t, localeTag } from '../../../../shared/i18n'
 import { dayText } from '../../lib/timeFormat'
@@ -196,23 +196,31 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
   )
 }
 
-export function PairWithHome() {
-  const [url, setUrl] = useState('')
+/** Pairs with one server and says what came of it. No code: a computer on the owner's Tailscale that pairs without one. */
+export async function pairAndTell(to: string, code: string | null, name = hostOf(to)): Promise<{ kind: 'ok' | 'error'; text: string } | null> {
+  try {
+    const r = await window.desktop.pairWithHome!({ url: to, ...(code === null ? {} : { code }) })
+    if (!r.ok && r.error === 'Cancelled') return null // they said no in the confirmation: not an error
+    return r.ok ? { kind: 'ok', text: pairedText(name, r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') }
+  } catch (e) { return { kind: 'error', text: errText(e) } }
+}
+
+/** The address and code form. `at`: an address to start from. `list={false}`: the page around it already lists the Tailscale computers. */
+export function PairWithHome({ at = '', list = true }: { at?: string; list?: boolean }) {
+  const [url, setUrl] = useState(at)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const codeRef = useRef<HTMLInputElement>(null)
   const go = async (to = url.trim(), withCode: string | null = code.trim()) => {
     setBusy(true); setMsg(null)
-    try {
-      const r = await window.desktop.pairWithHome!({ url: to, ...(withCode === null ? {} : { code: withCode }) })
-      setMsg(r.ok ? { kind: 'ok', text: pairedText(hostOf(to), r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
-    } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
+    setMsg(await pairAndTell(to, withCode)); setBusy(false)
   }
+  useEffect(() => { if (at) codeRef.current?.focus() }, [at])
   return (
     <Sec title={t('Connect to another Tabs')} setting="devices.pair-home">
       <p className="hint">{t('Use a Tabs that runs on another computer.')}</p>
-      {window.desktop.tailnetComputers && <TailnetPicker url={url} busy={busy} onPair={(u) => void go(u, null)} onPick={(u) => { setUrl(u); setMsg(null); codeRef.current?.focus() }} />}
+      {list && window.desktop.tailnetComputers && <TailnetComputers busy={busy} onPair={(u) => void go(u, null)} onCode={(u) => { setUrl(u); setMsg(null); codeRef.current?.focus() }} />}
       <Field label={t('Its address')}>{(id) => <input id={id} value={url} placeholder={t('https://my-server.example.com')} onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label={t('Pairing code')}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <p className="hint">{t('Get the code on that computer: Settings > Serving > Add a computer.')}</p>

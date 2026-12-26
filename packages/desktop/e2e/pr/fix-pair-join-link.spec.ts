@@ -9,7 +9,7 @@ async function openAddComputer(page: Page): Promise<boolean> {
   await openSettingsPage(page, 'backends')
   const section = page.getByText('Let other computers use this server', { exact: true })
   await expect(section).toBeVisible()
-  const box = section.locator('xpath=../..')
+  const box = page.getByRole('region', { name: 'This computer’s server' })
   const add = box.getByRole('button', { name: 'Add a computer', exact: true })
   const turnOn = box.getByRole('button', { name: 'Turn on', exact: true })
   await expect(add.or(turnOn).or(page.getByText(/Tailscale is not installed|Tailscale has no address/))).toBeVisible({ timeout: 15_000 })

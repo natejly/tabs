@@ -15,7 +15,7 @@ import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
-import { isOwnComputer } from './tailnetid.js'
+import { callerAt } from './tailnetid.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
 export interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
@@ -134,7 +134,7 @@ export function mintPairCode(ctx: Ctx, url: string, label: string): string {
 const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]), machineId: z.string().min(1).max(200).optional() })
 
 /** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled). */
-export const tailnetSeam = { isOwnComputer }
+export const tailnetSeam = { callerAt }
 const autoPairOn = (ctx: Ctx): boolean => settings(ctx).get('tailnet-pair')?.on === true
 
 type Enrolling = Omit<z.infer<typeof completeBody>, 'code'>
@@ -228,10 +228,13 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415)
     const b = completeBody.omit({ code: true }).required({ machineId: true }).parse(await c.req.json())
     if (b.platform === 'ios') return c.json(no, 403)
-    if (!(await tailnetSeam.isOwnComputer(ip.replace(/^::ffff:/i, '')))) { ctx.audit.log('tailnet_pair_refused', undefined, { ip }); return c.json(no, 403) }
+    const refuse = (why: string, error: string, status: 403 | 409 | 503) => { ctx.audit.log('tailnet_pair_refused', undefined, { ip, why }); return c.json({ error }, status) }
+    const who = await tailnetSeam.callerAt(ip.replace(/^::ffff:/i, ''))
+    if (who === 'unknown') return refuse('tailscale did not answer', 'That computer could not ask Tailscale who is calling. Open Tailscale there and try again, or use a code.', 503)
+    if (who !== 'own') return refuse('not an own computer', no.error, 403)
     if (!autoPairOn(ctx)) return c.json(no, 403) // turned off while Tailscale was asked
     const taken = rows(ctx).get(b.machineId)?.revokedAt ? 'That computer was removed from this server. Pair it with a code.' : refusePaired(ctx, b)
-    if (taken) return c.json({ error: taken }, 409)
+    if (taken) return refuse('already known or removed', taken, 409)
     return c.json(enroll(ctx, b, { grant: 'owner', secrets: false }, undefined, 'tailnet')) // the same power as an Add a computer code
   })
 }

@@ -6,6 +6,8 @@ import { isTailnetBindHost, isTailnetIpv4, type TailnetComputer, type TailscaleS
 export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 const CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']
 const port = () => String(process.env.PORT ?? 4000)
+/** Started outside a terminal, the Mac app's binary may open its window instead of answering; this makes it a command. */
+const cliEnv = (): NodeJS.ProcessEnv => ({ ...process.env, TAILSCALE_BE_CLI: '1' })
 
 /** The app bundle (matches the running daemon), else `tailscale` on PATH, else the usual install paths. */
 export function findCli(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync): string | undefined {
@@ -72,7 +74,7 @@ export function parseStatus(statusJson: unknown, serveJson: unknown, p = port())
 type Run = (cli: string, args: string[]) => Promise<string>
 const run: Run = (cli, args) =>
   new Promise<string>((resolve, reject) =>
-    execFile(cli, args, { timeout: 3000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))))
+    execFile(cli, args, { timeout: 3000, maxBuffer: 8_000_000, env: cliEnv() }, (err, stdout) => (err ? reject(err) : resolve(stdout))))
 
 export async function status(exec: Run = run): Promise<TailscaleStatus> {
   const cli = findCli()
@@ -142,7 +144,7 @@ const clean = (t: string) => t.split(/\r?\n/).filter((l) => !/client version .* 
 /** Runs a serve command, watching output as it arrives. Kills the child on timeout or once the enable URL shows up. */
 function runServe(cli: string, args: string[], d: ServeDeps): Promise<{ code: number | null; out: string; enableUrl?: string }> {
   return new Promise((resolve, reject) => {
-    const child = (d.spawn ?? spawn)(cli, args)
+    const child = (d.spawn ?? spawn)(cli, args, { env: cliEnv() })
     let out = ''
     let done = false
     const finish = (fn: () => void) => { if (done) return; done = true; clearTimeout(timer); fn() }

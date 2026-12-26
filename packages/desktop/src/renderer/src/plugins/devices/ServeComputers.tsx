@@ -1,9 +1,9 @@
 import type { ComputerCode, LocalComputer, LocalServing } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
+import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Dialog, Spinner, Switch, useNow } from '../../ui'
 import { t } from '../../../../shared/i18n'
-import { rich } from '../../lib/i18nRich'
 
 const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
   'no-tailscale': 'Tailscale is not installed on this computer.',
@@ -13,42 +13,39 @@ const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
   restart: 'Saved. Restart Tabs to start listening.',
 }
 
-/** "Let other computers use this server": the local server's Tailscale listener, plus a code for another computer's daemon. Always the local server, whichever one is active. */
-export function ServeComputers() {
+/** "Let other computers use this server": the local server's Tailscale listener, pairing without a code, and a code for another computer. Always the local server, whichever one is active. A fragment of settings rows. */
+export function ServeComputers({ again = 0 }: { again?: number }) {
   const [s, setS] = useState<LocalServing | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const load = useCallback(() => { window.desktop.localServing!().then(setS).catch((e) => setErr(errText(e))) }, [])
-  useEffect(load, [load])
+  useEffect(load, [load, again])
   const turnOn = () => { setBusy(true); setErr(null); window.desktop.localServe!().then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
   const autoPair = (on: boolean) => { setBusy(true); setErr(null); window.desktop.localAutoPair!(on).then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
+  const on = s?.state === 'on'
   return (
-    <div className="stack gap-2">
-      <div className="row gap-3">
-        <strong>{t('Let other computers use this server')}</strong>
-        {!s && <Spinner />}
-        {s && s.state !== 'on' && <Button size="sm" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{t('Turn on')}</Button>}
-        {s?.state === 'on' && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{t('Add a computer')}</Button>}
-        <Button size="sm" variant="ghost" onClick={load}>{t('Re-check')}</Button>
-      </div>
-      <p className="hint">
-        {!s ? t('Checking…') : s.state === 'on'
-          ? <>{rich('On at <c>{address}</c>', { c: (x) => <span className="mono">{x}</span> }, { address: s.address })}{s.reachable ? '' : ` ${t('(not reachable from here)')}`}. {t('Computers you add can run Bots, tools and coding sessions for this server.')}</>
-          : WHY[s.state]}
-      </p>
-      {s?.state === 'on' && s.autoPair !== undefined && window.desktop.localAutoPair && (
-        <>
-          <div className="row gap-3">
-            <strong>{t('Pair my Tailscale computers without a code')}</strong>
-            <Switch label={t('Pair my Tailscale computers without a code')} checked={s.autoPair} disabled={busy} onChange={autoPair} />
-          </div>
-          <p className="hint">{t('Any computer signed in to your Tailscale account, and any program on it, can then get full control of this server. Phones, shared and tagged machines still need a code.')}</p>
-        </>
+    <>
+      <SettingRow label={t('Let other computers use this server')} desc={!s ? t('Checking…') : s.state === 'on'
+        ? `${t('On at {address}.', { address: s.address ?? '' })}${s.reachable ? '' : ` ${t('(not reachable from here)')}`} ${t('Computers you add can run Bots, tools and coding sessions for this server.')}`
+        : t(WHY[s.state])}>
+        {!s ? <Spinner /> : on
+          ? <span className="badge ok">{t('On')}</span>
+          : <Button size="sm" variant="primary" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{t('Turn on')}</Button>}
+      </SettingRow>
+      {on && s.autoPair !== undefined && window.desktop.localAutoPair && (
+        <SettingRow label={t('Pair my Tailscale computers without a code')} desc={`${s.autoPair ? `${t('On. To pair, open Settings > Serving on your other computer and press Pair next to this one.')} ` : ''}${t('Any computer signed in to your Tailscale account, and any program on it, can then get full control of this server. Phones, shared and tagged machines still need a code.')}`}>
+          <Switch label={t('Pair my Tailscale computers without a code')} checked={s.autoPair} disabled={busy} onChange={autoPair} />
+        </SettingRow>
+      )}
+      {on && (
+        <SettingRow label={t('Add a computer with a code')} desc={t('A one-time link or command to use on the other computer.')}>
+          <Button size="sm" icon="plus" onClick={() => setAdding(true)}>{t('Add a computer')}</Button>
+        </SettingRow>
       )}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {adding && <AddComputerDialog onClose={() => setAdding(false)} />}
-    </div>
+    </>
   )
 }
 
