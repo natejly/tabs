@@ -1,3 +1,5 @@
+import { emit } from '../lib/bus'
+import { openAppNext } from '../lib/tour'
 import { SETTINGS_PAGE_LABELS, searchRemoved, searchSettings, type SettingsEntry } from '@boathouse/protocol'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context'
@@ -54,6 +56,7 @@ export function SettingsSearch() {
       return
     }
     revealCodingAgents(x.id)
+    if (x.section === 'connections' && x.id.startsWith('coding.') && x.id !== 'coding.outside-agents') { openAppNext('claude-code'); emit('apps:open') } // these rows live inside the Claude Code app's page
     setPage(x.section as SettingsPage)
     flashSetting(x.id)
   }

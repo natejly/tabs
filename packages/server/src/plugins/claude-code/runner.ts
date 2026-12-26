@@ -12,7 +12,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeCcOptions, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeResult, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeCcOptions, type CodeWithdrawn, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeResult, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
@@ -909,14 +909,14 @@ async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, ta
  * one already handed to the CLI is withdrawn from the CLI's own queue (`cancel_async_message`) and only counts as withdrawn when the CLI says it was still there. Anything else (taken into a turn
  * meanwhile, or the CLI refused) is 409 "Already sent", and the caller keeps the words.
  */
-export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise<{ text: string }> {
+export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise<CodeWithdrawn> {
   const s = need(ctx, id)
-  const gone = (text: string): { text: string } => { addEvent(ctx, id, { kind: 'queue', state: 'withdrawn', count: 1, of: seq }); return { text } }
+  const gone = (m: HeldMsg): CodeWithdrawn => { addEvent(ctx, id, { kind: 'queue', state: 'withdrawn', count: 1, of: seq }); return { text: m.text, ...(m.wait ? { hold: true as const } : {}), ...(m.refs?.length ? { attachments: m.refs } : {}) } }
   const held = s.held?.findIndex((m) => m.seq === seq && m.from === 'owner') ?? -1
-  if (held >= 0) { const m = s.held!.splice(held, 1)[0]!; if (!s.held!.length) (delete s.held, delete s.queuePaused); save(ctx, s); return gone(m.text) }
+  if (held >= 0) { const m = s.held!.splice(held, 1)[0]!; if (!s.held!.length) (delete s.held, delete s.queuePaused); save(ctx, s); return gone(m) }
   const buf = startBuf.get(id)
   const b = buf?.findIndex((m) => m.seq === seq && m.from === 'owner') ?? -1
-  if (b >= 0) { const m = buf!.splice(b, 1)[0]!; keepStarting(ctx, id, buf); return gone(m.text) }
+  if (b >= 0) { const m = buf!.splice(b, 1)[0]!; keepStarting(ctx, id, buf); return gone(m) }
   const l = livesOf(ctx).get(id)
   const c = l?.inCli?.findIndex((m) => m.seq === seq) ?? -1
   if (!l || c < 0) throw new HttpError(409, 'Already sent: the session read that message')
@@ -928,7 +928,7 @@ export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise
   if (!cancelled || at < 0) throw new HttpError(409, 'Already sent: the session read that message')
   l.inCli!.splice(at, 1)
   mirrorCli(s, l.inCli); save(ctx, s)
-  return gone(entry.text)
+  return gone({ ...entry.msg, text: entry.text })
 }
 
 /** The owner's "Send now" on held messages: delivered as a steer. A session whose process is gone keeps them (they go in when it resumes). */

@@ -444,12 +444,11 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
         {tab.preview && entry({ label: t('Keep open'), run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
         {entry({ label: t('New tab to the right'), run: () => { onClose(); onAct('new-right') } })}
         {tab.kind === 'web' && <>
-          {siblings.length > 0 && entry({ label: siteMuted ? 'Unmute site' : 'Mute site', run: () => { onClose(); siblings.forEach(([, l]) => l.setMute!(!siteMuted)) } })}
           {entry({ label: count > 1 ? `Reload ${count} tabs` : 'Reload', run: () => { onClose(); onAct('reload') } })}
           {entry({ label: count > 1 ? `Hard reload ${count} tabs` : 'Hard reload', run: () => { onClose(); onAct('hard-reload') } })}
           {webUrlOf(tab.ref) && !isFileRef(tab.ref) && entry({ label: count > 1 ? `Duplicate ${count} tabs` : 'Duplicate', run: () => { onClose(); onAct('duplicate') } })}
           {webUrlOf(tab.ref) && !isFileRef(tab.ref) && count < 2 && entry({ label: t('Split with a copy'), run: () => { onClose(); onAct('split-copy') } })}
-          {entry({ label: count > 1 ? 'Mute tabs' : lv.muted ? 'Unmute site' : 'Mute site', run: () => { onClose(); onAct('mute') } })}
+          {entry({ label: count > 1 ? 'Mute tabs' : (siblings.length ? siteMuted : lv.muted) ? 'Unmute site' : 'Mute site', run: () => { onClose(); if (count < 2 && siblings.length) siblings.forEach(([, l]) => l.setMute!(!siteMuted)); else onAct('mute') } })}
           {webUrlOf(tab.ref) && !isFileRef(tab.ref) && <>
             {entry({ label: t('Clear cookies and site data'), run: () => { onClose(); onAct('clear-cookies') } })}
             {entry({ label: t('Clear cache'), run: () => { onClose(); onAct('clear-cache') } })}

@@ -41,10 +41,11 @@ export function AddTile({ onAdd }: { onAdd(): void }) {
 }
 
 /** Chrome's Add / Edit shortcut dialog: a name and an address; Done stays off until the address is one. */
-export function ShortcutDialog({ was, onSave, onClose }: { was?: { title: string; url: string }; onSave(s: Shortcut): void; onClose(): void }) {
+export function ShortcutDialog({ was, taken, onSave, onClose }: { was?: { title: string; url: string }; /** Another shortcut already goes to this address. */ taken(url: string): boolean; onSave(s: Shortcut): void; onClose(): void }) {
   const [title, setTitle] = useState(was?.title ?? '')
   const [url, setUrl] = useState(was?.url ?? '')
-  const next = shortcutOf(title, url)
+  const made = shortcutOf(title, url), dup = !!made && taken(made.url)
+  const next = dup ? null : made
   const save = (e?: FormEvent) => { e?.preventDefault(); if (next) { onSave(next); onClose() } }
   return (
     <Dialog title={was ? t('Edit shortcut') : t('Add shortcut')} size="sm" onClose={onClose}
@@ -52,7 +53,8 @@ export function ShortcutDialog({ was, onSave, onClose }: { was?: { title: string
       <form className="ntp-form" onSubmit={save}>
         <label className="bm-bubble-f"><span>{t('Name')}</span><input className="ui-field ui-input" autoFocus value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} aria-label={t('Name')} /></label>
         <label className="bm-bubble-f"><span>{t('URL')}</span><input className="ui-field ui-input" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t('URL')} spellCheck={false} placeholder="example.com" /></label>{/* i18n-ignore: an address, not copy */}
-        {!!url.trim() && !next && <p className="ntp-form-bad" role="alert">{t('Enter a web address, like example.com.')}</p>}
+        {dup && <p className="ntp-form-bad" role="alert">{t('You already have a shortcut to this page.')}</p>}
+        {!!url.trim() && !made && <p className="ntp-form-bad" role="alert">{t('Enter a web address, like example.com.')}</p>}
         <button type="submit" hidden />{/* Enter in either field saves */}
       </form>
     </Dialog>
