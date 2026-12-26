@@ -3,7 +3,7 @@ import { Button } from '../../ui'
 import { useViewActive } from '../../components/KeepAlive'
 import { TERM_PAGE, singleFlight, takeChunk } from './termbuf'
 import { isTermReport } from './termReport'
-import { termClipboardKey, termPassesToApp, termPromptKey } from './termKeys'
+import { termClipboardKey, termNavKey, termPassesToApp, termPromptKey } from './termKeys'
 import { findLinks, type TermHit } from './termLinks'
 import { findInRows, pickMatch } from './termFind'
 import { BROWSER_OSC, browserOscUrl } from '@boathouse/protocol/browsershim'
@@ -20,6 +20,7 @@ export interface TermHandle {
   copy(): void
   paste(): Promise<void>
   selectAll(): void
+  jumpStart(): void
   jumpLatest(): void
   focus(): void
   /** Search the scrollback: the match count and the shown one's index (-1 = none). `newest` starts a search, `keep` re-runs it after output. */
@@ -28,13 +29,23 @@ export interface TermHandle {
 }
 
 type Line = { translateToString(trim?: boolean): string; isWrapped: boolean }
-type Xterm = { select(col: number, row: number, len: number): void; clearSelection(): void; selectAll(): void; scrollToBottom(): void; getSelectionPosition(): { start: { y: number }; end: { y: number } } | undefined; paste(s: string): void; input(d: string, user?: boolean): void; clear(): void; registerLinkProvider(p: { provideLinks(y: number, cb: (l: unknown[] | undefined) => void): void }): unknown; dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean; theme?: object; fontSize?: number; screenReaderMode?: boolean }; unicode: { activeVersion: string }; resize(cols: number, rows: number): void; hasSelection(): boolean; getSelection(): string; attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number; length: number; type: string; getLine(i: number): Line | undefined } } }
+type Xterm = { select(col: number, row: number, len: number): void; clearSelection(): void; selectAll(): void; scrollToBottom(): void; scrollToTop(): void; getSelectionPosition(): { start: { y: number }; end: { y: number } } | undefined; paste(s: string): void; input(d: string, user?: boolean): void; clear(): void; registerLinkProvider(p: { provideLinks(y: number, cb: (l: unknown[] | undefined) => void): void }): unknown; dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean; theme?: object; fontSize?: number; screenReaderMode?: boolean }; unicode: { activeVersion: string }; resize(cols: number, rows: number): void; hasSelection(): boolean; getSelection(): string; attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number; length: number; type: string; getLine(i: number): Line | undefined } } }
 
 /**
  * xterm over the session's pty: the websocket when `open` gives one, else the polled scrollback (`load`).
  * Read-only unless `onData` is given (then keystrokes go to it, or to the socket). `onResize` (when given) gets the fitted size.
  * Closing this view is the caller's job and does not stop the session.
  */
+/** The nearest opaque background behind an element, as the browser computed it; undefined over glass. */
+function solidBehind(el: HTMLElement | null): string | undefined {
+  for (let e = el; e; e = e.parentElement) {
+    const bg = getComputedStyle(e).backgroundColor
+    if (/^rgb\(/.test(bg)) return bg
+    if (!/, 0\)$|^transparent$/.test(bg)) return undefined
+  }
+  return undefined
+}
+
 export function TermView({ load, open, onData, onResize, surface, fontSize, screenReader, onReady, onLink, onOpenPage, onKey, onQuote }: { load: (after: number) => Promise<TermPage>; open?: () => Promise<WebSocket>; onData?: (data: string) => void; onResize?: (cols: number, rows: number) => void; /** The coding tab's look (T3's terminal panel): the raised `--surface` for a background and an ANSI palette that reads on the theme, light or dark, following a theme switch. */ surface?: boolean; /** Pixels (T3's 8 to 20). */ fontSize?: number; /** xterm's screen-reader mode: the visible rows, line and caret are announced. */ screenReader?: boolean; /** The pane's handle once the terminal exists (null when it is gone). */ onReady?: (h: TermHandle | null) => void; /** A click on a URL or file path in the output; `system` is set with ⌘/Ctrl held. Without it nothing is linked. */ onLink?: (hit: TermHit, system: boolean) => void; /** A page a command opened through the BROWSER shim (an OSC 7777 sequence, protocol/browsershim.ts): an http(s) address, never from replayed history. Without it the sequence is dropped. */ onOpenPage?: (url: string) => void; /** A key of the terminal manager (new, close, split, cycle, find): true = taken, the shell never sees it. */ onKey?: (e: KeyboardEvent) => boolean; /** Selected output can be added to the message box: a small button shows beside a selection. */ onQuote?: (text: string) => void }) {
   const [picked, setPicked] = useState('')
   const host = useRef<HTMLDivElement>(null)
@@ -137,12 +148,14 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
         black: '#24292f', red: '#cf222e', green: '#116329', yellow: '#7d4e00', blue: '#0550ae', magenta: '#8250df', cyan: '#1b7c83', white: '#57606a',
         brightBlack: '#6e7781', brightRed: '#a40e26', brightGreen: '#1a7f37', brightYellow: '#633c01', brightBlue: '#0969da', brightMagenta: '#8250df', brightCyan: '#3192aa', brightWhite: '#24292f',
       }
+      const scope = (): HTMLElement => host.current?.closest<HTMLElement>('[data-theme]') ?? document.documentElement
       const themeOf = () => {
-        const c = getComputedStyle(document.documentElement)
+        // The colours of where it stands: a coding session has a theme scope of its own, so the root's surface would be a box inside it.
+        const c = getComputedStyle(host.current ?? document.documentElement)
         const get = (name: string, fallback: string) => c.getPropertyValue(name).trim() || fallback
-        const isLight = !!surface && document.documentElement.dataset.theme === 'light'
+        const isLight = !!surface && scope().dataset.theme === 'light'
         return {
-          background: get(surface ? '--surface' : '--bg', '#0e0f11'), foreground: get('--text', '#ececee'),
+          background: (surface && solidBehind(host.current)) || get(surface ? '--surface' : '--bg', '#0e0f11'), foreground: get('--text', '#ececee'),
           cursor: get('--text', '#ececee'), selectionBackground: isLight ? '#b6d4fe' : '#3a4a6b', ...(isLight ? light : dark),
         }
       }
@@ -154,7 +167,7 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
       })
       if (surface) {
         mo = new MutationObserver(() => { t.options.theme = themeOf() })
-        mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] })
+        for (const el of new Set([document.documentElement, scope()])) mo.observe(el, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] })
       }
       const fitter = new FitAddon()
       t.loadAddon(fitter)
@@ -164,6 +177,9 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
         const mac = /Mac/.test(navigator.platform)
         // Keys the app owns bubble out untouched (xterm would send ^W to the shell and stop the event): the close key, Mod+J, and off the Mac the Shift/Alt chords (termKeys.ts).
         if (e.type === 'keydown' && keyRef.current?.(e)) { e.preventDefault(); e.stopPropagation(); return false }
+        // Before the app's chords: in a terminal Ctrl+Shift+A selects the output, not "jump to the approval".
+        const nav = e.type === 'keydown' ? termNavKey(e, mac) : null
+        if (nav) { e.preventDefault(); e.stopPropagation(); if (nav === 'selectAll') t.selectAll(); else if (nav === 'start') t.scrollToTop(); else t.scrollToBottom(); return false }
         if (termPassesToApp(e, mac)) return false
         if (e.type !== 'keydown') return true
         const prompt = dataRef.current && t.buffer.active.type !== 'alternate' ? termPromptKey(e, mac) : null // at a shell prompt, not inside vim or a TUI
@@ -188,6 +204,7 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
         copy: () => { if (t.hasSelection()) void navigator.clipboard.writeText(t.getSelection()).catch(() => {}) },
         paste: async () => { try { const x = await navigator.clipboard.readText(); if (x && dataRef.current) t.paste(x) } catch { /* no permission */ } },
         selectAll: () => t.selectAll(),
+        jumpStart: () => t.scrollToTop(),
         jumpLatest: () => t.scrollToBottom(),
         focus: () => t.focus(),
         find: (q, mode) => {

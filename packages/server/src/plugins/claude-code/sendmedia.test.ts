@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
-import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, storePage, summarize, tempOf } from './sendmedia.js'
+import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, pageText, storePage, summarize, tempOf } from './sendmedia.js'
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(32, 1)])
 const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sendmedia-')))
@@ -137,4 +137,10 @@ test('an html_render page is kept as plain text, never as a file the server serv
   assert.equal(storePage(c, rec(tmp()), undefined, '<p>').name, 'page.html')
   refusal(() => storePage(c, rec(tmp()), 'k', '-----BEGIN PRIVATE KEY-----'), /private key/)
   assert.equal(summarize([p]), 'a page')
+})
+
+test('a page keeps its visible words for find in thread: no tags, scripts or styles, capped', () => {
+  assert.equal(pageText('<style>.a{}</style><h1>Sales &amp; costs</h1><script>var secret = 1</script><p>Total <b>42</b></p><!-- note -->'), 'Sales & costs Total 42')
+  assert.equal(pageText('<p>' + 'x'.repeat(100) + '</p>', 10), 'x'.repeat(10))
+  assert.equal(pageText('a <script>never closed'), 'a')
 })
