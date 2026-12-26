@@ -129,9 +129,8 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 
 /* Reduce Motion (the system's, or Settings > Appearance > Panel animations at 0, which sets data-motion-off) is a full stop: nothing moves or fades.
    styles.css does it for the system setting; this is the app's own switch. Spinners keep turning: a frozen ring reads as broken. */
-html[data-motion-off] *, html[data-motion-off] *::before, html[data-motion-off] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+html[data-motion-off] *:not(.spinner), html[data-motion-off] *::before, html[data-motion-off] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 html[data-motion-off]::view-transition-group(*), html[data-motion-off]::view-transition-old(*), html[data-motion-off]::view-transition-new(*) { animation: none !important; }
-html[data-motion-off] .spinner { animation: spin 1.4s linear infinite !important; }
 
 /* Viewer shell: pointer-opened surfaces ease in; keyboard-opened ones never animate (html[data-input]). */
 .fullview { animation: view-in var(--dur-window) var(--ease-out); }
