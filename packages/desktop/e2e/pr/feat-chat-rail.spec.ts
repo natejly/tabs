@@ -111,6 +111,10 @@ test('the question rail: hidden at rest, previews and jumps, works by keyboard',
   await expect(log.getByText('Question 12: how do')).toBeInViewport({ timeout: 500 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
+  // a screen reader presses one mark's own button, with no pointer and no focus: that one, not the tab stop
+  await rail.getByRole('button', { name: /^Question 4:/ }).evaluate((b: HTMLElement) => b.click())
+  await expect(log.locator('.entry-flash', { hasText: 'Question 4:' })).toBeVisible()
+
   // a pane too narrow to spare the room has none
   await setMainSize(env.app, page, 520, 700)
   await expect(page.locator('.qrail')).toBeHidden()
