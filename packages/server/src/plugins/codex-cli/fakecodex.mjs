@@ -67,6 +67,22 @@ async function runTurn(text) {
     note('turn/completed', { threadId: kid, turn: { id: 'kt1', status: 'completed', items: [], error: null } })
     msg('m1', 'Spawned.'); usage(); return done('completed')
   }
+  if (/\bDRAW\b/.test(text)) { // a generated image, as the app-server reports it: the bytes and the file it saved
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAAjklEQVR42u3QMQ0AAAgDsAlDIhIRgwNOriZV0FQPhygQJEiQIEGCBAlCkCBBggQJEiQIQYIECRIkSJAgBAkSJEiQIEGCBCFIkCBBggQJEoQgQYIECRIkSBCCBAkSJEiQIEGCECRIkCBBggQJQpAgQYIECRIkCEGCBAkSJEiQIEEIEiRIkCBBggQhSJCgPwt8yBN2p7XMmAAAAABJRU5ErkJggg==', 'base64')
+    note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'imageGeneration', id: 'ig-1', status: 'inProgress', result: '' } })
+    let savedPath
+    if (/\bPATHONLY\b/.test(text)) { savedPath = path.join(process.env.CODEX_HOME ?? cwd, 'generated_images', thread, 'ig-1.png'); fs.mkdirSync(path.dirname(savedPath), { recursive: true }); fs.writeFileSync(savedPath, png) }
+    if (/\bOUTSIDE\b/.test(text)) savedPath = /OUTSIDE=(\S+)/.exec(text)[1]
+    note('item/completed', { ...base, item: { type: 'imageGeneration', id: 'ig-1', status: 'completed', result: savedPath ? '' : png.toString('base64'), ...(savedPath ? { savedPath } : {}) } })
+    msg('m1', 'Here it is.'); usage(); return done('completed')
+  }
+  if (/\bASIDE\b/.test(text)) { // an async question: an agent message with delivery "async", while the turn carries on
+    const item = { type: 'agentMessage', id: 'aq-1', text: 'Which colour?', phase: null, delivery: 'async', questions: [{ title: 'Which colour?', options: ['Blue', 'Green'] }] }
+    note('item/started', { ...base, startedAtMs: Date.now(), item: { ...item, text: '', questions: null } })
+    note('item/agentMessage/delta', { ...base, itemId: 'aq-1', delta: 'Which colour?' })
+    note('item/completed', { ...base, item })
+    msg('m1', 'Carrying on.'); usage(); return done('completed')
+  }
   const pl = /\bPLAN:[ \t]*(.+)/.exec(text)
   if (pl) { // a proposed plan item, then the turn ends (collaboration mode plan)
     note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'plan', id: `plan-${t.id}`, text: '' } })
@@ -227,6 +243,17 @@ async function handle(m) {
       log({ [m.method]: p }); reply({})
       if (m.method === 'thread/goal/set') note('thread/goal/updated', { threadId: thread, goal: { threadId: thread, objective: p.objective, status: process.env.FAKE_CODEX_GOAL_DONE ? 'complete' : 'active', createdAt: 1, updatedAt: 1, timeUsedSeconds: 0, tokensUsed: 0, tokenBudget: null } })
       else note('thread/goal/cleared', { threadId: thread })
+      return
+    }
+    case 'thread/compact/start': { // as 0.16x+: the summary runs as a turn of its own; "oldcompact" = only the notice
+      log({ compact: p.threadId }); reply({})
+      if (mode('oldcompact')) return void note('thread/compacted', { threadId: thread, turnId: 'c-old' })
+      const id = `turn-c-${Date.now().toString(36)}`, base = { threadId: thread, turnId: id }
+      note('turn/started', { threadId: thread, turn: { id, status: 'inProgress', items: [], error: null } })
+      note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'contextCompaction', id: 'cc-1' } })
+      note('item/completed', { ...base, item: { type: 'contextCompaction', id: 'cc-1' } })
+      note('thread/compacted', base)
+      note('turn/completed', { threadId: thread, turn: { id, status: 'completed', items: [], error: null } })
       return
     }
     case 'turn/steer': {

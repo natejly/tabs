@@ -39,7 +39,7 @@ test('command list: built-ins by place, skills for Claude Code and Codex, a take
   const sess = codeCommands('claude-code', 'session', found).map((c) => c.name)
   assert.deepEqual(sess, ['goal', 'compact', 'clear', 'side', 'stop', 'end', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'usage-limits', 'help', 'ship-it', 'deploy'])
   assert.deepEqual(codeCommands('claude-code', 'start', found).map((c) => c.name), ['model', 'mode', 'plan', 'review', 'usage-limits', 'help', 'ship-it', 'deploy'])
-  assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'clear', 'side', 'stop', 'end', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'usage-limits', 'help', 'ship-it']) // no /compact, no command files; its skills are listed (they insert $name)
+  assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'compact', 'clear', 'side', 'stop', 'end', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'usage-limits', 'help', 'ship-it']) // no /compact, no command files; its skills are listed (they insert $name)
 })
 
 test('/commit and /pr: Tabs does the git where the worker cannot (Codex), the agent is asked elsewhere; the argument rides along', () => {

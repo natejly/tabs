@@ -154,7 +154,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const { devMode, settings } = useApp()
   const showTools = settings.showCodeToolCalls !== false
   const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
-  const rows = useMemo(() => buildRows(shown, { engine: session.engine }), [shown, session.engine])
+  const rows = useMemo(() => buildRows(shown, { engine: session.engine, paused: session.queuePaused }), [shown, session.engine, session.queuePaused])
   const known = useMemo(() => [...reportedModels(shown).values()], [shown])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
@@ -185,7 +185,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const w = session.waiting
   const live = session.live && session.state === 'running'
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
-  const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
+  const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, paused: session.queuePaused, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, session.queuePaused, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
   // The helpers this session started, from their own records (one level deep: a helper never starts another), read again when the log grows.
   const [helpers, setHelpers] = useState<CodeLineageItem[]>([])
   useEffect(() => {

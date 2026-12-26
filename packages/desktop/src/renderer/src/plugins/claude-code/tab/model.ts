@@ -146,7 +146,7 @@ const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.
 /** A held message takes its chronological place when it is delivered (where the log says so), not where it was typed. */
 const toEnd = (rows: Row[], r: Row): void => { const i = rows.indexOf(r); if (i >= 0) { rows.splice(i, 1); rows.push(r) } } // held ones are pinned last later, by the timeline
 
-export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
+export function buildRows(events: CodeEvent[], o: { engine?: string; /** The owner stopped: what waits keeps waiting although nothing runs. */ paused?: boolean } = {}): Row[] {
   const rows: Row[] = []
   const steers = new Map<Extract<Row, { kind: 'owner' }>, ToolRow>() // the step each steer was sent during: whether it was really interrupted is known only from how that step ended
   const byId = new Map<string, ToolRow>()
@@ -244,7 +244,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       }
     }
   }
-  if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
+  if (seenStatus && !busy && !o.paused) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
   const live = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && !!r.running) // one status line that updates in place, at the foot of the turn
   if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more tasks running)` }
   for (const [row, t] of steers) { if (t.status === 'error') row.cut = short(t.summary, 60); else if (t.status === 'running') row.waiting = true; else row.after = short(t.summary, 60) }

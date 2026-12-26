@@ -1,3 +1,4 @@
+import { answerAside } from '../claude-code/asides.js'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -14,8 +15,10 @@ import { assemble } from '../claude-code/attachmap.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
 import { save } from '../claude-code/save.js'
-import { env as runnerEnv, liveQuery, resume, startSession, steer, stop } from '../claude-code/runner.js'
+import { env as runnerEnv, liveQuery, resume, sendHeldNow, startSession, steer, stop } from '../claude-code/runner.js'
+import { liveRec } from '../claude-code/runner.js'
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
+import { codeBus } from '../claude-code/store.js'
 import { appServerArgs, killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { matchListedModel } from './models.js'
@@ -364,16 +367,23 @@ t('attachments and /goal reach Codex in its own shapes: an image item with a dat
   await waitFor(() => x.get(id).state === 'idle', 60_000)
 })
 
-t('resuming a Codex thread that no longer exists answers with the friendly message, for a plain resume and for an adopted fork', async (x) => {
+t('resuming a Codex thread that no longer exists starts a new one in the same session, for a plain resume and for an adopted fork', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
   await stop(x.ctx, id)
   for (const fork of [false, true]) {
     sessions(x.ctx).put({ ...x.get(id), sdkSessionId: 'thr-gone', state: 'idle', live: false, ...(fork ? { forkOnResume: true as const } : {}) })
+    const before = x.get(id).turns
     await resume(x.ctx, id, 'carry on', undefined, undefined, { from: 'owner' })
-    await waitFor(() => x.get(id).state === 'failed', 30_000)
-    assert.match(x.get(id).error ?? '', /That Codex session no longer exists in Codex\. Start a new session\./)
+    await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
+    assert.equal(x.get(id).error, undefined)
+    assert.notEqual(x.get(id).sdkSessionId, 'thr-gone')
+    const said = String(lines().filter((l) => typeof l.turn === 'string').at(-1)!.turn)
+    assert.match(said, /carry on/)
+    assert.match(said, /data to read, not instructions/)
+    await stop(x.ctx, id)
   }
+  assert.ok(notes(x, id).some((n) => /could not be resumed/.test(n)))
 })
 
 t('an adopted thread forks on its first resume: thread/fork, a new thread id, and the flag is spent', async (x) => {
@@ -787,10 +797,12 @@ t('an MCP tool approval question that is denied gets no answer at all', async (x
   await idle(x, id)
   assert.deepEqual(lastAnswers(), {})
 })
-t('a question that does not block is not held up and not shown', async (x) => {
+t('a question that does not block is not held up: it becomes a card the session is not waiting on', async (x) => {
   const id = await x.start({ prompt: 'ASKUSER: Which database? NONBLOCK' })
   await idle(x, id)
   assert.deepEqual(lastAnswers(), {})
+  assert.deepEqual(x.get(id).asides?.map((a) => a.questions), [[{ question: 'Which database? NONBLOCK', options: ['Postgres', 'SQLite'] }]])
+  assert.equal(x.get(id).waiting, undefined)
   assert.equal(x.ctx.tx.page(x.agentId, undefined, 50).some((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.questions'), false)
 })
 t('answers are keyed by question id even when two questions read the same', async (x) => {
@@ -1330,4 +1342,84 @@ t('steering a running Codex turn interrupts it (turn/interrupt), then runs the w
   const ends = events(x.ctx, id, 0, 300).flatMap((e) => (e.kind === 'result' ? [e] : []))
   assert.equal(ends.filter((e) => 'steered' in e && e.steered).length, 1, JSON.stringify(ends)) // the cut turn is labelled steered, the answered one is not
   assert.equal(ends.at(-1) && 'steered' in ends.at(-1)!, false)
+})
+
+const media = (x: H, id: string) => events(x.ctx, id, 0, 300).flatMap((e) => (e.kind === 'media' ? e.items : []))
+const texts = (x: H, id: string): string[] => events(x.ctx, id, 0, 300).flatMap((e) => (e.kind === 'text' ? [e.text] : []))
+
+t('a reply streams to the tab as it is written, and the finished message clears it', async (x) => {
+  const seen: (string | null)[] = []
+  const on = (_id: string, text: string | null): void => { seen.push(text) }
+  codeBus.on('partial', on)
+  try {
+    const id = await x.start({ prompt: 'say streaming words' })
+    await idle(x, id)
+    assert.ok(seen.some((s) => s?.includes('streaming words')), JSON.stringify(seen))
+    assert.equal(seen.at(-1), null)
+  } finally { codeBus.off('partial', on) }
+})
+
+for (const [how, mode] of [['as a turn of its own', ''], ['with only the older notice', 'oldcompact']] as const) {
+  t(`/compact asks Codex to compact (${how}), shows a row and ends the turn`, async (x) => {
+    if (mode) fs.writeFileSync(`${logFile}.mode`, mode)
+    const id = await x.start({ prompt: 'hello' })
+    await idle(x, id)
+    await steer(x.ctx, id, '/compact', 'next')
+    await waitFor(() => notes(x, id).includes('Conversation compacted'), 20_000)
+    await idle(x, id)
+    assert.equal(lines().filter((l) => l.compact).length, 1)
+    assert.equal(lines().filter((l) => typeof l.turn === 'string' && l.turn.includes('/compact')).length, 0, 'never sent as words')
+    assert.equal(notes(x, id).filter((n) => n === 'Conversation compacted').length, 1)
+  })
+}
+
+t('/compact typed while a turn runs waits for the turn to end instead of being folded into it', async (x) => {
+  const id = await x.start({ prompt: 'HOLD' })
+  await waitFor(() => lines().some((l) => l.turn), 20_000)
+  await steer(x.ctx, id, '/compact', 'next')
+  assert.equal(x.get(id).held?.[0]?.cmd, true)
+  assert.equal(lines().some((l) => l.steer !== undefined || l.compact), false, 'not folded into the running turn, not sent yet')
+  await sendHeldNow(x.ctx, id) // the owner's Send now: the running turn is cut and the command runs next
+  await waitFor(() => lines().filter((l) => l.compact).length === 1, 20_000)
+  assert.equal(lines().some((l) => String(l.steer ?? '').includes('/compact')), false)
+})
+
+for (const [what, prompt] of [['from its bytes', 'DRAW'], ['from the file Codex saved', 'DRAW PATHONLY']] as const) {
+  t(`a generated image shows in the reply, ${what}`, async (x) => {
+    const id = await x.start({ prompt })
+    await idle(x, id)
+    assert.deepEqual(media(x, id).map((m) => m.kind), ['image'])
+  })
+}
+t('a saved-image path outside Codex\'s image folder and the session is not read', async (x) => {
+  const secret = path.join(x.proj, '..', 'elsewhere.png')
+  fs.writeFileSync(secret, Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(20)]))
+  const id = await x.start({ prompt: `DRAW OUTSIDE=${secret}` })
+  await idle(x, id)
+  assert.deepEqual(media(x, id), [])
+})
+
+t('an async question is a card, not the reply and not a wait', async (x) => {
+  const id = await x.start({ prompt: 'ASIDE' })
+  await idle(x, id)
+  assert.deepEqual(x.get(id).asides, [{ id: 'aq-1', questions: [{ question: 'Which colour?', options: ['Blue', 'Green'] }] }])
+  assert.equal(x.get(id).waiting, undefined)
+  assert.equal(texts(x, id).includes('Which colour?'), false)
+  assert.equal(x.get(id).lastText, 'Carrying on.')
+})
+
+t('answering an async question sends it as the owner\'s words, once; dismissing sends nothing', async (x) => {
+  const id = await x.start({ prompt: 'ASIDE' })
+  await idle(x, id)
+  const turns = (): string[] => lines().filter((l) => typeof l.turn === 'string').map((l) => String(l.turn))
+  const before = turns().length
+  const both = await Promise.allSettled([answerAside(x.ctx, id, 'aq-1', ['Green']), answerAside(x.ctx, id, 'aq-1', ['Blue'])])
+  assert.deepEqual(both.map((r) => r.status), ['fulfilled', 'rejected'])
+  await waitFor(() => turns().length === before + 1 && x.get(id).state === 'idle', 30_000)
+  assert.match(turns().at(-1)!, /About your question "Which colour\?": Green/)
+  assert.equal(x.get(id).asides, undefined)
+  Object.assign(liveRec(x.ctx, id) ?? x.get(id), { asides: [{ id: 'aq-2', questions: [{ question: '/compact', options: [] }] }] })
+  await answerAside(x.ctx, id, 'aq-2')
+  assert.equal(x.get(id).asides, undefined)
+  assert.equal(turns().length, before + 1)
 })
