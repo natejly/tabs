@@ -60,13 +60,13 @@ function seedPrefs(profile: string): void {
 
 export interface Launched { /** True when the browser is a tab in the owner's Tabs window (the relay), not a headless Chromium. */ desktop?: true; cdp: CdpClient; close(): void; onExit(cb: () => void): void; /** CDP events (screencast frames); the shared client drops them. Returns the unsubscribe. */ onEvent?(cb: (e: CdpEvent) => void): () => void }
 /** Test seam: the real one starts Chromium over a pipe (no TCP debug port). */
-export const launcher: { launch(o: { profile: string; visible: boolean; proxyPort: number }): Promise<Launched>; launchDesktop(ctx: Ctx, agentId: string): Launched } = {
+export const launcher: { launch(o: { profile: string; visible: boolean; proxyPort: number; /** A one-off drawing that reaches nothing: no WebRTC UDP either, which a proxy does not cover. */ offline?: boolean }): Promise<Launched>; launchDesktop(ctx: Ctx, agentId: string): Launched } = {
   launchDesktop: launchDesktop,
-  async launch({ profile, visible, proxyPort }) {
+  async launch({ profile, visible, proxyPort, offline }) {
     mkdirSync(profile, { recursive: true, mode: 0o700 })
     seedPrefs(profile)
     const args = ['--remote-debugging-pipe', `--user-data-dir=${profile}`, `--proxy-server=http://127.0.0.1:${proxyPort}`, '--proxy-bypass-list=<-loopback>',
-      '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync', '--disable-features=Translate', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...(visible ? [] : ['--headless=new']), 'about:blank']
+      '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync', '--disable-features=Translate', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...(offline ? ['--webrtc-ip-handling-policy=disable_non_proxied_udp'] : []), ...(visible ? [] : ['--headless=new']), 'about:blank']
     const child: ChildProcess = spawn(findBrowser(), args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
     await new Promise<void>((ok, no) => { child.once('spawn', ok); child.once('error', no) })
     const to = child.stdio[3] as NodeJS.WritableStream, from = child.stdio[4] as NodeJS.ReadableStream
