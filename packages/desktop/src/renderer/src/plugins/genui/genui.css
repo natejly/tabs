@@ -60,6 +60,7 @@ h2.gu-heading { font-size: var(--t-22); } h3.gu-heading { font-size: var(--t-17)
 .gu-table th button { margin: -4px -6px; padding: 4px 6px; background: none; border: 0; border-radius: var(--radius-sm); font: inherit; color: inherit; } /* the hover fill has room without moving the label */
 .gu-table th button:hover { background: var(--hv-fill); color: var(--text); }
 .gu-sort::after { content: ' \25B2'; color: var(--text-3); visibility: hidden; } /* an unsorted column shows where the arrow will go; its width is always reserved */
+.gu-table th.num .gu-sort::after { content: '\25B2 '; } /* in front, so a number heading ends where its figures do */
 .gu-table th button:hover .gu-sort::after { visibility: visible; }
 .gu-table tbody tr:hover td { background: var(--hv-card); }
 .gu-field .ui-combo input.ui-field:not(#ui) { cursor: default; } /* reads as a select, so no text cursor */
