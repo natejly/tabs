@@ -1,0 +1,7 @@
+.settings-page > .sec > .tc-step, .tc-step { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s-3); align-items: start; }
+.tc-step .input { width: 100%; min-width: 0; }
+.tc-num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text-2); font-size: var(--t-12); font-variant-numeric: tabular-nums; }
+.tc-lines { display: flex; flex-direction: column; gap: var(--s-4); margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow-y: auto; }
+.tc-lines li { display: flex; flex-direction: column; gap: var(--s-1); overflow-wrap: anywhere; }
+.tc-lines li[data-who='note'] { color: var(--text-3); }
+.tc-meta { color: var(--text-3); font-size: var(--t-12); line-height: var(--lh-0); } /* not .hint: a Stage panel row hides those until hover */

@@ -16,7 +16,7 @@ import { addEvent, codeBus, config, env as clock, repoOf, sessions, type Rec } f
 
 /** Forget the conversation (both engines resume through `sdkSessionId`, so dropping it is what makes the next spawn start fresh). Used by /clear and by a rewind to before the first message. */
 export function forgetConversation(s: Rec): void {
-  delete s.sdkSessionId; delete s.forkOnResume; delete s.resumeAt; delete s.rewindPts; delete s.lastAsst; delete s.contractSent; delete s.lastBrief; delete s.bashCtx; delete s.context // the ring starts empty: nothing is in context until the next reply
+  delete s.sdkSessionId; delete s.forkOnResume; delete s.resumeAt; delete s.rewindPts; delete s.lastAsst; delete s.contractSent; delete s.lastBrief; delete s.bashCtx; delete s.nextCtx; delete s.context // the ring starts empty: nothing is in context until the next reply
   delete s.codexTurns; delete s.codexDrop; delete s.cursorRuns; delete s.cursorKeep
   s.cleared = true // the interactive CLI would otherwise `--continue` the folder's last conversation
 }

@@ -107,10 +107,10 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
 
-  app.post('/api/apps/:id/connect', async (c) => {
+  app.post('/api/apps/:id/connect', async (c, next) => {
     const no = denyNonOwner(c); if (no) return no
     const m = plugin(c.req.param('id'))
-    if (!m.connect) throw new HttpError(400, 'This app has nothing to connect')
+    if (!m.connect) { if (m.ownConnectRoutes) return next(); throw new HttpError(400, 'This app has nothing to connect') } // or it serves this path itself
     const body = z.record(z.unknown()).parse(await c.req.json().catch(() => ({})))
     try { return c.json(await m.connect(ctx, body)) } catch (e) {
       if (e instanceof HttpError) throw e
@@ -118,10 +118,10 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     }
   })
 
-  app.post('/api/apps/:id/disconnect', async (c) => {
+  app.post('/api/apps/:id/disconnect', async (c, next) => {
     const no = denyNonOwner(c); if (no) return no // drops the app's credentials and purges what it synced
     const m = plugin(c.req.param('id'))
-    if (!m.disconnect) throw new HttpError(400, 'This app cannot be disconnected')
+    if (!m.disconnect) { if (m.ownConnectRoutes) return next(); throw new HttpError(400, 'This app cannot be disconnected') } // or it serves this path itself
     await m.disconnect(ctx)
     const purged = await ctx.plugins.purgeSource(m.id)
     ctx.audit.log('app_disconnected', undefined, { pluginId: m.id, purged })
