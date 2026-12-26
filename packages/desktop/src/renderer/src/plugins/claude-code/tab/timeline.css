@@ -63,7 +63,7 @@ button.tl-row:hover { color: var(--text-2); }
 /* Subagent card */
 .tl-agent { border-radius: var(--radius-md); }
 .tl-agent-head.ui-btn, .tl-agent-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px var(--s-2); border: 0; background: none; border-radius: var(--radius-md); font: inherit; text-align: left; color: var(--text); }
-.tl-agent-head:hover:not(:disabled) { background: var(--surface-hover); }
+.tl-agent-head:hover:not(:disabled) { background: var(--hv-card); }
 .tl-agent-head:disabled { cursor: default; }
 .tl-avatar { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-full); border: var(--hairline) solid var(--border); background: var(--surface-2); color: var(--brand-claude); /* the engine's own mark colour */ }
 .tl-dot { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: var(--radius-full); box-shadow: 0 0 0 2px var(--bg); background: var(--text-3); }
