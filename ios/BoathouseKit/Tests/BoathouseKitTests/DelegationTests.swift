@@ -40,7 +40,12 @@ final class DelegationTests: XCTestCase {
 
     func testOwnerOnlyMessage() {
         XCTAssertNotNil(OwnerOnly.message(APIError.server(status: 403, message: "Only the home device can do that")))
+        XCTAssertNotNil(OwnerOnly.message(APIError.server(status: 403, message: "Only the owner can do that")))
         XCTAssertNil(OwnerOnly.message(APIError.server(status: 500, message: "x")))
+        // a refusal that says what to do is shown as it is, not as "pair again"
+        for said in ["Turn on \"Let a paired phone review code\" in Claude Code settings to read diffs and files here", "Everything is halted"] {
+            XCTAssertEqual(OwnerOnly.text(APIError.server(status: 403, message: said)), said)
+        }
     }
 
     func testSessionAndMissionRows() throws {

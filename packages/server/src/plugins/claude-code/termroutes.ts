@@ -18,7 +18,7 @@ export const canDrive = (c: unknown): boolean => (c as { get(k: string): { kind?
 
 /** Generic coding-terminal endpoints: list, scrollback, input, resize. Any CLI plugin registers entries with `termRegister`. */
 export function termRoutes(app: Hono, ctx: Ctx): void {
-  app.get('/api/coding/terminals', (c) => c.json(termList(ctx, c.req.query('agentId')).map((e) => ({ id: e.id, agentId: e.agentId, cli: e.cli, title: e.title, startedAt: e.startedAt, live: e.live(), interactive: !!e.write }))))
+  app.get('/api/coding/terminals', (c) => c.json(termList(ctx, c.req.query('agentId')).map((e) => ({ id: e.id, agentId: e.agentId, cli: e.cli, title: e.title, startedAt: e.startedAt, live: e.live(), interactive: !!e.write && canDrive(c) })))) // a phone that may not type is told so, instead of its keys being dropped
   app.get('/api/coding/terminals/:id/term', (c) => {
     const e = termEntry(ctx, c.req.param('id'))
     if (!e) throw new HttpError(404, 'No such terminal')

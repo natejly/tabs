@@ -11,8 +11,8 @@ public struct ApprovalUI: Equatable, Sendable {
 }
 
 public enum ApprovalRules {
-    /// The state-to-buttons table from the design. `now` is epoch milliseconds.
-    public static func ui(_ a: ApprovalBody, nowMs: Double) -> ApprovalUI {
+    /// The state-to-buttons table from the design. `now` is epoch milliseconds. `limited`: the server turns this phone's "always" into allow-once, so neither wider grant is offered.
+    public static func ui(_ a: ApprovalBody, nowMs: Double, limited: Bool = false) -> ApprovalUI {
         let touchid = a.strength == "touchid"
         var status = a.status
         if status == .pending, let exp = a.expiresAt, exp - nowMs <= 0 { status = .expired }
@@ -24,8 +24,8 @@ public enum ApprovalRules {
             // Part of the action is hidden (server cut or the phone's limit): the only safe answer is Not now, on every card that can answer.
             if !ApprovalDetail.canApprove(a) { return ApprovalUI(buttons: [.deny], note: ApprovalDetail.cutNote, status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
-            if canAlways(a) { b.append(.alwaysAllow) }
-            if a.chatScope != nil { b.append(.alwaysChat) }
+            if !limited, canAlways(a) { b.append(.alwaysAllow) }
+            if !limited, a.chatScope != nil { b.append(.alwaysChat) }
             return ApprovalUI(buttons: b, note: nil, status: status)
         case .expired:
             return ApprovalUI(buttons: [], note: nil, status: status)

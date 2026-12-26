@@ -39,10 +39,11 @@ test('anyone else is refused keystrokes and resize', async () => {
   }
 })
 
-test('the list says which terminals take input', async () => {
-  const { app } = appAs('device')
-  const list = await (await app.request('/api/coding/terminals?agentId=a1')).json() as { id: string; interactive: boolean; live: boolean }[]
-  assert.deepEqual(list.map((t) => [t.id, t.interactive, t.live]), [['t1', true, true]])
+test('the list says which terminals take input from whoever asks: a paired phone, whose keys are refused, is told watch only', async () => {
+  for (const [kind, takes] of [['owner', true], ['device', false]] as const) {
+    const list = await (await appAs(kind).app.request('/api/coding/terminals?agentId=a1')).json() as { id: string; interactive: boolean; live: boolean }[]
+    assert.deepEqual(list.map((t) => [t.id, t.interactive, t.live]), [['t1', takes, true]], kind)
+  }
 })
 
 test('terminal websocket: replay, live output, input only when it may drive', async () => {

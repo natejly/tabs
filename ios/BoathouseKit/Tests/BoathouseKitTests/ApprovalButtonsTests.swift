@@ -16,6 +16,8 @@ final class ApprovalButtonsTests: XCTestCase {
         XCTAssertEqual(ApprovalRules.ui(approval(chatScope: "Bash: git status*"), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow, .alwaysChat])
         XCTAssertEqual(ApprovalRules.ui(approval(), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
         XCTAssertEqual(ApprovalRules.ui(approval(strength: "touchid", chatScope: "x"), nowMs: 0).buttons, [])
+        // a limited phone's "always" is taken as allow-once, so it is not offered one
+        XCTAssertEqual(ApprovalRules.ui(approval(chatScope: "Bash: git status*"), nowMs: 0, limited: true).buttons, [.approve, .deny])
     }
     func testUnattendedHasNoRuleButton() {
         XCTAssertEqual(ApprovalRules.ui(approval(unattended: true, expiresAt: 1000), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])

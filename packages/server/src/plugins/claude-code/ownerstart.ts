@@ -21,6 +21,7 @@ import { isServerMachine, machineLabel, resolveMachine } from './machines.js'
 import { missingOn, remoteBinOf, remoteBinPath } from './remoteengine.js'
 import { linkMachine } from './autolink.js'
 import { confirmLink } from './automove.js'
+import { denyPhone } from './ownerphone.js'
 import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
 import { unskippable } from './startmode.js'
@@ -165,7 +166,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
   })
   // The Permissions menu in the session tab: the session's own mode from here on, whether or not it was started with one.
   app.patch('/api/claude-code/sessions/:id/mode', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = denyNonOwner(c) ?? denyPhone(ctx, c); if (no) return no
     const p = z.object({ mode: z.enum(CODE_MODES) }).safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, `mode must be one of ${CODE_MODES.join(', ')}`)
     if (p.data.mode === 'skip' || p.data.mode === 'act' || p.data.mode === 'edits') { const cn = denyCli(c, 'The tabs command can only move a session to Supervised or Auto. Do it in the app.'); if (cn) return cn }
