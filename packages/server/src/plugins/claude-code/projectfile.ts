@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { errMsg } from '../../util.js'
 import { loginShell, ownerEnv } from './shell.js'
+import { readT3File } from './t3file.js'
+import { CODE_ACTION_ICONS } from '@boathouse/protocol'
 
 /**
  * Project actions: named shell commands from a checked-in `.tabs/project.json` (T3's t3.json). Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).
@@ -16,20 +18,31 @@ export const ACTION_TIMEOUT_MS = 10 * 60_000
 const MAX_FILE = 64 * 1024
 const OUT_CAP = 8 * 1024
 
-const Action = z.object({
+const isLocalUrl = (u: string): boolean => {
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname) } catch { return false }
+}
+
+export const Action = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/i),
   name: z.string().min(1).max(80),
   command: z.string().min(1).max(2000),
   runOnWorktreeCreate: z.boolean().optional(),
   runOnSettle: z.boolean().optional(),
+  icon: z.enum(CODE_ACTION_ICONS).optional().catch(undefined),
   /** Opens or links the preview when the command prints a localhost port. */
   autoOpenPreview: z.boolean().optional(),
+  /** `false` on a worktree-create action: the agent waits for it. */
+  async: z.boolean().optional(),
+  /** The page this action serves. Local addresses only: the file is repo content and the page opens in the owner's app. */
+  previewUrl: z.string().max(300).refine(isLocalUrl).optional().catch(undefined),
+  /** Ends this action's processes when the session settles. */
+  stopOnSettle: z.boolean().optional(),
 })
 export type ProjectAction = z.infer<typeof Action>
 /** Pin of an automatic action's exact command (same digest as wtlayout's hashOf). */
 export const commandHash = (command: string): string => createHash('sha256').update(command).digest('hex')
 export const isAutomatic = (a: ProjectAction): boolean => !!(a.runOnWorktreeCreate || a.runOnSettle)
-const File = z.object({ actions: z.array(Action).max(30) })
+const File = z.object({ actions: z.array(Action).max(50) })
 
 /** The actions of a project file's text. Invalid entries are dropped one by one so one typo does not hide the rest; duplicate ids keep the first. */
 export function parseProjectFile(text: string): ProjectAction[] {
@@ -39,7 +52,7 @@ export function parseProjectFile(text: string): ProjectAction[] {
   if (!Array.isArray(list)) return []
   const seen = new Set<string>()
   const out: ProjectAction[] = []
-  for (const x of list.slice(0, 30)) {
+  for (const x of list.slice(0, 50)) {
     const p = Action.safeParse(x)
     if (p.success && !seen.has(p.data.id)) { seen.add(p.data.id); out.push(p.data) }
   }
@@ -54,7 +67,19 @@ function projectFileText(repoPath: string): string {
   } catch { return '' }
 }
 
-export function readProjectFile(repoPath: string): ProjectAction[] { return parseProjectFile(projectFileText(repoPath)) }
+/** Ours wins whole: `t3.json` is read only where there is no `.tabs/project.json` at all. */
+const hasOwnFile = (repoPath: string): boolean => !!fs.lstatSync(path.join(repoPath, PROJECT_FILE), { throwIfNoEntry: false })
+export function readProjectFile(repoPath: string): ProjectAction[] {
+  return parseProjectFile(hasOwnFile(repoPath) ? projectFileText(repoPath) : JSON.stringify({ actions: readT3File(repoPath).scripts }))
+}
+
+/** `own`: written by the owner in Settings, so it needs no approval of its own. */
+export type RepoAction = ProjectAction & { own?: true }
+/** Everything a project can run: the owner's own actions over the file's. */
+export function actionsOf(repo: { path: string; actions?: ProjectAction[] }): RepoAction[] {
+  const own = (repo.actions ?? []).map((a) => ({ ...a, own: true as const }))
+  return [...own, ...readProjectFile(repo.path).filter((a) => !own.some((o) => o.id === a.id))]
+}
 
 /** T3's `worktreeLayout`: shell commands that build (`create`) and tear down (`remove`) a session's workspace. Run only after the owner approved the exact strings (wtlayout.ts). */
 export interface WorktreeLayout { create?: string; remove?: string }
@@ -74,7 +99,7 @@ export function parseIgnoreRepositories(text: string): string[] {
     return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 300).map((x) => x.replace(/^\.\//, '').replace(/\/+$/, '')).slice(0, 200) : []
   } catch { return [] }
 }
-export const readIgnoreRepositories = (repoPath: string): string[] => parseIgnoreRepositories(projectFileText(repoPath))
+export const readIgnoreRepositories = (repoPath: string): string[] => parseIgnoreRepositories(hasOwnFile(repoPath) ? projectFileText(repoPath) : JSON.stringify({ ignoreRepositories: readT3File(repoPath).ignoreRepositories }))
 
 /** The first localhost URL a command printed (`http://localhost:5173`, `127.0.0.1:3000`, `[::1]:8080`), or undefined. */
 export function detectPreviewUrl(out: string): string | undefined {
@@ -96,6 +121,16 @@ export function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return next
 }
 
+/** An action leads its own process group, so stopping it also ends what it started (a dev server under `pnpm`), and only that. */
+const GROUPS = process.platform !== 'win32'
+const running = new Set<number>()
+function killTree(p: ReturnType<typeof spawn>, sig: NodeJS.Signals): void {
+  if (GROUPS && p.pid && running.has(p.pid)) { try { process.kill(-p.pid, sig); return } catch { /* already gone */ } }
+  p.kill(sig)
+}
+// detached children no longer get the server's own Ctrl-C
+process.on('exit', () => { for (const pid of running) { try { process.kill(-pid, 'SIGTERM') } catch { /* gone */ } } })
+
 export function runCommand(a: ProjectAction, cwd: string, vars: Record<string, string>, timeoutMs = ACTION_TIMEOUT_MS, hooks: RunHooks = {}): Promise<ActionResult> {
   return new Promise((resolve) => {
     let out = ''
@@ -103,18 +138,23 @@ export function runCommand(a: ProjectAction, cwd: string, vars: Record<string, s
     let seen = false
     const done = (r: ActionResult) => { clearTimeout(t); resolve(r) }
     let p: ReturnType<typeof spawn>
-    try { p = spawn(loginShell(), ['-c', a.command], { cwd, env: { ...ownerEnv(true), ...vars }, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return resolve({ ok: false, code: null, output: errMsg(e) }) }
-    let t = setTimeout(() => { timedOut = true; p.kill('SIGKILL') }, timeoutMs)
-    hooks.onSpawn?.(() => p.kill('SIGTERM'))
+    try { p = spawn(loginShell(), ['-c', a.command], { cwd, env: { ...ownerEnv(true), ...vars }, stdio: ['ignore', 'pipe', 'pipe'], detached: GROUPS }) } catch (e) { return resolve({ ok: false, code: null, output: errMsg(e) }) }
+    const pid = p.pid
+    if (pid) running.add(pid)
+    const kill = (sig: NodeJS.Signals) => killTree(p, sig)
+    let t = setTimeout(() => { timedOut = true; kill('SIGKILL') }, timeoutMs)
+    hooks.onSpawn?.(() => kill('SIGTERM'))
+    const serve = (u: string) => { seen = true; clearTimeout(t); t = setTimeout(() => {}, 0); hooks.onPreview?.(u) }
     const add = (d: Buffer) => {
       out = (out + d.toString()).slice(-OUT_CAP)
       const u = !seen && a.autoOpenPreview ? detectPreviewUrl(out) : undefined
-      if (u) { seen = true; clearTimeout(t); t = setTimeout(() => {}, 0); hooks.onPreview?.(u) }
+      if (u) serve(a.previewUrl ?? u)
     }
     p.stdout?.on('data', add)
     p.stderr?.on('data', add)
+    if (a.autoOpenPreview && a.previewUrl) serve(a.previewUrl) // a named page needs no printed address
     p.on('error', (e) => done({ ok: false, code: null, output: errMsg(e) }))
-    p.on('close', (code) => done({ ok: code === 0 && !timedOut, code, output: out.trim(), ...(timedOut ? { timedOut: true } : {}), ...(a.autoOpenPreview ? { previewUrl: detectPreviewUrl(out) } : {}) }))
+    p.on('close', (code) => { if (pid) running.delete(pid); const url = a.previewUrl ?? (a.autoOpenPreview ? detectPreviewUrl(out) : undefined); done({ ok: code === 0 && !timedOut, code, output: out.trim(), ...(timedOut ? { timedOut: true } : {}), ...(url ? { previewUrl: url } : {}) }) })
   })
 }
 

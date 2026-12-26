@@ -1,5 +1,5 @@
 import type { KeyRule } from '@boathouse/protocol'
-import { DEFAULT_CHORDS, EXTRA_CHORDS, chordOf, effective, whenOk } from '../../../shared/keybindings'
+import { DEFAULT_CHORDS, EXTRA_CHORDS, SCRIPT_COMMAND, chordOf, effective, whenOk } from '../../../shared/keybindings'
 import { isTypingTarget } from './keynav'
 import { emit } from './bus'
 import { undoLast } from './undoStack'
@@ -63,6 +63,12 @@ function stepTurns(dir: -1 | 1): boolean {
   emit('code:step-turn', d)
   return d.done
 }
+/** A project action's key: the coding session in front takes it; with none, the key passes through. */
+function runAction(actionId: string): boolean {
+  const d = { actionId, done: false }
+  emit('code:run-action', d)
+  return d.done
+}
 function citeSelection(): boolean {
   const d = { done: false }
   emit('cite-selection', d)
@@ -90,7 +96,8 @@ export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): 
     const hit = Object.entries(eff).find(([id, b]) => b.key === k && (b.custom || id in EXTRA_CHORDS) && whenOk(b.when, ctx))
     if (hit) {
       const [id] = hit
-      const act = actions(mac)[id]
+      const script = SCRIPT_COMMAND.exec(id)?.[1]
+      const act = script ? () => runAction(script) : actions(mac)[id]
       if (act) { if (!ctx.modal && act() !== false) stop(); return }
       const def = DEFAULT_CHORDS[id]
       if (def && def !== k) { stop(); const ev = new KeyboardEvent('keydown', initOf(def, mac)); (ev as unknown as Record<string, unknown>)[SYNTH] = true; ;(e.target ?? document).dispatchEvent(ev) }

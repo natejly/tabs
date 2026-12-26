@@ -1,4 +1,4 @@
-import type { CodeLineageItem, CodeReviewRes } from '@boathouse/protocol'
+import type { CodeLineageItem, CodeReviewRes, CodeProjectAction } from '@boathouse/protocol'
 import { getConnection, rawFetch, rawOk, req } from '../../../api'
 import { bearerProtocol, wsUrl } from '../../computer/screen'
 
@@ -19,7 +19,7 @@ export interface ScriptInfo { name: string; command: string; pre?: string; post?
 /** `pmPath` is the package manager's absolute path outside the worktree (null with `pmError` when there is none); `changed` lists package-manager files that differ from the session's base. */
 export interface Scripts { pm: string; pmPath: string | null; pmError?: string; scripts: ScriptInfo[]; baseKnown: boolean; changed: string[] }
 /** One action of the project's `.tabs/project.json`; `live` are servers it started (their preview URL). */
-export interface ProjectAction { id: string; name: string; command: string; runOnWorktreeCreate?: boolean; runOnSettle?: boolean; autoOpenPreview?: boolean }
+export type ProjectAction = CodeProjectAction
 export interface ProjectActions { actions: ProjectAction[]; auto: boolean; live: { id: string; previewUrl: string }[] }
 export interface TermPage { text: string; next: number; reset: boolean; source: 'pty' | 'log' }
 
@@ -42,6 +42,7 @@ export const detailsApi = {
   switchBranch: (id: string, name: string, create?: boolean) => req<{ branch: string }>('POST', `${at(id)}/branch`, { name, ...(create ? { create } : {}) }),
   checkoutPr: (id: string, pr: string) => req<{ branch: string; line: string }>('POST', `${at(id)}/checkout-pr`, { pr }),
   pull: (id: string) => req<{ line: string }>('POST', `${at(id)}/pull`, {}),
+  stopServer: (id: string, pid: number, port: number) => req<{ ok: boolean }>('POST', `${at(id)}/ports/stop`, { pid, port }),
   ports: async (id: string) => (await req<{ ports: ServerPort[] }>('GET', `${at(id)}/ports`)).ports,
   lineage: async (id: string) => (await req<{ items: LineageItem[] }>('GET', `${at(id)}/lineage`)).items,
 }

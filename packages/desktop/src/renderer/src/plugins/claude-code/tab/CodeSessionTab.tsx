@@ -29,6 +29,8 @@ import { PrChip } from './PrChip'
 import { secondaryViews } from './index'
 import { Finder } from './Finder'
 import { requestOpenFile } from './openFile'
+import { confirmAndRun } from './runAction'
+import { viewApi } from './viewApi'
 import { FileLinkCtx, type FileLinkEnv } from '../../../components/fileLinkEnv'
 import { fileRef } from './fileTab'
 import { useFilesHere } from '../useCodeMachines'
@@ -218,6 +220,12 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     window.addEventListener('keydown', onAsk, true)
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keydown', onAsk, true) }
   }, [tab.id, mac, id])
+  useEffect(() => on('code:run-action', (d) => { // a project action's own key (script.<id>.run): the front session takes it
+    const e = d as { actionId: string; done: boolean }
+    if (stageGet().current !== tab.id || modalOpen()) return
+    e.done = true
+    void viewApi.actions(id).then((x) => { const a = x.actions.find((y) => y.id === e.actionId); if (a) void confirmAndRun({ id, agentId: tab.botId }, a, toast); else toast(t('This project has no action with that key')) }).catch(() => {})
+  }), [tab.id, tab.botId, id, toast])
   const escAct = useRef<() => void>(() => {})
   useEffect(() => { // Esc interrupts the running turn from anywhere in this tab (Claude Code's Esc), not only from the message box. Everything that owns Esc keeps it: open layers, any field or terminal, an edit in progress, the pending request. Registered after the Details handler, so the overlay closes first.
     const onEsc = (e: KeyboardEvent) => {

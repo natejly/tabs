@@ -7,6 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { getConfig as pullsConfig } from '../pulls/ghrun.js'
 import { parseRemote } from './forge/detect.js'
 import { git } from './git.js'
+import { readT3File } from './t3file.js'
 import { config, repoOf, type Rec } from './store.js'
 
 const NAME = /^[\w.-]{1,64}$/
@@ -53,7 +54,9 @@ export function rowsFor(ctx: Ctx, repo: CodeRepo | undefined, ws: 'new' | 'curre
 
 /** One value as new sessions of this project get it; env and built-in layers fill in. */
 export function effective(ctx: Ctx, repoId: string | undefined, key: ProjectScalar, ws: 'new' | 'current' = 'new'): ProjectValue {
-  return resolveRow(key, defaultsOf(ctx, repoId) ?? {}, envValues(ctx, ws)).value
+  const env = envValues(ctx, ws)
+  if (key === 'submodules' && !env.submodules) { const r = repoId ? repoOf(ctx, repoId) : undefined; if (r && !r.machineId) env.submodules = readT3File(r.path).submodules } // under the owner's settings, over the built-in
+  return resolveRow(key, defaultsOf(ctx, repoId) ?? {}, env).value
 }
 
 /** A new session on an engine this project switched off is refused (running ones finish). */
