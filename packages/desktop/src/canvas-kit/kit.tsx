@@ -12,7 +12,8 @@ export const loadState = (s: Record<string, unknown>) => { for (const k of Objec
 let post: (key: string, value: unknown) => void = () => {}
 export const onSet = (f: typeof post) => { post = f }
 /** Canvas -> host: put a quoted line in the owner's message box. The host takes it only right after a click in this page, and never sends it. */
-export const draft = (text: string): void => { parent.postMessage({ t: 'canvas-draft', text: String(text) }, '*') }
+// includeUserActivation: the browser tells the host whether the owner acted in this frame, which a page cannot fake.
+export const draft = (text: string): void => { parent.postMessage({ t: 'canvas-draft', text: String(text) }, { targetOrigin: '*', includeUserActivation: true } as WindowPostMessageOptions) }
 /** Export (PDF) mode: the page renders everything expanded and is read-only toward the host. Sections ignore their saved open state here, and nothing is posted back, so the saved state is never overwritten. */
 let exporting = false
 export const setExporting = (v: boolean) => { exporting = v }

@@ -35,8 +35,8 @@ export function useCanvasHost(frame: RefObject<HTMLIFrameElement | null>, canvas
       const m = parseCanvasMsg(e.data)
       if (m?.t === 'canvas-start') setError('')
       else if (m?.t === 'canvas-error') setError((cur) => cur || m.message)
-      // All checked now, while the click is fresh: the page has the focus and the owner just acted in it.
-      else if (m?.t === 'canvas-draft' && document.activeElement === el && navigator.userActivation?.isActive && Date.now() - last > 1000) { last = Date.now(); void draftFromPage(app.current, canvasId, m.text) }
+      // All checked now, while the click is fresh. The click has to be in this frame: our own userActivation is also set by any click or Enter elsewhere in the app, and a page can take the focus by itself.
+      else if (m?.t === 'canvas-draft' && document.activeElement === el && (e as MessageEvent & { userActivation?: UserActivation | null }).userActivation?.isActive && Date.now() - last > 1000) { last = Date.now(); void draftFromPage(app.current, canvasId, m.text) }
     }
     window.addEventListener('message', on)
     return () => window.removeEventListener('message', on)

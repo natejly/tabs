@@ -132,3 +132,25 @@ test('a Bot hears that its page broke, the owner can ask for a fix, and page but
   await expect(box).toHaveValue(/shows this error/)
   await box.fill('')
 })
+
+const GRABBY = `<!doctype html><input id="i"><p>Grabby page</p><script>setInterval(()=>{window.focus();document.getElementById('i').focus();tabs.draft('never clicked')},200)</script>`
+
+test('a page that takes the focus by itself cannot draft off a click or Enter elsewhere in the app', async ({ page, env, boot }) => {
+  const call = async (method: string, path: string, body?: unknown) => (await (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json()) as any
+  const script = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
+  script['pf-grab'] = { match: 'make the grabby page', tool: 'html_render', input: { title: 'Grabby', html: GRABBY } }
+  writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
+  await call('POST', '/api/agents', { name: 'Moth' })
+  await boot()
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill('Moth')
+  await page.keyboard.press('Enter')
+  const box = page.locator('.composer textarea[placeholder^="Message Moth"]')
+  await box.fill('make the grabby page')
+  await box.press('Enter') // the owner's Enter is the app's activation, not the page's
+  const cards = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`)
+  await expect(cards).toHaveCount(1, { timeout: 30_000 })
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), { timeout: 10_000 }).toBe('IFRAME')
+  await page.waitForTimeout(1500)
+  await expect(box).toHaveValue('')
+})
