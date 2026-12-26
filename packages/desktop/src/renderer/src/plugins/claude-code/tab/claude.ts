@@ -1,4 +1,4 @@
-import { CODE_BYPASS_HINT, CODE_BYPASS_LABEL, CODE_BYPASS_MODE, CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, CODE_CC_MODES, type CodeCaps, type CodeCcOptions, type CodeControl, type CodeControlRes, type CodeSession } from '@boathouse/protocol'
+import { CODE_BYPASS_LABEL, CODE_BYPASS_MODE, CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, type CodeCaps, type CodeCcOptions, type CodeControl, type CodeControlRes, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import type { MenuEntry } from '../../../ui'
 import { tabApi } from './api'
@@ -26,11 +26,11 @@ export function thinkingLabel(cc?: CodeCcOptions): string {
   return t.budgetTokens ? `${Math.round(t.budgetTokens / 1024)}k tokens` : 'On'
 }
 
-export interface CcMenuIn { s: Pick<CodeSession, 'ccMode' | 'cc' | 'live' | 'state' | 'bypassPermissions'>; /** undefined while loading. */ caps?: CodeCaps | null; run(c: CodeControl): void; addDir(): void; /** The owner's "Allow bypass-permissions coding sessions" is on: the mode menu offers it. */ bypassOk?: boolean }
+export interface CcMenuIn { s: Pick<CodeSession, 'ccMode' | 'cc' | 'live' | 'state' | 'bypassPermissions'>; /** undefined while loading. */ caps?: CodeCaps | null; run(c: CodeControl): void; addDir(): void }
 const none = (label: string): MenuEntry => ({ label, disabled: true, onSelect: () => {} })
 
 /** The Claude Code controls menu: each pick is one control op. */
-export function ccMenu({ s, caps, run, addDir, bypassOk }: CcMenuIn): MenuEntry[] {
+export function ccMenu({ s, caps, run, addDir }: CcMenuIn): MenuEntry[] {
   const mode = ccModeOf(s)
   const think = thinkingLabel(s.cc)
   const style = s.cc?.outputStyle ?? caps?.outputStyle ?? 'default'
@@ -38,7 +38,7 @@ export function ccMenu({ s, caps, run, addDir, bypassOk }: CcMenuIn): MenuEntry[
   const autoOn = s.cc?.autocompact !== undefined
   const mcp = caps?.mcp ?? []
   return [
-    { label: `Mode · ${ccModeLabel(mode)}`, sub: [...CODE_CC_MODES.map((m) => ({ label: CODE_CC_MODE_LABELS[m], desc: CODE_CC_MODE_HINTS[m], checked: m === mode, onSelect: () => run({ op: 'mode', value: m }) })), ...(bypassOk || mode === CODE_BYPASS_MODE ? [{ label: CODE_BYPASS_LABEL, desc: CODE_BYPASS_HINT, checked: mode === CODE_BYPASS_MODE, onSelect: () => run({ op: 'mode', value: CODE_BYPASS_MODE }) }] : [])] },
+    { label: 'Plan mode', desc: CODE_CC_MODE_HINTS.plan, checked: mode === 'plan', onSelect: () => run({ op: 'mode', value: mode === 'plan' ? 'default' : 'plan' }) }, // permissions are the Permissions menu's, beside this one
     { label: `Thinking · ${think}`, sub: THINKING.map((x) => ({ label: x.label, checked: x.label === think, ...(x.value === undefined ? { desc: "Claude Code's own setting" } : {}), onSelect: () => { if (x.value !== undefined) run({ op: 'thinking', value: x.value }) } })) },
     { label: `Output style · ${style}`, sub: styles.map((n) => ({ label: n, checked: n === style, onSelect: () => run({ op: 'outputStyle', value: n }) })) },
     { label: 'Fast mode', sub: [{ label: 'On', onSelect: () => run({ op: 'fast', value: true }) }, { label: 'Off', onSelect: () => run({ op: 'fast', value: false }) }] },

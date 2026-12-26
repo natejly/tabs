@@ -6,7 +6,6 @@ import { chatGptAdminRequest, isChatGptWorkspaceLimit, CODE_ENGINE_ATTACH, CODE_
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { api, errText } from '../../../api'
 import { RunCtx } from '../../../components/Markdown'
-import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
 import { scopedTheme } from '../../../lib/appearance'
 import { emit, on } from '../../../lib/bus'
@@ -35,8 +34,9 @@ import { fileRef } from './fileTab'
 import { useFilesHere } from '../useCodeMachines'
 import { requestDiffNav } from './diffNav'
 import { codeKey, keyReaches, stepSession, type CodeKey } from './keys'
-import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
-import { PlanCard } from './PlanCard'
+import { buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
+import { HelperAsks } from './HelperAsks'
+import { InlineApproval, LivePlan } from './InlineAsk'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
 import { PanelPlus } from './PanelPlus'
@@ -61,7 +61,6 @@ import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './do
 import { useTermRunning } from './useTermRunning'
 import './tab.css'
 import './view.css'
-import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { useStreamActive, useViewActive } from '../../../components/KeepAlive'
 import { t } from '../../../../../shared/i18n'
 import { t as tr } from '../../../../../shared/i18n'
@@ -72,24 +71,6 @@ const ASK_CARD = '.ct-ask :is(.approval.pending, .ct-askroot)'
 const DETAILS_MIN = 712
 const PAGE = 500
 const status = (e: unknown): number | undefined => (e as { status?: number } | null)?.status
-
-/** The session's pending approval as the shared approval card: the gate's own entry (full command, truncation marker), same approvalId as the chat card, so the first answer wins. */
-function InlineApproval({ s }: { s: CodeSession }) {
-  const w = s.waiting!
-  const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
-  if (!data || data.approvalId !== w.approvalId) return <p className="hint">{t('Loading the request…')}</p>
-  if (s.peer) registerPeerApproval(w.approvalId, s.peer.id) // another server owns this session: the answer goes there
-  const { open: _here, context: _title, ...card } = approvalView(data) // the card lives in its own session: no "Open session" link back to it, no repeat of its title
-  return <ApprovalCard key={w.approvalId} approval={card} agentId={s.agentId} fullPreview />
-}
-
-/** The plan the session waits on, answered here (Accept, Edit, Reject): the full text comes from the plan event, else from the gate's own card. */
-function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; text?: string; onDone(): void }) {
-  const { data } = usePoll(() => (text ? Promise.resolve(null) : tabApi.approval(s.id)), 2000, askId)
-  const t = text ?? data?.command ?? data?.detail
-  if (t === undefined) return <p className="hint">{tr('Loading the plan…')}</p>
-  return <PlanCard key={askId} s={s} text={t} askId={askId} onDone={onDone} />
-}
 
 /** Opens a secondary view (Diff, Terminal, Files) beside the transcript through the Stage split. */
 export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view: string, label: string): void => {
@@ -467,6 +448,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>{t('Answer in chat')}</Button>}
         </div>
       )}
+      {!s.delegatedBy && <HelperAsks s={s} />}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
       <ProactiveAgents s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
       <AgentsRunning n={agentsUp} models={upModels} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} onOpen={(tid) => { const r = upRows.find((x) => x.id === tid); if (r) openSubagentTab(s, { id: r.id, label: r.summary.replace(/^Subagent /, '') }) }} />

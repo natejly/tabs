@@ -1,4 +1,5 @@
 import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN, type CodeTask } from '@boathouse/protocol'
+import { deprioritize } from '@boathouse/protocol/priority'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -84,6 +85,7 @@ import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
 import { claudeCodingModel } from './claudemodel.js'
+import { lowerSession } from './agentprio.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
@@ -1354,6 +1356,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     let q: Query
     const holder: { p?: RemoteProcess } = {}
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
+    if (!eng && !remote) lowerSession(s.id)
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(taken ? { ready: true as const } : {}), ...(remote ? { remoteOf: () => holder.p } : {}), ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
@@ -1542,12 +1545,13 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id, forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t)).servers), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
+  const args = claudeArgs({ prompt: text, mode: s.startMode === 'ask' ? 'ask' : config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id, forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t)).servers), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
-  s.ccMode = s.bypassPermissions ? BYPASS : s.cc?.mode ?? CLI_MODE[config(ctx).permissions.mode] ?? 'default' // the mode it starts in (--permission-mode): a Shift+Tab switch counts from here until a hook says otherwise
+  s.ccMode = s.bypassPermissions ? BYPASS : s.cc?.mode ?? CLI_MODE[s.startMode === 'ask' ? 'ask' : config(ctx).permissions.mode] ?? 'default' // the mode it starts in (--permission-mode): a Shift+Tab switch counts from here until a hook says otherwise
   s.pid = proc.pid
+  if (proc.pid) deprioritize(proc.pid)
   termSource(ctx, s.id, 'pty')
   let ready = false
   let trust = false
@@ -2297,7 +2301,7 @@ export function recoverQuick(ctx: Ctx): Recovery[] {
     const from = s.continuedFrom && sessions(ctx).get(s.continuedFrom.sessionId) // continueOn writes continuedOn on the old record after the new one started: a crash between leaves it missing
     if (from && !from.continuedOn) { from.continuedOn = { sessionId: s.id, engine: s.engine ?? 'claude-code', title: s.title.slice(0, 120), at: s.createdAt }; save(ctx, from, true) }
   }
-  for (const s of sessions(ctx).list()) if (s.startMode === 'skip') { s.startMode = 'act'; save(ctx, s, true); note(ctx, s, 'Skip permissions reset to Act when Tabs restarted. Pick Skip again to turn it back on.') } // Skip is never carried across a restart: it needs its confirm again
+  for (const s of sessions(ctx).list()) if (s.startMode === 'skip' && config(ctx).defaultMode !== 'skip') { s.startMode = 'act'; save(ctx, s, true); note(ctx, s, 'Full access was turned off when Tabs restarted; this session is on Auto. Pick Full access again to turn it back on.') } // Full access outlives a restart only while it is the owner's standing default
   const jobs: Recovery[] = recoverSessions(ctx)
   const seen = new Set(jobs.map((j) => j.rec.id))
   for (const s of sessions(ctx).list()) if (!s.phase && !seen.has(s.id)) jobs.push({ rec: s, cut: false, old: true }) // a record with a phase is never re-measured

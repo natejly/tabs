@@ -1,11 +1,11 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeProjectRepos, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, permissionLabel, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeProjectRepos, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
 import { useCell } from '../lib/swrCell'
 import { useApp } from '../context'
 import { confirmCodeMode } from '../lib/codeMode'
-import { codeModeEntries, MODE_LABEL } from '../lib/composerMode'
+import { codeModeEntries } from '../lib/composerMode'
 import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
 import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
@@ -44,7 +44,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
 /** An effort the engine offers at start (Claude Code: low to max). */
 type StartEffort = NonNullable<CodeEngineView['efforts']>[number]
-interface Prefs { repoId?: string; /** The computer last chosen (also kept on the server). */ machineId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, StartEffort> }
+interface Prefs { repoId?: string; /** The computer last chosen (also kept on the server). */ machineId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: CodeMode; models?: Record<string, string>; efforts?: Record<string, StartEffort> }
 // "Act on its own" and Skip permissions are never remembered: every start that wants them asks again (a trusted project defaults to Act without it).
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(scoped(KEY)) ?? '{}') as Prefs) } catch { return {} } }
@@ -162,14 +162,14 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
 /** The mode chip in the chat composer's look (folds into "…" when narrow): the three levels and Skip permissions, which is red on the chip while it is on. */
 function ModeChip({ mode, open, setOpen, onMode }: { mode: CodeMode; open: boolean; setOpen(v: boolean): void; onMode(m: CodeMode): void }) {
   const anchor = useRef<HTMLElement | null>(null)
-  const label = MODE_LABEL[mode]
+  const label = permissionLabel(mode)
   const skip = mode === 'skip'
   const from = (e: { currentTarget: HTMLElement }) => { anchor.current = e.currentTarget; setOpen(!open) }
   return (
     <>
-      <Button variant="ghost" size="sm" className={`mode-chip composer-chip${skip ? ' skip' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'lock'} size={14} /><span className="mode-text">{label}</span></Button>
-      <Button variant="ghost" size="sm" className={`mode-more composer-chip${skip ? ' skip' : ''}${open ? ' on' : ''}`} aria-label={`More: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'moreH'} size={14} /></Button>
-      {open && <Menu anchor={anchor as React.RefObject<HTMLElement>} side="bottom" align="end" label={t('Permission mode')} items={codeModeEntries(mode, onMode)} onClose={() => setOpen(false)} />}
+      <Button variant="ghost" size="sm" className={`mode-chip composer-chip${skip ? ' full' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'lock'} size={14} /><span className="mode-text">{label}</span></Button>
+      <Button variant="ghost" size="sm" className={`mode-more composer-chip${skip ? ' full' : ''}${open ? ' on' : ''}`} aria-label={`More: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'moreH'} size={14} /></Button>
+      {open && <Menu anchor={anchor as React.RefObject<HTMLElement>} side="bottom" align="end" label={t('Permissions')} items={codeModeEntries(mode, onMode)} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -307,7 +307,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const model = engine ? (engine.models.find((m) => m.id === projModel) ?? engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
   const effort = engine?.efforts?.includes(effortPref as StartEffort) ? effortPref : undefined
-  const mode: CodeMode = picked ?? defaultCodeMode(repo, prefs.mode ?? stepOfAutonomy(settings.autonomy))
+  const global = stepOfAutonomy(settings.autonomy)
+  // The owner's default wins; else what it was. "Ask first" with the Coding setting that accepts edits is Auto-accept edits, so it is called that.
+  const mode: CodeMode = picked ?? cfg?.defaultMode ?? defaultCodeMode(repo, prefs.mode ?? (global === 'ask' && (cfg?.permissions?.mode ?? 'auto') === 'auto' ? 'edits' : global))
   const att = useAttach({ id: 'start', engine: engine?.id, live: true }, io)
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const set = (p: Partial<Prefs>) => setPrefs((c) => { const n = { ...c, ...p }; keep(n); return n })
@@ -337,14 +339,14 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     return rest
   }
   const trust = async (r: CodeRepo) => {
-    if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin at Act on its own: they run without asking, except sending as you, payments, force pushes and saved secrets. You can change a session\'s mode any time, or turn this off here or in Settings.', confirmLabel: t('Trust') }))) return
+    if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin in Auto: they run without asking, except sending as you, payments, force pushes and saved secrets. You can change a session\'s mode any time, or turn this off here or in Settings.', confirmLabel: t('Trust') }))) return
     if (!cfg) return
     try { setCfg(await codeApi.putConfig({ ...cfg, repos: cfg.repos.map((x) => (x.id === r.id ? { ...x, trusted: !x.trusted } : x)) })); setErr(null) } catch (e) { setErr(errText(e)) }
   }
   const pickMode = async (m: CodeMode) => {
-    if (!(await confirmCodeMode(mode, m))) return
+    if (!(await confirmCodeMode(mode, m, cfg?.defaultMode === 'skip'))) return
     setPicked(m)
-    if (m !== 'skip') set({ mode: stepOfMode(m) }) // Skip is for this box only, never remembered
+    if (m !== 'skip') set({ mode: m }) // Skip is for this box only, never remembered
   }
 
   // "/" commands and skills, "@" files and projects (the session box's own Picker)

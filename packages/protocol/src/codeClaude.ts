@@ -21,7 +21,7 @@ export interface CodeCaps {
 /** Claude Code's own permission modes Boathouse runs. bypassPermissions and auto are never passed: both approve calls without Boathouse's gate. */
 export const CODE_CC_MODES = ['default', 'acceptEdits', 'plan', 'dontAsk'] as const
 export type CodeCcMode = (typeof CODE_CC_MODES)[number]
-export const CODE_CC_MODE_LABELS: Record<CodeCcMode, string> = { default: 'Normal', acceptEdits: 'Accept edits', plan: 'Plan mode', dontAsk: "Don't ask" }
+export const CODE_CC_MODE_LABELS: Record<CodeCcMode, string> = { default: 'Normal', acceptEdits: 'Auto-accept edits', plan: 'Plan mode', dontAsk: "Don't ask" }
 export const CODE_CC_MODE_HINTS: Record<CodeCcMode, string> = {
   default: 'Claude Code asks before edits and commands (through your Tabs cards)',
   acceptEdits: 'Claude Code accepts file edits on its own; commands still ask',
@@ -31,7 +31,7 @@ export const CODE_CC_MODE_HINTS: Record<CodeCcMode, string> = {
 
 /** Claude Code's bypassPermissions (the CLI's --dangerously-skip-permissions): run only while the owner's `allowBypass` setting is on. Kept out of CODE_CC_MODES so no start option or settings file can reach it. auto stays refused. */
 export const CODE_BYPASS_MODE = 'bypassPermissions' as const
-export const CODE_BYPASS_LABEL = 'Bypass permissions'
+export const CODE_BYPASS_LABEL = 'Full access'
 export const CODE_BYPASS_HINT = 'Claude Code runs commands and edits without asking; Tabs\'s deny list still applies'
 
 export const CODE_SETTING_SOURCES = ['user', 'project', 'local'] as const

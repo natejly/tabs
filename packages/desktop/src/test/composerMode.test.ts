@@ -40,3 +40,13 @@ test('one vocabulary: the menu levels are the Settings steps', async () => {
   const { LEVEL_ITEMS } = await import('../renderer/src/lib/composerMode')
   assert.deepEqual(LEVEL_ITEMS.map((l) => l.label), PERMISSION_STEPS.map((p) => p.label))
 })
+
+test('coding Permissions menu: the same four names, one line each; limits disable and say why', async () => {
+  const { codeModeEntries, BOT_SKIP_WHY } = await import('../renderer/src/lib/composerMode')
+  const rows = (m: Parameters<typeof codeModeEntries>[0], o?: Parameters<typeof codeModeEntries>[2]) => codeModeEntries(m, () => {}, o) as { label: string; desc: string; checked: boolean; disabled?: boolean }[]
+  assert.deepEqual(rows('ask').map((r) => r.label), ['Supervised', 'Auto-accept edits', 'Auto', 'Full access'])
+  assert.ok(rows('ask').every((r) => r.desc && !r.disabled))
+  assert.deepEqual(rows('act').map((r) => r.checked), [false, false, true, false], 'an old Act on its own session reads as Auto')
+  assert.deepEqual(rows('skip', { botSkip: true }).map((r) => [!!r.disabled, r.desc === BOT_SKIP_WHY]), [[true, true], [true, true], [true, true], [false, false]])
+  assert.equal(rows('ask', { botStarted: true })[3]!.disabled, true)
+})
