@@ -25,7 +25,7 @@ export function Sec({ title, children, actions, setting }: { title: string; chil
 }
 
 /** Inline error: short info banner for old servers, otherwise an error banner with Retry. */
-export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () => void; onDismiss?: () => void }) {
+export function ErrorBanner({ error, title, onRetry, onDismiss }: { error: unknown; /** What failed, in plain words; the server's own line goes under it. */ title?: string; onRetry?: () => void; onDismiss?: () => void }) {
   const dev = useDevMode()
   if (error === null || error === undefined || error === '') return null
   if (error instanceof ApiError && error.notImplemented) {
@@ -33,7 +33,8 @@ export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onR
   }
   // A refused request (4xx other than timeout and rate limit) fails the same way again: no Retry for it.
   const retry = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429 ? undefined : onRetry
-  return <Banner kind="error" onRetry={retry} onDismiss={onDismiss}>{shownError(errText(error), dev)}</Banner>
+  const text = shownError(errText(error), dev)
+  return <Banner kind="error" onRetry={retry} onDismiss={onDismiss}>{title ? <>{title}<div className="hint">{text}</div></> : text}</Banner>
 }
 
 export const isUnavailable = (e: unknown) => e instanceof ApiError && e.notImplemented

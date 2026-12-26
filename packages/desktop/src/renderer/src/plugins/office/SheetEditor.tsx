@@ -589,12 +589,12 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   const goPage = (n: number) => printedBox.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start' })
   const indicator = printed
     ? (sp.doc && <>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous page')} tip="Previous page" disabled={page <= 1} onClick={() => goPage(page - 1)}><Icon name="chevronUp" size={14} /></Button>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous page')} tip="Previous page" disabled={page <= 1} onClick={() => goPage(page - 1)}><Icon name="chevronLeft" size={14} /></Button>
         <span className="hint tnum" role="status" aria-live="polite" aria-label={`Page ${page} of ${sp.doc.numPages}`}>{t('Page {page} of {numPages}', { page, numPages: sp.doc.numPages })}</span>
         <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next page')} tip="Next page" disabled={page >= sp.doc.numPages} onClick={() => goPage(page + 1)}><Icon name="chevron" size={14} /></Button>
       </>)
     : visibleSheets.length > 1 && <>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous sheet')} tip="Previous sheet (Ctrl+PageUp)" disabled={sheetIdx <= 0} onClick={() => sheetStep(-1)}><Icon name="chevronUp" size={14} /></Button>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous sheet')} tip="Previous sheet (Ctrl+PageUp)" disabled={sheetIdx <= 0} onClick={() => sheetStep(-1)}><Icon name="chevronLeft" size={14} /></Button>
         <span className="hint tnum" role="status" aria-live="polite" aria-label={`Sheet ${sheetIdx + 1} of ${visibleSheets.length}`}>{t('Sheet {v0} / {length}', { v0: sheetIdx + 1, length: visibleSheets.length })}</span>
         <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next sheet')} tip="Next sheet (Ctrl+PageDown)" disabled={sheetIdx >= visibleSheets.length - 1} onClick={() => sheetStep(1)}><Icon name="chevron" size={14} /></Button>
       </>
@@ -631,7 +631,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
             {panes.map(paintPane)}
             {editing?.where === 'cell' && (
               <input className="xl-edit" autoFocus value={editing.text} spellCheck={false} aria-label={`Edit ${addr(editing.r, editing.c)}`}
-                style={{ left: sx(editing.c), top: sy(editing.r), minWidth: colX[editing.c + 1]! - colX[editing.c]!, height: rowY[editing.r + 1]! - rowY[editing.r]! }}
+                style={{ left: sx(editing.c), top: sy(editing.r), minWidth: colX[editing.c + 1]! - colX[editing.c]!, maxWidth: view.w - sx(editing.c), height: rowY[editing.r + 1]! - rowY[editing.r]! }}
                 onChange={(e) => setEditing({ ...editing, text: e.target.value })}
                 onKeyDown={(e) => {
                   e.stopPropagation()

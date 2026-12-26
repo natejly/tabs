@@ -22,6 +22,7 @@ const FILLS = /\.(pdf|pptx?|key|odp|png|jpe?g|gif|webp|avif|bmp|heic|svg|html?|m
 export const INTRO_MS = [0, 30, 56, 78, 96, 110, 120, 128]
 
 const THUMB_CATS = new Set<LibraryCategory>(['images', 'documents', 'code', 'spreadsheets', 'media'])
+const AUDIO = /\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i
 /** Bars for an audio tile: a fixed shape per name, so the tile does not change between renders. */
 const bars = (seed: string) => { let h = 7; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 28 }, (_, k) => { h = (h * 1103515245 + 12345) >>> 0; return 14 + Math.round(Math.abs(Math.sin(k / 3 + (h % 7))) * 70) }) }
 
@@ -30,7 +31,7 @@ export function LibraryCard({ i, bot, delay, fresh, naming, onNameCommit, onName
   const name = baseName(i.title)
   const cat = libraryCategory(i)
   const widget = i.open?.type === 'ui' // no picture of it: the tile shows what it says
-  const wantsThumb = !!i.open && !widget && THUMB_CATS.has(cat) && !/\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i.test(i.title) // audio has no picture: it gets the waveform tile
+  const wantsThumb = !!i.open && !widget && THUMB_CATS.has(cat) && !AUDIO.test(i.title) // audio has no picture: it gets the waveform tile
   const ref = useRef<HTMLLIElement>(null)
   const [seen, setSeen] = useState(false)
   const [url, setUrl] = useState<string | null | undefined>(wantsThumb ? undefined : null) // undefined = loading, null = none
@@ -61,6 +62,7 @@ export function LibraryCard({ i, bot, delay, fresh, naming, onNameCommit, onName
   const b = badgeOf(i)
   const tile = {
     'data-lib-key': key(i),
+    onMouseDown: (e: React.MouseEvent) => { if (e.detail > 1) e.preventDefault() }, // the second press of a double-click must not select the text of the page it opens
     onClick: (e: React.MouseEvent<HTMLElement>) => {
       if (backgroundClick(e)) return onBeside(i, true)
       if (e.detail === 0 || e.detail >= 2) return onBeside(i) // Enter on the focused tile (or the second click of a double-click)
@@ -78,7 +80,7 @@ export function LibraryCard({ i, bot, delay, fresh, naming, onNameCommit, onName
   const src = sourceLine(i, bot)
   const open = i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined
   const caption = <span className="lib-card-cap"><span className="lib-card-name">{name}</span><span className="lib-card-src">{i.match ?? src}</span></span>
-  const wave = url === null && cat === 'media'
+  const wave = url === null && AUDIO.test(i.title)
   const pic = cropped ?? url
   const thumb = widget && i.preview ? <span className="lib-widget" aria-hidden="true">{i.preview}</span>
     : wave ? <span className={`lib-wave t-${b.tint}`} aria-hidden="true">{bars(i.title).map((h, k) => <i key={k} style={{ height: `${h}%` }} />)}<b>{b.label}</b></span>

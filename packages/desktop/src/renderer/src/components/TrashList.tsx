@@ -1,5 +1,5 @@
 import type { TrashItem } from '@boathouse/protocol'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { kindIcon } from '../lib/thumb'
 import { displayName } from '../lib/uploads'
 import { Button, EmptyState, Modal } from '../ui'
@@ -12,12 +12,12 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).t
 export type TrashRow = TrashItem & { /** Whose file it was, when the list mixes Bots. */ owner?: string; agentId?: string }
 
 /** What is in the Trash: restore, or Delete forever (and Empty Trash), which asks first because it cannot be undone. `forever` with no item empties everything listed. */
-export function TrashList({ items, onRestore, onForever }: { items: TrashRow[] | null; onRestore(t: TrashRow): void; onForever(t?: TrashRow): void }) {
+export function TrashList({ head, items, onRestore, onForever }: { /** The page's own title row, in place of the hint beside Empty Trash. */ head?: ReactNode; items: TrashRow[] | null; onRestore(t: TrashRow): void; onForever(t?: TrashRow): void }) {
   const [ask, setAsk] = useState<TrashRow | 'all' | null>(null)
   return (
     <div className="stack gap">
       <div className="row gap">
-        <span className="hint grow">{t('Deleted files and canvases stay here for 30 days.')}</span>
+        {head ?? <span className="hint grow">{t('Deleted files and canvases stay here for 30 days.')}</span>}
         {!!items?.length && <Button type="button" onClick={() => setAsk('all')} size="sm">{t('Empty Trash')}</Button>}
       </div>
       {!items?.length ? <EmptyState title={t('The Trash is empty.')} /> : (
@@ -28,9 +28,9 @@ export function TrashList({ items, onRestore, onForever }: { items: TrashRow[] |
               <li key={`${t.owner ?? ''}${t.tid}`} className="item-col">
                 <span className="truncate item-title row gap"><Icon name={kindIcon(t.kind)} size={13} />{t.path}</span>
                 <span className="row gap">
-                  <span className="hint grow tnum">{tr('{v0}{v1} · removed in {left} day{v3}', { v0: t.owner ? `${t.owner} · ` : '', v1: kb(t.size), left, v3: left === 1 ? '' : 's' })}</span>
+                  <span className="hint grow tnum">{tr('{v0}{v1} · deleted for good in {left} day{v3}', { v0: t.owner ? `${t.owner} · ` : '', v1: kb(t.size), left, v3: left === 1 ? '' : 's' })}</span>
                   <Button type="button" onClick={() => onRestore(t)} size="sm">{tr('Restore')}</Button>
-                  <Button type="button" onClick={() => setAsk(t)} variant="danger" size="sm">{tr('Delete forever')}</Button>
+                  <Button type="button" onClick={() => setAsk(t)} variant="ghost" size="sm">{tr('Delete forever')}</Button>
                 </span>
               </li>
             )
