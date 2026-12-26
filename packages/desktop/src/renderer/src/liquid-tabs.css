@@ -80,3 +80,6 @@ html.glass.hi-contrast .top-rail .bs-tab.on:focus-within:has(:focus-visible), ht
 @media (prefers-contrast: more) {
   html.glass .top-rail .bs-tab.on:focus-within:has(:focus-visible), html.glass .ui-tab[aria-selected='true']:focus-visible, html.glass .xl-tab.on:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 }
+/* + and Search tabs share the tabs' line: a glass tab is lifted 8px off the foot, the round buttons sat 7px off it. */
+html.glass .top-rail .bs .stage-open { margin-bottom: 8px; }
+html.glass .top-rail .tr-stage > .stage-open { width: 28px; height: 28px; padding: 0; margin-bottom: 3px; } /* Chat only: + stands with the layout buttons, not in the strip */
