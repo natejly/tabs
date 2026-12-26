@@ -74,14 +74,16 @@
 .top-rail .bs-ud, .top-rail .bs-new { top: 10px; right: 12px; }
 
 /* The active tab, and a split group while one of its chips is active: the Stage's surface, joined to it. */
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on, .top-rail .bs-group[data-on] { height: 35px; margin-bottom: 0; padding-bottom: 7px; border-radius: var(--bs-r) var(--bs-r) 0 0; background: var(--bs-bg); color: var(--text); z-index: 2; box-shadow: none; }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on, .top-rail .bs-group[data-on] { height: 35px; margin-bottom: 0; padding-bottom: 7px; border-radius: var(--bs-r) var(--bs-r) 0 0; background: var(--bs-bg); color: var(--text); z-index: 2; box-shadow: none; }
 .top-rail .bs-tab.on .bs-body { font-weight: 500; }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on:hover { background: var(--bs-bg); }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::before, .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::after, .top-rail .bs-group[data-on]::before, .top-rail .bs-group[data-on]::after { content: ''; position: absolute; bottom: 0; width: var(--bs-r); height: var(--bs-r); opacity: 1; right: auto; top: auto; pointer-events: none; }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::before, .top-rail .bs-group[data-on]::before { left: calc(-1 * var(--bs-r)); background: radial-gradient(circle at 0 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::after, .top-rail .bs-group[data-on]::after { right: calc(-1 * var(--bs-r)); left: auto; background: radial-gradient(circle at 100% 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on:hover { background: var(--bs-bg); }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::before, .top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::after, .top-rail .bs-group[data-on]::before, .top-rail .bs-group[data-on]::after { content: ''; position: absolute; bottom: 0; width: var(--bs-r); height: var(--bs-r); opacity: 1; right: auto; top: auto; pointer-events: none; }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::before, .top-rail .bs-group[data-on]::before { left: calc(-1 * var(--bs-r)); background: radial-gradient(circle at 0 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
+.top-rail :is(.bs-list, .bs-bot-list, .bs-ug) > .bs-tab.on::after, .top-rail .bs-group[data-on]::after { right: calc(-1 * var(--bs-r)); left: auto; background: radial-gradient(circle at 100% 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
 /* The first tab sits flush on the panel's left edge: no flare there, the foot is square. */
 .top-rail .bs-list > .bs-tab.on:first-child::before, .top-rail .bs-list > .bs-group[data-on]:first-child::before { display: none; }
+/* ...and the panel's own corner is square under it, or its curve leaves a notch between the tab and the toolbar. */
+html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout='full'], [data-side='left']:not([data-layout='hidden'])) .bs-list > :is(.bs-tab.on, .bs-group[data-on]):first-child) .main { border-top-left-radius: 0; }
 .top-rail .bs-tab.on .bs-under { bottom: 7px; }
 .top-rail .bs-tab.on .bs-dot { border-color: var(--bs-bg); }
 

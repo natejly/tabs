@@ -6,7 +6,10 @@ import { computerItem, itemId, openItem, openPanel, replaceItem, stageDispatch, 
 import type { TabViewProps } from '../lib/tabKinds'
 import { newWebTab } from '../lib/webTab'
 import { profileOfTab } from '../lib/webProfiles'
+import { useStageHistory } from '../lib/stageHistory'
+import { webMoreItems } from '../lib/webBar'
 import { NewTabPage } from './NewTabPage'
+import { WebToolbar } from './WebToolbar'
 import { t } from '../../../shared/i18n'
 
 /** The `newtab` kind: the New tab page as a tab. ↵ turns it into the pick (or switches to it if it is already open and closes this tab), ⇧↵ opens beside, ⌥↵ behind. */
@@ -45,5 +48,14 @@ export function NewTabTab({ tab, close }: TabViewProps) {
       setTimeout(() => emit('prefill', act.text), view === 'chat' && selected?.id === bot ? 30 : 300)
     }
   }
-  return <div className="wb-item newtab-item" style={{ flex: 1, minHeight: 0, display: 'flex' }}><NewTabPage botId={tab.botId} onPick={onPick} onClose={close} focusToken={token} /></div>
+  const none = () => undefined
+  const hist = useStageHistory((id) => stageGet().items.some((i) => i.id === id && i.botId === tab.botId)) // no page of its own: the arrows step through the tabs you were on
+  return (
+    <div className="wb-item newtab-item">
+      <WebToolbar blank botId={tab.botId} tabId={tab.id} url="" loading={false} nav={{ back: hist.back, fwd: hist.forward }} focusToken={0} bots={agents} more={webMoreItems(null)}
+        act={{ back: () => emit('stage-history', { dir: -1 }), forward: () => emit('stage-history', { dir: 1 }), reload: none, stop: none, hardReload: none, clearCache: none, home: () => setToken((n) => n + 1), go: (url) => onPick({ do: 'web', url }, 'open') }}
+        onPick={none} onAsk={none} onHand={none} onTakeBack={none} />
+      <NewTabPage botId={tab.botId} onPick={onPick} onClose={close} focusToken={token} />
+    </div>
+  )
 }

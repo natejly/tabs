@@ -203,7 +203,7 @@ test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step thr
   await expect.poll(async () => (await front()).trim()).toBe(order[at]!)
 })
 
-test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focused; the More menu lists them', async ({ page, env, size: vp }) => {
+test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focused; the toolbar has them, the ⋯ menu does not repeat them', async ({ page, env, size: vp }) => {
   test.skip(vp.width < 1000, 'wide layouts')
   await openWeb(page, '/')
   const wtb = page.locator('.wtb')
@@ -218,10 +218,13 @@ test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focuse
   await app(page)
   await page.keyboard.press(`${MOD}+BracketLeft`)
   await expect(page.locator('.bs-tab', { hasText: 'Page One' })).toBeVisible()
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  const bar = page.locator('.stage-item[data-kind="web"]:not(.kept) .wtb')
+  await expect(bar.getByRole('button', { name: 'Forward', exact: true })).toBeEnabled() // there is a page to go forward to after ⌘[
+  await expect(bar.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await bar.getByRole('button', { name: 'More', exact: true }).click()
   const menu = page.getByRole('menu', { name: 'More' })
-  await expect(menu.getByRole('menuitem', { name: /^Back/ })).toContainText(process.platform === 'darwin' ? '⌘[' : 'Ctrl+[')
-  await expect(menu.getByRole('menuitem', { name: /^Forward/ })).toContainText(process.platform === 'darwin' ? '⌘]' : 'Ctrl+]')
+  await expect(menu.getByRole('menuitem', { name: /^Find in page/ })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /^(Back|Forward)/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
   // outside web tabs they do nothing
   await page.keyboard.press(`${MOD}+t`)

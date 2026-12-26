@@ -1,4 +1,4 @@
-import { APP_CHORDS } from '../../../shared/appChords'
+import { APP_CHORDS, OWNER_TAB_CHORDS } from '../../../shared/appChords'
 
 /** ⌘ shortcut badge labels, derived from the one chord list (shared/appChords.ts). Elements opt in with data-shortcut="<id>"; ⌘1-9 are `agent:1`..`agent:9`. */
 export const SHORTCUTS: Record<string, { key: string; shift?: boolean }> = Object.fromEntries(
@@ -15,7 +15,7 @@ export function shortcutLabel(id: string): string | null {
 
 /** A chord as the owner reads it ("⌘⌥\\" on a Mac, "Ctrl+Alt+\\" elsewhere), for chords the badges skip (Alt ones). Null when the id is unknown. */
 export function chordText(id: string, mac: boolean): string | null {
-  const c = APP_CHORDS[id]
+  const c = APP_CHORDS[id] ?? OWNER_TAB_CHORDS[id]
   if (!c) return null
   const parts = c.split('+')
   return mac ? parts.map((x) => ({ Mod: '⌘', Alt: '⌥', Shift: '⇧', Ctrl: '⌃' } as Record<string, string>)[x] ?? x).join('') : parts.map((x) => (x === 'Mod' ? 'Ctrl' : x)).join('+')

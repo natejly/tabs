@@ -17,16 +17,20 @@ import { useDesktopUpdate } from '../lib/updates'
 import { t } from '../../../shared/i18n'
 import './addressbar.css'
 
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
 /**
  * The web tab's one toolbar row (as Chrome's): back, forward and reload, the address and search pill filling the rest, then the agent button.
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, pickFor, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ title, slim, blank, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, pickFor, onPick, onAsk, onHand, onTakeBack }: {
   /** The page's title (what a new bookmark is named). */
   title?: string
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
   slim?: boolean
+  /** The New tab: the same row with no page behind it (nothing to point at, float or hand over). */
+  blank?: boolean
   /** The page is zoomed away from the default: a percent chip beside the address, its menu steps or resets. */
   zoom?: { percent: number; by(op: 'in' | 'out' | 'reset'): void }
   onFind?(): void
@@ -125,20 +129,20 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
   const moreItems: MenuEntry[] = pending && upd ? [{ label: upd.phase === 'ready' ? 'Restart to update Tabs' : upd.phase === 'downloading' ? 'Downloading update…' : 'Update Tabs', icon: 'routines', disabled: upd.phase === 'downloading', onSelect: () => void (upd.phase === 'ready' ? window.desktop?.updates?.install() : window.desktop?.updates?.download()) }, 'sep', ...more] : more
   return (
     <div className="wtb" role="toolbar" aria-label={t('Browser')}>
-      <Button variant="ghost" icon="arrowLeft" className="wtb-back" aria-label={t('Back')} tip="Back" disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
-      <Button variant="ghost" icon="arrowRight" className="wtb-fwd" aria-label={t('Forward')} tip="Forward" disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
+      <Button variant="ghost" icon="arrowLeft" className="wtb-back" aria-label={t('Back')} tip="Back" shortcut={`${MOD}[`} disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
+      <Button variant="ghost" icon="arrowRight" className="wtb-fwd" aria-label={t('Forward')} tip="Forward" shortcut={`${MOD}]`} disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
       {past && <Menu anchor={{ current: past.el } as RefObject<HTMLElement>} label={past.dir === 'back' ? t('Back history') : t('Forward history')} items={past.rows} onClose={() => setPast(null)} />}
       <Button key={stopShown ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={stopShown ? 'x' : 'routines'} aria-label={stopShown ? t('Stop loading') : t('Reload')} tip={stopShown ? 'Stop loading' : 'Reload'} disabled={!url} onPointerEnter={() => { over.current = true }} onPointerLeave={() => { over.current = false; setStopHeld(false) }} onClick={(e) => (loading ? act.stop() : held.current ? undefined : e.shiftKey ? act.hardReload() : act.reload())} onContextMenu={(e) => { e.preventDefault(); setReloadMenu(e.currentTarget) }} />
       {reloadMenu && <Menu anchor={{ current: reloadMenu } as RefObject<HTMLElement>} label={t('Reload')} items={[{ label: t('Reload'), onSelect: act.reload }, { label: t('Hard reload'), onSelect: act.hardReload }, { label: t('Empty cache and hard reload'), onSelect: () => { act.clearCache(); act.hardReload() } }]} onClose={() => setReloadMenu(null)} />}
-      {!slim && settings.showHomeButton === true && <Button variant="ghost" icon="home" className="wtb-home" aria-label={t('Home')} tip={settings.homepage ? 'Home' : 'Home (New tab)'} shortcut={`${typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}⇧H`} onClick={() => (settings.homepage ? act.go(settings.homepage) : act.home())} />}
+      {!slim && settings.showHomeButton === true && <Button variant="ghost" icon="home" className="wtb-home" aria-label={t('Home')} tip={settings.homepage ? 'Home' : 'Home (New tab)'} shortcut={`${MOD}⇧H`} onClick={() => (settings.homepage ? act.go(settings.homepage) : act.home())} />}
       {file
         ? <div className="wtb-file" role="group" aria-label={t('File page')} title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />{t('File')}</span><span className="wtb-file-name truncate">{file.name}</span></div>
         : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{url ? <BlockedPerms url={url} /> : null}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
       {file && chipEls}
       {file?.net && <Tip label={t('Off: the page cannot send or load anything from the internet. On: it can, and it then runs on its own, with no access to the other files beside it.')}><span className="wtb-net"><Switch checked={file.net.on} onChange={file.net.set} label={t('Allow internet for this page')} showLabel /></span></Tip>}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? t('View page') : t('View source')}</Button>}
-      {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label={pickFor ? `Point at an element for ${pickFor}` : t('Point at an element')} aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : pickFor ? `Point at an element for ${pickFor}` : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
-      {!slim && <FloatButton id={tabId} />}
+      {!slim && !blank && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label={pickFor ? `Point at an element for ${pickFor}` : t('Point at an element')} aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : pickFor ? `Point at an element for ${pickFor}` : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
+      {!slim && !blank && <FloatButton id={tabId} />}
       {!slim && <DownloadsButton botId={botId} />}
       {slim && <Button variant="ghost" icon="search" aria-label={t('Find in page')} tip="Find in page" disabled={!url} onClick={onFind} />}
       <MenuTrigger label={t('More')} items={moreItems} side="bottom" align="end">{(p) => pending ? <Button {...p} variant="ghost" icon="moreV" className="wtb-more-update" aria-label={t('More (an update is available)')} tip="More: an update is available">{t('Update')}</Button> : <Button {...p} variant="ghost" icon="moreV" aria-label={t('More')} tip="More" />}</MenuTrigger>
