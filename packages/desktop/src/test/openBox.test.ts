@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
 import type { OCommand } from '../renderer/src/lib/omnibox'
-import { ago, boxModel, computerRows, starSplit, tabModel, slashMatch, SLASH, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
+import { ago, boxModel, computerRows, libFileOf, libType, tabModel, slashMatch, SLASH, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
 
 const site = (url: string, title = url, kind: OwnerSite['kind'] = 'visited'): OwnerSite => ({ kind, url, title, at: 1 })
 const none = { bookmarks: [], recent: [] }
@@ -134,8 +134,9 @@ test('New tab, empty: site tiles, then the Bot\'s own tiles, then cards only for
   assert.equal(sec(t, 'computer')!.rows[0]!.label, "Scout's computer") // the tile's full name is what a screen reader and a tooltip say
   assert.equal(sec(t, 'computer')!.rows[0]!.live, true)
   assert.ok(sec(t, 'running')!.rows.every((r) => r.status === 'running' && r.kind !== 'computer'))
-  assert.deepEqual(sec(t, 'library')!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2']) // one row of the newest
+  assert.deepEqual(sec(t, 'library')!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1', 'File 0']) // the newest six
   assert.equal(sec(t, 'library')!.rows[0]!.age, '5 h')
+  assert.equal(sec(t, 'library')!.layout, 'recent')
   assert.deepEqual(sec(t, 'library')!.more!.act, { do: 'library' })
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
 })
@@ -148,22 +149,39 @@ test('Local servers: three, and how many more there are, until Show all', () => 
   assert.deepEqual([all.rows.length, all.rest], [5, undefined])
 })
 
-test('Favorites are what is starred in Tabs, never bookmarks: pinned Bots, canvases and sessions', () => {
-  const pinned = (n: number) => ({ ...lib(2)[1]!, pinned: true, updatedAt: n })
-  const stars = { bots: [{ id: 'b1', name: 'Ada' }], files: [pinned(50), { ...lib(1)[0]!, updatedAt: 99 }], sessions: [{ id: 's1', botId: 'a', title: 'Fix login', status: 'done' as const, startedAt: 1, pinnedAt: 70 }] }
-  const t = tabModel('', src({ stars, home: { bookmarks: [site('https://mail.test/', 'Mail', 'bookmark')], recent: [] } }))
-  const fav = { rows: [...sec(t, 'favorites')!.rows, ...sec(t, 'favorites-rows')!.rows] }
-  assert.deepEqual(fav.rows.map((r) => r.label), ['File 1', 'Fix login', 'Ada']) // doc tiles, then sessions, then Bots; the unpinned file is not a favorite
-  assert.deepEqual(fav.rows[2]!.act, { do: 'bot', botId: 'b1' })
-  assert.ok(fav.rows.every((r) => r.group === 'Favorites' && r.url !== 'https://mail.test/'))
-  assert.deepEqual(t.sections.map((x) => x.id), ['computer', 'favorites', 'favorites-rows']) // the bookmark has no group of its own on the empty page
+test('New tab Library: it keeps its place while it loads, says so when empty, and no bookmark or favorite shows on the page', () => {
+  const home = { bookmarks: [site('https://mail.test/', 'Mail', 'bookmark')], recent: [] }
+  const wait = sec(tabModel('', src({ library: 'loading', home })), 'library')!
+  assert.deepEqual([wait.wait, wait.empty, wait.rows.length], [true, undefined, 0])
+  const none = tabModel('', src({ library: 'ready', home }))
+  assert.ok(sec(none, 'library')!.empty && !sec(none, 'library')!.wait)
+  assert.deepEqual(none.sections.map((x) => x.id), ['computer', 'library'])
+})
+
+test('New tab, typed: Library (server matches too), open tabs, chats and coding sessions, each under its own heading; Go stays first', () => {
+  const f = (id: string, title: string, type = 'PDF') => ({ item: { type: 'file' as const, id, title }, botId: 'a', updatedAt: 1, type })
+  const t = tabModel('tax', src({ botId: 'a', own: true, files: [f('1', 'tax.pdf')], found: [f('1', 'tax.pdf'), f('2', 'receipts.pdf')], tabs: [{ tabId: 'd1', botId: 'z', title: 'Tax notes', type: 'Open tab' }],
+    chats: [{ botId: 'z', title: 'Taxes', sub: 'you said', entryId: 'e1' }], codeSessions: [{ id: 'c1', botId: 'z', title: 'tax script', status: 'done', startedAt: 1 }, { id: 'c2', botId: 'z', title: 'other', status: 'done', startedAt: 1 }] }))
+  assert.deepEqual(t.sections.map((x) => [x.title, x.rows.length]), [['Go', 1], ['Library', 2], ['Open tabs', 1], ['Chats', 1], ['Coding sessions', 1]])
+  assert.equal(t.all[0]!.id, 'go')
+  assert.equal(sec(t, 'library')!.rows[1]!.sub, 'PDF') // the kind shows
+  assert.deepEqual(sec(t, 'open-tabs')!.rows[0]!.act, { do: 'switch', id: 'd1' })
+  assert.deepEqual(sec(t, 'chats')!.rows[0]!.act, { do: 'chat', botId: 'z', entryId: 'e1' })
+  const other = tabModel('tax', src({ botId: 'b', files: [f('1', 'tax.pdf')], found: [f('2', 'receipts.pdf')], tabs: [{ tabId: 'd1', botId: 'z', title: 'Tax notes', type: '' }], chats: [{ botId: 'z', title: 'Taxes', sub: '' }], codeSessions: [{ id: 'c1', botId: 'z', title: 'tax script', status: 'done', startedAt: 1 }] }))
+  assert.deepEqual(other.sections.map((x) => x.title), ['Go']) // another Bot's page finds only that Bot's things
+})
+
+test('Library items: a kind in a word, and a Google file opens at its address', () => {
+  assert.deepEqual(['a.md', 'b.PDF', 'c.png', 'd.csv', 'e.html', 'f.ts', 'g.zip'].map((title) => libType({ kind: 'file', title })), ['Note', 'PDF', 'Image', 'Spreadsheet', 'Page', 'Code', 'File'])
+  const g = libFileOf({ id: 'g', pluginId: 'google', kind: 'google', title: 'Budget', createdAt: 1, updatedAt: 2, author: 'owner', external: { url: 'https://docs.google.com/x', provider: 'google' } }, 'a')!
+  assert.deepEqual(tabModel('', src({ files: [g] })).sections.find((x) => x.id === 'library')!.rows[0]!.act, { do: 'web', url: 'https://docs.google.com/x' })
 })
 
 test('New tab, typed: Go, Library, Open pages, Computer, History, Bookmarks', () => {
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Fix notes' }], () => 'https://t.test/fix')
   const t = tabModel('fix', src({ pages, computer, files: [{ item: { type: 'file', id: 'f', title: 'fix.md' }, botId: 'a', updatedAt: 1 }], sites: [site('https://h.test/fix', 'Fix h'), site('https://b.test/fix', 'Fix b', 'bookmark')] }))
-  assert.deepEqual(t.sections.map((x) => x.title), ['Go', 'Library', 'Open pages', 'Computer', 'History'])
-  assert.equal(t.sections[4]!.rows.length, 2) // the bookmark is a History row
+  assert.deepEqual(t.sections.map((x) => x.title), ['Go', 'Library', 'Open tabs', 'Coding sessions', 'History'])
+  assert.equal(sec(t, 'history')!.rows.length, 2) // the bookmark is a History row
 })
 
 test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browser pages; no owner browsing', () => {
@@ -173,21 +191,21 @@ test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browse
     { id: 'browser:x', kind: 'browser', botId: 'a', ref: 'https://a.test/x', title: 'Ax' }, { id: 'browser:y', kind: 'browser', botId: 'b', ref: 'https://b.test/y', title: 'By' },
     { id: 'web:w', kind: 'web', botId: 'a', ref: 'w', title: 'Mine' }], () => 'https://own.test/')
   const comp: BoxComputer = { screens: [{ botId: 'a', name: 'A', state: 'running' }, { botId: 'b', name: 'B', state: 'running' }], sessions: [{ id: 's1', botId: 'a', title: 'A job', status: 'done', startedAt: 9 }, { id: 's2', botId: 'b', title: 'B job', status: 'done', startedAt: 9 }] }
-  const stars = { bots: [{ id: 'b', name: 'Bee' }], files, sessions: comp.sessions.map((s) => ({ ...s, pinnedAt: 1 })) }
-  const s = src({ botId: 'a', files, pages, computer: comp, stars, home: { bookmarks: [site('https://bm.test/', 'BM', 'bookmark')], recent: [site('https://news.test/', 'News')] }, sites: [site('https://h.test/a', 'hist a')] })
+  const s = src({ botId: 'a', files, pages, computer: comp, home: { bookmarks: [site('https://bm.test/', 'BM', 'bookmark')], recent: [site('https://news.test/', 'News')] }, sites: [site('https://h.test/a', 'hist a')] })
   const labels = (t: ReturnType<typeof tabModel>) => t.all.map((r) => r.label)
   const t = tabModel('', s)
-  assert.deepEqual(t.sections.map((x) => x.id), ['computer', 'favorites', 'favorites-rows', 'library'])
+  assert.deepEqual(t.sections.map((x) => x.id), ['computer', 'library'])
   const l = labels(t)
-  assert.ok(l.includes('a-1') && l.includes('A job') && l.includes("A's computer"))
+  assert.ok(l.includes('a-1') && l.includes("A's computer"))
   assert.ok(!l.some((x) => /^b-|B job|B's computer|Bee|News|BM/.test(x)))
   const typed = tabModel('a', s)
   assert.ok(!typed.sections.some((x) => x.title === 'History'))
-  assert.deepEqual(typed.sections.find((x) => x.title === 'Open pages')?.rows.map((r) => r.label), ['Ax']) // Bot-driven pages of this Bot only
+  assert.deepEqual(typed.sections.find((x) => x.title === 'Open tabs')?.rows.map((r) => r.label), ['Ax']) // Bot-driven pages of this Bot only
   assert.ok(!labels(typed).some((x) => /^b-|B job|By|Mine|hist/.test(x)))
-  const own = tabModel('a', { ...s, own: true }) // the main Bot's New tab is the owner's own browser: history matches, still no other Bot's things
+  const own = tabModel('a', { ...s, own: true }) // the main Bot's New tab is the owner's: history and the whole Library match, but no other Bot's computer or sessions
   assert.ok(labels(own).includes('hist a'))
-  assert.ok(!labels(own).some((x) => /^b-|B job|By/.test(x)))
+  assert.ok(!labels(own).some((x) => /B job|By/.test(x)))
+  assert.ok(labels(tabModel('', { ...s, own: true })).includes('b-2'))
 })
 
 test('ago: minutes, hours, days', () => {
@@ -228,20 +246,6 @@ test('The Bot\'s tiles: its computer, then Start coding session (only when codin
   assert.deepEqual(rows(true).at(-3)!.act, { do: 'compose' })
   assert.equal(rows(true).at(-3)!.kind, 'code')
   assert.ok(!rows(false).some((r) => r.id === 'startcode'))
-})
-
-test('Favorites split: docs to preview tiles, sessions then Bots to rows, running sessions first', () => {
-  const f = (id: string, pinned: boolean, updatedAt: number) => ({ item: { type: 'canvas' as const, id, title: id }, botId: 'a', updatedAt, pinned })
-  const ss = (id: string, status: 'running' | 'done', pinnedAt: number) => ({ id, botId: 'a', title: id, status, startedAt: 1, pinnedAt })
-  const stars = { bots: [{ id: 'b1', name: 'Ada' }], files: [f('d1', true, 1), f('d2', true, 2), f('x', false, 3)], sessions: [ss('s1', 'done', 50), ss('s2', 'done', 60), ss('s3', 'running', 10)] }
-  const x = starSplit(stars, 100)
-  assert.deepEqual(x.docs.map((r) => r.label), ['d2', 'd1'])
-  assert.deepEqual(x.rows.map((r) => r.label), ['s3', 's2', 's1', 'Ada'])
-  const t = tabModel('', src({ stars }), 100)
-  assert.deepEqual(['favorites', 'favorites-rows'].map((id) => [sec(t, id)!.layout, sec(t, id)!.noHead ?? false]), [['previews', false], ['list', true]])
-  const none = tabModel('', src({ stars: { ...stars, files: [] } }), 100)
-  assert.equal(sec(none, 'favorites'), undefined)
-  assert.equal(sec(none, 'favorites-rows')!.noHead, false) // no doc favorites: no empty tile area, the rows keep the heading
 })
 
 test('New terminal: on the New tab only when the claude-code plugin is on; typing terminal or shell finds it', () => {

@@ -458,7 +458,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
 
 test('docker: real Deno runs code with tool calls, and malicious code cannot reach the network, files or env', { skip: !process.env.CODEMODE_DOCKER }, async () => {
   const image = process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm'
-  const box = createDockerBox(image)
+  const box = createDockerBox(image, { lazyStart: true })
   const agent = `codemode-test-${process.pid}`
   const sb: CodeSandbox = { exec: (a, c, o) => box.exec(a, c, o), writeFile: (a, p, c) => box.writeFile(a, p, c), spawn: (a, argv, o) => box.spawn!(a, argv, o) }
   try {

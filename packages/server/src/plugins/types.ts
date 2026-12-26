@@ -42,9 +42,9 @@ export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentI
  */
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
-  /** Was kept out of a new Bot's starting list while new Bots started from a smaller set. New Bots get every plugin now; this only tells `syncInstalled` which stored lists date from then. */
-  optIn?: boolean
-  /** Installable apps are turned on for every Bot when first seen. `false` skips that, and keeps it out of a new Bot's list: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
+  /** A connection that is built in (Messages, the browser, coding engines): handed to every Bot like an installed app. */
+  everyBot?: true
+  /** Installed apps and `everyBot` plugins are turned on for every Bot when first seen. `false` skips that, and keeps it out of a new Bot's list: the owner turns it on per Bot. With `defaultEnabled: true` it is still a default for new Bots only. */
   autoEnable?: false
   /** Slot implementations this plugin offers (built-in plugins only). */
   provides?: Provision[]

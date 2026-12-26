@@ -1,5 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, grantName, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { Agent, CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 
@@ -33,7 +33,7 @@ import { RoutineList } from './Lists'
 import { RecoveryPanel } from './Recovery'
 import { Sec } from '../pages/common'
 import { formatUsd } from '../lib/format'
-import { groupPage } from '../lib/plugins'
+import { botApps } from '../lib/plugins'
 import type { BotTab } from '../lib/nav'
 import type { AppRow } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
@@ -123,7 +123,7 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
         {tools.length === 0 && <span className="hint">{t('Nothing yet. Choose Always allow on an approval card to add one.')}</span>}
         {tools.map((t) => (
           <div key={t} className="row gap">
-            <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
+            <span className="grow">{devMode ? <code>{t}</code> : <>{grantName(t)}</>}</span>
             <Button type="button" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })} variant="ghost" size="sm">{tr('Remove')}</Button>
           </div>
         ))}
@@ -139,7 +139,7 @@ function BotApps({ agentId }: { agentId: string }) {
   const [err, setErr] = useState<string | null>(null)
   const load = () => api.managePlugins().then(setRows).catch((e) => setErr(errText(e)))
   useEffect(() => { void load() }, [])
-  const apps = groupPage(rows ?? [], '', false).apps.filter((r) => !r.alwaysOn)
+  const apps = botApps(rows ?? [])
   const toggle = (r: AppRow, v: boolean) => api.setAppAgent(r.id, agentId, v).then(load).catch((e) => setErr(errText(e)))
   return (
     <fieldset data-setting="apps.used-by">
@@ -147,7 +147,7 @@ function BotApps({ agentId }: { agentId: string }) {
       {err && <span className="error-text" role="alert">{err}</span>}
       {rows && apps.length === 0 && <span className="hint">{t('No apps connected.')}</span>}
       {apps.map((r) => (
-        <Checkbox key={r.id} checked={r.usedBy.includes(agentId)} onChange={(v) => void toggle(r, v)} label={<>{r.name}</>} />
+        <Checkbox key={r.id} checked={r.usedBy.includes(agentId)} onChange={(v) => void toggle(r, v)} label={<>{r.name}{r.state !== 'ready' && <span className="hint"> {t('(needs setup)')}</span>}{!r.enabledGlobally && <span className="hint"> {t('(off for the whole app)')}</span>}</>} />
       ))}
     </fieldset>
   )

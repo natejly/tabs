@@ -115,9 +115,9 @@ test('New tab: Library as preview tiles with Show library; Computer; no pins', a
   await stageOn(page)
   await openNewTab(page)
   const nt = page.getByTestId('newtab')
-  const tiles = nt.getByTestId('ntp-preview')
+  const tiles = nt.getByTestId('ntp-library-item')
   await expect(tiles.first()).toBeVisible({ timeout: 15_000 })
-  expect(await tiles.count()).toBeLessThanOrEqual(8)
+  expect(await tiles.count()).toBeLessThanOrEqual(6)
   await expect(tiles.first().locator('.file-thumb')).toHaveCount(1) // a preview, or the type icon
   await page.screenshot({ path: `${SHOTS}/after-${tag}-newtab.png` })
   // arrows and Enter work on tiles; typing filters

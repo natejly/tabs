@@ -9,7 +9,7 @@ import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, T
 import { loadConfig } from './config.js'
 import type { PluginManifest } from './plugins/types.js'
 import { BUILTIN } from './plugins/builtin.js'
-import { autoInstalled } from './plugins/registry.js'
+import { forEveryBot } from './plugins/registry.js'
 import { createCtx, type Ctx } from './ctx.js'
 import { TOKEN_TTL_MS } from './plugins/devices/index.js'
 import { quiet } from './plugins/notify/quiet.js'
@@ -103,7 +103,8 @@ process.once('exit', () => { for (const r of roots) fs.rmSync(r, { recursive: tr
  * What a new Bot got before every plugin became a default (and before each Bot had its own computer). The suite's fixtures, prompts and tool counts
  * were written against this set, so its Bots keep it; a test of the product defaults sets `ctx.plugins.extraDefaults = []` and `ctx.plugins.defaultRule = undefined`.
  */
-const SUITE_DEFAULTS = (m: PluginManifest): boolean => !m.optIn && m.id !== 'botcomputer' && (!!m.defaultEnabled || autoInstalled(m))
+const NOT_IN_SUITE = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp', 'botcomputer']
+const SUITE_DEFAULTS = (m: PluginManifest): boolean => !NOT_IN_SUITE.includes(m.id) && (!!m.defaultEnabled || (forEveryBot(m) && !m.everyBot))
 
 quiet.enabled = false // phone pushes in tests must not depend on the time of day
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void; /** Inbox wakes the Bot would have received (no turn runs). */ wakes: { botId: string; text: string }[] } {

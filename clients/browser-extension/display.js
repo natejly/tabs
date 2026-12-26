@@ -224,6 +224,12 @@ export function mcpToolLabel(name) {
     }
     return `${worded(tool)} (${server.replace(/[_-]+/g, ' ')})`;
 }
+/** A call that has not run (waiting, denied, stopped), named without claiming it did: "Run a command", "Send an email", never "Ran" or "Sent". */
+export function toolNoun(name) {
+    if (/_shell$|^(Bash|shell)$/i.test(name))
+        return 'Run';
+    return toolAction(name) ?? mcpToolLabel(name) ?? worded(name);
+}
 /** Compact past-tense label for one tool call, e.g. "Ran `ls -la`". Unmapped tools read as words, never as the raw id. */
 export function toolLabel(name, input) {
     return known(name, input) ?? mcpToolLabel(name) ?? stepPhrase(name, input)?.done ?? worded(name);
@@ -236,24 +242,24 @@ const GENERIC = new Set([
 ]);
 /** Per tool: [card title, what "remember" covers]. `{bot}` is the chat's Bot. */
 const TOOLS = {
-    box_shell: ["Run a command on {bot}'s computer", 'running commands'],
+    box_shell: ["Run a command on {bot}'s computer", 'running commands on its computer'],
     box_write_file: ["Write a file on {bot}'s computer", 'writing files'],
-    box_edit_file: ["Edit a file on {bot}'s computer", 'writing files'],
-    job_stop: ["Stop a background job on {bot}'s computer", 'running commands'],
-    host_shell: ['Run a command on your computer', 'running commands'],
+    box_edit_file: ["Edit a file on {bot}'s computer", 'editing files'],
+    job_stop: ["Stop a background job on {bot}'s computer", 'stopping background jobs'],
+    host_shell: ['Run a command on your computer', 'running commands on your computer'],
     host_read_file: ['Read a file on your computer', 'reading files'],
-    host_read_pdf: ['Read a PDF on your computer', 'reading files'],
+    host_read_pdf: ['Read a PDF on your computer', 'reading PDFs'],
     host_list_directory: ['List a folder on your computer', 'listing folders'],
     host_write_file: ['Write a file on your computer', 'writing files'],
-    host_edit_file: ['Edit a file on your computer', 'writing files'],
-    host_undo_write: ['Undo a file write on your computer', 'writing files'],
-    host_session_start: ['Start a terminal session on your computer', 'terminal sessions'],
-    host_session_send: ['Type into a terminal session on your computer', 'terminal sessions'],
+    host_edit_file: ['Edit a file on your computer', 'editing files'],
+    host_undo_write: ['Undo a file write on your computer', 'undoing file writes'],
+    host_session_start: ['Start a terminal session on your computer', 'starting terminal sessions'],
+    host_session_send: ['Type into a terminal session on your computer', 'typing into terminal sessions'],
     host_session_read: ['Read a terminal session on your computer', 'reading terminal sessions'],
-    host_session_stop: ['Stop a terminal session on your computer', 'terminal sessions'],
-    routine_create: ['Create a routine', 'changing routines'],
+    host_session_stop: ['Stop a terminal session on your computer', 'stopping terminal sessions'],
+    routine_create: ['Create a routine', 'creating routines'],
     routine_update: ['Change a routine', 'changing routines'],
-    routine_delete: ['Delete a routine', 'changing routines'],
+    routine_delete: ['Delete a routine', 'deleting routines'],
     spawn_subagent: ['Start a helper', 'starting helpers'],
     task: ['Start a helper', 'starting helpers'],
     code: ['Start or steer a coding session on your computer', 'working with coding sessions'],
@@ -315,9 +321,14 @@ export function chatScopeHint(a) {
     const what = pattern ? `\`${pattern}\` commands` : known || (a.chatScope ?? 'this').replace(/^claude_code\./, 'Claude Code ').replace(/_/g, ' ');
     return `Remembers ${what} for this chat only`;
 }
+/** One row of a Bot's "Always allowed" list: the same words the card's "Always allow" used. */
+export function grantName(tool) {
+    const what = Object.hasOwn(TOOLS, tool) ? TOOLS[tool][1] : toolNoun(tool);
+    return what[0].toUpperCase() + what.slice(1);
+}
 /** Hover text for "Always allow": the grant is per Bot, every chat. */
 export function grantHint(a, bot) {
-    const what = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName][1] : a.toolName ? (known(a.toolName, {}) ?? worded(a.toolName)).toLowerCase() : 'this';
+    const what = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName][1] : a.toolName ? worded(a.toolName).toLowerCase() : 'this';
     return `Stops asking before ${what}, in every chat with ${bot || 'this Bot'}`;
 }
 export const APPROVAL_ALWAYS_LABEL = 'Always allow';

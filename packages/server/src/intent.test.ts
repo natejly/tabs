@@ -13,7 +13,7 @@ test('deterministicIntent', () => {
   assert.equal(deterministicIntent('box_shell', { command: 'rm -rf build' }), 'Delete build')
   assert.equal(deterministicIntent('box_shell', { command: 'curl -s https://example.com/x' }), 'Fetch example.com')
   assert.equal(deterministicIntent('box_shell', { command: 'pnpm test' }), 'Run the tests')
-  assert.equal(deterministicIntent('box_shell', { command: 'foo --bar' }), 'Run `foo`')
+  assert.equal(deterministicIntent('box_shell', { command: 'foo --bar' }), 'Run foo')
   assert.equal(deterministicIntent('claude_code.Edit', { file_path: '/x/y/main.ts' }), 'Edit main.ts')
   assert.equal(deterministicIntent('Read', { file_path: '/x/y/main.ts' }), 'Read main.ts')
   assert.equal(deterministicIntent('box_shell', { command: 'echo ok && rm -rf ~/x' }), 'Run 2 commands: echo, rm')

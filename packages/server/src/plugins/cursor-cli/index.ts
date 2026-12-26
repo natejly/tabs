@@ -49,7 +49,7 @@ const cursor: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  optIn: true,
+  everyBot: true,
   halt: () => chat?.stopAll() ?? 0,
   start: () => {
     const c = createChatClient(cursorChat)

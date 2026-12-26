@@ -48,7 +48,8 @@ test('tool group opened from the keyboard does not animate its rows', async ({ p
   await page.keyboard.press('Enter')
   await expect(sec.locator('.collapse').first()).toHaveClass(/open/)
   expect(await page.evaluate(() => document.documentElement.dataset.input)).toBe('key')
-  expect(await sec.locator('.tool-group-body > *').first().evaluate((e) => getComputedStyle(e).animationName)).toBe('none')
+  // by keyboard the row's animation starts where it ends (never switched off: giving it back would replay it)
+  expect(await sec.locator('.tool-group-body > *').first().evaluate((e) => { const s = getComputedStyle(e); return [s.getPropertyValue('--view-from').trim(), s.getPropertyValue('--view-rise').trim()] })).toEqual(['1', '0px'])
 })
 
 test('Presence unmounts on its CSS fade token, and the Bot loop parks off screen', () => {

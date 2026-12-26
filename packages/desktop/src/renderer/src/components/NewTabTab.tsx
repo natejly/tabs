@@ -8,6 +8,7 @@ import { newWebTab } from '../lib/webTab'
 import { profileOfTab } from '../lib/webProfiles'
 import { useStageHistory } from '../lib/stageHistory'
 import { webMoreItems } from '../lib/webBar'
+import { reveal } from '../lib/reveal'
 import { NewTabPage } from './NewTabPage'
 import { WebToolbar } from './WebToolbar'
 import { t } from '../../../shared/i18n'
@@ -39,6 +40,7 @@ export function NewTabTab({ tab, close }: TabViewProps) {
       return b ? into(computerItem(b)) : undefined
     }
     if (act.do === 'bot') { select(act.botId); navigate('chat'); if (mode === 'open') close(); return }
+    if (act.do === 'chat') { select(act.botId); navigate('chat'); if (act.entryId) reveal(`entry-${act.entryId}`); if (mode === 'open') close(); return }
     if (act.do === 'library') { openPanel(bot, 'Library', { beside: mode === 'beside' }); if (mode === 'open') close(); return }
     if (act.do === 'compose') { requestCodeComposer(bot); if (mode === 'open') close(); return }
     if (act.do === 'prefill') { // the chat's composer gets the starter and focus; nothing is sent

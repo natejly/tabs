@@ -48,7 +48,7 @@
 .wtb .ui-btn.icon:active:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
 [data-theme='light'] .wtb .ui-btn.icon:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 [data-theme='light'] .wtb .ui-btn.icon:active:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
-.wtb-reload svg { animation: ab-swap 300ms ease-out; }
+.wtb-reload svg { animation: ab-swap var(--dur-enter) var(--ease-out); }
 @keyframes ab-swap { from { opacity: 0; transform: rotate(-90deg) scale(.8); } }
 @keyframes ab-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .wtb-reload svg, .ab-drop { animation: none; } }
@@ -110,11 +110,11 @@
 .native-fs .wb-item.web > .wtb .wtb-back::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 6px; }
 
 /* Page-action chips inside the bar (chrome-visual-082/083): 12px radius, 16px icon, 4px padding and icon gap, medium 12.5px label; the label slides open in 600ms. */
-.ab .wtb-zoom, .ab .wtb-popup { flex: 0 1 auto; max-width: 50%; height: 26px; padding: 0 4px; gap: 4px; border-radius: 12px; font-size: var(--t-12); font-weight: 500; overflow: hidden; animation: ab-chip-in 600ms ease-out; }
+.ab .wtb-zoom, .ab .wtb-popup { flex: 0 1 auto; max-width: 50%; height: 26px; padding: 0 4px; gap: 4px; border-radius: 12px; font-size: var(--t-12); font-weight: 500; overflow: hidden; animation: ab-chip-in var(--dur-enter) var(--ease-out); }
 .ab .wtb-zoom svg, .ab .wtb-popup svg { width: 16px; height: 16px; }
 @keyframes ab-chip-in { from { max-width: 0; opacity: 0; } }
 /* The ⋯ button while an update waits (chrome-visual-071): a tinted pill with a label, padding 7/4/7/6, 2px gap. */
-.wtb .ui-btn.wtb-more-update { width: auto; height: 34px; flex: none; padding: 0 4px 0 6px; gap: 2px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font-weight: 400; animation: ab-chip-in 250ms ease-out; }
+.wtb .ui-btn.wtb-more-update { width: auto; height: 34px; flex: none; padding: 0 4px 0 6px; gap: 2px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font-weight: 400; animation: ab-chip-in var(--dur-enter) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .ab .wtb-zoom, .ab .wtb-popup, .wtb .ui-btn.wtb-more-update { animation: none; } }
 /* The ⋯ menu's zoom line (ZoomRow.tsx): the label sits in line with the rows' labels, the three controls at the right. */
 .wtb-zoomrow { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 2px 0 var(--s-2); }

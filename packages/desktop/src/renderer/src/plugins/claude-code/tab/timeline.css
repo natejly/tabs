@@ -145,7 +145,7 @@ button.tl-row:hover { color: var(--text-2); }
 .tl-more.ui-btn { color: var(--text-3); }
 
 /* ---------- Smoothness (docs/research/coding-ui-teardown.md) ----------
-   Motion tokens from motion.css, transform/opacity only. styles.css drops every animation under reduced motion; the fades come back below, the movement does not. */
+   Motion tokens from motion.css, transform/opacity only. styles.css drops every animation under reduced motion. */
 /* A row that arrives while the tab is open rises in (T3's step-in: opacity + 4px). Rows already there when it opened just appear (fresh.ts). */
 .tl-in { min-width: 0; animation: row-in var(--dur-reveal, 240ms) var(--ease-out, ease-out) backwards; }
 /* Disclosures open with the shared Collapse (grid rows 0fr to 1fr); the first rows of a list follow in a short stagger, capped at 5. */
@@ -154,7 +154,6 @@ button.tl-row:hover { color: var(--text-2); }
 .collapse.open > .collapse-in > .tl-list > :nth-child(3) { animation-delay: 50ms; }
 .collapse.open > .collapse-in > .tl-list > :nth-child(4) { animation-delay: 75ms; }
 .collapse.open > .collapse-in > .tl-list > :nth-child(5) { animation-delay: 100ms; }
-html[data-input='key'] .collapse.open > .collapse-in > .tl-list > * { animation: none; }
 /* The fold's call count and the live row's clock: quiet, tabular, never wrap. */
 .tl-foldmeta { color: var(--text-3); white-space: nowrap; }
 .tl-elapsed { flex: none; font-size: var(--t-12); color: var(--text-3); }
@@ -166,9 +165,6 @@ html[data-input='key'] .collapse.open > .collapse-in > .tl-list > * { animation:
 .tl-changes-open.ui-btn:hover { color: var(--text); }
 .tl-changes-list { margin: 2px 0; padding-top: 2px; border-top: var(--hairline) solid var(--border); }
 .tl-dir { font-size: var(--t-12); color: var(--text-3); }
-@media (prefers-reduced-motion: reduce) {
-  .tl-in, .collapse.open > .collapse-in > .tl-list > * { animation: fade var(--dur-reveal) var(--ease-out) backwards !important; }
-}
 
 /* A subagent's own tab: read-only child thread. */
 .tl-subtab { padding: var(--s-4); overflow: auto; height: 100%; display: flex; flex-direction: column; gap: var(--s-2); }

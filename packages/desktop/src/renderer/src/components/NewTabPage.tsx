@@ -4,13 +4,10 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { on } from '../lib/bus'
 import { newestAsk, suffixOf } from '../lib/addrSuggest'
-import { panelItemOf } from '../lib/library'
 import { dropShortcut, gridStep, hasShortcut, NTP_MAX, onNtp, putShortcut, readNtp, shortcutSites, undropShortcut, writeNtp, type NtpPrefs } from '../lib/ntpShortcuts'
-import { groupJump, modeOf, slashMatch, pagesOf, tabModel, typedRemote, type BoxAct, type BoxComputer, type BoxStars, type LocalServer, type RemoteServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus, type TabSection } from '../lib/openBox'
+import { groupJump, modeOf, slashMatch, pagesOf, tabModel, typedRemote, type BoxAct, type BoxChat, type BoxComputer, type LocalServer, type RemoteServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type OTab, type SessionStatus, type TabSection, libFileOf, NTP_RECENT } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
-import { useBookmarks } from '../lib/bookmarks'
-import { sameKey } from '../../../shared/bookmarks'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
@@ -18,8 +15,7 @@ import { webTarget } from '../../../shared/webUrl'
 import { tabSite } from '../../../shared/siteName'
 import { codeApi } from '../plugins/claude-code/api'
 import { terminalsApi } from '../plugins/coding/api'
-import { AddressBar, addressPlaceholder } from './AddressBar'
-import { BookmarksBar } from './BookmarksBar'
+import { AddressBar, tabsPlaceholder } from './AddressBar'
 import { Favicon } from './Favicon'
 import { FileThumb } from './FileThumb'
 import { Avatar, Button } from '../ui'
@@ -32,6 +28,18 @@ import './newtab.css'
 const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings', command: 'sparkle' }
 const SESSION_STATUS: Record<string, SessionStatus> = { running: 'running', done: 'done', failed: 'failed', cancelled: 'stopped' }
 const baseName = (p?: string) => p?.replace(/\/+$/, '').split('/').pop() || undefined
+const NO_HOME = { bookmarks: [] as OwnerSite[], recent: [] as OwnerSite[] }
+/** The last Library answer per New tab (its newest few also kept across restarts), so the next one draws its items at once. */
+const seenLibrary = new Map<string, LibFile[]>()
+const libStore = (key: string) => `boathouse.ntp.library:${key}`
+const lastLibrary = (key: string): LibFile[] | undefined => {
+  if (!seenLibrary.has(key)) try { const v: unknown = JSON.parse(localStorage.getItem(libStore(key)) ?? 'null'); if (Array.isArray(v)) seenLibrary.set(key, v as LibFile[]) } catch { /* a bad row: ask the server */ }
+  return seenLibrary.get(key)
+}
+const keepLibrary = (key: string, items: LibFile[]) => {
+  seenLibrary.set(key, items)
+  try { localStorage.setItem(libStore(key), JSON.stringify([...items].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, NTP_RECENT))) } catch { /* quota: it loads from the server next time */ }
+}
 
 /**
  * What the New tab shows and what a pick means. The tab is wired in a later PR (after the top rail lands): it replaces itself with the pick for `open`,
@@ -49,24 +57,22 @@ export interface NewTabPageProps {
   focusToken?: number
 }
 
-/** The New tab, as Chrome's: the Bot's face for a logo, the search box, site shortcuts, the Bot's own tiles (computer, coding, terminal, Library), then cards for what is running and recent. Typing opens a list under the box; the page behind it stays put. Rows: lib/openBox.ts `tabModel`. */
+/** The New tab, as Chrome's: the Bot's face for a logo, the search box, site shortcuts, the Bot's own tiles (computer, coding, terminal, Library), then what is running, the newest Library items and local servers. No bookmarks bar or link strip above the box. Typing opens a list under the box; the page behind it stays put. Rows: lib/openBox.ts `tabModel`. */
 export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTabPageProps) {
-  const { agents, crews, selectedCrew, settings, tasks, toast, navigate } = useApp()
+  const { agents, selectedCrew, settings, tasks, toast, navigate } = useApp()
   const st = useStage()
   const [text, setText] = useState('')
   const [comp, setComp] = useState('')
-  const [chosen, setChosen] = useState({ text: '', i: -1 })
+  const [chosen, setChosen] = useState<{ text: string; i: number; id?: string }>({ text: '', i: -1 })
   // Read in the render itself, so an Enter right after typing already has its row. Empty page: nothing is chosen until an arrow key; typed: the first row.
-  const idx = chosen.text === text ? chosen.i : text.trim() ? 0 : -1
-  const setIdx = (next: number | ((i: number) => number)) => setChosen({ text, i: typeof next === 'function' ? next(idx) : next })
   const [prefs, setPrefs] = useState(readNtp)
   const [edit, setEdit] = useState<{ title: string; url: string; mine?: boolean } | 'add' | null>(null)
   const [allServers, setAllServers] = useState(false)
-  const [home, setHome] = useState<{ bookmarks: OwnerSite[]; recent: OwnerSite[] }>({ bookmarks: [], recent: [] })
   const [top, setTop] = useState<OwnerSite[]>([])
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
-  const [files, setFiles] = useState<LibFile[]>([])
-  const [pinnedSessions, setPinnedSessions] = useState<(BoxSession & { pinnedAt: number })[]>([])
+  const [lib, setLib] = useState<{ key: string; items: LibFile[] }>({ key: '-', items: [] })
+  const [hits, setHits] = useState<{ q: string; found: LibFile[]; chats: BoxChat[] }>({ q: '', found: [], chats: [] })
+  const [codeSessions, setCodeSessions] = useState<BoxSession[]>([])
   const [boxState, setBoxState] = useState<string>('')
   const [servers, setServers] = useState<LocalServer[]>([])
   const [remote, setRemote] = useState<RemoteServer[]>([])
@@ -78,20 +84,28 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const botId = tabBot || agents.find((a) => a.isMain)?.id || '' // no active Bot: the main Bot
   const owner = agents.find((a) => a.id === botId)
   const own = !!owner?.isMain // the main Bot's tabs are the owner's own browser: its New tab knows every site; another Bot's knows only its own
+  const libKey = own ? '' : botId
   const change = (f: (p: NtpPrefs) => NtpPrefs) => { const next = f(readNtp()); writeNtp(next); setPrefs(next) }
   useEffect(() => onNtp(() => setPrefs(readNtp())), [])
   useEffect(() => { input.current?.focus() }, [focusToken])
   useEffect(() => on('newtab-text', (d) => { if (typeof d === 'string') { setText(d); setComp(''); input.current?.focus() } }), []) // ⌘K "Forward a port…" fills `forward `
+  // The Library is asked for first, so it is not queued behind the slower asks below. It loads on its own (and again when ⌘T comes back to this tab): the page and the box never wait for it. A failed ask is tried again, not shown as "empty".
+  useEffect(() => {
+    let dead = false, again: ReturnType<typeof setTimeout> | undefined
+    const load = (left: number) => api.library({ limit: 200, ...(own ? {} : { agentId: botId }) }).then((p) => {
+      const items = p.items.flatMap((i) => libFileOf(i, botId) ?? [])
+      keepLibrary(libKey, items)
+      if (!dead) setLib({ key: libKey, items })
+    }).catch(() => { if (!dead && left) again = setTimeout(() => load(left - 1), 1500) })
+    void load(5)
+    return () => { dead = true; clearTimeout(again) }
+  }, [botId, own, focusToken]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let dead = false
     const o = window.desktop.chromeOwner
-    void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
     void o?.top?.(own ? undefined : botId).then((r) => { if (!dead) setTop(r) }).catch(() => {})
-    api.library({ limit: 200, agentId: botId }).then((p) => {
-      if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
-    }).catch(() => {})
     if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
-    codeApi.sessions().then((l) => { if (!dead) setPinnedSessions(l.filter((x) => x.pinnedAt && !x.settledAt).map((x) => ({ id: x.id, botId, title: x.title, status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt, pinnedAt: x.pinnedAt! }))) }).catch(() => {})
+    codeApi.sessions().then((l) => { if (!dead) setCodeSessions([...l].sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt)).map((x) => ({ id: x.id, botId: x.agentId, title: x.title || x.prompt.slice(0, 60), status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt }))) }).catch(() => {})
     // The scan runs while the page is open (T3 polls every 3 s): lsof is cheap and the route answers [] when discovery is off.
     const scan = () => {
       api.localServers().then((r) => { if (!dead) setServers((l) => (JSON.stringify(l) === JSON.stringify(r.servers) ? l : r.servers)) }).catch(() => {})
@@ -101,7 +115,20 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     const poll = setInterval(scan, 3000)
     terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
     return () => { dead = true; clearInterval(poll) }
-  }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [botId, own]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What the server finds for the typed text: Library contents and chat messages. It lands after the instant matches and never holds up a keystroke.
+  const textQ = /^[>/]|^(forward|fwd) /i.test(text.trim()) ? '' : text.trim()
+  useEffect(() => {
+    if (!textQ) return
+    let dead = false
+    const wait = setTimeout(() => {
+      void Promise.all([
+        api.library({ q: textQ, limit: 5, ...(own ? {} : { agentId: botId }) }).then((p) => p.items.flatMap((i) => libFileOf(i, botId) ?? []), () => []),
+        api.search(textQ).then((h) => h.flatMap((x): BoxChat[] => (x.kind === 'chat' && x.agentId ? [{ botId: x.agentId, title: x.title, sub: x.detail ?? '', entryId: x.entryId }] : [])), () => []),
+      ]).then(([found, chats]) => { if (!dead) setHits({ q: textQ, found, chats }) })
+    }, 80)
+    return () => { dead = true; clearTimeout(wait) }
+  }, [textQ, botId, own])
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
     const current = ask() // also cancels any lookup still out for an earlier keystroke
@@ -131,26 +158,23 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const terminalOn = useDesktopPlugins().enabled.includes('claude-code') // owner shells come from that plugin
   const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
-  const stars = useMemo((): BoxStars => ({
-    bots: crews.layout.pins.flatMap((id) => { const b = agents.find((a) => a.id === id); return b && !b.archived ? [{ id, name: b.name }] : [] }),
-    files: files.filter((f) => f.pinned),
-    sessions: coding ? pinnedSessions : [],
-  }), [crews.layout.pins, agents, files, pinnedSessions, coding])
-  const mine = useBookmarks().items
-  const homeAll = useMemo(() => { // our own bookmarks first (the bar, then the rest), then Chrome's imported ones the owner has not copied
-    const own = mine.filter((b) => b.kind === 'url' && b.url).sort((a, b) => (a.parent === 'bar' ? 0 : 1) - (b.parent === 'bar' ? 0 : 1) || a.pos - b.pos).map((b): OwnerSite => ({ kind: 'bookmark', title: b.title, url: b.url!, at: b.at, ...(b.parent === 'bar' ? { bar: true } : {}) }))
-    const seen = new Set(own.map((o) => sameKey(o.url)))
-    return { ...home, bookmarks: [...own, ...home.bookmarks.filter((h) => !seen.has(sameKey(h.url)))] }
-  }, [mine, home])
+  const known = lib.key === libKey ? lib.items : lastLibrary(libKey)
+  const openTabs = useMemo((): OTab[] => st.items.filter((x) => x.kind !== 'web' && x.kind !== 'browser' && x.kind !== 'newtab').map((x) => ({ tabId: x.id, botId: x.botId, title: x.title, type: t('Open tab') })), [st.items])
   const shortcuts = useMemo(() => shortcutSites(prefs, top), [prefs, top])
   const typed = !!text.trim()
   const model = useMemo(() => {
-    const at = (q: string) => tabModel(q, { stars, servers, allServers, remote, peers, shortcuts, own, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine })
-    const home = at('').sections.filter((s) => !prefs.off.some((p) => s.id === p || s.id === `${p}-rows`))
+    const botChats: BoxChat[] = own && textQ ? agents.filter((a) => !a.archived && !a.hidden && a.name.toLowerCase().includes(textQ.toLowerCase())).slice(0, 2).map((a) => ({ botId: a.id, title: a.name, sub: t('Open the chat') })) : []
+    const at = (q: string) => tabModel(q, { library: known ? 'ready' : 'loading', found: hits.q === textQ ? hits.found : [], chats: [...botChats, ...(hits.q === textQ ? hits.chats : [])], tabs: openTabs, codeSessions: coding ? codeSessions : [], servers, allServers, remote, peers, shortcuts, own, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: NO_HOME, pages, files: known ?? [], computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine })
+    const home = at('').sections.filter((s) => !(prefs.off as string[]).includes(s.id))
     return { home, found: typed ? at(text) : null }
-  }, [text, typed, sites, homeAll, shortcuts, own, prefs.off, pages, files, servers, allServers, remote, peers, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
+  }, [text, textQ, typed, sites, hits, agents, openTabs, codeSessions, shortcuts, own, prefs.off, pages, known, servers, allServers, remote, peers, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands])
   const sections = model.found?.sections ?? model.home
   const all = useMemo(() => sections.flatMap((s) => s.rows), [sections])
+  // Read in the render itself, so an Enter right after typing already has its row. Empty page: nothing is chosen until an arrow key; typed: the first row.
+  // A picked row is followed by id, so results that arrive late do not move the choice to another row.
+  const kept = chosen.id ? all.findIndex((r) => r.id === chosen.id) : -1
+  const idx = chosen.text === text ? (kept >= 0 ? kept : chosen.i) : text.trim() ? 0 : -1
+  const setIdx = (next: number | ((i: number) => number)) => { const i = typeof next === 'function' ? next(idx) : next; setChosen({ text, i, id: i > 0 || !text.trim() ? all[i]?.id : undefined }) }
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
   useEffect(() => { const el = input.current; if (comp && el && el.value === text + comp) el.setSelectionRange(text.length, text.length + comp.length) }, [comp, text])
@@ -218,12 +242,16 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const addIn = prefs.mine.length >= NTP_MAX ? undefined : shortcuts.length && shortcuts.length < NTP_MAX ? 'shortcuts' : 'computer'
   const draw = (list: TabSection[], live: boolean) => list.map((s) => (
     <section key={s.id} className="ntp-sec" data-id={s.id} aria-label={s.title}>
-      {!s.noHead && <header className="ntp-head">{s.more ? <button type="button" className="ntp-head-btn" onClick={() => onPick(s.more!.act, 'open')}><h3>{s.title}</h3><Icon name="chevron" size={14} /></button> : <h3>{s.title}</h3>}</header>}
+      {!s.noHead && <header className="ntp-head"><h3>{s.title}</h3>{s.more && <Button size="sm" variant="ghost" className="ntp-all" data-testid="ntp-show-all" tabIndex={live ? 0 : -1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}</header>}
       {s.layout === 'tiles' && <div className="ntp-tiles">
         {s.rows.map((r) => <Tile key={r.id} row={r} icon={icon(r, 22)} sel={live && at(r) === idx} props={{ ...common(r, live), 'data-testid': testId(r, live) }} {...(s.id === 'shortcuts' ? { onEdit: () => setEdit({ title: r.mine ? r.label : tabSite(r.url!), url: r.url!, ...(r.mine ? { mine: true } : {}) }), onRemove: () => removeSite(r) } : {})} />)}
         {s.id === addIn && <AddTile onAdd={() => setEdit('add')} />}
       </div>}
-      {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" className={`ntp-prev${live && at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r, live)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
+      {s.layout === 'recent' && !!s.rows.length && <div className="ntp-recent">{s.rows.map((r) => <button key={r.id} type="button" className={`ntp-item${live && at(r) === idx ? ' sel' : ''}`} data-testid="ntp-library-item" title={r.file?.title ?? r.label} {...common(r, live)}>
+        <FileThumb title={r.label} {...thumbOf(r)} /><span className="ntp-item-text"><span className="truncate">{r.label}</span><span className="ntp-sub truncate">{[r.sub, r.age].filter(Boolean).join(' · ')}</span></span>
+      </button>)}</div>}
+      {s.layout === 'recent' && s.empty && <p className="ntp-empty" data-testid="ntp-library-empty">{s.empty}</p>}
+      {s.wait && <div className="ntp-wait" aria-hidden="true" />}
       {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
         <div key={r.id} className={`ntp-row${live && at(r) === idx ? ' sel' : ''}`} data-testid={testId(r, live)} {...common(r, live)}>
           <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
@@ -246,10 +274,9 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const listProps = { id: listId, role: 'listbox', 'aria-label': t('Choices') }
   return (
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
-      <BookmarksBar open={(url, how) => onPick({ do: 'web', url }, how === 'same' ? 'open' : how === 'tab' ? 'beside' : 'background')} />
       <div className="ntp-col">
         <div className="ntp-face" aria-hidden="true">{owner && <Avatar agent={owner} size={104} />}</div>
-        <AddressBar className="ntp-box" value={text + comp} onChange={type} inputRef={input} label={t('Search or type an address')} placeholder={addressPlaceholder(settings.searchEngine)}
+        <AddressBar className="ntp-box" value={text + comp} onChange={type} inputRef={input} label={t('Search or type an address')} placeholder={tabsPlaceholder(settings.searchEngine)}
           onPasteGo={(t) => { const w = webTarget(t, settings.searchEngine); if (w) onPick({ do: 'web', url: w.url }, 'open') }}
           dropdown={typed ? <div className="ab-drop" {...listProps} onMouseDown={(e) => e.preventDefault()}>{sections.length ? draw(sections, true) : <p className="ntp-none" role="presentation">{t('Nothing matches.')}</p>}</div> : undefined}
           inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length && idx >= 0 ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />

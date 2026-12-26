@@ -230,9 +230,9 @@ test('retired profile plugin id is stripped from Bots once; rooms untouched', as
   new Coll<import('@boathouse/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
   // 'code' is Core since 2992f8570 (read-time union), so stored lists no longer carry it
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins!.filter((p) => !ctx.plugins.everyBotIds().includes(p)), ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer']) // connections are added besides
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins!.filter((p) => !ctx.plugins.everyBotIds().includes(p)), ['core', 'memory', 'files', 'ownerprofile', 'selfimprove', 'python', 'botcomputer']) // connections are added besides
   cleanup()
 })
 

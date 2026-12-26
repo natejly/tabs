@@ -1046,7 +1046,7 @@ test('scrub: a hostile 1 MB run is bounded; a value in a URL path and a quoted/J
 test('provision writes a root-owned managed policy blocking file://, devtools:// and chrome://settings (not DevTools: CDP needs it), chained so a failure fails the provision', async () => {
   const { createDockerBox, DISPLAY_BOX_IMAGE } = await import('../computer/docker.js')
   const calls: string[][] = []
-  const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: async (args) => { calls.push(args); const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+  const box = createDockerBox(DISPLAY_BOX_IMAGE, { lazyStart: true, docker: async (args) => { calls.push(args); const ok = { stdout: '', stderr: '', combined: '', code: 0 }
     if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return { ...ok, stdout: 'true' }
     if (args[0] === 'inspect') return { ...ok, stdout: DISPLAY_BOX_IMAGE }
     if (args[0] === 'exec' && /box-provision && .*echo isolated$/.test(args.at(-1)!)) return { ...ok, stdout: 'isolated\n' }

@@ -76,7 +76,7 @@ export function AppearancePage({ save }: { save: Save }) {
     </Sec>
     <TypographySection save={save} />
     <Sec title={t('Motion and glass')}>
-      <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in your system settings always wins.')} block>
+      <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns all motion off. Reduce Motion in your system settings always wins.')} block>
         <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Panel animations')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
         <PanelPreview />
       </SettingRow>

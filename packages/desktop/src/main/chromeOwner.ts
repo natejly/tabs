@@ -5,7 +5,7 @@ import { browserSource, registrableDomain, type BrowserSourceId, type OwnerCount
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
 import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, historyList, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, topSites, forgetVisit, suggest, type OwnerLogin, type OwnerStore } from './chromeOwnerLogic'
-import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
+import { peekChrome, readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import { installedSources, rootOf, sourceRoot } from './browserSources'
 import { sealer } from './seal'
 import { openSealedJson } from './sealLogic'
@@ -85,7 +85,7 @@ const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never a
 /** The browser a caller named (default Chrome); anything else is refused. */
 const sourceOf = (v: unknown): BrowserSourceId => { const s = v === undefined || v === null ? browserSource('chrome') : browserSource(v); if (!s) throw new Error('That browser cannot be imported from.'); return s.id }
 const readOpts = (source: BrowserSourceId) => { const root = sourceRoot(source, e2eRoot); return { source, ...(root ? { root } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password', secret: async () => ({ state: 'found' as const, secret: 'fixture-keychain-password' }) } : {}) } }
-const CANNOT_PROTECT = process.platform === 'linux' ? 'This computer cannot protect imported data (no system keyring), so nothing was imported.' : 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.'
+const CANNOT_PROTECT = process.platform === 'linux' ? 'This computer cannot protect imported data (no system keyring), so nothing was imported.' : process.platform === 'win32' ? 'This computer cannot protect imported data, so nothing was imported.' : 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.'
 
 export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => BrowserWindow | null): void {
   const handle: IpcHandle = (channel, fn) => rawHandle(channel, async (...a) => { await ensure(); return fn(...a) })
@@ -109,6 +109,9 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:profiles', (source?: unknown) => { const id = sourceOf(source); return readProfiles(sourceRoot(id, e2eRoot) ?? rootOf(browserSource(id)!), id) })
   // Linux with no keyring: Electron seals with a fixed key, so what is kept is only lightly protected, and the owner is told before importing.
   handle('chromeOwner:weakStorage', () => process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')
+  let cancel = false
+  rawHandle('chromeOwner:cancel', async () => { cancel = true })
+  handle('chromeOwner:peek', async (profile: unknown, sourceArg?: unknown) => peekChrome(String(profile), readOpts(sourceOf(sourceArg))))
   handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
   handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>, sourceArg?: unknown, into?: unknown) => {
     const named = isNamedProfileId(into) && profileKnown(into) ? sessionOfProfile(into) : null // a chosen Browser profile gets the cookies only: they sit in that profile's own session, and are cleared with it (Settings > Browser > Profiles)
@@ -116,11 +119,19 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
     if (named) { w.passwords = false; w.bookmarks = false; w.history = false }
     if (!Object.values(w).some(Boolean)) return { ok: false, error: 'Choose something to import.' }
     if (!sealOk) return { ok: false, error: CANNOT_PROTECT }
+    cancel = false
+    const CANCELLED = 'Import cancelled. Nothing was changed.'
+    const stop = async () => { await new Promise((r) => setTimeout(r, 20)); if (cancel) throw new Error(CANCELLED) } // the yield lets a Cancel click arrive between parts
     try {
       const source = sourceOf(sourceArg)
-      const read = await readChrome(String(profile), w, readOpts(source), (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
+      const read = await readChrome(String(profile), w, readOpts(source), async (step) => { getWindow()?.webContents.send('chromeOwner:progress', step); await stop() })
+      await stop()
+      getWindow()?.webContents.send('chromeOwner:progress', 'save') // from here on it cannot be cancelled
       const s = load()
-      const ok = (k: keyof OwnerWant) => w[k] && !read.failed.includes(k) // a part that could not be read keeps what was imported before
+      const winLocked = process.platform === 'win32' && browserSource(source)!.engine === 'chromium'
+      const got = (k: keyof OwnerWant) => !read.failed.includes(k) && !(winLocked && (k === 'cookies' || k === 'passwords'))
+      const ok = (k: keyof OwnerWant) => w[k] && got(k) // a part that could not be read keeps what was imported before
+      if (!(Object.keys(w) as (keyof OwnerWant)[]).some(ok)) return { ok: false, error: read.note ?? (read.unsupported ? `Nothing was imported: ${browserSource(source)!.name} locks these sign-ins in a way Tabs cannot open.` : `Nothing was imported: ${browserSource(source)!.name}'s data could not be read. Quit ${browserSource(source)!.name} and try again.`) }
       if (ok('cookies') && named) {
         for (const c of read.cookies) {
           const d = cookieToDetails(c, Date.now() / 1000)
@@ -137,16 +148,20 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
           c.value = ''
         }
       }
-      if (ok('passwords')) s.logins = read.logins
-      if (w.bookmarks) s.bookmarks = read.bookmarks
+      if (ok('passwords')) { // like cookies: the same browser replaces, another one adds
+        const keep = s.pwSource && s.pwSource !== source ? s.logins.filter((l) => !read.logins.some((m) => m.origin === l.origin && m.username === l.username)) : []
+        s.logins = [...keep, ...read.logins]
+        s.pwSource = source
+      }
+      if (ok('bookmarks')) s.bookmarks = read.bookmarks
       if (w.bookmarks || w.history) s.icons = { ...s.icons, ...read.icons } // Chrome's own icons, sealed with the bookmarks
       if (ok('history')) s.history = [...s.history.filter((h) => !h.imported), ...read.history]
       s.importedAt = Date.now()
       await save(s)
       const n = counts(s)
       console.log(`[desktop] chrome import: ${importSummary(n, w)}${read.failed.length ? ` (could not read: ${read.failed.join(', ')})` : ''}`) // counts only
-      return { ok: true, counts: n, skipped: read.skippedCookies, ...(read.note ? { note: read.note } : {}), ...(read.failed.length ? { failed: read.failed } : {}) }
-    } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
+      return { ok: true, counts: n, skipped: read.skippedCookies, ...(read.unsupported ? { unsupported: read.unsupported } : {}), ...(read.searchEngine ? { searchEngine: read.searchEngine } : {}), ...(read.note ? { note: read.note } : {}), ...(read.failed.length ? { failed: read.failed } : {}) }
+    } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200), ...((e as Error).message === CANCELLED ? { cancelled: true } : {}) } }
   })
   handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); await save({ ...emptyStore(), autofill: s.autofill, history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported
   handle('chromeOwner:clearHistory', async () => { const s = load(); s.history = []; await save(s) })

@@ -74,7 +74,7 @@ export function IntegrationsPage() {
       {unknown && <Banner kind="info" onDismiss={() => setUnknown(null)}>{t('That service is not in the list.')}</Banner>}
       {items === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups" data-setting="integrations.list">
-          <p className="hint">{t('Services your Bots can use. Connect one, review its tools, then turn it on for a Bot.')}</p>
+          <p className="hint">{t('Services your Bots can use. Connect one and review its tools. Every Bot can then use it, unless you turn it off for that Bot.')}</p>
           {builtins.length > 0 && <section className="sec" aria-label={t('Built in')}>
             <h2 className="sec-title">{t('Built in')}</h2>
             <div className="app-grid">{builtins.map(({ row, title }) => (

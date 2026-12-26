@@ -53,7 +53,7 @@ function commandIntent(cmd: string): string {
     case 'mv': return arg ? `Move ${arg}` : 'Move files'
     case 'curl': case 'wget': { try { return `Fetch ${new URL(args.find((a) => /^https?:/.test(a)) ?? '').host}` } catch { return 'Fetch a URL' } }
     case 'python': case 'python3': case 'node': case 'tsx': return arg ? `Run ${arg}` : `Run ${prog}`
-    default: return `Run \`${prog}\``
+    default: return `Run ${prog}`
   }
 }
 
@@ -177,6 +177,8 @@ interface ApprovalRec {
 /** A pending owner-turn card as stored for a restart (`approval_resume`, db.ts migration 3). `digest` is the card's actionHash. */
 interface ResumeRow { approval_id: string; bot_id: string; agent_id: string; session: string; tool_use_id: string; tool_name: string; surface: string; digest: string; source: string; forced: number; created_at: number; expires_at: number; state: 'pending' | 'approved' | 'consumed' | 'closed' }
 export const OUTCOME_UNKNOWN = 'The owner approved this call, but the server restarted while it was running, so it is not known whether it finished. It was not repeated. Check whether it happened before doing anything else, and do not just run it again.'
+/** Who is asking, on the card of a run the owner did not start by typing. A plugin's own `card.context` wins. */
+const UNATTENDED_FROM: Partial<Record<Initiator, string>> = { routine: 'From a routine', heartbeat: 'From a check-in', agent: 'Asked for by another Bot' }
 /** A card with no clock (`noExpiry`). */
 const NO_EXPIRY_MS = 10 * 365 * 24 * 3600_000
 /** Touch ID approvals expire after 2 minutes. */
@@ -481,7 +483,7 @@ export class Approvals {
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
     if (floor === 'taint' && !note) note = 'Asked because this chat read outside content.'
     if (autoDown && !note) note = 'Auto check couldn\'t run, so it asked you.'
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? p.presentation?.title ?? SURFACE_TITLES[p.surface], /* a client that reads only `title` (iOS) gets the card's own title, not the surface class */ summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason && !autoDown ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? p.presentation?.title ?? SURFACE_TITLES[p.surface], /* a client that reads only `title` (iOS) gets the card's own title, not the surface class */ summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason && !autoDown ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.source && UNATTENDED_FROM[p.source] ? { context: UNATTENDED_FROM[p.source] } : {}), ...(p.card as object) }
     const cardTitle = approvalTitle({ title: p.presentation?.title || base.title, toolName: p.toolName, surface: p.surface }, t.agent.name) // the card names the tool and Bot on the client; inbox, voice and /api/approvals get the same wording
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
