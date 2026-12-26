@@ -1396,9 +1396,9 @@ export interface JoinNode { name: string; url: string; code: string }
 export interface JoinBundle { link: string; expiresAt: number; included: Array<{ name: string; url: string }>; skipped: Array<{ name: string; reason: string }> }
 /** Result of redeeming a join link here, one row per node. */
 /** The local server as other computers see it. `on`: listening on the tailnet at `address`. */
-export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean }
+export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean; /** The owner's computers on the same Tailscale account pair without a code. Absent: a server without the switch. */ autoPair?: boolean }
 /** A one-time code for another computer's daemon (`boathouse-daemon join`); `command` is ready to paste. */
-export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair a new server). */ link: string }
+export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair another computer). */ link: string }
 /** A computer paired with the local server, as the Add a computer dialog watches for it to appear and connect. */
 export interface LocalComputer { id: string; label: string; online: boolean }
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
@@ -1430,6 +1430,8 @@ export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; 
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
   /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
   enableUrl?: string }
+/** Another of the owner's computers on the tailnet. `url`: where its Tabs answered; without one it is offline, or its Tabs is not open to other computers. */
+export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean }
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
 /** What Settings > About shows about the `tabs` launcher. */
 export type UpdateChannel = 'stable' | 'nightly'
@@ -2516,8 +2518,12 @@ export interface DesktopApi {
   tailscaleIp?(): Promise<{ installed: boolean; ip?: string }>
   /** HTTP GET `http://ip:port/health` with a short timeout. */
   tailscaleReachable?(ip: string): Promise<boolean>
+  /** The owner's other computers on Tailscale, each asked whether its Tabs answers. Empty when Tailscale is missing or not connected. */
+  tailnetComputers?(): Promise<TailnetComputer[]>
+  /** Turns pairing without a code on or off for the local server. */
+  localAutoPair?(on: boolean): Promise<LocalServing>
   /** Pair this computer with a server using a code from its QR. Adds it to the backends list (re-pairing the same address updates its token). */
-  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }>
+  pairWithHome?(s: { url: string; /** Absent: ask a server on the owner's tailnet that pairs without one. */ code?: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }>
   /** After a 401: rotate this computer's device token on the paired server (main stores it). `remote: false` = the local server, nothing to rotate. */
   refreshAuth?(): Promise<{ ok: boolean; remote: boolean; status?: number }>
   /** The backends list for the switcher (no tokens). */

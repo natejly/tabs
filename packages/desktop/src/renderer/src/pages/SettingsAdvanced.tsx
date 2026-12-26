@@ -275,7 +275,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
       <p className="hint">{t('Serving: which Tabs server holds your chats and runs your Bots. Switching restarts the app.')}</p>
       <div className="row gap-3">
         {window.desktop.mintJoinBundle && <Button onClick={() => setAddPhone(true)} variant="primary" icon="plus">{t('Add a phone')}</Button>}
-        <Button onClick={() => setPairing(true)} icon="plus">{t('Pair a new server')}</Button>
+        <Button onClick={() => setPairing(true)} icon="plus">{t('Pair another computer')}</Button>
         <Button onClick={refresh} variant="ghost">{t('Re-check')}</Button>
       </div>
       {window.desktop.setRemoteOnly && list.some((b) => b.kind === 'remote' && b.active) && <RemoteOnlyRow />}
@@ -296,7 +296,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
       })}
       {msg && <div className="error-text" role="alert">{msg}</div>}
       <Environments setting="health.environments" />
-      {pairing && <Dialog title={t('Pair a new server')} size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
+      {pairing && <Dialog title={t('Pair another computer')} size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
       {addPhone && <AddPhoneDialog onClose={() => setAddPhone(false)} />}
       {renaming && (
         <Dialog title={t('Rename server')} size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>{t('Cancel')}</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>{t('Save')}</Button></>}>

@@ -13,6 +13,8 @@ One computer runs the Tabs **server** and holds your chats. Others can lend it t
 
 ## Use this server from another computer
 
-Use the join link from the same dialog, or **Settings > Serving > Pair a new server** on that computer, then choose **Switch**.
+Use the join link from the same dialog, or **Settings > Serving > Pair another computer** on that computer, then choose **Switch**. The dialog lists your computers on Tailscale; choose one to fill in its address, then type the code from its **Add a computer** screen.
+
+**Pairing without a code** is off by default. On the computer that runs the server, turn on **Settings > Serving > Pair my Tailscale computers without a code**. Your other computers signed in to the same Tailscale account then show a **Pair** button in that list. Any program on those computers can then get full control of the server, so leave it off if you do not trust all of them. Phones, shared machines and tagged machines still need a code, and so does a computer you removed.
 
 **SSH environments** (**Settings > Connections**) add a computer by SSH host; they have not been tried against a real host. On a server with no app, `tabs serve` and `tabs pair` do the same from a terminal ([the `tabs` command](../cli.md)).

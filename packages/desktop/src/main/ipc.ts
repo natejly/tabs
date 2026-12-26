@@ -13,7 +13,7 @@ import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
 import { joinNodes, mintJoin, pairWithHome } from './pairing'
-import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
+import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair, type ServingDeps } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
@@ -217,6 +217,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const u = new URL(serverUrl())
     return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
   })
+  handle('desktop:tailnetComputers', () => tailscale.computers(getBackendState().backends.flatMap((b) => (b.kind === 'remote' ? [b.url, ...(b.routes ?? [])] : []))))
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
   handle('desktop:refreshAuth', () => refreshDeviceToken({
     remote: () => remoteServer(),
@@ -228,6 +229,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   const localServing: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
   handle('desktop:localServing', () => servingStatus(localServing))
   handle('desktop:localServe', () => enableServing(localServing))
+  handle('desktop:localAutoPair', (on) => setAutoPair(localServing, on === true))
   handle('desktop:mintComputerCode', () => mintComputerCode(localServing))
   handle('desktop:localComputers', () => localComputers(localServing))
   handle('desktop:joinNodes', (link) => joinNodes(String(link)))

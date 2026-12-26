@@ -18,7 +18,7 @@ Settings → Computer → Bot computers run in selects the sandbox on the Tabs s
 ### Use the other Mac as the Tabs backend
 
 1. On the host Mac, open Settings → Serving. Enable **Let other computers use this server** over Tailscale, choose **Add a computer** and use the one-time Tabs app link.
-2. On the client, open the link or paste it in Settings → Serving → **Pair a new server**. Select **Switch** for that server. Switching relaunches Tabs into the host's workspace. It does not move local chats.
+2. On the client, open the link or paste it in Settings → Serving → **Pair another computer**. Select **Switch** for that server. Switching relaunches Tabs into the host's workspace. It does not move local chats.
 3. To prevent local fallback on the client, enable **Use only the paired server**. The client retries while the host is down. Keep the host awake and its Tabs server available.
 4. Select **Apple containers** in the host workspace once the runtime is available on that Mac. Its Codex account and models also come from that host.
 
