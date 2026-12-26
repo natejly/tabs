@@ -13,6 +13,7 @@ import { BlockedPerms } from './SiteInfo'
 import { useAddressSuggest } from './AddressSuggest'
 import { openFromOmnibox } from '../lib/webTab'
 import type { OmniOpen } from '../lib/omniSuggest'
+import type { SiteTrouble } from '../../../shared/siteInfo'
 import { useDesktopUpdate } from '../lib/updates'
 import { t } from '../../../shared/i18n'
 import './addressbar.css'
@@ -24,7 +25,7 @@ const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ?
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ title, slim, blank, address, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, pickFor, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ title, slim, blank, address, zoom, onFind, more, blocked, prompt, trouble, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, pickFor, onPick, onAsk, onHand, onTakeBack }: {
   /** The page's title (what a new bookmark is named). */
   title?: string
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
@@ -44,6 +45,8 @@ export function WebToolbar({ title, slim, blank, address, zoom, onFind, more, bl
   file?: { name: string; viewing: boolean; toggle(): void; /** An HTML page's own switch: no internet unless the owner allows it for this page. */ net?: { on: boolean; set(on: boolean): void } }
   /** A pending site-permission request (Allow, Allow this time, Block): drawn under the lock icon. */
   prompt?: ReactNode
+  /** Why the site-information icon must not say secure (AddressBar). */
+  trouble?: SiteTrouble
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
   botId: string
   /** The Stage item this toolbar belongs to. */
@@ -139,7 +142,7 @@ export function WebToolbar({ title, slim, blank, address, zoom, onFind, more, bl
       {!slim && settings.showHomeButton === true && <Button variant="ghost" icon="home" className="wtb-home" aria-label={t('Home')} tip={settings.homepage ? 'Home' : 'Home (New tab)'} shortcut={`${MOD}⇧H`} onClick={() => (settings.homepage ? act.go(settings.homepage) : act.home())} />}
       {file
         ? <div className="wtb-file" role="group" aria-label={t('File page')} title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />{t('File')}</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : address ?? <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{url ? <BlockedPerms url={url} /> : null}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
+        : address ?? <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(trouble ? { trouble } : {})} {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{url ? <BlockedPerms url={url} /> : null}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
       {file && chipEls}
       {file?.net && <Tip label={t('Off: the page cannot send or load anything from the internet. On: it can, and it then runs on its own, with no access to the other files beside it.')}><span className="wtb-net"><Switch checked={file.net.on} onChange={file.net.set} label={t('Allow internet for this page')} showLabel /></span></Tip>}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? t('View page') : t('View source')}</Button>}

@@ -1,13 +1,14 @@
-/* A Bot's page on the Stage (BrowserTab.tsx). Sizes follow Browser-Tabs: toolbar 40, controls 28-32 with radius 8, Steps drawer 280. Colors are the app's tokens. */
+/* A Bot's page on the Stage (BrowserTab.tsx). The toolbar is as tall as the owner's own (.wtb, addressbar.css), its icon buttons too, so changing tab moves nothing; controls 28-32, Steps drawer 280. Colors are the app's tokens. */
 .bt { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; height: 100%; background: var(--bg); color: var(--text); }
-.bt-toolbar { position: relative; height: 40px; flex: none; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-2); border-bottom: var(--hairline) solid var(--border); box-sizing: border-box; background: var(--bg); }
+.bt-toolbar { position: relative; height: 46px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-bottom: var(--hairline) solid var(--border); box-sizing: border-box; background: var(--bg); }
 .bt-icon { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .bt-icon.sm { width: 24px; height: 24px; }
 .bt-icon:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
 .bt-icon:disabled { cursor: default; color: var(--label-3); }
 .bt-icon.on { background: var(--surface-2); color: var(--text); }
-.bt-icon .flip { display: flex; transform: rotate(180deg); }
-.bt-ctl { flex: none; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-1) 0 var(--s-2); border-radius: var(--radius-sm); background: var(--bot-tint); font-size: var(--t-13); }
+.bt-toolbar .bt-icon, .bt-ctl .bt-btn { border-radius: var(--radius-full); }
+.bt-toolbar > :is(.bt-btn, .bt-icon) { margin-left: var(--s-1); }
+.bt-ctl { flex: none; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 2px 0 var(--s-2); margin-left: var(--s-1); border-radius: var(--radius-full); background: var(--bot-tint); font-size: var(--t-13); }
 .bt-ctl.you { background: var(--surface); padding-left: var(--s-3); }
 .bt-ctl-t { font-weight: 600; white-space: nowrap; }
 .bt-btn { height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: var(--hairline) solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 400; white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: var(--s-2); }
@@ -58,7 +59,7 @@
 .bt-ctl.needs { background: var(--warn-soft); }
 .bt-ctl.done { background: var(--ok-soft); }
 .bt-needs-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--warn); flex: none; }
-.bt-done { width: 14px; height: 14px; border-radius: var(--radius-full); background: var(--ok); color: var(--ink-0); display: inline-grid; place-items: center; flex: none; }
+.bt-done { width: 14px; height: 14px; border-radius: var(--radius-full); background: var(--ok); color: var(--bg); display: inline-grid; place-items: center; flex: none; }
 .bt-need { position: relative; flex: none; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border-bottom: var(--hairline) solid var(--border); background: var(--surface); }
 .bt-need::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--warn); }
 .bt-held { position: relative; flex: none; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border-bottom: var(--hairline) solid var(--border); background: var(--surface); }

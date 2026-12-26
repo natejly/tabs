@@ -1,7 +1,7 @@
 import type { SitePermissions, SitePermKind } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { KIND_LABEL } from '../../../shared/sitePermLabels'
-import { blockedKinds, siteInfo } from '../../../shared/siteInfo'
+import { blockedKinds, siteInfo, type SiteTrouble } from '../../../shared/siteInfo'
 import { Icon, type IconName } from './icons'
 import { frontProfile } from '../lib/webProfiles'
 import { Button, MenuTrigger, Popover, Select } from '../ui'
@@ -13,8 +13,8 @@ const CHOICES = [{ value: 'ask', get label() { return t('Ask') } }, { value: 'al
  * The address bar's leading icon as a button (Chrome's page info): "Not secure" beside it for plain http, and a bubble with the connection, the site's saved permissions
  * (Ask / Allow / Block, Reset) and Clear site data. Permissions are the owner's per-site answers (main/sitePermsMain.ts); the owner's browser only.
  */
-export function SiteInfoButton({ url, prompt }: { url: string; /** A pending permission request: shown in a card under the lock (not dismissed by a click elsewhere), the owner answers inside it. */ prompt?: ReactNode }) {
-  const info = siteInfo(url)
+export function SiteInfoButton({ url, trouble, prompt }: { url: string; trouble?: SiteTrouble; /** A pending permission request: shown in a card under the lock (not dismissed by a click elsewhere), the owner answers inside it. */ prompt?: ReactNode }) {
+  const info = siteInfo(url, trouble)
   const ref = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [perms, setPerms] = useState<SitePermissions>({})
@@ -48,7 +48,7 @@ export function SiteInfoButton({ url, prompt }: { url: string; /** A pending per
 }
 
 const changed = () => window.dispatchEvent(new Event('site-perms'))
-const ICON: Record<SitePermKind, IconName> = { camera: 'image', microphone: 'mic', geolocation: 'pin', notifications: 'bell', 'clipboard-read': 'copy' }
+const ICON: Record<SitePermKind, IconName> = { camera: 'camera', microphone: 'mic', geolocation: 'place', notifications: 'bell', 'clipboard-read': 'copy' }
 
 /** Chrome's blocked-permission icons: one crossed-out icon per kind the owner blocked for this site, beside the address. Its menu allows the kind or keeps blocking. */
 export function BlockedPerms({ url }: { url: string }) {
@@ -66,7 +66,7 @@ export function BlockedPerms({ url }: { url: string }) {
     const kind = k as SitePermKind
     const set = (v: 'allow' | 'ask') => void web.sitePermissions.set(origin, kind, v).then((p) => { setPerms(p); changed() }).catch(() => {})
     return (
-      <MenuTrigger key={k} label={`${KIND_LABEL[kind]} blocked`} side="bottom" align="end" items={[{ label: `Always allow ${KIND_LABEL[kind].toLowerCase()} on this site`, icon: 'check', onSelect: () => set('allow') }, { label: t('Keep blocking'), icon: 'x', onSelect: () => {} }, { label: t('Ask again'), onSelect: () => set('ask') }]}>
+      <MenuTrigger key={k} label={`${KIND_LABEL[kind]} blocked`} side="bottom" align="end" items={[{ label: `Always allow ${KIND_LABEL[kind].toLowerCase()} on this site`, onSelect: () => set('allow') }, { label: t('Keep blocking'), checked: true, onSelect: () => {} }, { label: t('Ask again'), onSelect: () => set('ask') }]}>
         {(p) => <Button {...p} variant="ghost" size="sm" className="wtb-blocked" icon={ICON[kind]} aria-label={`${KIND_LABEL[kind]} is blocked on this site`} tip={`${KIND_LABEL[kind]} is blocked on this site`} />}
       </MenuTrigger>
     )
