@@ -1423,3 +1423,12 @@ t('answering an async question sends it as the owner\'s words, once; dismissing 
   assert.equal(x.get(id).asides, undefined)
   assert.equal(turns().length, before + 1)
 })
+
+t('with "Suggest the next prompt" on, a finished turn carries a sampled suggestion; off, nothing is asked', async (x) => {
+  const off = await x.start({ prompt: 'say hi' })
+  await idle(x, off)
+  assert.equal(x.get(off).suggestion, undefined)
+  x.ctx.settings.put({ codeSuggestPrompt: true }, 'owner')
+  const on = await x.start({ prompt: 'say hi' })
+  await waitFor(() => x.get(on).suggestion === 'Run the tests', 30_000)
+})

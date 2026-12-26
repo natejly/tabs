@@ -67,10 +67,10 @@ t('B2: deleting a session is owner only', async (x) => {
   assert.equal(sessions(x.ctx).get(s.id), undefined)
 })
 
-t('B3: a follow-up as long as a start prompt (50,000) is accepted by the schema; more is not', async (x) => {
+t('B3: a follow-up as long as a start prompt (120,000) is accepted by the schema; more is not', async (x) => {
   const s = put(x)
-  assert.notEqual((await x.api('POST', `/sessions/${s.id}/send`, { text: 'x'.repeat(50_000) })).status, 400)
-  assert.equal((await x.api('POST', `/sessions/${s.id}/send`, { text: 'x'.repeat(50_001) })).status, 400)
+  assert.notEqual((await x.api('POST', `/sessions/${s.id}/send`, { text: 'x'.repeat(120_000) })).status, 400)
+  assert.equal((await x.api('POST', `/sessions/${s.id}/send`, { text: 'x'.repeat(120_001) })).status, 400)
 })
 
 t('B4: rename is owner only, trims to one line of 1 to 200 characters, and updates the live record', async (x) => {

@@ -9,6 +9,12 @@ import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
 import { openSessionTab, showChat } from '../stage'
 
+/** While a turn runs, ⌘/Ctrl+Enter holds the message for later; a second one on the empty box sends it now. */
+const sendNow = async (msg: import('@playwright/test').Locator) => {
+  await msg.press('ControlOrMeta+Enter')
+  if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
+}
+
 // Network blocks, a blocked popup and a blocked navigation are what the hostile page is for: Chromium logs each as a console error.
 test.beforeEach(({}, info) => {
   for (const d of ['status of 404', 'status of 409', 'Content Security Policy', 'Unsafe attempt to initiate navigation', 'Blocked opening', 'Blocked form submission', 'sandboxed', 'Not allowed to load']) info.annotations.push({ type: 'allow-console-error', description: d })
@@ -34,7 +40,7 @@ async function session(page: Page, env: Env, files: Record<string, string>, name
   await openSessionTab(page, id)
   const tab = page.getByTestId('code-session').filter({ visible: true })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.', { timeout: 20_000 })
-  const send = async (text: string) => { const m = tab.getByLabel('Message to the session'); await m.fill(text); await m.press('ControlOrMeta+Enter') }
+  const send = async (text: string) => { const m = tab.getByLabel('Message to the session'); await m.fill(text); await sendNow(m) }
   await send(`render ${names.join(' ')}`)
   const events = async () => JSON.stringify(await api(env, 'GET', `/api/claude-code/sessions/${id}/events`))
   // html_render goes through the session's own permission mode: in Ask mode each call is a card.

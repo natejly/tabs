@@ -7,6 +7,12 @@ import { openSettingsPage } from '../settingsNav'
 import { shotsDir } from '../shots'
 import { openSessions, openSessionTab } from '../stage'
 
+/** While a turn runs, ⌘/Ctrl+Enter holds the message for later; a second one on the empty box sends it now. */
+const sendNow = async (msg: import('@playwright/test').Locator) => {
+  await msg.press('ControlOrMeta+Enter')
+  if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
+}
+
 // One set of permission names, a default the owner sets once (Full access behind one confirm), and a typed reply that declines a waiting approval. Real routes, fake engine.
 test.use({ keys: false })
 const SHOTS = shotsDir('coding-permissions')
@@ -27,22 +33,23 @@ test('set Full access as the default, then steer one session down and decline a 
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${n}-${info.project.name}.png` })
   const repoId = (await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo() })).repoId
 
-  await page.route('**/api/pulls/config', (r) => r.fulfill({ json: { config: null, machines: [] } })) // the same settings page: it 500s on the untouched baseline too
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Apps')
   await page.getByRole('button', { name: /Claude Code/ }).click()
   const sel = page.getByRole('combobox', { name: 'Permissions for new coding sessions' })
-  await expect(sel).toHaveValue('')
+  await expect(sel).toHaveText('Not set')
   await sel.scrollIntoViewIfNeeded()
-  await sel.selectOption('skip')
+  await sel.click()
+  await page.getByRole('option', { name: 'Full access' }).click()
   const confirm = page.getByRole('alertdialog', { name: 'Make Full access the default?' })
   await expect(confirm).toContainText('without asking you')
   await shot('1-confirm')
   await confirm.getByRole('button', { name: 'Cancel' }).click()
-  await expect(sel).toHaveValue('')
-  await sel.selectOption('skip')
+  await expect(sel).toHaveText('Not set')
+  await sel.click()
+  await page.getByRole('option', { name: 'Full access' }).click()
   await confirm.getByRole('button', { name: 'Use Full access' }).click()
-  await expect(sel).toHaveValue('skip')
+  await expect(sel).toHaveText('Full access')
   await shot('2-setting')
 
   try {
@@ -66,7 +73,7 @@ test('set Full access as the default, then steer one session down and decline a 
 
     const msg = tab.getByLabel('Message to the session')
     await msg.fill('this needs approval')
-    await msg.press('ControlOrMeta+Enter')
+    await sendNow(msg)
     const ask = tab.locator('.approval.pending')
     await expect(ask).toBeVisible({ timeout: 30_000 })
     await expect(msg).toHaveAttribute('placeholder', 'Enter declines and replies')
