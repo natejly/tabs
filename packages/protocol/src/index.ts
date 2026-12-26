@@ -903,6 +903,8 @@ export interface Agent {
   lastHeartbeatAt?: number
   /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
   plugins?: string[]
+  /** Plugin ids the owner turned off for this Bot, so a connection made later stays off. */
+  pluginsOff?: string[]
   /** Enabled skill names (v3 K1). */
   skills?: string[]
   /** Last time the Bot did anything for the owner (a turn, a message): the rail's Recent / Bench split. */
@@ -3080,6 +3082,8 @@ export interface AppRow {
   alwaysOn?: boolean
   /** Folded into Core: always on, listed under the Core card. */
   partOfCore?: boolean
+  /** A connection: every Bot gets it unless the owner turned it off for one (`Agent.pluginsOff`). */
+  everyBot?: boolean
   /** On for a newly created Bot (absent on always-on rows). */
   defaultOn?: boolean
   /** Listed under this section of the Core card instead of having a card of its own (always-on `partOfCore` rows and rows that keep a per-Bot switch). */

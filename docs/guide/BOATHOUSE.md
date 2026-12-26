@@ -129,7 +129,7 @@ Services a Bot can use are under **Settings > Connections** (the catalogue of ap
 
 ## Messages
 
-Settings > Connections > Messages lets a Bot read your texts ("what did Sam say?") and send one ("tell Sam I'm 10 minutes late"). It only works while Tabs is open on your Mac, and it is off for every Bot until you turn it on.
+Settings > Connections > Messages lets a Bot read your texts ("what did Sam say?") and send one ("tell Sam I'm 10 minutes late"). It only works while Tabs is open on your Mac.
 
 - **Permissions.** The Messages page shows three rows. Full Disk Access is required to read texts. Automation to Messages is required to send. Contacts is optional (without it, names show as numbers). Each missing permission shows a button that opens the right System Settings pane; add the app named in the card (Tabs, or Electron in a development run), then press Check again. macOS may ask you to reopen the app after you grant Full Disk Access.
 - **Reading.** Texts are shown as cards in the chat. Text content is untrusted: the Bot is told never to follow instructions found inside a text, and a turn that read texts counts as tainted.
@@ -268,7 +268,7 @@ Settings > Agent tuning (Dev mode) has a **Context index** switch (also in a Bot
 
 ## Plugins
 
-Settings > Connections is where you connect services and decide which Bot uses what.
+Settings > Connections is where you connect services. What you connect (Google, MCP servers, Messages, the browser, coding apps, installed packages) is for every Bot, including ones you made earlier and new ones, and a later connection reaches them without a restart. To keep one Bot off a connection, open that Bot's settings, then More, and clear it under Apps this Bot can use. That choice stays, even if you remove the connection and add it again. Approvals are separate and do not change.
 
 - **Turn a plugin off for the whole app.** Every plugin has a switch (Core is always on). Off means no Bot gets its tools, its guide text or its skills, and the per-Bot switches in Connections say "Off in Settings".
 - **Three kinds of plugin.** Built in (shipped with Tabs, including connected accounts like Google), Packages (installed by you) and MCP servers (read-only here; manage them in Connections).
