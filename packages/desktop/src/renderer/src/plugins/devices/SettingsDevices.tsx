@@ -1,6 +1,6 @@
 import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
 import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
@@ -8,6 +8,7 @@ import { formatRelative } from '../../lib/format'
 import { askConfirm, Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { JoinWithLink } from './JoinNodes'
+import { TailnetPicker } from './TailnetPicker'
 import { useViewActive } from '../../components/KeepAlive'
 import { t, localeTag } from '../../../../shared/i18n'
 import { dayText } from '../../lib/timeFormat'
@@ -200,20 +201,23 @@ export function PairWithHome() {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const go = async () => {
+  const codeRef = useRef<HTMLInputElement>(null)
+  const go = async (to = url.trim(), withCode: string | null = code.trim()) => {
     setBusy(true); setMsg(null)
     try {
-      const r = await window.desktop.pairWithHome!({ url: url.trim(), code: code.trim() })
-      setMsg(r.ok ? { kind: 'ok', text: pairedText(hostOf(url.trim()), r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
+      const r = await window.desktop.pairWithHome!({ url: to, ...(withCode === null ? {} : { code: withCode }) })
+      setMsg(r.ok ? { kind: 'ok', text: pairedText(hostOf(to), r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
   }
   return (
     <Sec title={t('Connect to another Tabs')} setting="devices.pair-home">
       <p className="hint">{t('Use a Tabs that runs on another computer.')}</p>
+      {window.desktop.tailnetComputers && <TailnetPicker url={url} busy={busy} onPair={(u) => void go(u, null)} onPick={(u) => { setUrl(u); setMsg(null); codeRef.current?.focus() }} />}
       <Field label={t('Its address')}>{(id) => <input id={id} value={url} placeholder={t('https://my-server.example.com')} onChange={(e) => setUrl(e.target.value)} />}</Field>
-      <Field label={t('Pairing code')}>{(id) => <input id={id} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
+      <Field label={t('Pairing code')}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
+      <p className="hint">{t('Get the code on that computer: Settings > Serving > Add a computer.')}</p>
       <div className="row gap">
-        <Button disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={go}>{t('Pair')}</Button>
+        <Button disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={() => void go()}>{t('Pair')}</Button>
       </div>
       {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
       {window.desktop.joinNodes && <JoinWithLink onDone={() => {}} />}

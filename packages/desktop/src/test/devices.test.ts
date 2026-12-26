@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parseCodeLink, parsePairLink } from '../main/remote'
-import { parseStatus } from '../main/tailscale'
+import { computers, parsePeers, parseStatus } from '../main/tailscale'
 import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
@@ -109,4 +109,28 @@ test('Remove shows for computers only and is enabled only while offline', () => 
 test('parseCodeLink: a session link becomes a code: navigate target; junk is undefined', () => {
   assert.equal(parseCodeLink('boathouse://code/bot-1/sess_2'), 'code:bot-1/sess_2')
   for (const bad of ['boathouse://code/a', 'boathouse://code/a/b/c', 'boathouse://code/a b/c', 'boathouse://chat/a/b']) assert.equal(parseCodeLink(bad), undefined)
+})
+
+const peer = (o: object) => ({ UserID: 7, OS: 'linux', Online: true, HostName: 'box', DNSName: 'box.tail1.ts.net.', TailscaleIPs: ['100.64.0.2', 'fd7a::2'], ...o })
+const net = (...peers: object[]) => ({ BackendState: 'Running', Self: { UserID: 7 }, Peer: Object.fromEntries(peers.map((p, i) => [`k${i}`, p])) })
+
+test('tailnet computers: own computers only', () => {
+  assert.deepEqual(parsePeers(net(peer({}))), [{ name: 'box', os: 'linux', online: true, ip: '100.64.0.2', dns: 'box.tail1.ts.net' }])
+  assert.deepEqual(parsePeers(net(peer({ OS: 'iOS' }), peer({ UserID: 8 }), peer({ ShareeNode: true }), peer({ TailscaleIPs: ['192.168.1.2'] }))), [])
+  assert.equal(parsePeers(net(peer({ UserID: 99, Tags: ['tag:server'] }))).length, 1)
+  assert.deepEqual(parsePeers({ ...net(peer({})), BackendState: 'Stopped' }), [])
+})
+
+test('tailnet computers: asks online ones, ready ones first, direct address when it pairs without a code', async () => {
+  const st = net(peer({ DNSName: 'off.t.ts.net.', Online: false, TailscaleIPs: ['100.64.0.3'] }), peer({ DNSName: 'none.t.ts.net.', TailscaleIPs: ['100.64.0.4'] }), peer({ DNSName: 'serve.t.ts.net.', TailscaleIPs: ['100.64.0.5'] }), peer({ DNSName: 'auto.t.ts.net.', TailscaleIPs: ['100.64.0.6'] }))
+  const asked: string[] = []
+  const list = await computers(['https://serve.t.ts.net'], { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => { asked.push(u); return u === 'https://serve.t.ts.net' || u.includes('auto') || u.includes('100.64.0.6') }, auto: async (u) => u === 'http://100.64.0.6:4000' })
+  assert.deepEqual(list, [
+    { name: 'auto', os: 'linux', online: true, url: 'http://100.64.0.6:4000', auto: true },
+    { name: 'serve', os: 'linux', online: true, url: 'https://serve.t.ts.net', paired: true },
+    { name: 'none', os: 'linux', online: true },
+    { name: 'off', os: 'linux', online: false },
+  ])
+  assert.ok(!asked.some((u) => u.includes('off') || u.includes('100.64.0.3')))
+  assert.deepEqual(await computers([], { cli: 'x', run: async () => { throw new Error('down') } }), [])
 })

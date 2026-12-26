@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
-// Join links: Add a computer shows one (with copy) next to the terminal command, and Settings > Serving > Pair a new server takes one.
+// Join links: Add a computer shows one (with copy) next to the terminal command, and Settings > Serving > Pair another computer takes one.
 // Add a computer needs Tailscale on this computer (the listener binds the tailnet address); without it that test skips.
 
 async function openAddComputer(page: Page): Promise<boolean> {
@@ -28,17 +28,17 @@ test('Add a computer shows a copyable join link and the command for the same cod
   expect(link).toMatch(/^boathouse:\/\/join\?v=1&n=[A-Za-z0-9_-]+$/)
   const nodes = JSON.parse(Buffer.from(new URL(link).searchParams.get('n')!, 'base64url').toString('utf8')) as { url: string; code: string }[]
   await expect(term.locator('.cmd-box code')).toHaveText(`boathouse-daemon join ${nodes[0]!.url} ${nodes[0]!.code}`)
-  await expect(app.getByText('Settings > Serving > Pair a new server')).toBeVisible()
+  await expect(app.getByText('Settings > Serving > Pair another computer')).toBeVisible()
   await app.getByRole('button', { name: 'Copy' }).click()
   await expect(app.getByRole('button', { name: 'Copied' })).toBeVisible()
   await expect(term.getByRole('button', { name: 'Copy' })).toBeVisible() // each box keeps its own state
   await dlg.screenshot({ path: info.outputPath('add-computer.png') })
 })
 
-test('Pair a new server takes a join link and refuses a bad one', async ({ page }, info) => {
+test('Pair another computer takes a join link and refuses a bad one', async ({ page }, info) => {
   await openSettingsPage(page, 'backends')
-  await page.getByRole('button', { name: 'Pair a new server' }).click()
-  const dlg = page.getByRole('dialog', { name: 'Pair a new server' })
+  await page.getByRole('button', { name: 'Pair another computer' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Pair another computer' })
   const field = dlg.getByLabel('Join link')
   await expect(field).toBeVisible()
   await expect(dlg.getByLabel('Join link')).toHaveCount(1) // once, though the form is shared with Advanced
