@@ -292,7 +292,7 @@ export function ResumeSetting() {
   const { autoResume } = useRecovery()
   const [err, setErr] = useState<string | null>(null)
   return (
-    <SettingRow setting="autonomy.resume" label={t('Unfinished work')} desc={t('What to do with work that was cut off when Tabs reopens.')}>
+    <SettingRow setting="autonomy.resume" label={t('Unfinished work')} desc={t('What to do with work that was cut off when Tabs reopens, coding sessions included.')}>
       {(id) => (
         <>
           <select id={id} aria-label={t('Unfinished work')} value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>

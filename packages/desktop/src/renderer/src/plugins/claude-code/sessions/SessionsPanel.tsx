@@ -28,7 +28,7 @@ import { RAIL_MIN, setRail, useRail } from './rail'
 import { useWidth } from '../tab/ComposerContext'
 import { useCodeTheme } from '../useCodeTheme'
 import { byDate, byProject, inScope, moveBefore, moveFolder, rangeIds, recent, scopeOptions, snippetParts, stateLabel, stateOf, sweepRange, type RepoInfo, type SortBy } from './model'
-import { copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
+import { canMoveAway, copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
 import { Capped, groupMark, ProjectMark, SectionHead } from './Folders'
 import { GroupDialog, NameDialog } from './Dialogs'
 import { TagsDialog } from '../../../components/TagsDialog'
@@ -292,6 +292,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     if (one) {
       items.push('sep',
         { label: t('Link pull request…'), onSelect: () => emit('code:link-pr', { id: one.id }) },
+        ...(canMoveAway(one) ? [{ label: t('Continue on another computer…'), icon: 'laptop' as const, onSelect: () => emit('code:continue', { id: one.id }) }] : []),
         { label: t('Copy'), icon: 'copy', sub: [
           { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
           { label: t('Pull request link'), shortcut: '⌘⌥C', onSelect: () => void copyPr(one.id, 'url') }, { label: t('Pull request number'), shortcut: '⌘⌥K', onSelect: () => void copyPr(one.id, 'number') },
