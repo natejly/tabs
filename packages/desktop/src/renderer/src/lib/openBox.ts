@@ -1,7 +1,9 @@
-import type { OwnerSite, SearchEngineId } from '@boathouse/protocol'
+import type { LibraryItem, OwnerSite, SearchEngineId } from '@boathouse/protocol'
+import { panelItemOf } from './library'
 import { webLabel, webTarget } from '../../../shared/webUrl'
 import { commandScore, textScore, type OCommand } from './omnibox'
 import { itemFor, type OpenItem, type StageItem } from './stage'
+import { t } from '../../../shared/i18n'
 import type { PanelItem } from './panel'
 
 /**
@@ -18,8 +20,10 @@ export type BoxAct =
   | { do: 'item'; item: OpenItem }
   /** A Bot's computer screen (the Computer segment today; a `computer` tab kind comes in a later PR). */
   | { do: 'screen'; botId: string }
-  /** A starred Bot: its chat. */
+  /** A Bot: its chat. */
   | { do: 'bot'; botId: string }
+  /** A message found in a chat: that chat, scrolled to it. */
+  | { do: 'chat'; botId: string; entryId?: string }
   /** Put text in the chat composer and focus it. Never sends. */
   | { do: 'prefill'; text: string }
   /** Open the Bot's Sessions panel with the coding composer focused. */
@@ -31,7 +35,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'Servers' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct; /** The short name under its icon where the row is drawn as a tile (the label stays its full name). */ tile?: string; /** One of the owner's own shortcuts. */ mine?: true }
+export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Chats' | 'Sessions' | 'Computer' | 'Servers' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct; /** The short name under its icon where the row is drawn as a tile (the label stays its full name). */ tile?: string; /** One of the owner's own shortcuts. */ mine?: true }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -53,9 +57,32 @@ export interface LocalServer { port: number; pid: number; name: string; cwd?: st
 /** A dev server on a linked server (tunnel.ts); `localPort` once it is forwarded to this computer's localhost. */
 export interface RemoteServer { peer: string; peerName: string; port: number; name: string; folder?: string; localPort?: number; forwardId?: string }
 export interface BoxComputer { screens: { botId: string; name: string; state: string }[]; sessions: BoxSession[] }
-export interface LibFile { item: PanelItem; botId: string; updatedAt: number; /** Pinned canvas: a favorite. */ pinned?: boolean }
-/** What the owner starred inside Tabs: pinned Bots (rail order), pinned Library canvases and pinned coding sessions. Not browser bookmarks. */
-export interface BoxStars { bots: { id: string; name: string }[]; files: LibFile[]; sessions: (BoxSession & { pinnedAt: number })[] }
+export interface LibFile { item: PanelItem; botId: string; updatedAt: number; /** What it is, in a word ("PDF", "Note"). */ type?: string; /** A Google file: it opens at this address. */ url?: string }
+/** A tab that is open on the Stage and is not a web page: a file, a document, a terminal. */
+export interface OTab { tabId: string; botId: string; title: string; type: string }
+/** A chat the typed text found: a Bot by name, or one message. */
+export interface BoxChat { botId: string; title: string; sub: string; entryId?: string }
+
+/** A Library item as the box lists it; undefined for what cannot be opened. */
+export function libFileOf(i: LibraryItem, fallbackBot: string): LibFile | undefined {
+  const item = panelItemOf(i) ?? (i.external ? { type: 'file' as const, id: i.id, title: i.title } : undefined)
+  if (!item || item.type === 'attachment') return undefined
+  return { item, botId: i.agentId ?? fallbackBot, updatedAt: i.updatedAt ?? 0, type: libType(i), ...(i.external ? { url: i.external.url } : {}) }
+}
+/** What a Library item is, in a word. */
+export function libType(i: Pick<LibraryItem, 'kind' | 'title' | 'mime'>): string {
+  if (i.kind === 'canvas') return t('Canvas')
+  if (i.kind === 'google') return /spreadsheet/.test(i.mime ?? '') ? t('Spreadsheet') : /presentation/.test(i.mime ?? '') ? t('Slides') : t('Document')
+  const e = extOf(i.title)
+  if (e === 'md' || e === 'markdown' || e === 'txt') return t('Note')
+  if (e === 'pdf') return t('PDF')
+  if (/^(png|jpe?g|gif|webp|svg|heic|avif)$/.test(e)) return t('Image')
+  if (/^(csv|tsv|xlsx?)$/.test(e)) return t('Spreadsheet')
+  if (e === 'html' || e === 'htm') return t('Page')
+  if (i.kind === 'doc' || /^docx?$/.test(e)) return t('Document')
+  if (/^pptx?$/.test(e)) return t('Slides')
+  return CODE_EXT.has(e) ? t('Code') : t('File')
+}
 export interface BoxSource {
   /** Bookmarks and visited pages matched to the typed text by desktop main. */
   sites: OwnerSite[]
@@ -66,8 +93,15 @@ export interface BoxSource {
   shortcuts?: (OwnerSite & { mine?: true })[]
   /** The main Bot's New tab is the owner's own browser: history, bookmarks and open pages match there as in any browser. */
   own?: boolean
-  /** Favorites: the owner's pinned items (never bookmarks). */
-  stars?: BoxStars
+  /** Whether the Library has answered yet. Given, the empty New tab keeps the Library's place while it waits and says so when there is nothing. */
+  library?: 'loading' | 'ready'
+  /** Library items the server matched to the typed text (their contents, or older than the list in hand). */
+  found?: LibFile[]
+  /** Open tabs that are not web pages. */
+  tabs?: OTab[]
+  chats?: BoxChat[]
+  /** Coding sessions of every project. */
+  codeSessions?: BoxSession[]
   pages: OPage[]
   files: LibFile[]
   computer?: BoxComputer
@@ -136,19 +170,7 @@ const extOf = (t: string): string => /\.([a-z0-9]+)$/i.exec(t)?.[1]?.toLowerCase
 const CODE_EXT = new Set(['json', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'py', 'sh', 'css', 'yaml', 'yml', 'xml', 'sql', 'rb', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'swift', 'toml'])
 /** A Library file's icon by type: a document, a sheet (csv, xlsx), code and data (`<>`), or an html page. */
 export const fileIcon = (title: string): NonNullable<BoxRow['ico']> => { const e = extOf(title); return e === 'csv' || e === 'tsv' || e === 'xlsx' || e === 'xls' ? 'sheet' : e === 'html' || e === 'htm' ? 'panel' : CODE_EXT.has(e) ? 'code' : 'file' }
-const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', ico: f.item.type === 'canvas' ? 'canvas' : fileIcon(f.item.title), label: displayName(f.item.title), sub: f.item.type === 'canvas' ? 'Canvas' : 'File', act: { do: 'item', item: itemFor(f.item, f.botId) }, file: f.item })
-
-/** Favorites, split for the New tab: pinned Library docs/files as preview tiles; then rows: sessions (running first, then newest pin), then Bots. At most 6 in all. */
-export function starSplit(st: BoxStars | undefined, now: number): { docs: BoxRow[]; rows: BoxRow[] } {
-  if (!st) return { docs: [], rows: [] }
-  const fav = (r: BoxRow, id: string): BoxRow => ({ ...r, id: `star-${id}`, group: 'Favorites' })
-  const bots = st.bots.map((b): BoxRow => ({ id: `star-bot-${b.id}`, group: 'Favorites', kind: 'bot', hint: 'Bot', label: b.name, sub: 'Bot', act: { do: 'bot', botId: b.id } }))
-  const docs = st.files.filter((f) => f.pinned).sort((a, b) => b.updatedAt - a.updatedAt).map((f) => fav({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }, `${f.item.type}-${f.item.id}`))
-  const sessions = [...st.sessions].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.pinnedAt - a.pinnedAt).map((s) => fav(sessionRow(s), `session-${s.id}`))
-  return { docs: docs.slice(0, 6), rows: [...sessions, ...bots].slice(0, 6) }
-}
-/** Favorites as one flat list (docs, sessions, Bots). */
-export const starRows = (st: BoxStars | undefined, now: number): BoxRow[] => { const x = starSplit(st, now); return [...x.docs, ...x.rows] }
+const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', ico: f.item.type === 'canvas' ? 'canvas' : fileIcon(f.item.title), label: displayName(f.item.title), sub: f.type ?? (f.item.type === 'canvas' ? 'Canvas' : 'File'), act: f.url ? { do: 'web', url: f.url } : { do: 'item', item: itemFor(f.item, f.botId) }, ...(f.url ? {} : { file: f.item }) })
 
 export function boxModel(query: string, src: BoxSource): BoxModel {
   const q = query.trim()
@@ -193,14 +215,18 @@ export function groupJump(rows: { group: string }[], idx: number, dir: 1 | -1): 
 
 
 /** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns), `previews` (Library thumbnails) or `list`. */
-export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list' | 'previews'; rows: BoxRow[]; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct }; /** A continuation of the section above: no heading of its own. */ noHead?: boolean; /** Rows held back behind "Show all". */ rest?: number }
+export interface TabSection { id: string; title: string; layout: 'tiles' | 'list' | 'recent'; rows: BoxRow[]; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct }; /** One quiet line shown in place of rows. */ empty?: string; /** Rows still loading: keep their place. */ wait?: boolean; /** A continuation of the section above: no heading of its own. */ noHead?: boolean; /** Rows held back behind "Show all". */ rest?: number }
 export interface TabModel { sections: TabSection[]; all: BoxRow[] }
 /** "3 h", "2 d": how long ago, short. */
 export function ago(at: number, now: number): string {
   const m = Math.max(0, Math.floor((now - at) / 60_000))
   return m < 1 ? 'now' : m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
 }
-const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'] }
+const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open tabs', 'list'], Chats: ['Chats', 'list'], Sessions: ['Coding sessions', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'] }
+/** Typed results lead with what Enter does, then what is the owner's own. */
+const ORDER: BoxRow['group'][] = ['Open', 'Commands', 'Files', 'Pages open', 'Chats', 'Sessions', 'Computer', 'History']
+/** The empty New tab's Library: the newest few. */
+export const NTP_RECENT = 6
 /** The rows a `/x` shortcut reaches, only for destinations that exist now (no coding, terminal or screen: no row). Empty means "not a command": the caller searches as usual. */
 function slashShortcuts(q: string, src: BoxSource): BoxRow[] {
   return (slashMatch(q) ?? []).flatMap((e) => {
@@ -210,8 +236,8 @@ function slashShortcuts(q: string, src: BoxSource): BoxRow[] {
 }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty, as Chrome's: Shortcuts (round site tiles), then the Bot's own tiles (its computer, Coding, Terminal, Library), then cards for what there is: Running now, Favorites, Library (newest 4), Local servers. Groups with nothing in them are left out.
- * Typed `/`: the matching slash shortcuts alone (SLASH), when one applies. Otherwise typed: Go first, then Library, Open pages, Computer, History (bookmarks match there; the same rows as the Open box).
+ * Empty, as Chrome's: Shortcuts (round site tiles), then the Bot's own tiles (its computer, Coding, Terminal, Library), then what there is: Running now, Library (newest 6), Local servers. Groups with nothing in them are left out.
+ * Typed `/`: the matching slash shortcuts alone (SLASH), when one applies. Otherwise typed: Go first, then Library, Open tabs, Chats, Coding sessions, Computer, History (bookmarks match there; the same rows as the Open box).
  */
 /** New tab slash shortcuts: `/` + an alias (or the start of one) jumps to a row the page already offers. One table; row ids are the page's own. */
 export const SLASH: { row: 'startcode' | 'newterm' | 'library' | 'computer'; aliases: string[] }[] = [
@@ -234,26 +260,21 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   const q = query.trim()
   const bot = input.botId
   const mine = <T extends { botId: string }>(xs: T[]): T[] => xs.filter((x) => x.botId === bot)
-  // With a Bot, the page shows only that Bot's things: no owner browsing (history, bookmarks, Chrome recents, owner web tabs) and no other Bots' files, sessions or favorites. Go (address or search) stays so typing still works.
-  const scoped: BoxSource = !bot ? input : { ...input, ...(input.own ? { pages: input.pages.filter((p) => p.kind === 'web' || p.botId === bot) } : { sites: [], home: { bookmarks: [], recent: [] }, pages: input.pages.filter((p) => p.kind === 'browser' && p.botId === bot) }), files: mine(input.files),
-    stars: input.stars && { bots: [], files: mine(input.stars.files), sessions: mine(input.stars.sessions) }, computer: input.computer && { screens: mine(input.computer.screens), sessions: mine(input.computer.sessions) } }
+  // The main Bot's page is the owner's: the whole Library and everything open. Another Bot's shows only that Bot's things: no owner browsing (history, bookmarks, Chrome recents, owner web tabs) and no other Bots' files, tabs, chats or sessions. Go (address or search) stays so typing still works.
+  const scoped: BoxSource = !bot ? input : { ...input, ...(input.own ? { pages: input.pages.filter((p) => p.kind === 'web' || p.botId === bot) } : { sites: [], home: { bookmarks: [], recent: [] }, pages: input.pages.filter((p) => p.kind === 'browser' && p.botId === bot) }), files: input.own ? input.files : mine(input.files), ...(input.own ? {} : { found: mine(input.found ?? []), tabs: mine(input.tabs ?? []), chats: mine(input.chats ?? []), codeSessions: mine(input.codeSessions ?? []) }), computer: input.computer && { screens: mine(input.computer.screens), sessions: mine(input.computer.sessions) } }
   // The empty New tab lists only running tasks: done, failed and stopped ones are history, found by typing (as Chrome's box finds history).
   const src: BoxSource = !scoped.computer || q ? scoped : { ...scoped, computer: { ...scoped.computer, sessions: scoped.computer.sessions.filter((x) => x.status === 'running') } }
   let sections: TabSection[]
   if (!q) {
-    const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
-    const libRows = lib.slice(0, 4).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
+    const libRows = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, NTP_RECENT).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
     const tile = (r: BoxRow, name: string): BoxRow => ({ ...r, tile: name })
     const apps = [...(src.computer?.screens ?? []).map(screenRow).map((r) => tile(r, 'Computer')), ...(src.coding ? [tile(codeRow(), 'Coding')] : []), ...(src.terminal ? [tile(termRow(), 'Terminal')] : []), tile(libRow(), 'Library')]
-    const fav = starSplit(src.stars, now)
     const ports = [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)]
     sections = [
       { id: 'shortcuts', title: 'Shortcuts', layout: 'tiles', noHead: true, rows: (src.shortcuts ?? []).map((x, i) => ({ ...siteRow(x, 'Recent', i), ...(x.mine ? { mine: x.mine } : {}) })) },
       { id: 'computer', title: 'Computer', layout: 'tiles', noHead: true, rows: apps },
       { id: 'running', title: 'Running now', layout: 'list', rows: computerRows(src.computer && { ...src.computer, screens: [] }, '', 6) },
-      { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
-      { id: 'favorites-rows', title: 'Favorites', layout: 'list', rows: fav.rows, noHead: fav.docs.length > 0 },
-      { id: 'library', title: 'Library', layout: 'previews', rows: libRows, more: { label: 'Show library', act: { do: 'library' } } },
+      { id: 'library', title: t('Library'), layout: 'recent', rows: libRows, more: { label: t('Show all'), act: { do: 'library' } }, ...(!libRows.length && src.library === 'ready' ? { empty: t('Files, notes and pages you keep show up here.') } : {}), ...(!libRows.length && src.library === 'loading' ? { wait: true } : {}) },
       { id: 'servers', title: 'Local servers', layout: 'list', rows: src.allServers ? ports : ports.slice(0, 3), ...(!src.allServers && ports.length > 3 ? { rest: ports.length - 3 } : {}) },
     ]
   } else if (typedRemote(q, src.peers).length) {
@@ -264,14 +285,26 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   } else {
     const rows = boxModel(q, src).results
     if (src.terminal && ['terminal', 'shell', 'console', 'command line'].some((w) => w.startsWith(q.toLowerCase()) || q.toLowerCase().startsWith(w))) { const i = rows.findIndex((r) => r.group === 'Computer'); rows.splice(i < 0 ? rows.length : i, 0, termRow()) }
+    const has = (...xs: string[]) => xs.some((x) => x.toLowerCase().includes(q.toLowerCase()))
+    if (!q.startsWith('>')) {
+      const ids = new Set(rows.map((r) => r.id))
+      const add = (r: BoxRow) => { if (!ids.has(r.id)) { ids.add(r.id); rows.push(r) } }
+      ;(src.found ?? []).map(fileRow).forEach((r) => { if (rows.filter((x) => x.group === 'Files').length < 5) add(r) })
+      ;(src.tabs ?? []).filter((x) => has(x.title)).slice(0, 4).forEach((x) => add({ id: `page-${x.tabId}`, group: 'Pages open', kind: 'preview', hint: 'Tab', label: x.title, sub: x.type, act: { do: 'switch', id: x.tabId } }))
+      ;(src.chats ?? []).slice(0, 4).forEach((c, i) => add({ id: `chat-${i}-${c.botId}-${c.entryId ?? ''}`, group: 'Chats', kind: 'bot', hint: 'Chat', label: c.title, sub: c.sub, act: c.entryId ? { do: 'chat', botId: c.botId, entryId: c.entryId } : { do: 'bot', botId: c.botId } }))
+      ;(src.codeSessions ?? []).filter((x) => has(x.title, x.repo ?? '')).slice(0, 4).forEach((x) => add(sessionRow(x)))
+    }
+    const grouped = rows.map((r): BoxRow => (r.id.startsWith('session-') ? { ...r, group: 'Sessions' } : r))
+    const rank = (r: BoxRow) => { const i = ORDER.indexOf(r.group); return i < 0 ? ORDER.length : i }
+    grouped.sort((a, b) => rank(a) - rank(b))
     sections = []
-    for (const r of rows) {
+    for (const r of grouped) {
       const [title, layout] = SECTION_TITLE[r.group] ?? [r.group, 'list' as const]
       const last = sections.at(-1)
       if (last && last.title === title) last.rows.push(r)
       else sections.push({ id: title.toLowerCase().replace(/ /g, '-'), title, layout, rows: [r], ...(r.group === 'Open' ? { noHead: true } : {}) }) // what Enter does leads the list, with no heading, as Chrome's
     }
   }
-  sections = sections.filter((x) => x.rows.length)
+  sections = sections.filter((x) => x.rows.length || x.empty || x.wait)
   return { sections, all: sections.flatMap((x) => x.rows) }
 }

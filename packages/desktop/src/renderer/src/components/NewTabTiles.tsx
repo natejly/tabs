@@ -61,7 +61,7 @@ export function ShortcutDialog({ was, taken, onSave, onClose }: { was?: { title:
   )
 }
 
-const partName = (p: NtpPart): string => ({ sites: t('Most visited sites'), running: t('Running now'), favorites: t('Favorites'), library: t('Library'), servers: t('Local servers') })[p]
+const partName = (p: NtpPart): string => ({ sites: t('Most visited sites'), running: t('Running now'), library: t('Library'), servers: t('Local servers') })[p]
 
 /** The corner button (Chrome's "Customize Chrome"): what the page shows, and the way to the app's themes. */
 export function CustomizeButton({ prefs, change, onThemes }: { prefs: NtpPrefs; change(f: (p: NtpPrefs) => NtpPrefs): void; onThemes(): void }) {

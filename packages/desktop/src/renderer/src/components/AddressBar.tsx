@@ -11,6 +11,9 @@ import './addressbar.css'
 /** "Search Google or type a URL": names the engine the owner picked (Google when none, as webTarget does). */
 export const addressPlaceholder = (engine?: SearchEngineId): string => engine === 'custom' ? 'Search or type a URL' : `Search ${(SEARCH_ENGINES.find((e) => e.id === engine) ?? SEARCH_ENGINES[1]).label} or type a URL`
 
+/** The New tab's: "Search Google or Tabs", naming the owner's engine. */
+export const tabsPlaceholder = (engine?: SearchEngineId): string => engine === 'custom' ? t('Search the web or Tabs') : t('Search {engine} or Tabs', { engine: (SEARCH_ENGINES.find((e) => e.id === engine) ?? SEARCH_ENGINES[1]).label.replace(/ Search$/, '') })
+
 /**
  * The one address and search field (a Chrome-style pill): the web tab's row, the Bot page's toolbar and the New tab page all draw it.
  * `page` is the address of the page on show: while the field is idle it reads as a lock and the host in bold with the rest dimmed; focusing it selects the whole address.

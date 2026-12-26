@@ -50,7 +50,7 @@ test('an address is needed: a bare host works, a search or another scheme does n
 
 test('damaged storage costs only its bad rows', () => {
   assert.deepEqual(cleanNtp('nope'), EMPTY_NTP)
-  assert.deepEqual(cleanNtp({ mine: [null, { url: 'javascript:1' }, { url: 'https://ok.test/', title: 3 }], hidden: [1, 'k'], off: ['library', 'x'] }), { mine: [{ title: 'https://ok.test/', url: 'https://ok.test/' }], hidden: ['k'], off: ['library'] })
+  assert.deepEqual(cleanNtp({ mine: [null, { url: 'javascript:1' }, { url: 'https://ok.test/', title: 3 }], hidden: [1, 'k'], off: ['favorites', 'library', 'x'] }), { mine: [{ title: 'https://ok.test/', url: 'https://ok.test/' }], hidden: ['k'], off: ['library'] })
 })
 
 test('arrows move over the tile grid by place, not by order', () => {
