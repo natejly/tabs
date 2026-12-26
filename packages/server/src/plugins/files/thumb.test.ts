@@ -194,7 +194,7 @@ test('an html file, attachment or doc is drawn by the offline renderer or gets t
   try {
     delete process.env.BOATHOUSE_RENDER_BIN // no renderer: the icon (undefined), and still no Quick Look
     for (const src of [{ name: 'a.html', text: '<img src="https://x.test/p.png">' }, { name: 'b.HTM', bytes: Buffer.from('<p>hi</p>') }, { name: 'c.html', text: 'x'.repeat(2 * 1024 * 1024 + 1) }]) {
-      assert.equal(await renderThumb(src), undefined, src.name)
+      assert.equal(await renderThumb(src, async () => undefined), undefined, src.name)
     }
     assert.equal(fs.existsSync(mark), false, 'Quick Look was not called')
     process.env.BOATHOUSE_RENDER_BIN = path.join(dir, 'render') // a renderer: it draws the page, with the strict policy in front
@@ -228,4 +228,16 @@ test('an html file never reuses a thumbnail cached under the old key (Quick Look
   assert.notEqual(fileThumbKey({ ...f, name: 'p.html' }), fileThumbKey({ ...f, name: 'p.pdf' }))
   assert.match(fileThumbKey({ ...f, name: 'P.HTM' }), /^file4-/)
   assert.match(fileThumbKey({ ...f, name: 'p.pdf' }), /^file3-/)
+})
+
+test('without the macOS helper a canvas or page is drawn by the headless browser; with none it keeps the icon', async () => {
+  const saved = process.env.BOATHOUSE_RENDER_BIN
+  delete process.env.BOATHOUSE_RENDER_BIN
+  try {
+    let drawn = ''
+    const out = await renderThumb({ name: 'c.html', text: '<p>c</p>', page: '<p>c</p>' }, async (html) => { drawn = html; return Buffer.from('PNG') })
+    assert.deepEqual([out?.type, out?.bytes.toString(), drawn], ['image/png', 'PNG', '<p>c</p>'])
+    assert.equal((await renderThumb({ name: 'a.html', bytes: Buffer.from('<p>f</p>') }, async () => Buffer.from('PNG2')))?.type, 'image/png')
+    assert.equal(await renderThumb({ name: 'c.html', page: '<p>c</p>' }, async () => undefined), undefined)
+  } finally { if (saved !== undefined) process.env.BOATHOUSE_RENDER_BIN = saved }
 })
