@@ -1,0 +1,26 @@
+/* In the transcript's side padding, under the header actions and above the composer: it covers no text and no toolbar. */
+.qrail { position: absolute; top: 48px; bottom: 176px; width: 24px; z-index: 3; display: flex; align-items: center; pointer-events: none; }
+.qrail-list { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
+.qrail[data-show] .qrail-list, .qrail-list:hover, .qrail-list:has(:focus-visible) { opacity: 1; }
+.qrail[data-show] .qrail-list, .qrail-list:has(:focus-visible) { pointer-events: auto; }
+.qrail-list li { flex: 1 1 0; min-height: 0; display: flex; }
+/* a mark is a line: the button under it is only the keyboard and screen reader target (the column takes the pointer) */
+.qrail .ui-btn.qrail-mark { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; pointer-events: none; translate: none; }
+.qrail-mark::after { content: ''; position: absolute; right: 2px; top: calc(50% - 1px); width: 20px; height: 2px; background: color-mix(in srgb, var(--text) 18%, transparent); transform-origin: right; scale: 0.5 1; transition: scale var(--dur-hover) ease-out, background-color var(--dur-hover) ease-out; }
+.qrail-mark[aria-current]::after { background: color-mix(in srgb, var(--text) 36%, transparent); scale: 0.7 1; }
+.qrail-mark[data-near='2']::after { scale: 0.65 1; }
+.qrail-mark[data-near='1']::after { scale: 0.8 1; }
+.qrail-mark[data-near='0']::after { scale: 1 1; background: var(--text); }
+/* between two drawn marks of a very long chat: shows only when it is the one on screen or under the pointer */
+.qrail-mark[data-quiet]:not([aria-current], [data-near], :focus-visible)::after { opacity: 0; }
+.qrail-card { position: absolute; right: calc(100% + var(--s-1)); box-sizing: border-box; width: max-content; max-width: 300px; padding: var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); font-size: var(--t-13); line-height: 18px; overflow-wrap: anywhere; pointer-events: none; animation: qrail-in 120ms ease-out; }
+.qrail-q, .qrail-a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.qrail-q { font-weight: 500; color: var(--text); }
+.qrail-a { margin-top: var(--s-1); color: var(--text-2); }
+@keyframes qrail-in { from { opacity: 0; } }
+/* the found highlight sits behind a question's bubble, which hides it: ring the bubble too */
+.entry-flash .bubble.user { animation: qrail-found 2.2s var(--ease); }
+@keyframes qrail-found { 0%, 60% { outline: 3px solid var(--accent); outline-offset: 2px; } }
+/* no pointer to come near with, or no room beside the text */
+@media (hover: none) { .qrail { display: none; } }
+@container (max-width: 559px) { .qrail { display: none; } }

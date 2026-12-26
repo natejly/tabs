@@ -2288,7 +2288,6 @@ body:has(.ov) { background: transparent; }
 .bar-pop { position: absolute; top: 100%; right: 0; margin-top: 2px; display: flex; gap: 2px; padding: 2px; background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2, 0 4px 12px color-mix(in srgb, var(--black) 15%, transparent)); }
 .bar-pop.menu { flex-direction: column; min-width: 96px; }
 .bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--t-13); color: var(--text); white-space: nowrap; }
-.selection-quote { position: fixed; z-index: 200; transform: translateX(-50%); transition: none; box-shadow: var(--shadow-2, 0 4px 12px color-mix(in srgb, var(--black) 15%, transparent)); pointer-events: auto; }
 /* bubbles: the bar floats above the shell, pills straddle its bottom edge, the quote reads as a reply header */
 .bubbles .msg-user { max-width: 100%; }
 .bubbles .msg:has(.reaction-pills) { margin-bottom: var(--s-4); }
