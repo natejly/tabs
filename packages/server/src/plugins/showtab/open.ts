@@ -37,6 +37,19 @@ export function sessionTab(s: Pick<Rec, 'id' | 'title' | 'cwd' | 'scratch' | 're
   return { kind: 'codeview', ref: `${what === 'pull_request' ? 'pr' : what}:${s.id}`, title: `${SESSION_VIEWS[what]} · ${s.title}` }
 }
 
+/** A web address the agent may open as a tab: http(s) only, no login in the address; a bare port ("3000" or ":3000") is that port on this computer. */
+export function webAddress(raw: unknown): string {
+  let v = typeof raw === 'string' ? raw.trim() : ''
+  if (/^:?\d{2,5}$/.test(v)) v = `http://localhost:${v.replace(':', '')}`
+  else if (v && !/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) v = `${/^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(v) ? 'http' : 'https'}://${v}`
+  let u: URL
+  try { u = new URL(v) } catch { throw new Error('"url" is a web address (https://example.com) or a local port (3000).') }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https addresses open as a tab.')
+  if (u.username || u.password) throw new Error('The address must not carry a login.')
+  if (u.href.length > 2048) throw new Error('That address is too long.')
+  return u.href
+}
+
 export function panelTab(agentId: string, name: string | undefined): Omit<StageOpen, 'agentId'> {
   const p = STAGE_OPEN_PANELS.find((x) => x.toLowerCase() === name?.trim().toLowerCase()) ?? (name?.trim().toLowerCase() === 'coding' ? 'Sessions' : undefined)
   if (!p) throw new Error(`Panels you can open: ${STAGE_OPEN_PANELS.join(', ')}.`)

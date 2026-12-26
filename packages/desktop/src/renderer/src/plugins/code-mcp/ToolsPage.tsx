@@ -168,6 +168,16 @@ function AgentSignIns({ items }: { items: { agent: 'claude' | 'codex'; s: AgentS
   )
 }
 
+/** The tools Tabs itself serves every coding session (claude-code/browsermcp.ts), in the owner's words. */
+const builtIn = (): [string, string][] => [
+  [t('Tabs beside the session'), t('Open a website, a dev server, a diff, a file, the terminal or the pull request beside the session, then list, switch to and close those tabs. No approval needed.')],
+  [t('Live pages'), t('Show a chart or dashboard it wrote, in the transcript or as a tab beside the session. No approval needed.')],
+  [t('Browser'), t('Read and use web pages in a browser tab of its own. Asks before a site you have not allowed, a send or a payment.')],
+  [t('Files to you'), t('Put pictures and files from its folder in the transcript.')],
+  [t('Devices'), t('See and drive the phone simulator. Acting on it follows the session permission mode.')],
+  [t('Helpers'), t('Start and steer other coding sessions. Follows the session permission mode.')],
+]
+
 export function ToolsPage() {
   const { settings, patchSettings } = useApp()
   const [data, setData] = useState<Data | null>(null)
@@ -199,6 +209,10 @@ export function ToolsPage() {
         <SettingRow label={t('Share MCP servers with coding sessions')} desc={t('Off by default. When on, sessions get the servers you approve below, next to the Tabs one. Each call still asks while a session is in Normal mode.')}>
           <Switch checked={share} label={t('Share MCP servers with coding sessions')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
         </SettingRow>
+      </Sec>
+      <Sec title={t('Built in')}>
+        <p className="hint">{t('Claude Code, Codex and ACP agents that accept HTTP servers get these from Tabs, with nothing to set up. Cursor and Grok get none.')}</p>
+        {builtIn().map(([name, desc]) => <SettingRow key={name} label={name} desc={desc} />)}
       </Sec>
       <Sec title={t('Servers')} setting="tools.servers" actions={<Button size="sm" icon="plus" onClick={() => setDlg({})}>{t('Add server')}</Button>}>
         {!data ? <Skeleton lines={2} /> : data.servers.length === 0 ? <p className="hint">{t('No servers yet. Add one, or take one from the list of what your agents already use.')}</p> : data.servers.map((r) => (
