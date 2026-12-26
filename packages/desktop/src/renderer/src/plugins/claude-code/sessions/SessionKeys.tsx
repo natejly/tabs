@@ -8,7 +8,10 @@ import { primeStartBox } from '../../../components/NewTabCoding'
 import { Banner, Button, Dialog } from '../../../ui'
 import { codeApi } from '../api'
 import { ContinueDialog, openSession } from '../tab/Handoff'
-import { copyPr, currentSessionId, pinMany } from './actions'
+import { copyPr, currentSessionId, markUnread, pinMany, regenTitles } from './actions'
+import { isUnread } from './pills'
+import { installJumpKeys } from './jumpKeys'
+import { addCodingNeeds } from './needs'
 import { t } from '../../../../../shared/i18n'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
@@ -45,6 +48,8 @@ export function SessionKeys() {
   const { settings } = useApp()
   const rules = useRef(settings.keybindings ?? [])
   rules.current = settings.keybindings ?? []
+  useEffect(() => addCodingNeeds(), [])
+  useEffect(() => installJumpKeys(() => rules.current, MAC), [])
   const [linking, setLinking] = useState<string | null>(null)
   useEffect(() => on('code:link-pr', (d) => { const id = (d as { id?: string } | undefined)?.id ?? currentSessionId(); if (id) setLinking(id) }), [])
   const [moving, setMoving] = useState<CodeSession | null>(null)
@@ -53,13 +58,14 @@ export function SessionKeys() {
     const k = chordOf(e, MAC)
     if (!k) return
     const eff = effective(rules.current)
-    const id = (['pinthread', 'copypr', 'copyprnum', 'openeditor', 'wtthread'] as const).find((c) => eff[c]?.key === k)
+    const id = (['pinthread', 'copypr', 'copyprnum', 'openeditor', 'wtthread', 'code:retitle', 'code:unread'] as const).find((c) => eff[c]?.key === k)
     const sid = id && currentSessionId()
     if (!id || !sid) return
     e.preventDefault()
     if (id === 'wtthread') { // T3 "New thread in this worktree": the start box opens on this session's project with its worktree picked (a session in the checkout itself opens it plain)
       void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); if (s) { primeStartBox({ repoId: s.repoId, engine: s.engine ?? 'claude-code', botId: s.agentId, ...(s.model ? { model: s.model } : {}), worktree: s.cwd }); requestCodeComposer(s.agentId) } })
-    } else if (id === 'openeditor') emit('code:open-editor', { sessionId: sid })
+    } else if (id === 'code:retitle' || id === 'code:unread') void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); if (s) return id === 'code:retitle' ? regenTitles([s], () => emit('code:update', { sessionId: sid })) : markUnread([s], !isUnread(s), () => emit('code:update', { sessionId: sid })) })
+    else if (id === 'openeditor') emit('code:open-editor', { sessionId: sid })
     else if (id === 'pinthread') void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); return s && pinMany([s], !s.pinnedAt, () => undefined) })
     else void copyPr(sid, id === 'copypr' ? 'url' : 'number')
   }, [])

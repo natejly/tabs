@@ -1,24 +1,28 @@
 import type { Agent, CodeGroup, CodeRepo, CodeSearchHit, CodeSession } from '@boathouse/protocol'
 import { isSnoozed, parseRowLayout, parseSnoozePresets, SNOOZE_FOREVER, snoozeAt, snoozeLabel } from '@boathouse/protocol'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { notifyError, useApp } from '../../../context'
 import { api, errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { NewTabCoding as CodingComposer, pickStartRepo } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
-import { askConfirm, Banner, Button, Checkbox, Dialog, EmptyState, Select, Skeleton, Tooltip, useNow } from '../../../ui'
+import { askConfirm, Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, Tooltip, useNow } from '../../../ui'
 import { ContextMenu, MenuTrigger, type MenuEntry } from '../../../ui/Menu'
 import { isRemoteServer } from '../FolderBrowser'
-import { MoveProjectDialog } from '../tab/SideChat'
+import { MoveProjectDialog, startHere } from '../tab/SideChat'
+import { TurnIntoProjectDialog } from '../tab/ScratchActions'
+import { popOutApp } from '../../../lib/popout'
+import { threadLink } from './threadLink'
+import { holdFiles } from './droppedFiles'
 import { ScopeMenu, readScope, writeScope } from './ScopeMenu'
 import { codeApi } from '../api'
 import { schemaPatch } from '../../SchemaSettings'
 import { CustomSnooze } from './CustomSnooze'
 import { enqueue, flushQueue, isOffline, readQueue } from './offlineQueue'
 import { showToast } from '../../../lib/toast'
-import { ActiveSessions } from './ActiveSessions'
-import { activeSessions, isActive } from './active'
+import { isEndKey } from './active'
+import { useEndSessions } from './EndSessions'
 import { canPurge, deleteSession, hasWorktree } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
@@ -36,6 +40,8 @@ import { loadProjectOrder, saveProjectOrder, useListPrefs } from './listPrefs'
 import { uiPrefs } from '../../../lib/uiPrefs'
 import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
+import { listKey } from './listKeys'
+import { jumpHeld } from './jumpKeys'
 import { openCode } from './openCode'
 import { PluginPanels } from '../../../components/PluginSurfaces'
 import { useViewActive } from '../../../components/KeepAlive'
@@ -44,6 +50,8 @@ import { emit, on } from '../../../lib/bus'
 import { t, tn, localeTag } from '../../../../../shared/i18n'
 
 export { openCode }
+
+const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
 
@@ -55,7 +63,8 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   const wide = !rail && (width ?? 0) >= RAIL_MIN // the page itself has room for both: the list at the left, the start box beside it
   const railed = !!rail || (wide && railOn)
   const themed = useCodeTheme()
-  const { navigate } = useApp()
+  const { navigate, settings } = useApp()
+  const keyRules = settings.keybindings ?? []
   const now = useNow(30_000)
   const [list, setList] = useState<CodeSession[] | null>(null)
   const [repos, setRepos] = useState<CodeRepo[]>([])
@@ -85,7 +94,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   const [identity, setIdentity] = useState<Record<string, string | null>>({})
   const viewActive = useViewActive()
   const [prefs] = useListPrefs(viewActive)
-  const load = useCallback(() => { void loadSettled(); return codeApi.sessions({ settled: false }).then(setList).catch(() => setList((l) => l ?? [])) }, [loadSettled])
+  const load = useCallback(() => { void loadSettled(); return codeApi.sessions({ settled: false }).then((rows) => setList((cur) => (cur && jumpHeld() ? cur : rows))).catch(() => setList((l) => l ?? [])) }, [loadSettled])
   useEffect(() => { void load() }, [load])
   useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 4000); const off = on('code:update', () => void load()); return () => { clearInterval(t); off() } }, [load, viewActive]) // code:update: an End from a tab or here shows at once
   useEffect(() => { void codeApi.config().then((c) => setRepos(c.repos)).catch(() => undefined) }, [])
@@ -140,11 +149,10 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   const g = useMemo(() => recent(shown, label, hits ? '' : q, sort, now), [shown, label, q, hits, sort, now])
   const settledShown = useMemo(() => inScope(settled.rows, projNow, machNow), [settled.rows, projNow, machNow])
   const settledRows = useMemo(() => recent(settledShown, label, hits ? '' : q, sort, now).settled, [settledShown, label, q, hits, sort, now])
-  const active = useMemo(() => activeSessions(g.rows), [g.rows]) // live ones lead in their own section; ending one moves it to the history below
   const byId = useMemo(() => new Map([...shown, ...settledShown].map((s) => [s.id, s])), [shown, settledShown]) // drafts and search hits follow the project and computer filter too
   // Groups take their members out of the date / project list; a session whose group is gone or the setting is off is a plain row.
   const groupIds = useMemo(() => new Set(prefs.threadGroups ? groups.map((x) => x.id) : []), [groups, prefs.threadGroups])
-  const history = useMemo(() => g.rows.filter((s) => (railed || !isActive(s)) && !(s.groupId && groupIds.has(s.groupId))), [g.rows, groupIds, railed]) // the sidebar is one list, working ones included
+  const history = useMemo(() => g.rows.filter((s) => !(s.groupId && groupIds.has(s.groupId))), [g.rows, groupIds]) // one list, working ones included
   const sortedGroups = useMemo(() => [...groups].sort((a, b) => Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || a.createdAt - b.createdAt), [groups])
 
   // Selection (⌘-click toggles, Shift-click takes a range), the row menu, and the dialogs it opens.
@@ -154,6 +162,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   const [renaming, setRenaming] = useState<CodeSession | null>(null)
   const [tagging, setTagging] = useState<CodeSession | null>(null)
   const [moving, setMoving] = useState<{ s: CodeSession; to: string } | null>(null) // a row dropped on another project's folder
+  const [promoting, setPromoting] = useState<CodeSession | null>(null)
   const [groupDlg, setGroupDlg] = useState<{ group?: CodeGroup; ids?: string[] } | null>(null)
   const [pendingGroup, setPendingGroup] = useState<CodeGroup | null>(null) // "New session in group": the next start joins it
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => { try { return new Set<string>(JSON.parse(localStorage.getItem('boathouse.sessions.collapsed') ?? '[]')) } catch { return new Set() } })
@@ -162,6 +171,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   const toggleCollapsed = (k: string) => setCollapsed((c) => { const n = flip(c, k); try { localStorage.setItem('boathouse.sessions.collapsed', JSON.stringify([...n])) } catch { /* not remembered */ } return n })
   const order: string[] = [] // ids in the order drawn, for Shift-click ranges
   const fail = (e: unknown) => { notifyError(e) }
+  const { end, dialog: endDialog } = useEndSessions(() => void load())
   const drawn = () => order.flatMap((id) => byId.get(id) ?? []) // the rows as drawn: a settle drag and "advance to the next" read it
   const orderRef = useRef<() => CodeSession[]>(drawn)
   orderRef.current = drawn
@@ -271,7 +281,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     const settle = ss.some((s) => !s.settledAt)
     const run = (p: Promise<unknown>) => void p.catch(fail)
     const items: MenuEntry[] = []
-    if (one) items.push({ label: t('Open beside'), icon: 'panel', onSelect: () => openCode(one, agent.id, true) }, { label: t('Rename'), icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(one) }, { label: t('Tags…'), icon: 'tag', disabled: !!one.peer, onSelect: () => setTagging(one) })
+    if (one) items.push({ label: t('Open beside'), icon: 'panel', onSelect: () => openCode(one, agent.id, true) }, ...(window.desktop?.popOut ? [{ label: t('Open in its own window'), icon: 'popout' as const, onSelect: () => void popOutApp({ type: 'code', id: one.id, kind: one.agentId, title: one.title }) }] : []), { label: t('Rename'), icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(one) }, { label: t('Tags…'), icon: 'tag', disabled: !!one.peer, onSelect: () => setTagging(one) })
     items.push(
       { label: ss.length > 1 ? `Regenerate titles${n}` : 'Regenerate title', onSelect: () => run(regenTitles(mutable, load)) },
       { label: anyRead ? `Mark unread${n}` : `Mark read${n}`, icon: 'bell', onSelect: () => run(markUnread(ss, anyRead, load)) },
@@ -291,15 +301,19 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     }
     if (one) {
       items.push('sep',
+        { label: t('Copy link'), icon: 'copy', onSelect: () => copyText(threadLink(one), t('the session link')) },
+        ...(one.peer ? [] : [{ label: t('Move to project…'), icon: 'folder' as const, disabled: one.live && one.state !== 'idle', onSelect: () => setMoving({ s: one, to: '' }) }]),
+        ...(one.scratch ? [{ label: t('Turn into project…'), disabled: one.live, onSelect: () => setPromoting(one) }] : one.peer ? [] : [{ label: t('New session on this worktree'), icon: 'plus' as const, onSelect: () => run(startHere(one).then(load)) }]),
         { label: t('Link pull request…'), onSelect: () => emit('code:link-pr', { id: one.id }) },
         ...(canMoveAway(one) ? [{ label: t('Continue on another computer…'), icon: 'laptop' as const, onSelect: () => emit('code:continue', { id: one.id }) }] : []),
         { label: t('Copy'), icon: 'copy', sub: [
-          { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
+          { label: t('Link'), onSelect: () => copyText(threadLink(one), t('the session link')) }, { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
           { label: t('Pull request link'), shortcut: '⌘⌥C', onSelect: () => void copyPr(one.id, 'url') }, { label: t('Pull request number'), shortcut: '⌘⌥K', onSelect: () => void copyPr(one.id, 'number') },
         ] },
         { label: t('Project settings'), onSelect: () => navigate('settings:connections') },
       )
     }
+    if (anyLive) items.push({ label: ss.length > 1 ? `End sessions${n}` : 'End session', icon: 'x', onSelect: () => void end(ss.filter((s) => s.live)) })
     items.push('sep', { label: `Delete${n}`, icon: 'trash', danger: true, disabled: anyLive, onSelect: () => askDelete(ss) })
     return items
   }
@@ -314,13 +328,13 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     return (
       <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-current={rail?.current === s.id ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined} data-selected={sel.has(s.id) ? '' : undefined} data-sweep={sweepIds.includes(s.id) ? '' : undefined} data-dragging={drag === s.id ? '' : undefined} data-drop={dropAt === s.id ? '' : undefined}
         draggable={!s.peer} onDragStart={(e) => { e.dataTransfer.setData('text/x-session', s.id); e.dataTransfer.setData('text/x-session-title', s.title); e.dataTransfer.effectAllowed = 'move'; setDrag(s.id) }} onDragEnd={() => { setDrag(null); setDropAt(null) }}
-        onDragOver={(e) => { if (drag && drag !== s.id && (s.pinnedAt || byId.get(drag)?.pinnedAt || manualDrag(byId.get(drag), s))) { e.preventDefault(); setDropAt(s.id) } }} onDragLeave={() => setDropAt((d) => (d === s.id ? null : d))} onDrop={(e) => { e.preventDefault(); void dropOnRow(s) }}
+        onDragOver={(e) => { if (!s.peer && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); setDropAt(s.id) } else if (drag && drag !== s.id && (s.pinnedAt || byId.get(drag)?.pinnedAt || manualDrag(byId.get(drag), s))) { e.preventDefault(); setDropAt(s.id) } }} onDragLeave={() => setDropAt((d) => (d === s.id ? null : d))} onDrop={(e) => { e.preventDefault(); if (!s.peer && e.dataTransfer.files.length) { e.stopPropagation(); setDropAt(null); holdFiles(s.id, [...e.dataTransfer.files]); open(s) } else void dropOnRow(s) }}
         onPointerEnter={() => { const sw = sweep.current; if (sw) { sw.ids = sweepRange(drawn(), sw.from, s.id, sw.on); setSweepIds(sw.ids) } }}
         onContextMenu={(e) => { e.preventDefault(); const ids = sel.has(s.id) ? [...sel] : [s.id]; if (!sel.has(s.id)) setSel(new Set()); setMenu({ x: e.clientX, y: e.clientY, ids }) }}>
         <Tooltip card side="right" label={<RowCard s={s} ctx={ctx} />}>
-          <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} aria-pressed={sel.size ? sel.has(s.id) : undefined} onClick={(e) => click(e, s)}>
+          <Button variant="ghost" className="pane-row ss-row" data-nav-item="" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} aria-pressed={sel.size ? sel.has(s.id) : undefined} onClick={(e) => click(e, s)}>
             <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
-            <span className="ss-main">{railed && !ownRows ? <RailLines s={s} ctx={ctx} repo={repoById.get(s.repoId)} /> : <RowLines layout={layout} s={s} ctx={ctx} />}</span>
+            <span className="ss-main">{!ownRows ? <RailLines s={s} ctx={ctx} repo={repoById.get(s.repoId)} /> : <RowLines layout={layout} s={s} ctx={ctx} />}</span>
             <SessionPageMark sessionId={s.id} />
             {s.pinnedAt && <span className="ss-pinned" aria-label={t('Pinned')}><Icon name="pin" size={13} /></span>}
           </Button>
@@ -398,7 +412,13 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   ]
   const search = <input className="ss-search" type="search" placeholder={t('Search')} aria-label={t('Search sessions')} value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
   return (
-    <div className="ss" ref={box} {...themed} data-testid={rail ? 'sessions-rail' : 'sessions-panel'} data-rail={rail ? 'tab' : railed ? 'page' : undefined} data-wide={wide ? '' : undefined} data-empty={quiet ? '' : undefined} onKeyDown={(e) => { if (e.key === 'Escape' && sel.size) { setSel(new Set()); e.stopPropagation() } }}>
+    <div className="ss" ref={box} {...themed} data-testid={rail ? 'sessions-rail' : 'sessions-panel'} data-rail={rail ? 'tab' : railed ? 'page' : undefined} data-wide={wide ? '' : undefined} data-empty={quiet ? '' : undefined} onKeyDown={(e) => {
+      if (e.key === 'Escape' && sel.size) { setSel(new Set()); e.stopPropagation() }
+      else if (isEndKey({ key: e.key, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey, alt: e.altKey, onRow: !!(e.target as HTMLElement).closest('.ss-tile > .ss-row, .ss-row[data-session]'), inField: false })) {
+        const s = byId.get((e.target as HTMLElement).closest<HTMLElement>('.ss-row')?.dataset.session ?? '')
+        if (s?.live) { e.preventDefault(); void end(sel.has(s.id) ? [...sel].flatMap((id) => byId.get(id) ?? []).filter((x) => x.live) : [s]) }
+      } else if (listKey(e.nativeEvent, e.currentTarget, { rules: keyRules, mac: MAC, rename: (id) => { const s = byId.get(id); if (s) setRenaming(s) } })) { e.preventDefault(); e.stopPropagation() }
+    }}>
       {!railed && pages}
       {wide && <Button className="ss-railtoggle" size="sm" variant="ghost" icon="panelLeft" aria-label={t('Thread list')} aria-pressed={railOn} tip={t('Thread list')} data-testid="ct-rail-toggle" onClick={() => setRail(!railOn)} />}
       {!rail && <div className="ss-hero">
@@ -408,24 +428,17 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
       {pendingGroup && <div className="ss-pending" data-testid="sessions-pending-group"><span className="grow">{t('The next session joins "{name}"', { name: pendingGroup.name })}</span><Button variant="ghost" size="sm" onClick={() => setPendingGroup(null)}>{t('Cancel')}</Button></div>}
       {sel.size > 0 && <div className="ss-pending" data-testid="sessions-selection"><span className="grow">{t('{size} selected · right-click for actions', { size: sel.size })}</span><Button variant="ghost" size="sm" onClick={() => setSel(new Set())}>{t('Clear')}</Button></div>}
       {!hits && <UnsentDrafts byId={byId} onOpen={(s) => open(s)} />}
-      {!hits && !railed && prefs.workingSection && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
-      {railed ? (
+      {(railed || !quiet) && (
         <div className="ss-railhead">
           <Icon name="search" size={14} />{search}
-          <MenuTrigger label={t('List options')} items={options} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" icon="tune" aria-label={t('List options')} tip={t('List options')} />}</MenuTrigger>
+          <MenuTrigger label={t('List options')} items={options} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" icon="sort" aria-label={t('List options')} tip={t('List options')} />}</MenuTrigger>
           <Button variant="ghost" size="sm" icon="newchat" aria-label={t('New session')} tip={t('New session')} data-testid="sessions-rail-new" onClick={() => (rail ? rail.fresh() : emit('code-compose'))} />
         </div>
-      ) : !quiet && (
-        <div className="ss-recent">
-          <h3 className="ss-recent-h">{t('Recent')}</h3>
-          <Select className="ss-sort" label={t('Sort sessions by')} value={sort} options={[{ value: 'updated', label: t('Last activity') }, { value: 'created', label: t('Created') }, { value: 'manual', label: t('Custom order') }]} onChange={setSortBy} />
-          {(scopes.projects.length > 2 || scopes.machines.length > 2) && <ScopeMenu projects={scopes.projects} machines={scopes.machines} proj={projNow} mach={machNow} onProj={(v) => { setProj(v); writeScope('ss-project', v) }} onMach={(v) => { setMach(v); writeScope('ss-machine', v) }} onSettings={() => navigate('settings:connections')} onAdd={canAdd ? () => void addProject() : undefined} />}
-          {search}
-          {prefs.threadGroups && <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-new-group" tip="Group sessions that share a goal" onClick={() => setGroupDlg({})}>{t('New group')}</Button>}
-          <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>{t('Import')}</Button>
-        </div>
       )}
+      {!quiet && (scopes.projects.length > 2 || scopes.machines.length > 2) && <ScopeMenu projects={scopes.projects} machines={scopes.machines} proj={projNow} mach={machNow} onProj={(v) => { setProj(v); writeScope('ss-project', v) }} onMach={(v) => { setMach(v); writeScope('ss-machine', v) }} onSettings={() => navigate('settings:connections')} onAdd={canAdd ? () => void addProject() : undefined} />}
+      {endDialog}
       {menu && <ContextMenu x={menu.x} y={menu.y} label={t('Session actions')} items={menuItems(menu.ids.map((id) => byId.get(id)).filter((s): s is CodeSession => !!s))} onClose={() => setMenu(null)} />}
+      {promoting && <TurnIntoProjectDialog s={promoting} onClose={() => setPromoting(null)} onDone={(line) => { showToast(line); void load() }} />}
       {moving && <MoveProjectDialog s={moving.s} initial={moving.to} onClose={() => setMoving(null)} onDone={() => void load()} />}
       {tagging && <TagsDialog title={`Tags for "${tagging.title}"`} initial={tagging.tags ?? []} onClose={() => setTagging(null)} run={(t) => codeApi.tags(tagging.id, t).then(load)} />}
       {renaming && <NameDialog title={t('Rename session')} initial={renaming.title} cta="Rename" onClose={() => setRenaming(null)} run={(t) => codeApi.rename(renaming.id, t).then(load)} />}
@@ -461,7 +474,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
           {!hits.some((h) => byId.has(h.sessionId)) && <EmptyState title={t('No sessions match')} desc={t('Search covers titles, prompts, file names and what was said.')} />}
           <ul className="list compact">
             {hits.filter((h) => byId.has(h.sessionId)).map((h) => (
-              <li key={h.sessionId} className="item-col pane-tile">
+              <li key={h.sessionId} className="item-col pane-tile ss-tile">
                 <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) open(s, e.metaKey || e.ctrlKey || e.altKey) }}>
                   <span className="ss-main">
                     <span className="truncate item-title" title={h.title}>{h.title}</span>
@@ -485,12 +498,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
       )}
       {!hits && prefs.sessionsLayout !== 'project' && history.length > 0 && (
         <section className="pane-section ss-group" aria-label={t('Sessions')} data-testid="sessions-group">
-          {byDate(history, now, sort).map((b) => (
-            <Fragment key={b.label ?? 'lead'}>
-              {b.label && !railed && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
-              <ul className="list compact">{b.rows.map(row)}</ul>
-            </Fragment>
-          ))}
+          <ul className="list compact">{byDate(history, now, sort).flatMap((b) => b.rows).map(row)}</ul>
         </section>
       )}
       {!hits && g.snoozed.length > 0 && (

@@ -6,7 +6,7 @@
 .stage-panel > .ss { box-sizing: border-box; padding: var(--s-4); background: var(--bg); position: relative; }
 .ss-list { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
 
-/* ---- the thread list as a sidebar ---- */
+/* ---- the thread list: the sidebar, and the same rows when it is narrow ---- */
 .ss[data-rail] { flex: 1 1 0; min-height: 0; height: 100%; padding: 0; gap: 0; }
 .ss[data-rail] > .ss-list { flex: 1 1 0; min-height: 0; max-width: none; margin: 0; padding: 0 var(--s-2) var(--s-2); gap: var(--s-1); overflow-y: auto; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
 .ss[data-rail] > .ss-pages { max-width: none; margin: 0; padding: var(--s-2); justify-content: flex-start; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
@@ -14,30 +14,30 @@
 .ss-railhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) 0 var(--s-2) var(--s-2); background: var(--bg); color: var(--text-3); }
 .ss-railhead .ss-search:not(#x) { flex: 1; min-width: 0; width: auto; margin: 0; }
 .ss-railhead > .ui-btn { flex: none; color: var(--text-3); }
-.ss[data-rail] .ss-group { gap: 2px; }
-.ss[data-rail] .list.compact:not(#x) { display: flex; flex-direction: column; gap: 2px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
-.ss[data-rail] .ss-tile:not(#x) { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; }
-.ss[data-rail] .ss-tile:not(#x):hover { background: var(--surface-hover); }
-.ss[data-rail] .ss-tile[data-current]:not(#x) { background: var(--surface-2); }
-.ss[data-rail] .ss-tile.ss-helper:not(#x) { padding-left: var(--s-3); }
-.ss[data-rail] .ss-row { padding: var(--s-2) 10px; border-radius: inherit; background: none; }
-.ss[data-rail] .ss-row .cs-dot { display: none; }
-.ss[data-rail] .ss-row[data-unread] .item-title { font-weight: 600; }
-.ss[data-rail] .ss-main { gap: 2px; }
-.ss[data-rail] .ss-tile + .ss-tile { border-top: 0; }
-.ss[data-rail] .list.compact > li + li::before { content: none; } /* no rules between threads, the gap parts them */
-.ss[data-rail] .ss-tile:is(:hover, :focus-within) .pane-row .hint:not(#x) { visibility: visible; }
-.ss[data-rail] .ss-tile:is(:hover, :focus-within) :is(.ss-rail-time, .ss-pill) { visibility: hidden; } /* the row's buttons take their place */
-.ss[data-rail] .ss-tile:hover .ss-main, .ss[data-rail] .ss-tile:focus-within .ss-main { padding-right: 0; }
-.ss[data-rail] .ss-main .item-title { font-size: var(--t-13); font-weight: 500; color: var(--text); }
-.ss[data-rail] .ss-line { gap: 6px; font-size: var(--t-12); color: var(--text-3); }
-.ss[data-rail] .ss-line > svg { flex: none; }
-.ss[data-rail] .ss-mark { width: 16px; height: 16px; border-radius: 4px; font-size: var(--t-11); }
+.ss .ss-list .ss-group { gap: 2px; }
+.ss .ss-list .list.compact:not(#x) { display: flex; flex-direction: column; gap: 2px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.ss .ss-list .ss-tile:not(#x) { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; }
+.ss .ss-list .ss-tile:not(#x):hover { background: var(--surface-hover); }
+.ss .ss-list .ss-tile[data-current]:not(#x) { background: var(--surface-2); }
+.ss .ss-list .ss-tile.ss-helper:not(#x) { padding-left: var(--s-3); }
+.ss .ss-list .ss-row { padding: var(--s-2) 10px; border-radius: inherit; background: none; }
+.ss .ss-list .ss-row .cs-dot { display: none; }
+.ss .ss-list .ss-row[data-unread] .item-title { font-weight: 600; }
+.ss .ss-list .ss-main { gap: 2px; }
+.ss .ss-list .ss-tile + .ss-tile { border-top: 0; }
+.ss .ss-list .list.compact > li + li::before { content: none; } /* no rules between threads, the gap parts them */
+.ss .ss-list .ss-tile:is(:hover, :focus-within) .pane-row .hint:not(#x) { visibility: visible; }
+.ss .ss-list .ss-tile:is(:hover, :focus-within) :is(.ss-rail-time, .ss-pill) { visibility: hidden; } /* the row's buttons take their place */
+.ss .ss-list .ss-tile:hover .ss-main, .ss .ss-list .ss-tile:focus-within .ss-main { padding-right: 0; }
+.ss .ss-list .ss-main .item-title { font-size: var(--t-13); font-weight: 500; color: var(--text); }
+.ss .ss-list .ss-line { gap: 6px; font-size: var(--t-12); color: var(--text-3); }
+.ss .ss-list .ss-line > svg { flex: none; }
+.ss .ss-list .ss-mark { width: 16px; height: 16px; border-radius: 4px; font-size: var(--t-11); }
 /* Snooze, settle and more take the time's place on hover; pin, unread and delete are in the row's menu. */
-.ss[data-rail] .ss-acts { top: var(--s-1); right: var(--s-1); transform: none; gap: 0; background: var(--surface-hover); }
-.ss[data-rail] .ss-tile[data-current] .ss-acts { background: var(--surface-2); }
-.ss[data-rail] .ss-acts > [data-testid='ss-unread'], .ss[data-rail] .ss-acts > [data-testid='ss-delete'], .ss[data-rail] .ss-acts > [aria-label^='Pin '], .ss[data-rail] .ss-acts > [aria-label^='Unpin '] { display: none; }
-.ss[data-rail] .ss-group:has(> .ss-head > .ss-settled) { margin-top: auto; }
+.ss .ss-list .ss-acts { top: var(--s-1); right: var(--s-1); transform: none; gap: 0; background: var(--surface-hover); }
+.ss .ss-list .ss-tile[data-current] .ss-acts { background: var(--surface-2); }
+.ss .ss-list .ss-acts > [data-testid='ss-unread'], .ss .ss-list .ss-acts > [data-testid='ss-delete'], .ss .ss-list .ss-acts > [aria-label^='Pin '], .ss .ss-list .ss-acts > [aria-label^='Unpin '] { display: none; }
+.ss .ss-list .ss-group:has(> .ss-head > .ss-settled) { margin-top: auto; }
 
 /* ---- the Coding page with room for both ---- */
 .ss[data-rail='page'] { display: grid; grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
@@ -95,6 +95,6 @@ html.glass .ct-frame .ct-composer.cshell.cshell .cshell-send.g-round:not(#x) { b
 /* Light: the box is the paper itself, lifted by its edge (T3), not a grey card. */
 .ss[data-theme='light'] .ncs-card, .ct-frame[data-theme='light'] .ct-composer.cshell.cshell:not(.dragging) { background: var(--bg); border-color: var(--border-strong); }
 html.glass .ct-frame[data-theme='light'] .ct-composer.cshell.cshell.cshell-glass:not(.dragging) { background: var(--bg); border-color: var(--border-strong); }
-.ct-frame[data-theme='light'] .ct-bubble, .ss[data-theme='light'][data-rail] .ss-tile[data-current]:not(#x), .ss[data-theme='light'][data-rail] .ss-tile[data-current] .ss-acts { background: var(--surface); }
+.ct-frame[data-theme='light'] .ct-bubble, .ss[data-theme='light'] .ss-list .ss-tile[data-current]:not(#x), .ss[data-theme='light'] .ss-list .ss-tile[data-current] .ss-acts { background: var(--surface); }
 /* The glass rim (ui/glass.css) would draw a second, brighter edge inside the box's own. */
 html.glass .ct-frame .ct-composer.cshell.cshell.g-capsule::after, html.glass .ct-frame .ct-composer .g-round::after { display: none; }

@@ -80,18 +80,6 @@ test('3+ session-start notices fold into one line that expands; a lone one stays
   await page.screenshot({ path: `${SHOTS}/notices-open-${info.project.name}.png` })
 })
 
-test('Sessions lists date headers: Today, Yesterday, This week, Earlier', async ({ page, env }, info) => {
-  test.setTimeout(90_000)
-  const a = (await agentsOf(env)).find((x) => x.id === env.throwaway)!
-  await stub(page, a.id, a.currentSessionId, {})
-  await page.reload()
-  await openBot(page, a.id)
-  await openSessions(page)
-  await expect(page.getByTestId('sessions-date')).toHaveText(['Today', 'Yesterday', 'This week', 'Earlier'])
-  await expect(page.getByTestId('sessions-date').first()).toHaveCSS('text-transform', 'none')
-  await page.screenshot({ path: `${SHOTS}/sessions-${info.project.name}.png` })
-})
-
 test('the rail hover shows the full Bot name once, with its status', async ({ page, env }) => {
   const long = (await agentsOf(env)).find((x) => x.name.startsWith('Quarterly'))!
   await page.locator('.rail').waitFor()
