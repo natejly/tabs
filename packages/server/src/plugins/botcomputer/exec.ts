@@ -66,7 +66,7 @@ export function queueAction(ctx: Ctx, a: { agentId: string; kind: QueuedAction['
   logActivity(ctx, a.agentId, 'queued', `Waiting for your OK: ${a.title} (${a.why})`, true)
   publishAction(ctx, rec)
   const name = ctx.agents.get(a.agentId)?.name ?? 'A Bot'
-  void push(ctx, a.agentId, { title: `${name} needs you`, message: a.title.slice(0, 120), urgent: a.risk === 'push_protected' || a.risk === 'spend', click: `boathouse://chat/${a.agentId}`, id: `botaction:${rec.id}` }).catch(() => {})
+  void push(ctx, a.agentId, { title: `${name} needs you`, message: a.title.slice(0, 120), urgent: a.risk === 'push_protected' || a.risk === 'spend', click: `boathouse://chat/${a.agentId}`, id: `botaction:${rec.id}`, evenQuiet: true }).catch(() => {})
   return rec
 }
 export const publishAction = (ctx: Ctx, a: QueuedAction): void => void ctx.inbox.publish(actionItem(ctx, a))

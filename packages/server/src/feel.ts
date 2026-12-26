@@ -73,12 +73,27 @@ const BUILD_FAILED = /error TS\d+|\berror:|\bfailed\b|\bERR_/i
 /** A prior tool call of the same turn, enough to tell what it wrote. */
 export interface EarlierCall { name: string; input: Record<string, unknown>; output: string; isError: boolean }
 
+const TEST = /\b(pnpm test|npm test|vitest|pytest|go test|cargo test|pnpm typecheck)\b/
+const TEST_FAILED = /\b[1-9]\d* (failed|failing|failures)\b|^# fail [1-9]|\bFAIL(ED)?\b/m
+/** A pipe, `;` or `&` hands back another command's exit code, not the check's. */
+const MASKS_EXIT = /\||;|\n|(?<![&>\d])&(?![&>\d])/
+/** The footer the shell tools append. Read it before the output is cut; anything that is not a number is a failure. */
+export function exitOf(output: string): number | undefined {
+  const m = /\[exit code: ([^\]\n]+)\]\s*$/.exec(output)
+  return m ? (/^-?\d+$/.test(m[1]!) ? Number(m[1]) : -1) : undefined
+}
+/** A shell call that is itself a check, so it does not count as a change that needs one. */
+export const isCheckCommand = (input: Record<string, unknown>): boolean => [TEST, BUILD, /\bgit\s+(commit|merge)\b/].some((r) => r.test(cmdOf(input)))
+
 /** A check that backs a verdict: a test, merge, or commit that succeeded; a clean build/lint; or a read-back of something an `earlier` call of this turn wrote. */
-export function looksVerified(name: string, input: Record<string, unknown>, output: string, isError: boolean, earlier: EarlierCall[] = []): boolean {
+export function looksVerified(name: string, input: Record<string, unknown>, output: string, isError: boolean, earlier: EarlierCall[] = [], exitCode?: number): boolean {
   if (isError) return false
   const cmd = cmdOf(input)
-  if (/\b(pnpm test|npm test|vitest|pytest|go test|cargo test|pnpm typecheck)\b/.test(cmd)) return /\b(pass|ok|success)\b/i.test(output)
-  if (BUILD.test(cmd)) return !BUILD_FAILED.test(output)
+  const exit = cmd ? exitCode ?? exitOf(output) : undefined
+  if (exit !== undefined && exit !== 0) return false
+  const own = exit === 0 && !MASKS_EXIT.test(cmd) // then the code says it all, whatever the words
+  if (TEST.test(cmd)) return own || (/\b(pass(ed)?|ok|success)\b/i.test(output) && !TEST_FAILED.test(output))
+  if (BUILD.test(cmd)) return own || !BUILD_FAILED.test(output)
   const wrote = earlier.filter((e) => !e.isError && WRITERS.has(e.name))
   if (READERS.has(name)) return pathOf(input) !== '' && wrote.some((e) => pathOf(e.input) === pathOf(input))
   if (name === 'docs_read') return typeof input.id === 'string' && input.id !== '' && wrote.some((e) => e.input.id === input.id || e.output.includes(input.id as string))
@@ -160,6 +175,9 @@ export function promisesAction(text: string, awaitingOwner = false): boolean {
 
 /** Appended as a user note when a reply announced an action and made no call. */
 export const PROMISE_NUDGE = '<system-note>You said you would act but made no tool call, so nothing happened. If you meant to act, make the call now. If you are waiting on the owner, say so plainly.</system-note>'
+
+/** Appended when a turn would end on a change nobody checked. */
+export const VERIFY_NUDGE = '<system-note>You changed something and have not checked it since the last change. Check it once now (run the test or build, or read it back), then report what you saw. Do not repeat anything that sends, buys or deletes. If it cannot be checked, say so and end.</system-note>'
 
 /** The reply says why the plan stopped (waiting, blocked, failed, asking), so open steps are not a surprise. */
 export const planBlocked = (text: string): boolean => /\?["')\]]*\s*$/.test(text.trim()) || WAITING.test(text) || /\b(?:blocked|waiting on|failed|can(?:'|\u2019)t|cannot|unable|stopped|cancel)/i.test(text)
