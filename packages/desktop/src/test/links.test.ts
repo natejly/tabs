@@ -57,6 +57,8 @@ describe('links from the OS', () => {
     assert.equal(osLinkTarget('https://example.com/a'), 'link:https://example.com/a')
     assert.equal(osLinkTarget('javascript:1'), null)
     assert.equal(osLinkTarget('boathouse://signin?provider=codex'), 'signin:codex')
+    assert.equal(osLinkTarget('boathouse://thread/bot-1/s_2'), 'code:bot-1/s_2')
+    assert.equal(osLinkTarget('boathouse://thread/bot-1'), null)
     assert.equal(osLinkTarget('boathouse://signin/done'), 'signin:done')
     assert.equal(parseSigninLink('boathouse://signin?provider=../x'), undefined)
   })

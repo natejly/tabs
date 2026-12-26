@@ -44,7 +44,7 @@ import { FileLinkCtx, type FileLinkEnv } from '../../../components/fileLinkEnv'
 import { fileRef } from './fileTab'
 import { useFilesHere } from '../useCodeMachines'
 import { requestDiffNav } from './diffNav'
-import { codeKey, keyReaches, stepSession, type CodeKey } from './keys'
+import { codeKey, codeKeyLabel, keyReaches, stepSession, type CodeKey } from './keys'
 import { buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
 import { HelperAsks } from './HelperAsks'
 import { InlineApproval, LivePlan } from './InlineAsk'
@@ -195,6 +195,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [moving, setMoving] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
+  const keyRulesRef = useRef(appSettings.keybindings ?? [])
+  keyRulesRef.current = appSettings.keybindings ?? []
+  const keyHint = (label: string, k: CodeKey) => { const c = codeKeyLabel(k, keyRulesRef.current, mac); return c ? `${label} ${c}` : label }
   const sendQueuedAct = useRef(() => {})
   const resumeAct = useRef(() => {})
   const [finder, setFinder] = useState<'file' | 'text' | null>(null) // ⌘P Go to file, ⌘⇧F Search in files
@@ -217,7 +220,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       const t = e.target as HTMLElement | null
       const cur = st.items.find((i) => i.id === st.current)
       const sibling = cur?.kind === 'codeview' && codeviewSession(cur.ref) === id // this session's Diff or Files view is the front tab: its chords are still this session's
-      const k = codeKey(e, mac)
+      const k = codeKey(e, mac, keyRulesRef.current)
       if (!k || !keyReaches(k, t, { inside: !!t && el.contains(t), front: st.current === tab.id, sibling: !!sibling, body: t === document.body }) || modalOpen()) return null
       return k
     }
@@ -466,7 +469,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           {!railShown && <SessionSwitcher tab={tab} />}
         </div>
-        <div className="ct-actions"><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /><PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} /></div>
+        <div className="ct-actions"><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={keyHint('Terminal', 'dock')} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /><PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} /></div>
       </header>
       <FolderGone s={s} />
       <SideChatHost s={s} front={front} />
@@ -513,7 +516,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>{t('Link')}</Button>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? t('Moving…') : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
         </div>
-        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : v.id === 'guide' ? 'file' : 'branch'} aria-label={v.label} tip={v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}
+        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : v.id === 'guide' ? 'file' : 'branch'} aria-label={v.label} tip={v.id === 'diff' || v.id === 'files' || v.id === 'terminal' ? keyHint(v.label, v.id) : v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}

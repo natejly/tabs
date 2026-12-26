@@ -8,6 +8,7 @@ import { codeApi } from './api'
 import { tabApi } from './tab/api'
 import { startHere } from './tab/SideChat'
 import { canMoveAway, copyPr } from './sessions/actions'
+import { threadLink } from './sessions/threadLink'
 import { viewApi } from './tab/viewApi'
 import { confirmAndRun } from './tab/runAction'
 
@@ -52,6 +53,7 @@ export async function paletteActions(): Promise<PaletteAction[]> {
     one('copy-id', 'Copy session ID', (env) => copy(s.id, 'Session ID copied', env), 'copy id'),
     one('copy-path', 'Copy session path', (env) => copy(s.cwd, 'Path copied', env), 'copy folder directory'),
     ...(s.branch ? [one('copy-branch', 'Copy session branch', (env) => copy(s.branch!, 'Branch copied', env), 'copy git')] : []),
+    one('copy-thread-link', 'Copy link to this session', (env) => copy(threadLink(s), 'Link copied', env), 'copy url share thread'),
     one('copy-link', 'Copy link to this chat', (env) => copy(`boathouse://chat/${s.agentId}`, 'Link copied', env), 'copy url share'),
     one('restart', 'Restart agent session', async (env) => { await codeApi.stop(s.id).catch(() => undefined); await codeApi.resume(s.id, true); env.toast('Restarting the agent') }, 'agent resume stop'),
     one('pin', s.pinnedAt ? 'Unpin session' : 'Pin session', async (env) => { await codeApi.pin(s.id, !s.pinnedAt); env.toast(s.pinnedAt ? 'Unpinned' : 'Pinned') }, 'pin favorite top'),

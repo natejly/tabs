@@ -300,3 +300,8 @@
 .ct-preview { min-width: 0; max-height: 60vh; overflow: auto; }
 .ct-preview img, .ct-preview video { display: block; max-width: 100%; }
 .ct-preview audio { width: 100%; }
+
+/* A side chat's folded briefing (SideBriefLine.tsx). */
+.ct-side-start { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
+.ct-side-toggle { color: var(--text-3); }
+.ct-side-brief { align-self: stretch; white-space: pre-wrap; max-height: 320px; overflow-y: auto; text-align: left; }
