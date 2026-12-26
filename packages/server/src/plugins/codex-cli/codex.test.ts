@@ -26,7 +26,7 @@ import { switchModel } from '../claude-code/modelswitch.js'
 import { limitsOf, resetAtOf } from './usage.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
 import { APPROVAL_POLICY, failure, limitLine, OWNER_GIT_NOTE, PROFILE_REFUSED, usageLimitLine } from './query.js'
-import { denyPaths, PROFILE, profileConfig } from './profile.js'
+import { denyPaths, installPaths, PROFILE, profileConfig } from './profile.js'
 import { patchOutside } from './perm.js'
 import { contractFor } from '../claude-code/ship.js'
 import { ask, resumeQuestion } from '../claude-code/prompts.js'
@@ -855,6 +855,39 @@ test('denyPaths: the data root, the owner secret folders, the coding CLIs and th
   assert.equal(rfs['/Users/nate/.codex'], 'none')
   assert.equal(rfs['/Users/nate/.codex/tmp'], 'write')
   assert.equal(fs_[':minimal'], undefined)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+// The standalone installer keeps the CLI inside ~/.codex, which the profile denies: Codex could not run itself as the sandbox helper and every thread failed to start (codex 0.177).
+test('installPaths: a Codex installed inside a denied folder keeps its install folder readable, and nothing else in it', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'install-')))
+  const home = path.join(root, 'home'), data = path.join(root, 'data')
+  const standalone = path.join(home, '.codex', 'packages', 'standalone'), release = path.join(standalone, 'releases', '0.177.4-aarch64-apple-darwin')
+  for (const d of [data, path.join(release, 'bin'), path.join(home, '.local', 'bin'), path.join(home, 'brew', 'bin')]) fs.mkdirSync(d, { recursive: true })
+  fs.writeFileSync(path.join(release, 'bin', 'codex'), '')
+  fs.symlinkSync(release, path.join(standalone, 'current'))
+  const link = path.join(home, '.local', 'bin', 'codex')
+  fs.symlinkSync(path.join(standalone, 'current', 'bin', 'codex'), link)
+  const denied = denyPaths(data, home)
+  assert.deepEqual(installPaths(link, denied), [standalone])
+  assert.deepEqual(installPaths(path.join(release, 'bin', 'codex'), denied), [path.join(release, 'bin')]) // run by its real path: just its folder
+  const fs_ = (profileConfig(data, home, [], false, link) as { permissions: Record<string, { filesystem: Record<string, unknown> }> }).permissions.boathouse!.filesystem
+  assert.equal(fs_[standalone], 'read')
+  assert.equal(fs_[path.join(home, '.codex')], 'none') // sign-in and sessions stay denied
+  assert.equal(Object.entries(fs_).filter(([p, v]) => p.startsWith(path.join(home, '.codex')) && v !== 'none').length, 2) // only tmp (write) and the install (read)
+  // An install outside every denied folder (Homebrew, npm) changes nothing.
+  const brew = path.join(home, 'brew', 'bin', 'codex')
+  fs.writeFileSync(brew, '')
+  assert.deepEqual(installPaths(brew, denied), [])
+  assert.deepEqual(profileConfig(data, home, [], false, brew), profileConfig(data, home))
+  // A binary directly in a denied folder opens the file only, never the folder (the sign-in is beside it).
+  const flat = path.join(home, '.codex', 'codex')
+  fs.writeFileSync(flat, '')
+  assert.deepEqual(installPaths(flat, denied), [flat])
+  assert.deepEqual(installPaths(path.join(home, 'gone', 'codex'), denied), [])
+  // Another computer: its link chain cannot be read from here, so the standalone folder is named outright.
+  const rfs = (profileConfig(data, '/Users/nate', [], true) as { permissions: Record<string, { filesystem: Record<string, unknown> }> }).permissions.boathouse!.filesystem
+  assert.equal(rfs['/Users/nate/.codex/packages/standalone'], 'read')
   fs.rmSync(root, { recursive: true, force: true })
 })
 
