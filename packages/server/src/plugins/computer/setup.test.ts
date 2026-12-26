@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { BoxRuntimeInfo } from '@boathouse/protocol'
 import type { CliResult } from './backend.js'
 import { binDirs, cliEnv, findCli, spawnCli } from './backend.js'
-import { boxContext, createImageBuilder } from './image.js'
+import { boxContext, createImageBuilder, ROSETTA_HINT } from './image.js'
 import { autoProvider, colimaMemoryGb, detect, effectiveSandbox, installPlan, LINUX_DOCKER_GROUP, LINUX_DOCKER_INSTALL, LINUX_DOCKER_START, runInstall, startRuntime, type Deps, type Exec } from './runtime.js'
 import computer from './index.js'
 
@@ -120,8 +120,31 @@ test('image builder (Apple): a failed build imports the image from Docker (save,
   } })
   await b.ensure('container')
   assert.equal(b.get().state, 'ready')
-  assert.deepEqual(calls.slice(-5), ['container build -t t:2 /c', 'docker image inspect t:2', 'docker save -o TAR t:2', 'container image load --input TAR', 'container image inspect t:2'])
+  assert.deepEqual(calls.slice(-6), ['container build -t t:2 /c', 'container builder stop', 'docker image inspect t:2', 'docker save -o TAR t:2', 'container image load --input TAR', 'container image inspect t:2'])
   assert.ok(b.get().lines.some((l) => /Loading it into Apple containers/.test(l)))
+})
+
+test('image builder (Apple): the builder VM is stopped after a build; a Mac without Rosetta gets the two ways out, not the raw VZ error', async () => {
+  const calls: string[] = []
+  const good = createImageBuilder({ tag: 't:2', context: () => '/c', exists: () => true, exec: async (bin, args) => { calls.push(`${bin} ${args.join(' ')}`); return res(args[0] === 'image' ? 1 : 0) } })
+  await good.ensure('container')
+  assert.deepEqual(calls, ['container image inspect t:2', 'container build -t t:2 /c', 'container builder stop'])
+  assert.equal(good.get().state, 'ready')
+  // Apple's builder puts the platform in the step bracket.
+  const steps = createImageBuilder({ context: () => '/c', exists: () => true, exec: async (_b, args, o) => { if (args[0] === 'build') o?.onLine?.('#18 [linux/arm64 13/14] RUN chmod 755 /usr/local/bin/box-display'); return res(args[0] === 'image' ? 1 : 0) } })
+  await steps.ensure('container')
+  assert.deepEqual([steps.get().step, steps.get().steps], [13, 14])
+  // The text `container build` 1.8.0 printed on a Mac with no Rosetta (2026-12-21).
+  const raw = 'Error: internalError: "failed to bootstrap container" (cause: "internalError: "failed to bootstrap container buildkit (cause: "unknown: "Error Domain=VZErrorDomain Code=2 "Rosetta is not installed" UserInfo={NSLocalizedFailure=Invalid virtual machine configuration., NSLocalizedFailureReason=Rosetta is not installed}"")"")'
+  const b = createImageBuilder({ context: () => '/c', exists: () => true, exec: async (_b, args) => (args[0] === 'build' ? res(1, raw) : res(1)) })
+  await b.ensure('container')
+  assert.equal(b.get().state, 'error')
+  assert.equal(b.get().error, ROSETTA_HINT)
+  assert.match(ROSETTA_HINT, /rosetta = false/)
+  // Docker never starts Apple's builder.
+  const d: string[] = []
+  await createImageBuilder({ context: () => '/c', exists: () => true, exec: async (bin, args) => { d.push(`${bin} ${args[0]}`); return res(args[0] === 'image' ? 1 : 0) } }).ensure('docker')
+  assert.deepEqual(d, ['docker image', 'docker build'])
 })
 
 test('image builder (Apple): no Docker image to import leaves the build error; a failed load is an error too', async () => {
