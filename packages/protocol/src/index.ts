@@ -44,8 +44,10 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
-/** Main model for a fresh install (Opus 5.5). Per-provider defaults live in server providers/models.ts TIERS. */
-export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
+/** Main model for a fresh install (Opus 5.6). Per-provider defaults live in server providers/models.ts TIERS. */
+export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-6'
+/** The main model a fresh install had before it: a stored one moves to DEFAULT_MODEL once (settings.ts), later picks of it stay. */
+export const PREVIOUS_DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */
@@ -1416,9 +1418,7 @@ export type MeshJoinResult = MeshServer & { deviceId?: string; deviceToken?: str
 export interface MeshJoinResponse { serverId: string; servers: MeshJoinResult[] }
 /** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
-export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
-  /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
-  enableUrl?: string }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
 /** Another of the owner's computers on the tailnet. `url`: where its Tabs answered; without one it is offline, or its Tabs is not open to other computers. */
 export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean; /** The paired server's id in this computer's list. */ backendId?: string; /** It is paired with this computer's server too, so each can use the other. */ both?: boolean }
 /** A paired computer offering its own server, so the pairing works both ways. `ask`: the owner answers in the app first. */
@@ -2502,8 +2502,6 @@ export interface DesktopApi {
   workLocally?(): Promise<void>
   /** Is Tailscale installed and connected on this computer? */
   tailscaleStatus?(): Promise<TailscaleStatus>
-  /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
-  tailscaleServe?(): Promise<TailscaleStatus>
   /** Stop publishing the server on the tailnet (`tailscale serve --https=443 off`) and return the new status. */
   tailscaleUnserve?(): Promise<TailscaleStatus>
   /** Tailscale installed, and its tailnet IPv4 from `tailscale ip -4` when there is one. */
@@ -3650,6 +3648,10 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The permission step the owner picked when they started it from the New tab; it decides for this session in place of the Bot's and the global level (Skip on the home Bot does not override it). Missing = follows the Bot as before. */
   startMode?: CodeMode
+  /** The owner picked `startMode` in the session's own Permissions menu and it asks more than Full access: it wins over the Bot's Skip permissions, whoever started the session. */
+  ownerMode?: true
+  /** A workflow step's session: Full access never covers it or its helpers. */
+  noSkip?: true
   /** The engine that runs it. Missing = 'claude-code' (every record from before engines). */
   engine?: CodeEngineId
   /** Participant Bots (codeSession.ts codeBotsOf): missing = just the starting Bot; `[]` = an owner-started session no Bot has joined. */

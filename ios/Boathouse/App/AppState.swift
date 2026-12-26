@@ -57,6 +57,8 @@ final class AppState {
     var retryAt: Date?
     /// This phone's token acts as the owner (paired with `pnpm pair --owner`); false = limited device (some routes refuse).
     var isOwner = false
+    /// The server said this token is a limited device's: controls it always refuses are not offered. False until it has answered.
+    var limited = false
     /// GET /api/instance of the active backend, and the paired devices/computers, for machine names.
     var instance: InstanceInfo?
     var devices: [Device] = []
@@ -322,7 +324,7 @@ final class AppState {
     }
 
     private func validate(_ api: BoathouseAPI, _ url: URL?) async {
-        do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
+        do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; limited = !me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
         catch APIError.unauthorized { tokenDied(url) }
         catch { noteFailure(error) }
     }
@@ -613,7 +615,7 @@ final class AppState {
         background()
         if !keepData {
             agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []; outboxSending = []; pendingList = []; previews = [:]
-            instance = nil; devices = []; isOwner = false
+            instance = nil; devices = []; isOwner = false; limited = false
             cursor.reset(); sinceSnapshot = 0; staleChats.clear()
             path = []
             openStores(for: c?.url)

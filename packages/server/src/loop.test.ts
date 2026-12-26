@@ -53,7 +53,7 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     // volatile date context rides in the (persisted) user message, not the system prompt
     assert.match(JSON.stringify(second[0].content), /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M/)
     assert.doesNotMatch(JSON.stringify(claude.calls[0].system), /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M/)
-    assert.equal(claude.calls[0].model, 'claude-cli:claude-opus-5-5') // Bot model '' -> settings.model
+    assert.equal(claude.calls[0].model, 'claude-cli:claude-opus-5-6') // Bot model '' -> settings.model
     // tools prefix is stable across rounds (prompt caching)
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
 

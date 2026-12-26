@@ -64,7 +64,7 @@ function usePermission(s: CodeSession) {
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   const me = agents.find((a) => a.id === s.agentId)
-  const botSkip = !!me?.skipPermissions
+  const botSkip = !!me?.skipPermissions && !s.noSkip && !(picked ? picked !== 'skip' : s.ownerMode) // a stricter pick for this session wins over its Bot's Skip
   const own = picked ?? s.startMode
   const base: CodeMode = own ?? modeOf(me, settings.autonomy)
   const cc = picked ? 'default' : ccModeOf(s) // Claude Code's own mode, set by an older session or a start option
@@ -79,7 +79,7 @@ function usePermission(s: CodeSession) {
       setErr(null)
     } catch (e) { setErr(errText(e)) }
   }
-  const items = codeModeEntries(mode, (m) => void pick(m), { botSkip, botStarted: s.origin !== 'user' })
+  const items = codeModeEntries(mode, (m) => void pick(m), { workflow: !!s.noSkip })
   return { mode, label: permissionLabel(mode), err, items }
 }
 

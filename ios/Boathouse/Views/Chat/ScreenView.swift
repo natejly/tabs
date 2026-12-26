@@ -61,8 +61,9 @@ struct ScreenView: View {
             ZoomablePicture(image: image, onGesture: gesture)
         } else {
             VStack(spacing: Metrics.gap) {
-                ProgressView().tint(.white)
-                Text(info?.display == "asleep" ? "Asleep" : "Connecting…").font(.footnote).foregroundStyle(Color.white.opacity(0.7))
+                // "unavailable" stays so until something changes on the server: say so (the hint below has the reason), do not spin.
+                if info?.display != "unavailable" { ProgressView().tint(.white) }
+                Text(info?.display == "asleep" ? "Asleep" : info?.display == "unavailable" ? "This Bot's screen is not available." : "Connecting…").font(.footnote).foregroundStyle(Color.white.opacity(0.7))
                 if let hint = info?.imageHint { Text(hint).font(.caption).foregroundStyle(Color.white.opacity(0.7)).multilineTextAlignment(.center) }
                 // White on the black surround: a light theme's accent would vanish into it.
                 if info?.display == "asleep" { Button("Wake") { Task { await wake() } }.buttonStyle(AccentButtonStyle(tone: .white, fg: .black)) }

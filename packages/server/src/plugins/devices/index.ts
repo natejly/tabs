@@ -14,7 +14,7 @@ import type { PluginManifest } from '../types.js'
 import { pairBackRoutes } from './pairback.js'
 import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
-import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh } from './mesh.js'
+import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh, phoneAddress } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
 import { callerAt } from './tailnetid.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
@@ -423,7 +423,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const busy = needsApproval ? pr.refuseAsk() : undefined
     if (busy) return c.json({ error: busy }, 409)
     rememberServe(ctx, url)
-    const out = pr.start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, { phone }, needsApproval)
+    const out = pr.start(phone ? await phoneAddress(ctx, url) : url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, { phone }, needsApproval)
     ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
     const wait = pr.awaiting()
     if (wait) ctx.hub.publish('pairrequest', wait)

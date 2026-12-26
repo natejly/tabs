@@ -9,7 +9,7 @@ import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
-import { flushMeshOutbox, meshIdle, pingPeers, setMeshEnv } from './mesh.js'
+import { flushMeshOutbox, magicDnsOf, meshIdle, phoneAddress, pingPeers, setMeshEnv } from './mesh.js'
 
 type Node = Awaited<ReturnType<typeof node>>
 /** One in-process server on 127.0.0.1; `stop`/`start` take it offline and bring it back on the same port. */
@@ -113,6 +113,33 @@ test('self lists the https serve name before the plain-http tailnet addresses', 
     const self = res.body.servers.find((s) => s.self)!
     assert.deepEqual(self.addresses.map((x) => x.kind), ['serve', 'magicdns', 'tailnet'])
   } finally { a.close() }
+})
+
+test('a phone code carries the server\'s Tailscale name: an iPhone refuses plain http to a bare number', async () => {
+  const a = await node('mac')
+  const start = async (url: string, phone = true) => (await a.json<{ url: string }>('POST', '/api/devices/pair/start', { url, phone })).body.url
+  try {
+    setMeshEnv(a.ctx, { dns: 'mac.tail1234.ts.net', tailnetIp: '100.64.1.2', port: 4100 })
+    assert.equal(await start('http://100.64.1.2:4100'), 'http://mac.tail1234.ts.net:4100')
+    assert.equal(await start('http://100.64.1.2:4100', false), 'http://100.64.1.2:4100', 'a computer keeps the number')
+    assert.equal(await start('https://mac.tail1234.ts.net'), 'https://mac.tail1234.ts.net')
+    assert.equal(await start('http://100.64.9.9:4100'), 'http://100.64.9.9:4100', 'not this server\'s own address')
+    setMeshEnv(a.ctx, { dns: null, tailnetIp: '100.64.1.2', port: 4100 })
+    assert.equal(await start('http://100.64.1.2:4100'), 'http://100.64.1.2:4100', 'no name: the number is all there is')
+    assert.equal(await phoneAddress(a.ctx, 'http://localhost:4100'), 'http://localhost:4100')
+  } finally { a.close() }
+  const st = (on: boolean | undefined) => ({ Self: { DNSName: 'mac.tail1234.ts.net.' }, CurrentTailnet: { MagicDNSEnabled: on } })
+  assert.deepEqual([magicDnsOf(st(true)), magicDnsOf(st(undefined)), magicDnsOf(st(false)), magicDnsOf({}), magicDnsOf(null)], ['mac.tail1234.ts.net', 'mac.tail1234.ts.net', undefined, undefined, undefined])
+})
+
+test('the iPhone app may use plain http to the addresses a phone code carries, and to nothing else', () => {
+  const read = (f: string) => fs.readFileSync(new URL(`../../../../../ios/${f}`, import.meta.url), 'utf8')
+  const plist = read('Boathouse/Resources/Info.plist'), yml = read('project.yml') // the project file generates the plist
+  for (const k of ['100.64.0.0/10', 'ts.net']) {
+    assert.match(plist, new RegExp(`<key>${k.replaceAll('.', '\\.')}</key>\\s*<dict>\\s*<key>NSExceptionAllowsInsecureHTTPLoads</key>\\s*<true/>`), k)
+    assert.ok(yml.includes(`            ${k}:\n`), k)
+  }
+  assert.doesNotMatch(plist + yml, /NSAllowsArbitraryLoads/)
 })
 
 test('discovery and join: the phone sees both servers, joins once, and revoking on either side kills every token', async () => {

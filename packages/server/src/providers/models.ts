@@ -18,7 +18,7 @@ export function splitModel(m: string): { provider: AnyProviderId; id: string } {
   if (isCliChat(p)) return { provider: p, id: m.slice(i + 1) } // an unknown prefix means the Claude plan below: `cursor:` / `grok:` must never silently run Claude
   // Old rows (anthropic:, fireworks:, custom slugs, bare ids): API keys are gone, so they run on the Claude plan.
   const id = p === 'anthropic' ? m.slice(i + 1) : i < 0 ? m : ''
-  return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : 'claude-opus-5-5' }
+  return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : DEFAULT_MODEL.slice('claude-cli:'.length) }
 }
 /** Read-time migration: bare ids become anthropic:<id>. */
 export const normModel = (m: string): string => {
@@ -87,7 +87,7 @@ const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
   fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_LOW },
   local: { medium: 'local:default', low: 'local:default' },
-  'claude-cli': { medium: 'claude-cli:claude-opus-5-5', low: 'claude-cli:claude-sonnet-5-5' },
+  'claude-cli': { medium: DEFAULT_MODEL, low: 'claude-cli:claude-sonnet-5-5' },
 }
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'

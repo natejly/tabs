@@ -21,6 +21,7 @@ struct ModelsSettingsView: View {
 
     var body: some View {
         Form {
+            if state.limited { Section { LimitedNote(what: "change the background model") } }
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
             Section {
                 Picker("Main model", selection: Binding(get: { main }, set: { v in settings = merged("model", .string(v)); writeSetting(state, ["model": .string(v)]) })) {
@@ -30,7 +31,7 @@ struct ModelsSettingsView: View {
                 Picker("Background model", selection: Binding(get: { background }, set: { v in settings = merged("reviewerModel", .string(v)); writeSetting(state, ["reviewerModel": .string(v)]) })) {
                     if !background.isEmpty, !options.contains(where: { $0.id == background }) { Text(ModelPick.name(background, groups: groups)).tag(background) }
                     ForEach(groups) { g in Section(g.label) { ForEach(g.options) { Text($0.label).tag($0.id) } } }
-                }
+                }.disabled(state.limited)
             } header: { Text("Defaults") } footer: { Text("The main model is used by every Bot without its own. The background model does small jobs: titles, safety checks and the status line.") }
             .disabled(!state.canWrite || settings == nil)
 
@@ -97,12 +98,13 @@ struct AdvancedSettingsView: View {
 
     var body: some View {
         Form {
+            if state.limited { Section { LimitedNote(what: "let other apps start routines") } }
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
             Section {
                 Picker("Thinking effort", selection: $effort) { ForEach(EffortLevel.all, id: \.id) { Text($0.label).tag($0.id) } }
             } header: { Text("Models") } footer: { Text("Higher thinks longer and costs more. A chat can pick its own from the composer.") }
             Section {
-                Toggle("Let other apps start routines", isOn: $webhooks)
+                Toggle("Let other apps start routines", isOn: $webhooks).disabled(state.limited)
                 Picker("Style of pages a Bot builds", selection: $style) { ForEach(SettingChoices.dashboardStyles, id: \.id) { Text($0.label).tag($0.id) } }
             } header: { Text("Work") } footer: { Text("Another app starts a routine by opening a private link.") }
         }
@@ -138,12 +140,13 @@ struct TuningSettingsView: View {
 
     var body: some View {
         Form {
+            if state.limited { Section { LimitedNote(what: "change the step limits") } }
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
             Section {
-                Stepper("Max steps per turn: \(rounds)", value: $rounds, in: 1...200)
+                Stepper("Max steps per turn: \(rounds)", value: $rounds, in: 1...200).disabled(state.limited)
                 Picker("Persistence", selection: $persistence) { ForEach(SettingChoices.persistence, id: \.self) { Text($0.capitalized).tag($0) } }
-                Stepper("Max steps per subagent: \(sub)", value: $sub, in: 1...100)
-                Stepper("Parallel subagents: \(parallel)", value: $parallel, in: 1...10)
+                Stepper("Max steps per subagent: \(sub)", value: $sub, in: 1...100).disabled(state.limited)
+                Stepper("Parallel subagents: \(parallel)", value: $parallel, in: 1...10).disabled(state.limited)
                 Stepper("Job stall: \(stall) min", value: $stall, in: 1...240)
             } header: { Text("Agent loop") } footer: { Text("Steps are model rounds, each of which may call tools. Persistence is how hard a Bot keeps trying other routes before it gives up. A job stall wakes the Bot when a background job's log stops growing.") }
         }

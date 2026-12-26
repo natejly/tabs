@@ -23,7 +23,7 @@ import { keepStarting } from './unsent.js'
  */
 
 /** The fields of a record that mean the same on the new server (everything about where and how it ran is rebuilt there). */
-export const KEEP = ['title', 'prompt', 'model', 'effort', 'createdAt', 'startedAt', 'endedAt', 'costUsd', 'turns', 'tokens', 'files', 'lastText', 'startMode', 'pinnedAt', 'tags', 'goal', 'lastGoal', 'goalSent'] as const
+export const KEEP = ['title', 'prompt', 'model', 'effort', 'createdAt', 'startedAt', 'endedAt', 'costUsd', 'turns', 'tokens', 'files', 'lastText', 'startMode', 'ownerMode', 'pinnedAt', 'tags', 'goal', 'lastGoal', 'goalSent'] as const
 
 export interface Handover { id: string; path: string; sdkSessionId: string; rec: Partial<Record<(typeof KEEP)[number], unknown>>; events: CodeEvent[]; wasRunning: boolean }
 
