@@ -23,6 +23,7 @@ import { useEvents } from '../../useEvents'
 import { Avatar, Button, Tip } from '../../ui'
 import { t } from '../../../../shared/i18n'
 import './browsertab.css'
+import { answerAsk, askFor } from './asks'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
@@ -220,9 +221,11 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const addrP = addrParts(url)
   const chip = state ? allowChip(state) : null
   const canBack = state?.desktop ? !!page?.canBack : !!state?.canBack, canFwd = state?.desktop ? !!page?.canForward : !!state?.canForward
-  const needs = !!appr.pend // the Bot waits on you in this tab
-  const drafting = needs && !held && !!draftOf(appr.body) // the draft bar answers it
-  const driving = working && !held && acted
+  const ask = live ? askFor(state, relayTab) : undefined // a handoff waiting on this tab
+  const needs = !!appr.pend || !!ask // the Bot waits on you in this tab
+  const drafting = !!appr.pend && !held && !!draftOf(appr.body) // the draft bar answers it
+  const driving = working && !held && acted && !ask
+  const answer = (action: 'done' | 'skip') => void answerAsk(agentId, ask!.id, action).catch((e) => toast(errText(e)))
   const you = youOn && driving // using the page the Bot is on: it waits
   const isDone = !!tabId && !!done[tabId] && !held && !working && !needs
   const face = bot ? <Avatar agent={bot} size={20} /> : null
@@ -242,8 +245,9 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         {state?.desktop && tabId && <FloatButton id={tabId} />}
         {!drafting && <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label={t('Control')}>
           {held ? <>
-            <span className="bt-ctl-t">{t('You have control')}</span>
-            <button type="button" className="bt-btn" onClick={() => ctl(false)}>{t('Give back')}</button>
+            <span className="bt-ctl-t">{t('You\'re driving')}</span>
+            {ask ? <><button type="button" className="bt-btn primary" onClick={() => answer('done')}>{t('I\'m done')}</button><button type="button" className="bt-btn" onClick={() => answer('skip')}>{t('Skip')}</button></>
+              : <button type="button" className="bt-btn" onClick={() => ctl(false)}>{t('Give back')}</button>}
           </> : isDone ? <>
             <span className="bt-done" role="img" aria-label={t('Done')}><Icon name="check" size={10} /></span>
             <span className="bt-ctl-t">{t('Done')}</span><span className="bt-muted">·</span>
@@ -251,8 +255,9 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
             <button type="button" className="bt-btn" onClick={() => close(tabId!)}>{t('Close')}</button>
           </> : <>
             {needs ? <span className="bt-needs-dot" aria-hidden="true" /> : face}
-            <span className="bt-ctl-t">{needs || state?.handoff ? `${name} needs you${needs ? '' : ' here'}` : you ? `You're driving. ${name} is paused.` : driving ? `${name} is driving` : `${name}’s tab`}</span>
+            <span className="bt-ctl-t">{needs ? t('Needs you') : you ? `You're driving. ${name} is paused.` : driving ? `${name} is driving` : `${name}’s tab`}</span>
             <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => ctl(true)}>{t('Take over')}</button>
+            {ask && <button type="button" className="bt-btn" onClick={() => answer('skip')}>{t('Skip')}</button>}
             {(driving || needs) && <Tip label={`Stop ${name}`}><button type="button" className="bt-icon" aria-label={`Stop ${name}`} onClick={stop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" fill="currentColor" /></svg></button></Tip>}
           </>}
         </div>}
@@ -260,11 +265,11 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         <Tip label={t('About this browser')}><button type="button" className={`bt-icon${info ? ' on' : ''}`} aria-label={t('About this browser')} aria-expanded={info} onClick={() => setInfo((v) => !v)}><Icon name="info" size={16} /></button></Tip>
         {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} actions={drafting ? { takeOver: () => ctl(true), stop, canTake: !!state?.running && live } : undefined} />}
       </div>
-      {held && <div className="bt-held" role="group" aria-label={t('Your turn')} data-testid="held-bar">
-        {/* Status only: the one hand-back control is Give back in the toolbar (two buttons for one act read as two acts). */}
-        <span className="bt-held-t truncate">{state?.handoff ? `${name} needs you here. Finish, then use Give back.` : working ? `Your turn. ${name} is waiting.` : `You have control of this page. ${name} is paused.`}</span>
+      {(held || ask) && <div className="bt-held" role="group" aria-label={held ? t('You\'re driving') : t('Needs you')} data-testid="held-bar">
+        {/* Status only: the hand-back controls are in the toolbar (two buttons for one act read as two acts). */}
+        <span className="bt-held-t truncate">{ask ? (held ? `${ask.line}, then press I'm done.` : `${ask.line}.`) : working ? `${name} is waiting.` : `${name} is paused.`}</span>
       </div>}
-      {needs && appr.pend && <ApprovalBar name={name} pend={appr.pend} body={appr.body} labels={appr.labels} step={(state?.steps.find((s) => s.state === 'current') ?? state?.steps.at(-1))?.text} site={addrP.host || undefined} />}
+      {appr.pend && <ApprovalBar name={name} pend={appr.pend} body={appr.body} labels={appr.labels} step={(state?.steps.find((s) => s.state === 'current') ?? state?.steps.at(-1))?.text} site={addrP.host || undefined} />}
       <div className="bt-body">
         <div className="bt-main">
           <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key}
