@@ -162,7 +162,7 @@ export function takeAuth(ctx: Ctx, state: unknown): { verifier: string; redirect
 }
 
 // ---- tokens ----
-interface TokenResp { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string; error_description?: string }
+interface TokenResp { access_token?: string; id_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string; error_description?: string }
 type Tok = { token?: string; exp: number; inflight?: Promise<string> }
 const cache = new CtxWeakMap<Map<string, Tok>>()
 const slot = (ctx: Ctx, id: string): Tok => {
@@ -244,6 +244,21 @@ export async function accessToken(ctx: Ctx, id: string, force = false): Promise<
     }
   })().finally(() => { e.inflight = undefined })
   return e.inflight
+}
+
+/** A fresh Google ID token for an account: proof of who the owner is, for a service of theirs that checks Google's signature. Google only sends one when `openid` was granted. */
+export async function idToken(ctx: Ctx, id: string): Promise<string> {
+  const a = accounts(ctx).get(id)
+  if (!a) throw new Error(GONE)
+  if (a.invalid) throw new Error(relogin(a))
+  let j: TokenResp
+  try { j = await tokenRequest(ctx, { grant_type: 'refresh_token', refresh_token: open(ctx.cfg.dataRoot, a.refresh) }) } catch (e) {
+    if ((e as { code?: string }).code === 'invalid_grant') await accessToken(ctx, id, true) // marks the account and nudges the owner, then throws
+    throw e
+  }
+  if (!j.id_token) throw new Error(`Google sent no proof of identity for ${a.email}. Reconnect that account in ${SETTINGS_PATHS.google}, then try again.`)
+  rememberSecret(j.id_token)
+  return j.id_token
 }
 
 /**

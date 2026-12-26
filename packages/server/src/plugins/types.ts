@@ -277,6 +277,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   connect?(ctx: Ctx, input: Record<string, unknown>): Promise<ConnectStep>
   /** Revoke and forget credentials only; core then calls `purgeSource(id)` and audits. */
   disconnect?(ctx: Ctx): Promise<void>
+  /** Its `routes` serve `POST /api/apps/:id/connect` and `/disconnect` themselves (an answer `ConnectStep` cannot express): core passes those on instead of refusing. */
+  ownConnectRoutes?: true
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
   /** Whether the service answered at the last connect (absent = unknown, counts as reachable). Shown as `reachable` on the Apps row. */
