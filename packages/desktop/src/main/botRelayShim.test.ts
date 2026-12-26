@@ -418,6 +418,11 @@ test('a key event never carries a clipboard command, on any tab; selectAll, undo
   assert.equal(t.w.sent.length, n)
   for (const commands of [['selectAll'], ['undo'], ['redo'], undefined]) await tab.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', modifiers: 4, ...(commands ? { commands } : {}) })
   assert.equal(t.w.sent.length, n + 4)
+  // A bare paste chord pastes on Linux and Windows without any command: it goes on with no key code. Copy keeps its own (the owner's live view sends it).
+  for (const [p, vk] of [[{ key: 'v', modifiers: 2, windowsVirtualKeyCode: 86 }, 0], [{ key: 'Insert', modifiers: 8, windowsVirtualKeyCode: 45 }, 0], [{ key: 'c', modifiers: 2, windowsVirtualKeyCode: 67 }, 67], [{ key: 'v', modifiers: 0, windowsVirtualKeyCode: 86 }, 86]] as const) {
+    await tab.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...p })
+    assert.equal((t.w.sent.at(-1)![1] as { windowsVirtualKeyCode: number }).windowsVirtualKeyCode, vk, JSON.stringify(p))
+  }
 })
 
 test('resize and appearance are undone when the owner takes the tab and when the run ends; only for tabs the Bot changed, only by its own Bot', async () => {
@@ -507,4 +512,17 @@ test('recStart and recStop run the recorder on the Bot\'s own tab only, and an e
   assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.recStop', params: { targetId } }), { ok: true, path: '/x/r.mp4', bytes: 10, secs: 2 })
   assert.deepEqual(calls, ['start', 'stop'])
   await assert.rejects(t.shim.handle({ agentId: B, method: 'Boathouse.recStart', params: { targetId } }), /No such|not/i, 'another Bot cannot record this tab')
+})
+
+test('errors: failures and error logs since a point, read without draining the console', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const ask = (since?: number) => t.shim.handle({ agentId: A, method: 'Boathouse.errors', params: { targetId: tab.targetId, ...(since === undefined ? {} : { since }) } }) as Promise<{ seq: number; entries: string[]; busy: boolean }>
+  t.logs.cb({ kind: 'fail', text: 'GET http://fixture.test/old returned 404' })
+  const at = (await ask()).seq
+  assert.deepEqual((await ask(at)).entries, [])
+  t.logs.cb({ kind: 'console', level: 'log', text: 'chatter' })
+  t.logs.cb({ kind: 'fail', text: 'GET http://fixture.test/new returned 500' })
+  assert.deepEqual(await ask(at), { seq: at + 2, entries: ['[network] GET http://fixture.test/new returned 500'], busy: false })
+  assert.equal((await t.shim.handle({ agentId: A, method: 'Boathouse.console', params: { targetId: tab.targetId } }) as { entries: string[] }).entries.length, 3, 'nothing was drained')
+  await assert.rejects(t.shim.handle({ agentId: 'agentB', method: 'Boathouse.errors', params: { targetId: tab.targetId } }), /No such tab/)
 })

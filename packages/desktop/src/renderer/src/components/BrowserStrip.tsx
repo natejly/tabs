@@ -103,14 +103,14 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onDragBeg
   const entry = item.kind === 'botweb' ? entries.find((e) => e.key === item.ref) : undefined
   const acted = item.kind === 'browser' || (!!state?.tabId && entry?.wc !== undefined && state.tabId === `t${entry.wc}`)
   const working = bot?.status === 'working' || bot?.status === 'thinking'
-  const driving = !!bot && working && acted && !(entry ? held[entry.key] : state?.held)
+  const driving = !!bot && working && acted && !(entry && state?.asks?.some((a) => a.tab === `t${entry.wc}`)) && !(entry ? held[entry.key] : state?.held)
   const yours = !!bot && (entry ? !!held[entry.key] : !!state?.held) // you took this tab: the Bot waits
   const { done, unread } = useBrowserStates()
   const lv = useTabLive(item.id)
   const audio = useAlert(lv.audible || lv.muted), rec = useAlert(!!lv.capture) // Chrome's alert indicators: fade in 200 ms, held 5 s after the alert ends, fade out 1 s
   const isNew = useUnseenTabs().has(item.id) // opened in the background and not looked at yet
   const pending = usePendingApprovals()
-  const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
+  const needs = !!bot && (!!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) || (!yours && !!entry && !!state?.asks?.some((a) => a.tab === `t${entry.wc}`))) // the Bot is waiting on you in this tab
   useTabMeta() // a coding session's name and logo arrive after the tab opens
   const title = tabTitle(item)
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
@@ -143,7 +143,7 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onDragBeg
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(true) } }}>
       <Tooltip card side="bottom" delay={(el) => cardDelay((el.closest('.bs-tab') ?? el).getBoundingClientRect().width)} label={card}><button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.shiftKey) onSelect('range'); else if (e.metaKey || e.ctrlKey) onSelect('toggle'); else if (e.altKey) openItem(item, { beside: true }); else { onSelect('clear'); stageDispatch({ t: 'focus', id: item.id }) } }}>
-        <span className="bs-ico" data-discarded={lv.discarded || undefined}>{lv.crashed ? <span className="bs-sad" role="img" aria-label={t('Page crashed')}><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label={t('Loading')} /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label={t('You have control')} /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label={t('Done')}><Icon name="check" size={8} /></span> : null}</span>
+        <span className="bs-ico" data-discarded={lv.discarded || undefined}>{lv.crashed ? <span className="bs-sad" role="img" aria-label={t('Page crashed')}><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label={t('Loading')} /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label={t('You\'re driving')} /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label={t('Done')}><Icon name="check" size={8} /></span> : null}</span>
         <span ref={labelEl} className="bs-title" data-fade={fade || undefined} data-preview={item.preview || undefined}>{label}</span>
         {prof !== DEFAULT_PROFILE && <span className="bs-prof" data-private={prof === PRIVATE_PROFILE || undefined} data-testid="profile-badge">{tabProfileLabel(prof)}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}

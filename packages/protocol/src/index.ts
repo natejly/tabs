@@ -323,6 +323,8 @@ export interface Settings {
   homepage: string
   /** Floating preview (T3's Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
   autoFloatPreview: boolean
+  /** Where a page a Bot or coding session opens shows up while that Bot or session is on screen. 'beside' becomes floating for Bot pages with autoFloatPreview on. */
+  agentPages: 'beside' | 'floating' | 'off'
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
   showBookmarksBar: boolean
   /** Chrome's Memory Saver for owner Browser tabs: a tab left alone for `memorySaverMinutes` is freed (address, title, icon and scroll kept) and reloads when opened. Never a tab that plays audio, holds unsent form input, or is shared with or handed to a Bot. On by default, as in Chrome. */
@@ -765,6 +767,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showHomeButton: false,
   homepage: '',
   autoFloatPreview: false,
+  agentPages: 'beside',
   showBookmarksBar: false,
   memorySaver: true,
   memorySaverMinutes: 120,
@@ -2039,11 +2042,15 @@ export interface SseChannelMap {
   codegit: { sessionId: string; branch: string; ahead: number; behind: number; dirty: number }
   /** Transient (never stored): a passing status line (noticeClass.ts) the desktop shows as a toast instead of a chat row. */
   notice: NoticeEvent
+  /** Transient (never stored): an agent opened a tab beside the chat (stageOpen.ts). */
+  stageopen: StageOpen
   /** A `tabs` command asked for a pairing code that stays inert until the owner approves it in the app. Names the request, never the code. */
   pairrequest: { requestId: string; tag: string; grant: PairGrant; label?: string; expiresAt: number }
+  /** Transient: a Bot or coding session just opened or navigated a page in the app's browser; the window decides whether to show it (renderer lib/agentPages.ts). `site` is the host only. */
+  agentpage: { agentId: string; /** Set when a coding session opened it, not the Bot's chat. */ sessionId?: string; /** The browser tab (`t<webContents id>`). */ tabId: string; site: string }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'workflows', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice', 'pairrequest']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'workflows', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice', 'pairrequest', 'stageopen', 'agentpage']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -3535,6 +3542,7 @@ import type { CodeMode } from './codeMode.js'
 import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
 import type { NoticeEvent } from './noticeClass.js'
+import type { StageOpen } from './stageOpen.js'
 import type { CodeCaps, CodeCcMode, CodeCcOptions, CodeElicit, CodeTask } from './codeClaude.js'
 /** A browser page a live coding session opened (owner view only): the tab's id, whether it is a Preview or a web page, its title and its address without query or fragment. Page-controlled text. */
 export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
@@ -3861,6 +3869,7 @@ export * from './codeRowLayout.js'
 export * from './codeSnooze.js'
 export * from './threadTags.js'
 export * from './noticeClass.js'
+export * from './stageOpen.js'
 export * from './cursor.js'
 export * from './engineProfiles.js'
 export * from './secretRef.js'
