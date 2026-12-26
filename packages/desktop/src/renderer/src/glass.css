@@ -54,6 +54,10 @@ html.vibrant, html.vibrant body, html.vibrant #root { background: transparent; }
 /* The frame (the Bot rail and the margin around the inset panel) is one tint over the vibrancy, so the desktop shows through softly; the panel itself stays solid. Solid again under Reduce Transparency (below) and off macOS (no .vibrant). */
 html.vibrant .app { background: color-mix(in oklab, var(--glass-rail-bg) var(--frame-tint), transparent); }
 html.vibrant .main { background: var(--bg); }
+/* Linux: the window is see-through but nothing blurs what is behind it, so the frame keeps most of its colour (84% at the default Glass opacity, solid at 100, never under the 52% the rail labels need) and the window draws its own corners and edge. */
+html.backdrop-clear { --frame-tint: calc(20% + .8% * var(--glass-p, 80)); }
+html.backdrop-clear:not([data-square]) body { clip-path: inset(0 round 12px); }
+html.backdrop-clear:not([data-square]) .app::after { content: ''; position: absolute; inset: 0; z-index: 9; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 12px; pointer-events: none; }
 .rail { border-right: var(--hairline) solid var(--glass-border); }
 html.vibrant .rail { background: transparent; }
 html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--text); } /* full-strength text over a wallpaper: the dimmer greys fall under 4.5:1 on a bright or dark desktop */

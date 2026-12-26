@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { vibrancyMaterial } from '../main/frame'
+import { backdropFor, vibrancyMaterial } from '../main/frame'
 
 const css = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const [glass, styles, openbot] = [css('glass.css'), css('styles.css'), css('openbot.css')]
@@ -28,4 +28,23 @@ test('main reads Reduce Transparency from nativeTheme and re-syncs vibrancy live
   assert.doesNotMatch(w, /accessibilityDisplayShouldReduceTransparency/)
   assert.match(w, /nativeTheme\.prefersReducedTransparency/)
   assert.match(w, /setVibrancy\(vibrant \?/)
+})
+
+test('every platform gets a see-through frame it can draw; Reduce Transparency and the escape hatch make it solid', () => {
+  assert.equal(backdropFor('darwin', '25.0.0'), 'vibrancy')
+  assert.equal(backdropFor('linux', '7.0.0-56-generic'), 'clear')
+  assert.equal(backdropFor('win32', '10.0.22631'), 'acrylic')
+  assert.equal(backdropFor('win32', '10.0.22000'), null, 'Windows 11 21H2 has no backgroundMaterial')
+  assert.equal(backdropFor('win32', '10.0.19045'), null)
+  for (const p of ['darwin', 'linux', 'win32']) assert.equal(backdropFor(p, '10.0.22631', { reduced: true }), null)
+  assert.equal(backdropFor('linux', '7.0.0', { opaque: true }), null)
+  assert.equal(backdropFor('darwin', '25.0.0', { opaque: true }), 'vibrancy')
+})
+
+test('Linux has no blur, so its tint stays at or over the 52% label floor at every Glass opacity', () => {
+  const m = /html\.backdrop-clear\s*\{\s*--frame-tint:\s*calc\((\d+)% \+ (\.\d+)% \* var\(--glass-p, 80\)\)/.exec(glass)
+  assert.ok(m)
+  const at = (p: number) => Number(m[1]) + Number(m[2]) * p
+  assert.ok(at(40) >= 52)
+  assert.equal(at(100), 100)
 })
