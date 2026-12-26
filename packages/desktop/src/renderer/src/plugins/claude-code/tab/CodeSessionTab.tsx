@@ -195,6 +195,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
   const sendQueuedAct = useRef(() => {})
+  const resumeAct = useRef(() => {})
   const [finder, setFinder] = useState<'file' | 'text' | null>(null) // ⌘P Go to file, ⌘⇧F Search in files
   const [finderFromPalette, setFinderFromPalette] = useState(false)
   useEffect(() => on('code:finder', (d) => { // the palette's Go to file / Search in files: only the session in front takes it
@@ -360,6 +361,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [title, id, tab.id, tab.title])
 
   useEffect(() => on('code-send-queued', () => sendQueuedAct.current()), [])
+  useEffect(() => on('code-resume', (d) => { if ((d as { sessionId?: string })?.sessionId === id) resumeAct.current() }), [id])
   useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views // above the early returns: a hook after them throws React error 310 on the render that finds the session
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title={t('This session no longer exists')} /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
@@ -419,6 +421,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }
   const resumeNow = () => void act(() => codeApi.resumeNow(id))
   const retry = (confirm = false) => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id, confirm)))
+  resumeAct.current = () => retry()
   const lowMem = !!err && /resume anyway/.test(err) // the same prompt the New tab shows for a start
   sendQueuedAct.current = () => { if (queued > 0 && stageGet().current === tab.id) void sendNow() }
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && viewAllowed(x, devMode, s)) 

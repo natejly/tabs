@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
-import { buildRows, dividerOf } from '../renderer/src/plugins/claude-code/tab/model'
+import { boundaries, buildRows, dividerOf } from '../renderer/src/plugins/claude-code/tab/model'
+import { limitUntil } from '../renderer/src/plugins/claude-code/status'
 import { activeMark, markAt, turnMarks } from '../renderer/src/plugins/claude-code/tab/turnMarks'
 
 let n = 1000
@@ -51,4 +52,17 @@ test('rail maths', () => {
   assert.equal(markAt(4, 5), 3)
   assert.equal(activeMark([-500, -20, 3, 200]), 2)
   assert.equal(activeMark([30, 200]), 0)
+})
+
+test('a restart is a divider: Resume shows only when the session did not go on, and it ends the background work launched before it', () => {
+  assert.deepEqual(dividerOf('Interrupted by a restart: continuing where it left off'), { text: 'Interrupted by a restart', detail: 'continuing where it left off' })
+  assert.deepEqual(dividerOf('Interrupted by a restart: Resume continues it'), { text: 'Interrupted by a restart', resume: true })
+  assert.equal(dividerOf('Background work stopped by a restart: 2 tasks')?.detail, '2 tasks')
+  const ev = (seq: number, e: object): CodeEvent => ({ seq, at: seq, ...e }) as CodeEvent
+  assert.equal(boundaries([ev(1, { kind: 'note', text: 'Background work stopped by a restart: 2 tasks' })]).dead, 1)
+})
+test('a usage-limit wait reads as waiting without its process too', () => {
+  const s = { state: 'waiting', step: 'Resumes at 17:25', live: false } as const
+  assert.equal(limitUntil(s), undefined)
+  assert.equal(limitUntil({ ...s, limitWait: { at: 1 } }), '17:25')
 })
