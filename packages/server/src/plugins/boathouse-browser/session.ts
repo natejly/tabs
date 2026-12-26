@@ -90,7 +90,7 @@ export const launcher: { launch(o: { profile: string; visible: boolean; proxyPor
 }
 
 /** `frames`: for an element inside an iframe, its frame (by backend id), and `parents`: each frame's parent frame, so a click can tell the iframe that holds its target from a page element laid over it. */
-export interface Snap { id: string; targetId: string; epoch: number; doc?: string; refs: Map<string, { backend: number; role: string; name: string; doc?: string; url?: string }>; frames?: Map<number, string>; parents?: Map<string, string | undefined> }
+export interface Snap { id: string; targetId: string; epoch: number; doc?: string; refs: Map<string, { backend: number; role: string; name: string; doc?: string; url?: string; only?: boolean }>; frames?: Map<number, string>; parents?: Map<string, string | undefined> }
 export interface Session {
   agentId: string
   l: Launched
@@ -100,6 +100,8 @@ export interface Session {
   current?: string
   sids: Map<string, string>
   snap?: Snap
+  /** Per CDP session: page pixels per pixel of the last screenshot, so x and y from the picture land where they point. */
+  shotScale?: Map<string, number>
   /** Per tab: the ref number each element was given (outline.ts). */
   ids?: Map<string, Ids>
   startedAt: number
@@ -296,7 +298,7 @@ export async function snapshot(s: Session, epoch: number, o: { tabId?: string; q
 }
 
 /** Why a ref cannot be used, or the element. A stale id is refused so the Bot never clicks the wrong thing. */
-export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: string, tab?: string): { backend: number; role: string; name: string; doc?: string; url?: string; targetId: string } {
+export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: string, tab?: string): { backend: number; role: string; name: string; doc?: string; url?: string; only?: boolean; targetId: string } {
   const sn = s.snap
   if (!sn) throw new Error('You have no snapshot of this page. Call read_page, then use its snapshotId and ref.')
   if (typeof snapshotId !== 'string' || snapshotId !== sn.id || sn.epoch !== epoch) throw new Error('That snapshotId is stale (the page changed or the owner used the browser). Call read_page again and use the new snapshotId and ref.')
@@ -342,7 +344,7 @@ async function assertUncovered(s: Session, sid: string, backend: number, x: numb
   }
   const [a, b] = await Promise.all([backend, hit.backendNodeId].map((n) => s.cdp.send('DOM.resolveNode', { backendNodeId: n }, sid).then((o) => (o as { object?: { objectId?: string } }).object?.objectId).catch(() => undefined)))
   if (!a || !b) return
-  const inside = (await s.cdp.send('Runtime.callFunctionOn', { objectId: a, functionDeclaration: 'function(h){return this.contains(h)}', arguments: [{ objectId: b }], returnByValue: true }, sid).catch(() => undefined)) as { result?: { value?: boolean } } | undefined
+  const inside = (await s.cdp.send('Runtime.callFunctionOn', { objectId: a, functionDeclaration: 'function(h){for(let n=h;n;n=n.parentNode||n.host)if(n===this)return true;return false}' /* contains() stops at a shadow root, which made a web component look covered by its own insides */, arguments: [{ objectId: b }], returnByValue: true }, sid).catch(() => undefined)) as { result?: { value?: boolean } } | undefined
   if (inside?.result?.value === false) throw new Error('Another element covers that one, so the click was not sent. Close the overlay or dialog first, then call read_page again.')
 }
 export interface Pointer { button: 'left' | 'right' | 'middle'; clickCount: number; modifiers: number }
@@ -371,10 +373,12 @@ export async function click(s: Session, targetId: string, backend: number, o: Po
 
 /** A point checked against the visible page, in CSS pixels. */
 async function pointIn(s: Session, sid: string, x: unknown, y: unknown): Promise<[number, number]> {
-  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x and y must be numbers (CSS pixels from the top left of the page, as in a screenshot).')
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x and y must be numbers (pixels from the top left of the page, as in a screenshot).')
+  const k = s.shotScale?.get(sid) ?? 1 // the last picture was scaled down: its pixels are not the page's
+  const px = x * k, py = y * k
   const v = ((await s.cdp.send('Page.getLayoutMetrics', {}, sid).catch(() => undefined)) as { cssVisualViewport?: { clientWidth?: number; clientHeight?: number } } | undefined)?.cssVisualViewport
-  if (v?.clientWidth && v.clientHeight && (x < 0 || y < 0 || x >= v.clientWidth || y >= v.clientHeight)) throw new Error(`The point (${x}, ${y}) is outside the ${Math.round(v.clientWidth)}x${Math.round(v.clientHeight)} visible page.`)
-  return [x, y]
+  if (v?.clientWidth && v.clientHeight && (px < 0 || py < 0 || px >= v.clientWidth || py >= v.clientHeight)) throw new Error(`The point (${x}, ${y}) is outside the ${Math.round(v.clientWidth / k)}x${Math.round(v.clientHeight / k)} visible page.`)
+  return [px, py]
 }
 /** A click at a point, for canvases and widgets with no accessible name. */
 export async function clickAt(s: Session, targetId: string, x: unknown, y: unknown, o: Pointer = LEFT): Promise<void> {
@@ -463,6 +467,7 @@ export function parseSize(text: string): 'fill' | [number, number] {
 /** Emulates a viewport (CSS size only, not the user agent), or restores the tab's own with `fill`. */
 export async function resize(s: Session, targetId: string, size: 'fill' | [number, number]): Promise<void> {
   const sid = await sidOf(s, targetId)
+  s.shotScale?.delete(sid)
   if (size === 'fill') await s.cdp.send('Emulation.clearDeviceMetricsOverride', {}, sid)
   else await s.cdp.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 0, mobile: false }, sid)
 }
@@ -491,16 +496,35 @@ export async function readBack(s: Session, targetId: string, backend: number, te
   return typeof r?.ok === 'boolean' ? r : undefined
 }
 
-/** Replaces the field's text unless `append`. Returns nothing about the text. */
-export async function typeInto(s: Session, targetId: string, backend: number, text: string, append: boolean): Promise<void> {
+/** Selects what the field holds, so the next insert replaces it. */
+const SELECT_ALL = 'function(){if(this.select)this.select();else{const r=document.createRange();r.selectNodeContents(this);const g=getSelection();g.removeAllRanges();g.addRange(r)}}'
+/** The text the field holds, read from the whole editing host: a ref can name a child of a rich editor, or a wrapper around the input. */
+const HELD_TEXT = `(el)=>{let e=el;while(e.isContentEditable&&e.parentElement&&e.parentElement.isContentEditable)e=e.parentElement;if(e.value===undefined&&!e.isContentEditable){const a=e.getRootNode().activeElement;if(a&&e.contains(a))e=a}return {type:e.type,text:e.value!==undefined?String(e.value):e.textContent}}`
+/** Notes what the field holds and listens for input. Nothing for a password field: it is never clicked and typed again. */
+const ARM = `function(){this.__tabsTyped=undefined;const f=(${HELD_TEXT})(this);if(f.type==='password')return;this.__tabsTyped=false;this.__tabsWas=f.text;this.addEventListener('input',()=>{this.__tabsTyped=true},{once:true,capture:true})}`
+/** True only when nothing at all arrived: no input event AND the same text (a page can swallow the event though the text went in). */
+const DROPPED = `function(){return this.isConnected&&this.__tabsTyped===false&&(${HELD_TEXT})(this).text===this.__tabsWas}`
+
+/** Replaces the field's text unless `append`. Returns nothing about the text. `free` says the owner has not taken the tab meanwhile. */
+export async function typeInto(s: Session, targetId: string, backend: number, text: string, append: boolean, free: () => boolean = () => true): Promise<void> {
   const sid = await sidOf(s, targetId)
   await s.cdp.send('DOM.focus', { backendNodeId: backend }, sid)
-  if (!append) {
+  const selectAll = async () => {
     const o = await s.cdp.send('DOM.resolveNode', { backendNodeId: backend }, sid) as { object?: { objectId?: string } }
-    if (o.object?.objectId) await s.cdp.send('Runtime.callFunctionOn', { objectId: o.object.objectId, functionDeclaration: 'function(){if(this.select)this.select();else{const r=document.createRange();r.selectNodeContents(this);const g=getSelection();g.removeAllRanges();g.addRange(r)}}' }, sid)
+    if (o.object?.objectId) await s.cdp.send('Runtime.callFunctionOn', { objectId: o.object.objectId, functionDeclaration: SELECT_ALL }, sid)
   }
+  if (!append) await selectAll()
+  // A page that has not been touched yet can drop inserted text without a sound: click the field and send it once more.
+  await callOn(s, sid, backend, ARM).catch(() => undefined)
+  await s.cdp.send('Input.insertText', { text }, sid)
+  if (!text || await callOn<boolean>(s, sid, backend, DROPPED).catch(() => undefined) !== true || !free()) return
+  await click(s, targetId, backend)
+  if (!free()) return
+  if (!append) await selectAll()
   await s.cdp.send('Input.insertText', { text }, sid)
 }
+
+export const isSelect = async (s: Session, targetId: string, backend: number): Promise<boolean> => !!(await callOn<boolean>(s, await sidOf(s, targetId), backend, `function(){return this.tagName==='SELECT'}`))
 
 const VK: Record<string, number> = { ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`f${i + 1}`, 112 + i])), insert: 45, '+': 187, '=': 187, '-': 189, enter: 13, tab: 9, escape: 27, esc: 27, backspace: 8, delete: 46, space: 32, arrowleft: 37, arrowup: 38, arrowright: 39, arrowdown: 40, home: 36, end: 35, pageup: 33, pagedown: 34 }
 const KEYNAME: Record<string, string> = { ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`f${i + 1}`, `F${i + 1}`])), insert: 'Insert', enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', backspace: 'Backspace', delete: 'Delete', space: ' ', arrowleft: 'ArrowLeft', arrowup: 'ArrowUp', arrowright: 'ArrowRight', arrowdown: 'ArrowDown', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown' }
@@ -577,16 +601,38 @@ export async function history(s: Session, targetId: string, step: 'back' | 'forw
 }
 
 export const pageText = (s: Session, targetId: string): Promise<string> => evalIn<string>(s, targetId, `(document.body&&document.body.innerText)||''`).catch(() => '')
+/** Text a person cannot see: see-through, tiny, off the page or the colour of its background. display:none is not in innerText to begin with. */
+const HIDDEN_TEXT = `(()=>{const out=[],bg=(e)=>{for(;e;e=e.parentElement){const s=getComputedStyle(e);if(s.backgroundImage!=='none')return;if(s.backgroundColor!=='rgba(0, 0, 0, 0)')return s.backgroundColor}return 'rgb(255, 255, 255)'};
+for(const e of (document.body?document.body.querySelectorAll('*'):[])){if(out.length>=40)break;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.textContent.trim()))continue;const s=getComputedStyle(e),r=e.getBoundingClientRect();
+let clear=false;for(let p=e;p&&!clear;p=p.parentElement)clear=getComputedStyle(p).opacity==='0';
+if(clear||parseFloat(s.fontSize)<2||r.right+scrollX<=0||r.bottom+scrollY<=0||s.color===bg(e)){const t=(e.innerText||'').trim();if(t)out.push(t.slice(0,2000))}}return out})()`
+export const hiddenText = async (s: Session, targetId: string): Promise<string[]> => { const r = await evalIn<unknown>(s, targetId, HIDDEN_TEXT).catch(() => []); return Array.isArray(r) ? r.filter((x): x is string => typeof x === 'string') : [] }
 /** A bot-check or sign-in wall (wall.ts): handed to the owner, never solved. */
 export const wallOf = (s: Session, targetId: string): Promise<Wall> => evalIn<Wall>(s, targetId, WALL_JS).catch(() => null)
 /** JPEG, scaled to at most 1280 CSS px wide: a retina viewport is several times the pixels the model can use. */
 export const SHOT_MAX_W = 1280
-export const screenshot = async (s: Session, targetId: string): Promise<string> => {
+/** A JPEG's width and height from its frame header. */
+export function jpegSize(data: string): [number, number] | undefined {
+  const d = Buffer.from(data, 'base64')
+  for (let i = 2; i + 8 < d.length && d[i] === 0xff; i += 2 + d.readUInt16BE(i + 2)) {
+    const m = d[i + 1]!
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [d.readUInt16BE(i + 7), d.readUInt16BE(i + 5)]
+  }
+  return undefined
+}
+/** The picture, and its size. A 2x display (or a zoomed tab) hands back more pixels than asked for, so the size is read from the picture and asked for again. */
+export const screenshot = async (s: Session, targetId: string): Promise<{ data: string; size?: [number, number] }> => {
   const sid = await sidOf(s, targetId)
   const m = (await s.cdp.send('Page.getLayoutMetrics', {}, sid).catch(() => undefined)) as { cssVisualViewport?: { clientWidth: number; clientHeight: number; pageX: number; pageY: number } } | undefined
   const v = m?.cssVisualViewport
-  const clip = v && v.clientWidth > SHOT_MAX_W ? { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale: SHOT_MAX_W / v.clientWidth } : undefined
-  return ((await s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60, ...(clip ? { clip } : {}) }, sid)) as { data: string }).data
+  const want = v ? Math.min(v.clientWidth, SHOT_MAX_W) : undefined
+  const take = async (scale?: number) => ((await s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60, ...(v && scale !== undefined ? { clip: { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale } } : {}) }, sid)) as { data: string }).data
+  const k = v && v.clientWidth > SHOT_MAX_W ? SHOT_MAX_W / v.clientWidth : undefined
+  let data = await take(k)
+  let size = jpegSize(data)
+  if (size && want && size[0] > want + 2) { data = await take((k ?? 1) * (want / size[0])); size = jpegSize(data) ?? size }
+  ;(s.shotScale ??= new Map()).set(sid, v && want ? v.clientWidth / (size?.[0] ?? want) : 1)
+  return { data, ...(size ? { size } : {}) }
 }
 export async function bringToFront(s: Session, targetId: string): Promise<void> {
   if (s.l.desktop) { await s.cdp.send('Boathouse.reveal', { targetId }).catch(() => undefined); return } // only handoff and the owner's own Show reach here: the Bot's tab_switch never steals the owner's focus (see tool.ts)
