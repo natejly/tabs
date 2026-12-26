@@ -27,7 +27,7 @@ test('a spent plan skips routines until its reset (no error streak, no pause), t
     const cur = ctx.scheduler.get(r.id)!
     assert.equal(cur.state, 'active', 'seven skips never pause it')
     assert.equal(cur.lastResult?.text, 'skipped (plan limit)')
-    const cards = ctx.inbox.list().filter((i) => i.id.startsWith(`routine-fail:${r.id}:plan`))
+    const cards = ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:all:plan'))
     assert.equal(cards.length, 1, 'one card, not one per skip')
     assert.match(cards[0]!.summary, /runs again by itself/)
     claude.until = 0

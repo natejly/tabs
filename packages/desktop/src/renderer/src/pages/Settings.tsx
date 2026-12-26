@@ -385,7 +385,7 @@ function Webhooks({ save }: { save: Save }) {
     <SettingRow setting="health.hold-webhooks" label={t('Replay held webhooks')} desc={t('Accepts webhooks that a relay you run kept while this computer was off, and runs them when it is back (a routine can skip old ones). Off by default. Needs a relay that Tabs does not provide; unverified.')}>
       <Switch checked={settings.holdWebhooks === true} label={t('Replay held webhooks')} onChange={(v) => void save({ holdWebhooks: v })} />
     </SettingRow>
-    <SettingRow setting="health.gate-scripts" label={t('Gate scripts on routines')} desc={t('Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer.')}>
+    <SettingRow setting="health.gate-scripts" label={t('Gate scripts on routines')} desc={t('Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer. A line starting gate-message: is passed to the run; a line starting gate-state: comes back next time as TABS_GATE_STATE.')}>
       <Switch checked={settings.routineGateScripts === true} label={t('Gate scripts on routines')} onChange={(v) => void save({ routineGateScripts: v })} />
     </SettingRow>
     <SettingRow setting="health.agent-schedules" label={t('Let coding agents schedule tasks')} desc={t('Lets a coding session\'s agent create, list, run and delete scheduled tasks. Off by default: the tasks run unattended later.')}>
