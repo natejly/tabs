@@ -13,7 +13,7 @@ import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError, uid } from '../../util.js'
-import { isLinkRow, peerLink, peerNames } from './mesh.js'
+import { isLinkRow, peerLink, peerNames, peerReach } from './mesh.js'
 import { listServers } from '../boathouse-browser/servers.js'
 
 const ID = 'boathouse-browser' // the setting lives with the browser settings; this plugin only reads it
@@ -78,15 +78,11 @@ export function tunnelRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/mesh/remote-ports', async (c) => {
     if (!noScope(c)) return c.json({ error: 'Only the home device can do that' }, 403)
     const peers = await Promise.all(peerNames(ctx).map(async (p) => {
-      const l = peerLink(ctx, p.id)
-      for (const u of l?.urls ?? []) {
-        try {
-          const r = await fetch(`${u}/api/mesh/ports`, { headers: { authorization: `Bearer ${l!.token}` }, signal: AbortSignal.timeout(3000) })
-          if (r.ok) { const j = (await r.json()) as { ports?: RemotePort[]; any?: boolean }; return { ...p, ports: j.ports ?? [], any: !!j.any } }
-          return { ...p, ports: [] as RemotePort[], any: false, error: ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `Refused (${r.status})` }
-        } catch { /* try the next address */ }
-      }
-      return { ...p, ports: [] as RemotePort[], any: false, error: 'Could not reach that server' }
+      const no = (error: string) => ({ ...p, ports: [] as RemotePort[], any: false, error })
+      const r = await peerReach(ctx, p.id, '/api/mesh/ports')
+      if (!r) return no('Could not reach that server')
+      const j = (await r.res.json().catch(() => null)) as { ports?: RemotePort[]; any?: boolean; error?: string } | null
+      return r.res.ok ? { ...p, ports: j?.ports ?? [], any: !!j?.any } : no(j?.error ?? `Refused (${r.res.status})`)
     }))
     return c.json({ peers, forwards: [...fwd(ctx).values()].map(({ server: _s, socks: _k, ...f }) => f) })
   })
@@ -97,8 +93,14 @@ export function tunnelRoutes(app: Hono, ctx: Ctx): void {
     if (!link) throw new HttpError(404, 'No such linked server')
     const have = [...fwd(ctx).values()].find((f) => f.peer === b.peer && f.remotePort === b.port)
     if (have) return c.json({ forward: { id: have.id, peer: have.peer, peerName: have.peerName, remotePort: have.remotePort, localPort: have.localPort } })
-    await dialPeer(link.urls, link.token, b.port).then((ws) => ws.close(), (e) => { throw new HttpError(409, `Could not reach port ${b.port} on ${link.name}: ${(e as Error).message}`) }) // fail now, not on the first page load
-    const l = await listenForward(() => dialPeer(link.urls, link.token, b.port))
+    const dial = async () => { // the address is proved again for each connection: it may have moved, or the link gone
+      const at = await peerReach(ctx, b.peer, '/api/mesh/ports')
+      await at?.res.body?.cancel()
+      if (!at) throw new Error('that server is not reachable')
+      return dialPeer([at.url], at.token, b.port)
+    }
+    await dial().then((ws) => ws.close(), (e) => { throw new HttpError(409, `Could not reach port ${b.port} on ${link.name}: ${(e as Error).message}`) }) // fail now, not on the first page load
+    const l = await listenForward(dial)
     const f = { id: uid(), peer: b.peer, peerName: link.name, remotePort: b.port, localPort: l.localPort }
     fwd(ctx).set(f.id, { ...f, server: l.server, socks: l.socks })
     ctx.audit.log('port_forwarded', undefined, { peer: b.peer, remotePort: b.port, localPort: l.localPort })

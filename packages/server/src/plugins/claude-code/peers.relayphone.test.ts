@@ -11,7 +11,7 @@ import { relay, type PeerRow } from './peers.js'
 // sec-5-01, the home side: the link token is the owner's, so a request the owner did not make is marked for the linked server.
 test('relay marks a paired phone\'s request for the linked server, and the owner\'s own is left alone', async () => {
   const seen: http.IncomingHttpHeaders[] = []
-  const peer = http.createServer((req, res) => { seen.push(req.headers); res.end('{}') })
+  const peer = http.createServer((req, res) => { if (!req.url!.startsWith('/device-proof')) seen.push(req.headers); res.end('{}') })
   await new Promise<void>((r) => peer.listen(0, '127.0.0.1', r))
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   try {

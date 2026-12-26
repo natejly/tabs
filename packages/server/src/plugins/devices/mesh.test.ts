@@ -9,7 +9,7 @@ import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
-import { flushMeshOutbox, meshIdle, setMeshEnv } from './mesh.js'
+import { flushMeshOutbox, meshIdle, pingPeers, setMeshEnv } from './mesh.js'
 
 type Node = Awaited<ReturnType<typeof node>>
 /** One in-process server on 127.0.0.1; `stop`/`start` take it offline and bring it back on the same port. */
@@ -222,6 +222,82 @@ test('revoke while a server is offline waits in the outbox; unlinking cascades',
       assert.match(audit, /mesh_linked|mesh_hello/)
     }
   } finally { a.close(); b.close() }
+})
+
+test('a link token goes only to an address that proves it is the linked server', async () => {
+  const a = await node('mac'), b = await node('sliger'), other = await node('intruder')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<{ id: string; urls: string[]; proven?: true }>('mesh_peers')
+    tokenFor(a, bId)
+    assert.ok((await a.json<MeshView>('GET', '/api/mesh')).body.servers.find((s) => s.id === bId)?.online)
+    assert.equal(store.get(bId)!.proven, true)
+    // the same address now belongs to another Tabs server, and to something that is not Tabs at all
+    const got: string[] = []
+    const plain = (await import('node:http')).createServer((q, r) => { if (q.headers.authorization) got.push(q.url!); r.writeHead(404); r.end('nope') })
+    await new Promise<void>((r) => plain.listen(0, '127.0.0.1', r))
+    const failures = () => other.ctx.audit.list({ kinds: ['auth_failure'] }).length
+    const before = failures()
+    for (const url of [other.base, `http://127.0.0.1:${(plain.address() as AddressInfo).port}`]) {
+      store.put({ ...store.get(bId)!, urls: [url] })
+      await pingPeers(a.ctx)
+      assert.equal(failures(), before, 'the other server never saw a token it had to refuse')
+      assert.deepEqual(got, [])
+    }
+    store.put({ ...store.get(bId)!, urls: [other.base, b.base] }) // a wrong address first: the right one is still found
+    await pingPeers(a.ctx)
+    assert.ok((await a.json<MeshView>('GET', '/api/mesh')).body.servers.find((s) => s.id === bId)?.online)
+    plain.close()
+  } finally { a.close(); b.close(); other.close() }
+})
+
+/** Something at an address that is not the linked server; `got` is every request that brought it a token. */
+async function stranger(answer: 'nothing' | 'other-tabs') {
+  const got: string[] = []
+  const srv = (await import('node:http')).createServer((q, r) => { if (q.headers.authorization) got.push(q.url!); r.writeHead(404, { 'content-type': 'application/json' }); r.end(answer === 'other-tabs' ? '{"error":"Unknown"}' : '') })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  return { got, url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => { srv.closeAllConnections(); srv.close() } }
+}
+type Rec = { id: string; urls: string[]; proven?: true }
+
+test('port forwarding sends the link token to no address that cannot prove it is the linked server', async () => {
+  const a = await node('mac'), b = await node('sliger'), x = await stranger('nothing')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<Rec>('mesh_peers')
+    store.put({ ...store.get(bId)!, proven: true, urls: [x.url] })
+    await a.json('GET', '/api/mesh/remote-ports')
+    await a.json('POST', '/api/mesh/forward', { peer: bId, port: 5173 })
+    assert.deepEqual(x.got, [])
+  } finally { x.close(); a.close(); b.close() }
+})
+
+test('a link that never proved itself takes an old server only at the first address', async () => {
+  const a = await node('mac'), b = await node('sliger'), x = await stranger('nothing')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<Rec>('mesh_peers')
+    const { proven: _p, ...rec } = store.get(bId)!
+    await b.stop()
+    store.del(bId); store.put({ ...rec, urls: [b.base, x.url] })
+    await pingPeers(a.ctx)
+    assert.deepEqual(x.got, [])
+  } finally { x.close(); a.close(); b.close() }
+})
+
+test('a revoke notice is kept while the server it is for sleeps, even if another Tabs server took one of its addresses', async () => {
+  const a = await node('mac'), b = await node('sliger'), x = await stranger('other-tabs')
+  try {
+    assert.equal((await link(a, b)).status, 200)
+    const bId = await idOf(b), store = a.ctx.store<Rec>('mesh_peers')
+    const phone = await pair(a)
+    seen.add((await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, phone.deviceToken)).body.servers[1]!.deviceToken!)
+    await b.stop()
+    store.put({ ...store.get(bId)!, urls: [x.url, b.base] })
+    assert.equal((await a.json('DELETE', `/api/devices/${phone.deviceId}`)).status, 200)
+    await meshIdle(a.ctx)
+    assert.equal(a.ctx.store('mesh_outbox').list().length, 1)
+  } finally { x.close(); a.close(); b.close() }
 })
 
 test('hello cannot take over another peer: a link row speaks only for its own server', async () => {
