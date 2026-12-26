@@ -5,9 +5,11 @@
  */
 export function trackInputMode(root: HTMLElement = document.documentElement, target: Window = window): () => void {
   const set = (m: 'key' | 'pointer') => { if (root.dataset.input !== m) root.dataset.input = m }
-  const key = () => set('key')
-  const pointer = () => set('pointer')
+  const acted = () => { delete root.dataset.still }
+  const key = () => { acted(); set('key') }
+  const pointer = () => { acted(); set('pointer') }
   set('pointer')
+  root.dataset.still = '' // first paint: no view fades until the owner acts (motion.css view-in)
   target.addEventListener('keydown', key, true)
   target.addEventListener('pointerdown', pointer, true)
   return () => { target.removeEventListener('keydown', key, true); target.removeEventListener('pointerdown', pointer, true) }
