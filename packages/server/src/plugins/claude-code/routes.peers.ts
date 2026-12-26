@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView, relay, retryPeer, unlinkPeer } from './peers.js'
 import type { Principal } from '@boathouse/protocol'
-import { ownerOrPhone, PHONE_APPROVAL_PATH, PHONE_SESSION_PATH } from './ownerphone.js'
+import { denyPhoneMode, ownerOrPhone, PHONE_APPROVAL_PATH, PHONE_SESSION_PATH } from './ownerphone.js'
 import { acceptSession, moveSession, type Handover } from './move.js'
 import { acceptContinue, ContinueBody, continueOnMachine } from './movecode.js'
 
@@ -20,7 +20,7 @@ export async function ownedElsewhere(ctx: Ctx, c: Context): Promise<Response | u
   const p = id ? await peerOwning(ctx, id) : undefined
   if (!p) return undefined
   const pathname = new URL(c.req.url).pathname
-  const no = PHONE_SESSION_PATH.test(pathname) ? ownerOrPhone(ctx, c) : denyNonOwner(c); if (no) return no
+  const no = PHONE_SESSION_PATH.test(pathname) ? ownerOrPhone(ctx, c) : denyNonOwner(c) ?? denyPhoneMode(ctx, c, pathname); if (no) return no
   return relay(ctx, p, c, pathname)
 }
 
@@ -73,7 +73,7 @@ export function peerRoutes(app: Hono, ctx: Ctx): void {
   // Any coding/approval route of a linked server, by path: how the app answers an approval card from a session another server owns.
   app.all('/api/claude-code/peers/:id/relay/*', async (c) => {
     const path = new URL(c.req.url).pathname.replace(/^.*\/relay/, '')
-    const no = PHONE_APPROVAL_PATH.test(path) ? ownerOrPhone(ctx, c) : denyNonOwner(c); if (no) return no // a paired phone answers a linked server's approval card, nothing else
+    const no = PHONE_APPROVAL_PATH.test(path) ? ownerOrPhone(ctx, c) : denyNonOwner(c) ?? denyPhoneMode(ctx, c, path); if (no) return no // a paired phone answers a linked server's approval card, nothing else
     const p = peerById(ctx, c.req.param('id'))
     if (!p) throw new HttpError(404, 'No such linked server')
     if (!RELAYABLE.test(path) || path.includes('..')) throw new HttpError(403, 'Not available through a linked server')
