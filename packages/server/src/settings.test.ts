@@ -204,16 +204,17 @@ test('settings migration: stored Bot tool calls are hidden once; turning them on
   } finally { cleanup() }
 })
 
-test('codeTheme: empty follows the app; a built-in or custom id is kept; anything else is refused on write and dropped on read', () => {
+test('codeTheme: the default pair unless picked; empty follows the app; a pair, a built-in or a custom id is kept; anything else is refused on write and dropped on read', () => {
   const { ctx, cleanup } = mk()
   try {
-    assert.equal(ctx.settings.get().codeTheme, '')
+    assert.equal(ctx.settings.get().codeTheme, 'pair:t3-code')
+    assert.equal(ctx.settings.put({ codeTheme: 'pair:grove' }, 'owner').codeTheme, 'pair:grove')
     assert.equal(ctx.settings.put({ codeTheme: 'nord' }, 'owner').codeTheme, 'nord')
     assert.equal(ctx.settings.put({ theme: 'light' }, 'owner').codeTheme, 'nord') // another save keeps it
     assert.equal(ctx.settings.put({ codeTheme: 'custom-mine' }, 'owner').codeTheme, 'custom-mine')
-    for (const bad of ['system', 'no-such-theme']) assert.throws(() => ctx.settings.put({ codeTheme: bad }, 'owner'))
+    for (const bad of ['system', 'no-such-theme', 'pair:nord', 'pair:no-such']) assert.throws(() => ctx.settings.put({ codeTheme: bad }, 'owner'))
     kvSet(ctx.db, 'settings', JSON.stringify({ codeTheme: 'no-such-theme' }))
-    assert.equal(ctx.settings.get().codeTheme, '')
+    assert.equal(ctx.settings.get().codeTheme, 'pair:t3-code')
     assert.equal(ctx.settings.put({ codeTheme: '' }, 'owner').codeTheme, '')
   } finally { cleanup() }
 })

@@ -1,5 +1,5 @@
 import {
-  DEFAULT_SETTINGS, customThemeDefs, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, resetPatch, themeById, type Settings as SettingsT,
+  DEFAULT_SETTINGS, customThemeDefs, isThemePair, SETTINGS_PAGE_LABELS, THEMES, THEME_PAIRS, defaultsDiff, resetPatch, themeById, type Settings as SettingsT,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
@@ -275,8 +275,8 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="appearance.code-tool-calls" label={t('Show tool calls')} desc={t('Show the commands and edits a Claude Code or Codex session runs. Off keeps just the messages, files and approvals.')}>
         <Switch checked={settings.showCodeToolCalls !== false} label={t('Show tool calls in coding sessions')} onChange={(v) => void save({ showCodeToolCalls: v })} />
       </SettingRow>
-      <SettingRow setting="appearance.code-theme" label={t('Coding session theme')} desc={t('Give coding sessions their own theme, whatever the rest of the app uses. Menus and dialogs keep the app theme.')}>
-        <Select label={t('Coding session theme')} value={settings.codeTheme && themeById(settings.codeTheme).id === settings.codeTheme ? settings.codeTheme : ''} options={[{ value: '', label: t('Same as the app') }, ...[...THEMES, ...customThemeDefs()].map((d) => ({ value: d.id, label: d.label }))]} onChange={(v) => void save({ codeTheme: v })} />
+      <SettingRow setting="appearance.code-theme" label={t('Coding session theme')} desc={t('Give coding sessions their own theme, whatever the rest of the app uses. A pair follows the app between light and dark. Menus and dialogs keep the app theme.')}>
+        <Select label={t('Coding session theme')} value={settings.codeTheme && (isThemePair(settings.codeTheme) || themeById(settings.codeTheme).id === settings.codeTheme) ? settings.codeTheme : ''} options={[{ value: '', label: t('Same as the app') }, ...THEME_PAIRS.filter((p) => p.value !== 'pair:default').map((p) => ({ value: p.value, label: t('{v0} (light and dark)', { v0: p.label }) })), ...[...THEMES, ...customThemeDefs()].map((d) => ({ value: d.id, label: d.label }))]} onChange={(v) => void save({ codeTheme: v })} />
       </SettingRow>
     </Sec>
     </>

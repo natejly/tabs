@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test, deleteBotsItCreates, SHOWN_CHAT } from '../fixtures'
 import { openSessions } from '../stage'
 
-// The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest, an accent border while a file is dragged over, the same bottom-row order and the same metrics.
+// The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest (the coding tabs give theirs the theme's hairline), an accent border while a file is dragged over, the same bottom-row order and the same metrics.
 deleteBotsItCreates()
 // The worker can still be polling the previous synthetic session during page setup.
 
@@ -89,7 +89,7 @@ async function openCoding(page: Page, env: { url: string; token: string; throwaw
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   const toggle = page.getByTestId('ct-details-toggle')
   await expect(toggle).toBeVisible()
-  await expect(page.locator('.ct-head button')).toHaveCount(2)
+  await expect(page.locator('.ct-head .ct-actions button')).toHaveCount(3) // terminal, details, add to the panel; the title and switcher sit left of them
   if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
   await expect(page.getByTestId('code-details').getByTestId('ct-view-files')).toBeVisible()
   const panel = page.getByTestId('code-details')
@@ -103,7 +103,7 @@ async function openCoding(page: Page, env: { url: string; token: string; throwaw
   return page.getByTestId('ct-composer')
 }
 
-test('both composers: no border at rest, accent border on file drag, same row order and metrics', { annotation: { type: 'allow-console-error', description: 'status of 404' } }, async ({ page, env }, info) => {
+test('both composers: quiet at rest, accent border on file drag, same row order and metrics', { annotation: { type: 'allow-console-error', description: 'status of 404' } }, async ({ page, env }, info) => {
   test.setTimeout(120_000)
   const shots = process.env.UC_SHOTS
   const shot = async (name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}-${info.project.name}.png` }) }
@@ -160,10 +160,11 @@ test('both composers: no border at rest, accent border on file drag, same row or
   await circle(code.getByTestId('ct-stop'), 'coding stop')
   expect(Math.abs(codeH - botH), `empty heights equal (bot ${botH}, coding ${codeH})`).toBeLessThanOrEqual(1)
   await logo(code.getByTestId('ct-model'), codeModel, 'claude', 'coding')
-  expect(codeIdle.border, 'coding: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
+  const edge = await code.evaluate((el, token) => { const p = document.createElement('span'); p.style.color = `var(${token})`; el.append(p); const c = getComputedStyle(p).color; p.remove(); return c }, info.project.name.includes('light') ? '--border-strong' : '--border') // on white the box is lifted by the stronger edge
+  expect(codeIdle.border, 'coding: only the hairline at rest').toBe(edge)
   await code.evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.txt')); el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })) })
   await expect(code).toHaveClass(/dragging/)
-  await expect.poll(async () => (await look(code)).border, { message: 'coding: accent border while dragging' }).not.toMatch(/rgba\(0, 0, 0, 0\)/)
+  await expect.poll(async () => (await look(code)).border, { message: 'coding: accent border while dragging' }).not.toBe(edge)
   await shot('code-dragging')
   await code.evaluate((el) => el.dispatchEvent(new DragEvent('dragleave', { bubbles: true })))
   await expect(code.getByTestId('ct-stop')).toBeVisible() // running and empty: Stop takes the send button's place
@@ -187,7 +188,8 @@ test('both composers: no border at rest, accent border on file drag, same row or
   const send2 = await code.locator('.ct-send').boundingBox()
   expect(codeBar!.x + codeBar!.width - (send2!.x + send2!.width), 'send sits at the right edge').toBeLessThan(4)
 
-  for (const k of ['width', 'radius', 'padding', 'font', 'line'] as const) expect(codeIdle[k], `same ${k}`).toBe(botIdle[k])
+  for (const k of ['width', 'padding', 'font', 'line'] as const) expect(codeIdle[k], `same ${k}`).toBe(botIdle[k])
+  expect(codeIdle.radius, 'the coding box is a 16px card').toBe('16px')
   const cs = await sizes(code)
   for (const kind of ['cshell-icon', 'cshell-txt', 'cshell-send']) expect(new Set(cs.filter((x) => x.startsWith(kind))), kind).toEqual(new Set(bs.filter((x) => x.startsWith(kind))))
 })

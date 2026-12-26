@@ -9,7 +9,7 @@ const atLeast = (what: string, a: string, b: string, min: number): void => asser
 test('every theme has every token as a hex and a unique id', () => {
   assert.equal(new Set(THEME_IDS).size, THEMES.length)
   assert.deepEqual(THEME_IDS.slice(0, 3), ['dark', 'light', 'midnight'])
-  for (const id of ['cream', 'solarized-dark', 'nord', 'catppuccin-latte', 'high-contrast', 't3-chat', 't3-chat-dark', 'grove', 'ocean-dark', 'ember', 'iris-dark']) assert.ok(THEME_IDS.includes(id), `${id} is a theme`)
+  for (const id of ['cream', 'solarized-dark', 'nord', 'catppuccin-latte', 'high-contrast', 't3-code', 't3-code-dark', 't3-chat', 't3-chat-dark', 'grove', 'ocean-dark', 'ember', 'iris-dark']) assert.ok(THEME_IDS.includes(id), `${id} is a theme`)
   for (const th of THEMES) for (const k of THEME_TOKENS) assert.match(th.t[k], HEX, `${th.id}.${k}`)
   assert.equal(themeById('nope').id, 'dark')
 })

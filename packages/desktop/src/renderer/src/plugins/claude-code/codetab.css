@@ -1,0 +1,100 @@
+/* The coding tabs' look (docs/coding-orchestration.md): the Coding page and a session share one layout, the thread list at the left and the thread beside it.
+   Colours come from the coding theme's tokens (useCodeTheme.ts), so another theme keeps the layout. Loaded with useCodeTheme.ts, after tab.css and sessions.css. */
+.ct-shell { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.ct-threads.stage-panel { flex: 0 0 256px; min-width: 0; min-height: 0; }
+.stage-panel:has(> .ss) { padding: 0; }
+.stage-panel > .ss { box-sizing: border-box; padding: var(--s-4); background: var(--bg); position: relative; }
+.ss-list { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+
+/* ---- the thread list as a sidebar ---- */
+.ss[data-rail] { flex: 1 1 0; min-height: 0; height: 100%; padding: 0; gap: 0; }
+.ss[data-rail] > .ss-list { flex: 1 1 0; min-height: 0; max-width: none; margin: 0; padding: 0 var(--s-2) var(--s-2); gap: var(--s-1); overflow-y: auto; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
+.ss[data-rail] > .ss-pages { max-width: none; margin: 0; padding: var(--s-2); justify-content: flex-start; border-right: var(--hairline) solid var(--border); box-sizing: border-box; }
+.ss-pages > .ui-btn { color: var(--text-3); }
+.ss-railhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) 0 var(--s-2) var(--s-2); background: var(--bg); color: var(--text-3); }
+.ss-railhead .ss-search:not(#x) { flex: 1; min-width: 0; width: auto; margin: 0; }
+.ss-railhead > .ui-btn { flex: none; color: var(--text-3); }
+.ss[data-rail] .ss-group { gap: 2px; }
+.ss[data-rail] .list.compact:not(#x) { display: flex; flex-direction: column; gap: 2px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.ss[data-rail] .ss-tile:not(#x) { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; }
+.ss[data-rail] .ss-tile:not(#x):hover { background: var(--surface-hover); }
+.ss[data-rail] .ss-tile[data-current]:not(#x) { background: var(--surface-2); }
+.ss[data-rail] .ss-tile.ss-helper:not(#x) { padding-left: var(--s-3); }
+.ss[data-rail] .ss-row { padding: var(--s-2) 10px; border-radius: inherit; background: none; }
+.ss[data-rail] .ss-row .cs-dot { display: none; }
+.ss[data-rail] .ss-row[data-unread] .item-title { font-weight: 600; }
+.ss[data-rail] .ss-main { gap: 2px; }
+.ss[data-rail] .ss-tile + .ss-tile { border-top: 0; }
+.ss[data-rail] .list.compact > li + li::before { content: none; } /* no rules between threads, the gap parts them */
+.ss[data-rail] .ss-tile:is(:hover, :focus-within) .pane-row .hint:not(#x) { visibility: visible; }
+.ss[data-rail] .ss-tile:is(:hover, :focus-within) :is(.ss-rail-time, .ss-pill) { visibility: hidden; } /* the row's buttons take their place */
+.ss[data-rail] .ss-tile:hover .ss-main, .ss[data-rail] .ss-tile:focus-within .ss-main { padding-right: 0; }
+.ss[data-rail] .ss-main .item-title { font-size: var(--t-13); font-weight: 500; color: var(--text); }
+.ss[data-rail] .ss-line { gap: 6px; font-size: var(--t-12); color: var(--text-3); }
+.ss[data-rail] .ss-line > svg { flex: none; }
+.ss[data-rail] .ss-mark { width: 16px; height: 16px; border-radius: 4px; font-size: var(--t-11); }
+/* Snooze, settle and more take the time's place on hover; pin, unread and delete are in the row's menu. */
+.ss[data-rail] .ss-acts { top: var(--s-1); right: var(--s-1); transform: none; gap: 0; background: var(--surface-hover); }
+.ss[data-rail] .ss-tile[data-current] .ss-acts { background: var(--surface-2); }
+.ss[data-rail] .ss-acts > [data-testid='ss-unread'], .ss[data-rail] .ss-acts > [data-testid='ss-delete'], .ss[data-rail] .ss-acts > [aria-label^='Pin '], .ss[data-rail] .ss-acts > [aria-label^='Unpin '] { display: none; }
+.ss[data-rail] .ss-group:has(> .ss-head > .ss-settled) { margin-top: auto; }
+
+/* ---- the Coding page with room for both ---- */
+.ss[data-rail='page'] { display: grid; grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.ss[data-rail='page'] > .ss-list { grid-area: 1 / 1; }
+.ss[data-rail='page'] > .ss-pages { grid-area: 2 / 1; }
+.ss[data-rail='page'] > .ss-hero { grid-area: 1 / 2 / -1 / 2; }
+.ss[data-rail='page'] > .ss-hero, .ss[data-rail='page']:not([data-empty]) > .ss-hero { max-width: none; min-height: 0; padding: var(--s-6); justify-content: center; box-sizing: border-box; overflow-y: auto; }
+.ss[data-wide] > .ss-hero > .ncs { max-width: 672px; margin: 0 auto; }
+.ss > .ss-railtoggle:not(#x) { position: absolute; top: var(--s-2); left: var(--s-2); z-index: 2; width: auto; margin: 0; color: var(--text-3); }
+.ss[data-rail='page'] > .ss-railtoggle:not(#x) { left: calc(256px + var(--s-2)); }
+.ncs-headline { margin: 0 0 var(--s-4); font-size: var(--t-26); line-height: 34px; font-weight: 400; text-align: center; color: var(--text); text-wrap: balance; overflow-wrap: anywhere; }
+.ss[data-rail='page'] .ncs-context { order: 2; }
+.ss[data-rail='page'] .ncs > .ncs-card ~ * { order: 3; }
+.ss .ncs-card { background: var(--surface); }
+.ss .env-picker button[role='combobox']:not(#x) { height: 26px; min-height: 0; padding: 0 var(--s-2); border-color: transparent; border-radius: 8px; background: none; box-shadow: none; font-size: var(--t-13); color: var(--text-2); }
+.ss .env-picker button[role='combobox']:not(#x):hover { background: var(--surface-hover); color: var(--text); }
+
+/* ---- the thread ---- */
+.ct-head { align-items: center; gap: var(--s-2); min-height: 44px; box-sizing: border-box; }
+.ct-head > .ui-btn { flex: none; color: var(--text-3); }
+.ct-crumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: var(--t-13); }
+.ct-crumb .ss-mark { width: 16px; height: 16px; border-radius: 4px; font-size: var(--t-11); }
+.ct-crumb-proj { flex: 0 1 auto; min-width: 0; max-width: 40%; color: var(--text-3); }
+.ct-crumb-sep { color: var(--text-3); }
+.ct-crumb .ct-title { font-size: var(--t-13); font-weight: 500; }
+.ct .md h1, .ct .md h2, .ct .md h3 { margin: 20px 0 var(--s-2); font-weight: 600; line-height: 1.3; }
+.ct .md > :first-child { margin-top: 0; }
+.ct .md :not(pre) > code { border: var(--hairline) solid transparent; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); padding: .1em .35em; }
+.ct .md table { width: 100%; }
+.ct .md th, .ct .md td { padding: 7px var(--s-3) 7px 0; border: 0; border-bottom: var(--hairline) solid var(--border); background: none; vertical-align: top; }
+.ct .md tr:nth-child(even) td { background: none; }
+.ct .md th { font-weight: 500; }
+/* Code: a quiet card whose controls are icons. */
+.codeblock-head svg[data-icon='wrap'] { display: none; }
+.ct .codeblock-head svg[data-icon='wrap'] { display: block; }
+.ct .codeblock-head .cb-word, .ct .md-table-actions .cb-word { display: none; }
+.ct .md-table-actions .ui-btn { color: var(--text-3); }
+.ct .codeblock { border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); }
+.ct .codeblock-head { background: var(--surface); }
+.ct .codeblock-head .ui-btn { color: var(--text-3); }
+.ct .codeblock-head .ui-btn[aria-pressed='true'] { color: var(--text); }
+/* A finished turn keeps its actions and time under the reply. */
+.ct-msg-actions[data-end] { position: static; opacity: 1; margin: var(--s-1) 0 0 -6px; }
+.ct-msg-actions[data-end] .ui-btn { color: var(--text-3); }
+.ct-msg-actions[data-end] .ct-time { order: 9; }
+
+/* ---- the message box: a flat card, one filled button ---- */
+.ct-frame .ct-composer.cshell.cshell { background: var(--surface); border: var(--hairline) solid var(--border); border-radius: 16px; }
+html.glass .ct-frame .ct-composer.cshell.cshell.cshell-glass { background: var(--surface); border: var(--hairline) solid var(--border); border-radius: 16px; box-shadow: none; }
+html.glass .ct-frame .ct-composer.cshell.cshell.cshell-glass:focus-within { background: var(--surface); }
+html.glass .ct-frame .ct-composer.cshell.cshell.cshell-glass.dragging { border-color: var(--accent); }
+html.glass .ct-frame .ct-composer.cshell.cshell .cshell-icon.g-round { background: none; box-shadow: none; }
+html.glass .ct-frame .ct-composer.cshell.cshell .cshell-icon.g-round:hover:not(:disabled) { background: var(--surface-hover); }
+html.glass .ct-frame .ct-composer.cshell.cshell .cshell-send.g-round:not(#x) { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+/* Light: the box is the paper itself, lifted by its edge, not a grey card. */
+.ss[data-theme='light'] .ncs-card, .ct-frame[data-theme='light'] .ct-composer.cshell.cshell:not(.dragging) { background: var(--bg); border-color: var(--border-strong); }
+html.glass .ct-frame[data-theme='light'] .ct-composer.cshell.cshell.cshell-glass:not(.dragging) { background: var(--bg); border-color: var(--border-strong); }
+.ct-frame[data-theme='light'] .ct-bubble, .ss[data-theme='light'][data-rail] .ss-tile[data-current]:not(#x), .ss[data-theme='light'][data-rail] .ss-tile[data-current] .ss-acts { background: var(--surface); }
+/* The glass rim (ui/glass.css) would draw a second, brighter edge inside the box's own. */
+html.glass .ct-frame .ct-composer.cshell.cshell.g-capsule::after, html.glass .ct-frame .ct-composer .g-round::after { display: none; }

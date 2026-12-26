@@ -180,7 +180,7 @@ type Mention = { kind: 'repo'; id: string; label: string } | { kind: 'file'; pat
  * The coding start page's composer, in the Sessions panel (the file and `ncs-*` ids keep their New tab names). A context row (project, where it runs), the card
  * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode), and `/plan` for plan-first. Enter starts the session through the owner-only start route.
  */
-export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(item: OpenItem): void }) {
+export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Agent; /** The start screen: the question over the box, naming the project. */ headline?: boolean; onStarted(item: OpenItem): void }) {
   const { settings, navigate, agents, instance } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   // Engines, folders and computers come from the shared cache (lib/startCoding.ts): the box renders at once from what the app prefetched, and updates in place when the quiet refresh differs.
@@ -472,6 +472,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     : continuing ? [{ label: t('Current checkout'), desc: t('Continuing the most recent conversation runs where it was'), checked: true, onSelect: () => undefined }]
     : [...WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: !existingWt && w.value === workspace, onSelect: () => { setPickedWt(undefined); setWorkspace(w.value as 'new' | 'current') } })),
       ...(wts.length ? ['sep' as const, ...wts.map((w): MenuEntry => ({ label: w.branch ? `On ${w.branch}` : `In ${w.path.split('/').pop()}`, desc: `The existing worktree ${w.path}`, checked: existingWt?.path === w.path, onSelect: () => setPickedWt(w.path) }))] : [])]
+  const where = scratch ? 'Scratch folder' : plainOnly ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label
+  const computers = env.machines.length > 1 // one computer: the chip names it, and there is nothing to pick
   const plusItems: MenuEntry[] = [
     { label: t('Attach files…'), desc: t('Pictures, PDFs and text files'), icon: 'attach', onSelect: () => pickFile.current?.click() },
     { label: t('Mention a file or project'), shortcut: '@', onSelect: () => insertAt('@') },
@@ -483,9 +485,10 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const hasContent = !!text.trim()
   return (
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
+      {headline && <h2 className="ncs-headline" data-testid="ncs-headline">{scratch || !repo ? t('What should we build?') : t('What should we build in {v0}?', { v0: repo.label })}</h2>}
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plainOnly ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
+        <CtxChip icon={computers ? 'folder' : 'laptop'} name={`Workspace: ${where}`} text={computers ? where : machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
         {!scratch && !plain && !away && !existingWt && !continuing && workspace === 'new' && refs.length > 0 && (
           <CtxChip name={`Base branch: ${pickedBase ?? repo?.base ?? 'project default'}`} text={pickedBase ?? repo?.base ?? 'default'} items={[{ label: `Project default${repo?.base ? ` (${repo.base})` : ''}`, desc: t('The base set for this project'), checked: !pickedBase, onSelect: () => setBase(undefined) }, 'sep' as const, ...refs.slice(0, 40).map((r): MenuEntry => ({ label: r, checked: pickedBase === r, onSelect: () => setBase(r) }))]} />
         )}
@@ -495,7 +498,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label={t('Plan first is on. Turn off')} tip={t('Plan first, then wait for your approval. Click to turn off')} onClick={() => setPlan(false)}>{t('Plan first')}<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">{t('With {v0}', { v0: bots.find((a) => a.id === withBot)?.name ?? 'a Bot' })}</span>}
         <span className="grow" />
-        <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />
+        {computers && <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />}
       </div>
       <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}>
         {folder.dialog}
@@ -503,7 +506,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? t('Skills') : at ? t('Files and projects') : t('Commands')} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         {dictOn && <DictateStatus target={DICTATE_ID} />}
         {(() => { const field = (
-        <textarea ref={box} data-dictate aria-label={t('Coding request')} rows={2} value={text} maxLength={50_000} placeholder={t('Plan, Build, / for skills, @ for context')} disabled={busy}
+        <textarea ref={box} data-dictate aria-label={t('Coding request')} rows={2} value={text} maxLength={50_000} placeholder={t('Ask anything. @ files, $ skills, / commands')} disabled={busy}
           onChange={(e) => { fieldInput(fx.textarea, e); setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
