@@ -85,7 +85,7 @@ export function Chart({ p }: CP) {
   const tip = (i: number, off: ReadonlySet<number>): TipData => {
     if (pie) {
       const s = slicesOf(off).find((x) => x.i === i)
-      return { title: labels[i]!, rows: [{ color: color(i), name: series[0]!.name, value: s ? `${fmtNumber(s.v)} (${Math.round(s.frac * 1000) / 10}%)` : fmtNumber(series[0]!.values[i] ?? 0) }] }
+      return { title: labels[i]!, rows: [{ color: color(i), name: series[0]!.name, value: s ? `${fmtNumber(s.v)} (${Math.round(s.frac * 1000) / 10}%)` : series[0]!.values[i] === null ? t('No data') : fmtNumber(series[0]!.values[i]) }] }
     }
     return { title: labels[i]!, rows: series.flatMap((s, k) => (off.has(k) || s.values[i] === null ? [] : [{ color: color(k), name: s.name, value: fmtNumber(s.values[i]) }])) }
   }
