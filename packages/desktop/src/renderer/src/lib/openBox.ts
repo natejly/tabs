@@ -70,7 +70,8 @@ export function libFileOf(i: LibraryItem, fallbackBot: string): LibFile | undefi
   return { item, botId: i.agentId ?? fallbackBot, updatedAt: i.updatedAt ?? 0, type: libType(i), ...(i.external ? { url: i.external.url } : {}) }
 }
 /** What a Library item is, in a word. */
-export function libType(i: Pick<LibraryItem, 'kind' | 'title' | 'mime'>): string {
+export function libType(i: Pick<LibraryItem, 'kind' | 'title' | 'mime' | 'open'>): string {
+  if (i.open?.type === 'ui') return t('Widget')
   if (i.kind === 'canvas') return t('Canvas')
   if (i.kind === 'google') return /spreadsheet/.test(i.mime ?? '') ? t('Spreadsheet') : /presentation/.test(i.mime ?? '') ? t('Slides') : t('Document')
   const e = extOf(i.title)
