@@ -1,5 +1,7 @@
 import type { OwnerCounts, OwnerLoginInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
+import { notifyError } from '../../context'
+import { removeImported } from '../../lib/bookmarks'
 import { askConfirm } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
@@ -19,8 +21,8 @@ export function useOwnerData() {
   }, [api])
   useEffect(() => { reload() }, [reload])
   const removeAll = async (): Promise<boolean> => {
-    if (!api || !await askConfirm({ title: t('Remove imported Chrome data?'), body: 'Removes the imported cookies from Tabs, and the saved passwords, bookmarks and history. Your Chrome profile is not touched.', confirmLabel: t('Remove'), danger: true })) return false
-    await api.removeAll(); reload(); return true
+    if (!api || !await askConfirm({ title: t('Remove imported Chrome data?'), body: t('Removes the imported cookies from Tabs, and the saved passwords, bookmarks and history. The browser they came from is not touched.'), confirmLabel: t('Remove'), danger: true })) return false
+    await api.removeAll(); await removeImported().catch(notifyError); reload(); return true
   }
   const clearHistory = async () => {
     if (!api || !await askConfirm({ title: t('Clear browsing history?'), body: 'Removes every visited page, imported or browsed here. Bookmarks stay.', confirmLabel: t('Clear'), danger: true })) return
