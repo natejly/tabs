@@ -4,6 +4,7 @@ import type { Context } from 'hono'
 import { RELAYED_PHONE_HEADER } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { age, allowedRoutes, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { instanceName } from '../../instance.js'
@@ -13,14 +14,19 @@ import { machineLabel } from './machines.js'
 // Another computer's own Tabs server owns the sessions started on it. This server links to it (a paired token, owner grant, scope `code`) and acts as a control plane:
 // it lists, starts, watches, steers, approves and stops those sessions THROUGH that server. Nothing of this server's provider credentials or logins is ever sent; the session uses the other computer's own.
 
-export interface PeerRow { id: string; name: string; url: string; tokenSealed: string; deviceId?: string; scope?: string; /** `machine` was set by the daemon that offered the link: what the other server calls its own computer does not replace it. */ bound?: true; pairedAt: number; lastOkAt?: number; machine?: { id: string; label: string; platform: Platform } }
+export interface PeerRow { id: string; name: string; /** The address the owner linked it at. */ url: string; /** Its other addresses, as it reported them. */ urls?: string[]; /** The address that answered last: tried first. */ route?: string; /** It has proved itself once (linkproof.ts), so an address that cannot is not it. */ proven?: true; tokenSealed: string; deviceId?: string; scope?: string; /** `machine` was set by the daemon that offered the link: what the other server calls its own computer does not replace it. */ bound?: true; pairedAt: number; lastOkAt?: number; machine?: { id: string; label: string; platform: Platform } }
 const rows = (ctx: Ctx) => ctx.store<PeerRow>('claude_code_peers')
 
 export const PEER_PREFIX = 'peer:'
 const SOFT_MS = 4000 // a list is reused this long: the Sessions panel polls every 4 s
 const LIVE_MS = 5000
 
-interface Seen { at: number; online: boolean; error?: string; sessions: CodeSession[] }
+const FIRST_LIST_MS = 1500 // how long a list waits for a linked computer before showing what it knew
+const RETRY_MS = [5000, 10_000, 20_000, 40_000, 60_000] // an offline computer is asked again after this long, a little jittered
+const VERIFIED_MS = 60_000 // an address that proved itself is used this long before it is asked again
+const LEARN_MS = 10 * 60_000
+
+interface Seen { at: number; online: boolean; error?: string; sessions: CodeSession[]; /** Failed in a row. */ fails?: number; /** Offline: not asked again before this, except by the owner. */ nextAt?: number }
 const seen = new CtxWeakMap<Map<string, Seen>>()
 const cache = (ctx: Ctx) => seen.get(ctx) ?? (seen.set(ctx, new Map()), seen.get(ctx)!)
 const owners = new CtxWeakMap<Map<string, string>>() // session id -> peer id, from the last lists
@@ -43,54 +49,117 @@ const tokenOf = (ctx: Ctx, p: PeerRow): string => open(ctx.cfg.dataRoot, p.token
 export const listPeerRows = (ctx: Ctx): PeerRow[] => rows(ctx).list()
 export const peerById = (ctx: Ctx, id: string | undefined): PeerRow | undefined => (id ? rows(ctx).get(id) : undefined)
 
-/** One request to a linked server with its own token. Never throws: a failure is `{ ok: false }` with a plain reason. */
-async function call(ctx: Ctx, p: PeerRow, path: string, init: RequestInit = {}, ms = 8000): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('authorization', `Bearer ${tokenOf(ctx, p)}`)
-  return fetch(p.url + path, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(ms) })
+interface Link { route?: { url: string; at: number }; finding?: Promise<string>; asking?: Promise<Seen>; learnedAt?: number }
+const links = new CtxWeakMap<Map<string, Link>>()
+const linkOf = (ctx: Ctx, id: string): Link => { const m = links.get(ctx) ?? (links.set(ctx, new Map()), links.get(ctx)!); return m.get(id) ?? (m.set(id, {}), m.get(id)!) }
+/** Writes to a link that still exists: a request that was under way when the owner unlinked it must not bring it back. */
+const patchRow = (ctx: Ctx, id: string, patch: Partial<PeerRow>): PeerRow | undefined => { const cur = rows(ctx).get(id); return cur && rows(ctx).put({ ...cur, ...patch }) }
+
+/** No address may be used right now. `dropped`: the server is there but does not know this link any more. */
+class NoRoute extends Error { constructor(message: string, readonly dropped = false) { super(message) } }
+
+/** The address to use for `p`: one that proved it is that server, the last good one first. The token goes nowhere else. */
+function routeOf(ctx: Ctx, p: PeerRow): Promise<string> {
+  const l = linkOf(ctx, p.id)
+  if (l.route && age(l.route.at) < VERIFIED_MS) return Promise.resolve(l.route.url)
+  return (l.finding ??= findRoute(ctx, rows(ctx).get(p.id) ?? p).then((url) => { l.route = { url, at: Date.now() }; return url }).finally(() => { l.finding = undefined }))
+}
+async function findRoute(ctx: Ctx, p: PeerRow): Promise<string> {
+  const token = tokenOf(ctx, p), [first, ...rest] = allowedRoutes(p.url, [p.route, p.url, ...(p.urls ?? [])], isPeerUrl)
+  const ask = async (u: string) => ({ u, is: await askProof(u, token) })
+  const usable = (r: { u: string; is: string }) => r.is === 'yes' || (r.is === 'old' && !p.proven && r.u === p.url) // a server from before the proof: only where the owner linked it
+  const got = first ? [await ask(first)] : []
+  if (!got.some(usable)) got.push(...(await Promise.all(rest.map(ask))))
+  const hit = got.find((r) => r.is === 'yes') ?? got.find(usable)
+  if (hit) {
+    if (hit.u !== (p.route ?? p.url)) ctx.audit.log('peer_address_changed', undefined, { peerId: p.id, name: p.name, url: hit.u })
+    if (hit.u !== (p.route ?? p.url) || (hit.is === 'yes' && !p.proven)) patchRow(ctx, p.id, { route: hit.u, ...(hit.is === 'yes' ? { proven: true } : {}) })
+    return hit.u
+  }
+  // With an address silent, the one that did not know the link may be another server there: keep the list.
+  if (got.some((r) => r.is === 'unknown')) throw new NoRoute(`${p.name} no longer accepts this link. Link it again.`, !got.some((r) => r.is === 'down'))
+  if (got.some((r) => r.is !== 'down')) throw new NoRoute(`Something else answers at ${p.name}'s address, so nothing was sent to it.`)
+  throw new NoRoute(`${p.name} is not reachable`)
 }
 
-const reasonOf = (e: unknown, name: string): string => (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError') ? `${name} did not answer` : `${name} is not reachable`)
+/** One request to a linked server with its own token, at an address that proved it is that server. Throws when there is none or it does not answer. */
+async function call(ctx: Ctx, p: PeerRow, path: string, init: RequestInit = {}, ms = 8000): Promise<Response> {
+  const url = await routeOf(ctx, p)
+  const headers = new Headers(init.headers)
+  headers.set('authorization', `Bearer ${tokenOf(ctx, p)}`)
+  try { return await fetch(url + path, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(ms) }) } catch (e) { linkOf(ctx, p.id).route = undefined; throw e } // the next request looks for the address again
+}
 
-/** Refresh one peer's session list (and the machine it runs on). Failures keep the last list and mark it offline. */
-async function refresh(ctx: Ctx, p: PeerRow): Promise<Seen> {
-  const prev = cache(ctx).get(p.id)
+const reasonOf = (e: unknown, name: string): string => (e instanceof NoRoute ? e.message : e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError') ? `${name} did not answer` : `${name} is not reachable`)
+
+/** Offline: the last list stays, and it is asked again later and later (up to a minute apart). */
+function down(ctx: Ctx, p: PeerRow, e: unknown): Seen {
+  const prev = cache(ctx).get(p.id), fails = (prev?.online ? 0 : prev?.fails ?? 0) + 1
+  const s: Seen = { at: Date.now(), online: false, error: reasonOf(e, p.name), sessions: e instanceof NoRoute && e.dropped ? [] : prev?.sessions ?? [], fails, nextAt: Date.now() + RETRY_MS[Math.min(fails, RETRY_MS.length) - 1]! * (0.8 + Math.random() * 0.4) }
+  if (peerById(ctx, p.id)) cache(ctx).set(p.id, s)
+  return s
+}
+
+/** Refresh one peer's session list (and the machine it runs on). Failures keep the last list and mark it offline. One request at a time per peer. */
+const refresh = (ctx: Ctx, p: PeerRow): Promise<Seen> => { const l = linkOf(ctx, p.id); return (l.asking ??= ask(ctx, p).finally(() => { l.asking = undefined })) }
+async function ask(ctx: Ctx, p: PeerRow): Promise<Seen> {
   try {
     const r = await call(ctx, p, '/api/claude-code/sessions')
-    if (r.status === 401 || r.status === 403) { const s = { at: Date.now(), online: false, error: `${p.name} no longer accepts this link. Link it again.`, sessions: [] }; cache(ctx).set(p.id, s); return s }
+    if (r.status === 401 || r.status === 403) throw new NoRoute(`${p.name} no longer accepts this link. Link it again.`, true)
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const list = (await r.json()) as CodeSession[]
     const s: Seen = { at: Date.now(), online: true, sessions: Array.isArray(list) ? list.filter((x) => !x.peer) : [] }
+    if (!patchRow(ctx, p.id, { lastOkAt: Date.now() })) return s // unlinked meanwhile
     cache(ctx).set(p.id, s)
     for (const x of s.sessions) ownerMap(ctx).set(x.id, p.id)
-    if (!p.machine || Date.now() - (p.lastOkAt ?? 0) > 60_000) void learnMachine(ctx, p).catch(() => {})
-    else rows(ctx).put({ ...p, lastOkAt: Date.now() })
+    const l = linkOf(ctx, p.id)
+    if (age(l.learnedAt ?? 0) > LEARN_MS) { l.learnedAt = Date.now(); void learn(ctx, p).catch(() => { l.learnedAt = undefined }) }
     return s
-  } catch (e) {
-    const s: Seen = { at: Date.now(), online: false, error: reasonOf(e, p.name), sessions: prev?.sessions ?? [] }
-    cache(ctx).set(p.id, s)
-    return s
-  }
+  } catch (e) { return down(ctx, p, e) }
 }
 
-/** The peer server's own computer (its machine row), so a daemon row for the same computer here can be linked to it. */
-async function learnMachine(ctx: Ctx, p: PeerRow): Promise<void> {
+/** What the peer says about itself: its other addresses, for when this one stops working, and its own computer (its machine row), so a daemon row for the same computer here can be linked to it. */
+async function learn(ctx: Ctx, p: PeerRow): Promise<void> {
+  const info = await call(ctx, p, '/api/instance').then((x) => (x.ok ? (x.json() as Promise<{ addresses?: unknown }>) : null)).catch(() => null)
+  const urls = (Array.isArray(info?.addresses) ? info.addresses : []).filter((u): u is string => typeof u === 'string' && u.length <= 500 && isPeerUrl(u) && !LOOPBACK.has(new URL(u).hostname)).slice(0, 8).map(canon)
+  if (urls.length) patchRow(ctx, p.id, { urls: allowedRoutes(p.url, urls, isPeerUrl) })
   const r = await call(ctx, p, '/api/claude-code/machines')
   if (!r.ok) return
   const m = ((await r.json()) as { machines?: CodeMachine[] }).machines?.find((x) => x.server)
-  const cur = rows(ctx).get(p.id)
-  if (!cur) return
-  rows(ctx).put({ ...cur, lastOkAt: Date.now(), ...(m && !cur.bound ? { machine: { id: m.id, label: m.label, platform: m.platform } } : {}) })
+  if (m && !rows(ctx).get(p.id)?.bound) patchRow(ctx, p.id, { machine: { id: m.id, label: m.label, platform: m.platform } })
 }
 
-async function fresh(ctx: Ctx, maxAge: number): Promise<{ p: PeerRow; s: Seen }[]> {
-  return Promise.all(rows(ctx).list().map(async (p) => { const c = cache(ctx).get(p.id); return { p, s: c && Date.now() - c.at < maxAge ? c : await refresh(ctx, p) } }))
+/** Every peer's list, asked again when older than `maxAge`. An offline one waits its turn (`nextAt`). With `waitMs`, one that is slow to answer gives what it last had: a sleeping computer never holds the others up. */
+async function fresh(ctx: Ctx, maxAge: number, waitMs?: number): Promise<{ p: PeerRow; s: Seen }[]> {
+  return Promise.all(rows(ctx).list().map(async (p) => {
+    const c = cache(ctx).get(p.id), old = c ? age(c.at) : Infinity
+    if (c && old !== Infinity && (old < maxAge || Date.now() < (c.nextAt ?? 0))) return { p, s: c }
+    const next = refresh(ctx, p)
+    if (waitMs === undefined) return { p, s: await next }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<Seen>((res) => { timer = setTimeout(() => res(cache(ctx).get(p.id) ?? { at: 0, online: false, sessions: [] }), waitMs) })
+    return { p, s: await Promise.race([next, late]).finally(() => clearTimeout(timer)) }
+  }))
+}
+
+/** The owner asks again now: forget the wait and the address, and look for it afresh. */
+export async function retryPeer(ctx: Ctx, id: string): Promise<PeerRow> {
+  const p = peerById(ctx, id)
+  if (!p) throw new HttpError(404, 'No such linked server')
+  wake(ctx, id)
+  await refresh(ctx, p)
+  return peerById(ctx, id) ?? p
+}
+function wake(ctx: Ctx, id: string): void {
+  const c = cache(ctx).get(id)
+  if (c?.nextAt) cache(ctx).set(id, { ...c, nextAt: undefined, fails: 0 })
+  linkOf(ctx, id).route = undefined
 }
 
 /** Every linked server's sessions, tagged with who owns them. */
 export async function peerSessions(ctx: Ctx): Promise<CodeSession[]> {
   const out: CodeSession[] = []
-  for (const { p, s } of await fresh(ctx, SOFT_MS)) for (const x of s.sessions) out.push({ ...x, peer: { id: p.id, label: p.name, online: s.online }, machineLabel: x.machineLabel ?? p.machine?.label ?? p.name })
+  for (const { p, s } of await fresh(ctx, SOFT_MS, FIRST_LIST_MS)) for (const x of s.sessions) out.push({ ...x, peer: { id: p.id, label: p.name, online: s.online }, machineLabel: x.machineLabel ?? p.machine?.label ?? p.name })
   return out
 }
 
@@ -124,12 +193,18 @@ export function peerMachines(ctx: Ctx): { peer: PeerRow; id: string; online: boo
 
 export const peerView = (ctx: Ctx, p: PeerRow): CodePeer => {
   const c = cache(ctx).get(p.id)
-  return { id: p.id, name: p.name, url: p.url, online: c?.online ?? false, pairedAt: p.pairedAt, ...(p.lastOkAt ? { lastOkAt: p.lastOkAt } : {}), ...(c?.error ? { error: c.error } : {}), ...(p.machine ? { machineId: p.machine.id, machineLabel: p.machine.label } : {}), ...(c ? { sessions: c.sessions.length } : {}) }
+  return { id: p.id, name: p.name, url: p.url, online: c?.online ?? false, pairedAt: p.pairedAt, ...(p.lastOkAt ? { lastOkAt: p.lastOkAt } : {}), ...(c?.error ? { error: c.error } : {}), ...(p.route && p.route !== p.url ? { route: p.route } : {}), ...(p.machine ? { machineId: p.machine.id, machineLabel: p.machine.label } : {}), ...(c ? { sessions: c.sessions.length } : {}) }
 }
 
 /** Keeps the peers' online state fresh even when no client is looking (the machine picker reads it synchronously). */
 export function watchPeers(ctx: Ctx): () => void {
-  const t = setInterval(() => { if (rows(ctx).list().length) void fresh(ctx, LIVE_MS - 1000).catch(() => {}) }, LIVE_MS)
+  let last = Date.now()
+  const t = setInterval(() => {
+    const slept = Date.now() - last > LIVE_MS * 4
+    last = Date.now()
+    if (slept) for (const p of rows(ctx).list()) wake(ctx, p.id) // this computer was asleep: every address and wait is from before
+    if (rows(ctx).list().length) void fresh(ctx, LIVE_MS - 1000).catch(() => {})
+  }, LIVE_MS)
   t.unref()
   void fresh(ctx, 0).catch(() => {})
   return () => clearInterval(t)
@@ -150,10 +225,12 @@ export async function pairPeer(ctx: Ctx, input: { url: string; code: string; nam
     const inst = await fetch(`${url}/api/instance`, { headers: { authorization: `Bearer ${j.deviceToken}` }, signal: AbortSignal.timeout(5000) }).then((x) => x.json() as Promise<{ name?: string }>).catch(() => null)
     name = (inst?.name ?? new URL(url).hostname).slice(0, 60)
   }
-  const prev = rows(ctx).list().find((p) => canon(p.url) === url)
+  const all = rows(ctx).list() // the same computer linked again, perhaps at another of its addresses
+  const prev = all.find((p) => canon(p.url) === url) ?? all.find((p) => p.route === url || p.urls?.includes(url))
   const row: PeerRow = { id: prev?.id ?? uid(), name, url, tokenSealed: seal(ctx.cfg.dataRoot, j.deviceToken), deviceId: j.deviceId, ...(j.scope ? { scope: j.scope } : {}), pairedAt: Date.now() }
   rows(ctx).put(row)
   cache(ctx).delete(row.id)
+  Object.assign(linkOf(ctx, row.id), { route: undefined, learnedAt: undefined })
   ctx.audit.log('peer_linked', undefined, { peerId: row.id, name, url, scope: j.scope ?? 'full', by }) // never the token or code
   await refresh(ctx, row)
   return rows(ctx).get(row.id) ?? row
@@ -167,6 +244,7 @@ export async function unlinkPeer(ctx: Ctx, id: string, by: string): Promise<void
   try { revoked = (await call(ctx, p, '/api/devices/me', { method: 'DELETE' }, 5000)).ok } catch { /* offline: the other server's owner can revoke it in Settings > Devices */ }
   rows(ctx).del(id)
   cache(ctx).delete(id)
+  links.get(ctx)?.delete(id)
   for (const [sid, pid] of ownerMap(ctx)) if (pid === id) ownerMap(ctx).delete(sid)
   ctx.audit.log('peer_unlinked', undefined, { peerId: id, name: p.name, revokedThere: revoked, by })
 }
@@ -189,12 +267,11 @@ export async function relay(ctx: Ctx, p: PeerRow, c: Context, path: string, opts
     const out = new Headers()
     for (const h of BACK) { const v = r.headers.get(h); if (v) out.set(h, v) }
     const s = cache(ctx).get(p.id)
-    if (s && !s.online) cache(ctx).set(p.id, { ...s, online: true, error: undefined })
+    if (s && !s.online) cache(ctx).set(p.id, { at: 0, online: true, sessions: s.sessions }) // it is back: the next list is read fresh
     return new Response(r.status === 204 || r.status === 304 ? null : r.body, { status: r.status, headers: out })
   } catch (e) {
     if (c.req.raw.signal.aborted) return new Response(null, { status: 499 })
-    const s = cache(ctx).get(p.id)
-    cache(ctx).set(p.id, { at: Date.now(), online: false, error: reasonOf(e, p.name), sessions: s?.sessions ?? [] })
+    down(ctx, p, e)
     return c.json({ error: 'peer_offline', message: `${p.name} is offline, so this session cannot be reached right now. It keeps running there.`, detail: errMsg(e).slice(0, 120) }, 502)
   }
 }
@@ -219,14 +296,17 @@ export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknow
   const body = (await r.json().catch(() => ({}))) as { id?: string; error?: string; message?: string }
   if (r.ok && body.id) {
     ownerMap(ctx).set(body.id, p.id)
-    cache(ctx).delete(p.id) // the next list shows it at once
+    forgetPeerList(ctx, p.id) // the next list shows it at once
     ctx.audit.log('peer_session_started', body.id, { peerId: p.id, name: p.name, by }) // never the prompt
   } else if (!r.ok) body.message = body.message ?? body.error
   return { status: r.status, body }
 }
 
-/** The next list from this linked server is read fresh (after a change made through it). */
-export const forgetPeerList = (ctx: Ctx, peerId: string): void => void cache(ctx).delete(peerId)
+/** The next list from this linked server is read fresh (after a change made through it). The old one is kept in case it cannot be read. */
+export function forgetPeerList(ctx: Ctx, peerId: string): void {
+  const c = cache(ctx).get(peerId)
+  if (c) cache(ctx).set(peerId, { ...c, at: 0, nextAt: undefined })
+}
 
 /** Say which computer a link stands for (a link made through a daemon is for that daemon's computer). */
 export function setPeerMachine(ctx: Ctx, id: string, machine: { id: string; label: string; platform: Platform }): PeerRow {

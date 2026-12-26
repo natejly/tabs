@@ -13,7 +13,7 @@ import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
-import { dropLinkedPeers, meshRoutes, notifyRevoked, startMesh } from './mesh.js'
+import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
@@ -226,7 +226,7 @@ function routes(app: Hono, ctx: Ctx): void {
   meshRoutes(app, ctx)
   tunnelRoutes(app, ctx) // linked servers' dev-server ports: list, tunnel and forward to localhost (off by default on the host: boathouse-browser > portForwarding)
   // What this server is (its name, platform and zone), so clients say "sliger-ubuntu" instead of "this Mac". Any signed-in client may ask.
-  app.get('/api/instance', (c) => c.json(instanceInfo(ctx.settings.get().instanceName)))
+  app.get('/api/instance', async (c) => c.json({ ...instanceInfo(ctx.settings.get().instanceName), ...((c.get('principal' as never) as Principal | undefined)?.kind === 'owner' ? { addresses: await selfAddresses(ctx) } : {}) }))
   app.use('/api/bind', ownerOnly)
   app.get('/api/bind', (c) => c.json(bindView(ctx)))
   app.put('/api/bind', async (c) => {
