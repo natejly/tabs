@@ -51,12 +51,14 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const all = modelChoices(eng, eng === 'claude-code' ? caps : null, models) // every model there is: effort lookups and the Favorites and Hide lists use it
   const fav = settings.codeModelFavorites ?? [], hid = settings.codeModelHidden ?? []
   const list = arrangeModels(all, { favorites: fav, hidden: hid, custom: settings.codeCustomModels }, model)
-  const switchable = CAN_SWITCH.has(eng) && !!s.live
-  const modelText = modelLabel(model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
+  const own = eng === 'acp' ? s.agentOptions ?? [] : [] // what an ACP agent listed for this session
+  const switchable = (CAN_SWITCH.has(eng) || own.length > 0) && !!s.live
+  const ownText = own.map((o) => o.values.find((v) => v.id === o.current)?.label).filter(Boolean).join(' · ')
+  const modelText = ownText || modelLabel(model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
   const bars = settings.codeEffortDisplay === 'bars'
   const effortText = bars && effort ? effortBars(effort) : EFFORTS.find((e) => e.value === effort)?.label
   const text = [modelText, effortText].filter(Boolean).join(' · ')
-  const set = async (b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }) => {
+  const set = async (b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean; option?: { id: string; value: string } }) => {
     setNote(''); setErr('')
     if (b.model) setPickedModel(b.model)
     try {
@@ -76,11 +78,11 @@ export function ModelChip({ s }: { s: CodeSession }) {
   useEffect(() => { if (view !== 'model') return; let live = true; void codeApi.engines().then((l) => { if (live) setRail(l.map((e) => ({ id: e.id, label: e.label, ready: e.ready, ...(e.hint ? { hint: e.hint } : {}), models: e.models.map((m) => ({ id: m.id, label: m.label })) }))) }).catch(() => undefined); return () => { live = false } }, [view])
   useEffect(() => { // the session tab's keys (keys.ts) reach the chip as events
     const el = btn.current; if (!el) return
-    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (!switchable) return; if (d === 'model' || d === 'effort') setView(d); else if (d === 'effort+') stepEffort(1); else if (d === 'effort-') stepEffort(-1) }
+    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (!switchable) return; if (own.length) { if (d === 'model' || d === 'effort') setView('menu') } else if (d === 'model' || d === 'effort') setView(d); else if (d === 'effort+') stepEffort(1); else if (d === 'effort-') stepEffort(-1) }
     el.addEventListener('ct-open', on); return () => el.removeEventListener('ct-open', on)
   })
   const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
-  const items: MenuEntry[] = [
+  const items: MenuEntry[] = own.length ? own.map((o) => ({ label: `${o.name} \u00b7 ${o.values.find((v) => v.id === o.current)?.label ?? o.current}`, sub: o.values.map((v) => ({ label: v.label, checked: v.id === o.current, onSelect: () => void set({ option: { id: o.id, value: v.id } }) })) })) : [
     { label: `Model \u00b7 ${modelLabel(model, list) || 'Default'}`, shortcut: mac ? '⌘⇧K' : 'Ctrl+Shift+K', onSelect: () => setView('model'), keepOpen: true },
     { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: efforts.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
     ...(fastOk ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !s.fast, onSelect: () => void set({ fast: false }) }, { label: eng === 'codex' ? 'Fast (priority tier)' : 'Fast mode', checked: !!s.fast, onSelect: () => void set({ fast: true }) }] }] : []),

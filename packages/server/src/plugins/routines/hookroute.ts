@@ -4,7 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { deliver, logDelivery } from './hookrules.js'
 import { admit, hookClock, MAX_BODY, refuse, type Refusal } from './hookgate.js'
 
-async function readCapped(req: Request, max: number): Promise<string | null> {
+export async function readCapped(req: Request, max: number): Promise<string | null> {
   const reader = req.body?.getReader()
   if (!reader) return ''
   const chunks: Uint8Array[] = []

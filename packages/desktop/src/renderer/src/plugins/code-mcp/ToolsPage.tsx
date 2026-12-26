@@ -195,6 +195,7 @@ export function ToolsPage() {
     <>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <Sec title={t('Coding sessions')} setting="tools.share">
+        <p className="hint">{t('Claude Code and Codex get the servers you approve. Other agents (ACP, such as OpenCode) get only those with no saved key or variable; URL servers with a key reach them through the MCP gateway in Settings > Labs. Cursor and Grok get none, because Tabs cannot check their calls to them.')}</p>
         <SettingRow label={t('Share MCP servers with coding sessions')} desc={t('Off by default. When on, sessions get the servers you approve below, next to the Tabs one. Each call still asks while a session is in Normal mode.')}>
           <Switch checked={share} label={t('Share MCP servers with coding sessions')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
         </SettingRow>
