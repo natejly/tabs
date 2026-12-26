@@ -197,40 +197,6 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .stage-toast .stage-toast-open { flex: none; height: 36px; padding: 0 18px; border: 0; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-fg); font-weight: 500; }
 .stage-toast .stage-toast-open:hover { background: var(--accent-hover); }
 
-/* The New tab page (NewTabPage.tsx). The column fills a split panel and stops at 760px when the panel is wide; the Library grid is one column below 560px. */
-.ntp { container-type: inline-size; height: 100%; overflow-y: auto; background: var(--bg); padding: 72px var(--s-4) var(--s-6); }
-.ntp-col { max-width: 600px; margin: 0 auto; }
-.ntp-sec { margin-top: var(--s-6); }
-.ntp-head { display: flex; align-items: center; height: 28px; margin-bottom: var(--s-1); padding: 0 10px; }
-.ntp-head h3 { margin: 0; font-size: var(--t-17); font-weight: 600; color: var(--text-2); }
-/* A clickable heading (Library): same look as the others plus a chevron that nudges on hover. */
-.ntp-head-btn { display: inline-flex; align-items: center; gap: var(--s-1); margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: inherit; }
-.ntp-head-btn h3 { color: inherit; }
-.ntp-head-btn svg { transition: transform var(--dur-1) var(--ease); }
-.ntp-head-btn:hover { background: var(--surface); color: var(--text); }
-.ntp-head-btn:hover svg { transform: translateX(2px); }
-.ntp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--s-2); padding-top: 6px; }
-.ntp-tile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 4px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-2); font: inherit; font-size: var(--t-12); }
-.ntp-tile > .truncate { max-width: 100%; padding: 0 4px; }
-.ntp-tile.sel { background: var(--surface); }
-.ntp-tile-ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-md); overflow: hidden; }
-.ntp-tile-ico .favicon { border-radius: var(--radius-md); }
-.ntp-row { display: flex; align-items: center; gap: var(--s-3); height: 30px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--t-15); color: var(--text); }
-.ntp-row.sel { background: var(--surface); }
-.ntp-ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
-.ntp-text { flex: 1; min-width: 0; display: flex; font-size: var(--t-15); color: var(--text); }
-.ntp-text.inline { align-items: baseline; gap: var(--s-2); }
-.ntp-text.inline > .truncate:first-child { flex: none; max-width: 70%; }
-.ntp-sub { font-size: var(--t-13); color: var(--text-3); min-width: 0; }
-.ntp-sel-hint { flex: none; }
-.ntp-alias { flex: none; margin-left: auto; font-size: var(--t-13); color: var(--text-3); white-space: nowrap; }
-.ntp-alias + .ntp-age { margin-left: var(--s-3); }
-.ntp-age { flex: none; margin-left: auto; font-size: var(--t-13); color: var(--text-3); white-space: nowrap; display: inline-flex; align-items: center; }
-.ntp-live { width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--ok); }
-.ntp-ent { flex: none; font: inherit; font-size: var(--t-13); color: var(--text-3); background: none; border: 0; padding: 0; }
-.ntp-hint { margin: 0; padding: 0 10px; font-size: var(--t-13); color: var(--text-3); }
-.ntp-none { text-align: center; color: var(--text-3); font-size: var(--t-13); }
-
 .chat-stage[data-full] .stage-toast { left: auto; right: var(--s-3); }
 .chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
 
@@ -282,15 +248,6 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 /* The expand/collapse button floats over the chat window's top-right: the transcript starts below it, so it never covers the first bubble. */
 .cs-chat.strip .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }
 
-/* The Library section: preview tiles (thumbnail, then the name), about eight in one or two rows. */
-.ntp-prevs { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: var(--s-3); padding-top: 6px; }
-.ntp-prev { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-2); font: inherit; font-size: var(--t-12); text-align: left; }
-.ntp-prev > .truncate { max-width: 100%; padding: 0 2px; }
-.ntp-prev.sel, .ntp-prev:hover { background: var(--surface); }
-.ntp-prev .file-thumb.large { border-radius: var(--radius-md); }
-.ntp-prev .file-thumb-icon { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-3); }
-.ntp-prev .file-thumb-icon svg { width: 32px; height: 32px; }
-.ntp-prev .file-thumb-tag { display: none; }
 
 /* Full: a glass tab on the chat's edge (right, or left with the chat there), low in the window: hover brings the chat out, a click toggles the window. Avatar only. */
 .chat-edge { position: absolute; bottom: 96px; right: 0; z-index: 5; width: 40px; height: 72px; padding: 0; display: flex; align-items: center; justify-content: center; border: var(--hairline) solid var(--border-strong); border-right: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); box-shadow: var(--shadow-2); color: var(--text); transition: opacity var(--dur-hover) var(--ease-out), width var(--dur-hover) var(--ease-out); } /* width is fine here: absolutely placed, so only the tab itself lays out */

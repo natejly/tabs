@@ -132,20 +132,20 @@ html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full scree
 html:not([data-mac]) { --rail-btn-x: 22px; } /* no lights: the 32px toggle is centred over the 76px rail's tiles */
 html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
-.window-row { flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--s-2) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
+.window-row { --row-end: var(--s-2); /* what the row keeps clear at its right: the panel's margin, or the system's window buttons */ flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--row-end) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }
 #top-rail-slot > .top-rail { flex: 1; min-width: 0; }
 .app-body { flex: 1; min-height: 0; display: flex; }
 /* Windows/Linux: the system buttons sit over the right end of the row (titleBarOverlay). */
-html:not(.darwin) .window-row { padding-right: max(var(--s-2), calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%) + var(--s-2))); }
+html:not(.darwin) .window-row { --row-end: max(var(--s-2), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-2))); }
 /* A see-through Linux window has no system buttons: ours, at GNOME's size (24px circles, 13px apart). */
-html:not(.darwin) .window-row:has(.win-ctl) { padding-right: 122px; }
+html:not(.darwin) .window-row:has(.win-ctl) { --row-end: 122px; }
 .win-ctl { position: absolute; z-index: 8; right: 9px; top: calc(var(--top-rail-cy) - 12px); display: flex; gap: 13px; -webkit-app-region: no-drag; }
 .win-ctl button { -webkit-app-region: no-drag; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-full); display: grid; place-items: center; color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); transition: background var(--dur-hover) var(--ease-out); }
 .win-ctl button:hover { background: color-mix(in srgb, var(--text) 18%, transparent); }
 .win-ctl button:active { background: color-mix(in srgb, var(--text) 26%, transparent); }
 .win-ctl svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.2; }
-html.inactive .win-ctl button { opacity: .6; }
+html.inactive .win-ctl button { color: var(--label-3); }
 .rail-reveal { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
 .rail-reveal svg { transform: scaleX(-1); } /* the icon's bar sits on the sidebar's side (left) */
 .rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }

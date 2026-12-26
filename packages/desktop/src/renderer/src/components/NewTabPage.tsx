@@ -5,7 +5,8 @@ import { useApp } from '../context'
 import { on } from '../lib/bus'
 import { newestAsk, suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
-import { groupJump, modeOf, slashMatch, pagesOf, tabModel, typedRemote, type BoxAct, type BoxComputer, type BoxStars, type LocalServer, type RemoteServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
+import { dropShortcut, gridStep, onNtp, putShortcut, readNtp, shortcutSites, writeNtp, type NtpPrefs } from '../lib/ntpShortcuts'
+import { groupJump, modeOf, slashMatch, pagesOf, tabModel, typedRemote, type BoxAct, type BoxComputer, type BoxStars, type LocalServer, type RemoteServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus, type TabSection } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
 import { useBookmarks } from '../lib/bookmarks'
@@ -14,17 +15,19 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
+import { tabSite } from '../../../shared/siteName'
 import { codeApi } from '../plugins/claude-code/api'
 import { terminalsApi } from '../plugins/coding/api'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { BookmarksBar } from './BookmarksBar'
 import { Favicon } from './Favicon'
 import { FileThumb } from './FileThumb'
-import { Button } from '../ui'
+import { Avatar, Button } from '../ui'
 import { Icon, type IconName } from './icons'
 import { TabIcon } from './TabIcon'
+import { AddTile, CustomizeButton, ShortcutDialog, Tile } from './NewTabTiles'
 import { t } from '../../../shared/i18n'
-import './stage.css'
+import './newtab.css'
 
 const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings', command: 'sparkle' }
 const SESSION_STATUS: Record<string, SessionStatus> = { running: 'running', done: 'done', failed: 'failed', cancelled: 'stopped' }
@@ -46,13 +49,19 @@ export interface NewTabPageProps {
   focusToken?: number
 }
 
-/** The New tab: a large field, then Favorites (starred docs as tiles, then sessions and the rest as rows), Library, then Computer (active first; Start coding session at its heading); typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
+/** The New tab, as Chrome's: the Bot's face for a logo, the search box, site shortcuts, the Bot's own tiles (computer, coding, terminal, Library), then cards for what is running and recent. Typing opens a list under the box; the page behind it stays put. Rows: lib/openBox.ts `tabModel`. */
 export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTabPageProps) {
-  const { agents, crews, selectedCrew, settings, tasks, toast } = useApp()
+  const { agents, crews, selectedCrew, settings, tasks, toast, navigate } = useApp()
   const st = useStage()
   const [text, setText] = useState('')
   const [comp, setComp] = useState('')
-  const [idx, setIdx] = useState(0)
+  const [chosen, setChosen] = useState({ text: '', i: -1 })
+  // Read in the render itself, so an Enter right after typing already has its row. Empty page: nothing is chosen until an arrow key; typed: the first row.
+  const idx = chosen.text === text ? chosen.i : text.trim() ? 0 : -1
+  const setIdx = (next: number | ((i: number) => number)) => setChosen({ text, i: typeof next === 'function' ? next(idx) : next })
+  const [prefs, setPrefs] = useState(readNtp)
+  const [edit, setEdit] = useState<{ title: string; url: string; mine?: boolean } | 'add' | null>(null)
+  const [allServers, setAllServers] = useState(false)
   const [home, setHome] = useState<{ bookmarks: OwnerSite[]; recent: OwnerSite[] }>({ bookmarks: [], recent: [] })
   const [top, setTop] = useState<OwnerSite[]>([])
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
@@ -68,13 +77,16 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const listId = useId()
   const botId = tabBot || agents.find((a) => a.isMain)?.id || '' // no active Bot: the main Bot
   const owner = agents.find((a) => a.id === botId)
+  const own = !!owner?.isMain // the main Bot's tabs are the owner's own browser: its New tab knows every site; another Bot's knows only its own
+  const change = (f: (p: NtpPrefs) => NtpPrefs) => { const next = f(readNtp()); writeNtp(next); setPrefs(next) }
+  useEffect(() => onNtp(() => setPrefs(readNtp())), [])
   useEffect(() => { input.current?.focus() }, [focusToken])
   useEffect(() => on('newtab-text', (d) => { if (typeof d === 'string') { setText(d); setComp(''); input.current?.focus() } }), []) // ⌘K "Forward a port…" fills `forward `
   useEffect(() => {
     let dead = false
     const o = window.desktop.chromeOwner
     void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
-    void o?.top?.(botId).then((r) => { if (!dead) setTop(r) }).catch(() => {})
+    void o?.top?.(own ? undefined : botId).then((r) => { if (!dead) setTop(r) }).catch(() => {})
     api.library({ limit: 200, agentId: botId }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
@@ -130,10 +142,16 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     const seen = new Set(own.map((o) => sameKey(o.url)))
     return { ...home, bookmarks: [...own, ...home.bookmarks.filter((h) => !seen.has(sameKey(h.url)))] }
   }, [mine, home])
-  const model = useMemo(() => tabModel(text, { stars, servers, remote, peers, top, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, homeAll, top, pages, files, servers, remote, peers, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
-  const { sections, all } = model
+  const shortcuts = useMemo(() => shortcutSites(prefs, top), [prefs, top])
+  const typed = !!text.trim()
+  const model = useMemo(() => {
+    const at = (q: string) => tabModel(q, { stars, servers, allServers, remote, peers, shortcuts, own, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine })
+    const home = at('').sections.filter((s) => !prefs.off.some((p) => s.id === p || s.id === `${p}-rows`))
+    return { home, found: typed ? at(text) : null }
+  }, [text, typed, sites, homeAll, shortcuts, own, prefs.off, pages, files, servers, allServers, remote, peers, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
+  const sections = model.found?.sections ?? model.home
+  const all = useMemo(() => sections.flatMap((s) => s.rows), [sections])
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
-  useEffect(() => setIdx(0), [text])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
   useEffect(() => { const el = input.current; if (comp && el && el.value === text + comp) el.setSelectionRange(text.length, text.length + comp.length) }, [comp, text])
 
@@ -153,56 +171,90 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     onPick(r.act, mode)
   }
   const type = (v: string, e: InputEvent) => {
-    setText(v); setComp(''); suggestFor(v, /^delete/.test(e.inputType ?? ''))
+    setText(v); setComp(''); setChosen({ text: v, i: v.trim() ? 0 : -1 }); suggestFor(v, /^delete/.test(e.inputType ?? ''))
   }
+  /** The empty page's rows by place: arrows go to the tile above, below or beside. -1 is the box itself. */
+  const step = (i: number, dir: 'left' | 'right' | 'up' | 'down'): number => {
+    const boxes = all.map((_, j) => { const r = document.getElementById(`${listId}-${j}`)?.getBoundingClientRect(); return { x: r?.x ?? 0, y: r?.y ?? 0, w: r?.width ?? 0, h: r?.height ?? 0 } })
+    const to = gridStep(boxes, i, dir)
+    return dir === 'up' && (to === i || i < 0) ? -1 : to
+  }
+  const DIR: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
   const onKey = (e: React.KeyboardEvent) => {
-    const n = all.length
-    if (e.key === 'Tab') { e.preventDefault(); setComp(''); setIdx((i) => groupJump(groups, i, e.shiftKey ? -1 : 1)) } // jump between groups; focus stays in the field
-    else if (e.key === 'Escape') { e.preventDefault(); if (text) { setText(''); setComp(''); setSites({ q: '', rows: [] }) } else onClose?.() }
+    const n = all.length, el = e.target as HTMLElement
+    if (el !== input.current) { // a tile reached with Tab: arrows walk the tiles, a letter goes back to the box
+      if (!el.closest('.ntp-sections')) return
+      const i = Number(el.id.slice(listId.length + 1)), tile = el.getAttribute('role') === 'option'
+      if (e.key === 'Escape') { e.preventDefault(); onClose?.() }
+      else if (tile && DIR[e.key]) { e.preventDefault(); const to = step(i, DIR[e.key]!); (to < 0 ? input.current : document.getElementById(`${listId}-${to}`))?.focus() }
+      else if (tile && e.key === 'Enter' && !(el instanceof HTMLButtonElement)) { e.preventDefault(); pick(all[i], modeOf(e)) }
+      else if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) input.current?.focus()
+      return
+    }
+    if (e.key === 'Escape') { e.preventDefault(); if (text) { setText(''); setComp(''); setSites({ q: '', rows: [] }) } else onClose?.() }
+    else if (!typed) {
+      const dir = DIR[e.key]
+      if (dir && (idx >= 0 || dir === 'down')) { e.preventDefault(); setIdx(step(idx, dir)) }
+      else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); pick(all[idx], modeOf(e)) }
+    }
+    else if (e.key === 'Tab') { e.preventDefault(); setComp(''); setIdx((i) => groupJump(groups, i, e.shiftKey ? -1 : 1)) } // jump between groups; focus stays in the field
     else if (e.key === 'ArrowDown') { e.preventDefault(); setComp(''); setIdx((i) => (n ? (i + 1) % n : 0)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setComp(''); setIdx((i) => (n ? (i - 1 + n) % n : 0)) }
     else if ((e.key === 'ArrowRight' || e.key === 'End') && comp) { e.preventDefault(); const v = text + comp; setText(v); setComp(''); suggestFor(v, true) }
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); pick(all[idx], modeOf(e)) }
   }
-  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label={t('Running')} /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : r.kind === 'code' && r.act.do === 'item' ? <TabIcon tab={{ ...r.act.item, id: '' }} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
+  const removeSite = (r: BoxRow) => {
+    const was = readNtp()
+    change((p) => dropShortcut(p, { url: r.url!, ...(r.mine ? { mine: true } : {}) }))
+    toast(t('Shortcut removed'), { undo: { label: t('Undo'), run: () => change(() => was) } })
+  }
+  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label={t('Running')} /> : r.id === 'library' ? <Icon name="library" size={size} /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : r.kind === 'code' && r.act.do === 'item' ? <TabIcon tab={{ ...r.act.item, id: '' }} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
   const at = (r: BoxRow) => all.indexOf(r)
   const thumbOf = (r: BoxRow) => { const f = r.file; return f && (f.type === 'canvas' || f.type === 'doc' || f.type === 'file') ? { id: f.id, type: f.type, version: f.version, kind: f.kind } : {} } // only these have a server thumbnail; the rest get the type icon
-  const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e), e.metaKey || e.ctrlKey) })
+  /** `live`: the rows the keys act on. Behind an open list the page is only a picture (inert), so its rows carry no ids or roles. */
+  const common = (r: BoxRow, live: boolean) => (live ? { id: `${listId}-${at(r)}`, role: 'option' as const, tabIndex: typed ? -1 : 0, 'aria-selected': at(r) === idx, 'data-kind': r.kind, ...(typed ? { onMouseMove: () => setIdx(at(r)) } : {}), onClick: (e: React.MouseEvent) => pick(r, modeOf(e), e.metaKey || e.ctrlKey) } : { tabIndex: -1 })
+  const testId = (r: BoxRow, live: boolean) => (!live ? undefined : r.id === 'startcode' ? 'ntp-start-coding' : r.id === 'library' ? 'ntp-more-library' : undefined)
+  const draw = (list: TabSection[], live: boolean) => list.map((s) => (
+    <section key={s.id} className="ntp-sec" data-id={s.id} aria-label={s.title}>
+      {!s.noHead && <header className="ntp-head">{s.more ? <button type="button" className="ntp-head-btn" onClick={() => onPick(s.more!.act, 'open')}><h3>{s.title}</h3><Icon name="chevron" size={14} /></button> : <h3>{s.title}</h3>}</header>}
+      {s.layout === 'tiles' && <div className="ntp-tiles">
+        {s.rows.map((r) => <Tile key={r.id} row={r} icon={icon(r, 22)} sel={live && at(r) === idx} props={{ ...common(r, live), 'data-testid': testId(r, live) }} {...(s.id === 'shortcuts' ? { onEdit: () => setEdit({ title: r.mine ? r.label : tabSite(r.url!), url: r.url!, ...(r.mine ? { mine: true } : {}) }), onRemove: () => removeSite(r) } : {})} />)}
+        {s.id === 'computer' && <AddTile onAdd={() => setEdit('add')} />}
+      </div>}
+      {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" className={`ntp-prev${live && at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r, live)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
+      {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
+        <div key={r.id} className={`ntp-row${live && at(r) === idx ? ' sel' : ''}`} data-testid={testId(r, live)} {...common(r, live)}>
+          <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
+          <span className="ntp-text inline"><span className="truncate">{r.label}</span>{(typed || r.group === 'Servers') && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
+          {r.alias && <span className="ntp-alias">{r.alias}</span>}
+          {live && at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
+          {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />{t('Live')}</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
+          {r.group === 'Servers' && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = servers.find((x) => r.id === `server-${x.pid}-${x.port}`); if (v) api.stopLocalServer(v.pid, v.port).then(() => setServers((l) => l.filter((x) => x !== v))).catch(() => {}) }}>{t('Stop')}</Button>}
+          {r.id.startsWith('remote-') && r.url && <>
+            <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(r.url!).then(() => toast(t('Address copied'))).catch(() => {}) }}>{t('Copy address')}</Button>
+            <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void window.desktop.openExternal(r.url!).catch(() => {}) }}>{t('Open in browser')}</Button>
+          </>}
+          {r.id.startsWith('remote-') && r.url && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = remoteOf(r.id); if (v?.forwardId) api.unforwardPort(v.forwardId).then(() => setRemote((l) => l.map((x) => (x === v ? { ...x, localPort: undefined, forwardId: undefined } : x)))).catch(() => {}) }}>{t('Unforward')}</Button>}
+          {live && at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
+        </div>
+      ))}</div>}
+      {!!s.rest && <Button size="sm" variant="ghost" className="ntp-rest" onClick={() => setAllServers(true)}>{t('Show all ({count})', { count: s.rest + s.rows.length })}</Button>}
+    </section>
+  ))
+  const listProps = { id: listId, role: 'listbox', 'aria-label': t('Choices') }
   return (
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
       <BookmarksBar open={(url, how) => onPick({ do: 'web', url }, how === 'same' ? 'open' : how === 'tab' ? 'beside' : 'background')} />
       <div className="ntp-col">
-        <AddressBar value={text + comp} onChange={type} inputRef={input} label={t('Search or type an address')} placeholder={addressPlaceholder(settings.searchEngine)}
+        <div className="ntp-face" aria-hidden="true">{owner && <Avatar agent={owner} size={104} />}</div>
+        <AddressBar className="ntp-box" value={text + comp} onChange={type} inputRef={input} label={t('Search or type an address')} placeholder={addressPlaceholder(settings.searchEngine)}
           onPasteGo={(t) => { const w = webTarget(t, settings.searchEngine); if (w) onPick({ do: 'web', url: w.url }, 'open') }}
-          inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
-        <div id={listId} role="listbox" aria-label={t('Choices')} className="ntp-sections">
-          {sections.map((s) => (
-            <section key={s.id} className="ntp-sec" aria-label={s.title}>
-              {!s.noHead && <header className="ntp-head">{s.more ? <button type="button" className="ntp-head-btn" data-testid={`ntp-more-${s.id}`} onClick={() => onPick(s.more!.act, 'open')}><h3>{s.title}</h3><Icon name="chevron" size={14} /></button> : <h3>{s.title}</h3>}</header>}
-              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
-              {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-prev${at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
-              {!s.rows.length && s.empty && <p className="ntp-hint">{s.empty}</p>}
-              {s.layout === 'list' && s.rows.length > 0 && <div className="ntp-list">{s.rows.map((r) => (
-                <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} data-testid={r.id === 'startcode' ? 'ntp-start-coding' : undefined} {...common(r)}>
-                  <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
-                  <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
-                  {r.alias && <span className="ntp-alias">{r.alias}</span>}
-                  {at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
-                  {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />{t('Live')}</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
-                  {r.group === 'Servers' && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = servers.find((x) => r.id === `server-${x.pid}-${x.port}`); if (v) api.stopLocalServer(v.pid, v.port).then(() => setServers((l) => l.filter((x) => x !== v))).catch(() => {}) }}>{t('Stop')}</Button>}
-                  {r.id.startsWith('remote-') && r.url && <>
-                    <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(r.url!).then(() => toast(t('Address copied'))).catch(() => {}) }}>{t('Copy address')}</Button>
-                    <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void window.desktop.openExternal(r.url!).catch(() => {}) }}>{t('Open in browser')}</Button>
-                  </>}
-                  {r.id.startsWith('remote-') && r.url && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = remoteOf(r.id); if (v?.forwardId) api.unforwardPort(v.forwardId).then(() => setRemote((l) => l.map((x) => (x === v ? { ...x, localPort: undefined, forwardId: undefined } : x)))).catch(() => {}) }}>{t('Unforward')}</Button>}
-                  {at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
-                </div>
-              ))}</div>}
-            </section>
-          ))}
-          {!sections.length && <p className="ntp-none" role="presentation">{t('Nothing matches.')}</p>}
-        </div>
+          dropdown={typed ? <div className="ab-drop" {...listProps} onMouseDown={(e) => e.preventDefault()}>{sections.length ? draw(sections, true) : <p className="ntp-none" role="presentation">{t('Nothing matches.')}</p>}</div> : undefined}
+          inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length && idx >= 0 ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
+        <div className="ntp-sections" {...(typed ? { 'aria-hidden': true, inert: '' } as object : listProps)}>{draw(model.home, !typed)}</div>
       </div>
+      <CustomizeButton prefs={prefs} change={change} onThemes={() => navigate('settings:appearance')} />
+      {edit && <ShortcutDialog {...(edit === 'add' ? {} : { was: edit })} onClose={() => setEdit(null)} onSave={(s) => change((p) => putShortcut(p, s, edit === 'add' ? undefined : edit))} />}
     </div>
   )
 }
