@@ -91,7 +91,7 @@ struct ApprovalCardView: View {
     /// Not now on the left, Approve (the Bot's color) on the right; the wider grants sit in one menu underneath.
     @ViewBuilder private func buttons(_ list: [ApprovalButton]) -> some View {
         let online = state.banner.canWrite
-        let more = list.filter { $0 != .approve && $0 != .deny }
+        let more = state.limited ? [] : list.filter { $0 != .approve && $0 != .deny } // the server takes a limited phone's Always as allow once, so it is not offered
         VStack(alignment: .leading, spacing: Metrics.gap) {
             HStack(spacing: Metrics.inner) {
                 if list.contains(.deny) {
@@ -119,7 +119,7 @@ struct ApprovalCardView: View {
                 }
                 .disabled(busy || !online)
             }
-            if list.contains(.alwaysChat), let s = approval.chatScope { Text("Remembers \(s) for this chat only").font(.caption).foregroundStyle(Theme.text3) }
+            if more.contains(.alwaysChat), let s = approval.chatScope { Text("Remembers \(s) for this chat only").font(.caption).foregroundStyle(Theme.text3) }
             if !online { Text("Reconnect to answer.").font(.caption).foregroundStyle(Theme.text3) }
         }
     }
@@ -197,7 +197,7 @@ struct ApprovalMore: View {
             Button("Always allow") { pick(.alwaysAllow) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it in Settings > Permissions.")
+            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it in Settings > Safety.")
         }
     }
 }

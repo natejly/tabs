@@ -9,7 +9,22 @@ extension AppState {
     @discardableResult
     func attempt(_ f: () async throws -> Void) async -> Bool {
         guard canWrite else { show("You are offline. Try again when you are back at the dock."); return false }
-        do { try await f(); return true } catch { show(Visibility.errorText(error.localizedDescription)); return false }
+        do { try await f(); return true } catch { show(OwnerOnly.text(error)); return false }
+    }
+}
+
+extension View {
+    /// Off and dimmed on a phone the server would refuse. Rows here set their own text color, so `disabled` alone would leave them looking live.
+    func needsFullControl(_ limited: Bool) -> some View { disabled(limited).opacity(limited ? 0.4 : 1) }
+}
+
+/// Says why controls on this screen are off, on a phone paired without full control. Nothing otherwise.
+struct LimitedNote: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        if state.limited {
+            Section { Label { Text(.init(OwnerOnly.note)) } icon: { Image(systemName: "lock") }.font(.footnote).foregroundStyle(Theme.text2) }
+        }
     }
 }
 
@@ -103,8 +118,9 @@ struct RoutineCard: View {
     /// Reload after the toggle: the row draws the routine it was given.
     var changed: () async -> Void = {}
     @State private var expanded = false
+    @State private var running = false
     var body: some View {
-        let now = Date().timeIntervalSince1970
+        let now = Date().timeIntervalSince1970 * 1000
         let sub = RoutineText.trigger(routine) + (agentName.map { " · \($0)" } ?? "")
         let preview = routine.reminder ?? routine.prompt ?? ""
         VStack(alignment: .leading, spacing: Metrics.tight) {
@@ -121,6 +137,7 @@ struct RoutineCard: View {
             Text(sub).font(.caption).foregroundStyle(Theme.text2).lineLimit(1)
             Text("\(RoutineText.nextText(routine, now: now)) · \(RoutineText.lastText(routine, now: now))")
                 .font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+            if let why = RoutineText.failure(routine) { Text(why).font(.caption).foregroundStyle(Theme.bad) }
             if !preview.isEmpty {
                 Button { expanded.toggle() } label: {
                     Text(preview).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.leading)
@@ -131,8 +148,20 @@ struct RoutineCard: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
+            Button { run() } label: { Label("Run now", systemImage: "play").tapTarget() }
+                .font(.footnote.weight(.semibold)).buttonStyle(.borderless).disabled(running || !state.canWrite)
+                .accessibilityLabel("Run \(routine.name) now")
         }
         .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
+    }
+
+    private func run() {
+        running = true
+        Task {
+            if await state.attempt({ try await state.api?.runRoutine(routine.id) }) { state.show("\(routine.name) started.") }
+            await changed()
+            running = false
+        }
     }
 
     private func toggle() {

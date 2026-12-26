@@ -36,6 +36,19 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(exchangeStatusLabel(ex, targetName: "B"), "Answered")
     }
 
+    /// Times as the server sends them: epoch milliseconds.
+    func testRoutineTimesAreMilliseconds() throws {
+        let now = 1_798_281_780_000.0
+        let r = try dec(Routine.self, #"{"id":"r","agentId":"a1","name":"Morning","state":"active","trigger":{"kind":"cron","cron":"0 8 * * *"},"lastRunAt":1798278180000,"nextRunAt":1798293600000,"lastResult":{"at":1798278180000,"outcome":"error","text":"No plan"}}"#)
+        XCTAssertEqual(RoutineText.nextText(r, now: now), "in 3 hr")
+        XCTAssertEqual(RoutineText.lastText(r, now: now), "1 hr ago · error")
+        XCTAssertEqual(RoutineText.failure(r), "No plan")
+        let p = try dec(Routine.self, #"{"id":"p","agentId":"a1","name":"Mail","state":"active","trigger":{"kind":"plugin","event":"google.mail"}}"#)
+        XCTAssertEqual(RoutineText.trigger(p), "google.mail")
+        XCTAssertEqual(RoutineText.nextText(p, now: now), "On event")
+        XCTAssertNil(RoutineText.failure(p))
+    }
+
     // MARK: lists and pages
 
     func testPhoneScreenPagesAreDesktopOrPhoneOnly() {

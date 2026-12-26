@@ -76,11 +76,12 @@ struct PullRequestView: View {
     var body: some View {
         List {
             if let note { Section { Text(note).font(.footnote).foregroundStyle(Theme.warn) } }
+            LimitedNote()
             Section {
                 Text(detail?.title ?? row.title).font(.headline)
                 Text("\(row.short) · \(row.author)").font(.caption).foregroundStyle(Theme.text3)
                 if let d = detail { Text("\(d.head) → \(d.base)").font(.caption.monospaced()).foregroundStyle(Theme.text3) }
-                if row.state == "open" { Button { working = true } label: { Label("Work on PR", systemImage: "chevron.left.forwardslash.chevron.right") }.disabled(!state.canWrite) }
+                if row.state == "open" { Button { working = true } label: { Label("Work on PR", systemImage: "chevron.left.forwardslash.chevron.right") }.disabled(!state.canWrite).needsFullControl(state.limited) }
             }
             if let d = detail {
                 if !d.body.isEmpty { Section("Description") { Text(d.body).font(.footnote).textSelection(.enabled) } }

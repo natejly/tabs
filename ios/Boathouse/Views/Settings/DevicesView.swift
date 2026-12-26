@@ -7,6 +7,8 @@ struct DevicesView: View {
     @State private var devices: [Device] = []
     @State private var myId: String?
     @State private var revoking: Device?
+    @State private var renaming: Device?
+    @State private var newName = ""
     @State private var error: String?
 
     var body: some View {
@@ -22,9 +24,10 @@ struct DevicesView: View {
                     }
                     .swipeActions {
                         if d.revocable && d.id != myId && d.kind != "home" { Button("Revoke", role: .destructive) { revoking = d } }
+                        if state.isOwner { Button("Rename") { newName = d.label; renaming = d } }
                     }
                 }
-            } header: { Text("Devices") } footer: { Text("Swipe a device to revoke it. The home computer cannot be revoked from here.") }
+            } header: { Text("Devices") } footer: { Text((state.isOwner ? "Swipe a device to rename or revoke it." : "Swipe a device to revoke it.") + " The home computer cannot be revoked from here.") }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("Devices").navigationBarTitleDisplayMode(.inline)
@@ -33,6 +36,11 @@ struct DevicesView: View {
         .alert("Could not complete that", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") {}
         } message: { Text(error ?? "") }
+        .alert("Rename device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Save") { if let d = renaming { Task { await rename(d) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Leave it blank to use the device's own name.") }
         .confirmationDialog("Revoke \(revoking?.label ?? "")?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), titleVisibility: .visible) {
             Button("Revoke", role: .destructive) { if let d = revoking { Task { await revoke(d) } } }
             Button("Cancel", role: .cancel) {}
@@ -45,6 +53,11 @@ struct DevicesView: View {
             if myId == nil { myId = try await api.me().deviceId }
             devices = try await api.devices()
         } catch { self.error = Visibility.errorText(error.localizedDescription) }
+    }
+
+    private func rename(_ d: Device) async {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if await state.attempt({ try await state.api?.renameDevice(d.id, name: name.isEmpty ? nil : String(name.prefix(60))) }) { await load() }
     }
 
     private func revoke(_ d: Device) async {

@@ -276,9 +276,13 @@ public struct MissionCreate: Codable, Equatable, Sendable {
 
 /// Plain message for a route that refused this phone's token (403), or nil when the error is something else.
 public enum OwnerOnly {
+    /// Run on the server. `--phone` matters: the server refuses to pair a phone with a code not minted for one.
+    public static let command = "pnpm pair --owner --phone"
+    /// The line beside controls a limited phone cannot use.
+    public static let note = "Greyed-out actions need full control. Run `\(command)` on the server, then pair this phone again with that code."
     public static func message(_ e: Error, doing what: String = "do that") -> String? {
         guard case APIError.server(403, _) = e else { return nil }
-        return "This phone has limited access, so it can't \(what). Pair it again with an owner code (run `pnpm pair --owner` on the server) to get full control."
+        return "This phone has limited access, so it can't \(what). Run `\(command)` on the server, then pair this phone again with that code to get full control."
     }
     public static func text(_ e: Error, doing what: String = "do that") -> String { message(e, doing: what) ?? Visibility.errorText(e.localizedDescription) }
 }
