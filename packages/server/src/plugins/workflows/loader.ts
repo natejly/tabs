@@ -15,9 +15,9 @@ const FILE = /^[A-Za-z0-9][\w.-]{0,80}\.(?:m?ts|m?js)$/
 export const MAX_SOURCE = 200_000
 const strip = (createRequire(import.meta.url)('node:module') as { stripTypeScriptTypes?: (code: string, o?: { mode: 'strip' }) => string }).stripTypeScriptTypes
 
-/** The line a syntax error points at, from the first stack line that names one. */
+/** The line of the owner's file an error points at (it loads as `.load-<hash>.mjs`). A stack line in our own code or a package is not one. */
 export const lineOf = (e: unknown): number | undefined => {
-  const m = /(?:^|\.[mc]?[jt]s):(\d+)/m.exec(String((e as Error)?.stack ?? ''))
+  const m = /(?:^|\/\.load-[0-9a-f]+\.mjs(?:\?h=[0-9a-f]+)?):(\d+)/m.exec(String((e as Error)?.stack ?? ''))
   return m ? Number(m[1]) : undefined
 }
 

@@ -4,6 +4,7 @@ import { WORKFLOW_TERMINAL } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { clientKey } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { localMinutes, toMinutes } from '../../hours.js'
 import { log } from '../../log.js'
 import { open, seal } from '../../secrets.js'
 import { errMsg, HttpError } from '../../util.js'
@@ -33,8 +34,8 @@ export const sources: Record<'issues' | 'pulls', (ctx: Ctx) => Promise<Found[]>>
 }
 
 export interface Defs { latest(name: string): WorkflowDef | undefined }
-const day = (d: Date): string => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-const past = (d: Date, hhmm: string): boolean => d.getHours() * 60 + d.getMinutes() >= Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))
+/** The date in the owner's zone (Settings), as routines count it. */
+const day = (d: Date, tz: string): string => { try { return d.toLocaleDateString('en-CA', { timeZone: tz }) } catch { return d.toLocaleDateString('en-CA') } }
 const openRuns = (engine: Engine, workflow: string): number => engine.list().filter((r) => r.workflow === workflow && r.trigger && !WORKFLOW_TERMINAL.includes(r.status)).length
 
 function fire(engine: Engine, workflow: string, kind: WorkflowTriggerKind, key: string, input: unknown): WorkflowRun | undefined {
@@ -52,10 +53,10 @@ export async function tickTriggers(ctx: Ctx, engine: Engine, defs: Defs, now = D
       states(ctx).put({ ...states(ctx).get(row.id)!, last: now })
       if (!full()) fire(engine, row.id, 'every', `every:${now}`, { trigger: 'every', at: now })
     }
-    const d = new Date(now)
-    if (t.daily && row.on.daily && states(ctx).get(row.id)!.day !== day(d) && past(d, t.daily)) {
-      states(ctx).put({ ...states(ctx).get(row.id)!, day: day(d) })
-      if (!full()) fire(engine, row.id, 'daily', `daily:${day(d)}`, { trigger: 'daily', at: now })
+    const d = new Date(now), tz = ctx.settings.timezone()
+    if (t.daily && row.on.daily && states(ctx).get(row.id)!.day !== day(d, tz) && localMinutes(d, tz) >= toMinutes(t.daily)) {
+      states(ctx).put({ ...states(ctx).get(row.id)!, day: day(d, tz) })
+      if (!full()) fire(engine, row.id, 'daily', `daily:${day(d, tz)}`, { trigger: 'daily', at: now })
     }
     for (const kind of ['issues', 'pulls'] as const) {
       const since = row.on[kind]
@@ -80,7 +81,7 @@ export function setTrigger(ctx: Ctx, defs: Defs, workflow: string, kind: Workflo
   if (on) {
     s.on[kind] = now
     if (kind === 'every') s.last = now
-    if (kind === 'daily') { const d = new Date(now); if (past(d, t!.daily!)) s.day = day(d); else delete s.day }
+    if (kind === 'daily') { const d = new Date(now), tz = ctx.settings.timezone(); if (localMinutes(d, tz) >= toMinutes(t!.daily!)) s.day = day(d, tz); else delete s.day }
     if (kind === 'webhook' && !s.webhookSealed) Object.assign(s, newSecret(ctx))
   } else {
     delete s.on[kind]
