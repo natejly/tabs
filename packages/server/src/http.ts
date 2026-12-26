@@ -293,12 +293,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const cur = ctx.agents.get(c.req.param('id'))
     if (pc(c).get('principal').kind !== 'owner' && patch.proactivity && gateOf(cur?.proactivity)) patch.proactivity.heartbeat.decisionsGate = true // iOS echoes `proactivity` without the field; keep the owner's gate
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
+    const had = patch.plugins && cur ? ctx.plugins.idsFor(cur) : []
     const out = ctx.agents.update(c.req.param('id'), patch)
+    if (had.length) ctx.agents.switchedOff(out.id, had.filter((p) => !ctx.plugins.idsFor(out).includes(p)))
     // Who flipped Skip/Auto/grants: a paired phone and the Mac look the same in the state, so record the principal (P10).
     for (const k of ['skipPermissions', 'autonomy', 'autoMode', 'planMode', 'allowTools', 'approvalModes'] as const) {
       if (patch[k] !== undefined && JSON.stringify(cur?.[k] ?? null) !== JSON.stringify(out[k] ?? null)) ctx.audit.log('agent_mode_change', out.id, { field: k, from: cur?.[k] ?? null, to: out[k] ?? null, principal: pc(c).get('principal').kind })
     }
-    return c.json(out)
+    return c.json(ctx.agents.get(out.id) ?? out)
   })
   app.delete('/api/agents/:id', async (c) => {
     const no = denyNonApp(c); if (no) return no // irreversible: wipes the Bot and its data

@@ -117,7 +117,7 @@ export function ConnectIntegrationDialog({ item, onClose, onChanged }: { item: I
       )}
       {step === 'done' && (
         <section aria-label={t('Connected')}>
-          <Banner kind="info">{t('Connected. Turn it on for a Bot in the Bot\'s apps list.')}</Banner>
+          <Banner kind="info">{t('Connected. Every Bot can use it. You can turn it off for one Bot in that Bot\'s apps list.')}</Banner>
           <div className="row gap"><Button type="button" size="sm" onClick={() => { onClose(); navigate('settings:connections') }}>{t('Open Apps')}</Button></div>
         </section>
       )}

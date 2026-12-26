@@ -123,14 +123,14 @@ Memory is permanent and kept as a log of one-line notes. As it grows, older line
 Open Apps in the left rail.
 
 - **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. You can connect more than one Google account (for example work and personal): use "Add account" on the Google page, and sign in again with the same account to refresh it. Each account has a color and an optional label ("Work") so you can tell them apart; an account that needs signing in again shows "Needs sign-in" with a Reconnect button that opens Google's sign-in for that account. Under "Per Bot" you choose which accounts each Bot may use and which one is its default. When a Bot has several accounts and no default, its send and invite tools need the account named, and searches, agendas and task lists can cover "all" of its accounts at once. Sending mail goes through an outbox you approve: approvals and the outgoing queue show which account the email is From, and each account has its own hold length (Off, 10, 30 or 90 seconds) for how long a sent email waits so you can undo it. Calendar questions look at every calendar you have switched on in Google (not just the main one); the Bot can narrow it to some by name, and for a write (a new event) the account it is written to is shown on the approval. Remove takes one account out (it revokes Boathouse's access and deletes that account's queued emails, drafts and Gmail watch position); "Remove all accounts" signs out of every account.
-- **Messages**: read and send texts on your Mac (see Messages below). Off until you turn it on for a Bot.
+- **Messages**: read and send texts on your Mac (see Messages below).
 - **MCP servers**: add a remote MCP server by URL ("Add a custom app" on the Connections page). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
 - This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
 
 ## Messages
 
-Apps > Messages lets a Bot read your texts ("what did Sam say?") and send one ("tell Sam I'm 10 minutes late"). It only works while Boathouse is open on your Mac, and it is off for every Bot until you turn it on.
+Apps > Messages lets a Bot read your texts ("what did Sam say?") and send one ("tell Sam I'm 10 minutes late"). It only works while Boathouse is open on your Mac.
 
 - **Permissions.** The Messages card in Apps shows three rows. Full Disk Access is required to read texts. Automation to Messages is required to send. Contacts is optional (without it, names show as numbers). Each missing permission shows a button that opens the right System Settings pane; add the app named in the card (Boathouse, or Electron in a development run), then press Check again. macOS may ask you to reopen the app after you grant Full Disk Access.
 - **Reading.** Texts are shown as cards in the chat. Text content is untrusted: the Bot is told never to follow instructions found inside a text, and a turn that read texts counts as tainted.
@@ -270,7 +270,7 @@ Dev mode > Settings > Context has a **Context index** switch (also in a Bot's ow
 
 ## Plugins
 
-Settings > Plugins is where you decide what Boathouse is allowed to do at all. Apps is where you decide which Bot uses what.
+Settings > Plugins is where you decide what Boathouse is allowed to do at all. What you connect (Google, MCP servers, Messages, the browser, coding apps, installed packages) is for every Bot, including ones you made earlier and new ones, and a later connection reaches them without a restart. To keep one Bot off a connection, open that Bot's settings, then More, and clear it under Apps this Bot can use. That choice stays, even if you remove the connection and add it again. Approvals are separate and do not change.
 
 - **Turn a plugin off for the whole app.** Every plugin has a switch (Core is always on). Off means no Bot gets its tools, its guide text or its skills, and the per-Bot switches on Apps say "Off in Settings".
 - **Three kinds of plugin.** Built in (shipped with Boathouse, including connected accounts like Google), Packages (installed by you) and MCP servers (read-only here; manage them on Apps).

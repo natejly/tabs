@@ -5,7 +5,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from './auth.js'
 import type { Ctx } from './ctx.js'
-import { defaultOn, isHidden, kindOf } from './plugins/registry.js'
+import { defaultOn, forEveryBot, isHidden, kindOf } from './plugins/registry.js'
 import { serverToolName, type PluginManifest } from './plugins/types.js'
 import { errMsg, HttpError } from './util.js'
 
@@ -29,7 +29,7 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
     ...(m.source ? { source: m.source } : {}), ...(m.integration ? { integration: m.integration } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
     ...(reach ? { reachable: reach.ok, ...(!reach.ok && reach.cls ? { reachClass: reach.cls as AppRow['reachClass'] } : {}) } : {}),
-    ...(m.app ? { app: true } : {}), ...(st.state === 'needs_connection' && !ctx.plugins.isOff(m.id) ? { connect: ctx.plugins.connectVia(m) } : {}),
+    ...(m.app ? { app: true } : {}), ...(forEveryBot(m) ? { everyBot: true } : {}), ...(st.state === 'needs_connection' && !ctx.plugins.isOff(m.id) ? { connect: ctx.plugins.connectVia(m) } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
     tools: [
       ...names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name), class: classOf(m, name) })),
@@ -86,6 +86,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const ids = [m.id, ...(b.plugins ?? [])]
     const skills = b.skills ? { skills: enabled ? [...new Set([...(a.skills ?? []), ...b.skills])] : (a.skills ?? []).filter((n) => !b.skills!.includes(n)) } : {}
     ctx.agents.update(a.id, { plugins: enabled ? [...new Set([...cur, ...ids])] : cur.filter((i) => !ids.includes(i)), ...skills })
+    if (!enabled) ctx.agents.switchedOff(a.id, ids)
     ctx.audit.log('app_toggled', a.id, { pluginId: m.id, enabled })
     return c.json({ ok: true })
   })

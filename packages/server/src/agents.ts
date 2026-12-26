@@ -119,11 +119,24 @@ export class Agents {
     if (patch.autonomy !== undefined) { if (next.autoBase === undefined) next.autoBase = a.autoMode !== false; next.autonomy = patch.autonomy }
     else if (patch.skipPermissions !== undefined || patch.autoMode !== undefined) next.skipPermissions ? (next.autonomy = 'high') : delete next.autonomy
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
-    if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins, a.plugins)
+    if (patch.plugins !== undefined) {
+      next.plugins = this.cleanPlugins(patch.plugins, a.plugins)
+      const off = a.pluginsOff?.filter((p) => !next.plugins!.includes(p)) // turned on again by anyone: no longer "off"
+      off?.length ? (next.pluginsOff = off) : delete next.pluginsOff
+    }
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)
     this.hub.publish('agent', next)
     return next
+  }
+
+  /** The owner turned these off for this Bot: a connection made again later does not come back on. */
+  switchedOff(id: string, plugins: string[]): void {
+    const a = this.get(id)
+    if (!a || !plugins.length) return
+    const next = { ...a, pluginsOff: [...new Set([...(a.pluginsOff ?? []), ...plugins])] }
+    this.coll.put(next)
+    this.hub.publish('agent', next)
   }
 
   /** Per-surface "always" resolution. */
