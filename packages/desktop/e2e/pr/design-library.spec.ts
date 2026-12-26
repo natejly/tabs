@@ -189,7 +189,10 @@ test('sheet: the cell editor covers its own cell, not the row', async ({ page },
   await page.keyboard.type(' and a much longer note that runs on past the end of the cell and then on past the edge of the window as well, all in one line')
   await expectInside(edit, frame, 'long text stays in the sheet')
   await photo(page, info.project.name, 'sheet-editor')
-  await edit.fill(was) // nothing is left to save
+  await page.keyboard.press('Escape') // Escape drops what was typed and changes nothing
+  await expect(edit).toHaveCount(0)
+  await page.keyboard.press('F2')
+  await expect(edit).toHaveValue(was)
   await page.keyboard.press('Escape')
 })
 

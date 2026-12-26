@@ -163,6 +163,20 @@ test('diff: a line that did not change is as tall as one that did, stacked and s
   await shot(page, i, 'diff-split')
 })
 
+test('diff: an open file\'s arrow points down, and "Viewed" is whole', async ({ page, env }, i) => {
+  await boot(page, env)
+  await openView(page, i, 'diff')
+  const row = page.locator('.cd .cd-file[data-open="true"] .cd-headrow').first()
+  await expect(row).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => row.locator('.cd-head svg').evaluate((e) => getComputedStyle(e).transform)).toMatch(/^matrix\(0, 1, -1, 0/)
+  const right = await row.evaluate((e) => {
+    const word = document.createTreeWalker(e, NodeFilter.SHOW_TEXT, (n) => (n.textContent === 'Viewed' ? 1 : 3)).nextNode()!, r = document.createRange()
+    r.selectNodeContents(word)
+    return e.getBoundingClientRect().right - r.getBoundingClientRect().right
+  })
+  expect(right, 'room after the word').toBeGreaterThanOrEqual(8)
+})
+
 test('diff: the comment bar stays off the lines it is about', async ({ page, env }, i) => {
   await boot(page, env)
   await openView(page, i, 'diff')
@@ -202,6 +216,7 @@ test('the start box and the session box match, and no model name is cut', async 
   })
   const start = page.locator(`${cur} .ncs-card`)
   await expect(start).toBeVisible()
+  await page.waitForTimeout(500) // its background fades in
   const a = await look(start)
   await start.getByRole('button', { name: /^Model:/ }).click()
   const pick = page.getByRole('dialog', { name: 'Choose the model' })
@@ -209,7 +224,7 @@ test('the start box and the session box match, and no model name is cut', async 
   await shot(page, i, 'start-models')
   await page.keyboard.press('Escape')
   const tab = await openTab(page, 'done')
-  expect(await look(tab.locator('.ct-composer.cshell'))).toEqual(a)
+  await expect.poll(() => look(tab.locator('.ct-composer.cshell'))).toEqual(a)
   const run = await openTab(page, 'run')
   await expect(run.locator('.ct-composer textarea')).toHaveAttribute('placeholder', 'Message Claude Code')
 })

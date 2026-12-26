@@ -221,7 +221,7 @@ export function GoogleAccounts({ onChanged, reconnect }: { plugin: AppRow; onCha
   return (
     <>
       <ClientSection info={client} onSaved={(i) => { setClient(i); onChanged() }} />
-      <Sec title={t('Accounts')} actions={<Button type="button" disabled={busy || !ready} tip={ready ? undefined : 'Set up the OAuth client under Developer setup first'} loading={busy} onClick={() => void act(() => signIn('google'))} size="sm">{t('Add account')}</Button>}>
+      <Sec title={t('Accounts')} actions={!!accounts?.length && <Button type="button" disabled={busy || !ready} tip={ready ? undefined : 'Set up the OAuth client under Developer setup first'} loading={busy} onClick={() => void act(() => signIn('google'))} size="sm">{t('Add account')}</Button>}> {/* the first one is added with the page's own button */}
         <ErrorBanner error={err ?? loadErr} onRetry={() => void refresh()} onDismiss={() => setErr(null)} />
         {accounts === null ? <Spinner label={t('Loading accounts…')} /> : accounts.length === 0 ? <p className="hint">{t('No Google account is connected yet. Add one to let your Bots use Gmail, Calendar, Drive and Tasks.')}</p> : (
           <ul className="list">
