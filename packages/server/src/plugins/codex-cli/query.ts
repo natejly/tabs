@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
+import { sampleSuggestion } from './suggest.js'
 import { errMsg } from '../../util.js'
 import { endGoal, goalFromCodex, goalOf } from '../claude-code/goal.js'
 import { save } from '../claude-code/save.js'
@@ -358,7 +359,11 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
           result({ subtype: 'error_during_execution', error: t.error?.codexErrorInfo === 'usageLimitExceeded' ? limitLine(t.error, at) : failure(t.error) })
         }
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
-        else result({ subtype: 'success' })
+        else {
+          result({ subtype: 'success' })
+          const done = String(d.turn?.id ?? '')
+          if (done && rec.origin === 'user' && ctx.settings.get().codeSuggestPrompt) void sampleSuggestion((m, p) => live().request(m, p), tid, done).then((suggestion) => { if (suggestion && !turnId) msg({ type: 'prompt_suggestion', suggestion }) }).catch(() => undefined) // the next turn already runs: stale
+        }
         break
       }
       default: // a notice outside Codex's own list (notices.ts): dropped, but named once per run so protocol drift is visible; known-but-unused ones stay silent

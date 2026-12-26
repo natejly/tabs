@@ -15,7 +15,7 @@ import { isAuthExpired, subscribeAuth } from './lib/authState'
 import { kickOutbox } from './lib/chatSend'
 import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
-import { emit, noteSelected, on } from './lib/bus'
+import { emit, noteSelected, on, requestCodeComposer } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
 import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
@@ -42,6 +42,7 @@ import { refetchThreads, setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
 import { htmlPageItem, newFileTab } from './lib/htmlPage'
 import { osTarget } from './lib/osLink'
+import { setStartLink } from './lib/startLink'
 import { PR_LINK } from './plugins/pulls/PrLink'
 import { newWebTab } from './lib/webTab'
 import { itemFor, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
@@ -402,7 +403,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!id) return
     if (t.kind === 'link' || t.kind === 'file') { setView('chat'); select(id); const item = t.kind === 'link' ? (PR_LINK.test(t.url) ? { kind: 'pulls' as const, ref: t.url, botId: id, title: t.url.replace('https://github.com/', '').replace('/pull/', ' #') } : newWebTab(id, t.url)) : newFileTab(id, { kind: 'path', path: t.path }); return void setTimeout(() => openItem(item), 60) }
     if (t.kind === 'draft') { // only ever fills the draft: the owner reads it, then sends
-      select(t.agentId && agentsRef.current.some((x) => x.id === t.agentId) ? t.agentId : id)
+      const bot = t.agentId && agentsRef.current.some((x) => x.id === t.agentId) ? t.agentId : id
+      select(bot)
+      if (t.start) { setView('chat'); setStartLink({ text: t.text, ...t.start }); requestCodeComposer(bot); return showToast(tl('A link filled the new coding session box. Read it before you start.'), { id: 'draft-link' }) }
       showToast(t.stripped ? 'A link filled your draft. Hidden characters were removed from it. Read it before you send.' : 'A link filled your draft. Read it before you send.', { id: 'draft-link' })
       return void setTimeout(() => emit('prefill', { text: t.text, append: true }), 150)
     }

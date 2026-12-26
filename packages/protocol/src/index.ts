@@ -406,6 +406,8 @@ export interface Settings {
   codeAutoCompact: number
   /** Compacting a long (over 200k tokens) idle session: 'on-return' when the owner next writes, 'before-expiry' just before the prompt cache lapses, 'never'. */
   codeIdleCompaction: 'never' | 'on-return' | 'before-expiry'
+  /** After a turn of the owner's coding session, predict the next message (Claude Code, Codex). Costs one model call per turn. */
+  codeSuggestPrompt: boolean
   /** How the coding model chip shows the effort: its name or level bars. */
   codeEffortDisplay: 'label' | 'bars'
   /** Terminal text size in pixels, 8 to 20 (T3's range). */
@@ -814,6 +816,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeFallbackModel: '',
   codeAutoCompact: 0,
   codeIdleCompaction: 'never',
+  codeSuggestPrompt: false,
   codeEffortDisplay: 'label',
   terminalFontSize: 12,
   terminalConfirmClose: true,

@@ -45,8 +45,8 @@ test('sniff: a name proves nothing, and polyglots are refused', () => {
 })
 test('sniff: a PDF header buried in text is only text; binaries and invalid text are refused', () => {
   assert.equal(sniff(Buffer.concat([Buffer.from('x'.repeat(600)), PDF])).kind, 'text')
-  for (const b of [Buffer.from('PK\x03\x04aaaa'), Buffer.from('\x7fELFaaaa'), Buffer.from('MZaaaaaa'), Buffer.from([0xca, 0xfe, 0xba, 0xbe, 1, 2]), Buffer.from('a\0b'), Buffer.from([0xff, 0xfe, 0xfd, 0x80]), Buffer.alloc(0), Buffer.from('a\x1b[31mb')]) assert.throws(() => sniff(b))
-  assert.throws(() => sniff(Buffer.alloc(L.textBytes + 1, 97)), /at most/)
+  for (const b of [Buffer.from('PK\x03\x04aaaa'), Buffer.from('\x7fELFaaaa'), Buffer.from('MZaaaaaa'), Buffer.from([0xca, 0xfe, 0xba, 0xbe, 1, 2]), Buffer.from('a\0b'), Buffer.from([0xff, 0xfe, 0xfd, 0x80]), Buffer.from('a\x1b[31mb'), Buffer.alloc(L.textBytes + 1, 97)]) assert.equal(sniff(b).kind, 'file', 'anything else goes by path, never as words')
+  assert.throws(() => sniff(Buffer.alloc(0)), /empty/)
   assert.throws(() => sniff(PNG.subarray(0, PNG.length - 3)), /damaged/)
 })
 
@@ -77,16 +77,16 @@ test('store: caps on count, session bytes and file size; files are owner-only an
   assert.equal(load(ctx, 's1', m.id).bytes.equals(PNG), true)
   assert.throws(() => store(ctx, 's1', 'big.txt', Buffer.alloc(L.fileBytes + 1, 97), 'owner'), (e: { status?: number }) => e.status === 413)
   for (let i = 1; i < L.perSession; i++) store(ctx, 's1', `f${i}.txt`, Buffer.from(`n${i}`), 'owner')
-  assert.throws(() => store(ctx, 's1', 'one-more.txt', Buffer.from('x'), 'owner'), /at most 60 attachments/)
+  assert.throws(() => store(ctx, 's1', 'one-more.txt', Buffer.from('x'), 'owner'), /at most 300 attachments/)
   assert.equal(listMeta(ctx, 's1').length, L.perSession)
   store(ctx, 's2', 'a.txt', Buffer.from('x'), 'owner') // another session has its own room
   dropAll(ctx, 's1'); assert.equal(listMeta(ctx, 's1').length, 0)
 }))
 test('store: the session bytes cap', withCtx((ctx) => {
-  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(9 * 1024 * 1024, 32), Buffer.from('\n%%EOF')])
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(L.fileBytes - 100, 32), Buffer.from('\n%%EOF')])
   let n = 0
-  assert.throws(() => { for (; n < 40; n++) store(ctx, 's', `p${n}.pdf`, pdf, 'owner') }, /at most 256 MB/)
-  assert.ok(n >= 20 && n < 40, `stopped at ${n}`)
+  assert.throws(() => { for (; n < 40; n++) store(ctx, 's', `p${n}.pdf`, pdf, 'owner') }, /at most 512 MB/)
+  assert.ok(n >= 5 && n < 40, `stopped at ${n}`)
 }))
 test('load: a symlink, a hardlink or changed bytes in place of an attachment is refused; a planted session folder link too', withCtx((ctx) => {
   const secret = path.join(ctx.cfg.dataRoot, 'outside.txt'); fs.writeFileSync(secret, 'top secret')
@@ -126,7 +126,7 @@ test('resolve: another session\'s id, a path and a Bot\'s foreign chat upload ar
   ctx.store<typeof row>('attachments').put({ ...row, id: 'att-3', agentId: bot, source: 'web' } as never)
   await assert.rejects(resolve(ctx, 's1', ['att-3'], bot), /No attachment/, 'untrusted web content is not passed on')
   await assert.rejects(resolve(ctx, 's1', ['att-2'], undefined), /No attachment/, 'the owner route never reads chat uploads')
-  await assert.rejects(resolve(ctx, 's1', Array.from({ length: 7 }, (_, i) => `${i}`)), /at most 6/)
+  await assert.rejects(resolve(ctx, 's1', Array.from({ length: L.perMessage + 1 }, (_, i) => `${i}`)), /at most 100/)
 }))
 
 // ---- @file ----
@@ -206,7 +206,7 @@ test('toCodexInput: text, then an image item with a data URL (codex 0.164 UserIn
 // ---- goal and slash ----
 test('slashFor lists only what the engine has; parseGoal reads /goal', () => {
   assert.deepEqual(slashFor('claude-code').map((c) => c.name), ['goal', 'compact'])
-  for (const e of ['codex'] as const) assert.deepEqual(slashFor(e).map((c) => c.name), ['goal'])
+  assert.deepEqual(slashFor('codex').map((c) => c.name), ['goal', 'compact'])
   assert.match(slashFor('claude-code')[0]!.desc, /agent checks/)
   assert.deepEqual(parseGoal('/goal all tests pass'), { text: 'all tests pass' })
   assert.deepEqual(parseGoal('  /goal   clear '), { text: null })
@@ -289,7 +289,7 @@ test('resolve: the per-message size is checked before a chat upload is copied in
   const put = (id: string, text: string) => ctx.store<{ id: string }>('attachments').put({ id, agentId: bot, name: `${id}.txt`, mediaType: 'text/plain', text, createdAt: 1 } as never)
   const big = 'x'.repeat(L.textBytes)
   for (let i = 0; i < 6; i++) put(`c${i}`, big)
-  const pdf = () => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(L.fileBytes - 100, 32), Buffer.from('\n%%EOF')])
+  const pdf = () => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(L.pdfBytes - 100, 32), Buffer.from('\n%%EOF')])
   const m1 = store(ctx, 's', 'm1.pdf', pdf(), 'owner'), m2 = store(ctx, 's', 'm2.pdf', pdf(), 'owner')
   const before = listMeta(ctx, 's').length
   await assert.rejects(resolve(ctx, 's', [m1.id, m2.id, 'c0'], bot), /at most 20 MB/)
@@ -336,3 +336,20 @@ test('briefOf strips fences whatever the case or spacing, an unclosed one to the
   assert.equal(briefOf('x'.repeat(5000)).length, 1000)
   const t0 = Date.now(); briefOf('<file '.repeat(20000)); assert.ok(Date.now() - t0 < 500, 'linear on a hostile string')
 })
+
+test('a file of any kind is the owner\'s to attach: it goes by path, and a secret name or a Bot is refused', withCtx(async (ctx) => {
+  const zip = Buffer.from('PK\x03\x04some zip bytes')
+  assert.throws(() => store(ctx, 's1', 'cert.p12', zip, 'owner'), /looks like a secret/)
+  assert.throws(() => store(ctx, 's1', '.env', Buffer.alloc(L.textBytes + 1, 97), 'owner'), /looks like a secret/)
+  assert.throws(() => store(ctx, 's1', 'a.zip', zip, 'bot-chat'), /can't be attached/)
+  const m = store(ctx, 's1', 'a.zip', zip, 'owner')
+  const [item] = await resolve(ctx, 's1', [m.id])
+  assert.ok(item!.at && !item!.at.startsWith(ctx.cfg.dataRoot), 'outside the data folder, which a session may not read')
+  assert.equal(fs.readFileSync(item!.at!).equals(zip), true)
+  assert.equal(fs.statSync(item!.at!).mode & 0o777, 0o600)
+  const extra = assemble('cursor-cli', [item!], [])!
+  assert.equal(extra.blocks.length, 0)
+  assert.ok(extra.tail.includes(`path="${item!.at}"`))
+  dropAll(ctx, 's1')
+  assert.equal(fs.existsSync(item!.at!), false)
+}))

@@ -6,6 +6,12 @@ import { deflateSync } from 'node:zlib'
 import { expect, openBotChat, test } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
+/** While a turn runs, ⌘/Ctrl+Enter holds the message for later; a second one on the empty box sends it now. */
+const sendNow = async (msg: import('@playwright/test').Locator) => {
+  await msg.press('ControlOrMeta+Enter')
+  if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
+}
+
 test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) })
 
 // A Claude Code session (real server, fake SDK) calls its own send_to_owner tool over MCP, as the engine would. The image lands in the Code tab as an agent message that opens full size;
@@ -43,7 +49,7 @@ test('a coding session sends the owner an image: it shows in the Code tab and op
 
   const msg = tab.getByLabel('Message to the session')
   await msg.fill(`share chart.png notes.pdf .env link.png ${outside} nope.png`)
-  await msg.press('ControlOrMeta+Enter')
+  await sendNow(msg)
   const said = async (): Promise<string> => JSON.stringify(await call(env, 'GET', `/api/claude-code/sessions/${s.id}/events`))
   await expect.poll(said, { timeout: 60_000 }).toContain('Fake share:')
   const log = await said()
