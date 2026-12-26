@@ -126,6 +126,11 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
   overflow: visible;
   .cs-chat { --row-over: 40px; margin-top: calc(-1 * var(--row-over)); background: var(--bg); border-radius: var(--radius-panel); overflow: hidden; }
   .chat-stage[data-stage='on'] .stage { border-radius: var(--radius-panel); overflow: hidden; }
+  /* A rounded corner never touches another: where the chat and the Stage meet, the facing corners are square; only the outer ones (on the window) stay round. */
+  .chat-stage[data-stage='on'] .cs-chat { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .chat-stage[data-stage='on'] .stage { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .chat-stage[data-stage='on'][data-side='left'] .cs-chat { border-radius: var(--radius-panel); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .chat-stage[data-stage='on'][data-side='left'] .stage { border-radius: var(--radius-panel); border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .cs-chat .transcript.transcript { padding-top: calc(var(--row-over) + var(--s-4)); scroll-padding-top: calc(var(--row-over) + var(--s-4)); }
 }
 .top-rail[data-layout='hidden'] .tr-right { height: auto; padding: 0; background: var(--bg); border-radius: var(--radius-md); }
