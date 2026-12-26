@@ -3898,3 +3898,31 @@ export * from './browsershim.js'
 export * from './voice/prose.js'
 export * from './workflows.js'
 export * from './ownerKeys.js'
+
+// ---- Tabs Cloud (plugin cloudsync; docs/cloud-sync.md) ----
+export interface CloudState {
+  connected: boolean
+  url?: string
+  email?: string
+  device: { id: string; name: string }
+  accounts: { id: string; email: string; invalid: boolean }[]
+  setupCommand: string
+  sessions: { on: boolean; lastAt?: number; error?: string; count: number }
+  backup: { on: boolean; ready: boolean; lastAt?: number; error?: string }
+  usage?: { bytes: number; max: number }
+  devices?: { id: string; name: string; created: number; seen: number; current: boolean }[]
+  running: boolean
+}
+export interface CloudSession {
+  id: string
+  title: string
+  project: string
+  engine: string
+  branch?: string
+  device: string
+  updatedAt: number
+  turns: number
+  running: boolean
+  /** This computer already has a session continued from it. */
+  here: boolean
+}
