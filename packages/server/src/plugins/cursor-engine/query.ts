@@ -7,9 +7,10 @@ import type { Ctx } from '../../ctx.js'
 import { dangerHit } from '../../gateapi.js'
 import { errMsg } from '../../util.js'
 import { toCursorMessage } from '../claude-code/attachmap.js'
+import { cursorBlocked } from '../claude-code/sandboxfix.js'
 import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../codex-cli/chan.js'
-import { HOOK, NOT_INSTALLED, parseLine, realHome, resolveNode, resolveSdk, SIGNED_OUT, startWorker, type Worker } from './cli.js'
+import { HOOK, NOT_INSTALLED, parseLine, realHome, resolveNode, resolveSdk, sandboxHelper, SIGNED_OUT, startWorker, type Worker } from './cli.js'
 import { homeFingerprint, hookCalls, prepareHome, startHookServer, type GateCall, type HookServer } from './hooks.js'
 
 export const ATTENDED_ONLY = 'Cursor runs on your own Cursor sign-in, so it only runs chats you are in. Pick another coding engine for background work.'
@@ -93,7 +94,7 @@ type Img = { data: string; mimeType: string }
 interface Held { text: string; images: Img[]; sent: () => void }
 
 /** Test seam: where the SDK is looked up and how the worker starts. */
-export const deps = { resolve: resolveSdk, start: startWorker, canaryMs: CANARY_WAIT_MS }
+export const deps = { resolve: resolveSdk, start: startWorker, canaryMs: CANARY_WAIT_MS, blocked: () => cursorBlocked(sandboxHelper()) }
 
 /** Tools whose tool_call events change something: the hook must have allowed each one (see `granted`). */
 const MUTATING = new Set(['Bash', 'Write', 'Edit'])
@@ -272,6 +273,8 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     // `_sensitive: 'override'` is a Skip-permissions floor class: even a Bot on Skip gets this card.
     if (!(await gate({ toolName: 'mcp__cursor__start_session', input: { message: START_CARD, _sensitive: 'override' } }, `cursor-start:${rec.id}:${randomUUID()}`, new AbortController().signal))) throw new ConfigError('The Cursor session was not allowed to start.')
     if (closed) return
+    const shut = options.permissionMode !== 'bypassPermissions' ? await deps.blocked() : undefined
+    if (shut) throw new ConfigError(shut)
     hooks = await startHookServer(decide)
     const node = resolveNode()
     if (!node) throw new Error(NOT_INSTALLED)

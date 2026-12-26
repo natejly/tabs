@@ -27,7 +27,9 @@ export function dialogFor(s: DesktopUpdateStatus): Dialog | undefined {
     case 'available': return { message: (next ? t('Tabs {next} is available.', { next }) : t('Tabs is available.')), detail: t('You have {version}. It downloads in the background and installs when you restart.', { version: s.version }), buttons: [t('Download'), t('Later')], def: 0, actions: ['download', 'later'] }
     case 'downloading': return { message: t('Downloading Tabs {next}…', { next: s.next ?? t('update') }), detail: `${s.percent !== undefined ? `${t('{percent}% done.', { percent: Math.round(s.percent) })} ` : ''}${t('Tabs asks to restart when it is ready.')}`, buttons: [OK], def: 0, actions: ['none'] }
     case 'ready': return { message: (next ? t('Tabs {next} is ready to install.', { next }) : t('Tabs is ready to install.')), detail: t('Restart to finish. Bots that are working stop and pick up again after the restart.'), buttons: [t('Restart'), t('Later')], def: 0, actions: ['install', 'later'] }
-    case 'manual': return {
+    case 'manual': return s.manual === 'linux' ? {
+      message: next ? t('A newer build of Tabs is available.') : t('This copy of Tabs is updated from its source folder.'),
+      detail: t('To get it, run this in a terminal: {how}', { how: s.how ?? '' }), buttons: [OK], def: 0, actions: ['none'] } : {
       message: t('This copy of Tabs cannot update itself.'),
       detail: s.manual === 'unpackaged' ? t('It is a development build. Build or install a new copy to update.') : s.manual === 'track' ? t('You are on a prerelease build and {where} has nothing newer yet. Switch to the Nightly track in Settings > About, or wait for the next stable release.', { where }) : t('No update feed is set up for this copy. Download the latest build from the releases page and install it over this one.'),
       buttons: [t('Open downloads'), t('Cancel')], def: 0, actions: ['open-releases', 'none'] }
