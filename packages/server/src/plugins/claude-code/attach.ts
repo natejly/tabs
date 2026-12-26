@@ -11,13 +11,14 @@ import { attachments as chatAttachments } from '../files/attach.js'
 import { indexedFiles } from './searchindex.js'
 import { secretReason } from './worktreefiles.js'
 import { fitImage } from './imagefit.js'
+import { dropHandOuts, handOut } from './handout.js'
 
 /**
  * Files a coding session's composer attaches, and the worktree files an @mention reads. Everything here is a trust boundary: a file is what its BYTES say (never its name or
  * the client's content type), it lives under the data root (never in the worktree, where the worker can write), and a path an @mention names never leaves the worktree.
  */
 export interface Meta extends CodeAttachmentRef { sessionId: string; createdAt: number; sentAt?: number; by: 'owner' | 'phone' | 'bot-chat' }
-export interface Loaded { meta: Meta; bytes: Buffer }
+export interface Loaded { meta: Meta; bytes: Buffer; /** Where the agent reads a `file` (handout.ts). */ at?: string }
 
 // ---- what a file is ----
 const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex')
@@ -28,20 +29,20 @@ const known = (b: Buffer): string | undefined => // any binary format we know by
 const trimEnd = (b: Buffer, ws: readonly number[]): number => { let n = b.length; while (n > 0 && ws.includes(b[n - 1]!)) n--; return n }
 const BAD = 'That file looks damaged or mixes two formats, so it was not attached.'
 
-/** The kind and media type from the bytes. Structure is checked end to end: trailing bytes after a PNG, GIF, WebP or PDF (a polyglot) are refused. Throws an owner-readable HttpError. */
+/** The kind and media type from the bytes. Pictures and PDFs are checked end to end: trailing bytes after one (a polyglot) are refused. Anything else is text, or a `file` that goes by path. Throws an owner-readable HttpError. */
+const FILE = { kind: 'file', mime: 'application/octet-stream', ext: 'bin' } as const
 export function sniff(b: Buffer): { kind: CodeAttachKind; mime: string; ext: string } {
   if (!b.length) throw new HttpError(400, 'That file is empty.')
   const k = known(b)
   if (k === 'png') { if (b.length >= 20 && b.subarray(b.length - 12).equals(PNG_END)) return { kind: 'image', mime: 'image/png', ext: 'png' }; throw new HttpError(400, BAD) }
   if (k === 'jpeg') { const n = trimEnd(b, [0]); if (n > 4 && b[n - 2] === 0xff && b[n - 1] === 0xd9 && b.length - n <= 16) return { kind: 'image', mime: 'image/jpeg', ext: 'jpg' }; throw new HttpError(400, BAD) }
   if (k === 'gif') { const h = b.toString('latin1', 0, 6); if ((h === 'GIF87a' || h === 'GIF89a') && b[b.length - 1] === 0x3b) return { kind: 'image', mime: 'image/gif', ext: 'gif' }; throw new HttpError(400, BAD) }
-  if (k === 'riff') { if (b.length > 12 && b.toString('latin1', 8, 12) === 'WEBP' && b.readUInt32LE(4) + 8 === b.length) return { kind: 'image', mime: 'image/webp', ext: 'webp' }; throw new HttpError(400, BAD) }
-  if (k === 'pdf') { const n = trimEnd(b, [0x0a, 0x0d, 0x20, 0x00]); if (n >= 5 && b.toString('latin1', n - 5, n) === '%%EOF' && b.length - n <= 16) return { kind: 'pdf', mime: 'application/pdf', ext: 'pdf' }; throw new HttpError(400, BAD) }
-  if (k) throw new HttpError(400, "That kind of file can't be attached. Pictures (PNG, JPEG, GIF, WebP), PDFs and text files can.")
-  if (b.length > L.textBytes) throw new HttpError(413, `Text files can be at most ${L.textBytes / 1024 / 1024} MB.`)
+  if (k === 'riff' && b.toString('latin1', 8, 12) === 'WEBP') { if (b.readUInt32LE(4) + 8 === b.length) return { kind: 'image', mime: 'image/webp', ext: 'webp' }; throw new HttpError(400, BAD) }
+  if (k === 'pdf') { const n = trimEnd(b, [0x0a, 0x0d, 0x20, 0x00]); if (n >= 5 && b.toString('latin1', n - 5, n) === '%%EOF' && b.length - n <= 16) return { kind: b.length > L.pdfBytes ? 'file' : 'pdf', mime: 'application/pdf', ext: 'pdf' }; throw new HttpError(400, BAD) }
+  if (k || b.length > L.textBytes) return FILE
   let t: string
-  try { t = new TextDecoder('utf-8', { fatal: true }).decode(b) } catch { throw new HttpError(400, "That kind of file can't be attached. Pictures (PNG, JPEG, GIF, WebP), PDFs and text files can.") }
-  if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(t)) throw new HttpError(400, "That kind of file can't be attached. Pictures (PNG, JPEG, GIF, WebP), PDFs and text files can.")
+  try { t = new TextDecoder('utf-8', { fatal: true }).decode(b) } catch { return FILE }
+  if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(t)) return FILE
   return { kind: 'text', mime: 'text/plain', ext: 'txt' }
 }
 
@@ -93,6 +94,10 @@ export function store(ctx: Ctx, sid: string, name: string, bytes: Buffer, by: Me
   if (t.kind === 'image') { // the API refuses these and a refused picture stays in the history: the upload route shrinks them first, so one that is still over is refused here
     const d = imageSize(bytes) ?? (bytes.toString('latin1', 0, 3) === 'GIF' ? { w: bytes.readUInt16LE(6), h: bytes.readUInt16LE(8) } : undefined)
     if (bytes.length > L.imageBytes || (d && Math.max(d.w, d.h) > L.imagePx)) throw new HttpError(413, 'That picture is too large to send. Shrink it first.')
+  }
+  if (t.kind === 'file') { // only the owner hands over a file of any kind, and never one that is named like a secret
+    if (by === 'bot-chat') throw new HttpError(400, "That kind of file can't be attached. Pictures (PNG, JPEG, GIF, WebP), PDFs and text files can.")
+    if (isSecretPath(cleanName(name))) throw new HttpError(403, `"${cleanName(name)}" looks like a secret file, so it is never attached.`)
   }
   assertRoom(ctx.cfg.dataRoot, bytes.length) // a nearly full disk is the one reason besides the caps
   sweep(ctx)
@@ -164,7 +169,7 @@ export function adopt(ctx: Ctx, stage: string, sid: string, items: readonly Load
     fs.rmSync(path.join(from, `${meta.id}.json`), { force: true })
   }
 }
-export const dropAll = (ctx: Ctx, sid: string): void => void fs.rmSync(dirOf(ctx, sid), { recursive: true, force: true })
+export const dropAll = (ctx: Ctx, sid: string): void => { fs.rmSync(dirOf(ctx, sid), { recursive: true, force: true }); dropHandOuts(sid) }
 
 /**
  * Attachment ids a message names, resolved. An id is either a file attached to THIS session (by the owner or a phone) or one of the calling Bot's own chat uploads, which is copied in
@@ -173,25 +178,28 @@ export const dropAll = (ctx: Ctx, sid: string): void => void fs.rmSync(dirOf(ctx
 export async function resolve(ctx: Ctx, sid: string, ids: readonly string[], botId?: string): Promise<Loaded[]> {
   if (new Set(ids).size > L.perMessage) throw new HttpError(400, `A message takes at most ${L.perMessage} attachments.`)
   const out: Loaded[] = []
-  let total = 0
+  let total = 0, inline = 0 // `inline` rides in the message itself; a `file` goes by path
+  const count = (n: number, kind: CodeAttachKind | undefined): void => { total += n; if (kind !== 'file') inline += n }
   const pre = new Map<string, Buffer | undefined>() // chat uploads are read once, and the message's size is checked before anything is copied into the session
   for (const id of new Set(ids)) {
-    if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { total += listMeta(ctx, sid).find((m) => m.id === id)?.size ?? 0; continue }
+    if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { const m = listMeta(ctx, sid).find((x) => x.id === id); count(m?.size ?? 0, m?.kind); continue }
     const a = botId ? chatAttachments(ctx).get(id) : undefined
     if (!a || a.agentId !== botId || a.source) throw new HttpError(404, `No attachment ${id.slice(0, 40)} to send: use an id the owner attached to this session, or one of your own chat uploads.`)
     let b = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : Buffer.from(a.text ?? '', 'utf8')
     if (!b) throw new HttpError(404, 'That upload is gone.')
     const kind = (() => { try { return sniff(b).kind } catch { return undefined } })()
     if (kind === 'image') b = await fitImage(b) // chat pictures only had to fit the chat's 5 MB: shrink to what a message takes, as an upload would
-    pre.set(id, b); total += b.length
+    pre.set(id, b); count(b.length, kind)
   }
-  if (total > L.messageBytes) throw new HttpError(413, `One message takes at most ${L.messageBytes / 1024 / 1024} MB of attachments.`)
+  if (total > L.messageFileBytes) throw new HttpError(413, `One message takes at most ${L.messageFileBytes / 1024 / 1024} MB of files.`)
+  if (inline > L.messageBytes) throw new HttpError(413, `One message takes at most ${L.messageBytes / 1024 / 1024} MB of attachments.`)
   for (const id of new Set(ids)) {
     if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { out.push(load(ctx, sid, id)); continue }
     const bytes = pre.get(id)!
     const meta = store(ctx, sid, chatAttachments(ctx).get(id)!.name, bytes, 'bot-chat')
     out.push({ meta, bytes })
   }
+  for (const i of out) if (i.meta.kind === 'file') i.at = handOut(sid, i.meta.id, i.meta.name, i.bytes)
   return out
 }
 
@@ -236,8 +244,10 @@ export async function readFileRef(cwd: string, rel: string): Promise<{ path: str
   const norm = path.normalize(rel)
   if (!(await allFiles(cwd)).set.has(norm) && !(await allFiles(cwd, true)).set.has(norm)) throw new HttpError(403, `"${rel}" is ignored by git, so it is not offered or attached.`)
   let fd: number
-  try { fd = fs.openSync(real, fs.constants.O_RDONLY | NOFOLLOW) } catch { throw new HttpError(403, `"${rel}" is a link or changed while it was read, so it was not attached.`) }
+  const changed = () => new HttpError(403, `"${rel}" is a link or changed while it was read, so it was not attached.`)
+  try { fd = fs.openSync(real, fs.constants.O_RDONLY | NOFOLLOW) } catch { throw changed() }
   try {
+    if (process.platform === 'linux' && fs.readlinkSync(`/proc/self/fd/${fd}`) !== real) throw changed() // no such flag here: the kernel's own name for the open file shows a swapped folder
     const st = fs.fstatSync(fd)
     if (!st.isFile()) throw new HttpError(400, `"${rel}" is not a file.`)
     if (st.nlink !== 1) throw new HttpError(403, `"${rel}" has more than one hard link, so it is not attached.`) // a hardlink can point at a file outside the folder

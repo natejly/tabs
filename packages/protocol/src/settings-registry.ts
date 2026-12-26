@@ -275,6 +275,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.coding-handoff', 'History a handoff carries', 'models', { key: 'codeHandoffTokens', kw: ['handoff', 'fork', 'continue on', 'history', 'tokens', 'coding'] }),
   e('models.coding-fallback', 'Fallback coding model', 'models', { key: 'codeFallbackModel', kw: ['fallback', 'out of usage', 'plan', 'coding', 'model'] }),
   e('models.coding-autocompact', 'Auto-compact after', 'models', { key: 'codeAutoCompact', kw: ['compact', 'tokens', 'context', 'coding'] }),
+  e('models.coding-suggest', 'Suggest the next prompt', 'models', { key: 'codeSuggestPrompt', kw: ['suggestion', 'predict', 'tab', 'ghost text', 'coding', 'codex', 'claude code'] }),
   e('models.coding-compaction', 'Compact long idle sessions', 'models', { key: 'codeIdleCompaction', kw: ['compact', 'auto-compact', 'context', 'idle', 'cache', 'coding'] }),
   e('models.terminal-font-size', 'Terminal text size', 'models', { key: 'terminalFontSize', kw: ['terminal', 'font', 'size', 'text', 'shell', 'coding'] }),
   e('models.terminal-confirm-close', 'Confirm closing a terminal', 'models', { key: 'terminalConfirmClose', kw: ['terminal', 'close', 'confirm', 'running process', 'shell', 'coding'] }),

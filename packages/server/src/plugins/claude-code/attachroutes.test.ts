@@ -1,3 +1,4 @@
+import { CODE_ATTACH_LIMITS } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -97,12 +98,12 @@ t('an image with no words is sent with a stand-in line; nothing at all is refuse
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: ' ' })).status, 400)
 })
 
-t('limits and types on the real route: 2 GB declared is 413 with no body read, a polyglot and an executable are 400, a link-planted store is refused', async (x) => {
+t('limits and types on the real route: 2 GB declared is 413 with no body read, a polyglot is 400, an executable is only ever a file, a link-planted store is refused', async (x) => {
   const s = await owned(x)
   assert.equal((await x.up(s.id, Buffer.from('x'), 'big.txt', 'tok', { 'content-length': String(2 * 1024 ** 3) })).status, 413)
-  assert.equal((await x.up(s.id, Buffer.alloc(11 * 1024 * 1024, 97), 'big.txt')).status, 413)
+  assert.equal((await x.up(s.id, Buffer.alloc(CODE_ATTACH_LIMITS.fileBytes + 1, 97), 'big.txt')).status, 413)
   assert.equal((await x.up(s.id, Buffer.concat([PNG, Buffer.from('<script>alert(1)</script>')]), 'cat.png')).status, 400)
-  assert.equal((await x.up(s.id, Buffer.from('MZ\x90\0\x03\0\0\0'), 'tool.png')).status, 400)
+  assert.equal((await (await x.up(s.id, Buffer.from('MZ\x90\0\x03\0\0\0'), 'tool.png')).json() as { kind: string }).kind, 'file', 'never a picture, whatever its name')
   assert.equal((await x.up(s.id, Buffer.from('<svg onload=alert(1)/>'), 'x.svg')).status, 200, 'svg is just text here, served as text/plain and never inline')
   const att = listMeta(x.ctx, s.id).find((m) => m.name === 'x.svg')!
   const r = await x.http(`/sessions/${s.id}/attachments/${att.id}`)
@@ -116,8 +117,8 @@ t('a phone uploads and sends within the same caps; a side-panel device and a str
   const s = await owned(x)
   const ok = await x.up(s.id, PNG, 'p.png', 'phone-tok'); assert.equal(ok.status, 200)
   const a = await ok.json() as { id: string }
-  assert.equal((await x.up(s.id, Buffer.alloc(11 * 1024 * 1024, 97), 'big.txt', 'phone-tok')).status, 413)
-  assert.equal((await x.up(s.id, Buffer.from('MZ\x90\0\x03\0\0\0'), 'e.png', 'phone-tok')).status, 400)
+  assert.equal((await x.up(s.id, Buffer.alloc(CODE_ATTACH_LIMITS.fileBytes + 1, 97), 'big.txt', 'phone-tok')).status, 413)
+  assert.equal((await (await x.up(s.id, Buffer.from('MZ\x90\0\x03\0\0\0'), 'e.png', 'phone-tok')).json() as { kind: string }).kind, 'file', 'never a picture, whatever its name')
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'from phone', attachments: [a.id] }, 'phone-tok')).status, 200)
   assert.equal((await x.http(`/sessions/${s.id}/attachments/${a.id}`, 'GET', undefined, 'phone-tok')).status, 200)
   for (const [m, p] of [['POST', 'attachments'], ['GET', 'attachments/abc'], ['DELETE', 'attachments/abc'], ['PUT', 'goal']] as const) assert.equal((await x.http(`/sessions/${s.id}/${p}`, m, m === 'PUT' ? { text: 'x' } : undefined, 'mac-tok')).status, 403, `${m} ${p} by a side-panel device`)

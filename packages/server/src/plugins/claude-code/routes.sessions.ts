@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
-import { PROJECT_COLORS } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS, PROJECT_COLORS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -98,8 +98,8 @@ const Steer = z.object({
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional(), fast: z.boolean().optional(), ultrathink: z.boolean().optional(), option: z.object({ id: z.string().min(1).max(120), value: z.string().min(1).max(120) }).optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
-const Send = z.object({ /** The tab's id for this message: a Retry of the same one is answered, not sent twice (sendonce.ts). */ clientId: z.string().regex(/^[\w-]{8,64}$/).optional(), text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
-const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
+const Send = z.object({ /** The tab's id for this message: a Retry of the same one is answered, not sent twice (sendonce.ts). */ clientId: z.string().regex(/^[\w-]{8,64}$/).optional(), text: z.string().max(120_000), steer: z.boolean().optional(), hold: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(CODE_ATTACH_LIMITS.perMessage).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
+const Resume = z.object({ prompt: z.string().max(120_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
   if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))

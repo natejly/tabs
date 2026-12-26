@@ -23,15 +23,6 @@ export function UsageChip({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | '
 /** Show the suggestion only while the box is empty and no turn runs. */
 export const showSuggestion = (s: Pick<CodeSession, 'suggestion'>, text: string, running: boolean): boolean => !!s.suggestion?.trim() && !text.trim() && !running
 
-/** Claude Code's suggested next prompt: one click puts it in the box (never sends it). */
-export function SuggestionChip({ text, onPick }: { text: string; onPick(text: string): void }) {
-  return (
-    <div className="ct-suggest-row">
-      <Button variant="ghost" size="sm" className="ct-suggest" data-testid="ct-suggest" aria-label={`Use the suggestion: ${text}`} onClick={() => onPick(text)}><span className="ct-suggest-k">{t('Suggested')}</span><span className="ct-suggest-text truncate">{visible(text)}</span></Button>
-    </div>
-  )
-}
-
 /** The owner's own Claude Code status line, as it last printed. */
 export function StatusLine({ text }: { text: string }) {
   return <div className="ct-row ct-statusline" data-testid="ct-statusline"><span className="truncate">{visible(text)}</span></div>
