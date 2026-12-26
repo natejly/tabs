@@ -46,7 +46,7 @@ import { t, localeTag } from '../../../../../shared/i18n'
 
 const WINDOW = 300
 
-type RowsProps = { /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff), or on a commit, turn or file. */ onDiff?(nav?: DiffNav): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; /** "Edit from here": rewind to before an owner message and put its words back in the composer. */ onEdit?(turn: number, text: string): void; none?: string; lastSeq?: number } }
+type RowsProps = { /** Rows inside a fold or a subagent: none of them closes a turn. */ inner?: boolean; /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff), or on a commit, turn or file. */ onDiff?(nav?: DiffNav): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; /** "Edit from here": rewind to before an owner message and put its words back in the composer. */ onEdit?(turn: number, text: string): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
 function TurnEnd({ row, rw, sessionId }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw']; sessionId?: string }) {
   const pt = rw && pointFor(row.seq, rw.points.filter((p) => p.files !== false)) // a point with no file checkpoints has no files to rewind
@@ -71,13 +71,13 @@ function LongText({ text, max = 20_000, onCommit }: { text: string; max?: number
   return <><PlainMarkdown text={visible(text.slice(0, max))} onCommit={onCommit} /><Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>{t('Show all ({v0} more characters)', { v0: (text.length - max).toLocaleString(localeTag()) })}</Button></>
 }
 /** Under a reply, on hover: Copy message, Fork from this response, Read aloud, Reply, and when it was said. */
-function TextActions({ sid, row, rw }: { sid: string; row: Extract<Row, { kind: 'text' }>; rw: RowsProps['rw'] }) {
+function TextActions({ sid, row, rw, end }: { sid: string; row: Extract<Row, { kind: 'text' }>; rw: RowsProps['rw']; end?: boolean }) {
   const [copied, setCopied] = useState(false)
   const aloud = useReadAloud(`ct-${sid}-${row.seq}`)
   const pt = rw?.onFork ? pointFor(row.seq, rw.points.filter((p) => p.files !== false)) : undefined
   const copy = () => { void navigator.clipboard?.writeText(row.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }
   return (
-    <div className="ct-msg-actions" role="toolbar" aria-label={t('Message actions')}>
+    <div className="ct-msg-actions" data-end={end ? '' : undefined} role="toolbar" aria-label={t('Message actions')}>
       {row.at ? <time className="hint ct-time" dateTime={new Date(row.at).toISOString()} title={msgTime(row.at)}>{clock(row.at)}</time> : null}
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} data-testid="copy-message" aria-label={copied ? t('Copied') : t('Copy message')} tip={copied ? 'Copied' : 'Copy message'} onClick={copy} />
       {pt && <Button size="sm" variant="ghost" icon="branch" data-testid="fork-from-response" aria-label={t('Fork from this response')} tip="Fork from this response" onClick={() => rw!.onFork!(pt.turn)} />}
@@ -102,6 +102,19 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   if (state === 'sent') return <>{t('Sent again')}</>
   return <>{t('Not delivered')} · <Button size="sm" variant="ghost" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>{t('Send again')}</Button></>
 }
+const NO_ENDS: ReadonlySet<number> = new Set()
+/** The last reply of each finished turn: its actions and time stay on screen (T3), the others' show on hover. */
+export function turnEnds(items: readonly Item[], live: boolean): ReadonlySet<number> {
+  const out = new Set<number>()
+  let last: number | undefined
+  for (const it of items) {
+    if (it.kind !== 'row') continue
+    if (it.row.kind === 'text') last = it.row.seq
+    else if (it.row.kind === 'owner' && !it.row.queued) { if (last !== undefined) out.add(last); last = undefined }
+  }
+  if (last !== undefined && !live) out.add(last)
+  return out
+}
 /** Items to markup: messages as before, work as T3-style lines, groups, the live row, folds and subagent cards. */
 export function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
@@ -109,22 +122,23 @@ export function Rows(p: RowsProps) {
   const showTools = settings.showCodeToolCalls !== false
   const open = sessionId ? (w: Work) => openSubagentTab(session, w) : undefined // a subagent opens as its own tab (Settings > Chat decides which click)
   const target = useContext(FindTarget)
+  const ends = p.inner ? NO_ENDS : turnEnds(p.items, !!p.live)
   return <>{p.items.map((it) => {
     const el = row(it)
     return el && p.fresh?.has(it.seq) ? <div key={`in${it.seq}`} className="tl-in">{el}</div> : el
   })}</>
   function row(it: Item): ReactNode {
     switch (it.kind) {
-      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} onOpen={open} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
-      case 'agents': return <AgentGroup key={it.seq} g={it} onOpen={open} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} />
+      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} onOpen={open} children={(kids) => <Rows {...p} inner fresh={undefined} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
+      case 'agents': return <AgentGroup key={it.seq} g={it} onOpen={open} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} inner fresh={undefined} items={kids} />} />
       case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} add={it.add} del={it.del} />
       case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} still={!showTools} paused={!!session.waiting} since={it.since} />
-      case 'fold': return <FoldRow key={it.seq} label={it.label} reveal={target !== null && holder(it.items, target) >= 0} calls={showTools ? it.calls : undefined}><Rows {...p} fresh={undefined} items={it.items} /></FoldRow>
+      case 'fold': return <FoldRow key={it.seq} label={it.label} reveal={target !== null && holder(it.items, target) >= 0} calls={showTools ? it.calls : undefined}><Rows {...p} inner fresh={undefined} items={it.items} /></FoldRow>
       case 'changes': return <ChangesCard key={`ch${it.seq}`} c={it.c} seq={it.seq} root={session.cwd} onDiff={p.onDiff ? () => p.onDiff!() : undefined} />
       case 'approval': return p.cardBelow ? null : <ApprovalRow key="approval" a={it.a} />
       case 'row': {
         const b = it.row
-        return b.kind === 'text' ? <div key={b.seq} className="ct-text" data-seq={b.seq}><LongText text={b.text} onCommit={p.onDiff ? (sha) => p.onDiff!({ mode: 'commits', sha }) : undefined} />{sessionId && <TextActions sid={sessionId} row={b} rw={p.rw} />}</div>
+        return b.kind === 'text' ? <div key={b.seq} className="ct-text" data-seq={b.seq}><LongText text={b.text} onCommit={p.onDiff ? (sha) => p.onDiff!({ mode: 'commits', sha }) : undefined} />{sessionId && <TextActions sid={sessionId} row={b} rw={p.rw} end={ends.has(b.seq)} />}</div>
           : b.kind === 'owner' ? <div key={b.seq} className="ct-owner" data-seq={b.seq}>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: t('Waiting to send'), 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.steer && !b.queued && !b.cmd ? <span className="ct-steer-label" data-testid="steer-label">{b.after || b.cut ? t('Steer') : t('Steer · waiting to be read')}</span> : null}{!b.cmd && !b.queued ? <CopyPrompt text={b.text} at={b.at} /> : null}{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label={t('Waiting to send')}>{p.wait ? <span className="ct-queued-why">{t('Waiting on {v0}', { v0: agentCount(p.wait) })}</span> : null}<button type="button" className="ct-queued-act" aria-label={t('Edit queued message')} onClick={() => onQueued(b.seq, 'edit')}>{t('Edit')}</button><button type="button" className="ct-queued-act" aria-label={t('Remove queued message')} onClick={() => onQueued(b.seq, 'remove')}>{t('Remove')}</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : t('Not delivered')) : (() => { const pt = !b.cmd && p.rw?.onEdit ? pointBefore(b.seq, p.rw.points) : undefined; return pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="edit-from-here" aria-label={t('Edit from here')} title={t('Edit from here: rewind to before this message and edit it')} onClick={() => p.rw!.onEdit!(pt.turn, b.text)} /> : '' })()}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed" data-seq={b.seq}><span className="ct-typed-meta">{t('Typed in terminal')}</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported" data-seq={b.seq}><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">{t('You, in {v0}, earlier', { v0: engineLabel(session) })}</span></div>

@@ -7,11 +7,17 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { api, errText } from '../../../api'
 import { RunCtx } from '../../../components/Markdown'
 import { useApp } from '../../../context'
-import { scopedTheme } from '../../../lib/appearance'
+import { useCodeTheme } from '../useCodeTheme'
+import { ProjectMark } from '../sessions/Folders'
+import { SessionsPanel } from '../sessions/SessionsPanel'
+import { startConfig } from '../../../lib/startCoding'
+import { useCell } from '../../../lib/swrCell'
+import { RAIL_MIN, setRail, useRail } from '../sessions/rail'
+import { useWidth } from './ComposerContext'
 import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
 import { isTypingTarget } from '../../../lib/keynav'
-import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
+import { itemFor, openItem, replaceItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner } from '../../../ui'
 import { useCodeConfig, usePanelOpen, usePoll } from '../../coding/hooks'
@@ -105,6 +111,12 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
+  const shell = useRef<HTMLDivElement>(null)
+  const themed = useCodeTheme()
+  const config = useCell(startConfig)
+  const railOn = useRail()
+  const railRoom = (useWidth(shell) ?? 0) >= RAIL_MIN, railShown = railRoom && railOn
+  const railAgent = agents.find((a) => a.id === tab.botId) ?? agents.find((a) => a.isMain)
   const front = shownIds(useStage()).includes(tab.id)
   useEffect(() => { // a visible session renews its background-work lease (45 s), so Battery saver still fetches for what is on screen
     if (!front) return
@@ -348,6 +360,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views // above the early returns: a hook after them throws React error 310 on the render that finds the session
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title={t('This session no longer exists')} /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
+  const project = config.value?.repos.find((r) => r.id === s.repoId)
   const todos = todosOf(events)
   const upRows = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live)
   const agentsUp = upRows.length
@@ -434,11 +447,19 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
     <RunCtx.Provider value={runIn}>
-    <div className="ct-frame" {...scopedTheme(appSettings.codeTheme, appSettings)}>
+    <div className="ct-shell" ref={shell}>
+    {railShown && railAgent && <aside className="ct-threads stage-panel" aria-label={t('Thread list')}><SessionsPanel agent={railAgent} rail={{ current: id, open: (x) => replaceItem(tab.id, itemFor({ type: 'code', id: x.id, title: x.title }, tab.botId)), fresh: () => replaceItem(tab.id, { kind: 'pane', ref: 'Sessions', botId: tab.botId, title: t('Coding') }) }} /></aside>}
+    <div className="ct-frame" {...themed}>
       {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
     <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
-        <div className="ct-actions"><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></div>
+        {railRoom && <Button size="sm" variant="ghost" icon="panelLeft" aria-label={t('Thread list')} aria-pressed={railOn} tip={t('Thread list')} data-testid="ct-rail-toggle" onClick={() => setRail(!railOn)} />}
+        <div className="ct-crumb">
+          {!s.scratch && s.repoId && <><ProjectMark repo={project} label={project?.label ?? s.repoId} /><span className="ct-crumb-proj truncate">{project?.label ?? s.repoId}</span><span className="ct-crumb-sep" aria-hidden="true">/</span></>}
+          <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
+          {!railShown && <SessionSwitcher tab={tab} />}
+        </div>
+        <div className="ct-actions"><Button size="sm" variant="ghost" icon="terminal" aria-label={t('Terminal')} aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label={t('Session details')} aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /><PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} /></div>
       </header>
       <FolderGone s={s} />
       <SideChatHost s={s} front={front} />
@@ -476,8 +497,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
     {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }}>
         <div className="ct-row">
-          <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
-          <SessionSwitcher tab={tab} />
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           {s.vcs !== 'none' && <PrChip s={s} />}
         </div>
@@ -487,11 +506,12 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>{t('Link')}</Button>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? t('Moving…') : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
         </div>
-        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : 'branch'} aria-label={v.label} tip={v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}<PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
+        <div className="ct-row">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" icon={v.id === 'files' ? 'folder' : v.id === 'terminal' ? 'terminal' : v.id === 'diff' ? 'filediff' : 'branch'} aria-label={v.label} tip={v.label} data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label={t('A process is running in a terminal')} />}</Button>)}
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
       </DetailsPanel>}
+    </div>
     </div>
     </RunCtx.Provider>
   )

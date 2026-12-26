@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
+import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, isThemePair, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -161,7 +161,7 @@ const patchSchema = z
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
     showCodeToolCalls: z.boolean(),
-    codeTheme: z.string().refine((id) => id === '' || isCustomThemeId(id) || themeById(id).id === id, 'Unknown theme'), // a custom id passes; the tab follows the app when that theme is gone
+    codeTheme: z.string().refine((id) => id === '' || isThemePair(id) || isCustomThemeId(id) || themeById(id).id === id, 'Unknown theme'), // a custom id passes; the tab follows the app when that theme is gone
     toolCallFilter: z.enum(['all', 'failures', 'zen']),
     sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
     followUpDefault: z.enum(['steer', 'queue']),
@@ -475,7 +475,7 @@ export class SettingsStore {
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) === true, // off unless turned on; one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
-      codeTheme: typeof s.codeTheme === 'string' && (isCustomThemeId(s.codeTheme) || themeById(s.codeTheme).id === s.codeTheme) ? s.codeTheme : '',
+      codeTheme: typeof s.codeTheme === 'string' && (s.codeTheme === '' || isThemePair(s.codeTheme) || isCustomThemeId(s.codeTheme) || themeById(s.codeTheme).id === s.codeTheme) ? s.codeTheme : DEFAULT_SETTINGS.codeTheme,
       showBotNames: s.showBotNames === true,
       docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,

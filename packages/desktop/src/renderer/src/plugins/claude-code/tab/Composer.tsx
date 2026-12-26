@@ -362,7 +362,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     >
       <ComposerField
         ref={area} rich={useApp().settings.richComposer === true} surface="coding-composer" pickerOpen={open} dictating={() => dictOn && getDictation().target === dictId} agentId={s.agentId} ariaLabel="Message to the session" editing={editing !== null} value={text} maxLength={50_000}
-        placeholder={s.waiting?.kind === 'approval' && s.waiting.toolName !== 'ExitPlanMode' ? t('Enter declines and replies') : limit ? t('Queue a message for when the limit lifts') : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
+        placeholder={s.waiting?.kind === 'approval' && s.waiting.toolName !== 'ExitPlanMode' ? t('Enter declines and replies') : limit ? t('Queue a message for when the limit lifts') : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : t('Ask anything. @ files, $ skills, / commands')}
         onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
         onCaret={setCaret}
         onPaste={(e) => { const chat = chatLinkId(e.clipboardData.getData('text/plain')); if (chat) { e.preventDefault(); void tabApi.files(s.id, '', chat).then((r) => { const o = r.sessions?.[0]; if (o) mentionSession(o.id, o.title); else att.setNotice('No session of this repo for that chat link.') }).catch((er) => att.setNotice(errText(er))); return } const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
