@@ -1522,7 +1522,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings { --set-card: color-mix(in srgb, var(--surface) 55%, transparent); } /* A 40% card: the group sits on the page instead of over it */
 .settings-page > .sec > :not(.sec-title) { margin: 0; padding: var(--s-3) var(--s-4); background: var(--set-card); border: var(--hairline) solid var(--border); border-top-width: 0; min-height: 0; box-sizing: border-box; }
 .settings-page > .sec > .sec-head { padding: 0 var(--s-4); margin: 0 0 var(--s-2); background: none; border: 0; border-radius: 0; }
-.settings-page > .sec > .sec-head > .sec-title { margin: 0; }
+.settings-page > .sec > .sec-head > .sec-title { margin: 0; font-size: var(--t-15); line-height: var(--lh-3); font-weight: 600; letter-spacing: 0; }
 .settings-page > .sec > :is(.sec-title, .sec-head) + * { border-top-width: var(--hairline); border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .settings-page > .sec > :last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .settings-page > .sec > .provider-routes { padding: 0; gap: 0; }

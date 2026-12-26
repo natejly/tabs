@@ -4,35 +4,35 @@ import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { tailnetSeam } from './index.js'
-import { isOwnComputer } from './tailnetid.js'
+import { callerAt, type Caller } from './tailnetid.js'
 
 const IP = '100.64.0.9'
 const who = (node: object = {}, id = 7) => ({ Node: { User: 7, Tags: null, ...node }, UserProfile: { ID: id } })
 const status = (peer: object = {}, self: object = {}) => ({ BackendState: 'Running', Self: { UserID: 7, TailscaleIPs: ['100.64.0.1'], ...self }, Peer: { k: { UserID: 7, OS: 'linux', TailscaleIPs: [IP], ...peer } } })
-const ask = (w: object, s: object, ip = IP) => isOwnComputer(ip, async (a) => JSON.stringify(a[0] === 'whois' ? w : s))
+const ask = (w: object, s: object, ip = IP) => callerAt(ip, async (a) => JSON.stringify(a[0] === 'whois' ? w : s))
 
 test('own computer: same account only', async () => {
-  assert.equal(await ask(who(), status()), true)
-  assert.equal(await ask(who({ User: 8 }), status()), false)
-  assert.equal(await ask(who({}, 8), status()), false)
-  assert.equal(await ask(who(), status({ UserID: 8 })), false)
-  assert.equal(await ask(who({ Tags: ['tag:ci'] }), status()), false)
-  assert.equal(await ask(who({ Sharer: 9 }), status()), false)
-  assert.equal(await ask(who(), status({ ShareeNode: true })), false)
-  assert.equal(await ask(who(), status({ OS: 'iOS' })), false)
-  assert.equal(await ask(who(), status(), '100.64.0.1'), false) // this computer itself
-  assert.equal(await ask(who(), status({}, { Tags: ['tag:server'] })), false)
-  assert.equal(await ask(who(), { ...status(), BackendState: 'Stopped' }), false)
-  assert.equal(await isOwnComputer(IP, async () => { throw new Error('no tailscale') }), false)
+  assert.equal(await ask(who(), status()), 'own')
+  assert.equal(await ask(who({ User: 8 }), status()), 'other')
+  assert.equal(await ask(who({}, 8), status()), 'other')
+  assert.equal(await ask(who(), status({ UserID: 8 })), 'other')
+  assert.equal(await ask(who({ Tags: ['tag:ci'] }), status()), 'other')
+  assert.equal(await ask(who({ Sharer: 9 }), status()), 'other')
+  assert.equal(await ask(who(), status({ ShareeNode: true })), 'other')
+  assert.equal(await ask(who(), status({ OS: 'iOS' })), 'other')
+  assert.equal(await ask(who(), status(), '100.64.0.1'), 'other') // this computer itself
+  assert.equal(await ask(who(), status({}, { Tags: ['tag:server'] })), 'other')
+  assert.equal(await ask(who(), { ...status(), BackendState: 'Stopped' }), 'unknown')
+  assert.equal(await callerAt(IP, async () => { throw new Error('no tailscale') }), 'unknown')
 })
 
 test('POST /pair/tailnet: off by default, direct tailnet callers only, owner grant without secrets', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  const real = tailnetSeam.isOwnComputer
+  const real = tailnetSeam.callerAt
   try {
     const token = ensureToken(root), app = createApp(ctx, token)
-    let own = true
-    tailnetSeam.isOwnComputer = async () => own
+    let caller: Caller = 'own'
+    tailnetSeam.callerAt = async () => caller
     const from = (addr: string) => ({ incoming: { socket: { remoteAddress: addr } } })
     const json = { 'content-type': 'application/json', host: '100.64.0.1:4000' }
     const pair = (o: { addr?: string; headers?: Record<string, string>; body?: object } = {}) => app.request('/pair/tailnet', { method: 'POST', headers: { ...json, ...o.headers }, body: JSON.stringify({ label: 'Air', platform: 'darwin', machineId: 'm1', ...o.body }) }, from(o.addr ?? IP))
@@ -50,9 +50,13 @@ test('POST /pair/tailnet: off by default, direct tailnet callers only, owner gra
     assert.equal((await pair({ addr: '100.64.0.21', headers: { origin: 'https://evil.example' } })).status, 403)
     assert.equal((await pair({ addr: '100.64.0.22', headers: { 'content-type': 'text/plain' } })).status, 415)
     assert.equal((await pair({ addr: '100.64.0.23', body: { platform: 'ios' } })).status, 403)
-    own = false
+    caller = 'other'
     assert.equal((await pair({ addr: '100.64.0.24' })).status, 403)
-    own = true
+    caller = 'unknown' // Tailscale did not answer: refused too, and the reason is said
+    const unsure = await pair({ addr: '100.64.0.25' })
+    assert.equal(unsure.status, 503)
+    assert.match(((await unsure.json()) as { error: string }).error, /could not ask Tailscale/)
+    caller = 'own'
 
     const r = await pair()
     assert.equal(r.status, 200)
@@ -64,5 +68,5 @@ test('POST /pair/tailnet: off by default, direct tailnet callers only, owner gra
     assert.equal((await pair()).status, 409) // removed by the owner: only a code brings it back
     assert.equal((await set(false)).status, 200)
     assert.equal((await pair({ body: { machineId: 'm2' } })).status, 403)
-  } finally { tailnetSeam.isOwnComputer = real; cleanup() }
+  } finally { tailnetSeam.callerAt = real; cleanup() }
 })
