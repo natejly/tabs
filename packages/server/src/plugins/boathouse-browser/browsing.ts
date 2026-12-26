@@ -21,6 +21,7 @@ export function stepText(action: unknown, input: Record<string, unknown> = {}): 
     case 'read_page': case 'get_text': case 'find': return `Reading ${site ?? 'the page'}`
     case 'click': { const t = oneLine(input._target, 60); return t ? `Clicked ${t}` : 'Clicked a button' }
     case 'type': return 'Typing into the page'
+    case 'fill': return 'Filling in a form'
     case 'key': return 'Pressed a key'
     case 'scroll': return 'Scrolled the page'
     case 'hover': { const t = oneLine(input._target, 60); return t ? `Hovered over ${t}` : 'Hovered over an element' }
