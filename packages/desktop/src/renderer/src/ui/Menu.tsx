@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../components/icons'
+import { isKeyLetter } from '../lib/keynav'
 import { useRovingFocus } from './hooks'
 import { Popover } from './Popover'
 import { useTypeahead } from './typeahead'
@@ -16,7 +17,7 @@ import { entryAt, toNative } from '../../../shared/nativeMenu'
 import type { Align, Side } from './position'
 
 /** One selectable menu row. `checked` makes it a checkbox item with a check mark; `danger` tints it red; `keepOpen` leaves the menu open after selecting. */
-export type MenuLeaf = { label: string; icon?: IconName; shortcut?: string; danger?: boolean; desc?: string; checked?: boolean; disabled?: boolean; keepOpen?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; shortcut?: string; /** One letter that picks this row while the menu has the keyboard (shown as its shortcut). */ letter?: string; danger?: boolean; desc?: string; checked?: boolean; disabled?: boolean; keepOpen?: boolean; onSelect(): void }
 /** A row that opens a submenu to its right. */
 export type MenuGroup = { label: string; icon?: IconName; disabled?: boolean; sub: MenuEntry[] }
 /** Non-interactive content (a usage meter, a note) between rows. */
@@ -58,7 +59,7 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
           className={cx('ui-menu-item', it.danger && 'danger', it.desc && 'has-desc')} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
           {it.icon && <Icon name={it.icon} size={16} />}
           {it.desc ? <span className="ui-menu-label"><span className="ui-menu-title">{it.label}</span><span className="ui-menu-desc">{it.desc}</span></span> : <span className="ui-menu-label">{it.label}</span>}
-          {it.shortcut && <kbd className="ui-kbd">{it.shortcut}</kbd>}
+          {(it.shortcut ?? it.letter) && <kbd className="ui-kbd">{it.shortcut ?? it.letter!.toUpperCase()}</kbd>}
           {it.checked && <Icon name="check" size={14} />}
         </button>
       ))}
@@ -90,6 +91,21 @@ export type MenuProps = {
 export function Menu({ items, onClose, anchor, side = 'bottom', align = 'start', label, offset, onLeft, onDismiss }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (hitsKeyboard()) ref.current?.querySelector<HTMLElement>(ITEM)?.focus() }, [])
+  const rows = useRef({ items, onClose })
+  rows.current = { items, onClose }
+  useEffect(() => { // row letters: on the window, as a menu opened by pointer holds focus on the panel, outside the list
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !ref.current?.contains(e.target as Node)) return
+      const hit = rows.current.items.find((i): i is MenuLeaf => typeof i === 'object' && 'onSelect' in i && !!i.letter && isKeyLetter(e, i.letter))
+      if (!hit) return
+      e.preventDefault(); e.stopPropagation()
+      if (hit.disabled) return
+      hit.onSelect()
+      if (!hit.keepOpen) rows.current.onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
   return (
     <Popover ref={ref} anchor={anchor} onClose={onDismiss ?? onClose} side={side} align={align} offset={offset} role="menu" label={label} trapFocus={false} focus="panel" className="ui-menu">
       <MenuItems items={items} onClose={onClose} onLeft={onLeft} />

@@ -23,6 +23,8 @@ export interface CodeEngine {
   makesOwnWorktree?: boolean
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides. */
   enforcesAsk: boolean
+  /** This engine's query hands the session's own tool host (browsermcp.ts) to its CLI as the one MCP server it adds. Absent = the session gets no host: say yes only when the CLI can take it for one session without loading anything else (docs/<engine>.md). */
+  hostTools?: boolean
   /** The CLI has a faster service speed the session can switch to (`fast` on a model switch, modelswitch.ts). Absent = no Speed control. */
   fast?: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
