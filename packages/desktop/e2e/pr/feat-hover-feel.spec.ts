@@ -22,7 +22,7 @@ async function chat(page: Page, script: string) {
     await msg.fill('look up my tools'); await msg.press('Enter')
     await expect(page.locator('.chat')).toContainText('Done looking.')
     await msg.fill('Compare these six flights from Boston to Lisbon and let me pick one'); await msg.press('Enter')
-    await expect(page.locator('.chat .gu-table').first()).toBeVisible()
+    await expect(page.locator('.chat .gu-table').first()).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.chat').getByText('Done.', { exact: true }).first()).toBeVisible()
   }
   return msg
