@@ -42,6 +42,9 @@ export async function settleMany(list: readonly CodeSession[], on: boolean, load
 }
 
 /** Move into a group (null = out of any group). Undo puts each back where it was. */
+/** A session of this computer with a project, not already continued elsewhere. Whether it is idle enough is the server's answer when it is asked. */
+export const canMoveAway = (s: Pick<CodeSession, 'peer' | 'scratch' | 'continuedOn' | 'discardedAt'>): boolean => !s.peer && !s.scratch && !s.continuedOn && !s.discardedAt
+
 export async function groupMany(list: readonly CodeSession[], groupId: string | null, load: Load): Promise<void> {
   const todo = list.filter((s) => (s.groupId ?? null) !== groupId)
   if (!todo.length) return

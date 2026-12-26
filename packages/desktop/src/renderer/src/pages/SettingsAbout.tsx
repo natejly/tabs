@@ -5,7 +5,7 @@ import { UPDATE_CHANNELS, type UpdateChannel } from '@boathouse/protocol'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { updateLine, useDesktopUpdate } from '../lib/updates'
-import { Banner, Button, Select } from '../ui'
+import { Banner, Button, Select, Switch } from '../ui'
 import { useManaged } from '../lib/managed'
 import notices from '../../../../../../THIRD_PARTY_NOTICES.md?raw'
 import { filterNotices, parseNotices } from '../lib/notices'
@@ -42,6 +42,7 @@ function CliRow() {
 
 /** Free space inside the database file, and a button that gives it back (the same as `tabs doctor --fix`). */
 function DatabaseRow() {
+  const { settings, patchSettings } = useApp()
   const [s, setS] = useState<Awaited<ReturnType<typeof api.dbStorage>> | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -50,9 +51,14 @@ function DatabaseRow() {
   if (!s) return null
   const reclaim = async () => { setBusy(true); setMsg(null); try { const r = await api.dbReclaim(); setMsg(`${fmt(r.reclaimedBytes)} given back.`) } catch (e) { setMsg(errText(e)) } finally { setBusy(false); load() } }
   return (
+    <>
     <SettingRow setting="about.database" label={t('Database space')} desc={`${fmt(s.bytes)} on disk; ${fmt(s.reclaimableBytes)} of it is empty and can be given back.${s.suggested ? ' Worth doing.' : ''} Compacting pauses Tabs for a moment, so do it while no sessions run.${msg ? ` ${msg}` : ''}`}>
       {() => <Button type="button" disabled={busy || s.reclaimableBytes === 0} onClick={() => void reclaim()}>{busy ? t('Compacting…') : t('Reclaim')}</Button>}
     </SettingRow>
+    <SettingRow setting="about.old-tools" label={t('Delete old tool calls')} desc={t('Once the database passes 1 GB, coding sessions quiet for 30 days lose their tool calls and output. Messages, answers and plans stay.')}>
+      {() => <Switch label={t('Delete old tool calls')} checked={settings.codeDeleteOldTools} onChange={(v) => void patchSettings({ codeDeleteOldTools: v })} />}
+    </SettingRow>
+    </>
   )
 }
 

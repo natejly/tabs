@@ -74,13 +74,17 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
 import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './checkpoint.js'
 import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, MAX_RESTARTS, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
-import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
+import { MAX_RETRIES, backoffMs, isTransient, isUsageLimit, resetAt } from './retry.js'
 import { beforeExpiryMs, compactBeforeExpiry } from './idlecompact.js'
 import { forgetProvider, resumeGone } from './resumefresh.js'
 import { movable, moveAside } from './steermove.js'
 import { cacheTtlOf } from './cachettl.js'
 import { intoHeld, mirrorCli, pullFromCli, type CliEntry } from './queuepause.js'
 import { clearLimited, markLimited, refusedDelay, startModel } from './limitpolicy.js'
+import { answered, giveBack, handed, keepStarting, lostWords, recoverStarting, resent, startingOf } from './unsent.js'
+import { awaited, cutNote, noteCut, restartRow, workRow } from './cutoff.js'
+import { mayAuto } from '../recovery/mode.js'
+import { LIFTED, dueLimits, keepLimit, limitStep, limitWhen } from './limitwait.js'
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { cachedPct, ctxOf, partsOf, usageTokens, windowFor } from './ctxcalc.js'
 import { applyProjectMcp, effective, engineProblem, skillDenyRules } from './projectdefaults.js'
@@ -180,6 +184,8 @@ interface Live {
   healthyTimer?: NodeJS.Timeout
   /** What a start was asked to do, until the process answered: a computer that was offline never saw it, so the respawn sends it again (not a bare "continue"). */
   start?: { first: string; addDirs?: string[]; extra?: Extra; by: By | null }
+  /** This start told the worker what the last process lost (`Rec.cutOff`): settled once the engine answers. */
+  toldCut?: boolean
   /** The start that resumed at a rewind point, to send again if that point turns out to be gone. */
   pinned?: Live['start']
   idleAt?: number
@@ -281,14 +287,17 @@ const heldBlocks = new WeakMap<HeldMsg, MsgBlock[]>()
 const blocksOf = (ctx: Ctx, s: Rec, m: HeldMsg): MsgBlock[] => heldBlocks.get(m) ?? (m.refs ?? []).flatMap((r) => { try { const { meta, bytes } = loadAttachment(ctx, s.id, r.id); const b = blockOf(meta, bytes); return b ? [b] : [] } catch { return [] } })
 /** Hold a message behind the running turn, saved with the record so a restart or a dead process cannot lose it. */
 function hold(ctx: Ctx, s: Rec, by: By, text: string, extra?: Extra): void {
-  const m: HeldMsg = { text, from: extra?.goal ? 'system' : by.from, ...(extra?.goal ? { goal: extra.goal } : {}), ...(by.cmd ? { cmd: true as const } : {}), ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }
-  if (extra?.blocks.length) heldBlocks.set(m, extra.blocks)
-  ;(s.held ??= []).push(m)
+  ;(s.held ??= []).push(heldOf(text, by, extra))
   save(ctx, s)
+}
+function heldOf(text: string, by: By, extra?: Extra): HeldMsg {
+  const m: HeldMsg = { text, from: extra?.goal ? 'system' : by.from, ...(extra?.goal ? { goal: extra.goal } : {}), ...(by.cmd ? { cmd: true as const } : {}), ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.wakeOf ? { wakeOf: by.wakeOf } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }
+  if (extra?.blocks.length) heldBlocks.set(m, extra.blocks)
+  return m
 }
 
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
-export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string; /** The text is a slash command the engine runs: the row is shown as a command. */ cmd?: true }
+export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string; /** The text is a slash command the engine runs: the row is shown as a command. */ cmd?: true; /** A helper's end (delegate.ts): this helper's id, so a held one can be taken back once the parent has read the result. */ wakeOf?: string }
 export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void noteSeq(ctx, s, text, by, first, attachments)
 /** `note`, answering the log position it got. */
 export const noteSeq = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): number => addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.cmd ? { cmd: true as const } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) }).seq
@@ -436,11 +445,13 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   l.activeAt = clock.now()
   if (m.type === 'stream_event') return partialOf(l, m as unknown as Loose) // per token: no save, no job beat
   if ((m as { type: string }).type === 'tabs_event') return void addEvent(ctx, s.id, (m as unknown as { event: Parameters<typeof addEvent>[2] }).event) // an engine's own row (a picture, a compaction), in order with its messages
+  if (answered(s, m as { type: string }, !!l.steered)) save(ctx, s)
   if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
   if (m.type === 'system' && m.subtype === 'init') {
     l.ready = true
     if (l.start?.extra?.goal && claimGoal(s, l.start.extra.goal.id)) save(ctx, s) // the process answered: the goal change that started it has been read
     delete l.start
+    if (l.toldCut) { delete s.cutOff; l.toldCut = false }
     if (s.notice?.kind === 'offline') clearNotice(s) // the computer is back and the process answered
     s.sdkSessionId = m.session_id
     if (!s.engine) l.keySource = (m as { apiKeySource?: string }).apiKeySource
@@ -820,7 +831,7 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
   if (g) l.input.push(markGoal(userMsg(turn(goalLine(g.text), true)), g.text)) // a goal change is a message of its own, as the engine's own command: no pin, note or words in front of it
   else {
     if (l.pty) { const pty = l.pty; (l.typed ??= []).push({ text: p.joined, at: clock.now() }); void (async () => { pty.write(p.joined); await new Promise((r) => setTimeout(r, timing.submitMs)); pty.write('\r') })() } // a held Bot message is typed only now, at idle
-    else l.input.push(userMsg(turn(p.joined, !!p.q[0]?.cmd) + p.tails, undefined, p.blocks.length ? p.blocks : undefined))
+    else { handed(s, p.q); l.input.push(userMsg(turn(p.joined, !!p.q[0]?.cmd) + p.tails, undefined, p.blocks.length ? p.blocks : undefined)) }
     s.lastBrief = p.joined
   }
   delete l.idleAt
@@ -865,6 +876,7 @@ function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
   l.seq = (l.seq ?? 0) + 1
   l.steered = true // the CLI's abort answers with a result that is not the end of the work (result())
   if (force) for (const a of asks) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered')
+  handed(s, p.q)
   l.input.push(userMsg(p.joined + p.tails, 'now', p.blocks.length ? p.blocks : undefined))
   s.lastBrief = p.joined
   save(ctx, s)
@@ -881,8 +893,9 @@ async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, ta
   const s = l.rec
   const held = takeHeld(ctx, s, (m) => m.from === 'owner') // owner words the server still holds go after the ones the CLI has
   const add = (t: string, blocks?: readonly MsgBlock[]): void => void l.input.push(userMsg(t, 'next', blocks, randomUUID())) // untracked: the held ones' bubbles were unmuted by takeHeld, and the typed one is a plain row
-  if (held) { add(held.joined + held.tails, held.blocks.length ? held.blocks : undefined); s.lastBrief = held.joined } // takeHeld already said `sent`: the bubble is not queued any more, so this uuid is not tracked
-  if (text) add(text + tail, extra?.blocks)
+  if (held) { handed(s, held.q); add(held.joined + held.tails, held.blocks.length ? held.blocks : undefined); s.lastBrief = held.joined } // takeHeld already said `sent`: the bubble is not queued any more, so this uuid is not tracked
+  if (text) { handed(s, [heldOf(text, { from: 'owner' }, { blocks: [], refs: [], ...extra, tail })]); add(text + tail, extra?.blocks) }
+  save(ctx, s)
   if (moved) return void (l.seq = (l.seq ?? 0) + 1) // nothing to abort: the next tool result carries them
   for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered')
   l.seq = (l.seq ?? 0) + 1
@@ -902,7 +915,7 @@ export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise
   if (held >= 0) { const m = s.held!.splice(held, 1)[0]!; if (!s.held!.length) (delete s.held, delete s.queuePaused); save(ctx, s); return gone(m.text) }
   const buf = startBuf.get(id)
   const b = buf?.findIndex((m) => m.seq === seq && m.from === 'owner') ?? -1
-  if (b >= 0) return gone(buf!.splice(b, 1)[0]!.text)
+  if (b >= 0) { const m = buf!.splice(b, 1)[0]!; keepStarting(ctx, id, buf); return gone(m.text) }
   const l = livesOf(ctx).get(id)
   const c = l?.inCli?.findIndex((m) => m.seq === seq) ?? -1
   if (!l || c < 0) throw new HttpError(409, 'Already sent: the session read that message')
@@ -1183,7 +1196,10 @@ function restartLive(ctx: Ctx, l: Live, retries: number): void {
     if (admit(ctx, false)) throw new HttpError(409, 'Not enough free memory to restart; resume it yourself')
     const why = resumeProblem(ctx, s)
     if (why) throw new HttpError(409, `Not restarted: ${why}.`)
-    spawn(ctx, s, first?.first ?? CONTINUE_AFTER_CRASH, first?.addDirs, first ? first.by : null, first?.extra, carried)
+    const lost = !first && giveBack(s) ? lostWords(s) : [] // sent just before it died: it never saw them
+    if (!first) noteCut(ctx, s, 'crash', true)
+    spawn(ctx, s, first?.first ?? withLost(ctx, s, CONTINUE_AFTER_CRASH, lost), first?.addDirs, first ? first.by : null, first?.extra ?? lostExtra(ctx, s, lost), carried)
+    if (lost.length && livesOf(ctx).get(s.id)) { resent(s, lost); save(ctx, s) }
   } catch (e) { l.done = false; return finish(ctx, l, 'failed', errMsg(e)) } // a refused restart ends like any other end: task row, MCP host, Bot report
   const nl = livesOf(ctx).get(s.id)
   if (!nl) { l.done = false; return finish(ctx, l, 'failed', s.error) } // spawn refused it itself (budget, folder, engine): failNow ended the record but not the rest
@@ -1219,21 +1235,22 @@ function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
 /** The turn hit a usage or rate limit that says when it lifts: hold the live session as `waiting` and send it on at that time. The owner stopping or messaging it cancels the wait. */
 function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   const s = l.rec
-  const day = new Date(at).toDateString() === new Date(clock.now()).toDateString() ? '' : `${new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ` // a weekly limit resets days away: say which day
-  const when = `${day}${hhmm(at)}`
+  const when = limitWhen(at)
+  s.limitWait = { at, ...(snooze ? { snooze: true as const } : {}) }
   clearTimeout(l.steerEnd); l.steerEnd = undefined
   delete s.error; delete s.waiting; delete l.base
   l.snoozed = snooze
   setNotice(ctx, s, { kind: 'info', text: snooze ? `Usage limit reached. Snoozed until ${when}` : `Usage limit reached. Resumes at ${when}` })
   note(ctx, s, `Usage limit reached. ${snooze ? 'Snoozed until' : 'Retry after'} ${when}`) // the timeline's lifecycle row (Resume now while it waits)
   ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
-  s.step = snooze ? `Snoozed until ${when}` : `Resumes at ${when}`
+  s.step = limitStep(at, snooze)
   l.liftLimit = (early) => {
     clearTimeout(l.limitTimer)
     l.limitTimer = undefined
     l.liftLimit = undefined
     if (l.done || l.interrupted || ctx.settings.get().halted) return // stopped, or Stop all, while it waited
     clearNotice(s)
+    delete s.limitWait
     l.snoozed = false
     l.afterLimit = true
     sayLog(ctx, s, early && clock.now() < at ? 'Resumed by the owner before the limit lifted' : early ? 'Resumed by the owner' : 'Usage limit lifted: continuing')
@@ -1246,7 +1263,8 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   l.limitTimer = setTimeout(() => {
     if (!l.snoozed) return l.liftLimit?.(false)
     clearLimited(s.engine ?? 'claude-code')
-    setNotice(ctx, s, { kind: 'info', text: 'Usage limit lifted. Resume when you are ready' })
+    if (s.limitWait) s.limitWait.lifted = true
+    setNotice(ctx, s, { kind: 'info', text: LIFTED })
     s.step = 'Limit lifted'
     save(ctx, s, true)
     l.limitTimer = setTimeout(() => undefined, 7 * 86_400_000) // still held: Resume now or a message ends it
@@ -1268,11 +1286,14 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   l.sealing = false
   l.done = true
   const s = l.rec
+  const cutTurn = !!s.sdkSessionId && l.ready === true && (s.state === 'running' || s.state === 'waiting')
   if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
   s.live = false
   delete s.pid
   delete s.remoteRun // its process is over: nothing for a restart to take over
+  delete s.limitWait
   s.endedAt = clock.now()
+  if (state === 'failed') noteCut(ctx, s, 'crash', cutTurn)
   settleTasks(ctx, s, 'stopped') // background agents and commands die with their process
   l.unwatch?.()
   closeBrowserMcp(ctx, s.id)
@@ -1286,6 +1307,8 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   denyWaiting(ctx, s)
   delete s.step
   dropHeld(ctx, s, l.ownerStop === true, l)
+  if (state === 'failed') giveBack(s) // the engine never answered them: they wait for Resume
+  else delete s.unread
   if (state === 'failed' && error) {
     if (s.error !== error && s.notice?.kind !== 'crashed') setNotice(ctx, s, { kind: 'failed', text: `Failed: ${error.split('\n')[0]!.slice(0, 200)}` }) // failNow already said it; a crash cap already says why
     s.error = error
@@ -1376,7 +1399,7 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
 /** What rides the owner's next message without showing in their row: carried-in history, then bash-mode output. */
 const ridersOf = (s: Rec): string => [s.nextCtx, ...(s.bashCtx ?? [])].filter(Boolean).map((x) => `\n\n${x}`).join('')
-const takeRiders = (s: Rec): string => { const t = ridersOf(s); delete s.bashCtx; delete s.nextCtx; return t }
+const takeRiders = (s: Rec): string => { const t = ridersOf(s) + (s.cutOff ? `\n\n${cutNote(s.cutOff)}` : ''); delete s.bashCtx; delete s.nextCtx; delete s.cutOff; return t }
 
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
 function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0, taken?: RemoteProcess): void {
@@ -1416,6 +1439,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (brief?.contract && !slashFirst) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   const rides = !!s.nextCtx && by?.from === 'owner' && !slashFirst && !taken // a session opened idle with carried history: the owner's first message wakes it through here, not steer
   if (rides) text += ridersOf(s)
+  const tellCut = !!s.cutOff && !slashFirst && !taken // a command goes whole: what was cut waits for the next words
+  if (tellCut) text += `\n\n${cutNote(s.cutOff!)}`
   s.stderrTail = ''
   if (remote && !s.startedAt) note(ctx, s, `Running on ${machineLabel(ctx, s.machineId)}, in that folder directly: no worktree, diff or branch tracking here yet.`)
   if (!eng && !remote && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
@@ -1456,6 +1481,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     if (!eng && !remote) lowerSession(s.id)
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(taken ? { ready: true as const } : {}), ...(remote ? { remoteOf: () => holder.p } : {}), ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
+  if (!taken) delete s.unread
+  if (!taken && !l.pty) handed(s, [...(ahead?.q ?? []), ...(by && first && !goal ? [heldOf(first, slashFirst ? { ...by, cmd: true } : by, extra)] : [])]) // the brief of a new session is on its record already
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
   if ((!eng || s.engine === 'codex') && sender && first && !taken && !goal && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, slashFirst ? { ...sender, cmd: true } : sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
@@ -1466,6 +1493,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (s.sleepingAt) { delete s.sleepingAt; if (s.notice?.kind === 'info' && s.notice.text.startsWith('Sleeping')) clearNotice(s) } // woken by a message: one process again
   livesOf(ctx).set(s.id, live)
   live.launchEnv = launch.env
+  if (tellCut) live.toldCut = true
   if (rides) { delete s.nextCtx; delete s.bashCtx } // only once the start has taken it
   if (by?.from === 'owner' && !taken && !goal) { if (ahead) takeHeld(ctx, s, (m) => ahead.q.includes(m)); delete s.queuePaused }
   termRegister(ctx, {
@@ -1476,6 +1504,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   })
   settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none
   s.live = true
+  delete s.limitWait
   if (withContract) s.contractSent = true
   s.startedAt ??= clock.now()
   if (!taken) s.step = 'Starting'
@@ -1738,6 +1767,7 @@ export const queuedCount = (ctx: Ctx, id: string): number => ((livesOf(ctx).get(
 function drainStart(ctx: Ctx, id: string): void {
   const held = startBuf.get(id)
   startBuf.delete(id)
+  keepStarting(ctx, id, undefined)
   if (!held?.length) return
   const l = livesOf(ctx).get(id)
   if (l) { (l.rec.held ??= []).push(...held); save(ctx, l.rec) }
@@ -1997,6 +2027,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     const m: Held = { text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) }
     held!.push(m)
     m.seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by)
+    keepStarting(ctx, id, held)
     return
   }
   if (by.from === 'bot' && l.pty) text = ptyText(text)
@@ -2042,7 +2073,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const held2 = !!(l.retryTimer || l.limitTimer) // a held turn (provider backoff, usage-limit wait): the owner's message ends the wait and starts the work now
-  if (held2) { clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined }
+  if (held2) { clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined; delete s.limitWait }
   const wake = s.state === 'idle' || held2
   const slash = by.from === 'owner' && !extra && isCodexCompact(s, shown) ? (wake ? 'run' : 'hold') : by.from === 'owner' && !s.engine && !extra ? routeSlash(shown, knownCommands(s), !wake) : 'chat' // a known command: held behind a running turn, sent whole and plain at idle
   if (slash === 'hold') { // never filed into the running turn as the owner's words: it runs when the turn ends, like the CLI's own queue of commands
@@ -2080,10 +2111,12 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
   const bash = slash === 'run' || by.from !== 'owner' ? '' : takeRiders(s) // commands the owner ran in bash mode ride their next message, as in Claude Code (never a slash command's: it must reach the CLI whole)
   if (extra?.goal) { claimGoal(s, extra.goal.id); save(ctx, s) }
+  const kept = extra?.goal ? undefined : heldOf(shown, slash === 'run' ? { ...by, cmd: true } : by, { blocks: [], refs: [], ...extra, tail: tail + bash })
+  if (kept) handed(s, [kept])
   const msg = userMsg((wake ? beginTurn(ctx, s, said, slash === 'run' || !!extra?.goal) : said) + tail + bash, slash === 'run' ? undefined : moved ? 'next' : priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
-  if (!extra?.goal) senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, slash === 'run' ? { ...by, cmd: true } : by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
+  if (kept) kept.seq = senderSeq(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, slash === 'run' ? { ...by, cmd: true } : by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()
@@ -2120,7 +2153,7 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   if (l.pty) return void l.pty.write('\x1b') // Esc: the TUI's own interrupt
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
   clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false // the owner's stop wins over a pending steer
-  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined // and over a held turn
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined; delete s.limitWait // and over a held turn
   if (l.respawn) { delete s.step; return finish(ctx, l, 'idle') } // a crash restart was waiting out its backoff: the process is already gone, so end the session here (Resume continues it) rather than leave a live record nothing runs behind
   const q = l.query as unknown as { cancelAsyncMessage?: (uuid: string) => Promise<boolean> }
   const pulled = pullFromCli(s, l.inCli, q.cancelAsyncMessage?.bind(q), (e, msg) => { s.queuePaused = true; if (e.blocks) heldBlocks.set(msg, e.blocks); save(ctx, s, true) })
@@ -2147,11 +2180,31 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
 export const idleSinceOf = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.idleAt
 
 /** The owner ends a usage-limit wait early ("Resume now"): the held turn goes out at once. */
-export function resumeNow(ctx: Ctx, id: string): void {
-  need(ctx, id)
+export function resumeNow(ctx: Ctx, id: string): void | Promise<void> {
+  const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
+  if (!l && s.limitWait) return liftKept(ctx, s, true)
   if (!l?.liftLimit || !l.limitTimer) throw new HttpError(409, 'The session is not waiting for a usage limit')
   l.liftLimit(true)
+}
+
+const lifting = new Set<string>()
+/** A wait that outlived its process (a restart) is over: the session is reopened and goes on. */
+async function liftKept(ctx: Ctx, s: Rec, early: boolean): Promise<void> {
+  if (lifting.has(s.id)) return
+  lifting.add(s.id)
+  try {
+    if (!early) clearLimited(s.engine ?? 'claude-code')
+    const r = await resume(ctx, s.id, CONTINUE_AFTER_PAUSE, undefined, undefined, { from: 'system', quiet: true })
+    if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Try again once memory is free.`)
+    const l = livesOf(ctx).get(s.id)
+    if (l) l.afterLimit = true
+    sayLog(ctx, s, early ? 'Resumed by the owner' : 'Usage limit lifted: continuing')
+  } catch (e) {
+    if (early) throw e
+    const cur = sessions(ctx).get(s.id)
+    if (cur?.limitWait && !cur.live) { cur.limitWait.at = clock.now() + 5 * 60_000; cur.step = limitStep(cur.limitWait.at, false); save(ctx, cur, true) } // no room for it now: again in five minutes
+  } finally { lifting.delete(s.id) }
 }
 
 /** A live session between turns: nothing running, no approval. Rewind may close it (see `closeIdle`). */
@@ -2191,7 +2244,8 @@ export async function stop(ctx: Ctx, id: string, byOwner = false): Promise<void>
       setState(ctx, s, 'stopped')
       return void measure(ctx, s, true)
     }
-    if (s.state !== 'queued') return
+    if (s.state !== 'queued' && !s.limitWait) return
+    delete s.limitWait; delete s.step; clearNotice(s)
     s.endedAt = clock.now()
     setState(ctx, s, 'stopped')
     return void measure(ctx, s, true)
@@ -2237,7 +2291,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   const s = need(ctx, id)
   refuseArchived(s)
   if (prompt?.trim()) reactivate(s)
-  if (!prompt?.trim() && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
+  if (!prompt?.trim() && !queue && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
   if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
   const ask = admit(ctx, confirm)
@@ -2249,12 +2303,32 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   startBuf.set(id, [])
   try {
     const bad = await ensureFolder(ctx, s, (t) => note(ctx, s, t)) // the folder was removed behind our back: rebuild it from the branch
-    if (bad) return void failNow(ctx, s, bad)
+    if (bad) { failNow(ctx, s, bad); return void keepRefused(ctx, s, prompt, by, extra) }
     await ensureBrowserMcp(ctx, s)
     if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
-    spawn(ctx, s, prompt?.trim() || (queue ? '' : s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() || queue ? by : null, extra)
+    const lost = by?.from === 'system' && by.quiet && prompt?.trim() ? lostWords(s) : [] // an automatic continuation: what the owner had just sent goes with it
+    delete s.error
+    spawn(ctx, s, lost.length ? withLost(ctx, s, s.sdkSessionId ? prompt!.trim() : '', lost) : prompt?.trim() || (queue ? '' : s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() || queue ? by : null, extra ?? lostExtra(ctx, s, lost))
+    if (livesOf(ctx).has(id)) { if (lost.length) { resent(s, lost); save(ctx, s) } }
+    else if (s.error) keepRefused(ctx, s, prompt, by, extra)
   } finally { drainStart(ctx, id) }
 }
+
+/** The start was refused before a process existed (no folder, no engine, over budget): the owner's words wait for Resume instead of vanishing. */
+function keepRefused(ctx: Ctx, s: Rec, text: string | undefined, by?: By, extra?: Extra): void {
+  if (!text?.trim() || by?.from !== 'owner') return
+  hold(ctx, s, by, text.trim(), extra)
+  s.held![s.held!.length - 1]!.seq = senderSeq(ctx, s, `${SENDER.owner} (queued): ${text.trim().slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
+  s.queuePaused = true
+  save(ctx, s, true)
+}
+/** The continuation, then the messages the dead process may never have seen, each with its sender. */
+function withLost(ctx: Ctx, s: Rec, first: string, lost: readonly HeldMsg[]): string {
+  if (!lost.length) return first
+  const words = lost.map((m) => (m.from === 'bot' ? fromLine(ctx, m, m.text) : m.text)).join('\n\n')
+  return first ? `${first}\n\nThis message was on its way when that happened. Answer it unless you already have:\n\n${words}` : words
+}
+const lostExtra = (ctx: Ctx, s: Rec, lost: readonly HeldMsg[]): Extra | undefined => { const e: Extra = { blocks: lost.flatMap((m) => blocksOf(ctx, s, m)), refs: [], tail: lost.map((m) => m.tail ?? '').join('') }; return e.blocks.length || e.tail ? e : undefined }
 
 /** Every 15 s: flush held messages; when the plugin is off, every live session is stopped. */
 /**
@@ -2277,6 +2351,7 @@ export function suspendIfStale(ctx: Ctx, l: Live, now = clock.now()): boolean {
 
 export function tick(ctx: Ctx): void {
   const off = ctx.plugins.isOff('claude-code')
+  if (!off && !ctx.settings.get().halted) for (const s of dueLimits(ctx, (id) => livesOf(ctx).has(id) || startBuf.has(id))) void liftKept(ctx, s, false)
   for (const l of [...livesOf(ctx).values()]) {
     if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
     suspendIfStale(ctx, l)
@@ -2285,8 +2360,8 @@ export function tick(ctx: Ctx): void {
 }
 
 /** Boot: live sessions become idle and not live. Returns each one it recovered and whether it was cut off mid-turn. State only: the facts and the notice come from `recoverAll`. A session whose `claude` runs on another computer is not recovered here: that process is still running, so it is held for `adoptSession`. */
-export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
-  const out: { rec: Rec; cut: boolean }[] = []
+export function recoverSessions(ctx: Ctx): Recovery[] {
+  const out: Recovery[] = []
   for (const s of sessions(ctx).list()) {
     if (!s.live) continue
     if (holdForAdoption(ctx, s)) continue
@@ -2296,23 +2371,29 @@ export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
 }
 
 /** One live record whose process is gone with the server: idle, not live, Resume continues it. */
-function settleCutOff(ctx: Ctx, s: Rec, remoteDone = false): { rec: Rec; cut: boolean } {
+function settleCutOff(ctx: Ctx, s: Rec, remoteDone = false): Recovery {
   s.live = false
   // A session on another computer has no process of ours to signal: `pid` is never a local pid there. What it left running is stopped through its daemon (it is not taken over: only Claude Code's stream is).
   if (s.remote) { if (s.remoteRun && !remoteDone) ctx.bridge.stopSpawn(s.remoteRun.machineId, s.remoteRun.rid) }
   else if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); sayLog(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
   delete s.pid
   delete s.remoteRun
-  const cut = s.state === 'running' || s.state === 'waiting'
+  const limited = s.state === 'waiting' && !!s.limitWait // nothing was cut: it waits for its limit, and goes on waiting
+  const cut = !limited && (s.state === 'running' || s.state === 'waiting')
+  noteCut(ctx, s, 'restart', cut && !!s.sdkSessionId)
+  settleTasks(ctx, s, 'stopped')
+  if (cut) addEvent(ctx, s.id, { kind: 'status', state: 'idle' }) // the transcript's last word was "running"
   if (cut || s.state === 'idle') s.state = 'idle'
   restoreWaiting(ctx, s)
   delete s.step
+  if (limited) keepLimit(ctx, s)
   sayLog(ctx, s, 'Server restarted; Resume continues it')
   intoHeld(s, s.cliQueue ?? []) // handed to the CLI and never taken: its queue died with it
   delete s.cliQueue
+  giveBack(s) // handed over just before the end and never answered
   if (s.held?.length) { s.queuePaused = true; sayLog(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept, paused until you resume`) }
   save(ctx, s, true)
-  return { rec: s, cut }
+  return { rec: s, cut, at: clock.now(), ...(!cut && !limited && awaited(s.cutOff) ? { lost: true as const } : {}) }
 }
 
 // ---- a session on another computer outlives this server ----
@@ -2347,7 +2428,7 @@ function holdForAdoption(ctx: Ctx, s: Rec): boolean {
   const r = s.remoteRun
   if (!r || !s.remote || s.machineId !== r.machineId || engineFor(s) || s.engine || ctx.plugins.isOff('claude-code')) return false
   ctx.bridge.holdSpawn(r.machineId, r.rid) // the daemon's hello must not get it killed as an orphan
-  startBuf.set(s.id, [])
+  startBuf.set(s.id, startingOf(ctx, s.id)) // words sent before this restart, while the last one was still reconnecting
   setNotice(ctx, s, { kind: 'info', text: `${RECONNECT}${machineLabel(ctx, r.machineId)}…` })
   awaitHello(ctx, s)
   return true
@@ -2397,6 +2478,7 @@ function giveUpAdopting(ctx: Ctx, s: Rec, why: string, kill: boolean): void {
   if (r) { ctx.bridge.releaseSpawn(r.machineId, r.rid); if (kill) ctx.bridge.stopSpawn(r.machineId, r.rid) } // never a second claude beside one that may still run
   const held = startBuf.get(s.id) ?? []
   startBuf.delete(s.id)
+  keepStarting(ctx, s.id, undefined)
   if (held.length) (s.held ??= []).push(...held)
   if (s.notice?.kind === 'info' && s.notice.text.startsWith(RECONNECT)) delete s.notice
   log.warn('claude-code', `[claude-code] session ${s.id}: not taken over (${why}); resuming it`)
@@ -2410,6 +2492,7 @@ function stopReconnecting(ctx: Ctx, s: Rec): void {
   reconnecting.get(s.id)?.(); reconnecting.delete(s.id)
   if (r) { ctx.bridge.releaseSpawn(r.machineId, r.rid); ctx.bridge.stopSpawn(r.machineId, r.rid) }
   startBuf.delete(s.id)
+  keepStarting(ctx, s.id, undefined)
   delete s.remoteRun
   clearNotice(s)
   s.live = false
@@ -2428,11 +2511,14 @@ async function migrateOne(ctx: Ctx, s: Rec): Promise<void> {
 }
 
 /** What boot still has to measure: sessions cut off mid-turn (facts + the restart notice) and old records with no phase. */
-export interface Recovery { rec: Rec; cut: boolean; old?: boolean }
+export interface Recovery { rec: Rec; cut: boolean; old?: boolean; /** When boot settled it. */ at?: number; /** Idle, but waiting for background work that died with the server. */ lost?: true }
+/** Sessions this boot brings back itself (the recovery plugin leaves them alone). */
+const recovering = new Set<string>()
+export const isRecovering = (id: string): boolean => recovering.has(id)
 
 /** Boot, local and instant (no git, no network): live sessions become idle, and the sessions that still need facts are returned for `measureRecovered`. */
 export function recoverQuick(ctx: Ctx): Recovery[] {
-  for (const s of sessions(ctx).list()) if (settleTasks(ctx, s, 'stopped')) save(ctx, s, true) // the old process is gone, and its background agents with it
+  for (const s of sessions(ctx).list()) if (!s.live && settleTasks(ctx, s, 'stopped')) save(ctx, s, true) // the old process is gone, and its background agents with it (a live record is settled below, once what it lost is noted)
   for (const s of sessions(ctx).list()) { // nothing stays queued across a restart (only startSession's await sets it): a ghost would hold its worktree forever, so it settles like a cut-off session
     if (s.state === 'queued' && !s.live) { s.state = 'idle'; sayLog(ctx, s, 'Server restarted; Resume continues it'); save(ctx, s, true) }
     const from = s.continuedFrom && sessions(ctx).get(s.continuedFrom.sessionId) // continueOn writes continuedOn on the old record after the new one started: a crash between leaves it missing
@@ -2440,20 +2526,35 @@ export function recoverQuick(ctx: Ctx): Recovery[] {
   }
   for (const s of sessions(ctx).list()) if (s.startMode === 'skip' && config(ctx).defaultMode !== 'skip') { s.startMode = 'act'; save(ctx, s, true); note(ctx, s, 'Full access was turned off when Tabs restarted; this session is on Auto. Pick Full access again to turn it back on.') } // Full access outlives a restart only while it is the owner's standing default
   const jobs: Recovery[] = recoverSessions(ctx)
+  for (const j of jobs) recovering.add(j.rec.id)
+  for (const s of recoverStarting(ctx, isReconnecting)) save(ctx, s, true)
   const seen = new Set(jobs.map((j) => j.rec.id))
   for (const s of sessions(ctx).list()) if (!s.phase && !seen.has(s.id)) jobs.push({ rec: s, cut: false, old: true }) // a record with a phase is never re-measured
   return jobs
 }
 
 const AUTO_RESUME_GAP_MS = 10 * 60_000
-/** A session a restart cut mid-turn continues by its engine session id. Not when it waits on a card (the card resumes it), has no id, was auto-resumed in the last 10 min (crash loop), or resume refuses (cap, folder busy). True when it went out. */
-async function autoResume(ctx: Ctx, s: Rec): Promise<boolean> {
-  const cur = sessions(ctx).get(s.id) ?? s
-  if (cur.waiting || !cur.sdkSessionId || clock.now() - (cur.autoResumedAt ?? 0) < AUTO_RESUME_GAP_MS) return false
+/** Why a session a restart cut does not go on by itself, for its transcript row. Undefined = it does. */
+function heldBack(ctx: Ctx, s: Rec): string | undefined {
+  if (s.waiting) return 'it waits for your answer'
+  if (!s.sdkSessionId && !lostWords(s).length) return 'Resume starts it over from its first brief'
+  if (!mayAuto(ctx)) return 'Resume continues it'
+  if (clock.now() - (s.autoResumedAt ?? 0) < AUTO_RESUME_GAP_MS) return 'it was cut off twice in 10 minutes, so it waits for Resume'
+  return undefined
+}
+/** A session a restart cut mid-turn, or whose awaited background work died with the server, continues by its engine session id. Not when `heldBack` says so, or resume refuses (memory, folder busy). True when it went out. */
+async function autoResume(ctx: Ctx, s: Rec, cut = true, since = Infinity): Promise<boolean> {
+  const cur = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? s
+  if (startBuf.has(cur.id) || (livesOf(ctx).get(cur.id)?.rec.turnAt ?? -1) > since) return true // the owner was faster
+  const why = heldBack(ctx, cur)
+  if (cut) restartRow(ctx, cur, why ?? 'continuing where it left off')
+  else workRow(ctx, cur)
+  if (why) return false
   try {
     cur.autoResumedAt = clock.now(); save(ctx, cur, true)
-    if (await resume(ctx, cur.id, 'The server restarted. Continue where you left off.', undefined, undefined, { from: 'system', quiet: true })) return false // a confirm card: not unattended
-  } catch { return false }
+    if (await resume(ctx, cur.id, cut ? 'The server restarted. Continue where you left off.' : 'The server restarted, and background work you were waiting for was stopped with it.', undefined, undefined, { from: 'system', quiet: true })) { restartRow(ctx, cur, 'not continued, memory is low. Resume continues it'); return false } // a confirm card: not unattended
+  } catch (e) { restartRow(ctx, cur, `not continued (${errMsg(e).slice(0, 200)})`); return false }
+  if (!cut) return true
   if ((liveRec(ctx, cur.id) ?? sessions(ctx).get(cur.id))?.notice?.kind === 'offline') return true // its computer is away: it waits and goes on by itself, so nothing was "resumed" yet
   const line = `${engineLabel(cur)} was cut off by a server restart on "${cur.title.replace(/\s+/g, ' ').trim().slice(0, 200)}" and was resumed where it left off.`
   for (const b of new Set([cur.agentId, ...(cur.bots ?? [])])) { try { postInstead(ctx, b, line) } catch { /* no transcript (tests) */ } }
@@ -2468,7 +2569,7 @@ export async function measureRecovered(ctx: Ctx, jobs: Recovery[]): Promise<void
       try {
         if (!sessions(ctx).get(j.rec.id)) continue // deleted since boot: do not resurrect it
         if (j.old) await migrateOne(ctx, j.rec)
-        else { const cur = await measure(ctx, j.rec, true, true); if (j.cut && !(await autoResume(ctx, cur))) deliver(ctx, cur, 'was interrupted by a server restart') } // deliver never throws
+        else { const cur = await measure(ctx, j.rec, true, true); if (j.lost) await autoResume(ctx, cur, false, j.at); else if (j.cut && !(await autoResume(ctx, cur, true, j.at))) deliver(ctx, cur, 'was interrupted by a server restart') } // deliver never throws
       } catch { /* one bad record must not stop the rest */ }
     }
   }))

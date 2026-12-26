@@ -1,0 +1,9 @@
+/* The Continue on dialog: also opened from the sessions list and the palette, where the coding tab's own CSS may not be loaded. */
+.ct-ho { display: flex; flex-direction: column; gap: var(--s-3); }
+.ct-ho p { margin: 0; }
+/* :not(#ui): the app-wide label rule stacks and centres a label's content otherwise */
+.ct-ho-row:not(#ui) { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s-3); font-size: var(--t-13); }
+.ct-ho-row:not(#ui):has(> input[type='checkbox']) { justify-content: flex-start; }
+.ct-ho-row.col:not(#ui) { flex-direction: column; align-items: stretch; gap: var(--s-1); }
+.ct-ho-row textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: var(--t-13); color: var(--text); background: var(--surface); border: var(--hairline) solid var(--control-border); border-radius: var(--radius-md); padding: var(--s-2); }
+.ct-ho-row textarea:focus-visible { outline: none; border-color: var(--info); }
