@@ -109,7 +109,7 @@ test('Supervised asks for an edit a standing setting would accept; Auto-accept e
   assert.equal(await cards(x, ed, 'Bash', { command: 'npm install left-pad' }), true)
 }))
 
-test('the Permissions menu works on a session with no mode of its own; a Bot\'s session never gets Full access there; Claude\'s bypass is left behind', opts, () => rig(async (x) => {
+test('the Permissions menu works on a session with no mode of its own; on a Bot\'s session only the owner can turn on Full access; Claude\'s bypass is left behind', opts, () => rig(async (x) => {
   const owner = x.as({ kind: 'owner' })
   const patch = (id: string, mode: string, app = owner) => x.call(app, 'PATCH', `/api/claude-code/sessions/${id}/mode`, { mode })
   const mine = await x.start()
@@ -117,9 +117,9 @@ test('the Permissions menu works on a session with no mode of its own; a Bot\'s 
   assert.equal((await patch(mine.id, 'review')).status, 200)
   assert.deepEqual([sessions(x.ctx).get(mine.id)!.startMode, sessions(x.ctx).get(mine.id)!.bypassPermissions], ['review', undefined])
   const bots = (await create(x.ctx, { agentId: x.bot.id, source: 'agent', origin: 'agent', repoId: 'r1', prompt: 'bot work', worktree: 'new' })) as Rec
-  assert.equal((await patch(bots.id, 'skip')).status, 409)
+  for (const s of [mine, bots]) for (const m of ['edits', 'act', 'skip']) assert.equal((await patch(s.id, m, x.as({ kind: 'owner', via: CLI_VIA }))).status, 403, `${s.origin} ${m}: not from a Bot's shell`)
+  assert.equal((await patch(bots.id, 'skip')).status, 200)
   assert.equal((await patch(bots.id, 'ask')).status, 200)
-  for (const m of ['edits', 'act', 'skip']) assert.equal((await patch(mine.id, m, x.as({ kind: 'owner', via: CLI_VIA }))).status, 403, m)
 }))
 
 test('typing while an approval waits declines it with those words; the tabs command\'s text only queues', opts, () => rig(async (x) => {
