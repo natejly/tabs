@@ -13,7 +13,7 @@ import { dismissAddress, gotoUrl } from '../stage'
 // Browser-compat matrix: what behaves like a normal Chrome tab in Boathouse's webviews (owner tab = persist:boathouse-web, Bot tab = persist:bot-<id>) and what does not.
 // fix/browser-compat: the first test asserts this PR's fixes on an owner tab (find, UA, zoom, fullscreen, popups, target=_blank; results in after-A-fixes.json). The matrix and real-site tests below only record (after-A.json, sites*.json). Local fixture pages; real sites only with REAL_SITES=1.
 const here = dirname(fileURLToPath(import.meta.url))
-const OUT = '/Users/natejly/Desktop/personal-agent/qa-shots/browser-compat'
+const OUT = process.env.COMPAT_OUT ?? '/Users/natejly/Desktop/personal-agent/qa-shots/browser-compat'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -115,7 +115,7 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
   const id = await ev(g, `({ua:navigator.userAgent,brands:navigator.userAgentData&&navigator.userAgentData.brands.map(b=>b.brand+'/'+b.version)})`)
   out.identity = id
   out.headers = await env.app.evaluate(async ({ webContents }, i: number) => { const wc = webContents.fromId(i)!; return wc.executeJavaScript(`fetch('/hdr').then(r=>r.json())`) }, g)
-  expect(id.ua).not.toMatch(/Electron\//); expect(id.ua).not.toMatch(/Boathouse\//i)
+  expect(id.ua).toMatch(/Electron\//) // the browser says what it is: the plain Chrome string made Cloudflare's check fail (main/webGuard.ts PLAIN_UA_HOSTS)
   expect(id.ua).toMatch(/Chrome\/\d+/)
 
   // find in page: ⌘F typed in the page leaves through the guest's before-input-event to the app (a real OS keystroke is not available from automation: wc.sendInputEvent drives the same path)
@@ -348,7 +348,7 @@ test('browser compat matrix (records only)', async ({ page, env }) => {
       (v) => [v.path === '/spa/route1' && v.fetch === 'fetch-ok' && v.esmStatic === 'esm-ok' && v.dyn === 'esm-ok' ? 'pass' : 'fail', clip(v)])
   })
   await both('1b-identity', 'js', async (w) => R(await ev(w, `(()=>({ua:navigator.userAgent,brands:navigator.userAgentData&&navigator.userAgentData.brands.map(b=>b.brand+'/'+b.version),mobile:navigator.userAgentData&&navigator.userAgentData.mobile,webdriver:navigator.webdriver,plugins:navigator.plugins.length,mimeTypes:navigator.mimeTypes.length,windowChrome:typeof window.chrome,chromeKeys:window.chrome?Object.keys(window.chrome):null,languages:navigator.languages,platform:navigator.platform,vendor:navigator.vendor,hwc:navigator.hardwareConcurrency}))()`),
-    (v) => { const bad = [/Electron\//.test(v.ua) ? 'UA has Electron/' : '', /boathouse/i.test(v.ua) ? 'UA has boathouse' : '', v.windowChrome === 'undefined' ? 'no window.chrome' : '', v.plugins === 0 ? 'plugins=0' : '', !v.brands ? 'no userAgentData' : /Electron/i.test(JSON.stringify(v.brands)) ? 'brands has Electron' : ''].filter(Boolean); return [bad.length ? 'fail' : 'pass', (bad.length ? 'differs from Chrome: ' + bad.join(', ') + ' || ' : '') + 'NOTE navigator.webdriver=' + v.webdriver + ' is a Playwright-launch artifact, not judged || ' + clip(v)] }))
+    (v) => { const bad = [!/Electron\//.test(v.ua) ? 'UA hides Electron' : '', v.windowChrome === 'undefined' ? 'no window.chrome' : '', v.plugins === 0 ? 'plugins=0' : '', !v.brands ? 'no userAgentData' : /Electron/i.test(JSON.stringify(v.brands)) ? 'brands has Electron' : ''].filter(Boolean); return [bad.length ? 'fail' : 'pass', (bad.length ? 'differs from Chrome: ' + bad.join(', ') + ' || ' : '') + 'NOTE navigator.webdriver=' + v.webdriver + ' is a Playwright-launch artifact, not judged || ' + clip(v)] }))
 
   // 2. graphics
   await both('2-gfx', 'gfx', async (w) => {

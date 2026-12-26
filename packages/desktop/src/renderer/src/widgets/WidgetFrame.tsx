@@ -32,7 +32,7 @@ export function WidgetFrame({ entry, renderers, post, now = Date.now() }: {
   if ((Render as { hidden?: (d: unknown) => boolean }).hidden?.(b.data)) return null // e.g. an old status line the Bot now says in words
   const old = now - entry.createdAt > DAY
   return (
-    <div className={`wg ${b.state}`} role="group" aria-label={label} aria-busy={busy}>
+    <div className={`wg ${b.state}`} data-card-id={(b.data as { id?: string } | null)?.id} role="group" aria-label={label} aria-busy={busy}>
       <fieldset className="wg-body" disabled={busy || (b.state !== 'active' && !(Render as { alwaysEnabled?: boolean }).alwaysEnabled)}>
         <Render data={b.data} state={b.state} note={b.note} createdAt={entry.createdAt} act={act} />
       </fieldset>

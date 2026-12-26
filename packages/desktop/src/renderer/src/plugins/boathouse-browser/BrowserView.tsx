@@ -33,7 +33,7 @@ export function BrowserView(_: { plugin: AppRow; onChanged(): void }) {
         {list.length === 0 && <p className="hint card">{t('No Bot has its browser open. It starts the first time a Bot uses it.')}</p>}
         {list.map((b) => (
           <div key={b.agentId} className="card row gap wrap">
-            <div className="grow"><strong>{b.name || t('Bot')}</strong><div className="hint">{b.held ? t('You have control. The Bot is waiting.') : b.url || t('Blank page')}</div></div>
+            <div className="grow"><strong>{b.name || t('Bot')}</strong><div className="hint">{b.held ? t('You\'re driving. The Bot is waiting.') : b.url || t('Blank page')}</div></div>
             <button className="btn sm" onClick={() => { openItem({ kind: 'browser', ref: b.agentId, botId: b.agentId, title: t('Browser') }); select(b.agentId) }}>{t('Open on the Stage')}</button>
             <button className="btn sm" onClick={() => post(b.agentId, 'show')}>{t('Show window')}</button>
             {b.held ? <button className="btn sm primary" onClick={() => post(b.agentId, 'control', { on: false })}>{t('Hand back')}</button> : <button className="btn sm" onClick={() => post(b.agentId, 'control', { on: true })}>{t('Take control')}</button>}

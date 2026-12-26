@@ -22,3 +22,8 @@ export function chromeGlobals(): void {
   c.csi = () => ({ onloadT: Date.now(), startE: Date.now(), pageT: 1000, tran: 15 })
   c.loadTimes = () => ({ requestTime: now(), startLoadTime: now(), commitLoadTime: now(), finishDocumentLoadTime: 0, finishLoadTime: 0, firstPaintTime: 0, firstPaintAfterLoadTime: 0, navigationType: 'Other', wasFetchedViaSpdy: true, wasNpnNegotiated: true, npnNegotiatedProtocol: 'h2', wasAlternateProtocolAvailable: false, connectionInfo: 'h2' })
 }
+
+/** The page's own view of the user agent, in step with the header this host gets (main/webGuard.ts PLAIN_UA_HOSTS). Self-contained like the above. */
+export function plainUserAgent(ua: string): void {
+  Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => ua, configurable: true, enumerable: true })
+}

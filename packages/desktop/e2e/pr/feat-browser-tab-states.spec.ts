@@ -95,7 +95,7 @@ test('Bot tab states: Unread and Done after a run, Needs you with Deny and Allow
   await expect(botTab).toHaveAttribute('data-needs', 'true')
   await expect(botTab.locator('.bs-dot.needs')).toBeVisible()
   await expect(botTab.locator('.bs-under.needs')).toBeVisible()
-  await expect(ctl).toContainText('Bot 08 needs you')
+  await expect(ctl).toContainText('Needs you')
   await shot('needs-you')
   await bar.getByRole('button', { name: 'Deny' }).click()
   await expect(bar).toHaveCount(0, { timeout: 15_000 })

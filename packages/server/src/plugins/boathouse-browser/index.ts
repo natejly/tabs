@@ -6,7 +6,8 @@ import type { PluginManifest } from '../types.js'
 import { clearGrants } from './policy.js'
 import { findBrowser } from './binary.js'
 import { setupState, startSetup } from './setup.js'
-import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, ownerInput, release, releaseAll, take } from './control.js'
+import { asksOf, doneAsk, skipAsk } from './asks.js'
+import { busyHeld, controlFor, handBack, heldTabs, holds, ownerInput, release, releaseAll, take } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
@@ -95,9 +96,9 @@ const boathouseBrowser: PluginManifest = {
     async act(ctx, item, action) {
       const id = item.agentId
       if (item.id.startsWith(ASK_PREFIX)) return answer(ctx, item.id, action.id)
-      if (action.id === 'done') handBack(ctx, id)
+      if (action.id === 'done') { if (!doneAsk(ctx, id)) handBack(ctx, id) }
       else if (action.id === OFFER_ACTION) await useLogin(ctx, id)
-      else if (action.id === 'cancel') cancelHandoff(ctx, id)
+      else if (action.id === 'skip' || action.id === 'cancel') skipAsk(ctx, id) // 'cancel': a card posted before Skip existed
       else throw new HttpError(400, 'Unknown action')
     },
   },
@@ -138,6 +139,17 @@ const boathouseBrowser: PluginManifest = {
       ctx.audit.log('browser_control', id, { agentId: id, on })
       pokeAll(ctx)
       return c.json({ held: holds(ctx, id, at) })
+    })
+    // The page card's and tab bar's answers to a waiting handoff. A stale or repeated press is not an error: `ok` false.
+    app.post('/api/boathouse-browser/:id/ask', async (c) => {
+      const id = bot(c.req.param('id')).id
+      const { ask, action } = z.object({ ask: z.string().max(64), action: z.enum(['done', 'skip', 'login']) }).parse(await c.req.json().catch(() => ({})))
+      let ok = false
+      if (action === 'done') ok = doneAsk(ctx, id, ask)
+      else if (action === 'skip') ok = skipAsk(ctx, id, ask)
+      else if (asksOf(ctx, id).some((a) => a.id === ask && a.login)) { await useLogin(ctx, id); ok = true }
+      pokeAll(ctx)
+      return c.json({ ok })
     })
     // The Browser tab's "Start browser": opens the Bot's browser (optionally on a public page the owner typed; the guard proxy still applies).
     app.post('/api/boathouse-browser/:id/open', async (c) => {

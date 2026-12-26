@@ -55,7 +55,7 @@ export function cardOf(site: string, offer?: Offer, error?: string): { summary: 
   const finish = `Finish it in the browser window on ${site}, then press "I'm done".`
   return {
     summary: offer ? `You're signed in to ${offer.site} ${where(offer)}. Share that login with this Bot, or finish signing in yourself in its browser window, then press "I'm done".` : `${error ? `${error} ` : ''}${finish}`,
-    actions: [...(offer ? [{ id: OFFER_ACTION, label: `Use my ${offer.site} login`, style: 'primary' as const, ownerOnly: true }] : []), done, { id: 'cancel', label: 'Cancel' }],
+    actions: [...(offer ? [{ id: OFFER_ACTION, label: `Use my ${offer.site} login`, style: 'primary' as const, ownerOnly: true }] : []), done, { id: 'skip', label: 'Skip' }],
   }
 }
 

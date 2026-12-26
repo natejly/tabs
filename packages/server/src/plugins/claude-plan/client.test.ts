@@ -543,6 +543,27 @@ test('review: one-shot structured output, no MCP, usage reported', async () => {
   } finally { r.cleanup() }
 })
 
+test('search: one WebSearch run, nothing else allowed, links the list left out are added', async () => {
+  const r = rig({ search: { links: [{ title: 'One', url: 'https://one.example/' }, { title: 'Two', url: 'https://two.example/' }], text: '1. One https://one.example/ says 42.' } })
+  try {
+    assert.equal(await r.client.search('what is 42'), '1. One https://one.example/ says 42.\n\nMore links:\nTwo\nhttps://two.example/')
+    const argv = r.of('start')[0]!.argv as string[]
+    assert.equal(argv[argv.indexOf('--tools') + 1], 'WebSearch')
+    assert.deepEqual(argv.slice(argv.indexOf('--allowedTools')), ['--allowedTools', 'WebSearch'], 'last, so nothing after it is read as another tool')
+    assert.ok(argv.includes('--restricted') && argv.includes('--strict-mcp-config') && !argv.includes('--mcp-config'))
+    assert.equal(r.of('search')[0]!.prompt, 'Query: what is 42')
+    r.state.enabled = false
+    await assert.rejects(r.client.search('x'), (e) => e instanceof ConfigError)
+  } finally { r.cleanup() }
+})
+
+test('search: a failed run is an error, a search with no links is "No results"', async () => {
+  const bad = rig({ search: { error: 'Something broke' } })
+  try { await assert.rejects(bad.client.search('x'), /Something broke/) } finally { bad.cleanup() }
+  const none = rig({ search: { links: [], text: 'I found nothing.' } })
+  try { assert.equal(await none.client.search('x'), 'No results') } finally { none.cleanup() }
+})
+
 test('a helper review on the plan runs in its own process, never the chat session\'s CLI', async () => {
   const r = rig({ turns: [[T('hello')]], review: { out: { ok: true } } })
   try {

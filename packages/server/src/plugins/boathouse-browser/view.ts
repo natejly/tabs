@@ -9,6 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { getSites, hostAllowed, siteOf } from './policy.js'
+import { asksOf } from './asks.js'
 import { claimedTabs, handBack, handoffPending, heldTabs, holds, take } from './control.js'
 import { checkUrl } from './net.js'
 import { backendOf } from './prefs.js'
@@ -29,7 +30,7 @@ export function viewState(ctx: Ctx, id: string, page?: { tabId?: string; url?: s
   const url = page?.url ?? ''
   const site = siteOf(url) ?? ''
   return {
-    t: 'state', running: B.browsersOf(ctx).sessions.has(id), held: holds(ctx, id, cur), handoff: handoffPending(ctx, id, cur) || handoffPending(ctx, id), heldTabs: heldTabs(ctx, id), claimedTabs: claimedTabs(ctx, id), visible: B.limits(ctx).visible || backendOf(ctx, id) === 'cloud' || !!B.browsersOf(ctx).sessions.get(id)?.l.desktop, desktop: !!B.browsersOf(ctx).sessions.get(id)?.l.desktop,
+    t: 'state', running: B.browsersOf(ctx).sessions.has(id), held: holds(ctx, id, cur), handoff: handoffPending(ctx, id, cur) || handoffPending(ctx, id), asks: asksOf(ctx, id), heldTabs: heldTabs(ctx, id), claimedTabs: claimedTabs(ctx, id), visible: B.limits(ctx).visible || backendOf(ctx, id) === 'cloud' || !!B.browsersOf(ctx).sessions.get(id)?.l.desktop, desktop: !!B.browsersOf(ctx).sessions.get(id)?.l.desktop,
     ...(page?.tabId && B.browsersOf(ctx).sessions.get(id)?.l.desktop ? { tabId: page.tabId } : {}), url: url.slice(0, 2048), title: (page?.title ?? '').slice(0, 200), site, allowed: !!site && hostAllowed(site, getSites(ctx)),
     canBack: !!page?.canBack, canForward: !!page?.canForward, steps: stepsFor(ctx).snapshot()[id]?.steps ?? [],
   }
