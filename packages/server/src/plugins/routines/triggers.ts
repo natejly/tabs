@@ -217,6 +217,7 @@ export class Triggers {
         this.ctx.scheduler.put({ ...r, state: 'done' }, 'done')
       } else if (late >= ONCE_GRACE_MS && !r.reminder) { // a missed reminder is still delivered, however late
         this.ctx.scheduler.put({ ...r, state: 'done', lastResult: { at: now, outcome: 'rejected', text: 'Server was offline at the time' } }, 'done')
+        this.missed(r)
       } else if (late >= 0) void this.fireRoutine(r.id)
       else if (!this.timers.has(r.id)) this.armOnce(r)
     }
@@ -531,7 +532,10 @@ export class Triggers {
     if (retry) {
       putRun(ctx, r.id, r.agentId, { id: runId, startedAt: t, endedAt: this.now(), status: 'failed', summary: errText })
       this.running.add(r.id) // a once routine's tick must not read the started-but-unfinished run as dead and close it
-      await new Promise((res) => setTimeout(res, this.retryMs * RETRY_STEPS[attempt]!))
+      const wait = this.retryMs * RETRY_STEPS[attempt]!
+      setResume(ctx, r.id, r.agentId, this.now() + wait) // kept on disk: if the app closes during the wait, the tick runs it after the restart
+      await new Promise((res) => setTimeout(res, wait))
+      setResume(ctx, r.id, r.agentId, undefined)
       const again = ctx.scheduler.get(r.id) as Stored | undefined
       if (again && again.state === 'active' && !ctx.settings.get().halted) {
         this.running.delete(r.id)

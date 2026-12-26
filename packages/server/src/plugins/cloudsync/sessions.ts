@@ -39,8 +39,8 @@ export const uploaded = (ctx: Ctx): number => rowsOf<Up>(ctx, 'up:').filter((r) 
 // ---- upload ----
 const lastSeq = (ctx: Ctx, id: string): number => (ctx.db.prepare('SELECT MAX(seq) m FROM claude_code_events WHERE session_id=?').get(id) as { m: number | null }).m ?? 0
 const running = (s: Rec): boolean => s.state === 'running' || s.state === 'waiting'
-/** Only the computer a session lives on uploads it. */
-const mine = (s: Rec): boolean => !s.archivedAt && !s.sideOf && !s.remote && !s.remoteRun && !s.peer
+/** Only the computer a session lives on uploads it. An archived one is sent only if it was before, so other computers see how it ended. */
+const mine = (s: Rec): boolean => !s.sideOf && !s.remote && !s.remoteRun && !s.peer
 
 /** An origin address without any login or token in it. */
 export function cleanRemote(raw: string): string {
@@ -105,7 +105,7 @@ export function upload(ctx: Ctx, force = false): Promise<void> {
         if (!l.ok()) return
         const before = getRow<Up>(ctx, `up:${s.id}`)
         const seq = lastSeq(ctx, s.id)
-        if (!seq && !s.prompt && !before) continue // an empty new session is nothing to sync yet
+        if (!before && (s.archivedAt || (!seq && !s.prompt))) continue // an empty new session is nothing to sync yet
         const hash = crypto.createHash('sha256').update(JSON.stringify([KEEP.map((k) => s[k]), s.engine, s.branch, running(s), repoLabel(ctx, s), d.name])).digest('hex')
         if (before && before.seq === seq && before.hash === hash) continue
         if (!force && running(s) && before && Date.now() - before.at < RUNNING_EVERY) continue
