@@ -39,8 +39,7 @@ test('coding start box: environment picker names the computer, disables offline 
   const ncs = page.getByTestId('ncs')
   await expect(ncs).toBeVisible()
 
-  // default = the server's computer, named, never "This Mac"
-  await expect(ncs.getByRole('button', { name: /^Workspace:/ })).toContainText('sliger-ubuntu')
+  // default = the server's computer, named in the picker, never "This Mac"; the Workspace chip says only which copy of the project
   await expect(ncs).not.toContainText('This Mac')
   const picker = ncs.getByTestId('env-picker').getByRole('combobox', { name: 'Run on' })
   await expect(picker).toContainText('sliger-ubuntu')
@@ -48,7 +47,7 @@ test('coding start box: environment picker names the computer, disables offline 
   await expect(page.getByRole('option', { name: /Old Laptop · Mac · offline \(Offline\)/ })).toHaveAttribute('aria-disabled', 'true')
   await page.getByRole('option', { name: /Nate MacBook Pro · Mac · online/ }).click()
 
-  await expect(ncs.getByRole('button', { name: /^Workspace:/ })).toContainText('Nate MacBook Pro')
+  await expect(picker).toContainText('Nate MacBook Pro')
   await expect.poll(() => put).toEqual([{ machineId: 'mac' }])
   await expect(ncs.getByRole('button', { name: 'Project: No Repo' })).toBeVisible() // alpha-app lives on the server's computer (no machineId)
 })
