@@ -11,7 +11,7 @@ import { t } from '../../../shared/i18n'
 export type Save = (patch: Partial<Settings>) => Promise<void>
 
 /** A plugin's contribution to a Settings page: plugins/<id>/settings.tsx exports `settingsPages` of these; the page renders them after its own sections. */
-export type SettingsBlock = { page: SettingsPage; /** Sort key among a page's blocks (default 0; ties keep plugin order). */ order?: number; Page: FC<{ save: Save; devMode: boolean }> }
+export type SettingsBlock = { page: SettingsPage; /** Folded under the page's "More". */ more?: boolean; /** Sort key among a page's blocks (default 0; ties keep plugin order). */ order?: number; Page: FC<{ save: Save; devMode: boolean }> }
 
 export function Sec({ title, children, actions, setting }: { title: string; children: ReactNode; actions?: ReactNode; /** Registry id of the whole section (the marker sits on the element the page CSS styles, never on a wrapper). */ setting?: string }) {
   return (
@@ -58,6 +58,18 @@ export function MoreRows({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="set-row" data-more><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{t('More')}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></div>
+      {open && children}
+    </>
+  )
+}
+
+/** The page's "More" fold when what it hides is whole sections: a heading toggle, then those sections as siblings. */
+export function MoreBlocks({ children, defaultOpen = false }: { children: ReactNode; defaultOpen?: boolean }) {
+  const [own, setOwn] = useState<boolean | null>(null)
+  const open = own ?? defaultOpen
+  return (
+    <>
+      <section className="sec" aria-label={t('More')} data-more><h2 className="sec-title"><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOwn(!open)}>{t('More')}<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></h2></section>
       {open && children}
     </>
   )

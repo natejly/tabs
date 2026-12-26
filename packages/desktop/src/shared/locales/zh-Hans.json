@@ -3888,7 +3888,7 @@
  "Tabs is available.": "Tabs 有可用更新。",
  "Tabs is ready to install.": "Tabs 已可安装。",
  "Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.": "Tabs 是你的默认浏览器。来自其他 App 的链接会在你打开的聊天中以浏览器标签页打开。",
- "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.": "Tabs 把聊天、文件和密钥保存在你的电脑上。只有你发送给所选模型提供商的内容才会离开电脑。iPhone App 可在「连接」中与这台 Mac 配对。",
+ "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this computer from Connections.": "Tabs 把聊天、文件和密钥保存在你的电脑上。只有你发送给所选模型提供商的内容才会离开电脑。iPhone App 可在「连接」中与这台电脑配对。",
  "Tabs only (no plugins, apps or MCP servers)": "仅 Tabs（无插件、App 或 MCP 服务器）",
  "Tabs profile": "Tabs 配置文件",
  "Tabs signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs & Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.": "Tabs 使用你自己的 Google Cloud OAuth 客户端登录。在 Google Cloud 控制台中依次打开 APIs & Services → Credentials → Create credentials → OAuth client ID，应用类型选择 Desktop app，然后把 ID 和密钥粘贴到这里。",

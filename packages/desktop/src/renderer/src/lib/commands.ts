@@ -1,4 +1,5 @@
 import { emit } from './bus'
+import { forPlatform } from '../../../shared/platformWords'
 import { pluginCommands } from './pluginCommands'
 import type { PanelName as PaneTab } from './stage'
 export type { PaneTab }
@@ -86,7 +87,7 @@ export const COMMANDS: Command[] = [
       await e.aside(a.trim())
     },
   },
-  { name: 'dev', description: 'Toggle Dev mode (⌘⌥⇧D)', run: () => emit('toggle-dev') },
+  { name: 'dev', description: forPlatform('Toggle Dev mode (⌘⌥⇧D)'), run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
   ...pluginCommands,
 ]

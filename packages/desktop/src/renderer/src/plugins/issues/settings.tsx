@@ -69,4 +69,4 @@ function IssuesSettings() {
   )
 }
 
-export const settingsPages: Record<string, SettingsBlock> = { issues: { page: 'connections', order: 52, Page: () => <IssuesSettings /> } }
+export const settingsPages: Record<string, SettingsBlock> = { issues: { page: 'connections', order: 52, more: true, Page: () => <IssuesSettings /> } }

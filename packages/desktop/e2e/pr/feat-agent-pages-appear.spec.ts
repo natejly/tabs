@@ -188,7 +188,7 @@ test('a Bot page: beside its chat, a rail mark when the Bot is elsewhere, floati
 
     // The choice is one select in Settings.
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'General')
+    await openSettingsPage(page, 'Browser')
     const row = page.locator('[data-setting="general.agent-pages"]')
     await row.scrollIntoViewIfNeeded()
     await expect(row).toContainText('Show pages agents open')

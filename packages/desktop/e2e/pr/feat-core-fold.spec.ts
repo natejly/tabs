@@ -5,8 +5,8 @@ const FOLDED = ['Memory', 'Web', 'Routines', 'Subagents', 'Docs', 'Canvas', 'Fil
 
 const openApps = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await enableDevMode(page) // the Core card is a built-in feature: Dev mode, Engines & Macs
-  await openSettingsPage(page, 'Engines & Macs')
+  await enableDevMode(page) // the Core card is a built-in feature: Dev mode, Engines & plugins
+  await openSettingsPage(page, 'Engines & plugins')
   await page.locator('.app-card').first().waitFor({ timeout: 30_000 }) // cold start: the plugin list loads after the tab opens
 }
 const card = (page: import('@playwright/test').Page, title: string) => page.locator('.app-card').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })

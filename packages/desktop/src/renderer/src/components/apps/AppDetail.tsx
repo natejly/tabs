@@ -21,7 +21,7 @@ import { t as tr } from '../../../../shared/i18n'
 const SECTION_NOTES: Record<string, string> = {
   'Generative UI': 'Interactive cards and PowerPoint decks. Always on.',
   Code: 'Includes the private no-network sandbox that Python and decks run in: always available, no switch.',
-  Computers: 'Per-Bot access to a Bot\'s own computer and to this Mac. Both stay off until you turn them on for a Bot.',
+  Computers: 'Per-Bot access to a Bot\'s own computer and to this computer. Both stay off until you turn them on for a Bot.',
 }
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', get label() { return t('Allow') } }, { value: 'ask', get label() { return t('Ask') } }, { value: 'block', get label() { return t('Block') } }]

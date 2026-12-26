@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { SETTINGS_REGISTRY, settingsEntry } from '@boathouse/protocol'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 /** Walks every Settings page with Dev mode off and on (each page's "More" group opened) and compares the visible `data-setting` ids with a committed snapshot. UPDATE_SNAPSHOT=1 rewrites it. */
 const SNAP = join(import.meta.dirname, 'settings-registry.snapshot.json')
@@ -24,6 +25,7 @@ async function openMore(page: Page) {
 async function walk(page: Page): Promise<Record<string, string[]>> {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const out: Record<string, string[]> = {}
+  await page.locator('.set-nav [role=tab]').first().waitFor()
   const names = await page.locator('.set-nav [role=tab]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')!))
   for (const n of names) {
     await page.locator('.set-nav').getByRole('tab', { name: n, exact: true }).click()
@@ -44,8 +46,13 @@ async function walk(page: Page): Promise<Record<string, string[]>> {
   for (let i = 0; i < cards; i++) {
     await page.locator('.settings-page button.app-card:not(.app-add)').nth(i).click()
     await page.waitForTimeout(500)
-    for (const id of await ids(page)) detail.add(id)
-    await page.getByRole('button', { name: 'Apps', exact: true }).first().click()
+    // A card either opens a detail page here (with a way back) or leaves for the app's own view or a dialog: only the first is walked.
+    const back = page.getByRole('button', { name: 'Apps', exact: true }).first()
+    if (await back.isVisible()) { for (const id of await ids(page)) detail.add(id); await back.click() }
+    else {
+      await page.keyboard.press('Escape')
+      await openSettingsPage(page, 'Connections')
+    }
     await page.waitForTimeout(300)
   }
   out['Connections (details)'] = [...detail].sort()
