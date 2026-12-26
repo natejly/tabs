@@ -14,7 +14,7 @@ final class IPadLayoutUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         row.tap()
         XCTAssertTrue(app.textFields["Ask Recruiting"].waitForExistence(timeout: 5))
-        XCTAssertTrue(bot("Grok Bot").exists, "sidebar stays visible next to the chat")
+        XCTAssertTrue(bot("Grok").exists, "sidebar stays visible next to the chat")
         XCTAssertFalse(empty.exists)
     }
 }

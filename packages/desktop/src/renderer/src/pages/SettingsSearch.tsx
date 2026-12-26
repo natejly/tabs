@@ -33,7 +33,7 @@ export function SettingsSearch() {
   const hits = useMemo(() => searchSettings(q).filter((x) => (x.tier !== 'dev' || devMode) && (!x.macOnly || macHost())).slice(0, 12), [q, devMode])
   const gone = useMemo(() => searchRemoved(q), [q])
   useEffect(() => setActive(0), [q])
-  // T3's shortcut: ⌘F or / focuses the search, unless a field, menu or dialog above Settings has the keys.
+  // ⌘F or / focuses the search, unless a field, menu or dialog above Settings has the keys.
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

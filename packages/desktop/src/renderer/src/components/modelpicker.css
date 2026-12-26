@@ -32,7 +32,7 @@
 
 /* Rows: the full name wraps to two lines (and is the tooltip) instead of cutting at "with a rath..."; the chip uses the same short name. */
 .mp-opt-name { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 18px; overflow-wrap: anywhere; }
-/* "Default" is plain muted text, the same weight as the check mark beside it (T3 marks defaults this way). */
+/* "Default" is plain muted text, the same weight as the check mark beside it. */
 .mp-def { flex: none; font-size: var(--t-12); color: var(--text-3); }
 .mp-sec-head { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-2) var(--s-1); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
 .mp-sec-head.fold { width: 100%; border: 0; background: transparent; text-align: left; }
@@ -43,7 +43,7 @@
 .mp-opt:hover .mp-star, .mp-opt:focus-within .mp-star, .mp-opt.act .mp-star, .mp-star.on, .mp-star:focus-visible { opacity: 1; }
 .mp-star:hover { color: var(--text); background: var(--surface-hover); }
 .mp-star.on { color: var(--text); }
-/* Effort column docked beside the list (T3): the model's levels, "Default" on the Bot's, description on hover. */
+/* Effort column docked beside the list: the model's levels, "Default" on the Bot's, description on hover. */
 .mp-effort-col { display: flex; flex-direction: column; gap: 2px; width: 132px; flex: none; padding: var(--s-2); border-left: var(--hairline) solid var(--border); background: var(--bg); }
 .mp-col-head { padding: var(--s-1) var(--s-2) var(--s-2); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
 .mp-eff-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); text-align: left; }

@@ -1,5 +1,5 @@
-// GitCafe and TanStack Source issues (T3 git-review-61) through the token store's forge gateway: the owner's token, fixed endpoint templates, no Bot ever holds the token.
-// GitCafe issues are read-only here, as in T3. Unverified: no account here; tested against a fake server.
+// GitCafe and TanStack Source issues (git-review-61) through the token store's forge gateway: the owner's token, fixed endpoint templates, no Bot ever holds the token.
+// GitCafe issues are read-only here. Unverified: no account here; tested against a fake server.
 import { forgeJson, ForgeCallError } from '../sourcecontrol/gateway.js'
 import { REPO } from './github.js'
 import { IssueError, type Actor, type Caps, type Conn, type IssueComment, type IssueDetail, type IssueEvent, type IssueState, type IssueSummary, type Options, type Patch, type Tracker } from './types.js'
@@ -22,7 +22,7 @@ function gcSummary(j: J, c: Conn): IssueSummary {
   const n = Number(j.number), closed = str(j.stateType).toLowerCase() === 'closed' || !!j.closedAt
   return { tracker: 'gitcafe', host: gcHost(c), scope: repo(c), key: String(n), displayKey: `#${n}`, title: str(j.title) || `Issue ${n}`, url: `https://${gcHost(c)}/${repo(c)}/issues/${n}`, author: gcActor(j.author), createdAt: str(j.createdAt), updatedAt: str(j.updatedAt) || str(j.createdAt), closedAt: closed ? str(j.closedAt) || null : null, state: closed ? CLOSED : OPEN, assignees: (Array.isArray(j.assignees) ? j.assignees : []).map(gcActor).filter((a: Actor | null): a is Actor => !!a), labels: (Array.isArray(j.labels) ? j.labels : []).map((l: J) => ({ name: str(l.name), ...(str(l.color) ? { color: str(l.color).replace(/^#/, '') } : {}) })).filter((l: { name: string }) => l.name), commentCount: 0 }
 }
-const readOnly = (): never => { throw new IssueError('GitCafe issues are read-only in Tabs, as in T3 Code', 400) }
+const readOnly = (): never => { throw new IssueError('GitCafe issues are read-only in Tabs', 400) }
 export const gitcafeIssues: Tracker = {
   kind: 'gitcafe', caps: gcCaps,
   async list(c, q) {

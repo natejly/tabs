@@ -8,7 +8,7 @@ import { todoSummary, type Todo } from './model'
 import { t } from '../../../../../shared/i18n'
 import { t as tr } from '../../../../../shared/i18n'
 
-/** The engine's todo or plan progress as one compact line above the composer (T3's style) that opens into the checklist. Updates as the engine rewrites it. */
+/** The engine's todo or plan progress as one compact line above the composer that opens into the checklist. Updates as the engine rewrites it. */
 export function Todos({ todos }: { todos: Todo[] }) {
   const [open, setOpen] = useState(false)
   if (!todos.length) return null

@@ -1,4 +1,4 @@
-/* Work-log rows of the coding transcript (WorkRows.tsx), after T3 Code's work log: flat lines, a 20px icon cell, one muted label, hover-only time.
+/* Work-log rows of the coding transcript (WorkRows.tsx): flat lines, a 20px icon cell, one muted label, hover-only time.
    Tokens only, so light and dark follow the app. Failure = tinted icon + small x. A running call is the one brighter live row (the main agent's step shimmers). */
 .tl-entry, .tl-group, .tl-agent, .tl-fold { min-width: 0; }
 .tl-row.ui-btn, .tl-row { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; min-height: 24px; padding: 0 2px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); text-align: left; border-radius: var(--radius-sm); }
@@ -87,7 +87,7 @@ button.tl-row:hover { color: var(--text-2); }
 .tl-approval-wait { font-size: var(--t-12); color: var(--warn); }
 .tl-filehead .tl-add, .tl-filehead .tl-del { font-size: var(--t-12); }
 
-/* Subagent group (T3 V2SubagentGroup): stacked avatars with a ring in the page colour, -6px overlap, +N chip, down chevron that flips open */
+/* Subagent group: stacked avatars with a ring in the page colour, -6px overlap, +N chip, down chevron that flips open */
 .tl-agentgroup { min-width: 0; border-radius: var(--radius-md); transition: opacity var(--dur-1, 150ms) var(--ease, ease); }
 .tl-agentgroup.calm { color: var(--label-2); }
 .tl-agentgroup.calm:hover, .tl-agentgroup.calm:focus-within { opacity: 1; }
@@ -146,7 +146,7 @@ button.tl-row:hover { color: var(--text-2); }
 
 /* ---------- Smoothness (docs/research/coding-ui-teardown.md) ----------
    Motion tokens from motion.css, transform/opacity only. styles.css drops every animation under reduced motion. */
-/* A row that arrives while the tab is open rises in (T3's step-in: opacity + 4px). Rows already there when it opened just appear (fresh.ts). */
+/* A row that arrives while the tab is open rises in (opacity + 4px). Rows already there when it opened just appear (fresh.ts). */
 .tl-in { min-width: 0; animation: row-in var(--dur-reveal, 240ms) var(--ease-out, ease-out) backwards; }
 /* Disclosures open with the shared Collapse (grid rows 0fr to 1fr); the first rows of a list follow in a short stagger, capped at 5. */
 .collapse.open > .collapse-in > .tl-list > * { animation: row-in var(--dur-snap, 160ms) var(--ease-out, ease-out) backwards; }

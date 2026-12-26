@@ -13,6 +13,7 @@
 | Daily limit reached | **Settings > Models**, spending. |
 | Another computer cannot be reached | **Settings > Serving** says why; check your private network. |
 | Coding agent unsupported or missing | **Settings > Models > Coding CLIs**: update or set up. |
+| `boathouse-daemon update` says origin/build is not ahead of this checkout | The history on GitHub was rewritten once, in December 2026. In that checkout, with no commits of your own on it, run `git fetch origin && git reset --keep origin/build` once. |
 | Errors with no detail | Turn on **Dev mode** (**Settings > Labs**), then look at the Dev mode pages. |
 
 From a terminal, `tabs status` and `tabs doctor` check the server and the database. Logs are in `~/.boathouse/logs/`.

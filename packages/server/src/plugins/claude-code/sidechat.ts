@@ -19,7 +19,7 @@ import { resolveShip } from './ship.js'
 import { addEvent, env as clock, events, repoOf, sessions, type Rec } from './store.js'
 
 /**
- * Side chats, merge back and moving a session between projects (T3 threads-projects-41, -33, -30). The owner starts all three; none runs for a Bot.
+ * Side chats, merge back and moving a session between projects (threads-projects-41, -33, -30). The owner starts all three; none runs for a Bot.
  * A side chat is a new session in the SAME folder, started from the parent's record (the same fenced, redacted digest an @session mention carries), so the parent's own history gains nothing.
  */
 

@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// Subagent group card (T3's V2SubagentGroup) in the coding transcript, and the Claude Code approval card in chat showing what it will run.
+// Subagent group card in the coding transcript, and the Claude Code approval card in chat showing what it will run.
 // Stubbed session (events as the server would log them). SHOT_DIR, when set, receives light/dark screenshots named by the project.
 const SHOTS = process.env.SHOT_DIR
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -10,12 +10,12 @@ type Ev = Record<string, unknown>
 const task = (id: string, sub: string, d: string): Ev => ({ kind: 'tool_use', id, name: 'Task', input: { subagent_type: sub, description: d, prompt: `Do: ${d}` } })
 const kid = (id: string, parent: string, sub: string, name: string, input: Record<string, unknown>): Ev[] => [{ kind: 'tool_use', id, name, input, agent: sub, parent }, { kind: 'tool_result', toolUseId: id, tail: '', isError: false }]
 const settled: Ev[] = [
-  { kind: 'note', text: 'Owner: compare how T3 and Boathouse draw subagents', from: 'owner', first: true },
+  { kind: 'note', text: 'Owner: compare how Boathouse draws subagents', from: 'owner', first: true },
   { kind: 'text', text: 'I will send three researchers out in parallel.' },
-  task('A', 'researcher', 'Research T3 transcript rows'), task('B', 'researcher', 'Research the approval card'), task('C', 'reviewer', 'Review the diff model'),
+  task('A', 'researcher', 'Research transcript rows'), task('B', 'researcher', 'Research the approval card'), task('C', 'reviewer', 'Review the diff model'),
   ...kid('a1', 'A', 'researcher', 'Read', { file_path: '/repo/TimelineV2EventRow.tsx' }), ...kid('a2', 'A', 'researcher', 'Grep', { pattern: 'SubagentGroup' }),
   ...kid('b1', 'B', 'researcher', 'Read', { file_path: '/repo/prompts.ts' }),
-  { kind: 'tool_result', toolUseId: 'A', tail: 'T3 stacks avatars and shows counts.', isError: false },
+  { kind: 'tool_result', toolUseId: 'A', tail: 'Stacked avatars and counts.', isError: false },
   { kind: 'tool_result', toolUseId: 'B', tail: 'The card has no preview for a command.', isError: false },
   { kind: 'tool_result', toolUseId: 'C', tail: 'Model looks right.', isError: false },
   { kind: 'text', text: 'All three are back: the group card is a small view-model change.' },
@@ -24,7 +24,7 @@ const settled: Ev[] = [
 const live: Ev[] = [
   { kind: 'note', text: 'Owner: research both in parallel', from: 'owner', first: true },
   { kind: 'text', text: 'REA confirms it is the same codebase. I will wait for the research reports.' },
-  task('A', 'researcher', 'Research T3 transcript rows'), task('B', 'researcher', 'Research the approval card'),
+  task('A', 'researcher', 'Research transcript rows'), task('B', 'researcher', 'Research the approval card'),
   ...kid('a1', 'A', 'researcher', 'Read', { file_path: '/repo/TimelineV2EventRow.tsx' }),
 ]
 
@@ -80,8 +80,8 @@ test('settled: three parallel subagents are one collapsed card, then a row each,
   await shot(page, 'group-collapsed', info)
   await group.locator('.tl-agent-head').first().click()
   await expect(group.getByTestId('tl-agent')).toHaveCount(3)
-  await expect(group.getByTestId('tl-agent').first()).toContainText('Research T3 transcript rows')
-  await expect(group.getByTestId('tl-agent').first()).toContainText('T3 stacks avatars') // the result line
+  await expect(group.getByTestId('tl-agent').first()).toContainText('Research transcript rows')
+  await expect(group.getByTestId('tl-agent').first()).toContainText('Stacked avatars') // the result line
   await group.getByTestId('tl-agent').first().locator('.tl-agent-head').click({ modifiers: ['ControlOrMeta'] }) // a child opens its own steps
   await expect(group.locator('.tl-agent-body').first()).toContainText('Read 1 file and searched code 1 time')
   await shot(page, 'group-expanded', info)

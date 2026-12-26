@@ -275,15 +275,15 @@ export interface Settings {
   codeWordWrap: boolean
   /** Ask before deleting a Bot or a crew from the sidebar menu. */
   confirmDelete: boolean
-  /** Ask before a pinned Bot, site or coding session is unpinned (T3: off). */
+  /** Ask before a pinned Bot, site or coding session is unpinned (off by default). */
   confirmUnpin: boolean
-  /** Ask before a coding session is settled (archived) (T3: off). */
+  /** Ask before a coding session is settled (archived) (off by default). */
   confirmArchive: boolean
   /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
   envBadge: 'pill' | 'artwork' | 'none'
   /** One side-panel width for every Bot, instead of one per Bot. */
   sharedPanelWidth: boolean
-  /** T3's Composer context: keep the coding composer's host, workspace and branch controls after the session has started (before its first message they always show). */
+  /** Composer context: keep the coding composer's host, workspace and branch controls after the session has started (before its first message they always show). */
   keepComposerContext: boolean
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
@@ -321,7 +321,7 @@ export interface Settings {
   showHomeButton: boolean
   /** Where Home goes in the same tab (http or https). Empty: the New tab page. */
   homepage: string
-  /** Floating preview (T3's Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
+  /** Floating preview (Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
   autoFloatPreview: boolean
   /** Where a page a Bot or coding session opens shows up while that Bot or session is on screen. 'beside' becomes floating for Bot pages with autoFloatPreview on. */
   agentPages: 'beside' | 'floating' | 'off'
@@ -349,7 +349,7 @@ export interface Settings {
   showCodeToolCalls: boolean
   /** Theme of the coding tabs, separate from the app's: `pair:<family>` (its light or dark half, as the app is), a theme id (built-in or `custom-...`), or '' to follow the app. */
   codeTheme: string
-  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running (T3 "Hide successful"). */
+  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running ("Hide successful"). */
   toolCallFilter: 'all' | 'failures' | 'zen'
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
   followUpDefault: 'steer' | 'queue'
@@ -410,7 +410,7 @@ export interface Settings {
   codeSuggestPrompt: boolean
   /** How the coding model chip shows the effort: its name or level bars. */
   codeEffortDisplay: 'label' | 'bars'
-  /** Terminal text size in pixels, 8 to 20 (T3's range). */
+  /** Terminal text size in pixels, 8 to 20. */
   terminalFontSize: number
   /** Ask before closing a terminal that may still be running something. */
   terminalConfirmClose: boolean
@@ -765,7 +765,7 @@ export const DEFAULT_SETTINGS: Settings = {
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
-  providerCheckMinutes: 5, // T3's default
+  providerCheckMinutes: 5,
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -786,7 +786,7 @@ export const DEFAULT_SETTINGS: Settings = {
   messageBubbles: 'on',
   showBotToolCalls: false,
   showCodeToolCalls: true,
-  codeTheme: 'pair:t3-code',
+  codeTheme: 'pair:onyx',
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',
@@ -1122,7 +1122,7 @@ export type RoutineTrigger =
 export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string; /** Set when the error has a fix the UI can offer (see NEEDS_UNATTENDED_MODEL). */ code?: string }
 /** Where a routine's run lands in a coding session: a new session each run, one session that keeps its conversation, or one session that forgets between runs. */
 export type RoutineDestination = 'new' | 'continue' | 'fresh'
-/** A routine that starts or feeds a coding session instead of prompting its Bot (T3 scheduled tasks). */
+/** A routine that starts or feeds a coding session instead of prompting its Bot (scheduled tasks). */
 export interface RoutineCode {
   repoId: string
   engine?: CodeEngineId
@@ -2817,7 +2817,7 @@ export interface DesktopApi {
   canvasSnippet(html: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
-  /** Native file drag out (P25, T3 fileDrag): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
+  /** Native file drag out (P25): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
   stageDrag(key: string, name: string, data: ArrayBuffer): Promise<boolean>
   startDrag(key: string): void
   /** Open a private copy of a Word/Excel/PowerPoint file in the OS default app and watch it for saves. Main issues the id. Desktop only. */
@@ -3403,7 +3403,7 @@ export interface CodeRepo { /** The owner's own actions from Settings; one with 
   pinned?: boolean; archived?: boolean
   /** Overrides Settings > Group checkouts for this project (SIDEBAR_GROUPINGS). */
   grouping?: 'repository' | 'path' | 'separate'
-  /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as (T3 "several GitHub accounts"). The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
+  /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as (several GitHub accounts). The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
   ghUser?: string
   /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
   defaults?: import('./projectDefaults.js').CodeProjectDefaults }
@@ -3425,7 +3425,7 @@ export interface CodeLayoutView { create?: { command: string; approved: boolean 
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
 export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
 export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell', 'check', 'pin'] as const
-/** A named, coloured group of coding sessions (T3 thread groups): across projects and computers. */
+/** A named, coloured group of coding sessions: across projects and computers. */
 export interface CodeGroup { id: string; name: string; color: string; createdAt: number; pinnedAt?: number }
 /** How the Sessions list groups project folders: checkouts of one repository as one project, by folder path, or never merged. */
 export const SIDEBAR_GROUPINGS = ['repository', 'path', 'separate'] as const
@@ -3493,7 +3493,7 @@ export interface CodeConfig {
   /** Days to keep browser captures and rotated logs; 0 or missing = keep. */
   captureRetentionDays?: number
   logRetentionDays?: number
-  /** Clone into `<projects root>/<host>/<owner>/<repo>` instead of `<projects root>/<repo>` (T3 "Clone into host folders"). Default off. */
+  /** Clone into `<projects root>/<host>/<owner>/<repo>` instead of `<projects root>/<repo>` ("Clone into host folders"). Default off. */
   cloneHostFolders?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
@@ -3501,7 +3501,7 @@ export interface CodeConfig {
   workspace?: 'new' | 'current'
   /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
   fetchMinutes?: number
-  /** Seconds between those fetches (T3's Git fetch interval, default 30; 0 = never). Wins over `fetchMinutes`, which an older build wrote. */
+  /** Seconds between those fetches (the Git fetch interval, default 30; 0 = never). Wins over `fetchMinutes`, which an older build wrote. */
   fetchSeconds?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
@@ -3586,7 +3586,7 @@ export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
 /** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
 export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of the change request (set when linked and by the watch): shown in the header, the Details panel and the session list. */ number?: number; state?: 'open' | 'merged' | 'closed'; checks?: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; title?: string }
-/** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session (T3 "Linked items"). `title` and `state` are the last read. */
+/** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session. `title` and `state` are the last read. */
 export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira' | 'gitcafe' | 'tanstack'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
 export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub, GitLab, Azure DevOps and Forgejo). */ ci: boolean; /** Review threads, line comments and the diff through the Bot's code_pr tool (every provider but Bitbucket; unverified on GitLab, Azure DevOps and Forgejo). */ review?: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }

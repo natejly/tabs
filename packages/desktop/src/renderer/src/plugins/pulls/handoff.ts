@@ -1,4 +1,4 @@
-// Text a pull request hands to an agent (T3 git-review-48). It lands in a composer to read before sending; nothing is sent from here.
+// Text a pull request hands to an agent (git-review-48). It lands in a composer to read before sending; nothing is sent from here.
 export interface PrRef { repo: string; number: number; url: string; head: string; base: string }
 export interface Quoted { who: string; body: string; path?: string; line?: number }
 

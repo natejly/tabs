@@ -1,4 +1,4 @@
-// Pull requests page (T3 git-review-37..45, 57): read and act through gh, GitHub only; owner presses only.
+// Pull requests page (git-review-37..45, 57): read and act through gh, GitHub only; owner presses only.
 import type { Ctx } from '../../ctx.js'
 import { projectMergeMethod } from '../claude-code/projectdefaults.js'
 import { removeAgentCredits } from './credits.js'
@@ -171,7 +171,7 @@ export async function options(ctx: Ctx, repo: string): Promise<{ labels: { name:
   return { labels: parse(l).map((x) => ({ name: s(x.name, 60), color: s(x.color, 8) })).filter((x) => x.name), people: parse(p).map((x) => login(x)).filter(Boolean), teams: parse(t).map((x) => `${repo.split('/')[0]}/${s(x.slug, 80)}`).filter((x) => !x.endsWith('/')) }
 }
 
-// PR artifacts tab (T3 git-review-56): the notes and HTML pages an agent attached to a revision. Markdown comes with the list; an HTML page is fetched on its own, up to 2 MB, and the page only runs it in a sandboxed frame after a press.
+// PR artifacts tab (git-review-56): the notes and HTML pages an agent attached to a revision. Markdown comes with the list; an HTML page is fetched on its own, up to 2 MB, and the page only runs it in a sandboxed frame after a press.
 export interface PrArtifact { number: number; name: string; author: string | null; commitSha: string | null; markdown: string | null; htmlUpdatedAt?: string }
 export interface PrArtifacts { items: PrArtifact[]; hasNextPage: boolean; html?: string }
 const HTML_BYTES = 2 * 1024 * 1024

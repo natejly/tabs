@@ -1,4 +1,4 @@
-// The token store (T3 Settings > Source control & issues). One token per provider and host, from three sources in this order:
+// The token store (Settings > Source control & issues). One token per provider and host, from three sources in this order:
 //   1. saved here: sealed at rest with the data root key, or a secret reference (`{{secret:<provider>:op://...}}`, read from 1Password when used and never stored);
 //   2. the server's environment variables;
 //   3. the provider's own sign-in (Cursor Origin only: `origin auth token`).

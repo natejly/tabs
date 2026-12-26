@@ -1,4 +1,4 @@
-// Scratch sessions (T3 parity row 12): a fresh git folder with no project and no remote, owner-only routes, the policy treating the folder as the worktree, no push or PR, Turn into project, cleanup and the cap.
+// Scratch sessions (parity row 12): a fresh git folder with no project and no remote, owner-only routes, the policy treating the folder as the worktree, no push or PR, Turn into project, cleanup and the cap.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -472,7 +472,7 @@ t('policy: the owner\'s credential folders under home win over "inside the workt
     assert.equal(cls('Write', { file_path: path.join(h, '.codex', 'config.toml'), content: 'x' }).r, 'ask')
     assert.equal(cls('Bash', { command: 'cat auth.json' }, path.join(h, '.codex')).r, 'ask') // and a session whose folder IS the credential folder
     assert.notEqual(cls('Read', { file_path: path.join(h, 'notes.txt') }).r, 'ask') // the rest of home is the worktree
-    // a session whose own folder is INSIDE a credential folder (Codex, Cursor or T3 worktrees) works there without a card per file, but nothing else in that folder opens
+    // a session whose own folder is INSIDE a credential folder (Codex, Cursor or ~/.t3 worktrees) works there without a card per file, but nothing else in that folder opens
     for (const d of ['.codex', '.cursor']) {
       const wt = path.join(h, d, 'worktrees', 'x'); fs.mkdirSync(path.join(wt, 'src'), { recursive: true }); fs.writeFileSync(path.join(wt, 'src', 'a.ts'), 'x'); fs.writeFileSync(path.join(h, d, 'auth.json'), '{}')
       assert.equal(cls('Read', { file_path: 'src/a.ts' }, wt).r, 'allow', d)

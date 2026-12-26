@@ -6,7 +6,7 @@ export const VIEWS = ['chat', 'library', 'settings'] as const
 /** 'site' is a pinned site's own workspace (not a navigate target: only a pinned tile opens it). */
 export type View = (typeof VIEWS)[number] | 'site'
 
-/** The Settings nav groups, in T3 Code's order and grouping, over the pages Tabs has. `heading` false: T3 leaves the heading out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
+/** The Settings nav groups and their order. `heading` false: the heading is left out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
   { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'browser', 'shortcuts', 'voice', 'snapshots'] },
   { label: msg('Agents'), heading: true, pages: ['models', 'tools', 'safety', 'archive'] },

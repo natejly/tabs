@@ -22,7 +22,7 @@ export function termPassesToApp(e: TermKey, mac: boolean): boolean {
   return isAppChord({ key: e.key, code: e.code, shift: e.shiftKey, meta: e.metaKey, control: e.ctrlKey, alt: e.altKey }, false)
 }
 
-/** What a prompt-editing chord sends to the shell (T3 on the Mac): ⌥←/⌥→ by word, ⌘←/⌘→ to the line's start and end, ⌘⌫ deletes to the line start, ⌘K clears the screen. Null for any other key. Off the Mac the shell already has these (Ctrl+L, Alt+B/F). */
+/** What a prompt-editing chord sends to the shell (on the Mac): ⌥←/⌥→ by word, ⌘←/⌘→ to the line's start and end, ⌘⌫ deletes to the line start, ⌘K clears the screen. Null for any other key. Off the Mac the shell already has these (Ctrl+L, Alt+B/F). */
 export function termPromptKey(e: TermKey, mac: boolean): { send: string; clear?: true } | null {
   if (!mac || (e.type ?? 'keydown') !== 'keydown' || e.ctrlKey || e.shiftKey) return null
   if (e.altKey && !e.metaKey) return e.code === 'ArrowLeft' ? { send: '\x1bb' } : e.code === 'ArrowRight' ? { send: '\x1bf' } : null
@@ -36,7 +36,7 @@ export function termPromptKey(e: TermKey, mac: boolean): { send: string; clear?:
 /** The find chord of a focused terminal: ⌘F on the Mac, Ctrl+Shift+F elsewhere (plain Ctrl+F is the shell's). */
 export const isTermFindKey = (e: TermKey, mac: boolean): boolean => (e.type ?? 'keydown') === 'keydown' && !e.altKey && isKeyLetter(e, 'f') && (mac ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey)
 
-/** Terminal-manager chords (T3): new ⌘N, close ⌘W, split ⌘D (⌘⇧D stacked), previous/next ⌘⇧[ and ⌘⇧] on the Mac; Ctrl+Alt+[ ] to cycle elsewhere, where Ctrl+N/W/D belong to the shell and are not taken. */
+/** Terminal-manager chords: new ⌘N, close ⌘W, split ⌘D (⌘⇧D stacked), previous/next ⌘⇧[ and ⌘⇧] on the Mac; Ctrl+Alt+[ ] to cycle elsewhere, where Ctrl+N/W/D belong to the shell and are not taken. */
 export type TermCmd = 'new' | 'close' | 'split' | 'stack' | 'prev' | 'next'
 export function termCmdKey(e: TermKey, mac: boolean): TermCmd | null {
   if ((e.type ?? 'keydown') !== 'keydown') return null
@@ -46,7 +46,7 @@ export function termCmdKey(e: TermKey, mac: boolean): TermCmd | null {
   return isKeyLetter(e, 'n') ? 'new' : isKeyLetter(e, 'w') ? 'close' : isKeyLetter(e, 'd') ? 'split' : null
 }
 
-/** T3's scrollback chords: ⌘A / Ctrl+Shift+A selects all (Ctrl+A stays the shell's line start), ⌘⇧Home/End (Ctrl+Shift off the Mac) jump to the start and the latest output. Shift+PageUp/Down is xterm's own. */
+/** Scrollback chords: ⌘A / Ctrl+Shift+A selects all (Ctrl+A stays the shell's line start), ⌘⇧Home/End (Ctrl+Shift off the Mac) jump to the start and the latest output. Shift+PageUp/Down is xterm's own. */
 export type TermNav = 'selectAll' | 'start' | 'latest'
 export function termNavKey(e: TermKey, mac: boolean): TermNav | null {
   if ((e.type ?? 'keydown') !== 'keydown' || e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return null

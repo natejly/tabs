@@ -1,4 +1,4 @@
-// Azure DevOps pull request diff, threads, line comments, comments and Pipelines logs/re-run through `az rest` (T3 git-review-52/53). `az` has no command for these, so each call is a fixed URL template on dev.azure.com or *.visualstudio.com (the only hosts `az rest` may send its token to), built from the repository URL `az repos pr show` returned. Unverified: no Azure DevOps account here.
+// Azure DevOps pull request diff, threads, line comments, comments and Pipelines logs/re-run through `az rest` (git-review-52/53). `az` has no command for these, so each call is a fixed URL template on dev.azure.com or *.visualstudio.com (the only hosts `az rest` may send its token to), built from the repository URL `az repos pr show` returned. Unverified: no Azure DevOps account here.
 import type { Pat } from './cli.js'
 import type { Forge } from './types.js'
 

@@ -6,7 +6,7 @@ import { t } from '../../../shared/i18n'
 import './planbars.css'
 
 const PROVIDER: Record<string, string> = { codex: 'codex', 'cursor-cli': 'cursor', grok: 'grok' }
-/** A coding session's Details: the windows an outside quota source (Usage > Limits) reports for the engine account this session runs under; with none bound, the plan signed in on this computer for its engine (T3's limits on the thread card). Nothing when neither has numbers. */
+/** A coding session's Details: the windows an outside quota source (Usage > Limits) reports for the engine account this session runs under; with none bound, the plan signed in on this computer for its engine. Nothing when neither has numbers. */
 export function BoundLimits({ engine, profileId }: { engine: string; profileId?: string }) {
   const [mine, setMine] = useState<UsageLimitAccount[]>([])
   useEffect(() => {

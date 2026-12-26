@@ -9,7 +9,7 @@ import { deleteBotsItCreates, expect, test, shownChat } from '../fixtures'
 import { isMainUrl } from '../mainWindow'
 import { openSettingsPage } from '../settingsNav'
 
-// First run and replay of the setup page (its agents and rows: feat-t3-setup). The worker's data root is seeded as onboarded, so these reset it
+// First run and replay of the setup page (its agents and rows: feat-setup). The worker's data root is seeded as onboarded, so these reset it
 // (what "Run setup again" does) and the upgrade test builds its own root. No provider is signed in.
 type Env = { url: string; token: string }
 const call = async (env: Env, method: string, path: string, body?: unknown): Promise<any> => {

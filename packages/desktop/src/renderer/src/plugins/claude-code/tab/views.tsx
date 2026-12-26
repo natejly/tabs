@@ -15,7 +15,7 @@ const fb = <Spinner label={t('Loading…')} />
 registerSecondaryView({ id: 'diff', get label() { return t('Diff') }, Component: ({ session }) => <Suspense fallback={fb}><Diff id={session.id} title={session.title} agentId={session.agentId} /></Suspense> })
 /** Guide: the order to read the branch's changes in, written when the owner asks. */
 registerSecondaryView({ id: 'guide', get label() { return t('Guide') }, Component: (c) => <Suspense fallback={fb}><Guide {...c} /></Suspense> })
-/** Terminal (open to everyone, as T3's is): watch the session's own terminal, or the owner's shells and script runs in its worktree (Terminal.tsx). */
+/** Terminal (open to everyone): watch the session's own terminal, or the owner's shells and script runs in its worktree (Terminal.tsx). */
 registerSecondaryView({ id: 'terminal', get label() { return t('Terminal') }, Component: (c) => <Suspense fallback={fb}><Term {...c} /></Suspense> })
 /** Files: the worktree as a read-only tree with a preview (Files.tsx). */
 registerSecondaryView({ id: 'files', get label() { return t('Files') }, Component: (c) => <Suspense fallback={fb}><Files {...c} /></Suspense> })

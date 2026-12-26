@@ -45,7 +45,7 @@ const restoreIpc = (app: ElectronApplication) => app.evaluate(({ ipcMain }) => {
   for (const [c, h] of (globalThis as any).__keptIpc ?? []) all.set(c, h)
   ;(globalThis as any).__keptIpc = undefined
 })
-const shot = async (page: Page, id: string, name: string) => { await row(page, id).scrollIntoViewIfNeeded(); await row(page, id).screenshot({ path: shotPath('t3-setup-sections', `${name}.png`) }) }
+const shot = async (page: Page, id: string, name: string) => { await row(page, id).scrollIntoViewIfNeeded(); await row(page, id).screenshot({ path: shotPath('setup-sections', `${name}.png`) }) }
 
 // Outside the temp folder, which the scan never offers.
 let projects = ''

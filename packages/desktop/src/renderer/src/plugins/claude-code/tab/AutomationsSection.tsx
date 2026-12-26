@@ -9,7 +9,7 @@ import { t } from '../../../../../shared/i18n'
 const DEST: Record<string, string> = { new: 'new session each run', continue: 'one session', fresh: 'one session, fresh each run' }
 const dot = (r: Routine): string => (r.lastResult?.outcome === 'error' ? 'failed' : r.lastResult?.outcome === 'rejected' ? 'skipped' : r.lastRunAt ? 'ok' : 'never')
 
-/** T3's thread Automations panel: the scheduled tasks that feed this session, with a status, schedule, enable switch and Run now. Nothing renders when there are none. */
+/** The thread Automations panel: the scheduled tasks that feed this session, with a status, schedule, enable switch and Run now. Nothing renders when there are none. */
 export function AutomationsSection({ sessionId }: { sessionId: string }) {
   const { routines } = useApp()
   const now = useNow(30_000)

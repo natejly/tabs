@@ -8,7 +8,7 @@ import { useCodeMachines } from './useCodeMachines'
 import { repoMachine } from '../../lib/codeMachines'
 import { t } from '../../../../shared/i18n'
 
-/** Settings > Projects > Repositories (T3 multi-repository projects): what the project covers, and the folders the owner tracks for it on this computer. Removing a folder never deletes files. */
+/** Settings > Projects > Repositories (multi-repository projects): what the project covers, and the folders the owner tracks for it on this computer. Removing a folder never deletes files. */
 export function RepositoriesField({ r }: { r: CodeRepo }) {
   const { machines } = useCodeMachines()
   const machine = machines.find((m) => m.id === repoMachine(r, machines))

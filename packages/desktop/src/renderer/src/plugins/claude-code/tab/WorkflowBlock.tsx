@@ -10,7 +10,7 @@ import { taskLive } from './claude'
 import type { Row } from './model'
 import { t, tn } from '../../../../../shared/i18n'
 
-/** "Workflow started" in the transcript (T3's WorkflowOpeningBlock): the name, the agents its script runs grouped under it, the script, and Stop entire workflow, which ends the workflow and leaves the session running. */
+/** "Workflow started" in the transcript: the name, the agents its script runs grouped under it, the script, and Stop entire workflow, which ends the workflow and leaves the session running. */
 export function WorkflowBlock({ row, session, sessionId }: { row: Extract<Row, { kind: 'workflow' }>; session: CodeSession; sessionId?: string }) {
   const task = session.tasks?.find((t) => t.id === row.taskId)
   const agents = (session.tasks ?? []).filter((t) => t.parentId === row.taskId)

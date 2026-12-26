@@ -1,4 +1,4 @@
-/* The session tab's Details panel: T3's ThreadDetailsPanel look on Boathouse tokens. Flat, tokens only. */
+/* The session tab's Details panel, on Boathouse tokens. Flat, tokens only. */
 .ct-frame { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; container: ctframe / inline-size; }
 .ct-frame > .ct { min-width: 320px; } /* the panel gives way first */
 /* A frame under 720px has no room for the transcript and the panel side by side: the panel floats over the right edge instead of crushing the transcript. */

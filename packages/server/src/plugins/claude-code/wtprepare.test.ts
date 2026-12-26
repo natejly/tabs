@@ -11,7 +11,7 @@ import { actionsOf, commandHash, parseProjectFile, readProjectFile, runCommand }
 import { mem } from './memory.js'
 import { create, stop } from './runner.js'
 import { config, saveConfig, sessions, type Rec } from './store.js'
-import { readT3File, t3SparseFolders } from './t3file.js'
+import { readRootProjectFile, rootSparseFolders } from './rootfile.js'
 
 const put = (root: string, rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text) }
 
@@ -47,8 +47,8 @@ test('t3.json is read only without .tabs/project.json, and cannot open a remote 
   try {
     put(f.repo, 't3.json', JSON.stringify({ defaultThreadEnvMode: 'local', worktreeSubmodules: 'none', scripts: [{ name: 'Dev server', command: 'a', previewUrl: 'http://evil.example/' }, { name: 'Dev server', command: 'b', previewUrl: 'http://localhost:3000/x', stopOnSettle: true }] }))
     assert.deepEqual(readProjectFile(f.repo).map((a) => [a.id, a.previewUrl]), [['dev-server', undefined], ['dev-server-2', 'http://localhost:3000/x']])
-    assert.equal(readT3File(f.repo).workspace, undefined)
-    assert.equal(readT3File(f.repo).submodules, 'skip')
+    assert.equal(readRootProjectFile(f.repo).workspace, undefined)
+    assert.equal(readRootProjectFile(f.repo).submodules, 'skip')
     put(f.repo, '.tabs/project.json', '{"actions":[]}')
     assert.deepEqual(readProjectFile(f.repo), [])
     assert.equal(parseProjectFile('{"actions":[{"id":"a","name":"A","command":"x","async":false}]}')[0]!.async, false)
@@ -60,9 +60,9 @@ test('a sparse pattern file of plain folders maps to cone folders; anything else
   try {
     put(f.repo, 't3.json', '{"worktreeSparsePatternsPath":"sparse"}'); put(f.repo, 'app/a', 'x')
     put(f.repo, 'sparse', '# c\n/app/\n')
-    assert.deepEqual(t3SparseFolders(f.repo), { folders: ['app'] })
+    assert.deepEqual(rootSparseFolders(f.repo), { folders: ['app'] })
     put(f.repo, 'sparse', '/*\n!/app/\n')
-    assert.deepEqual(t3SparseFolders(f.repo), { unusable: 'sparse' })
+    assert.deepEqual(rootSparseFolders(f.repo), { unusable: 'sparse' })
   } finally { f.cleanup() }
 })
 

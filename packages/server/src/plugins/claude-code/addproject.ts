@@ -10,7 +10,7 @@ import { addRepo, isRepo } from './repos.js'
 import { config, repoOf, saveConfig } from './store.js'
 import { PROJECT_COLORS } from '@boathouse/protocol'
 
-/** Add a project (docs/t3-parity.md P25): clone from a URL, create a new folder with a first commit, initialise git in a plain folder, publish to GitHub. Owner-only routes call these; each one ends in the same approved-folder record as "Choose a folder". */
+/** Add a project (docs/coding-orchestration.md P25): clone from a URL, create a new folder with a first commit, initialise git in a plain folder, publish to GitHub. Owner-only routes call these; each one ends in the same approved-folder record as "Choose a folder". */
 export const DEFAULT_PROJECTS_ROOT = (): string => path.join(os.homedir(), 'boathouse-projects')
 const IDENT = ['-c', 'user.name=Tabs', '-c', 'user.email=tabs@localhost'] // only a fallback: a configured identity still wins through the env below
 
@@ -94,7 +94,7 @@ export async function publishProject(ctx: Ctx, id: string, visibility: 'private'
   } catch (e) { return fail('Publish failed', e) }
 }
 
-/** The signed-in gh account's repositories, for the clone picker (T3 "connected source-control provider"). Empty when gh is missing or signed out. */
+/** The signed-in gh account's repositories, for the clone picker. Empty when gh is missing or signed out. */
 export async function githubRepos(): Promise<{ name: string; description: string; private: boolean }[]> {
   if (await ghProblem()) return []
   try {

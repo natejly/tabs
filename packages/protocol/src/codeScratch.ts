@@ -1,4 +1,4 @@
-/** Coding sessions without a project (docs/t3-parity.md row 12). A scratch session works in its own fresh git folder under <dataRoot>/code-scratch/<id>/: no remote, so no push or PR. */
+/** Coding sessions without a project (docs/coding-orchestration.md row 12). A scratch session works in its own fresh git folder under <dataRoot>/code-scratch/<id>/: no remote, so no push or PR. */
 export const SCRATCH_REPO = 'scratch'
 /** The branch a scratch folder starts on. */
 export const SCRATCH_BRANCH = 'scratch'

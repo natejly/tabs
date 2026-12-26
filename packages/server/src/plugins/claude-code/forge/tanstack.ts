@@ -1,5 +1,5 @@
-// TanStack Source (source.tanstack.com) through its REST API with the owner's token (T3 source-control-tanstack-source). Unverified: no account here; tested against a fake server.
-// A merge lands every layer below the pull request on its own (T3: "stackActions: false"), so `stack.merge` reads the stack and then makes that one merge.
+// TanStack Source (source.tanstack.com) through its REST API with the owner's token (source-control-tanstack-source). Unverified: no account here; tested against a fake server.
+// A merge lands every layer below the pull request on its own ("stackActions: false"), so `stack.merge` reads the stack and then makes that one merge.
 import { forgeCall, forgeJson } from '../../sourcecontrol/gateway.js'
 import { refOf, repoOf, tail, tokenProblem, why, WIP, type J } from './tokenforge.js'
 import type { Forge, PrLookup, Remote } from './types.js'

@@ -14,7 +14,7 @@ export interface SetupSection {
   desc: () => string
   /** The button on the closed row. */
   action: () => string
-  /** Waits until one agent is ready (T3 opens Projects and Phone then). */
+  /** Waits until one agent is ready (Projects and Phone open then). */
   needsAgent?: boolean
   /** A hook: each row calls it from its own component. */
   useStatus: () => SectionStatus

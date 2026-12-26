@@ -122,13 +122,13 @@ test('the setup row Look applies at once and counts as done', async ({ page, env
     await row.getByRole('radiogroup', { name: 'Text size' }).getByRole('radio', { name: 'Large' }).click()
     await expect.poll(async () => (await saved(env)).density).toBe('comfortable')
     await expect(row.getByRole('img', { name: 'Done' })).toBeVisible()
-    await row.screenshot({ path: shotPath('t3-look', 'setup-look.png') })
+    await row.screenshot({ path: shotPath('setup-look', 'setup-look.png') })
   } finally { await call(env, 'POST', '/api/onboarding/complete') }
 })
 
 test('a Bot asked in plain words makes a theme and switches to it, after the card', async ({ page, env, theme }) => {
   const before = readFileSync(env.fakeScript, 'utf8')
-  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 't3-restyle': { match: 'make me a warm theme', steps: [{ tool: 'tool_search', input: { query: 'make a theme for the app' } }, { tool: 'restyle_app', input: { name: 'Warm Dusk', appearance: 'dark', canvas: '#201a17', accent: '#faa06e' } }] } }))
+  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'restyle': { match: 'make me a warm theme', steps: [{ tool: 'tool_search', input: { query: 'make a theme for the app' } }, { tool: 'restyle_app', input: { name: 'Warm Dusk', appearance: 'dark', canvas: '#201a17', accent: '#faa06e' } }] } }))
   const was = await saved(env)
   try {
     // The default level acts on its own; "Ask first" is where the card shows.
@@ -157,20 +157,20 @@ test('screenshots of Appearance and the picker at 1440 and 900', async ({ page, 
     await setMainSize(env.app, page, w, 900)
     await page.getByRole('radiogroup', { name: 'Mode' }).scrollIntoViewIfNeeded()
     await page.waitForTimeout(400)
-    await page.screenshot({ path: shotPath('t3-look', `appearance-top-${w}-${theme}.png`) })
+    await page.screenshot({ path: shotPath('setup-look', `appearance-top-${w}-${theme}.png`) })
     await page.getByRole('group', { name: 'Your themes' }).scrollIntoViewIfNeeded()
     await page.waitForTimeout(300)
-    await page.screenshot({ path: shotPath('t3-look', `appearance-own-${w}-${theme}.png`) })
+    await page.screenshot({ path: shotPath('setup-look', `appearance-own-${w}-${theme}.png`) })
     await page.getByRole('img', { name: 'Font preview' }).scrollIntoViewIfNeeded()
     await page.getByRole('button', { name: 'Replay panel animation preview' }).scrollIntoViewIfNeeded()
     await page.waitForTimeout(300)
-    await page.screenshot({ path: shotPath('t3-look', `appearance-type-${w}-${theme}.png`) })
+    await page.screenshot({ path: shotPath('setup-look', `appearance-type-${w}-${theme}.png`) })
     await page.keyboard.press('Escape') // out of Settings: the chord stands down under a dialog
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeHidden()
     await page.keyboard.press('ControlOrMeta+Alt+a')
     await expect(page.getByRole('dialog', { name: 'Change theme' })).toBeVisible()
     await page.waitForTimeout(500)
-    await page.screenshot({ path: shotPath('t3-look', `picker-${w}-${theme}.png`) })
+    await page.screenshot({ path: shotPath('setup-look', `picker-${w}-${theme}.png`) })
     await page.keyboard.press('Escape')
     await appearance(page)
   }

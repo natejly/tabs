@@ -1,4 +1,4 @@
-// GitLab merge requests on the Pull requests page (T3 git-review-37 "every host"): read-only lists through glab, unverified (no account here), skipped quietly when glab is absent or signed out.
+// GitLab merge requests on the Pull requests page (git-review-37, every host): read-only lists through glab, unverified (no account here), skipped quietly when glab is absent or signed out.
 import { cliFor } from '../claude-code/forge/cli.js'
 import type { PrRow, StateFilter } from './pulls.js'
 

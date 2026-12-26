@@ -1,4 +1,4 @@
-// GitLab merge request diff, discussions and line comments through `glab api` (T3 git-review-52/53). Fixed endpoint templates: the project is always `:fullpath` (glab fills it from the folder's remote), only a numeric iid and a hex discussion id are ever spliced in. Unverified: no GitLab account here.
+// GitLab merge request diff, discussions and line comments through `glab api` (git-review-52/53). Fixed endpoint templates: the project is always `:fullpath` (glab fills it from the folder's remote), only a numeric iid and a hex discussion id are ever spliced in. Unverified: no GitLab account here.
 import type { Pat } from './cli.js'
 import type { Forge } from './types.js'
 

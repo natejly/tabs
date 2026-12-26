@@ -5,7 +5,7 @@ import { autoSettleDue, wake, type SettleRules } from './lifestate.js'
 import { liveRec } from './runner.js'
 import { env as clock, sessions } from './store.js'
 
-/** The owner's automatic-settle rules (Settings > Coding): 7 idle days and "when its PR merges or closes" by default, like T3. */
+/** The owner's automatic-settle rules (Settings > Coding): 7 idle days and "when its PR merges or closes" by default. */
 export function settleRules(ctx: Ctx): SettleRules {
   const v = (k: string): unknown => ctx.settings.pluginSetting('claude-code', k)
   const days = typeof v('autoSettleDays') === 'number' ? Math.max(0, Math.min(90, Math.floor(v('autoSettleDays') as number))) : 7

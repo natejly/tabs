@@ -6,7 +6,7 @@ test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-err
 
 // Panels of the coding tab in a rich, STUBBED session (events, approval entry, diff, terminal), shot in both themes: PHASE=before|after names the files.
 const PHASE = process.env.SHOT_PHASE ?? 'after'
-const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-tab/t3'
+const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-tab/view'
 const DIFF = [
   { path: 'src/greeting.ts', status: 'M', patch: '@@ -1,6 +1,9 @@\n import { name } from "./name"\n \n-export function greet() {\n-  return "hi"\n+export function greet(who = name()) {\n+  const hello = `hello ${who}`\n+  return hello.trim()\n }\n+\n+export const farewell = (who: string) => `bye ${who}`\n' },
   { path: 'src/greeting.test.ts', status: 'A', patch: '@@ -0,0 +1,5 @@\n+import { greet } from "./greeting"\n+test("greets", () => {\n+  expect(greet("Ana")).toBe("hello Ana")\n+})\n' },

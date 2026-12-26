@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { dirOf, listMeta, load, markSent, sniff } from './attach.js'
 
-/** T3 Code takes up to 100 files across one set of answers. */
+/** Up to 100 files across one set of answers. */
 export const ANSWER_FILES_MAX = 100
 
 /** The attachment ids each question's answer names (the `files` list inside the answers JSON), checked for count and shape. */

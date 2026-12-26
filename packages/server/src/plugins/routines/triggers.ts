@@ -39,7 +39,7 @@ export const PENDING_MAX = 5
 /** A webhook routine may queue 20 deliveries behind a running one (the sender will not retry); everything else queues 5. */
 const pendingMax = (p?: Payload): number => (p?.label === 'webhook' ? 20 : PENDING_MAX)
 const ERRORS_TO_PAUSE = 5
-/** A routine's gate script gets this long (T3: 60 s). */
+/** A routine's gate script gets this long (60 s). */
 export const GATE_TIMEOUT_MS = 60_000
 /** Retries of a run that could not reach the model, as multiples of `retryMs`. */
 export const RETRY_MS = 60_000

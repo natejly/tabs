@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { scopedThemeId } from '@boathouse/protocol'
 import { useApp } from '../../context'
 import { scopedTheme } from '../../lib/appearance'
-import './t3.css'
+import './codetab.css'
 
 const watch = (cb: () => void): (() => void) => { const o = new MutationObserver(cb); o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); return () => o.disconnect() }
 const base = (): 'light' | 'dark' => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')

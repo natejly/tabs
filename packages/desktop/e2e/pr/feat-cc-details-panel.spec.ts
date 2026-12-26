@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// The Details panel of the coding tab (T3's ThreadDetailsPanel): STUBBED session and routes, so the sections are deterministic; dark and light shots go to the scratchpad.
+// The Details panel of the coding tab: STUBBED session and routes, so the sections are deterministic; dark and light shots go to the scratchpad.
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/panel-shots'
 const DIFF = [{ path: 'src/greeting.ts', status: 'M', patch: '@@ -1,2 +1,2 @@\n-export const a = 1\n+export const a = 2\n' }]
 

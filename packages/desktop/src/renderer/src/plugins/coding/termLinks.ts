@@ -1,4 +1,4 @@
-/** Links in terminal output (T3's terminal-ghostty links.ts): http(s) URLs and file paths with an optional location, found in one logical line of text. */
+/** Links in terminal output: http(s) URLs and file paths with an optional location, found in one logical line of text. */
 export interface TermHit { start: number; end: number; text: string; kind: 'url' | 'path'; /** Paths: as written, with `file://` and `~` kept. */ path?: string; line?: number; col?: number }
 
 const URL_RE = /https?:\/\/[^\s<>"'`\\]+/g

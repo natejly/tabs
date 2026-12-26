@@ -32,7 +32,7 @@ function remotePty(bridge: Bridge, r: { machineId: string; cwd: string; cols: nu
 }
 
 /**
- * The owner's own terminals in a session worktree (T3's per-thread terminals) and project-script runs.
+ * The owner's own terminals in a session worktree and project-script runs.
  * Deliberately NOT in term.ts's TermEntry registry: that one is listed and read by `/api/coding/terminals` for any paired device and is the Computer pane's
  * source, and nothing here may be reachable that way. A Bot reaches one only through termhand.ts, after the owner handed that terminal to it (`bots`); the owner-gated routes in viewroutes.ts import the rest.
  * Every spawn is argv with cwd = the worktree: no shell string is built from any input.
@@ -73,7 +73,7 @@ export interface OwnerShell {
 const maps = new CtxWeakMap<Map<string, OwnerShell>>()
 const all = (ctx: Ctx): Map<string, OwnerShell> => maps.get(ctx) ?? (maps.set(ctx, restoreAll(ctx)), maps.get(ctx)!)
 
-// Scrollback on disk (T3 keeps it across server restarts): <dataRoot>/shells/<id>.json, written 250 ms after output. Bots handed a terminal are not persisted: the hand-off dies with the server.
+// Scrollback on disk (kept across server restarts): <dataRoot>/shells/<id>.json, written 250 ms after output. Bots handed a terminal are not persisted: the hand-off dies with the server.
 const dirOf = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'shells')
 const fileOf = (ctx: Ctx, id: string) => path.join(dirOf(ctx), `${id}.json`)
 type Saved = Pick<OwnerShell, 'id' | 'sessionId' | 'kind' | 'title' | 'script' | 'cwd' | 'startedAt' | 'machine' | 'text' | 'base'>
@@ -214,7 +214,7 @@ export const shellsAll = (ctx: Ctx): OwnerShell[] => [...all(ctx).values()]
 export const shellPids = (ctx: Ctx): number[] => [...all(ctx).values()].flatMap((s) => (s.pty?.pid && !s.endedAt ? [s.pty.pid] : []))
 export const shellById = (ctx: Ctx, id: string): OwnerShell | undefined => all(ctx).get(id)
 export const shellLive = (s: OwnerShell): boolean => !!s.pty && !s.endedAt
-/** Closing a terminal hangs up its shell and background jobs (SIGHUP), then kills what is left after a second (T3). */
+/** Closing a terminal hangs up its shell and background jobs (SIGHUP), then kills what is left after a second. */
 export function hangUp(pty: PtyProc | undefined, graceMs = 1000): void {
   if (!pty) return
   pty.kill('SIGHUP')

@@ -1,4 +1,4 @@
-# iOS look: Grok Bot shape, Apple parts
+# iOS look: messaging shape, Apple parts
 
 Paths are under `ios/Boathouse` unless said. Line numbers are as of 2026-12-25. Nothing here can be compiled on Linux.
 
@@ -8,7 +8,7 @@ Paths are under `ios/Boathouse` unless said. Line numbers are as of 2026-12-25. 
 3. Glass only on controls (system bars, composer, jump button). Cards and rows stay opaque.
 4. Text styles only, 44 pt targets, colours from `Theme` only, SF Symbols.
 5. Nothing is removed from the app; extras move one level down.
-6. Where Grok Bot and Apple disagree, Apple wins (opaque cards, system header, visible controls, large title, readable grey).
+6. Where the messaging shape and Apple's guidelines disagree, Apple wins (opaque cards, system header, visible controls, large title, readable grey).
 
 ## Must not change
 - Server calls, payloads, `BoathouseKit` logic.
@@ -34,7 +34,7 @@ extension View { func tapTarget() -> some View { frame(minWidth: Metrics.tap, mi
 - `card(_:radius:)` (line 108): defaults `Theme.card`, `Metrics.cardRadius`.
 - `AccentButtonStyle` (206): same signature; `.body.weight(.semibold)`, `minHeight: Metrics.tap`, horizontal padding 20. Keep it (the default theme's accent is near white in dark, so `.borderedProminent` would hide its label).
 - `Theme.radiusBubble` = `Metrics.bubbleRadius`. Keep `glassSurface`, `GlassGroup`, `glassCircle`, `glassSheet`. Delete `glassPill` once A has removed its use.
-- The default accent equals the text colour, so system toolbar buttons and the user bubble are already black/white like Grok. Other themes keep their colour.
+- The default accent equals the text colour, so system toolbar buttons and the user bubble are already black/white. Other themes keep their colour.
 - Haptics: `.sensoryFeedback` (iOS 17) on the view that changes. No new setting.
 
 ## Home (`Views/Sidebar/SidebarView.swift`) — A
@@ -128,7 +128,7 @@ Line 30 -> text style; ring 34 pt uses `@ScaledMetric`.
 | Pairing/PairingView, Work/QuickComposeSheet, IPadLayoutUITests | BoathouseUITests/ScreenUITests | |
 - B and C start once step 0 is in.
 - UI tests (B): replace `app.buttons["Back"]` with `app.navigationBars.buttons.element(boundBy: 0)` (as `TerminalUITests` does), in `testChatOpensAtBottom`, `testLongHistoryOpensAtLatest`, `testTypingIndicator`, `testCrewSpeakerAvatars`. `testScreenControls` must pass unchanged.
-- A: `IPadLayoutUITests` finds "Grok Bot" with `label CONTAINS`; keep that true for a pinned tile.
+- A: `IPadLayoutUITests` finds "Grok" with `label CONTAINS`; keep that true for a pinned tile.
 - Later, not now: stacked-approval paging, full-screen draft editor, unread count on back, floating "Needs you" pill, lock screen widget shapes.
 
 ## APIs (checked against developer.apple.com on 2026-12-25)

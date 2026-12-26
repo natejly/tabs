@@ -1,4 +1,4 @@
-// Issues page logic with no React: filters, saved views, the activity feed (T3 git-review-61/62).
+// Issues page logic with no React: filters, saved views, the activity feed (git-review-61/62).
 import type { Comment, Event, ListParams, Summary, Tracker } from './api'
 
 export interface Filters { state: 'open' | 'closed' | 'all'; involvement: 'all' | 'assigned' | 'authored' | 'mentioned'; sort: 'updated' | 'created'; q: string; label: string; assignee: string; tracker: 'any' | Tracker; scope: string }

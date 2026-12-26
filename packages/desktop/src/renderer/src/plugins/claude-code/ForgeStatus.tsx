@@ -12,7 +12,7 @@ export const useForges = () => usePoll(() => req<CodeForgesInfo>('GET', '/api/cl
 const ACTIVE = '' // "gh's active login"
 
 /**
- * Source control providers (T3 "Source control" settings): which CLI each one needs and whether it is installed and signed in here, a switch to stop offering one, and for GitHub which signed-in login acts for each repository owner.
+ * Source control providers ("Source control" settings): which CLI each one needs and whether it is installed and signed in here, a switch to stop offering one, and for GitHub which signed-in login acts for each repository owner.
  * The switches and choices edit the Repos form's draft; its Save writes them.
  */
 export function ForgeStatus({ info, err, reload, config, onChange }: { info: CodeForgesInfo | null; err: string | null; reload: () => Promise<void>; config: Pick<CodeConfig, 'forgesOff' | 'ghOwners'>; onChange: (p: Partial<Pick<CodeConfig, 'forgesOff' | 'ghOwners'>>) => void }) {

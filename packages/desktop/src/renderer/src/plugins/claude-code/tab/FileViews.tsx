@@ -255,7 +255,7 @@ export function MermaidFile({ text, source }: { text: string; source: ReactNode 
   return <div className="fv-md"><MermaidBlock code={text} pending={false} source={source} /></div>
 }
 
-const CAP = 256 * 1024 * 1024 // what the viewer reads at most (T3's limit)
+const CAP = 256 * 1024 * 1024 // what the viewer reads at most
 const MAX_ROWS = 5_000_000
 const HL_CAP = 64 * 1024 * 1024 // highlighting stops past this much loaded text
 const BLOCK_LINES = 400

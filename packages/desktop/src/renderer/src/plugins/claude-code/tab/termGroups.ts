@@ -1,4 +1,4 @@
-/** Split terminals (T3's groups): up to four share a pane, side by side or stacked; the rest stand alone. Client-side layout only: the shells themselves are the server's. */
+/** Split terminals (groups): up to four share a pane, side by side or stacked; the rest stand alone. Client-side layout only: the shells themselves are the server's. */
 export interface Group { ids: string[]; dir: 'side' | 'stack' }
 export const MAX_PER_GROUP = 4
 

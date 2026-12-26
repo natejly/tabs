@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * Back and Forward through the Stage tabs the owner has had in front (T3's mod+[ / mod+]), for tabs that are not Browser tabs (a Browser tab steps its own pages).
+ * Back and Forward through the Stage tabs the owner has had in front (mod+[ / mod+]), for tabs that are not Browser tabs (a Browser tab steps its own pages).
  * One list for the window; stepping over a tab that is gone or not the current Bot's skips it. `visit` of the tab already at the pointer is a no-op, so the
  * focus a step causes does not record itself.
  */

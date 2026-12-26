@@ -11,9 +11,9 @@ test('parseNotices splits THIRD_PARTY_NOTICES.md into named sections', () => {
 })
 
 test('filterNotices matches every word against the name or the license text', () => {
-  const l = [{ name: 'Astryx (Meta)', body: 'MIT License' }, { name: 'T3 Code', body: 'MIT License Copyright T3 Tools' }, { name: 'Other', body: 'Apache License' }]
+  const l = [{ name: 'Astryx (Meta)', body: 'MIT License' }, { name: 'Other tool', body: 'MIT License Copyright Someone' }, { name: 'Other', body: 'Apache License' }]
   assert.deepEqual(filterNotices(l, '').length, 3)
-  assert.deepEqual(filterNotices(l, 'mit').map((n) => n.name), ['Astryx (Meta)', 'T3 Code'])
-  assert.deepEqual(filterNotices(l, 'mit t3').map((n) => n.name), ['T3 Code'])
+  assert.deepEqual(filterNotices(l, 'mit').map((n) => n.name), ['Astryx (Meta)', 'Other tool'])
+  assert.deepEqual(filterNotices(l, 'mit someone').map((n) => n.name), ['Other tool'])
   assert.deepEqual(filterNotices(l, 'nope'), [])
 })

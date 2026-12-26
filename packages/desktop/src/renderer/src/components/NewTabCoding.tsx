@@ -185,7 +185,7 @@ type Mention = { kind: 'repo'; id: string; label: string } | { kind: 'file'; pat
  * The coding start page's composer, in the Sessions panel (the file and `ncs-*` ids keep their New tab names). A context row (project, where it runs), the card
  * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode), and `/plan` for plan-first. Enter starts the session through the owner-only start route.
  */
-export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Agent; /** T3's start screen: the question over the box, naming the project. */ headline?: boolean; onStarted(item: OpenItem): void }) {
+export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Agent; /** The start screen: the question over the box, naming the project. */ headline?: boolean; onStarted(item: OpenItem): void }) {
   const { settings, navigate, agents, instance } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   // Engines, folders and computers come from the shared cache (lib/startCoding.ts): the box renders at once from what the app prefetched, and updates in place when the quiet refresh differs.
@@ -201,7 +201,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const [pickedWt, setPickedWt] = useState<string | undefined>(undefined) // an existing worktree's path: start there instead of making one
   const [wts, setWts] = useState<{ path: string; branch?: string }[]>([])
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
-  const [text, setText] = useState(() => { try { return localStorage.getItem(scoped(DRAFT_KEY)) ?? '' } catch { return '' } }) // a draft survives switching away (T3's background draft); a start clears it
+  const [text, setText] = useState(() => { try { return localStorage.getItem(scoped(DRAFT_KEY)) ?? '' } catch { return '' } }) // a draft survives switching away; a start clears it
   useEffect(() => { try { if (text) localStorage.setItem(scoped(DRAFT_KEY), text.slice(0, 120_000)); else localStorage.removeItem(scoped(DRAFT_KEY)) } catch { /* private window: no draft kept */ } }, [text])
   const [caret, setCaret] = useState(0)
   const [plan, setPlan] = useState(false)
@@ -291,7 +291,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const workspace = away ? 'current' : isMulti ? wantWs : effectiveWorkspace(repo, wantWs)
   const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
   const canSwitch = !scratch && !plainOnly && !away && !continuing
-  useEffect(() => { // Mod+Shift+X (T3 mod+shift+x): flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
+  useEffect(() => { // Mod+Shift+X: flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
     const rules = settings.keybindings ?? []
     const onKey = (e: KeyboardEvent): void => {
       if (!canSwitch || chordOf(e, MAC) !== effective(rules).wsmode?.key) return

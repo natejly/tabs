@@ -75,7 +75,7 @@ async function open(bytes: Buffer, name: string) {
   throw new Error("That file isn't a readable archive")
 }
 
-/** A password-protected zip is only listed once the password opens its first file; the listing itself names no secrets, but the prompt comes first as in T3. */
+/** A password-protected zip is only listed once the password opens its first file; the listing itself names no secrets, but the prompt comes first. */
 function zipPassword(enc: ZipEntry[], bytes: Buffer, password: string | undefined): void {
   const probe = enc.filter((x) => !x.dir && x.flags & 1).sort((a, b) => a.csize - b.csize)[0] // none when the zip is not protected
   if (probe) zipRead(bytes, probe, password, ENTRY_MAX)

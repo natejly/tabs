@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test, deleteBotsItCreates, SHOWN_CHAT } from '../fixtures'
 import { openSessions } from '../stage'
 
-// The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest (the coding tabs, drawn like T3 Code, give theirs the theme's hairline), an accent border while a file is dragged over, the same bottom-row order and the same metrics.
+// The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest (the coding tabs give theirs the theme's hairline), an accent border while a file is dragged over, the same bottom-row order and the same metrics.
 deleteBotsItCreates()
 // The worker can still be polling the previous synthetic session during page setup.
 
@@ -189,7 +189,7 @@ test('both composers: quiet at rest, accent border on file drag, same row order 
   expect(codeBar!.x + codeBar!.width - (send2!.x + send2!.width), 'send sits at the right edge').toBeLessThan(4)
 
   for (const k of ['width', 'padding', 'font', 'line'] as const) expect(codeIdle[k], `same ${k}`).toBe(botIdle[k])
-  expect(codeIdle.radius, 'the coding box is T3 Code’s card').toBe('16px')
+  expect(codeIdle.radius, 'the coding box is a card').toBe('16px')
   const cs = await sizes(code)
   for (const kind of ['cshell-icon', 'cshell-txt', 'cshell-send']) expect(new Set(cs.filter((x) => x.startsWith(kind))), kind).toEqual(new Set(bs.filter((x) => x.startsWith(kind))))
 })

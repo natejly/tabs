@@ -1,6 +1,6 @@
 import type { Session } from 'electron'
 
-/** Largest file the main process will hold for a Save or Copy (T3's cap). */
+/** Largest file the main process will hold for a Save or Copy. */
 export const MEDIA_MAX_BYTES = 256 * 1024 * 1024
 export const isFetchableMedia = (url: string): boolean => /^https?:\/\//i.test(url)
 

@@ -18,7 +18,7 @@ export function writeScope(key: string, v: readonly string[]): void { try { loca
 const summary = (all: string, one: string, many: string, chosen: readonly string[], opts: readonly Opt[]): string =>
   chosen.length === 0 ? all : chosen.length === 1 ? opts.find((o) => o.value === chosen[0])?.label ?? one : `${chosen.length} ${many}`
 
-/** T3's Projects menu beside Search: tick any projects (searchable) and, with several computers, any computers; nothing ticked shows all. Footer: Project settings and Add project. */
+/** The Projects menu beside Search: tick any projects (searchable) and, with several computers, any computers; nothing ticked shows all. Footer: Project settings and Add project. */
 export function ScopeMenu({ projects, machines, proj, mach, onProj, onMach, onSettings, onAdd }: {
   projects: readonly Opt[]; machines: readonly Opt[]; proj: readonly string[]; mach: readonly string[]
   onProj(v: string[]): void; onMach(v: string[]): void; onSettings(): void; onAdd?: () => void

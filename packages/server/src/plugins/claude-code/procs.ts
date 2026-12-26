@@ -39,7 +39,7 @@ export function claudeUnder(root: number | undefined, t: Proc[] = procEnv.table(
   return t.find((p) => p.pid !== root && kids.has(p.pid) && isClaudeCmd(p.command))?.pid
 }
 
-/** What a terminal is running in front (T3 labels the terminal with it): the command of the shell's foreground job, with its program's path cut to the name. Undefined at a bare prompt. */
+/** What a terminal is running in front (the terminal is labelled with it): the command of the shell's foreground job, with its program's path cut to the name. Undefined at a bare prompt. */
 export function foregroundCommand(root: number | undefined, t: Proc[] = procEnv.table()): string | undefined {
   const tp = t.find((p) => p.pid === root)?.tpgid
   if (!root || !tp || tp < 0) return undefined

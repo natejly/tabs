@@ -1,4 +1,4 @@
-// Pull request code tab (T3 git-review-42, 43): the diff in the shared viewer, review threads under their lines, pending line comments kept on this device, and one submitted review.
+// Pull request code tab (git-review-42, 43): the diff in the shared viewer, review threads under their lines, pending line comments kept on this device, and one submitted review.
 import type { CodeDiffFile } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errText } from '../../api'

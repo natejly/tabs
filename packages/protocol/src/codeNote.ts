@@ -26,7 +26,7 @@ export const CODE_NOTIFY_MODES = ['all', 'needs', 'off'] as const
 export type CodeNotifyMode = (typeof CODE_NOTIFY_MODES)[number]
 export const DEFAULT_CODE_NOTIFY: CodeNotifyMode = 'all'
 export const CODE_NOTIFY_LABELS: Record<CodeNotifyMode, string> = { all: 'Everything', needs: 'Only when it needs me', off: 'Off' }
-/** Settings > Coding > Notifications: what an allowed note does on this Mac (T3's Notifications, Sound only, Notifications and sound). */
+/** Settings > Coding > Notifications: what an allowed note does on this Mac (Notifications, Sound only, Notifications and sound). */
 export const CODE_NOTIFY_HOWS = ['both', 'banner', 'sound'] as const
 export type CodeNotifyHow = (typeof CODE_NOTIFY_HOWS)[number]
 export const CODE_NOTIFY_HOW_LABELS: Record<CodeNotifyHow, string> = { both: 'Banner and sound', banner: 'Banner only', sound: 'Sound only' }

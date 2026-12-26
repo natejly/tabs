@@ -83,7 +83,7 @@ export function useChatModel(agentId: string): string {
   return full((prefs?.usable === false ? '' : prefs?.model) || prefs?.botModel || agents.find((a) => a.id === agentId)?.model || settings.model)
 }
 
-/** The "open the model picker" shortcut: T3's is Mod+Shift+M, which is this composer's mode cycle, so Mod+Shift+L. */
+/** The "open the model picker" shortcut: Mod+Shift+M is this composer's mode cycle, so it is Mod+Shift+L. */
 export const isModelPickerKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 
@@ -92,7 +92,7 @@ const LEVELS: { id: Effort; label: string; desc: string }[] = [
   { id: 'medium', get label() { return t('Medium') }, get desc() { return t('Balanced') } },
   { id: 'high', get label() { return t('High') }, get desc() { return t('Thinks longest; slowest and costliest') } },
 ]
-/** Older model families sit in a collapsed section (T3 does the same); the check is on the id, so a new family is never hidden by accident. */
+/** Older model families sit in a collapsed section; the check is on the id, so a new family is never hidden by accident. */
 const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4|gpt-4|gpt-3|o1|o3-mini|gemma-2|llama-3)/i
 const FAV_KEY = 'boathouse.favModels'
 const readFavs = (): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] } }

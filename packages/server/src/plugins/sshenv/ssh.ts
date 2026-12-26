@@ -73,7 +73,7 @@ try {
 }
 
 export interface Prompt { id: string; envId: string; host: string; text: string; kind: 'password' | 'confirm'; expiresAt: number }
-export const PROMPT_TTL_MS = 3 * 60_000 // T3's 3 minutes
+export const PROMPT_TTL_MS = 3 * 60_000
 
 /** Questions ssh asked the owner, waiting for an answer (or the timeout). In memory only: an answer is a password. */
 export class Prompts {

@@ -5,7 +5,7 @@ import { validHost, validUser } from '../sshenv/hosts.js'
 import { baseArgs, targetArg } from '../sshenv/ssh.js'
 import * as sim from './sim.js'
 
-// Device sources (T3's Settings > Devices > Add source): the simulators the panel and the Bot tools drive can live on this Mac, on another Mac over SSH, in a cloud simulator service, or in a device pool.
+// Device sources (Settings > Devices > Add source): the simulators the panel and the Bot tools drive can live on this Mac, on another Mac over SSH, in a cloud simulator service, or in a device pool.
 // Everything below is built against fakes (a fake ssh and a fake HTTP API in sources.test.ts) and has not been tried against a real host, cloud account or pool. Off until Settings > Devices > "Remote device sources" is on.
 
 export type SourceKind = 'ssh' | 'cloud' | 'pool'
@@ -16,7 +16,7 @@ export interface Source {
   createdAt: number
 }
 export const LOCAL = 'local'
-export const DEFAULT_CAPS = { sessionMinutes: 30, idleMinutes: 10, maxSessions: 2 } as const // T3's defaults; the session cap runs 1-115 minutes
+export const DEFAULT_CAPS = { sessionMinutes: 30, idleMinutes: 10, maxSessions: 2 } as const // the defaults; the session cap runs 1-115 minutes
 
 const mins = z.number().int().min(1).max(115)
 const base = { name: z.string().trim().min(1).max(60) }
@@ -80,7 +80,7 @@ export interface Check { name: string; ok: boolean; detail: string }
 export interface Versions { ssh?: string; node?: string; npm?: string; xcode?: string; simctl?: string; idb?: string; helpers?: string }
 const PROBE = 'echo ssh=ok; echo node=$(node -v 2>/dev/null); echo npm=$(npm -v 2>/dev/null); echo xcode=$(xcrun --version 2>/dev/null | head -1); echo simctl=$(xcrun simctl help >/dev/null 2>&1 && echo yes); echo idb=$(idb --version 2>/dev/null | head -1)'
 const nodeOk = (v: string | undefined): boolean => { const m = /^v?(\d+)\.(\d+)/.exec(v ?? ''); return !!m && (Number(m[1]) > 22 || (Number(m[1]) === 22 && Number(m[2]) >= 12)) }
-/** The probe's `key=value` lines as the checks the connection test shows (T3: SSH, Node 22.12+, npm, SDK tools). */
+/** The probe's `key=value` lines as the checks the connection test shows (SSH, Node 22.12+, npm, SDK tools). */
 export function parseProbe(text: string): { checks: Check[]; versions: Versions } {
   const kv: Record<string, string> = {}
   for (const l of text.split('\n')) { const i = l.indexOf('='); if (i > 0) kv[l.slice(0, i).trim()] = l.slice(i + 1).trim() }
@@ -99,7 +99,7 @@ export async function testSsh(s: Source): Promise<{ ok: boolean; checks: Check[]
   const p = parseProbe(r.stdout.toString())
   return { ok: p.checks.slice(0, 4).every((c) => c.ok), ...p }
 }
-/** First listing: put idb on the host when it is missing (T3 installs its device helpers on first use). Once per source; a failure is reported, not retried on every listing. */
+/** First listing: put idb on the host when it is missing. Once per source; a failure is reported, not retried on every listing. */
 export async function ensureHelpers(s: Source): Promise<{ installed: boolean; error?: string }> {
   if (s.helpersAt || s.installHelpers === false) return { installed: false }
   const have = await sshScript(s, 'command -v idb >/dev/null 2>&1 && echo yes')
@@ -115,7 +115,7 @@ const unsupported = () => Promise.reject(new Error('Not available on cloud devic
 
 export interface Running { startedAt: number; lastInput: number; caps: Caps; end(): Promise<void> }
 export type Caps = { sessionMinutes: number; idleMinutes: number; maxSessions: number }
-/** Session and idle caps for cloud simulators (T3: session 1-115 min, idle, and a limit on how many run at once). */
+/** Session and idle caps for cloud simulators (session 1-115 min, idle, and a limit on how many run at once). */
 export class SessionCaps {
   private m = new Map<string, Running>()
   private timer?: NodeJS.Timeout

@@ -105,7 +105,7 @@ export interface UpdateDeps {
 }
 
 /**
- * T3's in-place update: build the new runtime, swap it in (the old one stays as `prev`), restart the daemon as a trial, and put the old one back if the host does not come online again.
+ * In-place update: build the new runtime, swap it in (the old one stays as `prev`), restart the daemon as a trial, and put the old one back if the host does not come online again.
  * Returns the version now running.
  */
 export async function updateRemote(d: UpdateDeps): Promise<{ version: string; rolledBack: boolean; error?: string }> {

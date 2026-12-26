@@ -22,7 +22,7 @@ test('Needs you lists open questions, failed and paused runs; filters, search, o
   assert.deepEqual(visibleRuns(runs, { ...NO_FILTERS, workflow: 'other' }, 'all').map((r) => r.id), ['f'])
 })
 
-test('after an answer the selection moves to the next item; keys map as T3 documents', () => {
+test('after an answer the selection moves to the next item; keys map as documented', () => {
   assert.equal(selectAfter(['a', 'b', 'c'], ['a', 'c'], 'b'), 'c')
   assert.equal(selectAfter(['a', 'b', 'c'], ['a', 'b'], 'c'), 'b')
   assert.equal(selectAfter(['a'], [], 'a'), null)

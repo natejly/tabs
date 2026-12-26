@@ -7,7 +7,7 @@ import { BRANCH_NAME, addWorktree, git, removeWorktree, resolveBase } from './gi
 import { projectRepos, vcsOf } from './multirepo.js'
 
 /**
- * A multi-repository worktree session (T3 task folders): `<parent>/<branch leaf>/<project folder name>` mirrors the project, with one worktree per chosen repository on the session's branch.
+ * A multi-repository worktree session (task folders): `<parent>/<branch leaf>/<project folder name>` mirrors the project, with one worktree per chosen repository on the session's branch.
  * Repositories inside the project sit at their relative path; tracked folders outside it sit beside the project folder (the agent is given them as extra folders). In a plain project folder every other file is a link to the original, so editing it affects all threads.
  * The project's own repository, when it is one, is the session's own worktree (cwd); the rest are `taskRepos`.
  */

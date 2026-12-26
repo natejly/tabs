@@ -1,4 +1,4 @@
-// Issues linked to coding sessions (T3 git-review-64): the link lives on the session record; the issue reads back the sessions that track it.
+// Issues linked to coding sessions (git-review-64): the link lives on the session record; the issue reads back the sessions that track it.
 import type { CodeLinkedIssue } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'

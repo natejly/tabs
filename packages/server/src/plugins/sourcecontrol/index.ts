@@ -30,7 +30,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.post('/api/sourcecontrol/check/:kind', async (c) => denyNonOwner(c) ?? c.json(await check(c.req.param('kind'))))
 }
 
-/** Source control tokens (T3 git-review-59, settings-misc-27): a token per host, saved sealed or as a 1Password reference, or read from the server's environment. Off until the owner turns it on; unverified for every host but GitHub. */
+/** Source control tokens (git-review-59, settings-misc-27): a token per host, saved sealed or as a 1Password reference, or read from the server's environment. Off until the owner turns it on; unverified for every host but GitHub. */
 const sourcecontrol: PluginManifest = {
   id: 'sourcecontrol', name: 'Source control tokens', icon: 'key', version: '1.0.0', description: 'Tokens for Bitbucket, GitCafe, TanStack Source, Cursor Origin, GitHub and GitLab',
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['source_tokens'], routes,

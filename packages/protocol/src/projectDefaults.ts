@@ -1,6 +1,6 @@
 import type { CodeEngineId } from './index.js'
 
-/** Per-project defaults for coding sessions (T3 threads-projects-53/54, providers-09, automation-56). A field left out inherits: project override -> all projects (the environment) -> built-in default. */
+/** Per-project defaults for coding sessions (threads-projects-53/54, providers-09, automation-56). A field left out inherits: project override -> all projects (the environment) -> built-in default. */
 export type ProjectMergeMethod = 'merge' | 'squash' | 'rebase'
 /** A server switched off for this project (`enabled: false`). Adding a server for one project is Settings > Tools (its Projects list). */
 export interface CodeProjectMcp { enabled?: boolean }
@@ -17,7 +17,7 @@ export interface CodeProjectDefaults {
   commitNotes?: string
   /** Submodules of a new task worktree: 'recursive', 'top' level only, or 'skip'. */
   submodules?: 'recursive' | 'top' | 'skip'
-  /** T3's per-project text generation override: how this project's coding replies stream. 'full' waits for the whole reply; 'paragraph' shows each finished paragraph or code block. Unset = the Chat setting (live text when that is Wait for full reply, as before). */
+  /** Per-project text generation override: how this project's coding replies stream. 'full' waits for the whole reply; 'paragraph' shows each finished paragraph or code block. Unset = the Chat setting (live text when that is Wait for full reply, as before). */
   responseStreaming?: 'full' | 'paragraph'
   /** An engine switched off (false) or explicitly on (true) for this project. Running sessions finish; no new one starts on an engine that is off. */
   engines?: Partial<Record<CodeEngineId, boolean>>

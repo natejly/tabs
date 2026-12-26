@@ -33,7 +33,7 @@ export function FloatButton({ id }: { id: string }) {
 }
 
 /**
- * One browser tab as a mini player over the chat (T3's floating preview): drag it by the header, resize from any edge, Dock puts it back in the Stage, Close closes the tab.
+ * One browser tab as a mini player over the chat: drag it by the header, resize from any edge, Dock puts it back in the Stage, Close closes the tab.
  * The tab's own view is drawn into `.fp-body` by the Stage (its Item portals into the host this registers); the frame only owns the box.
  */
 export function FloatingPreview({ item }: { item: StageItem }) {

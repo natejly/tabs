@@ -62,7 +62,7 @@ enum Theme {
 enum Appearance {
     /// A ThemeCatalog id: "dark" or "light".
     static let themeKey = "appearance.theme", accentKey = "appearance.accent"
-    static var theme: String { ThemeCatalog.theme(UserDefaults.standard.string(forKey: themeKey) ?? "") != nil ? UserDefaults.standard.string(forKey: themeKey)! : ThemeSync.fallback }
+    static var theme: String { ThemeSync.local(theme: UserDefaults.standard.string(forKey: themeKey)) }
     /// "default" or a ThemeCatalog accent id.
     static var accent: String { ThemeSync.local(accent: UserDefaults.standard.string(forKey: accentKey)) }
     /// The ids the pickers list.

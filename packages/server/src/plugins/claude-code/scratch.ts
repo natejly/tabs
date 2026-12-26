@@ -10,7 +10,7 @@ import { config, sessions } from './store.js'
 import { childEnv } from './term.js'
 
 /**
- * Scratch sessions (docs/t3-parity.md row 12): a fresh git folder under the scratch root (default ~/boathouse-scratch, outside the data root), no remote. The folder's `.git` is only a gitfile: the repository itself
+ * Scratch sessions (docs/coding-orchestration.md row 12): a fresh git folder under the scratch root (default ~/boathouse-scratch, outside the data root), no remote. The folder's `.git` is only a gitfile: the repository itself
  * (config, hooks, objects) lives in <dataRoot>/code-scratch-git/<id>.git, where the worker cannot write without a card, so a filter or hook it plants in `.git/config` never exists.
  */
 export const scratchEnv = { capBytes: 2 * 1024 ** 3, /** One session's folder and repo together; checked when a turn ends and every few seconds while it runs. */ sessionCapBytes: 1024 ** 3, /** Test seam: a walk past this many entries counts as over any cap. */ maxEntries: 200_000 }

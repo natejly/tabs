@@ -2,7 +2,7 @@ import type { Ctx } from '../../ctx.js'
 import { adopt, listFor } from './import.js'
 import { env as clock } from './store.js'
 
-/** T3's limits: conversations active in the last 30 days, up to 100 per project per pass, up to 200 messages of each. A later pass picks up where this one stopped. */
+/** Limits: conversations active in the last 30 days, up to 100 per project per pass, up to 200 messages of each. A later pass picks up where this one stopped. */
 export const IMPORT_PER_PROJECT = 100
 export const IMPORT_MESSAGES = 200
 export const IMPORT_DAYS = 30

@@ -1,4 +1,4 @@
-// Which gh login acts for a repository (T3 git-review-60): the repo's own `ghUser`, else the owner-wide login for the repository's owner, else gh's active one.
+// Which gh login acts for a repository (git-review-60): the repo's own `ghUser`, else the owner-wide login for the repository's owner, else gh's active one.
 import type { Ctx } from '../../ctx.js'
 import { config, repoOf } from './store.js'
 
