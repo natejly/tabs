@@ -21,6 +21,7 @@ test('rebind, unbind, reset and conflicts', () => {
   const c = conflicts(rebind([], 'open', 'Mod+N'))
   assert.deepEqual(c[0]?.commands.sort(), ['new', 'open'])
   assert.equal(effective(rebind(r, 'open', null)).open, undefined)
+  assert.deepEqual(rebind(rebind([], 'citeselection', 'Mod+Shift+Q'), 'citeselection', null), [], 'a command with no key of its own leaves no rule: the server refuses one with an empty key')
   assert.deepEqual(rebind(r, 'open', undefined), [])
   assert.equal(conflicts(rebind(rebind([], 'open', 'Mod+J'), 'new', 'Mod+J').map((x, i) => ({ ...x, when: i ? 'terminal' : '!terminal' }))).length, 0, 'disjoint contexts do not share')
 })

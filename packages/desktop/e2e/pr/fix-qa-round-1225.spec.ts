@@ -125,7 +125,11 @@ test('setup opens over Settings and gives it back; the window buttons stay in re
   await setMainSize(env.app, page, 1300, 850)
   await openSettingsPage(page, 'General')
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-  if (process.platform === 'linux') expect(await onTop(page, '.win-ctl button:last-child')).toBe(true)
+  if (process.platform === 'linux') {
+    expect(await onTop(page, '.win-ctl button:last-child')).toBe(true)
+    const ctl = (await page.locator('.win-ctl button').last().boundingBox())!, box = (await settings.boundingBox())!
+    expect(ctl.y + ctl.height).toBeLessThanOrEqual(box.y) // the window's buttons are above Settings, not on its edge
+  }
   await page.getByRole('button', { name: 'Run setup again' }).click()
   await expect(page.getByRole('dialog', { name: 'Setup' })).toBeVisible()
   await expect(settings).toHaveCount(0)
