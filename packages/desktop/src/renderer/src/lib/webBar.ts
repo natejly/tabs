@@ -1,6 +1,8 @@
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import type { MenuEntry } from '../ui'
 import { emit } from './bus'
+import { chordText } from './shortcuts'
+import { t } from '../../../shared/i18n'
 
 /** What a page tab shows in the one-row toolbar (the top rail): its address, loading state and actions. The page (WebTab) publishes it while mounted; the rail reads the front tab's. */
 export interface WebBar {
@@ -43,37 +45,61 @@ export const webBarOf = (tabId: string): WebBar | undefined => bars.get(tabId)
 export const useWebBar = (tabId: string | null | undefined): WebBar | undefined =>
   useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => (tabId ? bars.get(tabId) : undefined))
 
-const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
-/** The page's ⋯ menu, shown at the end of the toolbar row. */
-export const webMoreItems = (bar: WebBar): MenuEntry[] => [
-  { label: 'Back', icon: 'chevronLeft', shortcut: `${MOD}[`, onSelect: bar.act.back },
-  { label: 'Forward', icon: 'chevron', shortcut: `${MOD}]`, onSelect: bar.act.forward },
-  'sep',
-  { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
-  { label: bar.loading ? 'Stop loading' : 'Reload', icon: 'routines', shortcut: `${MOD}R`, disabled: !bar.url, onSelect: bar.loading ? bar.act.stop : bar.act.reload },
-  ...(bar.file ? [] : [{ label: 'Open in Chrome', icon: 'globe', disabled: !bar.url, onSelect: bar.act.openInChrome } as MenuEntry]),
-  { label: bar.file ? 'Copy file path' : 'Copy link', icon: 'copy', disabled: !bar.url, onSelect: bar.act.copyLink },
-  ...(bar.file ? [{ label: 'View source', icon: 'code', onSelect: bar.file.source } as MenuEntry] : []),
-  ...(bar.file ? [] : [{ label: 'Print…', icon: 'file', disabled: !bar.url, onSelect: bar.act.print } as MenuEntry, { label: 'Hard reload', icon: 'routines', shortcut: `${MOD}⇧R`, disabled: !bar.url, onSelect: bar.act.hardReload } as MenuEntry, { label: 'Clear cookies and site data', icon: 'x', disabled: !bar.url, onSelect: bar.act.clearCookies } as MenuEntry, { label: 'Clear cache', icon: 'x', onSelect: bar.act.clearCache } as MenuEntry, { label: 'View page source', icon: 'code', disabled: !bar.url, onSelect: bar.act.viewSource } as MenuEntry]),
-  ...(bar.file ? [] : [
-    { label: 'Capture screenshot', icon: 'image', desc: 'Shift-click to record the tab instead', disabled: !bar.url, onSelect: bar.act.capture } as MenuEntry,
-    ...(bar.code ? [{ label: 'Point at an element for the Bot', icon: 'pick', disabled: !bar.url, onSelect: bar.act.pickBot } as MenuEntry] : []),
-    { label: bar.recording ? 'Stop recording' : 'Record screen', icon: 'image', disabled: !bar.url && !bar.recording, onSelect: bar.act.record } as MenuEntry,
-    { label: 'Device toolbar', icon: 'laptop', checked: bar.device, onSelect: bar.act.toggleDevice } as MenuEntry,
-    { label: 'Appearance', icon: 'canvas', sub: (['system', 'light', 'dark'] as const).map((m): MenuEntry => ({ label: m[0]!.toUpperCase() + m.slice(1), checked: bar.appearance === m, onSelect: () => bar.act.setAppearance(m) })) } as MenuEntry,
-  ]),
-  ...(bar.file ? [] : [{ label: `Zoom in (${bar.zoom}%)`, icon: 'plus', shortcut: `${MOD}+`, onSelect: () => bar.act.zoom('in') } as MenuEntry, { label: 'Zoom out', icon: 'minus', shortcut: `${MOD}-`, onSelect: () => bar.act.zoom('out') } as MenuEntry, { label: 'Actual size', icon: 'search', shortcut: `${MOD}0`, onSelect: () => bar.act.zoom('reset') } as MenuEntry]),
-  ...(bar.file ? [] : [{ label: 'Save page as…', icon: 'download', disabled: !bar.url, onSelect: bar.act.savePage } as MenuEntry, { label: 'Save as PDF…', icon: 'file', disabled: !bar.url, onSelect: bar.act.savePdf } as MenuEntry]),
-  { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },
-  'sep',
-  { label: 'New window', icon: 'plus', shortcut: `${MOD}⌥N`, onSelect: () => emit('new-window', { private: false }) },
-  { label: 'New private window', icon: 'plus', shortcut: `${MOD}⌥⇧N`, onSelect: () => emit('new-window', { private: true }) },
-  { label: 'Bookmarks', icon: 'pin', onSelect: () => emit('bookmarks', { act: 'manager' }) },
-  { label: 'History', icon: 'clock', shortcut: `${MOD}Y`, onSelect: () => emit('open-history') },
-  { label: 'Downloads', icon: 'download', shortcut: `${MOD}⇧J`, onSelect: () => emit('open-downloads') },
-  { label: 'Settings', icon: 'settings', shortcut: `${MOD},`, onSelect: bar.act.settings },
-  'sep',
-  ...(bar.file ? [] : [{ label: 'Import sign-ins…', icon: 'key', onSelect: bar.act.importLogins } as MenuEntry]),
-  ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
-  ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
-]
+const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+const key = (id: string): { shortcut?: string } => { const k = chordText(id, MAC); return k ? { shortcut: k } : {} }
+/**
+ * The ⋯ menu at the end of the toolbar row, in Chrome's order: windows, then your things (passwords, history, downloads, bookmarks), zoom, this page (print, find, save, more tools), Settings.
+ * No `bar`: the New tab, which has no page, so only the parts that need none. `zoomRow` draws the zoom line (components/ZoomRow.tsx).
+ */
+export const webMoreItems = (bar: WebBar | null, zoomRow?: ReactNode): MenuEntry[] => {
+  const page = bar && !bar.file ? bar : null // a web page (not a file shown as one)
+  const off = !bar?.url
+  return [
+    { label: t('New tab'), icon: 'plus', ...key('thread'), onSelect: () => emit('new-tab') },
+    { label: t('New window'), icon: 'panel', ...key('newwindow'), onSelect: () => emit('new-window', { private: false }) },
+    { label: t('New private window'), icon: 'eyeoff', ...key('privatewindow'), onSelect: () => emit('new-window', { private: true }) },
+    'sep',
+    ...(page ? [{ label: t('Passwords and sign-ins'), icon: 'key', sub: [
+      ...page.saved.map((l): MenuEntry => ({ label: t('Fill {name} · {host}', { name: l.label, host: l.host }), icon: 'key', onSelect: () => page.act.fill(l.id) })),
+      { label: t('Import sign-ins…'), icon: 'arrowIn', onSelect: page.act.importLogins },
+      ...page.shared.map((g): MenuEntry => ({ label: t('Stop sharing: {name}', { name: g.label }), icon: 'ban', onSelect: () => page.act.stopSharing(g.id) })),
+    ] } as MenuEntry] : []),
+    { label: t('History'), icon: 'clock', ...key('history'), onSelect: () => emit('open-history') },
+    { label: t('Downloads'), icon: 'download', ...key('downloads'), onSelect: () => emit('open-downloads') },
+    { label: t('Bookmarks'), icon: 'star', onSelect: () => emit('bookmarks', { act: 'manager' }) },
+    'sep',
+    ...(page && zoomRow ? [{ label: t('Zoom'), node: zoomRow } as MenuEntry, 'sep' as const] : []),
+    ...(page ? [
+      { label: t('Print…'), icon: 'file', disabled: off, onSelect: page.act.print },
+      { label: t('Find in page'), icon: 'search', ...key('find'), onSelect: page.act.find },
+      { label: t('Open in Chrome'), icon: 'globe', disabled: off, onSelect: page.act.openInChrome },
+      { label: t('Save and share'), icon: 'share', sub: [
+        { label: t('Copy link'), icon: 'copy', disabled: off, onSelect: page.act.copyLink },
+        { label: t('Save page as…'), icon: 'download', disabled: off, onSelect: page.act.savePage },
+        { label: t('Save as PDF…'), icon: 'file', disabled: off, onSelect: page.act.savePdf },
+        { label: t('Capture screenshot'), icon: 'image', desc: t('Shift-click to record the tab instead'), disabled: off, onSelect: page.act.capture },
+        { label: page.recording ? t('Stop recording') : t('Record screen'), icon: 'image', disabled: off && !page.recording, onSelect: page.act.record },
+      ] },
+      { label: t('More tools'), icon: 'tool', sub: [
+        ...(page.code ? [{ label: t('Point at an element for the Bot'), icon: 'pick', disabled: off, onSelect: page.act.pickBot } as MenuEntry] : []),
+        { label: t('Device toolbar'), icon: 'laptop', checked: page.device, onSelect: page.act.toggleDevice },
+        { label: t('Appearance'), icon: 'canvas', sub: ([['system', t('System')], ['light', t('Light')], ['dark', t('Dark')]] as const).map(([m, label]): MenuEntry => ({ label, checked: page.appearance === m, onSelect: () => page.act.setAppearance(m) })) },
+        'sep',
+        { label: t('Hard reload'), icon: 'routines', ...key('hardreload'), disabled: off, onSelect: page.act.hardReload },
+        { label: t('Clear cache'), icon: 'x', onSelect: page.act.clearCache },
+        { label: t('Clear cookies and site data'), icon: 'x', disabled: off, onSelect: page.act.clearCookies },
+        'sep',
+        { label: t('View page source'), icon: 'code', disabled: off, onSelect: page.act.viewSource },
+        { label: t('Inspect'), icon: 'code', onSelect: page.act.inspect },
+      ] },
+      'sep',
+    ] as MenuEntry[] : bar?.file ? [
+      { label: t('Find in page'), icon: 'search', ...key('find'), onSelect: bar.act.find },
+      { label: t('Copy file path'), icon: 'copy', disabled: off, onSelect: bar.act.copyLink },
+      { label: t('View source'), icon: 'code', onSelect: bar.file.source },
+      { label: t('Inspect'), icon: 'code', onSelect: bar.act.inspect },
+      'sep',
+    ] as MenuEntry[] : []),
+    { label: t('Settings'), icon: 'settings', ...key('settings'), onSelect: bar ? bar.act.settings : () => emit('navigate', 'settings:general') },
+  ]
+}

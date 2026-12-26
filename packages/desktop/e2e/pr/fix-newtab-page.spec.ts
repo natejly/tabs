@@ -32,7 +32,7 @@ test('New tab: styled sections and tiles, no Bookmarks group, Favorites are pinn
     expect(await css('.ntp-col', 'margin-left')).not.toBe('0px')
     expect(parseFloat(await css('.ntp-sec', 'margin-top'))).toBeGreaterThan(0)
     expect(parseFloat(await css('.ntp-row', 'column-gap'))).toBeGreaterThan(0)
-    expect(parseFloat(await css('.ntp-row', 'height'))).toBe(30)
+    expect(parseFloat(await css('.ntp-row', 'height'))).toBe(36)
     const tile = body.locator('section[aria-label="Library"] .ntp-prev').first() // the Library is preview tiles now: a thumbnail, then the name under it
     await expect(tile).toBeVisible()
     const [thumb, label] = await Promise.all([tile.locator('.file-thumb').boundingBox(), tile.locator('.truncate').boundingBox()])
@@ -40,7 +40,7 @@ test('New tab: styled sections and tiles, no Bookmarks group, Favorites are pinn
 
     // Bookmarks: imported Chrome bookmarks no longer get a group here, and Favorites hold no bookmarks.
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0)
-    await expect(body.getByText('Mail')).toHaveCount(0)
+    await expect(body.locator('.ntp-sections').getByText('Mail')).toHaveCount(0) // the bookmarks bar above has it, as Chrome's does
     const favs = body.locator('section[aria-label="Favorites"]')
     await expect(favs.locator('.ntp-row', { hasText: 'Throwaway' })).toHaveCount(0) // a Bot's New tab shows only its own favorites, not the other Bots pinned in the sidebar (#1238)
     await expect(favs.getByText('Mail')).toHaveCount(0)

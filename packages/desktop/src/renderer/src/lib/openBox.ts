@@ -31,7 +31,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'Servers' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'Servers' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct; /** The short name under its icon where the row is drawn as a tile (the label stays its full name). */ tile?: string; /** One of the owner's own shortcuts. */ mine?: true }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -62,6 +62,10 @@ export interface BoxSource {
   home: { bookmarks: OwnerSite[]; recent: OwnerSite[] }
   /** The Bot's most visited sites (main/chromeOwner top, filed by the Bot's own tabs): the tiles on the New tab. */
   top?: OwnerSite[]
+  /** The New tab's site tiles: the owner's shortcuts, then the most visited (lib/ntpShortcuts.ts). */
+  shortcuts?: (OwnerSite & { mine?: true })[]
+  /** The main Bot's New tab is the owner's own browser: history, bookmarks and open pages match there as in any browser. */
+  own?: boolean
   /** Favorites: the owner's pinned items (never bookmarks). */
   stars?: BoxStars
   pages: OPage[]
@@ -69,6 +73,8 @@ export interface BoxSource {
   computer?: BoxComputer
   /** Dev servers listening on this computer (server route /api/boathouse-browser/servers). */
   servers?: LocalServer[]
+  /** "Show all" was pressed: every local server, not the first three. */
+  allServers?: boolean
   /** Dev servers on linked servers whose Port forwarding setting is on. */
   remote?: RemoteServer[]
   /** Linked servers; `any` is set when that server lets a typed port through (Port forwarding: Any port). */
@@ -187,7 +193,7 @@ export function groupJump(rows: { group: string }[], idx: number, dir: 1 | -1): 
 
 
 /** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns), `previews` (Library thumbnails) or `list`. */
-export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list' | 'previews'; rows: BoxRow[]; /** Shown instead of rows when there are none (the section is kept). */ empty?: string; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct }; /** A continuation of the section above: no heading of its own. */ noHead?: boolean }
+export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list' | 'previews'; rows: BoxRow[]; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct }; /** A continuation of the section above: no heading of its own. */ noHead?: boolean; /** Rows held back behind "Show all". */ rest?: number }
 export interface TabModel { sections: TabSection[]; all: BoxRow[] }
 /** "3 h", "2 d": how long ago, short. */
 export function ago(at: number, now: number): string {
@@ -204,7 +210,7 @@ function slashShortcuts(q: string, src: BoxSource): BoxRow[] {
 }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions; left out when empty), Library (newest 8 as preview tiles; its heading opens the Library), Open pages, Computer (Start coding session, New terminal, screen, sessions), Recent. Groups with nothing in them are left out.
+ * Empty, as Chrome's: Shortcuts (round site tiles), then the Bot's own tiles (its computer, Coding, Terminal, Library), then cards for what there is: Running now, Favorites, Library (newest 4), Local servers. Groups with nothing in them are left out.
  * Typed `/`: the matching slash shortcuts alone (SLASH), when one applies. Otherwise typed: Go first, then Library, Open pages, Computer, History (bookmarks match there; the same rows as the Open box).
  */
 /** New tab slash shortcuts: `/` + an alias (or the start of one) jumps to a row the page already offers. One table; row ids are the page's own. */
@@ -229,24 +235,26 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   const bot = input.botId
   const mine = <T extends { botId: string }>(xs: T[]): T[] => xs.filter((x) => x.botId === bot)
   // With a Bot, the page shows only that Bot's things: no owner browsing (history, bookmarks, Chrome recents, owner web tabs) and no other Bots' files, sessions or favorites. Go (address or search) stays so typing still works.
-  const scoped: BoxSource = !bot ? input : { ...input, sites: [], home: { bookmarks: [], recent: [] }, files: mine(input.files), pages: input.pages.filter((p) => p.kind === 'browser' && p.botId === bot),
+  const scoped: BoxSource = !bot ? input : { ...input, ...(input.own ? { pages: input.pages.filter((p) => p.kind === 'web' || p.botId === bot) } : { sites: [], home: { bookmarks: [], recent: [] }, pages: input.pages.filter((p) => p.kind === 'browser' && p.botId === bot) }), files: mine(input.files),
     stars: input.stars && { bots: [], files: mine(input.stars.files), sessions: mine(input.stars.sessions) }, computer: input.computer && { screens: mine(input.computer.screens), sessions: mine(input.computer.sessions) } }
-  // The New tab lists only running tasks: done, failed and stopped ones are history, not the Computer's present.
-  const src: BoxSource = !scoped.computer ? scoped : { ...scoped, computer: { ...scoped.computer, sessions: scoped.computer.sessions.filter((x) => x.status === 'running') } }
+  // The empty New tab lists only running tasks: done, failed and stopped ones are history, found by typing (as Chrome's box finds history).
+  const src: BoxSource = !scoped.computer || q ? scoped : { ...scoped, computer: { ...scoped.computer, sessions: scoped.computer.sessions.filter((x) => x.status === 'running') } }
   let sections: TabSection[]
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
-    const libRows = lib.slice(0, 8).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
-    // The Bot's computer sits right under New terminal, then its sessions (live or not).
-    const computer = [...(src.coding ? [codeRow()] : []), ...(src.terminal ? [termRow()] : []), ...(src.computer?.screens ?? []).map(screenRow), ...computerRows(src.computer && { ...src.computer, screens: [] }, '', 6)]
+    const libRows = lib.slice(0, 4).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
+    const tile = (r: BoxRow, name: string): BoxRow => ({ ...r, tile: name })
+    const apps = [...(src.computer?.screens ?? []).map(screenRow).map((r) => tile(r, 'Computer')), ...(src.coding ? [tile(codeRow(), 'Coding')] : []), ...(src.terminal ? [tile(termRow(), 'Terminal')] : []), tile(libRow(), 'Library')]
     const fav = starSplit(src.stars, now)
+    const ports = [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)]
     sections = [
-      { id: 'most-visited', title: 'Most visited', layout: 'tiles', rows: (src.top ?? []).map((x, i) => siteRow(x, 'Recent', i)) },
+      { id: 'shortcuts', title: 'Shortcuts', layout: 'tiles', noHead: true, rows: (src.shortcuts ?? []).map((x, i) => ({ ...siteRow(x, 'Recent', i), ...(x.mine ? { mine: x.mine } : {}) })) },
+      { id: 'computer', title: 'Computer', layout: 'tiles', noHead: true, rows: apps },
+      { id: 'running', title: 'Running now', layout: 'list', rows: computerRows(src.computer && { ...src.computer, screens: [] }, '', 6) },
       { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
       { id: 'favorites-rows', title: 'Favorites', layout: 'list', rows: fav.rows, noHead: fav.docs.length > 0 },
-      { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },
-      { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
-      { id: 'servers', title: 'Local servers', layout: 'list', rows: [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)] },
+      { id: 'library', title: 'Library', layout: 'previews', rows: libRows, more: { label: 'Show library', act: { do: 'library' } } },
+      { id: 'servers', title: 'Local servers', layout: 'list', rows: src.allServers ? ports : ports.slice(0, 3), ...(!src.allServers && ports.length > 3 ? { rest: ports.length - 3 } : {}) },
     ]
   } else if (typedRemote(q, src.peers).length) {
     sections = [{ id: 'servers', title: `Forward port ${typedPort(q)}`, layout: 'list', rows: typedRemote(q, src.peers, src.remote).map(remoteRow) }]
@@ -261,9 +269,9 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
       const [title, layout] = SECTION_TITLE[r.group] ?? [r.group, 'list' as const]
       const last = sections.at(-1)
       if (last && last.title === title) last.rows.push(r)
-      else sections.push({ id: title.toLowerCase().replace(/ /g, '-'), title, layout, rows: [r] })
+      else sections.push({ id: title.toLowerCase().replace(/ /g, '-'), title, layout, rows: [r], ...(r.group === 'Open' ? { noHead: true } : {}) }) // what Enter does leads the list, with no heading, as Chrome's
     }
   }
-  sections = sections.filter((x) => x.rows.length || x.empty)
+  sections = sections.filter((x) => x.rows.length)
   return { sections, all: sections.flatMap((x) => x.rows) }
 }
