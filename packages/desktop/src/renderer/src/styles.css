@@ -304,7 +304,9 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .page { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
 .lib-row { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); color: var(--text); }
 .lib-row[aria-current] { background: var(--surface-2); }
-.lib-row:focus-visible, .lib-chip:focus-visible, .lib-card-main:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+.lib-row:focus-visible, .lib-chip:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+.lib-card .lib-card-main:focus-visible { outline: none; }
+.lib-card:has(.lib-card-main:focus-visible) { outline: 3px solid var(--focus-ring-color); } /* round the whole card: on the button inside, the picture would cover it */
 .lib-chips { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-2); }
 .lib-chip { all: unset; box-sizing: border-box; padding: var(--s-1) var(--s-3); border-radius: var(--radius-full); color: var(--text-3); font-size: var(--t-13); }
 .lib-chip:hover { color: var(--text); }
@@ -332,7 +334,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .lib-card-cap { display: flex; flex-direction: column; justify-content: center; gap: 0; height: 52px; box-sizing: border-box; padding: 0 var(--s-3); min-width: 0; border-top: var(--hairline) solid var(--border); }
 .lib-card-cap .lib-card-name, .lib-card-cap .lib-card-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; font-size: var(--t-12); line-height: 16px; }
 .lib-card-cap .lib-card-src { font-size: var(--t-11); }
-.lib-wave { display: flex; align-items: center; gap: 4px; position: absolute; inset: 0; padding: 0 var(--s-4); box-sizing: border-box; background: var(--surface-2); color: var(--tint, var(--gc-purple)); }
+.lib-wave { display: flex; align-items: center; gap: 4px; position: absolute; inset: 0; padding: var(--s-10) var(--s-4) var(--s-4); box-sizing: border-box; background: var(--surface-2); color: var(--tint, var(--gc-purple)); }
 .lib-wave i { flex: 1; min-width: 2px; border-radius: var(--radius-full); background: currentColor; opacity: .55; }
 .lib-wave b { position: absolute; left: var(--s-4); top: var(--s-3); font-size: var(--t-13); opacity: .9; }
 .lib-card-wait { position: absolute; inset: 0; display: block; border-radius: 0; }
@@ -2999,7 +3001,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .xl-tint { position: absolute; background: color-mix(in srgb, var(--sheet-accent) 16%, transparent); pointer-events: none; }
 .xl-sel { position: absolute; box-sizing: border-box; border: 2px solid var(--sheet-accent); pointer-events: none; }
 .xl-act { position: absolute; box-sizing: border-box; box-shadow: inset 0 0 0 var(--hairline) var(--white); pointer-events: none; }
-input.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding: 0 4px; font: inherit; color: var(--black); background: var(--white); border: 2px solid var(--sheet-accent); outline: 0; }
+.xl-frame .xl-edit:not(#x) { position: absolute; box-sizing: border-box; z-index: 7; width: auto; field-sizing: content; padding: 0 4px; font: inherit; line-height: 1; color: var(--black); background: var(--white); border: 2px solid var(--sheet-accent); border-radius: 0; outline: 0; } /* as wide as its cell, wider only for longer text; :not(#x) beats the global input rule */
 .xl-hpane { position: absolute; overflow: hidden; z-index: 3; }
 .xl-ch, .xl-rh, .xl-corner { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--text-3); border-right: var(--hairline) solid var(--border-strong); border-bottom: var(--hairline) solid var(--border-strong); font-size: var(--t-12); user-select: none; overflow: hidden; }
 .xl-ch { top: 0; }
@@ -3070,6 +3072,7 @@ input.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding:
 .lib-lhead { padding: 0 calc(var(--s-3) + 36px) var(--s-1) var(--s-3); color: var(--text-3); font-size: var(--t-13); border-bottom: var(--hairline) solid var(--border); }
 .lib-lrows { list-style: none; margin: 0; padding: var(--s-1) 0 0; display: flex; flex-direction: column; gap: 1px; }
 .lib-lrow { display: flex; align-items: center; gap: var(--s-1); border-radius: var(--radius-sm); padding-right: var(--s-1); }
+.lib-lrow:hover { background: var(--hv-card); }
 .lib-lrow:focus-within { background: var(--surface-hover); }
 .lib-lrow:has([aria-selected='true']) { background: var(--fill-2); }
 .lib-lrow.drop-over { outline: 3px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
@@ -3104,11 +3107,13 @@ input.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding:
 /* Library toolbar: two rows, never three. The second row stays on one line; the chips scroll before anything wraps, and the labelled buttons fall back to icons when the pane is narrow. */
 .lib-bars { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-3); }
 .lib-pane-bar.lib-pane-actions { flex-wrap: nowrap; }
-.lib-pane-actions .lib-chips { min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-top: 0; padding-bottom: 0; }
+.lib-pane-actions .lib-chips { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0; } /* the chips give way, so the buttons keep their place at the right edge */
 .lib-pane-actions .lib-chip { flex: none; white-space: nowrap; }
 .lib-pane-actions > .btn, .lib-pane-actions > .ui-btn { flex: none; }
 .lib-btn-label { margin-left: var(--s-1); }
+.lib-trash-title { margin: 0; font-size: var(--t-15); font-weight: 600; }
 @container (max-width: 760px) { .lib-btn-label { display: none; } }
+@container (max-width: 1000px) { .lib-pane-actions:has(.lib-chip:nth-child(6)) .lib-btn-label { display: none; } } /* five groups or more need the room the words take */
 
 .office-view:has(> .office-pptx), .office-view:has(> .office-docx) { flex: 1; min-height: 0; display: flex; flex-direction: column; } /* the stage fits the room it is given, so the room must be definite */
 
@@ -3144,6 +3149,9 @@ input.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding:
 .inspect-table th, .inspect-table td { text-align: left; padding: 2px var(--s-3); border-bottom: var(--hairline) solid var(--border); max-width: 28em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inspect-table th { position: sticky; top: 0; background: var(--surface-2); }
 .inspect-frame { flex: 1; min-height: 0; border: 0; background: var(--white); }
+.inspect-media { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: var(--s-4); }
+.inspect-media video { max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); background: var(--black); }
+.inspect-media audio { width: min(480px, 100%); }
 .font-specimen { padding: var(--s-4); gap: var(--s-2); }
 .font-specimen p { margin: 0; }
 
@@ -3164,6 +3172,14 @@ input.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding:
 img.md-zoomable { cursor: zoom-in; }
 .thumb-btn.ui-btn { height: auto; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--radius-md); }
 .thumbs { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.ui-scrim.cc-lb { z-index: 150; background: color-mix(in srgb, var(--bg) 94%, transparent); animation: none; grid-template-rows: auto 1fr; grid-template-columns: 1fr; padding: 0; }
+.cc-lb { outline: 0; }
+.cc-lb-bar { place-self: stretch; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); color: var(--text); font-size: var(--t-13); }
+.cc-lb-name { flex: 1; min-width: 0; }
+html[data-mac]:not([data-fs]) .cc-lb-bar { padding-left: var(--rail-btn-x); } /* right of the window's own buttons */
+body:has(> .win-ctl) .cc-lb-bar { padding-right: 124px; } /* and left of them where they sit on the right, so a double click on Close never closes the window */
+.cc-lb-nav.ui-btn { position: fixed; top: 50%; transform: translateY(-50%); }
+.cc-lb-nav.prev { left: var(--s-3); } .cc-lb-nav.next { right: var(--s-3); }
 .iv-stage { grid-row: 2; place-self: stretch; display: grid; place-items: center; overflow: hidden; cursor: zoom-in; touch-action: none; min-height: 0; }
 .iv-stage.zoomed { cursor: grab; }
 .iv-img { max-width: min(94vw, 100%); max-height: calc(100vh - 72px); object-fit: contain; border-radius: var(--radius-md); user-select: none; transform-origin: center; }
@@ -3191,7 +3207,7 @@ html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]
 .img-annot-swatch.on { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 .img-annot-stage { position: relative; display: grid; place-items: center; }
 .img-annot-canvas { max-width: 100%; max-height: 60vh; border-radius: var(--radius-md); cursor: crosshair; touch-action: none; background: var(--surface-2); }
-.img-annot-label { position: absolute; min-width: 120px; background: color-mix(in srgb, var(--surface-2) 80%, transparent); border: var(--hairline) dashed var(--border-strong); border-radius: var(--radius-sm); font-weight: 600; padding: 0 var(--s-1); }
+.img-annot-stage .img-annot-label:not(#x) { position: absolute; width: auto; min-width: 120px; field-sizing: content; background: color-mix(in srgb, var(--surface-2) 80%, transparent); border: var(--hairline) dashed var(--border-strong); border-radius: var(--radius-sm); font-weight: 600; padding: 0 var(--s-1); }
 .attachment .annot-open { position: static; width: auto; height: auto; border: 0; background: none; padding: 0; border-radius: var(--radius-md); }
 
 /* P113 rest: password prompt, text preview modes */

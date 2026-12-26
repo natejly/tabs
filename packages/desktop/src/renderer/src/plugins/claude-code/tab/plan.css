@@ -36,7 +36,6 @@
 .ct-ask :is(.approval-actions, .ct-plan-actions)::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--s-3); background: inherit; } /* the area's own padding under them, or the scrolled text shows there */
 @media (max-height: 700px) {
   :root:root .ct-ask .approval.approval:not(.resolved), .ct-ask .ct-plan, .ct-ask .ct-question { padding: var(--s-3); }
-  .ct-ask .approval-jump { display: none; } /* only the keyboard tip: a note or a warning always shows */
 }
 
 /* Todo line above the composer */
