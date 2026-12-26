@@ -329,6 +329,9 @@ function ChatSettings({ save }: { save: Save }) {
     </Sec>
     <ScreenReaderSection save={save} />
     <Sec title={t('Composer')}>
+      <SettingRow setting="chat.composer-controls" label={t('Message box')} desc={t('Simple keeps mode, model and context in the + menu, and shows one only when it needs a look. Full keeps all three under the text. Applies to Bot chats.')}>
+        <Segmented<string> label={t('Message box')} value={settings.composerControls ?? 'simple'} options={[{ value: 'simple', label: t('Simple') }, { value: 'full', label: t('Full') }]} onChange={(v) => void save({ composerControls: v as SettingsT['composerControls'] })} />
+      </SettingRow>
       <SettingRow setting="chat.send-shortcut" label={t('Send shortcut')} desc={t('Shift+Enter always adds a new line.')}>
         <Segmented<string> label={t('Send shortcut')} value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: t('Enter') }, { value: 'modMultiline', label: t('⌘/Ctrl+Enter for multi-line') }, { value: 'mod', label: t('Always ⌘/Ctrl+Enter') }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />
       </SettingRow>

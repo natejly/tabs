@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from '../../components/icons'
 import { errText } from '../../api'
 import { useApp } from '../../context'
 import { registerTabKind, type TabViewProps } from '../../lib/tabKinds'
@@ -143,11 +144,9 @@ function PullsTab({ tab, setTitle }: TabViewProps) {
 export function PullsLauncher({ agentId }: { agentId?: string }) {
   if (!agentId) return null
   return (
-    <section className="pane-section" aria-label={t('Pull requests')} data-testid="bot-pulls">
-      <h3 className="pane-title">{t('Pull requests')}</h3>
-      <p className="hint">{t('Your pull requests across repos, with merge, ready and close as your own presses. Reads through gh on this computer.')}</p>
-      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'pulls', ref: 'all', botId: agentId, title: t('Pull requests') }, { beside: true })}>{t('Open pull requests')}</Button>
-    </section>
+    <Button variant="ghost" className="pane-row" data-testid="bot-pulls" aria-label={t('Open pull requests')} title={t('Your pull requests across repos, with merge, ready and close as your own presses. Reads through gh on this computer.')} onClick={() => openItem({ kind: 'pulls', ref: 'all', botId: agentId, title: t('Pull requests') }, { beside: true })}>
+      <Icon name="branch" size={16} /><span className="grow">{t('Pull requests')}</span><Icon name="chevron" size={14} />
+    </Button>
   )
 }
 

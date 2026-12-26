@@ -143,6 +143,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('chat.hidden-skills', 'Hidden skills', 'chat', { key: 'disabledSkills', kw: ['skill', 'hide', 'disable', 'dollar', 'picker', 'agent'] }),
   e('chat.open-last-message', 'Open chats at your last message', 'chat', { key: 'openAtLastMessage', kw: ['scroll', 'newest', 'bottom', 'open', 'thread'] }),
   e('chat.response-streaming', 'Response streaming', 'chat', { key: 'responseStreaming', kw: ['stream', 'paragraph', 'wait for full', 'reply', 'typing'] }),
+  e('chat.composer-controls', 'Message box', 'chat', { key: 'composerControls', kw: ['composer', 'simple', 'model', 'mode', 'permissions', 'context', 'chips', 'minimal'] }),
   e('chat.rich-composer', 'Rich text composer', 'chat', { key: 'richComposer', kw: ['markdown', 'composer', 'live', 'formatting', 'list', 'code block', 'tiptap', 'wysiwyg'] }),
   e('chat.large-paste', 'Attach large pastes', 'chat', { key: 'largePasteAttach', kw: ['paste', 'attachment', 'long text', 'composer', '32 KiB'] }),
   e('chat.secret-paste', 'Protect pasted API keys', 'chat', { key: 'secretPasteGuard', kw: ['paste', 'api key', 'secret', 'vault', 'token', 'composer', 'chip'] }),

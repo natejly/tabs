@@ -73,7 +73,7 @@ test('watch on a fixture repo: failing test is fixed on a branch, push to main i
 
   // no desktop app was needed for any of that (the server did it); the app now shows the result
   await expect(row).toContainText('changed', { timeout: 20_000 })
-  await details.getByTestId('bot-computer').getByTestId('bot-waiting').scrollIntoViewIfNeeded()
+  await details.getByTestId('bot-waiting').scrollIntoViewIfNeeded()
   await expect(details.getByTestId('bot-waiting').getByText('Run: git push origin main')).toBeVisible()
   await shot('watches')
   const post = await call('POST', `/api/botcomputer/${bot.id}/digest`)

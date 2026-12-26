@@ -12,6 +12,24 @@
 .stage-panel .card { background: var(--surface-2); }
 .stage-panel .row.wrap { flex-wrap: wrap; }
 
+/* Details opens on the Bot: face, name and job, with its two actions beside them. */
+.bd-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.bd-id { flex: 1 1 140px; min-width: 0; }
+.bd-name { margin: 0; font-size: var(--t-17); line-height: 24px; font-weight: 600; }
+.bd-role { margin: 2px 0 0; color: var(--text-2); font-size: var(--t-13); line-height: 18px; }
+.bd-acts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+/* Pages of the Bot's work (pull requests, issues, a device): one row each. */
+.bd-links { gap: 0; }
+.bd-links .pane-row { min-height: 36px; }
+/* The folded rest: rows split by hairlines, the open one's content under it. */
+.bd-folds { display: flex; flex-direction: column; margin-top: auto; border-top: var(--hairline) solid var(--border); }
+.bd-fold { border-bottom: var(--hairline) solid var(--border); }
+.bd-fold-head { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 44px; padding: 0 var(--s-1); border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 500; text-align: left; }
+.bd-fold-head > svg { color: var(--text-3); transition: transform var(--dur-hover) var(--ease); }
+.bd-fold-head[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.bd-fold-head:hover { color: var(--text); background: var(--surface-hover); }
+.bd-fold-body { display: flex; flex-direction: column; gap: var(--s-8); padding: var(--s-2) 0 var(--s-6); }
+
 /* The Computer tab: the live screen on top (it collapses to a strip), the sessions below. */
 .cs-screen-bar { display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-2) 0 var(--s-3); }
 .cs-screen-bar .grow { font-size: var(--t-13); font-weight: 600; }
