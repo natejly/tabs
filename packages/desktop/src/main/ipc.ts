@@ -49,6 +49,7 @@ import { showNativeMenu } from './nativeMenu'
 import { type NativeItem } from '../shared/nativeMenu'
 import { registerChromeOwner } from './chromeOwner'
 import { registerWebProfiles } from './webProfiles'
+import { registerPasskeys } from './passkeys'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
@@ -404,6 +405,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
   registerWebProfiles(handle)
+  registerPasskeys(handle, getWindow)
   registerBotLoginCopy(handle)
   registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })

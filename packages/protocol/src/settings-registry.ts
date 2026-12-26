@@ -114,7 +114,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.memory-saver-minutes', 'Free up tabs after', 'browser', { key: 'memorySaverMinutes', cond: true, kw: ['memory saver', 'inactive', 'discard', 'timer', 'hours', 'minutes', 'browser'] }),
   e('general.open-links-in', 'Open links in', 'browser', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
   e('general.default-browser', 'Default web browser', 'browser', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
-  e('general.passkeys', 'Passkeys', 'browser', { mac: true, scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),
+  e('general.passkeys', 'Passkeys', 'browser', { scope: 'mac', cond: true, kw: ['passkey', 'touch id', 'fingerprint', 'pin', 'webauthn', 'security key', 'sign in'] }),
   e('general.browser-zoom', 'Default page zoom', 'browser', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
   e('general.browser-recording-fps', 'Screen recording frame rate', 'browser', { key: 'browserRecordingFps', kw: ['record', 'recording', 'video', 'mp4', 'webm', 'fps', 'screen', 'browser'] }),
   e('general.browser-recording-overlays', 'Show keys and clicks in recordings', 'browser', { key: 'browserRecordingOverlays', kw: ['record', 'recording', 'video', 'overlay', 'keys', 'mouse', 'clicks', 'password', 'browser'] }),

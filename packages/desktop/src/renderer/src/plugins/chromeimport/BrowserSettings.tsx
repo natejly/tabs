@@ -18,6 +18,7 @@ import { fmt, LINUX } from './ownerLib'
 import { useOwnerData } from './OwnerImport'
 import './chromeimport.css'
 import { Button } from '../../ui'
+import { PasskeysRow } from './Passkeys'
 import { t } from '../../../../shared/i18n'
 
 const MORE = 8
@@ -225,7 +226,7 @@ export function BrowserSettings() {
           </select>
         )}
       </SettingRow>
-      {isMac() && <PasskeysRow />}
+      <PasskeysRow />
       <BotTabsOn />
       <ProfilesBlock />
       <div className="bset-block" data-setting="general.browser-history">
@@ -268,19 +269,6 @@ function DefaultBrowserRow() {
   return (
     <SettingRow setting="general.default-browser" label={t('Default web browser')} desc={on ? t('Links from other apps open in Tabs.') : t('Open links from other apps in Tabs.')}>
       {() => on ? <span className="hint">{t('On')}</span> : <Button type="button" size="sm" onClick={() => void api.setDefault().then(() => api.isDefault()).then((v) => { setOn(v); if (!v) toast(isMac() ? t('Choose Tabs in the macOS prompt, or in System Settings > Desktop & Dock') : t('Choose Tabs as the web browser in your system settings.')) }).catch(() => toast(t('Could not set the default browser')))}>{t('Make default')}</Button>}
-    </SettingRow>
-  )
-}
-
-const PASSKEY_WORDS = { available: 'Available: this Mac can use Touch ID for passkeys.', unavailable: 'Not available. Passkeys with Touch ID need a signed build of Tabs; a security key may still work.', unsupported: 'This page cannot use passkeys.', 'no-tab': 'Open a Browser tab on an https site, then check.' } as const
-/** Whether pages in Browser tabs can sign in with a passkey. Unverified on a signed build: the answer is the page's own (WebAuthn availability), nothing is created. */
-function PasskeysRow() {
-  const web = window.desktop?.web
-  const [res, setRes] = useState<keyof typeof PASSKEY_WORDS | null>(null)
-  if (!web?.passkeyStatus) return null
-  return (
-    <SettingRow setting="general.passkeys" label={t('Passkeys')} desc={res ? PASSKEY_WORDS[res] : t('Check whether sites in Browser tabs can sign in with a passkey (Touch ID). Unverified until a signed build.')}>
-      {() => <Button type="button" size="sm" onClick={() => void web.passkeyStatus().then(setRes).catch(() => setRes('unavailable'))}>{t('Check')}</Button>}
     </SettingRow>
   )
 }
