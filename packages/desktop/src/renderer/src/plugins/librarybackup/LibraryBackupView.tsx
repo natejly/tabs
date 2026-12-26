@@ -1,5 +1,5 @@
 import { SETTINGS_PATHS, type AppRow } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText, req } from '../../api'
 import { formatRelative } from '../../lib/format'
 import { Sec } from '../../pages/common'
@@ -83,12 +83,13 @@ function RestorePanel({ bots, enabled }: { bots: State['bots']; enabled: boolean
   )
 }
 
-/** Settings > Connections > Library backup (also the plugin's app page in Dev mode): the owner's switch, account, Bots and schedule; Back up now; status; restore. */
+/** Settings > Connections > Library backup (also the plugin's app page in Dev mode): the owner's switch, account, Bots and schedule, saved as they change; Back up now; status; restore. */
 export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): void; setting?: string }) {
   const [st, setSt] = useState<State | null>(null)
   const [cfg, setCfg] = useState<Config | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const writes = useRef<Promise<unknown>>(Promise.resolve())
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => api.get().then((s) => { setSt(s); setCfg(s.config) }).catch((e) => setErr(errText(e))), [])
   useEffect(() => { void load() }, [load])
@@ -98,7 +99,12 @@ export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): 
     setBusy(true); setErr(null); setNote(null)
     try { const m = await fn(); if (m) setNote(m) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const set = (p: Partial<Config>) => setCfg({ ...cfg, ...p })
+  // Saved as soon as it changes, one write at a time; a refused change shows why and goes back to what the server has.
+  const set = (p: Partial<Config>) => {
+    const next = { ...cfg, ...p }
+    setCfg(next); setErr(null); setNote(null)
+    writes.current = writes.current.then(() => api.save(next)).then((s) => { setSt(s); setCfg(s.config) }).catch((e) => { setErr(errText(e)); return load() })
+  }
   const usable = st.accounts.filter((a) => !a.invalid)
   const acct = st.accounts.find((a) => a.id === cfg.accountId)
   const picked = new Set(cfg.bots ?? st.bots.map((b) => b.id))
@@ -107,7 +113,7 @@ export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): 
 
   return (
     <Sec title={t('Library backup')} setting={setting}>
-      <p className="hint desc">{t('Copies each Bot\'s Library (files, canvases and crew files) into a "Tabs Backup" folder in your Google Drive, so it survives a lost computer. Only what changed is uploaded. Off by default.')}</p>
+      <p className="hint desc">{t('Copies each Bot\'s Library to a "Tabs Backup" folder in your Google Drive.')}</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {!usable.length && <Banner kind="info">{t('Connect a Google account in {google} first.', { google: SETTINGS_PATHS.google })}</Banner>}
       <div className="stack gap-3">
@@ -123,8 +129,7 @@ export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): 
         </div>
         <Field label={t('Back up automatically')}>{() => <SegmentedControl label={t('Back up automatically')} value={cfg.schedule} options={SCHEDULES} onChange={(v) => set({ schedule: v })} />}</Field>
         <span className="row gap">
-          <Button variant="primary" disabled={busy} loading={busy && !st.running} onClick={() => void act(async () => { const s = await api.save(cfg); setSt(s); setCfg(s.config); return 'Saved.' })}>{t('Save')}</Button>
-          <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const s = await api.run(); setSt(s); return s.lastRun?.ok ? 'Backup finished.' : undefined })}>{t('Back up now')}</Button>
+          <Button disabled={busy || st.running || !st.config.enabled} loading={busy && !st.running} onClick={() => void act(async () => { const s = await api.run(); setSt(s); return s.lastRun?.ok ? 'Backup finished.' : undefined })}>{t('Back up now')}</Button>
         </span>
         {note && <span className="badge ok" role="status">{note}</span>}
       </div>

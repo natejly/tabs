@@ -33,6 +33,7 @@ import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest }
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
+import { breaksOwnerRule } from './automode.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, setStopped, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, sandboxAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
 import type { RunEvent } from './plugins/types.js'
@@ -2079,20 +2080,24 @@ export class Loop {
         if (macLevel === 'never') return finish('error', macNever(hostName), true)
         const skipOn = skipOf(ctx, t, source)
         const macAsk = macHost && macLevel === 'ask' && source === 'user' && !o.child && !skipOn // no Skip: the plan/decide shortcuts would send 'standing', so they raise the card instead
+        // The owner's "Never allow" rules hold for every gated call, however it would have run (the Bot decides, a plan, a standing grant, always-allow). A hit asks, like the danger list. Only Skip permissions passes them by.
+        const never = ctx.settings.get().autoReview.blockInstructions
+        const ruled = never.length > 0 && !skipOn && mode !== 'blocked' && await breaksOwnerRule(ctx, { toolName: u.name, surface: gateSurface, input: def.autoSeesInput ? input : auditView(def.auditRedact, input) as Record<string, unknown>, agentId: t.agent.id, rules: never, unattended: source !== 'user' })
+        const caught = !!hit || ruled
         // A tainted turn asks (prompt injection) unless the Bot's Skip is on: Skip waives taint, only the floors (send, payment, force-push, vault, takeover) still ask. A screen click is not classified; it follows the surface mode.
-        const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
+        const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: caught, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
         // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
         const autoVet = gd.kind === 'decide' && (source === 'user' || !skipOn) && mode !== 'blocked' && ctx.settings.autoFor(ctx.agents.get(t.agent.id) ?? t.agent) && autoVets(def, snap.owner.get(u.name), input, !!def.write || !!surface)
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan' && !macAsk) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
-        } else if (sandboxAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
+        } else if (sandboxAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: caught, hard })) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'sandbox' }) // no-network sandbox, writes only to versioned files
         } else if (gd.kind === 'decide' && !autoVet && !macAsk) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
-          const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
-          const force = gd.force // sends always ask; a danger-list hit asks even when the Bot decides the rest
+          const askAnyway = ruled || tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
+          const force = gd.force || ruled // sends always ask; a danger-list hit asks even when the Bot decides the rest
           if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
           // Why it was forced: this turn's own reads, the chat's earlier reads (turn.sources is then empty), or a gateWhenTainted soft taint.
           if (tainted && !skipOn) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources], reason: outbound && turn.tainted ? 'turn' : (outbound && turn.chatPrior) || (carry && !softTaint) ? 'chat' : 'soft', chatSources: [...(turn.chat ?? [])] })
@@ -2100,12 +2105,12 @@ export class Loop {
           // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
           const redacted = auditView(def.auditRedact, input)
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
-          const macChat = onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
+          const macChat = onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && mode !== 'blocked' && !caught && !floor
           // A standing grant ("Always allow <tool> for this Bot") waives the card on an attended owner turn only, never past taint, a floor, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
-          const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
+          const grantable = !tainted && !destructive && !caught && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
           const standing = grantable && source === 'user' && !o.scripted && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name) // E12: attended owner turns only; grantable excludes taint and floors
           // An owner-minted waiver (the tool's own task grant) holds in a worker too: the owner clicked that run's own card. Same limits as a standing grant, plus no forced ask.
-          const taskOk = taskGrantLimits({ tainted: !!tainted, hit: !!hit, floor: !!floor, policy, blocked: mode === 'blocked', vault: !!def.vault, source })
+          const taskOk = taskGrantLimits({ tainted: !!tainted, hit: caught, floor: !!floor, policy, blocked: mode === 'blocked', vault: !!def.vault, source })
           const taskGranted = taskOk && !destructive && !gd.force && !autoVet && !!def.taskGrant?.(input)
           // A plugin's per-call waiver (a step's Auto-accept edits): the same limits as an owner-minted task grant, and no forced ask.
           const stepWaived = taskOk && !destructive && !gd.force && ctx.plugins.list().some((m) => { try { return !!m.waiveCard?.(ctx, t, def, input) } catch { return false } })
@@ -2113,7 +2118,7 @@ export class Loop {
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId)))
           if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : taskGranted ? { reason: 'task-grant' } : stepWaived ? { reason: 'step-mode' } : {}) })
           // Auto may vet a forced card when nobody is present only if nothing the owner set or the kernel floors forced it: not a danger-list hit, an Ask the owner chose, a floor, a destructive or irreversible call.
-          const ownerRule = !!hit || (policy === 'ask' && !!ctx.settings.get().toolPolicy[u.name])
+          const ownerRule = caught || (policy === 'ask' && !!ctx.settings.get().toolPolicy[u.name])
           const autoForced = !ownerRule && !floor && !destructive && !hard && mode !== 'blocked'
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact, autoSeesInput: def.autoSeesInput,
@@ -2121,7 +2126,7 @@ export class Loop {
             skip: skipOf(ctx, t, source), floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input), tabKey: def.tabKey?.(input),
-            grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,
+            grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, ruleChecked: ruled ? 'hit' : 'clear', run: guard.turnId, ...over,
           })
           if (!skip) {
             const g = await ask()

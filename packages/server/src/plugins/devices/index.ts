@@ -145,7 +145,7 @@ function refusePaired(ctx: Ctx, b: Enrolling): string | undefined {
   const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
   const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
   if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return 'That computer is already paired.'
-  if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.'
+  if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Serving first, then pair again.'
   return undefined
 }
 
@@ -210,8 +210,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const taken = refusePaired(ctx, b)
     if (taken) return c.json({ error: taken }, 409)
     const minted = p.minted()! // read before complete() burns the code; the redeemer never chooses it
-    // `ios` is what grants phone powers (ownerOrPhone), and the redeemer says what it is: only a code minted as a phone code (the Settings > Devices code, `pnpm pair --phone`) may make one.
-    if (b.platform === 'ios' && !minted.phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Devices, on the computer that runs the server.' }, 403)
+    // `ios` is what grants phone powers (ownerOrPhone), and the redeemer says what it is: only a code minted as a phone code (the Settings > Serving code, `pnpm pair --phone`) may make one.
+    if (b.platform === 'ios' && !minted.phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Serving, on the computer that runs the server.' }, 403)
     p.complete(b.code, ip)
     const out = enroll(ctx, b, minted, login)
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request

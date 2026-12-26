@@ -31,7 +31,7 @@ export interface Handover { id: string; path: string; sdkSessionId: string; rec:
 export async function moveTarget(ctx: Ctx, s: Rec, by: string): Promise<PeerRow> {
   if (!s.machineId || isServerMachine(ctx, s.machineId)) throw new HttpError(409, 'This session runs on this computer, so this computer owns it.')
   const p = peerForMachine(ctx, s.machineId) ?? (await linkMachine(ctx, s.machineId, by))
-  if (!p) throw new HttpError(409, `${machineLabel(ctx, s.machineId)} has no Tabs server this one can link to, so the session stays here. Link it in Settings > Models > Coding agents.`)
+  if (!p) throw new HttpError(409, `${machineLabel(ctx, s.machineId)} has no Tabs server this one can link to, so the session stays here. Link it in Settings > Serving.`)
   return p
 }
 

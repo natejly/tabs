@@ -122,7 +122,7 @@ export interface AcpRegistryEntry { id: string; name: string; description: strin
 export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
 /** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
 export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; signIn?: string; project?: string; location?: string; launchArgs?: string; enabled: boolean }
-/** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
+/** What Settings > Coding shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
 export interface CursorStatus { /** Quota windows parsed from the CLI's status text; unverified against the real CLI. */ windows?: PlanWindow[]; state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
@@ -351,6 +351,9 @@ export interface Settings {
   codeTheme: string
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running ("Hide successful"). */
   toolCallFilter: 'all' | 'failures' | 'zen'
+  /** Only failed and running tool calls, per surface, while they are shown. Unset: follows `toolCallFilter` === 'failures'. */
+  botToolFailuresOnly?: boolean
+  codeToolFailuresOnly?: boolean
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
   followUpDefault: 'steer' | 'queue'
   /** Clicking a subagent in a coding transcript opens its timeline as a tab beside the session (`tab`) or expands it in place (`main`); ⌘/Ctrl-click or middle-click does the other. */
@@ -886,7 +889,7 @@ export interface Agent {
   codeRunsOn?: CodeRunsOn
   /** Where this Bot's host tools run when it names no machine: `cloud` (the server's own computer), `local` (where the owner is using Tabs). Missing = Settings.runOn. `agentBox` (a specific machine) beats it. */
   runOn?: RunOn | null
-  /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Models). */
+  /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Coding). */
   codingEngine?: CodeEngineId
   /** The model this Bot's coding sessions use when the start names none: one the coding engine's own CLI lists. Missing = the engine's default (a chat `model` is only a fallback). */
   codingModel?: string
@@ -1405,7 +1408,7 @@ export interface JoinResult { name: string; url: string; ok: boolean; error?: st
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
 export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
-/** What each pairing scope reaches, as Settings > Devices words it. */
+/** What each pairing scope reaches, as Settings > Serving words it. */
 export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings' }
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean; /** Set when the code was minted from the `tabs` command line: it works only after the owner approves it in the app. */ pendingApproval?: boolean; /** Names that approval request (never the code). */ requestId?: string; /** Three digits shown in the app's approval dialog too; they are not part of the code. */ tag?: string }
@@ -1934,7 +1937,7 @@ export interface UsageLimitAccount {
   provider: 'claude' | 'codex' | 'cursor' | 'grok' | 'http'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number
   /** True when the numbers come from parsing a CLI's text output, or an outside source, that has not been checked against the real thing. */
   unverified?: boolean
-  /** Banked reset credits, when Settings > Models > Usage allows reading them. */
+  /** Banked reset credits, when Settings > Usage allows reading them. */
   resetCredits?: UsageResetCredits
   /** Which outside source reported the account (Usage sources), and the id the source gave it. Missing for the local plan. */
   source?: { id: string; label: string; accountId: string }
@@ -3140,7 +3143,7 @@ export type RecommendedHow =
   | { kind: 'navigate'; target: string; label: string }
   | { kind: 'mcp'; url: string; note?: string }
   | { kind: 'local'; command: string; args: string[]; envNames: string[]; note?: string }
-/** One suggestion in Settings > Connections > Recommended (`GET /api/recommended`). `available: false` carries a plain `reason`. */
+/** One suggestion in Settings > Connections (`GET /api/recommended`). `available: false` carries a plain `reason`. */
 export interface RecommendedItem { id: string; name: string; benefit: string; homepage?: string; icon: string; how: RecommendedHow; available: boolean; reason?: string; relevant?: boolean }
 export interface RecommendedResponse { items: RecommendedItem[]; /** Items the owner hid that would otherwise show. */ hidden: number }
 /** One service in the integrations catalog (`GET /api/integrations`). `needs` entries are listed with their `blocker`, never offered. Owner-only fields are absent for a paired device; no token, secret, query or stored server id is ever in it. */

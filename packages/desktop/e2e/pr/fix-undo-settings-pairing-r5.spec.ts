@@ -110,10 +110,11 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await openSettingsPage(page, 'Models')
-    await openSettingsPage(page, 'Connections')
+    await openSettingsPage(page, 'Serving')
     await expect(page.getByText('No devices yet')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Pair a phone' })).toBeVisible()
+    await page.getByRole('button', { name: 'Add a phone' }).click()
     await expect(page.getByText(/Nothing is opened to the public internet/)).toBeVisible()
+    await page.keyboard.press('Escape')
     await openSettingsPage(page, 'General') // phone alerts
     await expect(page.getByText(/real notification through/)).toBeVisible()
     const remove = page.getByRole('button', { name: 'Remove address' })
@@ -124,7 +125,8 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
     await expect(dlg).toBeVisible()
     await dlg.getByRole('button', { name: 'Cancel' }).click()
 
-    await openSettingsPage(page, 'Connections')
+    await openSettingsPage(page, 'Serving')
+    await page.getByRole('button', { name: 'Add a phone' }).click()
     const on = page.getByRole('button', { name: 'Turn on access' })
     await on.scrollIntoViewIfNeeded()
     await on.click()

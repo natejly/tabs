@@ -1,5 +1,6 @@
 import type { Settings as SettingsT } from '@boathouse/protocol'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
+import { DashboardStyleRow, EnvBadgeRow } from '../components/appearance/rows'
 import { FontSample } from '../components/appearance/Samples'
 import { useApp } from '../context'
 import { MONO_FONTS, UI_FONTS, familyIsMonospace, installedFonts } from '../lib/fonts'
@@ -20,20 +21,31 @@ function FontPick({ id, label, value, mono, onChange }: { id?: string; label: st
   return <Combobox id={id} label={label} value={value} options={[{ value: '', label: t('Default') }, ...names.map((n) => ({ value: n, label: n }))]} onChange={onChange} />
 }
 
-/** Settings > Appearance: chat and preview width, clock, plan bars. `children` lead the section. */
-export function LayoutSection({ save, children }: { save: Save; children?: ReactNode }) {
+/** Settings > General > Language and time. */
+export function LanguageTimeRows({ save }: { save: Save }) {
   const { settings: s, devMode } = useApp()
   return (
-    <Sec title={t('Layout')}>
-      {children}
+    <>
       <SettingRow setting="appearance.language" label={t('Language')} desc={t('Untranslated text stays in English.')}>
         {(id) => <Combobox id={id} label={t('Language')} value={s.language ?? 'system'} options={[{ value: 'system', label: t('System default') }, ...LOCALES.filter((l) => !l.pseudo || devMode || s.language === l.id).map((l) => ({ value: l.id, label: l.name }))]} onChange={(v) => void save({ language: v as SettingsT['language'] })} />}
       </SettingRow>
-      <SettingRow setting="appearance.chat-width" label={t('Chat width')} >
-        <Segmented<string> label={t('Chat width')} value={s.chatWidth ?? 'default'} options={[{ value: 'narrow', label: t('Narrow') }, { value: 'default', label: t('Comfortable') }, { value: 'wide', label: t('Wide') }, { value: 'full', label: t('Full') }]} onChange={(v) => void save({ chatWidth: v as SettingsT['chatWidth'] })} />
-      </SettingRow>
       <SettingRow setting="appearance.timestamp-format" label={t('Time format')}>
         <Segmented<string> label={t('Time format')} value={s.timestampFormat ?? 'system'} options={[{ value: 'system', label: t('System') }, { value: '12h', label: t('12-hour') }, { value: '24h', label: t('24-hour') }]} onChange={(v) => void save({ timestampFormat: v as SettingsT['timestampFormat'] })} />
+      </SettingRow>
+    </>
+  )
+}
+
+/** Settings > Appearance: where panels sit and how wide things are. */
+export function LayoutSection({ save }: { save: Save }) {
+  const { settings: s } = useApp()
+  return (
+    <Sec title={t('Layout')}>
+      <SettingRow setting="appearance.panel-side" label={t('Panel side')} desc={t('Where tabs sit next to the chat.')}>
+        <Segmented label={t('Panel side')} value={s.stageSide ?? 'right'} options={[{ value: 'left', label: t('Left') }, { value: 'right', label: t('Right') }]} onChange={(v) => void save({ stageSide: v })} />
+      </SettingRow>
+      <SettingRow setting="appearance.chat-width" label={t('Chat width')}>
+        <Segmented<string> label={t('Chat width')} value={s.chatWidth ?? 'default'} options={[{ value: 'narrow', label: t('Narrow') }, { value: 'default', label: t('Comfortable') }, { value: 'wide', label: t('Wide') }, { value: 'full', label: t('Full') }]} onChange={(v) => void save({ chatWidth: v as SettingsT['chatWidth'] })} />
       </SettingRow>
       <MoreRows>
       <SettingRow setting="appearance.html-preview-width" label={t('HTML preview width')} desc={t('Pages a Bot shows in chat.')}>
@@ -42,15 +54,8 @@ export function LayoutSection({ save, children }: { save: Save; children?: React
       <SettingRow setting="appearance.shared-panel-width" label={t('One panel width for all Bots')} desc={t('Instead of each Bot keeping its own.')}>
         <Switch checked={s.sharedPanelWidth === true} label={t('One panel width for all Bots')} onChange={(v) => void save({ sharedPanelWidth: v })} />
       </SettingRow>
-      <SettingRow setting="appearance.composer-context" label={t('Keep composer context visible')} desc={t('Host, workspace and branch under a coding message box.')}>
-        <Switch checked={s.keepComposerContext === true} label={t('Keep composer context visible')} onChange={(v) => void save({ keepComposerContext: v })} />
-      </SettingRow>
-      <SettingRow setting="appearance.usage-shows" label={t('Usage bars show')} desc={t('Plan limits as left or used.')}>
-        <Segmented<string> label={t('Usage bars show')} value={s.usageShows ?? 'used'} options={[{ value: 'used', label: t('Used') }, { value: 'remaining', label: t('Remaining') }]} onChange={(v) => void save({ usageShows: v as SettingsT['usageShows'] })} />
-      </SettingRow>
-      <SettingRow setting="appearance.env-badge" label={t('Dev and Nightly marker')} desc={t('How a test build is marked.')}>
-        <Segmented<string> label={t('Dev and Nightly marker')} value={s.envBadge ?? 'pill'} options={[{ value: 'pill', label: t('Version pill') }, { value: 'artwork', label: t('Artwork') }, { value: 'none', label: t('None') }]} onChange={(v) => void save({ envBadge: v as SettingsT['envBadge'] })} />
-      </SettingRow>
+      <DashboardStyleRow save={save} />
+      <EnvBadgeRow save={save} />
       </MoreRows>
     </Sec>
   )
@@ -73,7 +78,7 @@ export function TypographySection({ save }: { save: Save }) {
       <SettingRow setting="appearance.text-size" label={t('Text size')}>
         <Segmented<string> label={t('Text size')} value={s.density ?? 'default'} options={[{ value: 'compact', label: t('Small') }, { value: 'default', label: t('Default') }, { value: 'comfortable', label: t('Large') }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
-      <SettingRow setting="appearance.separate-fonts" label={t('Separate fonts')} desc={t('Own fonts for the prompt, code and terminal.')}>
+      <SettingRow setting="appearance.separate-fonts" label={t('Separate fonts')} desc={t('Own fonts for the message box and terminal.')}>
         <Switch checked={sep} label={t('Separate fonts')} onChange={(v) => void save({ separateFonts: v })} />
       </SettingRow>
       <SettingRow setting="appearance.prompt-font-size" label={t('Prompt text size')} desc={t('The message box. Default 15 px.')}>
@@ -87,7 +92,7 @@ export function TypographySection({ save }: { save: Save }) {
       <SettingRow setting="appearance.code-font-size" label={t('Code text size')} desc={t('Code, diffs and file previews. Default 13 px.')}>
         {(id) => <Combobox id={id} label={t('Code text size')} value={String(s.codeFontSize ?? 13)} options={sizes(10, 18)} onChange={(v) => void save({ codeFontSize: Number(v) })} />}
       </SettingRow>
-      <SettingRow setting="appearance.code-font-family" label={t('Code font')} desc={t('Fixed-width fonts only.')}>
+      <SettingRow setting="appearance.code-font-family" label={t('Code font')} desc={sep ? t('Fixed-width fonts only.') : t('Used for code and the terminal.')}>
         {(id) => <FontPick id={id} label={t('Code font')} value={s.codeFontFamily ?? ''} mono onChange={(v) => void save({ codeFontFamily: v })} />}
       </SettingRow>
       {sep && (

@@ -28,7 +28,7 @@ test('every place named in SETTINGS_PATHS is a real page and a section that page
 
 test('no owner-facing string names a page that was removed', () => {
   const files = [...walk(path.join(SRC, 'renderer/src')), ...walk(SERVER)].filter((f) => !/personas|eval\/|components\/onboarding\//.test(f)) // the setup wizard is owned elsewhere; its "Settings, Models" still names a real page
-  const stale = /Settings\s*(?:>|›|→|&gt;)\s*(?:Usage|Plugins|Bots|Coding|Apps|Claude Code|Engines & Macs|Providers|Approvals & privacy)\b|\bApps page\b|Settings, (?:Models|Browser)\b|Apps\s*(?:→|>|›)\s*(?:Google|Meetings|MCP|Memory)|Open Providers|Allow incoming webhooks|to your Inbox|Engines & Macs/
+  const stale = /Settings\s*(?:>|›|→|&gt;)\s*(?:Tools|Integrations|Devices|Plugins|Bots|Apps|Claude Code|Engines & Macs|Providers|Approvals & privacy)\b|\bApps page\b|Settings, (?:Models|Browser)\b|Apps\s*(?:→|>|›)\s*(?:Google|Meetings|MCP|Memory)|Open Providers|Allow incoming webhooks|to your Inbox|Engines & Macs/
   const hits = files.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [f, i + 1, l] as const).filter(([, , l]) => !/^\s*(\/\/|\*|\/\*)/.test(l) && stale.test(l))).map(([f, i]) => `${path.relative(SRC, f)}:${i}`)
   assert.deepEqual(hits, [])
 })

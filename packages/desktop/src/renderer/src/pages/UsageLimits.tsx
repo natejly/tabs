@@ -4,8 +4,7 @@ import { api } from '../api'
 import { PlanBars } from '../components/PlanBars'
 import { paceText } from '../lib/planBars'
 import { Button, EmptyState, SkeletonList, askConfirm } from '../ui'
-import { notifyError } from '../context'
-import { UsageSources } from './UsageSources'
+import { notifyError, useApp } from '../context'
 import { ErrorBanner } from './common'
 import { t, localeTag } from '../../../shared/i18n'
 import { clock, dayText } from '../lib/timeFormat'
@@ -27,7 +26,7 @@ function Credits({ a, onDone }: { a: UsageLimitAccount; onDone(msg: string): voi
   const exp = (t?: number) => (t ? `, expires ${dayText(t)}` : '')
   return (
     <div className="stack gap-1" data-testid={`credits-${a.provider}`}>
-      <span className="hint">{c.availableCount === 0 ? t('No banked resets.') : `${c.availableCount} banked reset${c.availableCount === 1 ? '' : 's'}${exp(c.nextExpiresAt)}. Unverified.`}</span>
+      <span className="hint">{c.availableCount === 0 ? t('No banked resets.') : `${c.availableCount} banked reset${c.availableCount === 1 ? '' : 's'}${exp(c.nextExpiresAt)}.`}</span>
       {c.availableCount > 0 && (c.options?.length ? c.options : [{ creditId: c.nextCreditId, label: t('Reset'), description: '', availableCount: c.availableCount }]).map((o) => (
         <div key={o.creditId ?? 'next'} className="row gap"><span>{o.label}{o.availableCount > 1 ? ` (${o.availableCount})` : ''}</span>{o.description && <span className="muted truncate">{o.description}</span>}<span className="grow" /><Button type="button" size="sm" disabled={busy} onClick={() => void use(o.creditId, o.label)}>{t('Use reset')}</Button></div>
       ))}
@@ -35,8 +34,9 @@ function Credits({ a, onDone }: { a: UsageLimitAccount; onDone(msg: string): voi
   )
 }
 
-/** Usage > Limits: every signed-in plan's quota windows in one list. The same account shows once; Cursor and Grok are read from their CLI's status text and marked unverified. */
+/** Usage > Limits: every signed-in plan's quota windows in one list. The same account shows once; Cursor and Grok are read from their CLI's status text and marked unverified in Dev mode. */
 export function UsageLimits() {
+  const { devMode } = useApp()
   const [rep, setRep] = useState<UsageLimitsResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [note, setNote] = useState('')
@@ -46,15 +46,14 @@ export function UsageLimits() {
   }, [])
   useEffect(() => { void load() }, [load])
   return (
-    <>
-    <section className="sec u-card" aria-label={t('Limits')}>
-      <h2 className="sec-title">{t('Limits')} <Button type="button" size="sm" variant="ghost" onClick={() => { setRep(null); void load(true) }}>{t('Refresh')}</Button></h2>
+    <section className="sec u-card" aria-label={t('Plan limits')}>
+      <h2 className="sec-title">{t('Plan limits')} <Button type="button" size="sm" variant="ghost" onClick={() => { setRep(null); void load(true) }}>{t('Refresh')}</Button></h2>
       <ErrorBanner error={error} onRetry={() => void load()} />
       {note && <p className="hint" role="status">{note}</p>}
       {rep?.notices?.map((n) => <p key={n} className="hint">{n}</p>)}
-      {!rep && !error ? <SkeletonList rows={2} /> : rep && rep.accounts.length === 0 ? <EmptyState title={t('No plan limits to show')} desc={t('Sign in to Claude, Codex, Cursor or Grok in Settings > Models and their usage windows appear here.')} /> : rep?.accounts.map((a) => (
+      {!rep && !error ? <SkeletonList rows={2} /> : rep && rep.accounts.length === 0 ? <EmptyState title={t('No plan limits to show')} desc={t('Sign in under Settings > Models or Coding to see limits here.')} /> : rep?.accounts.map((a) => (
         <div key={`${a.provider}:${a.account ?? ''}`} className="stack gap-1" data-testid={`limits-${a.provider}`}>
-          <div className="row gap"><strong>{NAMES[a.provider]}</strong>{a.plan && <span className="badge">{a.plan}</span>}{a.account && <span className="muted truncate">{a.account}</span>}{a.source && <span className="badge" title={t('Reported by an outside source')}>{a.source.label}</span>}{a.profile && <span className="badge" title={t('Bound to this engine account')}>{a.profile.replace(/^[^:]+:/, '')}</span>}{a.unverified && <span className="badge warn" title={t('Not checked against the real service')}>{t('Unverified')}</span>}<span className="grow" /><span className="muted">{t('Checked {v0}', { v0: clock(a.checkedAt, { hour: 'numeric', minute: '2-digit' }) })}</span></div>
+          <div className="row gap"><strong>{NAMES[a.provider]}</strong>{a.plan && <span className="badge">{a.plan}</span>}{a.account && <span className="muted truncate">{a.account}</span>}{a.source && <span className="badge" title={t('Reported by an outside source')}>{a.source.label}</span>}{a.profile && <span className="badge" title={t('Bound to this engine account')}>{a.profile.replace(/^[^:]+:/, '')}</span>}{a.unverified && devMode && <span className="badge warn" title={t('Not checked against the real service')}>{t('Unverified')}</span>}<span className="grow" /><span className="muted">{t('Checked {v0}', { v0: clock(a.checkedAt, { hour: 'numeric', minute: '2-digit' }) })}</span></div>
           <PlanBars detailed windows={a.windows} />
           {a.windows.map((w) => { const t = paceText(w); return t ? <span key={w.kind} className="hint">{w.label ?? w.kind}: {t}</span> : null })}
           {a.stale && <span className="hint">{t('Showing the last reading: {stale}', { stale: a.stale })}</span>}
@@ -62,7 +61,5 @@ export function UsageLimits() {
         </div>
       ))}
     </section>
-    <UsageSources />
-    </>
   )
 }

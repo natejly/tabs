@@ -165,6 +165,8 @@ const patchSchema = z
     showCodeToolCalls: z.boolean(),
     codeTheme: themeId.refine((id) => id === '' || isThemePair(id) || isCustomThemeId(id) || themeById(id).id === id, 'Unknown theme'), // a custom id passes; the tab follows the app when that theme is gone
     toolCallFilter: z.enum(['all', 'failures', 'zen']),
+    botToolFailuresOnly: z.boolean(),
+    codeToolFailuresOnly: z.boolean(),
     sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
     followUpDefault: z.enum(['steer', 'queue']),
     subagentClick: z.enum(['tab', 'main']),

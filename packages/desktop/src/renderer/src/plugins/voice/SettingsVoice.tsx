@@ -4,7 +4,6 @@ import { api, errText, existingWhisperModels, linkWhisperModel, removeWhisperMod
 import { Placed } from '../../components/PluginSurfaces'
 import { TranscriberFields } from '../../components/TranscriberFields'
 import { useApp } from '../../context'
-import { dictateLabel } from '../../lib/dictation'
 import { showToast } from '../../lib/toast'
 import { MoreBlocks, Sec, type Save } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
@@ -58,9 +57,9 @@ export function VoicePage({ save }: { save: Save }) {
   return (
     <>
       <Sec title={t('Dictation')}>
-        <SettingRow setting="voice.transcribe-with" label={t('Transcribe with')} desc={t('Press the microphone or {keys} in a message box.', { keys: dictateLabel(mac) })}>
+        <SettingRow setting="voice.transcribe-with" label={t('Transcribe with')} desc={t('Press the microphone or {keys} in a message box. Esc discards.', { keys: mac ? '⌘D' : 'Ctrl+D' })}>
           <Select label={t('Transcribe with')} value={appleOn ? 'apple' : (info?.transcriber.chosen ?? 'openai')} onChange={pickEngine}
-            options={[...(aLocales.length ? [{ value: 'apple', label: t('This Mac (Apple speech)') }] : []), { value: 'local', label: `This computer (whisper.cpp)${local?.ready ? '' : ' - not set up'}`, disabled: !local?.ready && info?.transcriber.chosen !== 'local' }, { value: 'openai', label: `OpenAI${info?.transcriber.openaiReady ? '' : ' - needs an OpenAI key'}`, disabled: !info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai' }]} />
+            options={[...(aLocales.length ? [{ value: 'apple', label: t('Apple speech, on this Mac') }] : []), { value: 'local', label: local?.ready ? t('On this computer') : t('On this computer (not set up)'), disabled: !local?.ready && info?.transcriber.chosen !== 'local' }, { value: 'openai', label: info?.transcriber.openaiReady ? 'OpenAI' : t('OpenAI (needs a key)'), disabled: !info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai' }]} />
         </SettingRow>
         {appleOn && aPrefs && (
           <SettingRow setting="voice.apple-locale" label={t('Apple speech language')} desc={t('Follows the Language row below unless you pick one. The first use of a language downloads Apple\'s model.')}>
@@ -75,20 +74,23 @@ export function VoicePage({ save }: { save: Save }) {
       </Sec>
       {talk && (
         <Sec title={t('Talk mode')}>
-          <SettingRow setting="voice.talk-listen" label={t('Talk mode listening')} desc={mac ? t('Push to talk listens while you hold fn.') : t('Push to talk listens while you hold Ctrl+Alt+Space.')}>
-            <Select label={t('Talk mode listening')} value={settings.talkListen} onChange={(v) => void save({ talkListen: v as TalkListen })} options={[{ value: 'always', label: t('Hands-free') }, { value: 'ptt', label: t('Push to talk') }]} />
-            {mac && settings.talkListen === 'ptt' && <Button size="sm" onClick={() => void talk.openInputSettings()}>{t('Allow fn key')}</Button>}
-          </SettingRow>
+          {/* Push to talk needs a Mac helper: elsewhere the row shows only to move a saved Push to talk back to Hands-free. */}
+          {(mac || settings.talkListen === 'ptt') && (
+            <SettingRow setting="voice.talk-listen" label={t('Talk mode listening')} desc={mac ? t('Push to talk listens while you hold fn.') : t('Push to talk works on a Mac only. Pick Hands-free to talk here.')}>
+              <Select label={t('Talk mode listening')} value={settings.talkListen} onChange={(v) => void save({ talkListen: v as TalkListen })} options={[{ value: 'always', label: t('Hands-free') }, { value: 'ptt', label: mac ? t('Push to talk') : t('Push to talk (Mac only)'), disabled: !mac }]} />
+              {mac && settings.talkListen === 'ptt' && <Button size="sm" onClick={() => void talk.openInputSettings()}>{t('Allow fn key')}</Button>}
+            </SettingRow>
+          )}
           {voices.length > 0 && <SettingRow setting="voice.talk-voice" label={t('Spoken reply voice')} desc={t('Reads replies aloud.')}>
             <Select label={t('Spoken reply voice')} value={settings.talkVoice} onChange={(v) => void save({ talkVoice: v })} options={[{ value: '', label: t('Automatic') }, ...(settings.talkVoice && !voices.some((v) => v.name === settings.talkVoice) ? [{ value: settings.talkVoice, label: `${settings.talkVoice} (not installed)` }] : []), ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` }))]} />
           </SettingRow>}
           <SettingRow setting="voice.talk-wpm" label={t('Speaking speed')} desc={t('Words per minute.')}>
             <Select label={t('Speaking speed')} value={String(settings.talkWpm)} onChange={(v) => void save({ talkWpm: Number(v) })} options={[...(WPMS.includes(settings.talkWpm) ? [] : [settings.talkWpm]), ...WPMS].sort((a, b) => a - b).map((w) => ({ value: String(w), label: `${w} words per minute${w === NATURAL_WPM ? ' (default)' : ''}` }))} />
           </SettingRow>
-          <SettingRow setting="voice.talk-silence" label={t('Pause that ends your turn')} desc={t('How long a pause ends your turn.')}>
+          <SettingRow setting="voice.talk-silence" label={t('Pause that ends your turn')} desc={t('How long you stay quiet before it replies.')}>
             <Select label={t('Pause that ends your turn')} value={String(settings.talkSilenceMs)} onChange={(v) => void save({ talkSilenceMs: Number(v) })} options={[...(PAUSES.includes(settings.talkSilenceMs) ? [] : [settings.talkSilenceMs]), ...PAUSES].sort((a, b) => a - b).map((w) => ({ value: String(w), label: `${w / 1000} seconds` }))} />
           </SettingRow>
-          {mac && <SettingRow setting="voice.talk-wake" label={t('Wake phrase "Hey Tabby"')} desc={t('Listens on this Mac only and sends no audio. Unverified.')}>
+          {mac && <SettingRow setting="voice.talk-wake" label={t('Wake phrase "Hey Tabby"')} desc={t('Listens on this Mac only. No audio is sent.')}>
             <Switch checked={settings.talkWake} label={t('Wake phrase Hey Tabby')} onChange={(v) => void save({ talkWake: v })} />
           </SettingRow>}
         </Sec>
@@ -99,12 +101,12 @@ export function VoicePage({ save }: { save: Save }) {
         <SettingRow setting="voice.streaming" label={t('Streaming transcription')} desc={t('Words appear as you speak. Local models only.')}>
           <Switch checked={settings.voiceStreaming} label={t('Streaming transcription')} onChange={(v) => void save({ voiceStreaming: v })} />
         </SettingRow>
-        <SettingRow setting="voice.live" label={t('Live call transcription (unverified)')} desc={t('Sends call audio to OpenAI. Unverified.')}>
+        <SettingRow setting="voice.live" label={t('Live call transcription')} desc={t('Sends call audio to OpenAI while you talk.')}>
           <Switch checked={settings.voiceLive} label={t('Live call transcription')} onChange={(v) => void save({ voiceLive: v })} />
         </SettingRow>
       </Sec>
       <Sec title={t('Speech models')}>
-        <SettingRow setting="voice.models" label={t('Speech models')} desc={t('Download one, or link a file you have.')}>
+        <SettingRow setting="voice.models" label={t('Show')} desc={t('Download one, or link a file you have.')}>
           <Select label={t('Show models for')} value={filter} onChange={(v) => setFilter(v as Filter)} options={[{ value: 'all', label: t('All languages') }, { value: 'en', label: t('English only') }, { value: 'multi', label: t('Multilingual') }]} />
         </SettingRow>
         {local && !local.binary && <span className="hint">{t('Install whisper.cpp above to use these.')}</span>}
@@ -118,13 +120,13 @@ export function VoicePage({ save }: { save: Save }) {
           )
         })}
         {existing.map((f) => (
-          <SettingRow key={f.path} label={t('{id} on this Mac', { id: f.id })} desc={`${f.source} · ${f.mb} MB · ${f.path}`}>
+          <SettingRow key={f.path} label={t('{id} on this computer', { id: f.id })} desc={`${f.source} · ${f.mb} MB · ${f.path}`}>
             <Button size="sm" onClick={() => void act(() => linkWhisperModel(f.id, f.path))}>{t('Use existing')}</Button>
           </SettingRow>
         ))}
         <SettingRow label={t('Use a file on disk')} desc={t('Path to a whisper.cpp .bin file.')}>
           <Select label={t('Model for the file')} value={linkId} onChange={setLinkId} options={(local?.models ?? []).map((m) => ({ value: m.id, label: m.label }))} />
-          <input className="input" aria-label={t('Path to a model file')} placeholder={t('/path/to/ggml-base.bin')} value={linkPath} onChange={(e) => setLinkPath(e.target.value)} />
+          <input className="input" aria-label={t('Path to a model file')} placeholder={t('/path/to/ggml-base.bin')} style={{ minWidth: 200 }} value={linkPath} onChange={(e) => setLinkPath(e.target.value)} />
           <Button size="sm" disabled={!linkPath.trim()} onClick={() => void act(() => linkWhisperModel(linkId, linkPath.trim()).then((r) => { setLinkPath(''); return r }))}>{t('Link')}</Button>
         </SettingRow>
         {err && <div className="error-text" role="alert">{err}</div>}

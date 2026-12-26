@@ -22,6 +22,7 @@ import { codeApi, type UndoPlan } from './api'
 import './diff.css'
 import { groupRepos, repoTree, buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
 import { codeWrapDefault } from '../../lib/codeWrap'
+import { onViewSetting } from './viewPrefs'
 import { clock } from '../../lib/timeFormat'
 import { t, localeTag } from '../../../../shared/i18n'
 
@@ -34,8 +35,9 @@ const ExtraCtx = createContext<LineExtra | null>(null)
 
 /** A remembered viewer choice. localStorage can throw (private window, blocked data), so it is only ever a convenience. */
 function usePref<T extends string>(key: string, def: T, ok: readonly T[]): [T, (v: T) => void] {
-  // The remembered choice wins; with none, the Settings default (which can arrive after the first paint).
+  // The remembered choice wins until the setting changes; with none, the Settings default (which can arrive after the first paint).
   const [v, setV] = useState<T | null>(() => { try { const s = localStorage.getItem(key); return ok.includes(s as T) ? (s as T) : null } catch { return null } })
+  useEffect(() => onViewSetting((s) => { if (s.key === key) setV(null) }), [key])
   return [v ?? def, (n) => { setV(n); try { localStorage.setItem(key, n) } catch { /* not remembered */ } }]
 }
 
@@ -375,6 +377,7 @@ export function CodeDiff({ id, title, agentId }: { id: string; title?: string; a
   const [goto, setGoto] = useState<Goto | undefined>()
   const [dflt, setDflt] = useState<Record<string, unknown>>({}) // Settings > coding: what the toolbar starts with
   useEffect(() => { void api.settings().then((s) => setDflt(s.plugins?.['claude-code'] ?? {})).catch(() => {}) }, [])
+  useEffect(() => onViewSetting((s) => setDflt((d) => ({ ...d, [s.setting]: s.value }))), [])
   useEffect(() => { // a sha link or an Open diff button hands a place over, possibly before this view mounted (diffNav.ts)
     const take = () => { const nv = takeDiffNav(id); if (!nv) return; setMode(nv.mode); setTurn(nv.turn ?? null); setCommit(nv.sha ?? null); if (nv.path) setGoto({ path: nv.path, n: Date.now() }) }
     take()

@@ -122,9 +122,8 @@ export function startHaltedPoll(): void {
         signal: AbortSignal.timeout(3000),
       })
       if (res.ok) {
-        const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; quitMode?: string; showFullUrls?: boolean; budget?: { ntfy?: boolean } }
+        const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; quitMode?: string; showFullUrls?: boolean }
         halted = halted || body.halted === true
-        state.notify = body.budget?.ntfy !== false
         state.warnBeforeQuit = body.warnBeforeQuit === true
         state.quitMode = body.quitMode === 'double' ? 'double' : 'hold'
         state.showFullUrls = body.showFullUrls === true

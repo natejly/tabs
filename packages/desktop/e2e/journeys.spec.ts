@@ -243,8 +243,8 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByRole('tab', { name: 'Agent tuning' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
-  // Daily caps live in Models › Spending (Agent loop does not duplicate them)
-  await page.getByRole('tab', { name: 'Models', exact: true }).click()
+  // Daily caps live on Usage (Agent loop does not duplicate them)
+  await page.getByRole('tab', { name: 'Usage', exact: true }).click()
   const cap = page.getByRole('combobox', { name: 'Daily limit, all Bots' })
   await cap.selectOption('5')
   await expect(cap).toHaveValue('5')
@@ -253,9 +253,9 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
   // Google account permissions
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible({ timeout: 20_000 }) // the app list loads from the server after the page paints
+  await expect(page.getByRole('region', { name: 'Connected', exact: true })).toBeVisible({ timeout: 20_000 }) // the app list loads from the server after the page paints
   await shot('apps')
-  await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Google Workspace/ }).click() // Phone alerts sit above Apps now (#1191) and carry a "Google Play" button
+  await page.getByRole('region', { name: 'Connected', exact: true }).getByRole('button', { name: /Google Workspace/ }).click() // Phone alerts sit above Apps now (#1191) and carry a "Google Play" button
   await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
   await shot('google-account')
   await expect(page.getByLabel('Gmail access')).toHaveValue('read')
@@ -264,7 +264,7 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
   await shot('google-permissions')
   // Backups live under Safety (the Backup app card points there)
-  await page.locator('.back', { hasText: 'Apps' }).click()
+  await page.locator('.back', { hasText: 'Connections' }).click()
   await page.getByRole('tab', { name: 'Safety', exact: true }).click()
   await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
   await shot('backup')
@@ -284,7 +284,7 @@ test('journey 7: settings apps tab, plugins section, dev gates the engines page'
   await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
-  const apps = page.getByRole('region', { name: 'Apps', exact: true })
+  const apps = page.getByRole('region', { name: 'Connected', exact: true })
   await expect(apps).toBeVisible()
   await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & plugins
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)

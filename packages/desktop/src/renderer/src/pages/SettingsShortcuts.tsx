@@ -1,8 +1,7 @@
 import { DEFAULT_QUICK_SHORTCUT } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../api'
-import { sidebarKeyLabel } from '../lib/shortcuts'
-import { isMac, ShortcutGroups } from '../components/ShortcutList'
+import { isMac } from '../components/ShortcutList'
 import { useApp } from '../context'
 import { bindable, chordOf, conflicts, effective, LABELS, REBINDABLE, rebind, WHEN_FLAGS, whenError } from '../../../shared/keybindings'
 import { Button, Switch } from '../ui'
@@ -11,7 +10,7 @@ import { SettingRow } from './settingRow'
 import { ShortcutField } from './ShortcutField'
 import { t } from '../../../shared/i18n'
 
-/** Settings > Shortcuts: the global quick-entry shortcut and the full list. */
+/** Settings > Keybindings: the global quick-entry shortcut and rebinding (the `?` sheet lists them all). */
 export function ShortcutsPage() {
   const { settings, patchSettings } = useApp()
   const [quick, setQuick] = useState<string | null>(null)
@@ -24,18 +23,15 @@ export function ShortcutsPage() {
     if (!r.ok) setErr(errText(r.error ?? 'Could not save'))
   }
   return (
-    <Sec title={t('Keybindings')}>
+    <Sec title={t('Shortcuts')}>
       <SettingRow setting="shortcuts.quick" label={t('Quick entry shortcut')} desc={t('Opens a small box from any app to message a Bot.')}>
         {(id) => quick !== null && <ShortcutField id={id} ariaLabel="Quick entry shortcut" value={quick} defaultValue={DEFAULT_QUICK_SHORTCUT} onChange={(s) => void save(s)} />}
       </SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SettingRow setting="shortcuts.sidebar-key" label={t('Hide the sidebar')} desc={sidebarKeyLabel(isMac())} />
       <SettingRow setting="shortcuts.recent-switcher" label={t('Ctrl+Tab switches by recent use')} desc={t('Off steps through tabs in order.')}>
         <Switch checked={settings.recentSwitcher === true} label={t('Ctrl+Tab switches by recent use')} onChange={(v) => void patchSettings({ recentSwitcher: v })} />
       </SettingRow>
       <RuleEditor />
-      <h3 className="cheat-head" style={{ marginTop: 'var(--s-4)' }}>{t('All shortcuts')}</h3>
-      <ShortcutGroups />
     </Sec>
   )
 }
@@ -106,5 +102,5 @@ function WhenField({ value, onSave }: { value: string; onSave(when: string): voi
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
   const err = whenError(v)
-  return <input className="ui-field ui-input" style={{ width: '12rem' }} aria-label={t('Only when')} aria-invalid={!!err} title={err ?? `Conditions: ${WHEN_FLAGS.join(', ')}`} placeholder={t('Always (no condition)')} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (!err && v.trim() !== value) onSave(v.trim()) }} />
+  return <input className="ui-field ui-input kb-when" style={{ width: '12rem' }} aria-label={t('Only when')} aria-invalid={!!err} title={err ?? `Conditions: ${WHEN_FLAGS.join(', ')}`} placeholder={t('Always')} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (!err && v.trim() !== value) onSave(v.trim()) }} />
 }

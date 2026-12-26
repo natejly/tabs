@@ -19,7 +19,7 @@ export type BackupConfig = {
 }
 export type BackupPlace = { name: string; path: string }
 export type BackupRun = { at: number; status: 'ok' | 'skipped' | 'error'; message?: string }
-export type BackupState = { config: BackupConfig; volumes: BackupPlace[]; cloudFolders: BackupPlace[]; lastRuns: Partial<Record<BackupTarget, BackupRun>>; running: boolean }
+export type BackupState = { /** False when the server has no keychain (not a Mac); unset on an older server. */ keychain?: boolean; config: BackupConfig; volumes: BackupPlace[]; cloudFolders: BackupPlace[]; lastRuns: Partial<Record<BackupTarget, BackupRun>>; running: boolean }
 export type BackupSnapshot = { id: string; at: number; repo: string; current: boolean }
 /** PUT body: the config plus a passphrase only when mode is 'passphrase'. The server never echoes it. */
 export type BackupSave = BackupConfig & { passphrase?: string }
@@ -62,7 +62,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
           {pick === s.id && (
             <div className="card stack">
               <Field label={t('Restore into a new folder (absolute path)')}>
-                {(id) => <input id={id} className="input mono" value={dest} placeholder={t('/Users/you/Tabs Restore')} spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
+                {(id) => <input id={id} className="input mono" value={dest} placeholder={t('A new, empty folder')} spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
               </Field>
               {(mode === 'passphrase' || !s.current) && (
                 <Field label={t('Passphrase (optional)')}>{(id) => <input id={id} type="password" className="input" autoComplete="off" value={pp} onChange={(e) => setPp(e.target.value)} />}</Field>
@@ -120,16 +120,16 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="stack gap-3">
         <SettingRow label={t('Back up my data')}><Switch label={t('Back up my data')} checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
-        <Field label={t('Protect backups with')}>
+        {(st.keychain !== false || !pw) && <Field label={t('Protect backups with')}>
           {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
-            <option value="keychain">{t('Keychain on {server}', { server })}</option><option value="passphrase">{t('Passphrase')}</option></select>}
-        </Field>
+            {st.keychain !== false && <option value="keychain">{t('Keychain on {server}', { server })}</option>}<option value="passphrase">{t('Passphrase')}</option></select>}
+        </Field>}
         {!pw && <Banner kind="warn">{t('With the keychain, you can\'t open these backups if {server} is lost, so a passphrase is safer.', { server })}</Banner>}
         {pw && (
           <>
             <Field label={t('Passphrase (8+ characters)')}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
             <Field label={t('Confirm passphrase')} error={confirm && pass !== confirm ? 'Does not match' : undefined}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>
-            <p className="hint">{t('Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Tabs does not store it.')}</p>
+            <p className="hint">{t('Keep this passphrase safe. Without it, a restore on a new computer cannot open the backup. Tabs does not store it.')}</p>
           </>
         )}
         <Field label={t('How often')}>

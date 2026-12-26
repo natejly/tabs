@@ -5,17 +5,13 @@ import { actionOf, pillOf, reachWords, safeExternal, type CardAction, type CardS
 import { Banner, Button, askConfirm } from '../../ui'
 import { t } from '../../../../shared/i18n'
 import { AppIcon } from './AppIcon'
-import { AppDetail } from './AppDetail'
+import { AppDetail, Back } from './AppDetail'
 
-/**
- * The card opened in place: header, status, the one action, Disconnect and the docs link. INT-5b replaces this with the full detail (Access, Available to, grouped tools, scopes).
- * A card with changed tools opens the existing Apps detail instead, which holds the accept-changes flow.
- */
+/** A catalog service opened in place: status, the one action, Disconnect and the docs link; once connected, its app page with the same buttons. */
 export function IntegrationStub({ item, row, state, busy, onBack, onAction, onChanged }: { item: IntegrationItem; row?: AppRow; state: CardState; busy: boolean; onBack(): void; onAction(a: CardAction): void; onChanged(): void }) {
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
-  if (state === 'review' && row) return <AppDetail row={row} onBack={onBack} onChanged={onChanged} />
   const pill = pillOf(state, item)
   const act = actionOf(state)
   const connected = item.state === 'connected'
@@ -30,24 +26,33 @@ export function IntegrationStub({ item, row, state, busy, onBack, onAction, onCh
       onChanged()
     } catch (e) { setErr(errText(e)) } finally { setWorking(false) }
   }
+  const actions = (
+    <>
+      {act && state !== 'review' && <Button variant="primary" disabled={busy || working} loading={busy} onClick={() => onAction(act.action)}>{act.label}</Button>}
+      {connected && <Button variant="danger" disabled={busy || working} loading={working} onClick={() => void disconnect()}>{t('Disconnect')}</Button>}
+      {docs && <Button type="button" onClick={() => void window.desktop.openExternal(docs)}>{t('Open help')}</Button>}
+    </>
+  )
+  const notes = (
+    <>
+      {state === 'unreachable' && <p className="hint" role="status">{t('Last try: {why}.', { why: reachWords(row?.reachClass) })}</p>}
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {note && <Banner kind="info" onDismiss={() => setNote(null)}>{note}</Banner>}
+    </>
+  )
+  // A connected service is an app: its page holds the tool permissions and the accept-changes step, with this service's own Disconnect.
+  if (connected && row) return <AppDetail row={row} onBack={onBack} onChanged={onChanged} catalog={actions} extra={notes} />
   return (
     <div className="page">
-      <div className="row gap"><Button type="button" size="sm" icon="chevron" onClick={onBack}>{t('Back')}</Button></div>
+      <Back onBack={onBack} />
       <div className="row gap">
         <AppIcon icon={item.icon} name={item.name} homepage={item.homepage} />
         <div className="stack grow"><strong>{item.name}</strong><span className="hint">{item.description}</span></div>
         <span className={`badge ${pill.tone}`}>{pill.label}</span>{item.status === 'unverified' && <span className="badge">{t('Unverified')}</span>}
       </div>
-      {row?.account?.label && connected && <p className="hint">{t('Signed in as {label}', { label: row.account.label })}</p>}
-      {state === 'unreachable' && <p className="hint" role="status">{t('Last try: {why}.', { why: reachWords(row?.reachClass) })}</p>}
       {state === 'unavailable' && item.blocker && <p className="hint">{item.blocker}</p>}
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {note && <Banner kind="info" onDismiss={() => setNote(null)}>{note}</Banner>}
-      <div className="row gap wrap">
-        {act && <Button variant="primary" disabled={busy || working} loading={busy} onClick={() => onAction(act.action)}>{act.label}</Button>}
-        {connected && <Button variant="danger" disabled={busy || working} loading={working} onClick={() => void disconnect()}>{t('Disconnect')}</Button>}
-        {docs && <Button type="button" onClick={() => void window.desktop.openExternal(docs)}>{t('Open help')}</Button>}
-      </div>
+      {notes}
+      <div className="row gap wrap">{actions}</div>
     </div>
   )
 }

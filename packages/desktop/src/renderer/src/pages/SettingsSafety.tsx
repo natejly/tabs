@@ -20,28 +20,6 @@ import { t } from '../../../shared/i18n'
 const MODE_LABEL = Object.fromEntries(AUTONOMY.map((m) => [m.id, m.label])) as Record<Mode, string>
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
-function KillSwitch() {
-  const { halted, stopAll, resume } = useApp()
-  const [err, setErr] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const kill = async (fn: () => Promise<void>) => {
-    setErr(null); setBusy(true)
-    try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
-  }
-  return (
-    <div className="field" data-setting="health.kill-switch">
-      <div className="row gap-3">
-        <span className={`dot ${halted ? 'idle' : 'ok'}`} aria-hidden="true" />
-        <span className="grow item-title">{halted ? t('Stopped') : t('Running')}</span>
-        {halted
-          ? <Button disabled={busy} loading={busy} onClick={() => kill(resume)} variant="primary">{t('Resume')}</Button>
-          : <Button disabled={busy} loading={busy} onClick={() => kill(stopAll)} variant="danger">{t('Stop all')}</Button>}
-      </div>
-      {err && <div className="error-text" role="alert">{err}</div>}
-    </div>
-  )
-}
-
 function LocalExecution() {
   const [local, setLocal] = useState<PermissionLevel | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -93,15 +71,30 @@ function LocalExecution() {
 }
 
 
-/** Stop all Bots: its own card. */
-function StopAll() {
+/** Stop all Bots: one row with its status and button. */
+function KillSwitch() {
+  const { halted, stopAll, resume } = useApp()
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const kill = async (fn: () => Promise<void>) => {
+    setErr(null); setBusy(true)
+    try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
   return (
-    <Sec title={t('Stop everything')}>
-      <SettingRow label={t('Stop all Bots')} desc={t('Also denies waiting approvals and pauses routines.')}>
-        <KillSwitch />
-      </SettingRow>
-    </Sec>
+    <SettingRow setting="health.kill-switch" label={t('Stop all Bots')} desc={t('Also denies waiting approvals and pauses routines.')}>
+      <span className={`dot ${halted ? 'idle' : 'ok'}`} aria-hidden="true" />
+      <span>{halted ? t('Stopped') : t('Running')}</span>
+      {halted
+        ? <Button disabled={busy} loading={busy} onClick={() => kill(resume)} variant="primary">{t('Resume')}</Button>
+        : <Button disabled={busy} loading={busy} onClick={() => kill(stopAll)} variant="danger">{t('Stop all')}</Button>}
+      {err && <span className="error-text" role="alert">{err}</span>}
+    </SettingRow>
   )
+}
+
+/** Its own card, so the emergency control stands apart (SETTINGS_PATHS.stopAll names it). */
+function StopAll() {
+  return <Sec title={t('Stop everything')}><KillSwitch /></Sec>
 }
 
 /** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules follow. */
@@ -166,7 +159,10 @@ export function ApprovalTuning({ save }: { save: Save }) {
         )}
         <LocalExecution />
       </Sec>
-      <Sec title={t('Your rules')}><AutoReview save={save} /></Sec>
+      <Sec title={t('Your rules')}>
+        <p className="hint">{t('Checked whenever Tabs decides whether to ask you. A Bot set to run everything without asking skips them.')}</p>
+        <AutoReview save={save} />
+      </Sec>
     </>
   )
 }
@@ -200,7 +196,7 @@ function ApprovalSection({ save }: { save: Save }) {
     <>
       <p className="hint">{t('How each kind of action is handled. Changing one by hand makes the level Custom.')}</p>
       {SURFACES.map((s: Surface) => (
-        <SettingRow key={s} setting={`autonomy.mode.${s}`} label={SURFACE_TITLES[s]}>
+        <SettingRow key={s} setting={`autonomy.mode.${s}`} label={s === 'box_shell' ? t('Run a command on the Bot\'s computer') : SURFACE_TITLES[s]}>
           {(id) => (
             <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ autonomyOverride: true, approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
               {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>{t('Unknown ({v0})', { v0: settings.approvalModes[s] })}</option>}
@@ -261,7 +257,7 @@ function RuleList({ setting, title, rules, onChange }: { setting: string; title:
   return (
     <div className="stack gap" data-setting={setting}>
       <div className="row gap"><span className="grow item-title">{title}</span><span className="hint tnum">{rules.length}/{AUTO_REVIEW_LIMITS.maxRules}</span></div>
-      <span className="hint">{t('Write a rule in plain words, one per line.')}</span>
+      <span className="hint">{t('Write one rule at a time, in plain words.')}</span>
       {rules.length > 0 && (
         <ul className="plain">
           {rules.map((r, i) => (

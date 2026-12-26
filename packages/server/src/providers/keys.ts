@@ -27,8 +27,8 @@ export type CliChatStatus = Pick<CursorStatus, 'models' | 'enabled' | 'state' | 
 const cliStatus: Partial<Record<CliChatProvider, (ctx: Ctx) => Promise<CliChatStatus>>> = {}
 export const setCliChatStatus = (p: CliChatProvider, fn: (ctx: Ctx) => Promise<CliChatStatus>): void => { cliStatus[p] = fn }
 const CLI_CHAT: Record<CliChatProvider, { name: string; skip: string; sample: ModelInfo; off: string; missing: string; signedOut: string }> = {
-  cursor: { name: 'Cursor', skip: 'auto', sample: { id: 'cursor:auto', label: 'Auto' }, off: 'Cursor is off: turn it on in Settings > Connections > Apps', missing: 'Cursor is not installed', signedOut: 'Cursor is not signed in: run cursor-agent login in Terminal' },
-  grok: { name: 'Grok', skip: 'default', sample: { id: 'grok:default', label: 'Default' }, off: 'Grok is off: turn it on in Settings > Connections > Apps', missing: 'The grok CLI is not installed', signedOut: 'Grok is not signed in: run grok login in Terminal' },
+  cursor: { name: 'Cursor', skip: 'auto', sample: { id: 'cursor:auto', label: 'Auto' }, off: 'Cursor is off: turn it on in Settings > Connections', missing: 'Cursor is not installed', signedOut: 'Cursor is not signed in: run cursor-agent login in Terminal' },
+  grok: { name: 'Grok', skip: 'default', sample: { id: 'grok:default', label: 'Default' }, off: 'Grok is off: turn it on in Settings > Connections', missing: 'The grok CLI is not installed', signedOut: 'Grok is not signed in: run grok login in Terminal' },
 }
 const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim().slice(0, 140)
 

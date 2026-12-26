@@ -10,23 +10,21 @@ test('the "Allow bypass-permissions coding sessions" switch is off by default an
   await page.locator('.rail').waitFor()
   const open = async () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Apps')
-    await page.getByRole('button', { name: /Claude Code/ }).click()
+    await openSettingsPage(page, 'Coding')
     return page.getByRole('combobox', { name: 'Allow bypass-permissions coding sessions' })
   }
   let sel = await open()
   await expect(sel).toBeVisible()
   await expect(sel).toHaveValue('off')
   await sel.selectOption('on')
-  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Turn on' }).click() // saved by itself once confirmed
+  await expect(sel).toHaveValue('on')
   await page.reload()
   await page.locator('.rail').waitFor()
   sel = await open()
   await expect(sel).toHaveValue('on')
   await sel.selectOption('off') // leave the shared test server as it was
-  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(sel).toHaveValue('off')
 })
 
 type Post = { path: string; body: unknown }

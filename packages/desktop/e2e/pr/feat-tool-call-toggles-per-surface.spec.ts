@@ -6,17 +6,17 @@ import { join } from 'node:path'
 import { openSettingsPage } from '../settingsNav'
 import { openSessions } from '../stage'
 
-// Settings > General > Appearance > "Bot chats" and "Coding sessions" each have a Show tool calls switch: off hides tool rows on that surface only; replies, owner messages, approvals and the working line stay.
+// Settings > Chat has one tool-call row per surface (All / Failures only / Hidden): Hidden hides tool rows on that surface only; replies, owner messages, approvals and the working line stay.
 // Bot chat: the scripted fake model runs real tools. Coding session: stubbed session routes (the fake Claude engine never calls a tool), as feat-cc-rewind does.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
-const BOT = 'Show tool calls in Bot chats', CODE = 'Show tool calls in coding sessions'
+const BOT = 'Tool calls in Bot chats', CODE = 'Tool calls in coding sessions'
+const choice = (page: Page, name: string, option: string) => page.getByRole('radiogroup', { name }).getByRole('radio', { name: option })
 const toggle = async (page: Page, on: boolean, name = BOT) => {
-  await openSettingsPage(page, 'General')
-  const sw = page.getByRole('switch', { name })
-  await expect(sw).toBeVisible()
-  if ((await sw.getAttribute('aria-checked')) !== String(on)) await sw.click()
-  await expect(sw).toHaveAttribute('aria-checked', String(on))
+  await openSettingsPage(page, 'Chat')
+  const pick = choice(page, name, on ? 'All' : 'Hidden')
+  await pick.click()
+  await expect(pick).toHaveAttribute('aria-checked', 'true')
 }
 const put = (env: { url: string; token: string }, body: Record<string, boolean>) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
 const setViaApi = (env: { url: string; token: string }, on: boolean) => put(env, { showCodeToolCalls: on })
@@ -41,9 +41,9 @@ test('Bot chat: tool rows hide and return live, text and approval stay, the work
   const tools = page.locator('.bot-fold')
 
   await test.step('default: on, and the tool rows show', async () => {
-    await openSettingsPage(page, 'General')
-    await expect(page.getByRole('switch', { name: BOT })).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByRole('switch', { name: CODE })).toHaveAttribute('aria-checked', 'true')
+    await openSettingsPage(page, 'Chat')
+    await expect(choice(page, BOT, 'All')).toHaveAttribute('aria-checked', 'true')
+    await expect(choice(page, CODE, 'All')).toHaveAttribute('aria-checked', 'true')
     await openBotChat(page, name)
     await say('hidetools quick')
     await expect(page.getByText('Hide tools quick finished.')).toBeVisible({ timeout: 30_000 })
@@ -198,18 +198,18 @@ test('Coding session: a pending approval stays when tool rows are hidden', async
   await expect(card.getByRole('button', { name: /^Approve|^Allow/ }).first()).toBeEnabled()
 })
 
-test('Settings: the two switches are independent and an old showToolCalls value seeds both', async ({ page, env }) => {
+test('Settings: the two rows are independent and an old showToolCalls value seeds both', async ({ page, env }) => {
   test.setTimeout(120_000)
   const get = async () => (await (await fetch(`${env.url}/api/settings`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as Record<string, unknown>
-  const state = async (name: string) => page.getByRole('switch', { name }).getAttribute('aria-checked')
+  const hidden = async (name: string) => choice(page, name, 'Hidden').getAttribute('aria-checked')
   await test.step('Bot off leaves coding on, and the reverse', async () => {
     await toggle(page, false, BOT)
-    expect(await state(CODE)).toBe('true')
+    expect(await hidden(CODE)).toBe('false')
     await expect.poll(async () => (await get()).showBotToolCalls).toBe(false)
     expect((await get()).showCodeToolCalls).toBe(true)
     await toggle(page, true, BOT)
     await toggle(page, false, CODE)
-    expect(await state(BOT)).toBe('true')
+    expect(await hidden(BOT)).toBe('false')
     await expect.poll(async () => (await get()).showCodeToolCalls).toBe(false)
     expect((await get()).showBotToolCalls).toBe(true)
     await toggle(page, true, CODE)
@@ -226,11 +226,9 @@ test('Settings: the two switches are independent and an old showToolCalls value 
     expect(s.showCodeToolCalls).toBe(false)
     await page.reload()
     await page.locator('.rail').waitFor()
-    await openSettingsPage(page, 'General')
-    await expect(page.getByRole('heading', { name: 'Bot chats' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Coding sessions' })).toBeVisible()
-    expect(await state(BOT)).toBe('false')
-    expect(await state(CODE)).toBe('false')
+    await openSettingsPage(page, 'Chat')
+    expect(await hidden(BOT)).toBe('true')
+    expect(await hidden(CODE)).toBe('true')
   })
 })
 

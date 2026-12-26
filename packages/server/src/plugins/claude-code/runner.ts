@@ -1460,7 +1460,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const off = agentOff(ctx)
     const owned = !eng && !remote && originOf(s) === 'user' ? applyProjectMcp(ctx, s, Object.fromEntries(Object.entries({ ...plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) }).filter(([n]) => !off.has(n)))) : undefined // the session's own MCP config (owner-only option) rides the same 0600 file; an agent server the owner switched off stays out
     const shared0 = remote || (eng && s.engine !== 'codex') ? { servers: {}, deny: [] } : forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t))
-    const shared = { ...shared0, servers: applyProjectMcp(ctx, s, shared0.servers) ?? shared0.servers } // a project's switched-off servers go from the shared ones too // the servers the owner approved in Settings > Tools (Claude Code and Codex; off unless sharing is on)
+    const shared = { ...shared0, servers: applyProjectMcp(ctx, s, shared0.servers) ?? shared0.servers } // a project's switched-off servers go from the shared ones too // the servers the owner approved in Settings > Connections (Claude Code and Codex; off unless sharing is on)
     const servers = remote ? remoteServers(ctx, s.id) : { ...owned, ...shared.servers, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only), the shared ones, plus this session's own browser host
     const mcpFile = !eng && (owned && Object.keys(owned).length || Object.keys(shared.servers).length) ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
@@ -1833,7 +1833,7 @@ function startsAway(ctx: Ctx, o: { machineId?: string; repoId: string; scratch?:
   } catch { return false } // the real resolution below says why
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
-  { const r0 = !o.machineId && !o.resume && !o.scratch && !o.delegatedBy ? repoOf(ctx, o.repoId) : undefined; const pick = r0 ? balanced(ctx, r0) : undefined; if (pick) { o = { ...o, repoId: pick.repo.id, machineId: pick.machineId }; ctx.audit.log('claude_code_load_balanced', o.agentId, { repo: pick.repo.label, machine: pick.machineId }) } } // Settings > Devices > Load balancing (balance.ts)
+  { const r0 = !o.machineId && !o.resume && !o.scratch && !o.delegatedBy ? repoOf(ctx, o.repoId) : undefined; const pick = r0 ? balanced(ctx, r0) : undefined; if (pick) { o = { ...o, repoId: pick.repo.id, machineId: pick.machineId }; ctx.audit.log('claude_code_load_balanced', o.agentId, { repo: pick.repo.label, machine: pick.machineId }) } } // Settings > Serving > Load balancing (balance.ts)
   const engine = o.engine ?? pickEngine(ctx, o.agentId, { remote: startsAway(ctx, o) }) // throws when the chosen engine is not available (on another computer: when its plugin is off)
   const autoCompactAt = ctx.settings.get().codeAutoCompact || undefined // the owner's auto-compact threshold, unless the start named its own
   let start: ReturnType<typeof startModel>

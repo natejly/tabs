@@ -1258,7 +1258,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .pro-row:first-of-type { border-top: 0; }
 
 /* legacy token aliases so un-migrated components keep resolving old names (remove once migrated) */
-:root { --bg-elev: var(--surface); --bg-hover: var(--surface-hover); --text-dim: var(--text-3); --accent-text: var(--accent-fg); --radius: var(--radius-lg); }
+:root { --bg-elev: var(--surface); --bg-hover: var(--surface-hover); --text-dim: var(--text-3); --radius: var(--radius-lg); }
 
 
 /* ===== bean rowers (ported from docs/branding/boathouse-bean-rowers.html) ===== */
@@ -1420,6 +1420,8 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .sec:not([data-more]):not(:has(> :not(.sec-title))) { display: none; } /* a plugin section whose rows have not loaded (or never will here) */
 .sec { display: flex; flex-direction: column; gap: var(--s-5); scroll-margin-top: var(--s-6); }
 .sec-title { font-size: var(--t-17); line-height: var(--lh-4); font-weight: 600; letter-spacing: 0; }
+.kb-when:placeholder-shown:not(:hover):not(:focus) { background: none; border-color: transparent; } /* 90 empty boxes in a column hid the shortcuts beside them */
+.apps-groups .sec-title { font-size: var(--t-15); line-height: var(--lh-3); } /* Settings > Connections: the size every other page's groups use */
 .rail-dot { position: absolute; right: 6px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); } /* unread */
 .rail-dot.needs-you { background: var(--warn); }
 .rail-dot.live { background: var(--st-working); }
@@ -2763,7 +2765,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .u-track { flex: 1; height: 8px; border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; display: flex; min-width: 40px; }
 .u-track.short { flex: none; width: 96px; }
 .u-track > span { display: block; height: 100%; background: var(--info); }
-.u-track > span.main, .u-key.main { background: var(--info); } .u-track > span.bg, .u-key.bg { background: var(--text-3); }
+.u-track > span.fore, .u-key.fore { background: var(--info); } .u-track > span.bg, .u-key.bg { background: var(--text-3); }
 .u-share { width: 36px; flex: none; text-align: right; font-size: var(--t-12); }
 .u-aside { width: 118px; flex: none; font-size: var(--t-12); }
 .u-legend { font-size: var(--t-12); text-transform: none; letter-spacing: 0; font-weight: 400; display: inline-flex; gap: var(--s-3); align-items: center; }

@@ -1,12 +1,12 @@
 import { expect, test, SHOWN_CHAT } from '../fixtures'
-import { openSettingsPage, openUsage, PAGE_LABELS } from '../settingsNav'
+import { openSettingsPage, PAGE_LABELS } from '../settingsNav'
 const S = '/Users/natejly/.claude/jobs/76d3286d/tmp/shots'
 const composer = (page: import('@playwright/test').Page) => page.getByRole('textbox', { name: 'Message' })
 const settings = async (page: import('@playwright/test').Page, name?: string) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   if (name) await goto(page, name)
 }
-export const goto = (page: import('@playwright/test').Page, name: string) => (name.toLowerCase() === 'usage' ? openUsage(page) : openSettingsPage(page, name)) // Usage is the See usage view on Models now
+export const goto = openSettingsPage
 
 test('chat reply then Usage Details shows payer labels; Models and Usage reachable without Dev mode', async ({ page }) => {
   await page.locator('.rail-bot, .rail-row[data-id]').first().click()

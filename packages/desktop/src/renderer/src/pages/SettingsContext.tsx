@@ -110,7 +110,7 @@ export function ContextPage({ save }: { save: Save }) {
   const reset = (id: string) => api.updateAgent(id, { context: {} }).then(refreshAgents).catch((e) => setErr(errText(e)))
   return (
     <Sec title={t('Context')}>
-      <SettingRow setting="context.tree" label={t('Conversation tree')} desc={t('Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.')}>
+      <SettingRow setting="context.tree" label={t('Conversation tree')} desc={t('Summarize older messages. On by default for non-Claude models.')}>
         <Switch checked={settings.loop.ctxtree ?? treeDefault} label={t('Conversation tree')} onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </SettingRow>
       <ContextFields tagged value={global} onChange={(v) => save(toPatch(settings, v))} />

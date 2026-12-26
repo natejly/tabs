@@ -13,15 +13,11 @@ test('Settings, Browser shows without Dev mode: import card, passwords, history,
   if (await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))) await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Dev mode off
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-dev'))
   await openSettingsPage(page, 'browser')
-  const sec = page.getByRole('region', { name: 'Browser', exact: true })
+  const sec = page.getByRole('region', { name: 'Import from Chrome', exact: true })
   await sec.scrollIntoViewIfNeeded()
-  await expect(sec.getByRole('heading', { name: 'Import from Chrome' })).toBeVisible()
   await expect(sec).toContainText('Nothing imported yet.')
-  await expect(sec.getByRole('heading', { name: 'Saved passwords' })).toBeVisible()
-  await expect(sec.getByRole('heading', { name: 'Browsing history' })).toBeVisible()
-  await expect(sec.getByRole('heading', { name: 'Shared with Bots' })).toBeVisible()
-  await expect(sec).toContainText('Nothing right now. Bots browse in their own browser and never touch yours.')
-  await expect(sec).not.toContainText('default browser') // the default-browser row was removed in 3d5b63c60
+  for (const name of ['Passwords and passkeys', 'Browsing history', 'Logins for Bots']) await expect(page.getByRole('region', { name, exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Logins for Bots', exact: true })).toContainText('Nothing right now.')
   await shot(page, `settings-browser-${size.width}-${theme}`)
   await sec.getByRole('button', { name: 'Import from Chrome…' }).click()
   const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })

@@ -11,7 +11,7 @@ import { t } from '../../../../shared/i18n'
 
 const HINT: Record<Tracker, string> = { github: 'owner/repo', gitlab: 'group/project', forgejo: 'owner/repo', azure: 'organization/project', linear: 'Team key, like ENG', jira: 'Project key, like ABC', gitcafe: 'owner/repo (read only)', tanstack: 'owner/repo' }
 
-/** Linear and Jira accounts (a key or token, kept sealed on this computer) and the places issues are read from. Unverified against real accounts. */
+/** Linear and Jira accounts (a key or token, kept sealed on this computer) and the places issues are read from. */
 function IssuesSettings() {
   const [c, setC] = useState<IssuesConfig | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -29,7 +29,7 @@ function IssuesSettings() {
   const ok = kind === 'jira' ? f.site.trim() && f.email.trim() && f.token.trim() : f.token.trim()
   return (
     <Sec title={t('Issue trackers')} setting="issues.accounts">
-      <p className="hint">{t('Issues of your coding projects (GitHub, GitLab, Forgejo, Azure DevOps) use the command line tools already signed in on this computer. Linear and Jira use a key or token saved here, sealed on disk, or a 1Password reference. GitCafe and TanStack Source use the host token saved under Source control. Unverified against real accounts.')}</p>
+      <p className="hint">{t('Where your coding issues come from. Linear and Jira need a key.')}</p>
       {err && <Banner kind="error">{err}</Banner>}
       {c.accounts.map((a) => (
         <SettingRow key={a.id} label={`${TRACKER_NAME[a.kind]}: ${a.label}`} desc={a.kind === 'jira' ? `${a.site} as ${a.email}` : t('API key saved')}>
@@ -49,7 +49,7 @@ function IssuesSettings() {
         )}
       </SettingRow>
       <h3 className="code-group" data-setting="issues.places">{t('Where issues are read from')}</h3>
-      <p className="hint">{t('Repositories of your coding projects are included on their own{v0}. Add a repository, a Linear team or a Jira project here to include more.', { v0: c.detected.length ? ` (${c.detected.length} found)` : '' })}</p>
+      <p className="hint">{t('Your coding projects are included already{v0}. Add others here.', { v0: c.detected.length ? ` (${c.detected.length} found)` : '' })}</p>
       {c.scopes.map((s) => (
         <SettingRow key={s.id} label={`${TRACKER_NAME[s.tracker]}: ${s.scope}`} desc={s.accountId ? c.accounts.find((a) => a.id === s.accountId)?.label : s.host}>
           {() => <Button size="sm" variant="secondary" onClick={() => run(issuesApi.removeScope(s.id))}>{t('Remove')}</Button>}
@@ -69,4 +69,4 @@ function IssuesSettings() {
   )
 }
 
-export const settingsPages: Record<string, SettingsBlock> = { issues: { page: 'connections', order: 52, more: true, Page: () => <IssuesSettings /> } }
+export const settingsPages: Record<string, SettingsBlock> = { issues: { page: 'coding', order: 52, /* the Coding page puts it inside its own More group */ Page: () => <IssuesSettings /> } }

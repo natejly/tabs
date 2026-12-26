@@ -28,21 +28,21 @@ test('General has no voice rows; Shortcuts has the quick entry shortcut and no v
   await expect(s.getByRole('switch', { name: 'Wake word' })).toHaveCount(0)
 })
 
-test('Models: Models before Connect; no Routines or Usage. Routines are on the Bot. Spending: Daily limits', async ({ page }) => {
+test('Models: Connect before the defaults; no Routines or spending. Routines are on the Bot', async ({ page }) => {
   await openSettingsPage(page, 'Models')
   const s = page.locator('.settings-page')
   await expect(s.getByRole('combobox', { name: 'Main model', exact: true })).toBeVisible()
   const heads = await s.locator('h2.sec-title').allTextContents()
   expect(heads.findIndex((h) => h.startsWith('Connect')), heads.join(' | ')).toBeGreaterThanOrEqual(0)
-  expect(heads.findIndex((h) => h === 'Models')).toBeLessThan(heads.findIndex((h) => h.startsWith('Connect'))) // Main and Background model sit on top
+  expect(heads.findIndex((h) => h.startsWith('Connect'))).toBeLessThan(heads.findIndex((h) => h === 'Defaults'))
   await expect(s.getByRole('heading', { name: /Routines/ })).toHaveCount(0)
-  await expect(s.getByRole('heading', { name: 'Spending' })).toBeVisible() // the daily limits are the Spending section here
+  await expect(s.getByRole('heading', { name: 'Spending' })).toHaveCount(0) // the daily limits are on Usage
   await openBotSettings(page, 'routines')
   await expect(page.getByTestId('bot-settings').getByRole('heading', { name: /Routines/ }).first()).toBeVisible()
   await expect(page.getByTestId('bot-settings').getByRole('combobox', { name: 'Main model', exact: true })).toHaveCount(0)
 })
 
-for (const [target, label] of [['settings:voice', 'Shortcuts'], ['settings:usage', 'Models'], ['settings:models', 'Models']] as const) {
+for (const [target, label] of [['settings:voice', 'Shortcuts'], ['settings:usage', 'Usage'], ['settings:models', 'Models']] as const) {
   test(`navigate ${target} opens ${label}`, async ({ page, env }) => {
     await open(page)
     await nav(env as never, target)

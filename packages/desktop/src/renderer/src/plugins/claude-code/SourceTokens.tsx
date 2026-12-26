@@ -18,11 +18,11 @@ function One({ h, on, done }: { h: HostView; on: boolean; done: (r: Hosts) => vo
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null)
   const run = (p: Promise<unknown>, after?: (r: unknown) => void) => { setMsg(null); p.then((r) => after?.(r)).catch((e) => setMsg({ bad: true, text: errText(e) })) }
   return (
-    <SettingRow label={`${h.label}${h.unverified ? ` (${t('unverified')})` : ''}`} desc={`${t(SOURCE[h.source])}${h.last4 ? ` ...${h.last4}` : ''}. ${h.signIn}`} block>
+    <SettingRow label={h.label} desc={`${t(SOURCE[h.source])}${h.last4 ? ` ...${h.last4}` : ''}. ${h.signIn}`} block>
       {() => (
         <div className="stack gap-2" data-testid={`source-token-${h.kind}`}>
           {msg && <Banner kind={msg.bad ? 'error' : 'info'}>{msg.text}</Banner>}
-          {h.email && <input className="input" aria-label={`${h.label} email`} placeholder={t('Atlassian email (leave empty for an access token)')} value={email} onChange={(e) => setEmail(e.target.value)} />}
+          {h.email && <input className="input" aria-label={`${h.label} email`} placeholder={t('Atlassian email (leave empty for an access token)')} style={{ width: 'min(100%, 360px)' }} value={email} onChange={(e) => setEmail(e.target.value)} />}
           <SecretSourceInput label={`${h.label} token`} value={token} onChange={setToken} input={(p) => <input className="input mono grow" type="password" autoComplete="off" aria-label={`${h.label} token`} placeholder={h.last4 ? `...${h.last4}` : t('Token')} value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />
           <div className="row gap">
             <Button size="sm" disabled={!on || !token.trim()} onClick={() => run(req<Hosts>('PUT', `/api/sourcecontrol/tokens/${h.kind}`, { token: token.trim(), ...(email.trim() ? { email: email.trim() } : {}) }), (r) => { setToken(''); done(r as Hosts) })}>{t('Save')}</Button>
@@ -36,8 +36,8 @@ function One({ h, on, done }: { h: HostView; on: boolean; done: (r: Hosts) => vo
 }
 
 /**
- * Settings > Connections > Source control > Tokens (source-control settings): a token per host, saved sealed on this computer, as a 1Password reference, or taken from the server environment. Shown only as its last four characters.
- * The tokens are the owner's: Bots never see them, every call goes through the server's fixed endpoint list, and each use is logged without the value. Off until the switch is on. Unverified for hosts with no real account tried here.
+ * A token per host, saved sealed on this computer, as a 1Password reference, or taken from the server environment. Shown only as its last four characters.
+ * The tokens are the owner's: Bots never see them, every call goes through the server's fixed endpoint list, and each use is logged without the value. Off until the switch is on.
  */
 export function SourceTokens({ reload }: { reload: () => Promise<void> }) {
   const [d, setD] = useState<Hosts | null>(null)
@@ -49,12 +49,12 @@ export function SourceTokens({ reload }: { reload: () => Promise<void> }) {
   return (
     <section className="stack gap-3" data-testid="source-tokens" data-setting="sourcecontrol.tokens">
       <h3 className="code-group">{t('Host tokens')}</h3>
-      <p className="hint">{t('For hosts with no command line tool (Bitbucket, GitCafe, TanStack Source, Cursor Origin) and for GitHub or GitLab when the command line is not signed in. Tokens belong to you: Bots never see them, and each use is logged without the value. Off by default. Unverified against real accounts.')}</p>
+      <p className="hint">{t('Keys for hosts without a command line tool. Bots never see them.')}</p>
       {err && <Banner kind="error">{err}</Banner>}
       <SettingRow label={t('Use saved host tokens')} desc={t('While off, no token is read or sent anywhere.')}>
         {() => <Switch label={t('Use saved host tokens')} checked={!!d?.enabled} onChange={flip} />}
       </SettingRow>
-      {d?.hosts.map((h) => <One key={h.kind} h={h} on={d.enabled} done={(r) => { setD(r); void reload() }} />)}
+      {d?.hosts.filter((h) => d.enabled || h.source === 'saved' || h.source === 'reference').map((h) => <One key={h.kind} h={h} on={d.enabled} done={(r) => { setD(r); void reload() }} />)}
     </section>
   )
 }

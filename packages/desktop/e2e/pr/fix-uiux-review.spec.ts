@@ -31,7 +31,7 @@ test('delete memory: removes at once and Undo puts it back', async ({ page, env 
 
 test('Usage: no Budget section, Limits present, hard-stop switch autosaves', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Models') // the caps are in its Spending section
+  await openSettingsPage(page, 'usage') // the caps are in its Spending section
   const s = page.locator('.settings-page')
   await expect(s.getByRole('heading', { name: 'Spending' })).toBeVisible()
   await expect(s.getByRole('heading', { name: 'Budget', exact: true })).toHaveCount(0)
