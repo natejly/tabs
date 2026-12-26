@@ -11,6 +11,7 @@ import { denyNonApp } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { instanceName } from '../../instance.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { age, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
 // Cycle with index.ts on purpose: both sides use each other only inside functions, never at load.
@@ -18,7 +19,7 @@ import { descendants, deviceIdOf, grantOf, revokeTree, rows, serveOrigin, sha, T
 
 interface PeerRec { id: string; name: string; platform?: Platform; /** Try order: the owner-given address first, then what the peer advertised. */ urls: string[]
   /** Our token for the peer, sealed. */ tokenSealed: string
-  /** The LOCAL device row the peer's token for us maps to: a call carrying it is that peer. */ linkRowId: string; main?: boolean; lastSeen?: number; info?: MeshServer }
+  /** The LOCAL device row the peer's token for us maps to: a call carrying it is that peer. */ linkRowId: string; /** It has proved itself once (linkproof.ts): an address that cannot is not it. */ proven?: true; main?: boolean; lastSeen?: number; info?: MeshServer }
 interface OutboxRec { id: string; peer: string; server: string; deviceId: string; tries: number }
 interface SelfRow { id: string; serverId?: string; main?: boolean }
 
@@ -93,6 +94,9 @@ async function selfServer(ctx: Ctx): Promise<MeshServer> {
   return { id: row.serverId, kind: 'server', name: instanceName(ctx.settings.get().instanceName), platform: process.platform as Platform, main: !!row.main, self: true, online: true, lastSeen: Date.now(), port, ...(tailnetIp ? { tailnetIp } : {}), ...(dns ? { magicDns: dns } : {}), addresses, computers }
 }
 
+/** Every address another computer can use for this server, best first. A linked server keeps them for when the one it was linked at stops working. */
+export const selfAddresses = async (ctx: Ctx): Promise<string[]> => advertised(await selfServer(ctx))
+
 /** What we know of an unreachable peer. */
 function offlineView(rec: PeerRec): MeshServer {
   const last = rec.info
@@ -101,13 +105,30 @@ function offlineView(rec: PeerRec): MeshServer {
 }
 const peerView = (info: MeshServer): MeshServer => ({ ...info, kind: 'server', self: false, online: true, addresses: info.addresses ?? [], computers: info.computers ?? [] })
 
-/** Calls a peer with our token: tries its addresses in order, ~3 s each; the first that answers at all wins (any status). */
+const proofs = new CtxWeakMap<Map<string, number>>() // `<peer> <url>` -> when that address last proved it is that peer
+const PROOF_MS = 60_000
+/** Calls a peer with our token: tries its addresses in order, ~3 s each; the first that proves it is that peer and answers at all wins (any status). The token goes to no other address. A peer that no longer knows the token reads as 401, like a revoked one. */
 async function peerCall(ctx: Ctx, rec: PeerRec, method: string, path: string, body?: unknown, ms = 3000): Promise<{ res: Response; url: string } | undefined> {
-  const token = open(ctx.cfg.dataRoot, rec.tokenSealed)
+  const token = open(ctx.cfg.dataRoot, rec.tokenSealed), known = proofs.get(ctx) ?? proofs.set(ctx, new Map()).get(ctx)!
+  let dropped: string | undefined, silent = false
   for (const u of rec.urls) {
-    try { return { url: u, res: await fetch(u + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(ms) }) } } catch { /* next address */ }
+    const key = `${rec.id} ${u}`
+    if (age(known.get(key) ?? 0) > PROOF_MS) {
+      const is = await askProof(u, token, ms)
+      if (is === 'unknown') dropped ??= u
+      if (is === 'down') silent = true
+      // A server from before the proof is taken only at the first address, and only by a link that never proved itself.
+      if (is !== 'yes' && !(is === 'old' && u === rec.urls[0] && !(peers(ctx).get(rec.id)?.proven ?? rec.proven))) continue
+      if (is === 'yes') {
+        known.set(key, Date.now())
+        const cur = peers(ctx).get(rec.id)
+        if (cur && !cur.proven) peers(ctx).put({ ...cur, proven: true })
+      }
+    }
+    try { return { url: u, res: await fetch(u + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(ms) }) } } catch { known.delete(key); silent = true /* next address */ }
   }
-  return undefined
+  // With an address silent the server may only be asleep, and the one that did not know the token another server: nothing is given up on that.
+  return dropped && !silent ? { url: dropped, res: Response.json({ error: 'unauthorized' }, { status: 401 }) } : undefined
 }
 
 // Background work (revoke notices, best-effort releases) is tracked so tests, and a clean shutdown, can wait for it.
@@ -126,7 +147,7 @@ const probes = new CtxWeakMap<Map<string, { at: number; info: MeshServer }>>()
 async function probe(ctx: Ctx, rec: PeerRec, fresh = false): Promise<MeshServer | undefined> {
   const cache = probes.get(ctx) ?? probes.set(ctx, new Map()).get(ctx)!
   const hit = cache.get(rec.id)
-  if (!fresh && hit && Date.now() - hit.at < 10_000) return hit.info
+  if (!fresh && hit && age(hit.at) < 10_000) return hit.info
   const r = await peerCall(ctx, rec, 'GET', '/api/mesh/self', undefined, 2000)
   if (!r) return undefined
   const info = r.res.ok ? await readJson<MeshServer>(r.res) : (await r.res.body?.cancel(), null)
@@ -142,8 +163,15 @@ function remember(ctx: Ctx, id: string, info: MeshServer): void {
   peers(ctx).put({ ...cur, name: info.name || cur.name, ...(info.platform ? { platform: info.platform } : {}), main: !!info.main, lastSeen: Date.now(), urls, info: { ...info, self: false } })
 }
 
-/** For the port tunnel (ports.ts): a linked server's name, addresses and our token for it, and whether a link row belongs to a linked server. */
-export const peerLink = (ctx: Ctx, id: string): { name: string; urls: string[]; token: string } | undefined => { const r = peers(ctx).get(id); return r ? { name: r.name, urls: r.urls, token: open(ctx.cfg.dataRoot, r.tokenSealed) } : undefined }
+/** For the port tunnel (ports.ts): an address that proved it is that linked server, what it answered to `path` there, and our token. The token goes to no other address. */
+export async function peerReach(ctx: Ctx, id: string, path: string): Promise<{ url: string; res: Response; token: string } | undefined> {
+  const rec = peers(ctx).get(id)
+  const r = rec && (await peerCall(ctx, rec, 'GET', path))
+  return rec && r ? { ...r, token: open(ctx.cfg.dataRoot, rec.tokenSealed) } : undefined
+}
+
+/** For the port tunnel: a linked server's name, and whether a link row belongs to a linked server. */
+export const peerLink = (ctx: Ctx, id: string): { name: string } | undefined => { const r = peers(ctx).get(id); return r ? { name: r.name } : undefined }
 export const isLinkRow = (ctx: Ctx, via: string): boolean => peers(ctx).list().some((x) => x.linkRowId === via)
 export const peerNames = (ctx: Ctx): { id: string; name: string }[] => peers(ctx).list().map((r) => ({ id: r.id, name: r.name }))
 
