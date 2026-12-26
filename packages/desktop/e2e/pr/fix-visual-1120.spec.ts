@@ -190,7 +190,7 @@ test('the start page attach strip does not move the composer', async ({ page, en
   const card = page.locator('[data-testid="ncs"] .ncs-card')
   await expect(card).toBeVisible(); await page.waitForTimeout(700)
   const before = await box(page, '[data-testid="ncs"] .ncs-card'), mid = await page.evaluate(() => { const p = document.querySelector('[data-testid="sessions-panel"]')!.closest('.stage-panel')!.getBoundingClientRect(); const c = document.querySelector('[data-testid="ncs"] .ncs-card')!.getBoundingClientRect(); return (c.top + c.height / 2 - p.top) / p.height })
-  expect(mid, `composer middle at ${(mid * 100).toFixed(0)}%`).toBeGreaterThan(0.1); expect(mid).toBeLessThan(0.6) // the start page anchors the card high, recent sessions below it (060dd3556, a23ad4717): near the top, not pinned to it
+  expect(mid, `composer middle at ${(mid * 100).toFixed(0)}%`).toBeGreaterThan(0.1); expect(mid).toBeLessThan(0.6) // the start page anchors the card high, recent sessions below it (7d293ad3a, 123f0d08a): near the top, not pinned to it
   await shot('start-before-attach')
   await page.locator('[data-testid="ncs"] input[type=file]').setInputFiles(join(process.cwd(), 'package.json'))
   await expect(page.getByTestId('ct-attach-strip')).toBeVisible(); await page.waitForTimeout(500)

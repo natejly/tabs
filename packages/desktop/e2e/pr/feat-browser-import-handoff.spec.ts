@@ -21,7 +21,7 @@ test('Settings, Browser shows without Dev mode: import card, passwords, history,
   await expect(sec.getByRole('heading', { name: 'Browsing history' })).toBeVisible()
   await expect(sec.getByRole('heading', { name: 'Shared with Bots' })).toBeVisible()
   await expect(sec).toContainText('Nothing right now. Bots browse in their own browser and never touch yours.')
-  await expect(sec).not.toContainText('default browser') // the default-browser row was removed in 270f53d05
+  await expect(sec).not.toContainText('default browser') // the default-browser row was removed in 3d5b63c60
   await shot(page, `settings-browser-${size.width}-${theme}`)
   await sec.getByRole('button', { name: 'Import from Chrome…' }).click()
   const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })

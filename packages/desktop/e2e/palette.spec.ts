@@ -75,7 +75,7 @@ test('⌘N commands: ArrowUp from the top wraps to the last command, scrolled in
   await page.keyboard.press('Escape')
 })
 
-test('⌘K opens the Open box like ⌘N (#1171, 270f53d05)', async ({ page }) => {
+test('⌘K opens the Open box like ⌘N (#1171, 3d5b63c60)', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+k')
   await expect(page.locator('.palette')).toHaveCount(1)
   await page.keyboard.press('Escape')

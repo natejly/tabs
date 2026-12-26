@@ -39,7 +39,7 @@ test('no job resolves its own model: the removed settings and the FAST table are
   }
   walk(root)
   assert.deepEqual(hits, [])
-  for (const f of ['plugins/activity/index.ts', 'plugins/steerack/ack.ts', 'plugins/memory/facts.ts', 'plugins/core/ctxindex.ts', 'plugins/optmem/optmem.ts', 'plugins/agents/botid.ts', 'plugins/crew/route.ts', 'plugins/meetings/assist.ts', 'plugins/meetings/model.ts', 'tools/task.ts', 'automode.ts', 'decisions.ts', 'approvals.ts']) // loop.ts is not listed: 6b2dca42e (mid-turn messages) removed its only lowModel use
+  for (const f of ['plugins/activity/index.ts', 'plugins/steerack/ack.ts', 'plugins/memory/facts.ts', 'plugins/core/ctxindex.ts', 'plugins/optmem/optmem.ts', 'plugins/agents/botid.ts', 'plugins/crew/route.ts', 'plugins/meetings/assist.ts', 'plugins/meetings/model.ts', 'tools/task.ts', 'automode.ts', 'decisions.ts', 'approvals.ts']) // loop.ts is not listed: 2fce0cb89 (mid-turn messages) removed its only lowModel use
     assert.match(fs.readFileSync(path.join(root, f), 'utf8'), /lowModel\(/, f)
 })
 

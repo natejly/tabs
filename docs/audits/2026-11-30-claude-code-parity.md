@@ -364,7 +364,7 @@ What is left, and why:
 | C22 | Partial | Partial | **Full** | `parity C22` (parity.test.ts:1148); start option and controls menu |
 | C24 | Partial | Partial | **Full** | `parity C24` (parity.test.ts:1153); per-session env; credential-like and Tabs's own names refused |
 | C26 | Full | Partial | **Full** | `parity C26` (parity.test.ts:1167); the CLI path field is outside Dev mode now |
-| C27 | Full | Partial | **Partial** | `parity C27` (parity.test.ts:1176); the Claude login only, with extra accounts: API-key auth was removed from build on purpose (7a1a93e3b) |
+| C27 | Full | Partial | **Partial** | `parity C27` (parity.test.ts:1176); the Claude login only, with extra accounts: API-key auth was removed from build on purpose (acacccc37) |
 | C29 | Partial | Partial | **Full** | `parity C29` (parity.test.ts:1200); debug option and a debug log view in Details |
 | C30 | Missing | Partial | **Full** | `parity C30` (parity.test.ts:1210); start option and controls menu |
 | C39 | Full | Partial | **Full** | `parity C39` (parity.test.ts:1271); the Session terminal select and its hint are outside Dev mode |

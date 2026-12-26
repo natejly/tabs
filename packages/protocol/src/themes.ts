@@ -76,7 +76,7 @@ export function currentThemeId(v: string): string {
   return Object.hasOwn(RENAMED_THEMES, id) ? pre + RENAMED_THEMES[id] : v
 }
 export const themeById = (id: string): ThemeDef => { const now = currentThemeId(id); return THEMES.find((t) => t.id === now) ?? custom.find((t) => t.id === now) ?? THEMES[0] }
-/** Ids that were once valid theme settings but are gone: none now (the trimmed set of b6f7b575e is restored), so an old client's whole-object PUT never needs coercing. */
+/** Ids that were once valid theme settings but are gone: none now (the trimmed set of 0ca78c202 is restored), so an old client's whole-object PUT never needs coercing. */
 export const REMOVED_THEMES: string[] = []
 /** A stored theme setting (any era) -> a theme id: a known id stays, 'system' -> the OS appearance (`osDark`), unknown -> dark. */
 export function migrateTheme(stored: unknown, osDark: boolean): ThemeId {

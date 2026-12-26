@@ -28,7 +28,7 @@ const legacyOffGrid = new Set([
   'padding: 3px 10px',
   'padding: 14px 16px', // the plan card (#918)
   'margin-top: -6px', // a closed plan-card disclosure cancels the 6px flex gap above it
-  'margin: var(--s-1) 0 0 14px', // the tool-group connector rail sits under the 14px leading icon (41f02c89)
+  'margin: var(--s-1) 0 0 14px', // the tool-group connector rail sits under the 14px leading icon (b31d9a89)
 ])
 
 test('padding, margin and gap px values sit on the 4px grid', () => {
