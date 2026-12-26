@@ -28,7 +28,7 @@ test('UI_GUIDE says when to draw, and names no search step', () => {
 })
 
 test('worked examples parse with zero warnings', () => {
-  assert.equal(EXAMPLES.length, 2)
+  assert.equal(EXAMPLES.length, 4)
   for (const e of EXAMPLES) {
     assert.ok(doc.includes(e.src))
     const r = parseBui(e.src, { complete: true })
