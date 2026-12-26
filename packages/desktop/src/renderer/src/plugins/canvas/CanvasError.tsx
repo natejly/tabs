@@ -11,7 +11,7 @@ export function CanvasError({ id, version, error }: { id: string; version: numbe
   return (
     <div className="canvas-error" role="status">
       <Icon name="warn" size={13} />
-      <span className="truncate grow" title={first}>{first}</span>
+      <span className="canvas-error-text grow">{first}</span>
       <Button size="sm" onClick={() => void askToFix(app, id, version, error)}>{t('Ask Bot to fix')}</Button>
     </div>
   )

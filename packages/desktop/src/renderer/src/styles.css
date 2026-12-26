@@ -2211,6 +2211,7 @@ body:has(.ov) { background: transparent; }
 .canvas-card-head { display: flex; align-items: center; gap: var(--s-2); padding: 4px 8px; min-height: 28px; font-size: var(--t-13); color: var(--text-2); border-bottom: var(--hairline) solid var(--border); min-width: 0; }
 /* A canvas page that reported an error: its first line and Ask Bot to fix, above the frame. */
 .canvas-error { display: flex; align-items: center; gap: var(--s-2); flex: none; min-width: 0; padding: 4px 8px; font-size: var(--t-13); color: var(--text); border-bottom: var(--hairline) solid var(--border); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.canvas-error-text { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .canvas-error > svg { flex: none; color: var(--bad); }
 .canvas-error > button { flex: none; }
 .resizable-embed { position: relative; max-width: 100%; min-width: 0; }
