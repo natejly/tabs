@@ -16,6 +16,7 @@ import { addWorktree, git, mergeBase, removeWorktree, resolveBase, worktreeParen
 import { admit, assertRunning, defaultBranch, LOW_MEMORY_PCT, env as runnerEnv, liveRec, save, settled, startSession, stop } from './runner.js'
 import { getProfile } from './profiles.js'
 import { resolveShip } from './ship.js'
+import { copiedLine, copyIncluded } from './wtinclude.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, type Rec } from './store.js'
 
 /**
@@ -340,6 +341,7 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
   const undo = async (): Promise<boolean> => removeWorktree(repo.path, made.path, forkId).then(() => git(repo.path, ['branch', '-d', made.branch])).then(() => true, () => false) // plain, unforced: git refuses anything it could lose
   try {
     if (ckpt) await restoreTree(made.path, head, ckpt)
+    const included = by.origin === 'user' && !src.tainted ? await copyIncluded(repo.path, made.path).then(copiedLine, () => undefined) : undefined
     const base: { base: string; sha?: string; hasOrigin: boolean } = src.ship?.base ? { base: src.ship.base, ...(src.ship.baseSha ? { sha: src.ship.baseSha } : {}), hasOrigin: src.ship.mode === 'pr' || !/no origin/i.test(src.ship.why ?? '') } : await resolveBase(repo.path, repo.base)
     const ship = await resolveShip({ freshBranch: true, hasOrigin: base.hasOrigin, base: base.base, baseSha: base.sha, cwd: made.path, forge: repo.forge }) // never authorised: a push from the fork asks the owner
     // Codex to Codex, from the current state of an idle session: Codex's own thread/fork copies the real history (reused from #1081's adopt path), so no digest is needed. A turn fork cannot use it (the thread has no checkpoint), and neither can another engine.
@@ -351,6 +353,7 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
     const first = native ? `${NATIVE_FORK}${rec.branch ? ` The new branch is ${rec.branch} in ${made.path}.` : ''}\n\n${taskLine(to.prompt, 'fork', { origin: by.origin, name: by.parent?.name })}${ship.mode && by.origin !== 'user' ? `\n\n${contractFor(ship, made.branch)}` : ''}` : digest.text // a thread that is resumed gets no contract from the runner, so it rides here
     await startSession(ctx, rec, first, { from: 'system' })
     addEvent(ctx, rec.id, { kind: 'note', text: `Forked from "${src.title}" (session ${src.id}) ${o.turn !== undefined ? `at the end of turn ${o.turn}` : 'at its current commit'}; ${digest.entries} transcript entries in the digest${digest.omitted ? `, ${digest.omitted} left out` : ''}. It works in its own worktree.`, from: 'system' })
+    if (included) addEvent(ctx, rec.id, { kind: 'note', text: included, from: 'system' })
     addEvent(ctx, src.id, { kind: 'note', text: `Forked into session ${rec.id} (${CODE_ENGINE_LABELS[to.engine]}).`, from: 'system' })
     return sessions(ctx).get(rec.id) ?? rec
   } catch (e) { const clean = await undo(); throw clean ? e : new HttpError(e instanceof HttpError ? e.status : 409, `${errMsg(e)} The new worktree ${made.path} (branch ${made.branch}) was left in place because git would not remove it; remove it yourself or open it.`) }

@@ -2,6 +2,7 @@ import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE,
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
+import { ActionsField } from './ActionsField'
 import { codeApi } from './api'
 import { PermissionDefaultField } from './PermissionDefaultField'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
@@ -111,7 +112,7 @@ function ScriptsField({ r }: { r: CodeRepo }) {
   return <Field label={t('Automatic commands')}>
     {() => <div className="stack gap-2">
       {v.automatic.map((a) => <div key={a.name} className="stack gap-1"><code>{a.name}: {a.command}</code><span className="hint">{a.approved ? t('Approved') : t('Not approved: it will not run by itself')}</span></div>)}
-      <span className="hint">{t('From .tabs/project.json. Only the exact commands you approved run by themselves; a changed command waits for you here. Running one by hand is unaffected.')}</span>
+      <span className="hint">{t('From .tabs/project.json or t3.json. Only the exact commands you approved run by themselves; a changed command waits for you here. Running one by hand is unaffected.')}</span>
       {todo && <div className="row gap-2"><Button onClick={() => { setErr(''); codeApi.approveScripts(r.id).then(setV).catch((e) => setErr(errText(e))) }}>{t('Approve changed commands')}</Button></div>}
       {err && <Banner kind="error">{err}</Banner>}
     </div>}
@@ -193,10 +194,11 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
         {(id) => <><select id={id} value={r.gitHooks ? 'on' : 'off'} onChange={(e) => patch({ gitHooks: e.target.value === 'on' })}><option value="off">{t('Skip hooks (default)')}</option><option value="on">{t('Run the repo\'s git hooks')}</option></select><span className="hint">{t('Applies to the Commit and Push buttons in a coding session\'s tab. A hook a worker wrote runs as you, so leave it off unless you rely on one.')}</span></>}
       </Field>}
       {!plain && <Field label={t('Project file scripts')}>
-        {(id) => <><select id={id} value={r.projectScripts ? 'on' : 'off'} onChange={(e) => patch({ projectScripts: e.target.value === 'on' })}><option value="off">{t('Run only when I click (default)')}</option><option value="on">{t('Also run setup and settle actions by themselves')}</option></select><span className="hint">{t('Actions come from .tabs/project.json in this project\'s folder. With this on, actions marked runOnWorktreeCreate run when you start a task in a new worktree, and runOnSettle ones when it finishes. Output appears in the session. Bot-started and untrusted sessions never run them.')}</span></>}
+        {(id) => <><select id={id} value={r.projectScripts ? 'on' : 'off'} onChange={(e) => patch({ projectScripts: e.target.value === 'on' })}><option value="off">{t('Run only when I click (default)')}</option><option value="on">{t('Also run setup and settle actions by themselves')}</option></select><span className="hint">{t('Actions come from .tabs/project.json (or t3.json) in this project\'s folder. With this on, actions marked runOnWorktreeCreate run when you start a task in a new worktree, and runOnSettle ones when it finishes. Output appears in the session. Bot-started and untrusted sessions never run them.')}</span></>}
       </Field>}
       {!plain && r.projectScripts && <ScriptsField r={r} />}
       {!plain && <LayoutField r={r} />}
+      {!r.machineId && <ActionsField r={r} patch={patch} />}
       <RepositoriesField r={r} />
       <Field label={t('Trust this project')}>
         {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">{t('Not trusted (default)')}</option><option value="on">{t('Trusted: new sessions start in Auto')}</option></select><span className="hint">{t('Sessions you start here run on their own and ask when a step is risky. Permissions for new coding sessions, if set, wins. You can still pick another mode per session.')}</span></>}

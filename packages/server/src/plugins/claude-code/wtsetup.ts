@@ -6,6 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import { git } from './git.js'
+import { rootSparseFolders } from './rootfile.js'
 
 /**
  * Staged progress for making a worktree (`worktreeSetup`): check the project, fetch the base, check out, submodules, sparse checkout, start the agent.
@@ -49,7 +50,7 @@ export function setupRoutes(app: Hono, ctx: Ctx, denyNonOwner: (c: Context) => R
   app.get('/api/claude-code/setup/:id', (c) => {
     const no = denyNonOwner(c); if (no) return no
     const run = all(ctx).get(c.req.param('id'))
-    return run ? c.json(viewOf(run)) : c.json({ error: 'No such setup' }, 404)
+    return c.json(run ? viewOf(run) : null) // null: polled from the moment a start is sent, before any setup exists
   })
   app.post('/api/claude-code/setup/:id/cancel', (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -79,14 +80,17 @@ export function queueSetupActions(names: string[], setup: Setup, waiting: string
 }
 
 /** Submodules and sparse checkout for a worktree just made at `dir`. Each is a stage the New tab shows; both are skipped when the repo has neither. */
-export async function prepareWorktree(repo: Pick<CodeRepo, 'sparsePaths'>, mode: 'recursive' | 'top' | 'skip', dir: string, setup: Setup): Promise<void> {
+export async function prepareWorktree(repo: Pick<CodeRepo, 'sparsePaths'> & { path?: string }, mode: 'recursive' | 'top' | 'skip', dir: string, setup: Setup): Promise<void> {
   if (mode !== 'skip' && fs.existsSync(path.join(dir, '.gitmodules'))) {
     setup.stage('submodules', `git submodule update --init${mode === 'recursive' ? ' --recursive' : ''}`)
     await git(dir, mode === 'recursive' ? ['submodule', 'update', '--init', '--recursive'] : ['submodule', 'update', '--init'], { timeout: 600_000, signal: setup.signal })
   } else setup.skip('submodules')
-  const sparse = (repo.sparsePaths ?? []).filter(Boolean)
+  let sparse = (repo.sparsePaths ?? []).filter(Boolean)
+  const file = !sparse.length && repo.path ? rootSparseFolders(repo.path) : undefined // the project's own t3.json, when the owner set no folders
+  if (file && 'folders' in file) sparse = file.folders
   if (sparse.length) {
     setup.stage('sparse', `git sparse-checkout set ${sparse.length} folder${sparse.length === 1 ? '' : 's'}`)
     await git(dir, ['sparse-checkout', 'set', '--cone', ...sparse], { timeout: 120_000, signal: setup.signal })
-  } else setup.skip('sparse')
+  } else if (file && 'unusable' in file) setup.stage('sparse', `Full checkout: ${file.unusable} is missing or uses patterns other than folder names`)
+  else setup.skip('sparse')
 }
