@@ -8,13 +8,21 @@
   --ui-dng: #c4342f; --ui-dng-hv: #cc3d38; --ui-dng-pr: #ad2b27;
 }
 [data-theme='light'] { --ui-dng: #b0242a; --ui-dng-hv: #9e2025; --ui-dng-pr: #8c1c20; }
-:root {
-  /* hover, pressed and selected are alpha overlays of the text colour: white in dark, black in light */
-  --ui-hv: color-mix(in srgb, var(--text) 4%, transparent);
-  --ui-pr: color-mix(in srgb, var(--text) 7%, transparent);
-  --ui-sel: color-mix(in srgb, var(--text) 10%, transparent);
+/* One hover strength everywhere (docs/motion.md). Hover, pressed and selected are alpha overlays of the text colour: white in dark, black in light. */
+:root, [data-theme='dark'] { --hv-pct: 9%; --hv-card-pct: 5%; --hv-edge-pct: 22%; --pr-pct: 14%; --sel-pct: 12%; }
+[data-theme='light'] { --hv-pct: 6%; --hv-card-pct: 3.5%; --hv-edge-pct: 18%; --pr-pct: 10%; --sel-pct: 9%; }
+/* [data-theme] too: a subtree with its own theme mixes its own --text */
+:root, [data-theme] {
+  --hv-fill: color-mix(in srgb, var(--text) var(--hv-pct), transparent); /* controls under the pointer */
+  --hv-card: color-mix(in srgb, var(--text) var(--hv-card-pct), transparent); /* rows and cards under the pointer */
+  --hv-edge: color-mix(in srgb, var(--text) var(--hv-edge-pct), transparent);
+  --hl-fill: color-mix(in srgb, var(--text) var(--hv-pct), transparent); /* keyboard highlight: never cleared for touch */
+  --ui-hv: var(--hv-fill);
+  --ui-pr: color-mix(in srgb, var(--text) var(--pr-pct), transparent);
+  --ui-sel: color-mix(in srgb, var(--text) var(--sel-pct), transparent);
   --ui-pri-pr: color-mix(in srgb, var(--accent) 86%, #000);
 }
+@media (hover: none) { :root, [data-theme] { --hv-fill: transparent; --hv-card: transparent; --hv-edge: var(--border); } }
 
 /* focus: the one global ring (styles.css, NM-006), 3px accent at 50 percent, keyboard only. Rows draw it inside (offset -3) because their neighbours sit flush. */
 .ui-btn:focus-visible, .ui-seg-item:focus-visible, .ui-hit input:focus-visible + .ui-box, .ui-field:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 0; }
@@ -38,10 +46,10 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-btn.secondary { background: var(--surface); border-color: var(--border-strong); }
 .ui-btn.primary { background: var(--accent); color: var(--accent-fg); }
 .ui-btn.danger { background: var(--ui-dng); color: var(--white); }
-.ui-btn.ghost:hover:not(:disabled), .ui-btn.secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
-.ui-btn.ghost:hover:not(:disabled) { background: var(--ui-hv); }
+.ui-btn.secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--text) var(--hv-pct), var(--surface)); }
+.ui-btn.ghost:hover:not(:disabled) { background: var(--hv-fill); }
 .ui-btn.ghost:active:not(:disabled) { background: var(--ui-pr); }
-.ui-btn.secondary:active:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, var(--surface)); }
+.ui-btn.secondary:active:not(:disabled) { background: color-mix(in srgb, var(--text) var(--pr-pct), var(--surface)); }
 .ui-btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .ui-btn.primary:active:not(:disabled) { background: var(--ui-pri-pr); }
 .ui-btn.danger:hover:not(:disabled) { background: var(--ui-dng-hv); }
@@ -69,7 +77,8 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-pop { position: fixed; z-index: 130; box-sizing: border-box; min-width: 208px; max-width: calc(100vw - 16px); overflow-y: auto; padding: var(--s-2); border-radius: var(--radius-lg); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-13); line-height: 20px; }
 .ui-menu-list { display: flex; flex-direction: column; }
 .ui-menu-item { white-space: nowrap; display: flex; align-items: center; gap: var(--s-2); width: 100%; height: 32px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); line-height: 20px; font-weight: 400; text-align: left; }
-.ui-menu-item:hover:not(:disabled), .ui-menu-item:focus-visible { background: var(--ui-hv); }
+.ui-menu-item:hover:not(:disabled) { background: var(--hv-fill); }
+.ui-menu-item:focus-visible { background: var(--hl-fill); }
 .ui-menu-item:active:not(:disabled), .ui-menu-item[aria-expanded='true'] { background: var(--ui-pr); }
 .ui-menu-item.danger { color: var(--bad); }
 .ui-menu-item.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); }
@@ -88,7 +97,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-field.inline { width: auto; min-width: 128px; }
 .ui-field:hover:not(:disabled) { border-color: var(--text-3); }
 .ui-field[aria-invalid='true'] { border-color: var(--bad); }
-.ui-field:disabled { color: var(--text-3); background: var(--ui-hv); border-color: var(--border); }
+.ui-field:disabled { color: var(--text-3); background: color-mix(in srgb, var(--text) 4%, transparent); border-color: var(--border); }
 .ui-field-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-field-text.placeholder { color: var(--text-3); }
 .ui-field-chev { display: grid; flex: none; color: var(--text-3); transform: rotate(90deg); pointer-events: none; }
@@ -102,7 +111,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 .ui-combo input.ui-field:not(#ui)::placeholder { color: var(--text-3); }
 .ui-listbox { min-width: 0; max-width: 360px; } /* the inline min-width (the trigger's) still wins for a wide trigger; a long option label truncates instead of widening the list across the window */
 .ui-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); line-height: 20px; }
-.ui-option[data-active] { background: var(--ui-hv); }
+.ui-option[data-active] { background: var(--hl-fill); }
 .ui-option[aria-selected='true'] { font-weight: 500; }
 .ui-option[aria-disabled='true'] { color: var(--text-3); }
 .ui-option.empty { cursor: default; background: transparent; }
@@ -121,7 +130,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 /* Tabs: one strip, underline on the selected tab */
 .ui-tabs { display: flex; gap: var(--s-1); overflow-x: auto; border-bottom: var(--hairline) solid var(--border); }
 .ui-tab { position: relative; flex: none; height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font-size: var(--t-13); line-height: 20px; font-weight: 500; white-space: nowrap; transition: color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease); }
-.ui-tab:hover:not(:disabled) { color: var(--text); background: var(--ui-hv); }
+.ui-tab:hover:not(:disabled) { color: var(--text); background: var(--hv-fill); }
 .ui-tab[aria-selected='true'] { color: var(--text); }
 .ui-tab[aria-selected='true']::after { content: ''; position: absolute; left: var(--s-2); right: var(--s-2); bottom: -1px; height: 2px; background: var(--accent); }
 .ui-tab:disabled { color: var(--text-3); }

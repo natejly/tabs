@@ -1,0 +1,52 @@
+/*
+ * One hover and press system (docs/motion.md). The strengths are tokens in ui/primitives.css; controls use --hv-fill, rows and cards --hv-card.
+ * Loaded last. A rule that moves something sits in the pointer + no-preference query and under html:not([data-motion-off]):not([data-lowfx]).
+ */
+
+/* ---------- two speeds: the answer is instant, the leaving soft ---------- */
+.ui-menu-item, .session-card, .gu-table th button, .gu-table tbody td, .stage-panel .pane-tile, .ed-more > summary, .ed .crew-mood, .ntp-tilewrap, .ntp-row, .ntp-item {
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+/* The whole list is restated, so a transform keeps its own time while the colours arrive at once. */
+:root:root :is(.ui-btn, .btn, .chip, .ui-tab, .ui-seg-item, .ui-menu-item, .rail-tile, .cshell-icon, .cshell-txt, .tool-head, .tool-group-head, .session-card, .gu-table th button, .pane-tile, .ed-more > summary, .crew-mood, .ntp-tilewrap, .ntp-row, .ntp-item, .reaction-bar button):is(:hover, :focus-visible):not(:active) {
+  transition: background 0s, border-color 0s, color 0s, outline-color 0s, box-shadow var(--dur-hover) var(--ease-out), scale var(--dur-release) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
+}
+.gu-table tbody tr:hover td { transition-duration: 0s; }
+
+/* ---------- rows and cards: room for the fill without moving the text ---------- */
+.stage-panel .pane-section > .ui-btn.pane-row, .stage-panel .bd-links .ui-btn.pane-row { margin-inline: -8px; padding-inline: 8px; width: calc(100% + 16px); }
+.stage-panel .pane-tile:has(.pane-row:enabled):hover { background-image: linear-gradient(var(--hv-card), var(--hv-card)); }
+.session-card:hover:not([aria-current='true']) { background-image: linear-gradient(var(--hv-card), var(--hv-card)); } /* laid over its resting fill */
+
+/* ---------- row actions stay while their menu is open ---------- */
+.stage-panel .pane-tile .btn.icon, .stage-panel .pane-tile .ui-btn.icon { transition: opacity var(--dur-hover) var(--ease-out); }
+.stage-panel .pane-tile:has([aria-expanded='true']) .btn.icon, .stage-panel .pane-tile:has([aria-expanded='true']) .ui-btn.icon,
+.ss-tile:has([aria-expanded='true']) .ss-acts, .md-table:has([aria-expanded='true']) .md-table-actions,
+.msg:has(> .reaction-bar [aria-expanded='true']) > .reaction-bar { opacity: 1; pointer-events: auto; }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* ---------- colour swatches ---------- */
+  html:not([data-motion-off]):not([data-lowfx]) .ed .crew-swatch { transition: scale 180ms var(--ease-out); }
+  html:not([data-motion-off]):not([data-lowfx]) .ed .crew-swatch:hover { scale: 1.12; }
+
+  /* ---------- the glyph of an icon-only button answers: it grows, or does what it says. The pose holds; nothing loops. ---------- */
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .send, .cshell-icon, .rail-nav .rail-tile) > svg[data-icon],
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .send, .cshell-icon) > .ui-btn-label > svg[data-icon] {
+    transition: scale 180ms var(--ease-out), rotate 180ms var(--ease-out), translate 180ms var(--ease-out), transform var(--dur-snap) var(--spring-snappy);
+  }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .send, .cshell-icon, .rail-nav .rail-tile):hover:not(:disabled, [aria-disabled='true'], [aria-busy='true'], .stop, .warn, .bad) > svg[data-icon]:not(.launch, [data-icon='stop'], [data-icon='ban'], [data-icon='info']),
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .send, .cshell-icon):hover:not(:disabled, [aria-disabled='true'], [aria-busy='true'], .stop, .warn, .bad) > .ui-btn-label > svg[data-icon]:not([data-icon='stop'], [data-icon='ban'], [data-icon='info']) { scale: 1.1; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn, .btn, .send, .cshell-icon, .rail-tile):hover:not(:disabled, [aria-disabled='true']) svg[data-icon='gear'] { scale: 1; rotate: 30deg; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .cshell-icon, .rail-nav .rail-tile):hover:not(:disabled, [aria-disabled='true']) svg[data-icon='plus'] { scale: 1; rotate: 90deg; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .send, .cshell-icon):hover:not(:disabled, [aria-disabled='true'], [aria-busy='true']) svg[data-icon='send']:not(.launch) { scale: 1; translate: 0 -2px; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .cshell-icon):hover:not(:disabled, [aria-disabled='true']) svg:is([data-icon='chevron'], [data-icon='arrowRight']) { scale: 1; translate: 1px 0; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .cshell-icon):hover:not(:disabled, [aria-disabled='true']) svg:is([data-icon='chevronLeft'], [data-icon='arrowLeft']) { scale: 1; translate: -1px 0; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .cshell-icon):hover:not(:disabled, [aria-disabled='true']) svg[data-icon='chevronDown'] { scale: 1; translate: 0 1px; }
+  html:not([data-motion-off]):not([data-lowfx]) :is(.ui-btn.icon, .btn.icon, .cshell-icon):hover:not(:disabled, [aria-disabled='true']) svg[data-icon='chevronUp'] { scale: 1; translate: 0 -1px; }
+
+  /* ---------- press: icon-only buttons and Send give way (G-07). Down at once, back in --dur-release. :hover keeps a keyboard press still. ---------- */
+  html:not([data-motion-off]):not([data-lowfx]) .ui-btn.icon:active:hover:not(:disabled, [aria-disabled='true'], [aria-haspopup]),
+  html:not([data-motion-off]):not([data-lowfx]) .btn.icon:active:hover:not(:disabled, [aria-disabled='true'], [aria-haspopup]),
+  html:not([data-motion-off]):not([data-lowfx]) .send:active:hover:not(:disabled, [aria-disabled='true'], [aria-haspopup]),
+  html:not([data-motion-off]):not([data-lowfx]) .cshell-icon:active:hover:not(:disabled, [aria-disabled='true'], [aria-haspopup]) { scale: var(--press-scale); transition: none; }
+}
