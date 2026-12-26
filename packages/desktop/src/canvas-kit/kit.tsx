@@ -11,6 +11,8 @@ const notify = () => subs.forEach((f) => f())
 export const loadState = (s: Record<string, unknown>) => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, s); notify() }
 let post: (key: string, value: unknown) => void = () => {}
 export const onSet = (f: typeof post) => { post = f }
+/** Canvas -> host: put a quoted line in the owner's message box. The host takes it only right after a click in this page, and never sends it. */
+export const draft = (text: string): void => { parent.postMessage({ t: 'canvas-draft', text: String(text) }, '*') }
 /** Export (PDF) mode: the page renders everything expanded and is read-only toward the host. Sections ignore their saved open state here, and nothing is posted back, so the saved state is never overwritten. */
 let exporting = false
 export const setExporting = (v: boolean) => { exporting = v }
@@ -69,7 +71,7 @@ export function Table({ columns, rows, sortable = true }: { columns: string[]; r
 
 type Pt = { label: string; value: number }
 const W = 480, PAD = { l: 40, r: 12, t: 12, b: 28 }
-const COLORS = ['var(--bh-accent)', '#e0833a', '#3aa57a', '#a463d1', '#d1486b']
+const COLORS = Array.from({ length: 8 }, (_, i) => `var(--bh-chart-${i + 1})`)
 const fmt = (n: number) => (Math.abs(n) >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(+n.toFixed(2)))
 
 const full = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 6 })
@@ -139,8 +141,8 @@ function MathTex({ tex, block = false }: { tex: string; block?: boolean }) {
 }
 
 export const CSS = `
-:root{color-scheme:light dark;--bh-bg:#fff;--bh-fg:#1c1c1e;--bh-mute:#6b6b70;--bh-line:#d9d9de;--bh-accent:#3b6fd4;--bh-soft:#f4f4f6}
-@media (prefers-color-scheme:dark){:root{--bh-bg:#1b1b1e;--bh-fg:#ececf0;--bh-mute:#9a9aa2;--bh-line:#3a3a40;--bh-accent:#6e9bf0;--bh-soft:#26262b}}
+:root{color-scheme:light dark;--bh-bg:#fff;--bh-fg:#1c1c1e;--bh-mute:#6b6b70;--bh-line:#d9d9de;--bh-accent:#3b6fd4;--bh-soft:#f4f4f6;--bh-chart-1:#1f66d1;--bh-chart-2:#c2561a;--bh-chart-3:#17794a;--bh-chart-4:#7a4fd1;--bh-chart-5:#c4357f;--bh-chart-6:#0f857f;--bh-chart-7:#8f6b00;--bh-chart-8:#c23b36}
+@media (prefers-color-scheme:dark){:root{--bh-bg:#1b1b1e;--bh-fg:#ececf0;--bh-mute:#9a9aa2;--bh-line:#3a3a40;--bh-accent:#6e9bf0;--bh-soft:#26262b;--bh-chart-1:#62a8ff;--bh-chart-2:#f08a4b;--bh-chart-3:#4cc38a;--bh-chart-4:#b48cff;--bh-chart-5:#f27fb5;--bh-chart-6:#3fc7c0;--bh-chart-7:#e5c03d;--bh-chart-8:#f2706b}}
 body{margin:0;padding:16px;background:var(--bh-bg);color:var(--bh-fg);font:14px/1.5 -apple-system,system-ui,sans-serif}
 h1,h2,h3{line-height:1.25}a{color:var(--bh-accent)}
 button,input,select,textarea{font:inherit;color:inherit}button{background:var(--bh-soft);border:1px solid var(--bh-line);border-radius:8px;padding:4px 12px;cursor:pointer}button:hover{border-color:var(--bh-accent)}

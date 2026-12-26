@@ -16,6 +16,7 @@ import { card as fileCard, find as fileFind, taint } from '../files/tools.js'
 import { readBlob } from '../../uploads/blobs.js'
 import { exportCanvasPdf } from './pdf.js'
 import { embedImages, mimeOf, plain } from './htmlrender.js'
+import { pageNote } from './check.js'
 
 export const MAX_HTML = 1_048_576
 /** An html_render page (inline images included) may be this big; a TSX canvas stays under MAX_HTML. */
@@ -48,7 +49,8 @@ export function canvasStyle(ctx: Ctx): string {
 export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand; canvas_export_pdf saves one as a PDF in Files). Dashboards, trackers, live views, pages, apps and games ("make me a page") are canvases, never markdown files; use write_document for prose. A small widget in the reply is ui_render.
 - One self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no network. Embed data inline.
 - Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`).
-- Compile errors come back with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
+- Fix the compile (line:col) and console errors that come back. Change a canvas with canvas_edit str_replace, not by recreating it.
+- On a click, draft(text) (from the kit) quotes a line into the owner's message box, unsent.
 - A one-off picture, diagram or mockup written as plain HTML is html_render {title, html} (check it with html_preview first), not a canvas.
 - Delete a canvas with canvas_delete {id} (to the Trash for 30 days), not file_delete.
 - Before writing or redesigning a canvas call canvas_style and follow it; self-review against its checklist.`
@@ -70,7 +72,7 @@ const card = (c: ToolCtx, cv: Canvas) => c.ctx.tx.add(c.t.tAgentId, c.t.tSession
 export const canvasTools: ToolDef[] = [
   {
     name: 'html_render',
-    description: 'Publish a self-contained HTML page (a chart, diagram, mockup or collage) as a sandboxed page shown above your reply. Check it first with html_preview. Pictures from your files (src="images/a.png") are embedded for you (10 MiB each, 25 MiB page); remote images and network requests are blocked, so embed data inline. The page follows the owner\'s light or dark theme. Returns its id; change it with canvas_edit.',
+    description: 'Publish a self-contained HTML page (a chart, diagram, mockup or collage) as a sandboxed page shown above your reply. Check it first with html_preview. Pictures from your files (src="images/a.png") are embedded for you (10 MiB each, 25 MiB page); remote images and network requests are blocked, so embed data inline. Theme it with var(--bh-fg), --bh-bg, --bh-mute, --bh-line, --bh-accent, --bh-soft, --bh-chart-1..8; no page background, fluid width, no outer card or 100vh. A click may call tabs.draft(text) to quote a line into the owner\'s message box (unsent). Returns its id; change it with canvas_edit.',
     properties: { title: S('Page title'), html: S('The full HTML document') },
     required: ['title', 'html'],
     auditRedact: ['html'],
@@ -88,7 +90,7 @@ export const canvasTools: ToolDef[] = [
       const source = [...c.turn.sources][0]
       const cv = writeVersion(c.ctx, { id: uid(), agentId: c.t.agent.id, title: str(i.title, 'title'), version: 0, html: r.html, format: 'html', createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, 'agent')
       card(c, cv)
-      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found or too big, left as written: ${r.missing.join(', ')}.` : ''}`
+      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found or too big, left as written: ${r.missing.join(', ')}.` : ''}${await pageNote(c.ctx, cv)}`
     },
   },
   {
@@ -108,7 +110,7 @@ export const canvasTools: ToolDef[] = [
       const source = [...c.turn.sources][0]
       const cv = writeVersion(c.ctx, { id: uid(), agentId: c.t.agent.id, title: str(i.title, 'title'), version: 0, html: tsx, format: 'tsx', createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, 'agent')
       card(c, cv)
-      return `Created canvas ${cv.id} (version 1). ${SELF_REVIEW}`
+      return `Created canvas ${cv.id} (version 1). ${SELF_REVIEW}${await pageNote(c.ctx, cv)}`
     },
   },
   {
@@ -141,7 +143,7 @@ export const canvasTools: ToolDef[] = [
       const source = [...c.turn.sources][0] ?? cv.source
       const next = writeVersion(c.ctx, { ...cv, html: out.body, title: out.title, ...(format ? { format } : {}), ...(source ? { source } : {}) }, 'agent')
       card(c, next)
-      return `Edited canvas ${next.id} (version ${next.version})`
+      return `Edited canvas ${next.id} (version ${next.version})${next.html === cv.html ? '' : await pageNote(c.ctx, next)}`
     },
   },
   {

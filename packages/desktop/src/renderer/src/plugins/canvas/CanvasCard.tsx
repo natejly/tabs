@@ -11,10 +11,12 @@ import { PopOutButton } from '../../components/PopOutButton'
 import { ResizableEmbed } from '../../components/ResizableEmbed'
 import { Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
+import { CanvasError } from './CanvasError'
 
-function CanvasFrame({ id, title, version, zoom, onHeight }: { id: string; title: string; version: number; zoom: number; onHeight(h: number): void }) {
+function CanvasFrame({ id, title, version, zoom, onHeight, onError }: { id: string; title: string; version: number; zoom: number; onHeight(h: number): void; onError(e: string): void }) {
   const frame = useRef<HTMLIFrameElement>(null)
-  useCanvasHost(frame, id)
+  const { error } = useCanvasHost(frame, id)
+  useEffect(() => onError(error), [error, onError])
   useEffect(() => {
     const on = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return
@@ -33,6 +35,7 @@ function CanvasBody({ id, title, version, zoom }: { id: string; title: string; v
   const key = `canvas.${id}.${version}`
   const [h, setH] = useState(() => recallHeight(key) ?? AUTO_MIN_H) // the height last seen, else small and grow
   const born = useRef(Date.now()), late = useRef<ReturnType<typeof setTimeout>>(), shown = useRef(h)
+  const [error, setError] = useState('')
   shown.current = h
   useEffect(() => () => clearTimeout(late.current), [])
   const onHeight = useCallback((n: number) => {
@@ -43,7 +46,12 @@ function CanvasBody({ id, title, version, zoom }: { id: string; title: string; v
     if (n >= shown.current || wait <= 0) take()
     else late.current = setTimeout(take, wait)
   }, [key])
-  return <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} zoom={zoom} onHeight={onHeight} /></ResizableEmbed>
+  return (
+    <>
+      {error && <CanvasError id={id} version={version} error={error} />}
+      <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} zoom={zoom} onHeight={onHeight} onError={setError} /></ResizableEmbed>
+    </>
+  )
 }
 
 /** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded, resizable) under a slim header whose button opens it in a new tab. */
