@@ -7,6 +7,8 @@ import { dataTitle } from '../versioned.js'
 import { clearRefresh, decorate, routineRemoved, setPinned, setRefresh, transferCanvas, LINKS } from './live.js'
 import { exportCanvasPdf } from './pdf.js'
 import { plain } from './htmlrender.js'
+import { setPageCheck } from './check.js'
+import { renderHtml } from '../genui/htmlpreview.js'
 import { canvases, canvasRoutes, writeVersion, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 import { canvasTrashItems, purgeTrashedCanvas, restoreCanvas, sweepCanvasTrash, TRASH, trashedCanvases } from './trash.js'
 
@@ -76,7 +78,8 @@ const canvas: PluginManifest = {
     sweepCanvasTrash(ctx)
     const t = setInterval(() => sweepCanvasTrash(ctx), 3_600_000)
     t.unref()
-    return () => clearInterval(t)
+    setPageCheck(ctx, renderHtml)
+    return () => { clearInterval(t); setPageCheck(ctx, undefined) }
   },
   routes: (app, ctx) => {
     const canvas = (id: string) => canvases(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such canvas') })()

@@ -1,6 +1,7 @@
 // Pure helpers for the canvas: scheme (no electron import: tests load this directly).
 import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import { createHash } from 'node:crypto'
+import { PAGE_STUB } from '../shared/canvasFrame'
 export const CANVAS_CSP =
   "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com; font-src https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com data:; img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"
 
@@ -66,5 +67,5 @@ export const RTC_STUB =
 /** Puts RTC_STUB first in the page but after a leading doctype, which must stay first for standards mode. */
 export const withRtcStub = (html: string): string => {
   const m = /^\s*<!doctype[^>]*>/i.exec(html)
-  return m ? m[0] + RTC_STUB + html.slice(m[0].length) : RTC_STUB + html
+  return m ? m[0] + RTC_STUB + PAGE_STUB + html.slice(m[0].length) : RTC_STUB + PAGE_STUB + html
 }
