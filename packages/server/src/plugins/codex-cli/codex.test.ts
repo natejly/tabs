@@ -1255,6 +1255,16 @@ t('model switch: Codex gets the new model and effort on the next turn/start only
   assert.deepEqual(sent().at(-1), {}) // applied once: the thread keeps it
 })
 
+t('a message Codex refuses to start a turn for ends the wait with an error: the session reads idle, not running until Stop', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  fs.writeFileSync(`${logFile}.mode`, 'nostart')
+  await steer(x.ctx, id, 'REFUSED please')
+  await waitFor(() => !!x.get(id).error, 10_000)
+  assert.equal(x.get(id).state, 'idle')
+  assert.match(x.get(id).error ?? '', /turn refused/)
+})
+
 t('a usage-limit failure carries when the limit lifts, from the rate-limit snapshot, in the form the runner\'s limit wait reads', async (x) => {
   const id = await x.start({ prompt: 'LIMIT now' })
   await idle(x, id)
