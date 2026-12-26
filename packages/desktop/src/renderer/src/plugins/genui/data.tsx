@@ -29,7 +29,7 @@ export function Table({ p }: CP) {
             <tr>
               {cols.map((c) => (
                 <th key={c.key} className={c.type === 'number' ? 'num' : ''} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                  <button type="button" onClick={() => setSort(nextSort(sort, c.key))}>{c.label}{sort?.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button>
+                  <button type="button" onClick={() => setSort(nextSort(sort, c.key))}>{c.label}{sort?.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : <span className="gu-sort" aria-hidden="true" />}</button>
                 </th>
               ))}
             </tr>

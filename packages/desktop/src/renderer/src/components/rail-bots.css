@@ -2,9 +2,12 @@
 .rail-tile.rail-bot { width: calc(var(--rail-av, 40px) + 12px); height: calc(var(--rail-av, 40px) + 12px); }
 .rail-tile.rail-folder { width: calc(var(--rail-folder-av, 48px) + 4px); height: calc(var(--rail-folder-av, 48px) + 4px); }
 .rail-label { max-width: 68px; }
-/* Crew tiles get the same hover lean and press squash as Bots. */
+/* A Bot and a crew lean toward the pointer. */
+.ava-rail { transform-origin: 50% 90%; transition: transform var(--dur-spring) var(--spring-snappy); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) { html:not([data-motion-off]):not([data-lowfx]) .rail-bot:hover .ava-rail { transform: translateY(-2px) rotate(-3deg) scale(1.07); } } /* pointer only: keyboard focus shows the ring alone */
+.rail-bot:active .ava-rail { transition-duration: var(--dur-press); }
 .rail-folder .crew-ava { transition: transform var(--dur-spring) var(--spring-bouncy); transform-origin: 50% 90%; }
-.rail-folder:is(:hover, :focus-visible) .crew-ava { transform: translateY(-2px) rotate(-3deg) scale(1.05); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) { html:not([data-motion-off]):not([data-lowfx]) .rail-folder:hover .crew-ava { transform: translateY(-2px) rotate(-3deg) scale(1.05); } }
 .rail-folder:active .crew-ava { transition-duration: var(--dur-press); }
 
 /* The Bot hover card: a tip the pointer can enter, with Open beside under the status. */

@@ -66,7 +66,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 /* One-line tool rows between the prose: icon, label, detail at 70%. */
 .tool-row { margin: 0; }
 .tool-head, .tool-group-head { min-height: 26px; padding: 2px var(--s-1); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--t-13); }
-.tool-head:hover, .tool-group-head:hover { background: none; color: var(--text-2); }
+.tool-head:hover, .tool-group-head:hover { background: var(--hv-card); color: var(--text-2); }
 .tool-label { font-weight: 400; color: var(--text-3); }
 .tool-preview { color: var(--text-3); font-size: var(--t-13); }
 .tool-row.status-running .tool-head { animation: dot-pulse 1.4s ease-in-out infinite; }
