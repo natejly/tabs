@@ -54,7 +54,8 @@ test.use({ keys: false })
     // The picker is one button now: with nothing connected it lists no models and goes straight to Models.
     const picker = page.getByRole('group', { name: 'Model and mode' }).getByRole('button', { name: /^Model: / })
     await expect(picker, 'Model picker').toBeEnabled()
-    await expect(picker).toHaveAttribute('title', 'Connect a model provider')
+    await picker.hover() // the app's own tooltip, not the system's
+    await expect(page.locator('.ui-tip')).toHaveText('Connect a model provider')
     await page.locator(`${SHOWN_CHAT} .composer`).first().screenshot({ path: shotPath('settings-plain-copy', `composer-empty-${theme}-${size.width}.png`) })
     await expectLandsOnModels(page, picker)
   })
