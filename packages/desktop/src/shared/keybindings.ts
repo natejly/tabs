@@ -96,8 +96,8 @@ export function conflicts(rules: readonly KeyRule[]): { key: string; commands: s
 /** Rules after rebinding `id` to `key` (null = unbind, undefined = back to the default; `when` limits where it applies). The new key's bound commands are not touched: the page shows the conflict. */
 export function rebind(rules: readonly KeyRule[], id: string, key: string | null | undefined, when?: string): KeyRule[] {
   const rest = rules.filter((r) => r.command.replace(/^-/, '') !== id)
-  if (key === undefined) return rest
-  return [...rest, key === null ? { command: `-${id}`, key: DEFAULT_CHORDS[id] ?? '' } : { command: id, key, ...(when?.trim() ? { when: when.trim() } : {}) }]
+  if (key === undefined || (key === null && !DEFAULT_CHORDS[id])) return rest // nothing to unbind: a command with no key of its own is unbound without a rule
+  return [...rest, key === null ? { command: `-${id}`, key: DEFAULT_CHORDS[id]! } : { command: id, key, ...(when?.trim() ? { when: when.trim() } : {}) }]
 }
 
 /** Names for the Settings page; an id missing here shows as its id. */

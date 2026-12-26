@@ -6,6 +6,7 @@ import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { holdOf } from './hold.js'
 import { closeStaleRuns, listRuns, putRun } from './runs.js'
+import { Triggers } from './triggers.js'
 
 const cards = (ctx: Ctx) => ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:'))
 const actions = (ctx: Ctx) => cards(ctx)[0]!.actions!.map((a) => a.label)
@@ -175,6 +176,55 @@ test('cut off and too late to catch up both put a button on a card', async () =>
     s.ctx.scheduler.tick(new Date(s.ctx.scheduler.get(late.id)!.nextRunAt! + 13 * 3_600_000))
     const card = cards(s.ctx).find((c) => c.title.startsWith('Late'))!
     assert.deepEqual(card.actions!.map((a) => a.label), ['Run now'])
+  } finally { s.cleanup() }
+})
+
+test('a retry that is waiting when the app closes runs after the restart', async () => {
+  for (const kind of ['cron', 'once'] as const) {
+    const s = setup()
+    try {
+      let now = Date.now()
+      s.ctx.triggers.now = () => now
+      const r = kind === 'cron' ? s.cron() : s.ctx.scheduler.create(s.main, { name: 'Once', prompt: 'do it', trigger: { kind: 'once', at: now + 1000 } })
+      now += 2000
+      s.ctx.triggers.retryMs = 60_000
+      s.script.f = () => { throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
+      void s.ctx.triggers.fireRoutine(r.id)
+      await waitFor(() => holdOf(s.ctx, r.id)?.resumeAt != null)
+      const next = new Triggers(s.ctx) // the restarted server: same database, nothing in memory
+      next.notifier = { push: async () => 'sent' }
+      next.now = () => now
+      closeStaleRuns(s.ctx)
+      next.tickOnce(now)
+      assert.equal(s.ctx.scheduler.get(r.id)!.state, 'active', `${kind}: still owed`)
+      assert.equal(s.seen.length, 1, 'not before its time')
+      s.script.f = () => {}
+      now += 61_000
+      next.tickOnce(now)
+      await waitFor(() => s.seen.length === 2 && !next.busy(r.id))
+      assert.equal(holdOf(s.ctx, r.id), undefined)
+      assert.equal(listRuns(s.ctx, r.id)[0]!.status, 'ok')
+    } finally { s.cleanup() }
+  }
+})
+
+test('a one-time routine that was cut off or missed says so on a card, and its button runs it', async () => {
+  const s = setup()
+  try {
+    let now = Date.now()
+    s.ctx.triggers.now = () => now
+    const once = (name: string) => s.ctx.scheduler.create(s.main, { name, prompt: 'do it', trigger: { kind: 'once', at: now + 1000 } })
+    const cut = once('Cut'), late = once('Late')
+    s.ctx.scheduler.put({ ...cut, lastRunAt: now + 1000 })
+    putRun(s.ctx, cut.id, s.main, { id: 'x', startedAt: now + 1000, status: 'running' })
+    now += 2 * 3_600_000
+    closeStaleRuns(s.ctx)
+    s.ctx.triggers.tickOnce(now)
+    assert.deepEqual(cards(s.ctx).map((c) => c.title).sort(), ['Cut did not run: the app closed while it ran', 'Late did not run: it was due while the app was closed'])
+    assert.equal(s.seen.length, 0)
+    await s.ctx.inbox.act(cards(s.ctx).find((c) => c.title.startsWith('Late'))!.id, 'run', { owner: true })
+    await waitFor(() => s.seen.length === 1 && !s.ctx.triggers.busy(late.id))
+    assert.equal(cards(s.ctx).length, 1)
   } finally { s.cleanup() }
 })
 

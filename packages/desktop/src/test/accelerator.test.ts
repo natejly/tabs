@@ -11,4 +11,8 @@ test('space and arrows are named', () => {
   assert.equal(acceleratorFrom(k({ key: '\u00a0', code: 'Space', altKey: true })), 'Alt+Space')
   assert.equal(acceleratorFrom(k({ key: 'ArrowUp', ctrlKey: true, shiftKey: true })), 'Control+Shift+Up')
 })
-test('pretty', () => assert.equal(prettyAccelerator('Command+Shift+K'), '⌘ ⇧ K'))
+test('pretty', () => {
+  assert.equal(prettyAccelerator('Command+Shift+K', true), '⌘ ⇧ K')
+  assert.equal(prettyAccelerator('Alt+Space', false), 'Alt + Space')
+  assert.equal(prettyAccelerator('Control+Shift+Y', false), 'Ctrl + Shift + Y')
+})

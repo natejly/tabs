@@ -43,6 +43,14 @@ export function putShortcut(p: NtpPrefs, next: Shortcut, was?: { url: string; mi
   mine.splice(at < 0 ? mine.length : at, 0, next)
   return { ...p, mine: mine.slice(-NTP_MAX), hidden: was && !was.mine && old !== k ? [...p.hidden, old!] : p.hidden.filter((h) => h !== k) }
 }
+/** The page already has the owner's own shortcut to this address (`was` is the one being edited). */
+export const hasShortcut = (p: NtpPrefs, url: string, was?: { url: string }): boolean => { const k = sameKey(url); return k !== (was && sameKey(was.url)) && p.mine.some((s) => sameKey(s.url) === k) }
+/** Undo of one removal: that tile comes back where it was; whatever changed since stays. */
+export function undropShortcut(p: NtpPrefs, was: NtpPrefs, url: string): NtpPrefs {
+  const k = sameKey(url), at = was.mine.findIndex((s) => sameKey(s.url) === k)
+  const mine = at < 0 || p.mine.length >= NTP_MAX || p.mine.some((s) => sameKey(s.url) === k) ? p.mine : [...p.mine.slice(0, at), was.mine[at]!, ...p.mine.slice(at)]
+  return { ...p, mine, hidden: was.hidden.includes(k) ? p.hidden : p.hidden.filter((h) => h !== k) }
+}
 export function dropShortcut(p: NtpPrefs, s: { url: string; mine?: boolean }): NtpPrefs {
   const k = sameKey(s.url)
   return { ...p, mine: p.mine.filter((x) => sameKey(x.url) !== k), hidden: [...p.hidden.filter((h) => h !== k), k] }

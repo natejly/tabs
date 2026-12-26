@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { on } from '../lib/bus'
 import { newestAsk, suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
-import { dropShortcut, gridStep, onNtp, putShortcut, readNtp, shortcutSites, writeNtp, type NtpPrefs } from '../lib/ntpShortcuts'
+import { dropShortcut, gridStep, hasShortcut, NTP_MAX, onNtp, putShortcut, readNtp, shortcutSites, undropShortcut, writeNtp, type NtpPrefs } from '../lib/ntpShortcuts'
 import { groupJump, modeOf, slashMatch, pagesOf, tabModel, typedRemote, type BoxAct, type BoxComputer, type BoxStars, type LocalServer, type RemoteServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus, type TabSection } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
@@ -206,7 +206,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const removeSite = (r: BoxRow) => {
     const was = readNtp()
     change((p) => dropShortcut(p, { url: r.url!, ...(r.mine ? { mine: true } : {}) }))
-    toast(t('Shortcut removed'), { undo: { label: t('Undo'), run: () => change(() => was) } })
+    toast(t('Shortcut removed'), { undo: { label: t('Undo'), run: () => change((p) => undropShortcut(p, was, r.url!)) } })
   }
   const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label={t('Running')} /> : r.id === 'library' ? <Icon name="library" size={size} /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : r.kind === 'code' && r.act.do === 'item' ? <TabIcon tab={{ ...r.act.item, id: '' }} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
   const at = (r: BoxRow) => all.indexOf(r)
@@ -214,12 +214,14 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   /** `live`: the rows the keys act on. Behind an open list the page is only a picture (inert), so its rows carry no ids or roles. */
   const common = (r: BoxRow, live: boolean) => (live ? { id: `${listId}-${at(r)}`, role: 'option' as const, tabIndex: typed ? -1 : 0, 'aria-selected': at(r) === idx, 'data-kind': r.kind, ...(typed ? { onMouseMove: () => setIdx(at(r)) } : {}), onClick: (e: React.MouseEvent) => pick(r, modeOf(e), e.metaKey || e.ctrlKey) } : { tabIndex: -1 })
   const testId = (r: BoxRow, live: boolean) => (!live ? undefined : r.id === 'startcode' ? 'ntp-start-coding' : r.id === 'library' ? 'ntp-more-library' : undefined)
+  // Chrome's place for it: after the last shortcut. A full row leaves it beside the tools, and ten of your own leave none.
+  const addIn = prefs.mine.length >= NTP_MAX ? undefined : shortcuts.length && shortcuts.length < NTP_MAX ? 'shortcuts' : 'computer'
   const draw = (list: TabSection[], live: boolean) => list.map((s) => (
     <section key={s.id} className="ntp-sec" data-id={s.id} aria-label={s.title}>
       {!s.noHead && <header className="ntp-head">{s.more ? <button type="button" className="ntp-head-btn" onClick={() => onPick(s.more!.act, 'open')}><h3>{s.title}</h3><Icon name="chevron" size={14} /></button> : <h3>{s.title}</h3>}</header>}
       {s.layout === 'tiles' && <div className="ntp-tiles">
         {s.rows.map((r) => <Tile key={r.id} row={r} icon={icon(r, 22)} sel={live && at(r) === idx} props={{ ...common(r, live), 'data-testid': testId(r, live) }} {...(s.id === 'shortcuts' ? { onEdit: () => setEdit({ title: r.mine ? r.label : tabSite(r.url!), url: r.url!, ...(r.mine ? { mine: true } : {}) }), onRemove: () => removeSite(r) } : {})} />)}
-        {s.id === 'computer' && <AddTile onAdd={() => setEdit('add')} />}
+        {s.id === addIn && <AddTile onAdd={() => setEdit('add')} />}
       </div>}
       {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" className={`ntp-prev${live && at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r, live)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
       {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
@@ -254,7 +256,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
         <div className="ntp-sections" {...(typed ? { 'aria-hidden': true, inert: '' } as object : listProps)}>{draw(model.home, !typed)}</div>
       </div>
       <CustomizeButton prefs={prefs} change={change} onThemes={() => navigate('settings:appearance')} />
-      {edit && <ShortcutDialog {...(edit === 'add' ? {} : { was: edit })} onClose={() => setEdit(null)} onSave={(s) => change((p) => putShortcut(p, s, edit === 'add' ? undefined : edit))} />}
+      {edit && <ShortcutDialog {...(edit === 'add' ? {} : { was: edit })} taken={(url) => hasShortcut(readNtp(), url, edit === 'add' ? undefined : edit)} onClose={() => setEdit(null)} onSave={(s) => change((p) => putShortcut(p, s, edit === 'add' ? undefined : edit))} />}
     </div>
   )
 }

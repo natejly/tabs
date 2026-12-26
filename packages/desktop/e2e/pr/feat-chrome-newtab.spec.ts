@@ -50,7 +50,7 @@ test('the New tab is laid out as Chrome\'s in split and full: face, big focused 
     expect(search.width).toBeLessThanOrEqual(600.5)
     expect(face.y + face.height).toBeLessThanOrEqual(search.y)
     expect(Math.abs(search.x + search.width / 2 - (panel.x + panel.width / 2))).toBeLessThanOrEqual(8) // centred (a scrollbar takes a few px)
-    await expect(ntp(page).locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap')).toHaveCount(NAMES.length)
+    await expect(ntp(page).locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap')).toHaveCount(NAMES.length + 1) // and Add shortcut after them
     const ico = await rect(tile(page, 'Alpha').locator('.ntp-tile-ico'))
     expect([ico.width, ico.height]).toEqual([48, 48])
     expect(parseFloat(await tile(page, 'Alpha').locator('.ntp-tile-ico').evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThanOrEqual(24)
