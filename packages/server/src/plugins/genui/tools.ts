@@ -12,6 +12,7 @@ export interface GenUi extends VItem { title: string; spec: string; data?: unkno
 interface StateRow { id: string; agentId: string; state: Record<string, unknown>; answered?: { version: number; label: string } }
 
 const V = versioned<GenUi>({ noun: 'ui', items: 'genui', vers: 'genui_versions', body: 'spec', title: 'title', titleOp: 'set_title', idKey: 'uiId', maxBody: MAX_SPEC_BYTES, readTool: 'ui_read',
+  onRemove: (ctx, id) => { states(ctx).del(id) },
   extra: ['data'], // a version keeps its data, so Restore brings back the whole screen, not the old spec over today's data
   derive: (u) => ({ fallback: fallbackText(parseBui(u.spec, { complete: true }), u.data) }),
 })

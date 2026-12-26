@@ -50,6 +50,7 @@ export const crumbs = (dir: string): { name: string; path: string }[] => dir.spl
 const KIND: Record<string, string> = { docx: 'Word document', doc: 'Word document', xlsx: 'Excel spreadsheet', xls: 'Excel spreadsheet', pptx: 'PowerPoint', ppt: 'PowerPoint', pdf: 'PDF document', md: 'Markdown', txt: 'Plain text', csv: 'CSV', json: 'JSON', html: 'HTML', png: 'PNG image', jpg: 'JPEG image', jpeg: 'JPEG image', gif: 'GIF image', webp: 'WebP image', svg: 'SVG image', heic: 'HEIC image', mp3: 'MP3 audio', m4a: 'Audio', wav: 'Audio', mp4: 'Video', mov: 'Video' }
 /** The Kind column: "Word document", "Folder", "Canvas"; else the category ("Code", "Images"). */
 export function kindLabel(i: Pick<LibraryItem, 'kind' | 'title' | 'mime' | 'open'>): string {
+  if (i.open?.type === 'ui') return 'Widget'
   if (i.kind === 'canvas') return 'Canvas'
   if (i.kind === 'google') return /spreadsheet/.test(i.mime ?? '') ? 'Google Sheet' : /presentation/.test(i.mime ?? '') ? 'Google Slides' : 'Google Doc'
   const ext = /\.([a-z0-9]+)$/i.exec(i.title)?.[1]?.toLowerCase() ?? ''
