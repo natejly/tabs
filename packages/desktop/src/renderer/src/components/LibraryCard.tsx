@@ -90,7 +90,7 @@ export function LibraryCard({ i, bot, delay, fresh, naming, onNameCommit, onName
       <span className="lib-card-cap"><InlineName value={name} label={`Rename ${name}`} onCommit={onNameCommit} onCancel={onNameCancel} /></span>
     </div>
   ) : (
-    <Tip label={i.external ? open : name}><button type="button" className="lib-card-main" data-nav-item="" aria-label={name} {...tile}>
+    <Tip label={i.external ? open : name} whenCut={!i.external}><button type="button" className="lib-card-main" data-nav-item="" aria-label={name} {...tile}>
       <span className="lib-thumb">{thumb}{i.pinned && <span className="pin-badge lib-pin" title={t('Pinned')} role="img" aria-label={t('Pinned')}><Icon name="pin" size={12} /></span>}</span>
       {caption}
     </button></Tip>
