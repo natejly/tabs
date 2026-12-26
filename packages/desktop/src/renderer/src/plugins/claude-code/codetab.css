@@ -72,5 +72,5 @@
 html.glass .ct .ct-owner:not(.ct-imported) .ct-bubble:not(.cmd, .queued) { background: var(--glass-accent); color: var(--glass-on-accent); }
 html.glass .ct .ct-owner:not(.ct-imported) .ct-bubble:not(.cmd, .queued) a { color: var(--glass-on-accent); text-decoration: underline; }
 html.glass .ct .ct-bubble { padding: 8px 16px; border-radius: var(--gr-bubble); }
-html.glass .ct .ct-text { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 8px 16px; background: var(--surface-2); border-radius: var(--gr-bubble); }
+html.glass .ct .ct-text { align-self: stretch; max-width: 100%; box-sizing: border-box; padding: 8px 16px; background: var(--surface-2); border-radius: var(--gr-bubble); }
 html.glass .ct .ct-text .codeblock { margin-inline: 0; }
