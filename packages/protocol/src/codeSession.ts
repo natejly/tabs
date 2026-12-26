@@ -160,7 +160,7 @@ export interface CodeGoalReq { text: string | null }
 /** What each engine takes in a message and how it handles /goal. ACP images depend on the agent, so they are tried and the agent's own refusal is shown. */
 export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent'; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
   'claude-code': { images: true, pdf: true, goal: 'native', compact: true },
-  codex: { images: true, pdf: false, goal: 'native', compact: false },
+  codex: { images: true, pdf: false, goal: 'native', compact: true },
   'cursor-cli': { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   grok: { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },

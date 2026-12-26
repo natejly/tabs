@@ -70,7 +70,7 @@ export type Item =
   | { kind: 'changes'; seq: number; c: Changes }
   | { kind: 'approval'; seq: number; a: Approval }
 
-export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string }
+export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string; paused?: boolean }
 
 // ---------- small helpers ----------
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -334,7 +334,7 @@ function groupEntries(entries: Entry[]): Item[] {
 }
 
 export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
-  const rows = foldNotes(drawable(buildRows(events, { engine: o.engine }), o.waitingPlan))
+  const rows = foldNotes(drawable(buildRows(events, { engine: o.engine, paused: o.paused }), o.waitingPlan))
   const at = new Map(events.map((e) => [e.seq, e.at]))
   const dur = new Map(events.flatMap((e) => (e.kind === 'result' ? [[e.seq, { ms: e.durationMs, ok: e.subtype === 'success' }] as const] : [])))
   const cards = new Map<string, Work>()

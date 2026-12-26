@@ -119,7 +119,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [compactFirst, setCompactFirst] = useState(false)
   useEffect(() => { if (running) idleSince.current = Date.now() }, [running])
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
-  const compactChip = compactChipShows({ claude: isClaude(s), running: !!running, tokens: s.context?.tokens ?? 0, idleMs: now - idleSince.current, sleeping: !!s.sleepingAt })
+  const compactChip = compactChipShows({ claude: isClaude(s), running: !!running, tokens: s.context?.tokens ?? 0, idleMs: now - idleSince.current, sleeping: !!s.sleepingAt, ttlMs: s.cacheTtlMs })
   const mac = /Mac/.test(navigator.platform)
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
@@ -383,7 +383,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             const now = e.metaKey || e.ctrlKey
-            if (now && !text.trim() && !att.ids.length) { if (running && (queued ?? 0) > 0) onSendQueued?.(); return } // Claude Code's chat:sendNow with nothing typed: flush what is queued; nothing to do while idle
+            if (now && !text.trim() && !att.ids.length) { if ((running || s.queuePaused) && (queued ?? 0) > 0) onSendQueued?.(); return } // Claude Code's chat:sendNow with nothing typed: flush what is queued; nothing to do while idle
             void go(now, !!sessionVariant(e, mac, !!running))
           } }}
       />

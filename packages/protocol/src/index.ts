@@ -3660,6 +3660,12 @@ export interface CodeSession {
   outputSchema?: Record<string, unknown>
   /** Only on the owner's single-session GET: messages the server holds for it now (queued behind the turn, or while it starts). Never stored. */
   queued?: number
+  /** The owner pressed Stop, or the server restarted, with messages waiting: they wait for Resume or a new message. */
+  queuePaused?: boolean
+  /** Claude Code: how long this session's prompt cache lives after its last request. Unset = five minutes. */
+  cacheTtlMs?: number
+  /** Questions the agent asked without stopping (Codex): the owner answers or dismisses each; the session is not waiting on them. */
+  asides?: { id: string; questions: { question: string; options: string[] }[] }[]
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
   /** A side chat (sidechat.ts): the session it was asked from. It shares that session's folder, starts from its record, is hidden from the sessions list and is listed in the parent's Lineage. */

@@ -453,21 +453,6 @@ t('a queued (next) message to an IDLE session starts a turn at once; nothing is 
   assert.equal((x.fakes[0]!.pushed[before]!.message.content as string).endsWith('run this next'), true)
 })
 
-const gateI = new Gate()
-t("an owner interrupt leaves queued messages with the CLI, which runs them as the next turn; their bubbles are not marked dropped", [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateI.promise }, done({ subtype: 'error_during_execution', turns: 0 }), { wait: new Gate().promise }]], async (x) => {
-  const id = await x.start({ origin: 'user' })
-  await waitFor(() => x.get(id).step === 'Running sleep 9')
-  const before = x.fakes[0]!.pushed.length
-  await steer(x.ctx, id, 'after you stop', 'next')
-  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
-  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /after you stop$/)
-  await interrupt(x.ctx, id)
-  assert.equal(x.fakes[0]!.interrupts, 1)
-  gateI.open()
-  await waitFor(() => events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'sent'))
-  assert.equal(events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'dropped'), false)
-})
-
 t('a session that ends with messages still in the CLI queue says so (they are not silently lost)', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'user' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
