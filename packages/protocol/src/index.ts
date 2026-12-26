@@ -3665,6 +3665,10 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The permission step the owner picked when they started it from the New tab; it decides for this session in place of the Bot's and the global level (Skip on the home Bot does not override it). Missing = follows the Bot as before. */
   startMode?: CodeMode
+  /** The owner picked `startMode` in the session's own Permissions menu and it asks more than Full access: it wins over the Bot's Skip permissions, whoever started the session. */
+  ownerMode?: true
+  /** A workflow step's session: Full access never covers it or its helpers. */
+  noSkip?: true
   /** The engine that runs it. Missing = 'claude-code' (every record from before engines). */
   engine?: CodeEngineId
   /** Participant Bots (codeSession.ts codeBotsOf): missing = just the starting Bot; `[]` = an owner-started session no Bot has joined. */

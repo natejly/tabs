@@ -264,7 +264,7 @@ export const fresh = (src: Rec, to: Seed, by: By, profile?: SessionProfile): Omi
   ...(src.tainted || by.tainted ? { tainted: true as const, taintSources: [...new Set([...(src.taintSources ?? []), ...(by.taintSources ?? [])])] } : {}),
   // Never broader than the session it came from: the mode the owner picked stays (Skip is never carried, as at a restart; an engine whose agent decides its own asks takes no mode),
   // a helper stays a helper (no helpers of its own, no Bot wake), and a scratch folder stays one (its size cap, its never-push rule, its own delete).
-  ...(src.startMode && engineFor({ engine: to.engine })?.enforcesAsk !== false ? { startMode: src.startMode === 'skip' ? 'act' as const : src.startMode } : {}),
+  ...(src.startMode && engineFor({ engine: to.engine })?.enforcesAsk !== false ? { startMode: src.startMode === 'skip' ? 'act' as const : src.startMode, ...(src.ownerMode ? { ownerMode: true as const } : {}) } : {}),
   ...(src.delegatedBy ? { delegatedBy: src.delegatedBy } : {}),
   ...(src.scratch ? { scratch: true as const } : {}),
 })

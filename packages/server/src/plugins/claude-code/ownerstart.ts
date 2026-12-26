@@ -1,4 +1,4 @@
-import { CODE_BYPASS_MODE, CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, decidesSentence, engineLabel, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE, CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, CODE_WORKFLOW_WHY, decidesSentence, engineLabel, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { ownerSeen } from '../../ownerseen.js'
@@ -23,7 +23,8 @@ import { linkMachine } from './autolink.js'
 import { confirmLink } from './automove.js'
 import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
-import { config, originOf, repoOf, sessions } from './store.js'
+import { unskippable } from './startmode.js'
+import { config, repoOf, sessions } from './store.js'
 import { preparePr } from './prcheckout.js'
 import { linkPr } from './prwatch.js'
 import { git } from './git.js'
@@ -171,7 +172,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const s = sessions(ctx).get(c.req.param('id'))
     if (!s) throw new HttpError(404, 'No such session')
     if (engineFor(s)?.enforcesAsk === false) throw new HttpError(409, decidesSentence(engineLabel(s)))
-    if (p.data.mode === 'skip' && originOf(s) !== 'user') throw new HttpError(409, "A Bot started this session, so Full access follows that Bot's Skip permissions.")
+    if (p.data.mode === 'skip' && unskippable(ctx, s)) throw new HttpError(409, CODE_WORKFLOW_WHY)
     // Claude Code's own mode (Auto-accept edits, Don't ask, bypass) would override the pick: back to its normal one first.
     if (!s.engine && (s.bypassPermissions || ['acceptEdits', 'dontAsk', CODE_BYPASS_MODE].includes((liveRec(ctx, s.id) ?? s).ccMode ?? s.cc?.mode ?? 'default'))) {
       await control(ctx, s.id, { op: 'mode', value: 'default' }, 'owner')
@@ -181,6 +182,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     }
     const rec = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)!
     rec.startMode = p.data.mode
+    if (p.data.mode === 'skip') delete rec.ownerMode; else rec.ownerMode = true // a stricter pick holds even while its Bot has Skip permissions on
     save(ctx, rec, true)
     if (p.data.mode === 'skip') approveSkipped(ctx, rec.agentId, rec.id) // cards already waiting that Skip now waives (never a floor)
     return c.json({ startMode: rec.startMode })
