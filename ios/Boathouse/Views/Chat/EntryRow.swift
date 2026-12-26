@@ -62,7 +62,9 @@ struct EntryRow: View, Equatable {
         case .document(let d):
             DocCardView(id: d.documentId, type: "doc", title: d.title, version: nil) { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
-            if a.type == "canvas", a.version != nil {
+            if a.type == "ui" {
+                Text("\(a.title): open on your computer to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(8).card()
+            } else if a.type == "canvas", a.version != nil {
                 CanvasEmbedRow(id: a.id, title: a.title, version: a.version) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
             } else if a.type == "canvas" {
                 OpenRow(icon: "macwindow", title: a.title, subtitle: "Canvas" + (a.version.map { " · v\($0)" } ?? "")) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }

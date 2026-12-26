@@ -8,7 +8,7 @@ import { liveUi } from './logic'
 import { Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
-/** Chat card for a `{kind:'artifact', type:'ui'}` entry: the UI inline (scrolls inside), loaded when first scrolled near. */
+/** Chat card for a `{kind:'artifact', type:'ui'}` entry: the whole UI inline, loaded when first scrolled near. */
 export function UiCard({ agentId, id, title, version }: { agentId: string; id: string; title: string; version?: number }) {
   const { openInLibrary } = useApp()
   const ref = useRef<HTMLDivElement>(null)

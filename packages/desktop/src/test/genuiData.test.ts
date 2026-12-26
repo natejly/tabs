@@ -38,8 +38,8 @@ test('table rows are capped at MAX_TABLE_ROWS and the total reported', () => {
   assert.equal(v.total, MAX_TABLE_ROWS + 25)
   assert.ok(v.capped)
   const html = renderToStaticMarkup(createElement(GenUi, { spec: 'root = Table(data.cols, data.rows)', data: { cols: [{ key: 'name', label: 'Name' }], rows: many } }))
-  assert.match(html, /Showing 500 of 525 rows/)
-  assert.equal((html.match(/<tr>/g) ?? []).length, MAX_TABLE_ROWS + 1)
+  assert.match(html, /Show all 500 rows/) // a long table starts short
+  assert.equal((html.match(/<tr>/g) ?? []).length, 21)
 })
 
 test('number formatting', () => {

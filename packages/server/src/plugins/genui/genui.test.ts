@@ -1,3 +1,5 @@
+import http from 'node:http'
+import { startGuardProxy } from '../boathouse-browser/net.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { uiComponentsDoc, UI_GUIDE } from '@boathouse/protocol'
@@ -123,7 +125,8 @@ test('send: right session, only declared vars, clamped; 409 closed; 404 unknown'
   assert.equal(s.sent[0]!.initiator, 'user')
   assert.equal(s.sent[0]!.queue, true)
   assert.equal(s.sent[0]!.inheritSources, undefined)
-  await s.req(`/api/genui/${id}/send`, 'POST', { label: 'L'.repeat(5000), state: { n: 'y'.repeat(3000) } })
+  const id1 = await s.render()
+  await s.req(`/api/genui/${id1}/send`, 'POST', { label: 'L'.repeat(5000), state: { n: 'y'.repeat(3000) } })
   assert.ok((s.sent[1]!.text as string).includes(`Button: "${'L'.repeat(500)}" Values: {}`))
   const spec = 'root = Stack([' + Array.from({ length: 6 }, (_, i) => `Input("a", $v${i})`).join(',') + '])\n' + Array.from({ length: 6 }, (_, i) => `$v${i} = ""`).join('\n')
   const id2 = await s.render({ spec })
@@ -170,14 +173,26 @@ test('ui_components returns the doc; tool_search finds ui_render for "form calcu
   for (const q of ['table chart', 'ui']) assert.ok(rank(docs, q).some((d) => d.name.startsWith('ui_')), q)
 }))
 
-test('the always-on guide tells the Bot a tool_search query that loads ui_render (it is deferred), not only the component reference', withS(async (s) => {
-  const query = /tool_search for ([a-z_ ]+?) \(/.exec(UI_GUIDE)?.[1]
-  assert.ok(query, 'the guide quotes the query to run')
-  const lazy = s.ctx.plugins.list().flatMap((p) => p.tools).map((t) => ({ name: t.name, description: t.description }))
-  assert.equal(s.ctx.plugins.get('genui')!.hot?.includes('ui_render') ?? false, false) // still cold: the guide is what loads it
-  await searchDef(lazy).run({ query }, { ctx: s.ctx, t: { mSessionId: 'sess' } } as never)
-  const loaded = loadedTools(s.ctx, 'sess')
-  for (const n of ['ui_render', 'ui_components']) assert.ok(loaded.includes(n), `${n} is loaded by: ${query}`)
+test('drawing needs no search step: ui_render and ui_components are hot', withS(async (s) => {
+  for (const n of ['ui_render', 'ui_components']) assert.ok(s.ctx.plugins.get('genui')!.hot.includes(n), n)
+}))
+
+test('send: one answer per version; the state says it was answered; a new version can be answered again', withS(async (s) => {
+  const id = await s.render()
+  const send = () => s.req(`/api/genui/${id}/send`, 'POST', { label: 'Go', state: { n: 3 } })
+  const state = async () => (await (await s.req(`/api/genui/${id}/state`)).json()) as Record<string, unknown>
+  assert.equal((await send()).status, 200)
+  const again = await send()
+  assert.equal(again.status, 409)
+  assert.match(((await again.json()) as { error: string }).error, /Already answered/)
+  assert.equal(s.sent.length, 1)
+  assert.deepEqual(await state(), { state: { n: 3 }, answered: 'Go' })
+  await s.req(`/api/genui/${id}/state`, 'PUT', { state: { n: 5 } })
+  assert.deepEqual(await state(), { state: { n: 5 }, answered: 'Go' })
+  await s.call('ui_edit', { id, baseVersion: 1, ops: [{ op: 'set_title', title: 'Next' }] })
+  assert.equal((await state()).answered, undefined)
+  assert.equal((await send()).status, 200)
+  assert.equal(s.sent.length, 2)
 }))
 
 test('send: a crafted label cannot add lines or fake an owner header', withS(async (s) => {
@@ -233,3 +248,11 @@ test('html_preview: folds console lines, renders through the launcher, attaches 
     assert.ok(sent.includes('Page.captureScreenshot'))
   } finally { launcher.launch = real }
 }))
+
+test('the preview\'s deny-all proxy refuses every host, public ones too', async () => {
+  const proxy = await startGuardProxy(true)
+  try {
+    const status = await new Promise<number>((ok, no) => http.get({ host: '127.0.0.1', port: proxy.port, path: 'http://example.com/x' }, (r) => (r.resume(), ok(r.statusCode!))).on('error', no))
+    assert.equal(status, 403)
+  } finally { proxy.close() }
+})
