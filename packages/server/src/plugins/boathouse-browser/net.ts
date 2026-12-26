@@ -32,12 +32,14 @@ export async function checkUrl(url: string): Promise<URL> {
  * same private-address guard, and the address checked is the one connected to (no DNS rebinding between check and connect).
  * ponytail: HTTPS is tunnelled, so only host:port is judged, not the path; that is all the guard needs.
  */
-export async function startGuardProxy(): Promise<{ port: number; close(): void }> {
+/** `denyAll`: refuse every request (a page that may reach nothing). */
+export async function startGuardProxy(denyAll = false): Promise<{ port: number; close(): void }> {
   const socks = new Set<net.Socket>()
   const track = (s: net.Socket) => { socks.add(s); s.on('close', () => socks.delete(s)); s.on('error', () => s.destroy()) }
   const server = http.createServer((req, res) => {
     void (async () => {
       const u = new URL(req.url ?? '')
+      if (denyAll) throw new Error('No network')
       if (u.protocol !== 'http:') throw new Error('Only http(s)')
       const a = await resolveSafe(u.hostname)
       const up = http.request({ host: a.address, port: Number(u.port || 80), method: req.method, path: u.pathname + u.search, headers: req.headers }, (r) => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res) })
@@ -49,6 +51,7 @@ export async function startGuardProxy(): Promise<{ port: number; close(): void }
   server.on('connect', (req, client: net.Socket, head) => {
     void (async () => {
       const [host, port] = [req.url!.replace(/:\d+$/, ''), Number(/:(\d+)$/.exec(req.url!)?.[1] ?? 443)]
+      if (denyAll) throw new Error('No network')
       const a = await resolveSafe(host)
       const up = net.connect(port, a.address, () => { client.write('HTTP/1.1 200 Connection Established\r\n\r\n'); up.write(head); up.pipe(client); client.pipe(up) })
       track(up)

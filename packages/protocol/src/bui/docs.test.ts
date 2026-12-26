@@ -21,8 +21,10 @@ test('token pins (chars / 4)', () => {
   assert.ok(UI_GUIDE.length <= 650, `guide is ${UI_GUIDE.length} chars`)
 })
 
-test('UI_GUIDE tells the model to load ui_render, not only ui_components', () => {
-  assert.match(UI_GUIDE, /tool_search for ui_render ui_components/)
+test('UI_GUIDE says when to draw, and names no search step', () => {
+  assert.match(UI_GUIDE, /plain text is the default/)
+  assert.match(UI_GUIDE, /ui_render[\s\S]*ui_components/)
+  assert.doesNotMatch(UI_GUIDE, /tool_search/)
 })
 
 test('worked examples parse with zero warnings', () => {

@@ -421,7 +421,7 @@ export const api = {
   // generative UI (the `genui` plugin)
   genuis: (agentId?: string) => req<GenUiMeta[]>('GET', `/api/genui${q({ agentId })}`),
   genui: (id: string) => req<GenUiItem>('GET', `/api/genui/${id}`),
-  genuiState: async (id: string) => (await req<{ state: Record<string, unknown> }>('GET', `/api/genui/${id}/state`)).state,
+  genuiState: (id: string) => req<{ state: Record<string, unknown>; answered?: string }>('GET', `/api/genui/${id}/state`),
   saveGenuiState: (id: string, state: Record<string, unknown>) => req<{ state: Record<string, unknown> }>('PUT', `/api/genui/${id}/state`, { state }),
   sendGenui: (id: string, label: string, state?: Record<string, unknown>) => req<{ ok: true }>('POST', `/api/genui/${id}/send`, { label, ...(state ? { state } : {}) }),
   genuiVersions: (id: string) => req<{ version: number; createdAt: number; author: string; title: string }[]>('GET', `/api/genui/${id}/versions`),
