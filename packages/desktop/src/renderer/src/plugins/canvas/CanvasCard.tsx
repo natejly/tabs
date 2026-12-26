@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { backgroundClick } from '../../lib/openClick'
 import { canvasUrl } from '../../lib/canvasUrl'
 import { ZOOM_FIT, zoomIn, zoomOut, zoomPct, zoomStyle } from '../../lib/canvasZoom'
 import { useAppOptional } from '../../context'
 import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
-import { AUTO_MIN_H, autoCanvasHeight } from '../../lib/embedSize'
+import { AUTO_MIN_H, autoCanvasHeight, recallHeight, rememberHeight } from '../../lib/embedSize'
 import { Icon } from '../../components/icons'
+import { toggleFullscreen } from '../../lib/fullscreen'
 import { PopOutButton } from '../../components/PopOutButton'
 import { ResizableEmbed } from '../../components/ResizableEmbed'
 import { Button } from '../../ui'
@@ -26,9 +27,23 @@ function CanvasFrame({ id, title, version, zoom, onHeight }: { id: string; title
   return <iframe ref={frame} title={title} loading="lazy" sandbox="allow-scripts allow-downloads" style={zoom === ZOOM_FIT ? undefined : zoomStyle(zoom)} src={canvasUrl(id, version)} />
 }
 
+const SETTLE_MS = 1500
+
 function CanvasBody({ id, title, version, zoom }: { id: string; title: string; version: number; zoom: number }) {
-  const [h, setH] = useState(AUTO_MIN_H) // a frame never reports under its own height, so start small and grow
-  return <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} zoom={zoom} onHeight={setH} /></ResizableEmbed>
+  const key = `canvas.${id}.${version}`
+  const [h, setH] = useState(() => recallHeight(key) ?? AUTO_MIN_H) // the height last seen, else small and grow
+  const born = useRef(Date.now()), late = useRef<ReturnType<typeof setTimeout>>(), shown = useRef(h)
+  shown.current = h
+  useEffect(() => () => clearTimeout(late.current), [])
+  const onHeight = useCallback((n: number) => {
+    clearTimeout(late.current)
+    const take = () => { setH(n); rememberHeight(key, n) }
+    // A frame reports its empty page before the canvas has drawn: a remembered card must not collapse and grow again.
+    const wait = born.current + SETTLE_MS - Date.now()
+    if (n >= shown.current || wait <= 0) take()
+    else late.current = setTimeout(take, wait)
+  }, [key])
+  return <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} zoom={zoom} onHeight={onHeight} /></ResizableEmbed>
 }
 
 /** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded, resizable) under a slim header whose button opens it in a new tab. */
@@ -42,15 +57,17 @@ export function CanvasCard({ id, title, version, onOpen, history }: { id: string
       <div className="canvas-card-head">
         <Icon name="panel" size={13} /> <strong className="truncate grow">{title}</strong>
         {version && <span className="tnum">v{version}</span>}
-        {history}
-        {version && <>
-          <Button aria-label={t('Zoom out')} tip="Zoom out" onClick={() => setZoom(zoomOut(zoom))} variant="ghost" size="sm" className="icon"><Icon name="minus" size={13} /></Button>
-          {zoom !== ZOOM_FIT && <Button aria-label={t('Reset zoom')} tip="Reset zoom" onClick={() => setZoom(ZOOM_FIT)} variant="ghost" size="sm" className="tnum">{zoomPct(zoom)}</Button>}
-          <Button aria-label={t('Zoom in')} tip="Zoom in" onClick={() => setZoom(zoomIn(zoom))} variant="ghost" size="sm" className="icon"><Icon name="plus" size={13} /></Button>
-          <Button aria-label={t('Full screen')} tip="Full screen" onClick={() => { void Promise.resolve(root.current?.requestFullscreen?.()).catch(() => { /* the card stays as it is */ }) }} variant="ghost" size="sm" className="icon"><Icon name="expand" size={13} /></Button>
-        </>}
-        <PopOutButton item={{ type: 'canvas', id, title, version }} />
-        <Button aria-label={t('Open in new tab')} tip="Open in new tab" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
+        {zoom !== ZOOM_FIT && <Button aria-label={t('Reset zoom')} tip="Reset zoom" onClick={() => setZoom(ZOOM_FIT)} variant="ghost" size="sm" className="tnum">{zoomPct(zoom)}</Button>}
+        <span className="card-acts">
+          {history}
+          {version && <>
+            <Button aria-label={t('Zoom out')} tip="Zoom out" onClick={() => setZoom(zoomOut(zoom))} variant="ghost" size="sm" className="icon"><Icon name="minus" size={13} /></Button>
+            <Button aria-label={t('Zoom in')} tip="Zoom in" onClick={() => setZoom(zoomIn(zoom))} variant="ghost" size="sm" className="icon"><Icon name="plus" size={13} /></Button>
+            <Button aria-label={t('Full screen')} tip="Full screen" onClick={() => toggleFullscreen(root.current)} variant="ghost" size="sm" className="icon"><Icon name="expand" size={13} /></Button>
+          </>}
+          <PopOutButton item={{ type: 'canvas', id, title, version }} />
+          <Button aria-label={t('Open in new tab')} tip="Open in new tab" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
+        </span>
       </div>
       {version && <CanvasBody id={id} title={title} version={version} zoom={zoom} />}
     </div>
