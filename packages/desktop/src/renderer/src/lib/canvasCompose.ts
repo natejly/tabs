@@ -26,7 +26,7 @@ export async function draftFromPage(app: App, canvasId: string, text: string): P
   if (!cv) return
   if (cv.source) return showToast(t('This canvas holds text from outside, so its buttons cannot write in your message.'))
   // 'quote-text' quotes every line it is given.
-  toComposer(app, cv.agentId, 'quote-text', `From ${oneLine(cv.title)}:\n${text.split(/\r\n|[\r\n\u2028\u2029]/).join('\n')}`)
+  toComposer(app, cv.agentId, 'quote-text', `${t('From {title}:', { title: oneLine(cv.title) })}\n${text.split(/\r\n|[\r\n\u2028\u2029]/).join('\n')}`)
 }
 
 export const fixRequest = (cv: { id: string; title: string }, version: number, error: string): string =>
