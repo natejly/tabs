@@ -16,7 +16,7 @@ import './workitem.css'
  * "This thread" at the top of the ⌘I details pane: the thread's status and cost, and the files the Bot made or changed
  * in it as chips with a review state. `tick` changes whenever the transcript does, so the numbers follow the work.
  */
-export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Agent; sessionId: string; turnStart?: number; tick: number }) {
+export function ThreadSection({ agent, sessionId, turnStart, tick, bare }: { agent: Agent; sessionId: string; turnStart?: number; tick: number; /** No heading: it sits right under the Bot's name. */ bare?: boolean }) {
   const { openTab } = useApp()
   const threads = useThreads(agent.id, sessionId)
   const thread = threads?.find((t) => t.id === sessionId)
@@ -55,7 +55,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
   const pill = <span className={`wi-pill ${status.kind}`} role="status"><span className="wi-dot" aria-hidden="true" />{status.label}{busy && turnStart !== undefined && elapsedText(now - turnStart) ? ` · ${elapsedText(now - turnStart)}` : ''}</span>
   return (
     <section className="pane-section wi-sec" aria-label={t('This thread')}>
-      <h3 className="pane-title">{t('This thread')}</h3>
+      {!bare && <h3 className="pane-title">{t('This thread')}</h3>}
       <div className="wi-head">
         {pill}
         <div className="wi-cost-wrap" style={model || (usage && usage.calls > 0) ? undefined : { display: 'none' }} /* no model name and no calls: the button would be a bare chevron */>

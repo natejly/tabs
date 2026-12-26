@@ -171,6 +171,7 @@ const patchSchema = z
     openAtLastMessage: z.boolean(),
     responseStreaming: z.enum(['full', 'paragraph']),
     largePasteAttach: z.boolean(),
+    composerControls: z.enum(['simple', 'full']),
     richComposer: z.boolean(),
     secretPasteGuard: z.boolean(),
     recentSwitcher: z.boolean(),
