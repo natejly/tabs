@@ -12,7 +12,7 @@ const genui: PluginManifest = {
   version: '1.0.0',
   description: 'Draw interactive forms, tables and charts in chat, and build and preview PowerPoint decks',
   tools: [...genuiTools, htmlPreviewTool, ...deckTools], // decks are part of Generative UI: same section, same always-on rule, tool names unchanged
-  hot: [],
+  hot: ['ui_render', 'ui_components'], // drawing works on the first try on every model: no search or load step
   outbound: [],
   defaultEnabled: true,
   partOfCore: true,

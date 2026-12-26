@@ -125,6 +125,7 @@ export const CSS = `
 @media (prefers-color-scheme:dark){:root{--bh-bg:#1b1b1e;--bh-fg:#ececf0;--bh-mute:#9a9aa2;--bh-line:#3a3a40;--bh-accent:#6e9bf0;--bh-soft:#26262b}}
 body{margin:0;padding:16px;background:var(--bh-bg);color:var(--bh-fg);font:14px/1.5 -apple-system,system-ui,sans-serif}
 h1,h2,h3{line-height:1.25}a{color:var(--bh-accent)}
+button,input,select,textarea{font:inherit;color:inherit}button{background:var(--bh-soft);border:1px solid var(--bh-line);border-radius:8px;padding:4px 12px;cursor:pointer}button:hover{border-color:var(--bh-accent)}
 .bh-section{border:1px solid var(--bh-line);border-radius:8px;margin:8px 0}
 .bh-section-head{all:unset;display:block;box-sizing:border-box;width:100%;padding:8px 12px;font-weight:600;cursor:pointer}
 .bh-caret{display:inline-block;width:1.2em;color:var(--bh-mute)}
