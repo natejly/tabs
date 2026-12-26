@@ -7,6 +7,7 @@ import { plainRoutineText } from '../../lib/routineText'
 import { Button, Dialog, Skeleton, useNow } from '../../ui'
 import { runLine, runWord, type RoutineRun } from './runs'
 import { useRunningRoutines } from './runNow'
+import { usedLine, type RoutineUsed } from './used'
 import { t } from '../../../../shared/i18n'
 
 /** A routine's own small view: when it runs, how the last runs went, and the actions. Not the Edit Bot modal. */
@@ -22,7 +23,11 @@ export function RoutineDetail({ routine: r, onClose, onRun, onToggle, onEdit, on
   const now = useNow(30_000)
   const running = useRunningRoutines().has(r.id)
   const [runs, setRuns] = useState<RoutineRun[] | null>(null)
-  const load = useCallback(() => { api.routineRuns(r.id).then(setRuns).catch(() => setRuns((x) => x ?? [])) }, [r.id])
+  const [used, setUsed] = useState<RoutineUsed | null>(null)
+  const load = useCallback(() => {
+    api.routineRuns(r.id).then(setRuns).catch(() => setRuns((x) => x ?? []))
+    api.routineUsed(r.id).then(setUsed).catch(() => setUsed(null)) // an older server has no usage route
+  }, [r.id])
   useEffect(() => { load() }, [load, running, r.lastRunAt]) // a finished run changes lastRunAt and the running flag
   const body = r.reminder ?? r.prompt
   const sched = routineSubtitle({ ...r, state: 'active', needs: undefined })
@@ -45,6 +50,15 @@ export function RoutineDetail({ routine: r, onClose, onRun, onToggle, onEdit, on
           {r.gate && <><dt>{t('Gate script')}</dt><dd><code>{r.gate}</code></dd></>}
           <dt>{r.reminder ? t('Reminder') : t('Prompt')}</dt><dd>{plainRoutineText(body)}</dd>
         </dl>
+        {used?.month?.length ? (
+          <section aria-label={t('Usage')}>
+            <h3 className="pane-title">{t('Usage')}</h3>
+            <dl className="routine-facts">
+              <dt>{t('Last run')}</dt><dd>{usedLine(used.last)}</dd>
+              <dt>{t('Last 30 days')}</dt><dd>{usedLine(used.month)}</dd>
+            </dl>
+          </section>
+        ) : null}
         <section aria-label={t('Last runs')}>
           <h3 className="pane-title">{t('Last runs')}</h3>
           {runs === null ? <Skeleton lines={2} /> : runs.length === 0 ? <p className="hint">{t('No runs yet.')}</p> : (
