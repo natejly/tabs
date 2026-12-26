@@ -41,6 +41,8 @@ export function osLinkTarget(link: string): string | null {
   if (isWebUrl(link)) return `link:${link}`
   const d = parseDraftLink(link)
   if (d) return `draft:${d.stripped ? 1 : 0}:${encodeURIComponent(d.agentId)}:${encodeURIComponent(d.text)}${d.start ? `:${encodeURIComponent(JSON.stringify(d.start))}` : ''}`
+  const thread = /^boathouse:\/\/thread\/([\w-]{1,80})\/([\w-]{1,80})\/?$/.exec(link)
+  if (thread) return `code:${thread[1]}/${thread[2]}` // a copied session link
   const s = parseSigninLink(link)
   if (s) return s.provider ? `signin:${s.provider}` : 'signin:done'
   return null
