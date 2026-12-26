@@ -1,7 +1,7 @@
 // tabs thread: start, send to, show, list and configure coding sessions on this computer's server. Same routes the app uses (owner token).
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { CodeQuestionCard, CodeSession, CodeStartRes } from '@boathouse/protocol'
+import type { CodeQuestionCard, CodeSentMessage, CodeSession, CodeStartRes } from '@boathouse/protocol'
 import { CODE_ENGINES, CODE_MODES } from '@boathouse/protocol'
 import { api, CliError, flags, ms, out, printJson, sleep, stdinText, type Conn, type Global } from './client.js'
 
@@ -10,11 +10,13 @@ export const THREAD_USAGE = `tabs thread <command>
       --worktree | --no-worktree   a new git worktree, or work in the folder itself (default: the project's choice)
       --title <text>  --engine <${CODE_ENGINES.join('|')}>  --model <id>  --effort <level>  --mode <${CODE_MODES.join('|')}>
       --option key=value (repeatable: Claude Code's own options)  --bot <id>  --machine <id>  --wait
-  send <id> <message|-> [--wait] [--steer]   message a session; if it asks a question, the message answers it
-  show <id>      what the session is doing and its last message
+  send <id> <message|-> [--wait] [--steer] [--fresh]   message a session; if it asks a question, the message answers it
+                 --fresh: same session and folder, but the agent starts a new conversation
+  show <id>      what the session is doing and its last message (--json: also who sent each message)
   list           sessions (state "needs input" when one waits for you)
   configure <id> [--model <id>] [--effort <level>] [--fast | --no-fast]
   stop <id>      stop the current turn
+  settle <id> | unsettle <id>   move a session to Settled, or back
 Common: --json  --wait waits for the turn to end. Exit status: 0 ok, 1 failed or stopped, 2 waiting for your input.`
 
 type Row = CodeSession & { peer?: unknown }
@@ -67,7 +69,7 @@ export async function thread(argv: readonly string[], g: Global, c: () => Promis
     case 'show': {
       const id = rest[0]; if (!id) throw new CliError('Usage: tabs thread show <id>')
       const s = await get(await c(), id)
-      if (g.json) { printJson(s); return 0 }
+      if (g.json) { printJson({ ...s, messages: await api<CodeSentMessage[]>(await c(), 'GET', `/api/claude-code/sessions/${encodeURIComponent(id)}/messages`).catch(() => []) }); return 0 }
       out(`${s.title}\n  id ${s.id} · ${label(s)} · ${s.engine ?? 'claude-code'}${s.model ? ` · ${s.model}` : ''}\n  folder ${s.cwd}${s.branch ? ` · branch ${s.branch}` : ''}\n  ${s.turns} turn${s.turns === 1 ? '' : 's'} · ${s.files.length} file${s.files.length === 1 ? '' : 's'} changed · $${s.costUsd.toFixed(2)}${s.startedAt ? ` · ${ms((s.endedAt ?? Date.now()) - s.startedAt)}` : ''}`)
       if (s.waiting) out(`  waiting for you: ${s.waiting.title}`)
       if (s.error) out(`  error: ${s.error}`)
@@ -96,12 +98,16 @@ export async function thread(argv: readonly string[], g: Global, c: () => Promis
       return 0
     }
     case 'send': {
-      const f = flags(rest, { options: { ...opts, steer: { type: 'boolean' } } })
+      const f = flags(rest, { options: { ...opts, steer: { type: 'boolean' }, fresh: { type: 'boolean' } } })
       const [id, ...m] = f.positionals
-      if (!id || !m.length) throw new CliError('Usage: tabs thread send <id> <message|-> [--wait] [--steer]')
+      if (!id || !m.length) throw new CliError('Usage: tabs thread send <id> <message|-> [--wait] [--steer] [--fresh]')
       const text = m.join(' ') === '-' ? await stdinText() : m.join(' ')
       const conn = await c(), enc = encodeURIComponent(id)
       const s = await get(conn, id)
+      if (f.values.fresh) {
+        if (s.waiting) throw new CliError(`The session waits for you (${s.waiting.title}). Answer it first, then send with --fresh.`, 2)
+        await api(conn, 'POST', `/api/claude-code/sessions/${enc}/clear`, { keepTitle: true })
+      }
       if (s.waiting?.kind === 'question' || s.waiting?.kind === 'resume') { // a question waits: this message is the answer, not a new turn
         const q = await api<CodeQuestionCard | null>(conn, 'GET', `/api/claude-code/sessions/${enc}/question`)
         if (q) { await api(conn, 'POST', `/api/claude-code/sessions/${enc}/question`, { entryId: q.entryId, answers: answerJson(q.questions, text) }); if (!g.json) out('Answered.') }
@@ -120,6 +126,12 @@ export async function thread(argv: readonly string[], g: Global, c: () => Promis
       if (!Object.keys(body).length) throw new CliError('Nothing to change: give --model, --effort or --fast.')
       const r = await api<{ applied?: string }>(await c(), 'POST', `/api/claude-code/sessions/${encodeURIComponent(id)}/model`, body)
       if (g.json) printJson(r); else out(`Done${r.applied ? ` (${r.applied === 'now' ? 'applies now' : 'applies on the next turn'})` : ''}.`)
+      return 0
+    }
+    case 'settle': case 'unsettle': {
+      const id = rest[0]; if (!id) throw new CliError(`Usage: tabs thread ${sub} <id>`)
+      await api(await c(), 'POST', `/api/claude-code/sessions/${encodeURIComponent(id)}/settle`, { on: sub === 'settle' })
+      out(sub === 'settle' ? 'Settled.' : 'Back in the list.')
       return 0
     }
     case 'stop': {

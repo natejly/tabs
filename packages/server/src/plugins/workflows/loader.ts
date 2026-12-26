@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import type { WorkflowDefinitionView, WorkflowFileCheck, WorkflowFileView, WorkflowLoadError } from '@boathouse/protocol'
 import { errMsg, HttpError } from '../../util.js'
 import { cmpVersion, type Resolver, type WorkflowDef } from './engine.js'
+import { triggersOf } from './triggerdefs.js'
 
 interface Loaded { def: WorkflowDef; file: string; loadedAt: number }
 const EXT = /\.(?:m?ts|m?js)$/
@@ -152,7 +153,8 @@ export class Loader implements Resolver {
     if (!NAME.test(version)) throw new Error(`${label}: "version" must be short text or a number.`)
     if (typeof d.run !== 'function') throw new Error(`${label}: export default { name, version, run(w, input) { ... } }.`)
     if (d.concurrency !== undefined && (!Number.isInteger(d.concurrency) || (d.concurrency as number) < 1 || (d.concurrency as number) > 1000)) throw new Error(`${label}: "concurrency" must be a whole number from 1 to 1000.`)
-    return { name: d.name, version, ...(d.concurrency !== undefined ? { concurrency: d.concurrency as number } : {}), ...(typeof d.description === 'string' ? { description: d.description.slice(0, 300) } : {}), run: d.run as WorkflowDef['run'] }
+    const triggers = triggersOf(d.triggers, label)
+    return { name: d.name, version, ...(triggers ? { triggers } : {}), ...(d.concurrency !== undefined ? { concurrency: d.concurrency as number } : {}), ...(typeof d.description === 'string' ? { description: d.description.slice(0, 300) } : {}), run: d.run as WorkflowDef['run'] }
   }
   private add(def: WorkflowDef, file: string): void {
     const vs = this.defs.get(def.name) ?? new Map<string, Loaded>()

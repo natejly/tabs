@@ -8,6 +8,7 @@ import { checkValues } from '../missions/plan.js'
 import { push as pushThreads, store as threadStore } from '../botthreads/threads.js'
 import type { TurnDone, WidgetAction, WidgetType } from '../types.js'
 import { Aborted, type AgentResult, type AgentSpec, type Host } from './engine.js'
+import { runCodeStep } from './codestep.js'
 import { covers, waivesEdit, type Elevated } from './stepmode.js'
 import * as issues from '../issues/service.js'
 
@@ -78,14 +79,20 @@ export function makeHost(ctx: Ctx): Host {
       const returns = returnsOf(spec0.returns)
       if (spec0.workspace !== undefined && !/^(\/|~\/)/.test(spec0.workspace)) throw new Error(`agent "${name}": workspace must be an absolute path.`)
       if (spec0.mode !== undefined && !(['ask', 'read_only', 'auto_accept_edits', 'full_access'] as string[]).includes(spec0.mode)) throw new Error(`agent "${name}": mode must be ask, read_only, auto_accept_edits or full_access.`)
-      if (spec0.mode === 'auto_accept_edits' && !spec0.workspace) throw new Error(`agent "${name}": auto_accept_edits needs a workspace (the directory whose files may be edited without asking).`)
+      const coding = spec0.repo !== undefined
+      if (!coding && (spec0.engine !== undefined || spec0.isolation !== undefined)) throw new Error(`agent "${name}": engine and isolation need "repo".`)
+      if (coding && (spec0.workspace !== undefined || spec0.environment !== undefined)) throw new Error(`agent "${name}": a coding step takes "repo", not workspace or environment.`)
+      if (coding && (spec0.mode === 'read_only' || spec0.mode === 'full_access')) throw new Error(`agent "${name}": a coding step's mode is ask or auto_accept_edits.`)
+      if (spec0.mode === 'auto_accept_edits' && !coding && !spec0.workspace) throw new Error(`agent "${name}": auto_accept_edits needs a workspace (the directory whose files may be edited without asking).`)
       if (spec0.environment) ctx.bridge.named(spec0.environment) // unknown, unpaired or offline: a plain error that lists the computers
       const issue = spec0.issue ? await issueText(ctx, spec0.issue) : undefined
-      const spec: AgentSpec = issue ? { ...spec0, untrusted: [spec0.untrusted, issue].filter(Boolean).join('\n\n') } : spec0
+      const outside = isExternal(run) ? `This run was started by ${run.trigger === 'webhook' ? 'a webhook delivery' : run.trigger === 'issues' ? 'a new issue' : 'a new pull request'}. Its input:\n${JSON.stringify(run.input ?? null).slice(0, 6000)}` : undefined
+      const spec: AgentSpec = issue || outside ? { ...spec0, untrusted: [spec0.untrusted, issue, outside].filter(Boolean).join('\n\n') } : spec0
       const mode = await resolveMode(ctx, run, name, spec, signal)
       if (signal.aborted) throw new Aborted()
+      if (coding) return runCodeStep(ctx, { run, name, spec, agentId: agent.id, mode: mode === 'auto_accept_edits' ? 'edits' : 'ask', returns, threadId, signal, onThread, timeoutMin: Math.min(1440, Math.max(1, spec.timeoutMin ?? tuning.defaultTimeoutMin)) })
       const tid = threadExists(ctx, threadId) ? threadId! : createThread(ctx, agent.id, `${run.title ?? run.workflow} · ${name}`)
-      onThread(tid)
+      onThread(tid, agent.id)
       if (spec.model) ctx.settings.setTurnModel(agent.id, tid, spec.model, 'workflow')
       return new Promise<AgentResult>((resolve, reject) => {
         const key = `${run.id}|${name}`
@@ -217,8 +224,13 @@ const deniedSet = (ctx: Ctx): Set<string> => denied.get(ctx) ?? (denied.set(ctx,
  * The mode a step runs in. Only the owner sets an elevated mode: a file that asks for one gets an owner card first, and "no" runs the step with normal approvals.
  * With no request the workflow's own grant (set in the app) is the default; a step that names `read_only` or `ask` always keeps it.
  */
+/** Started by a delivery, an issue or a pull request: its input is outside text. */
+export const isExternal = (run: Pick<WorkflowRun, 'trigger'>): boolean => run.trigger === 'webhook' || run.trigger === 'issues' || run.trigger === 'pulls'
+
 export async function resolveMode(ctx: Ctx, run: WorkflowRun, name: string, spec: AgentSpec, signal: AbortSignal): Promise<StepMode> {
   const want = spec.mode
+  // A run a stranger's text started never gets the owner's step grants.
+  if (isExternal(run)) return want === 'read_only' ? want : 'ask'
   if (want === 'read_only' || want === 'ask') return want
   const grant = modeGrants(ctx)[run.workflow]
   if (!isElevatedMode(want)) return grant ?? 'ask'

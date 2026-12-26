@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { unskippable } from './startmode.js'
 import path from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { engineLabel, SURFACE_TITLES, type AuthorizedBy, type CodePage } from '@boathouse/protocol'
@@ -303,7 +304,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
     const decide = ctx.settings.decideFor(agent)
     const url = typeof prepared._url === 'string' ? prepared._url : undefined
     const leak = (prepared.action === 'navigate' || prepared.action === 'tab_new' || prepared.action === 'preview_open') && !!url && webLeak(policyInput(ctx, rec, 'WebFetch', { url }), getSites(ctx))
-    const strict = strictCard({ leak, tainted: !!rec.tainted, skipOn: skipSource(rec.source) && !!agent.skipPermissions, action: String(prepared.action), url, preview: prepared._preview === 'granted' && prepared.action !== 'preview_open' })
+    const strict = strictCard({ leak, tainted: !!rec.tainted, skipOn: !unskippable(ctx, rec) && skipSource(rec.source) && !!agent.skipPermissions, action: String(prepared.action), url, preview: prepared._preview === 'granted' && prepared.action !== 'preview_open' })
     const decided = decide && !hit && !outbound && !tainted && !destructive && policy !== 'ask' && !floor // gateDecision 'decide'
     const force = tainted || policy === 'ask' || destructive || outbound || (decide && !!hit) || !!floor // gateDecision force
     const askAnyway = tainted || policy === 'ask' || destructive
@@ -325,7 +326,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
           t, surface: gateSurface, toolName: NAME, toolUseId: uid(), toolEntryId: uid(), input: prepared, auditInput: auditView(browserTool.auditRedact, prepared), auditRedact: browserTool.auditRedact, autoSeesInput: browserTool.autoSeesInput,
           summary, detail, title: heading, presentation: { ...shown, ...(strict ? { warning: [shown.warning, leak ? 'This address could carry data out of the coding session.' : 'This session read a web page, so Skip permissions do not cover pages on the internet.'].filter(Boolean).join(' ') } : {}), fields: [{ label: 'Session', value: sanitizeText(rec.title, 120) }, ...(shown.fields ?? [])] },
           card: { folded: true, command: detail.slice(0, 1000) }, // the session card answers it (tab and chat): one place
-          signal, source: rec.source, skip: skipSource(rec.source) && !!agent.skipPermissions, floor: kFloor, pluginFloor: pFloor, taint: strict /* the 'taint' floor: Skip permissions do not waive it */, force: force || strict, run: rec.id,
+          signal, source: rec.source, skip: !unskippable(ctx, rec) && skipSource(rec.source) && !!agent.skipPermissions, floor: kFloor, pluginFloor: pFloor, taint: strict /* the 'taint' floor: Skip permissions do not waive it */, force: force || strict, run: rec.id,
           remember: browserTool.rememberLabel?.(prepared), coalesce: browserTool.coalesceKey?.(prepared), tabKey: browserTool.tabKey?.(prepared),
           grant: false, chatRule: false, // a session's card never mints a standing rule for the Bot's own chat
           onAsk: (approvalId) => { untrack = trackSessionCard(ctx, rec, { approvalId, title: heading, toolName: NAME, detail }) },

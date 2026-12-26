@@ -160,7 +160,8 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const fastOk = useEngineFast(s.engine ?? 'claude-code')
   const [moreOpen, setMoreOpen] = useState(false)
   const moreBtn = useRef<HTMLButtonElement>(null)
-  const found = useEngineCommands(s.scratch ? undefined : s.repoId, s.engine, s.id)
+  const repoFound = useEngineCommands(s.scratch ? undefined : s.repoId, s.engine, s.id)
+  const found = s.agentCommands ?? repoFound // an ACP agent lists its own
   const hiddenSkills = settings.disabledSkills ?? []
   const listed = found.filter((f) => f.source !== 'skill' || (settings.slashSkills !== false && !hiddenSkills.includes(f.name))) // Settings > Chat: skills in the slash menu, hidden skills
   const all = codeCommands(s.engine, 'session', listed, { scratch: !!s.scratch })

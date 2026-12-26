@@ -449,6 +449,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.diff-context', 'Lines around each change', 'connections', { g: 'detail', cond: true, kw: ['diff','context','unchanged lines', 'coding', 'review'] }),
   e('coding.diff-hide-tests', 'Hide test files in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','tests','spec', 'coding', 'review'] }),
   e('coding.diff-colorblind', 'Colour-blind colours in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','colour blind','color blind','accessibility','red green', 'coding', 'review'] }),
+  e('coding.outside-agents', 'Outside agents (use Tabs from another app)', 'connections', { g: 'detail', cond: true, kw: ['mcp', 'mcp url', 'token', 'connect', 'claude code', 'codex', 'cursor', 'terminal', 'another app', 'coding'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]
 
