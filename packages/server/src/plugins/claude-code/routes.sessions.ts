@@ -26,6 +26,7 @@ import { isServerMachine, machineView, resolveMachine } from './machines.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
 import { addPeerRepo, addRepo, dirOn, isRepo, isRepoOn, secretReason } from './repos.js'
 import { discard, refresh, sharedWorktree } from './finish.js'
+import { sideChatsOf } from './sidelife.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
 import { sessionPages } from './browsermcp.js'
@@ -34,7 +35,7 @@ import { ownerSendWith } from './routes.attach.js'
 import { sendOnce } from './sendonce.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor, ownerOrReviewPhone } from './ownerphone.js'
-import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { endSession } from './endsession.js'
 import { folderProblem } from './sidechat.js'
@@ -348,12 +349,29 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     return c.json(await buildReport(sessions(ctx).list().filter((s) => !s.remote && s.vcs !== 'none') /* plain folders have no git to report; */ /* their folders are not on this disk */, (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
+  /** Everything Tabs holds for a session, gone. */
+  const forget = (id: string): void => {
+    ctx.inbox.retract(`code:${id}`)
+    sessions(ctx).del(id)
+    dropAll(ctx, id)
+    dropJobFiles(ctx, id)
+    dropImages(ctx, id)
+    dropMedia(ctx, id)
+    keepStarting(ctx, id, undefined)
+    ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(id)
+    dropFromIndex(ctx, id)
+  }
   app.delete('/api/claude-code/sessions/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no // the iOS app never calls this route
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
     if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one
     await settled(s.id) // a measure still reading git (a Stop just before) would save the record again after the delete
+    for (const k of sideChatsOf(ctx, s)) { // its side chats go first: one still on disk would count as sharing the worktree and keep it
+      await stop(ctx, k.id, true)
+      await settled(k.id)
+      forget(k.id)
+    }
     const rp = repoOf(ctx, s.repoId)
     let kept: string | undefined // a worktree git refused to remove (dirty, unmerged): unlocked so it is the owner's plain folder, and reported
     const wtQ = c.req.query('worktree') // the delete dialog's choice; absent (a Bot, a script) follows the setting
@@ -367,16 +385,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       else await git(rp.path, ['worktree', 'prune']).catch(() => {})
     }
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
-    ctx.inbox.retract(`code:${s.id}`)
-    sessions(ctx).del(s.id)
-    dropAll(ctx, s.id)
-    dropJobFiles(ctx, s.id)
-    dropImages(ctx, s.id)
-    dropMedia(ctx, s.id)
-    keepStarting(ctx, s.id, undefined)
-    ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
+    forget(s.id)
     if (c.req.query('purge') === '1' && s.sdkSessionId && !s.forkOnResume && !s.remote && !s.profile && (s.engine ?? 'claude-code') === 'claude-code') await sdkSessions.del(s.sdkSessionId, { dir: sdkCwd(s) }).catch(() => {}) // the owner asked to delete Claude Code's own transcript too; an adopted original is never touched
-    dropFromIndex(ctx, s.id)
     return c.json({ ok: true, ...(kept ? { kept } : {}) })
   })
   app.get('/api/claude-code/sessions/:id/term', (c) => {

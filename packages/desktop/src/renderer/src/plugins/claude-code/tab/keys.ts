@@ -1,29 +1,22 @@
-import { isKeyLetter, isTypingTarget, type KeyLike } from '../../../lib/keynav'
+import type { KeyRule } from '@boathouse/protocol'
+import { chordLabel, codeDefaults } from '../../../../../shared/codeChords'
+import { chordOf, effective, whenOk } from '../../../../../shared/keybindings'
+import { isTypingTarget, type KeyLike } from '../../../lib/keynav'
 
 /**
- * Keys of the coding session tab. "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every chord has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
+ * Keys of the coding session tab (defaults: shared/codeChords.ts). "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every default has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
  * uses (⌘T ⌘N ⌘W ⌘U ⌘I ⌘O ⌘L ⌘K ⌘D ⌘F ⌘. ⌘\ ⌘⇧1-3 ⌘⇧B ⌘⇧T ⌘⇧I ⌘⇧C ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧[ ⌘⇧] ⌘⇧\ ⌘⌥↑ ⌘⌥↓ ⌘⌥⇧D ⌘⌥⇧. Ctrl+Tab). Approving is not here: it is ⌘↵ on the focused card itself.
  */
 export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files' | 'dock' | 'findfile' | 'search' | 'model' | 'effort' | 'effort+' | 'effort-' | 'branch'
 
-export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: string }[] = [
-  { id: 'composer', keys: () => '/', label: 'Focus the message box' },
-  { id: 'ask', keys: (m) => (m ? '⌘⇧A' : 'Ctrl+Shift+A'), label: 'Focus the pending request' },
-  { id: 'stop', keys: (m) => (m ? '⌘⇧.' : 'Ctrl+Shift+.'), label: 'Stop the current turn' },
-  { id: 'prev', keys: (m) => (m ? '⌘⌥←' : 'Ctrl+Alt+←'), label: 'Previous session tab' },
-  { id: 'next', keys: (m) => (m ? '⌘⌥→' : 'Ctrl+Alt+→'), label: 'Next session tab' },
-  { id: 'diff', keys: (m) => (m ? '⌘⇧D' : 'Ctrl+Shift+D'), label: 'Open the diff' },
-  { id: 'dock', keys: (m) => (m ? '⌘J' : 'Ctrl+J'), label: 'Show or hide the terminal' },
-  { id: 'terminal', keys: (m) => (m ? '⌘⇧J' : 'Ctrl+Shift+J'), label: 'Open the terminal' },
-  { id: 'findfile', keys: (m) => (m ? '⌘P' : 'Ctrl+P'), label: 'Go to file' },
-  { id: 'search', keys: (m) => (m ? '⌘⇧F' : 'Ctrl+Shift+F'), label: 'Search in files' },
-  { id: 'model', keys: (m) => (m ? '⌘⇧K' : 'Ctrl+Shift+K'), label: 'Choose the model' },
-  { id: 'effort', keys: (m) => (m ? '⌘⌥E' : 'Ctrl+Alt+E'), label: 'Choose the effort' },
-  { id: 'effort-', keys: (m) => (m ? '⌃⇧,' : 'Ctrl+Alt+,'), label: 'Lower the effort' },
-  { id: 'effort+', keys: (m) => (m ? '⌃⇧.' : 'Ctrl+Alt+.'), label: 'Raise the effort' },
-  { id: 'branch', keys: (m) => (m ? '⌘⌥B' : 'Ctrl+Alt+B'), label: 'Switch branch' },
-  { id: 'files', keys: (m) => (m ? '⌘⇧O' : 'Ctrl+Shift+O'), label: 'Open the files' },
-]
+const LABEL: Record<CodeKey, string> = { composer: 'Focus the message box', ask: 'Focus the pending request', stop: 'Stop the current turn', prev: 'Previous session tab', next: 'Next session tab', diff: 'Open the diff', dock: 'Show or hide the terminal', terminal: 'Open the terminal', findfile: 'Go to file', search: 'Search in files', model: 'Choose the model', effort: 'Choose the effort', 'effort-': 'Lower the effort', 'effort+': 'Raise the effort', branch: 'Switch branch', files: 'Open the files' }
+/** The tab keys with their default chords; the owner rebinds them in Settings > Keybindings. */
+export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: string }[] = (Object.keys(LABEL) as CodeKey[]).map((id) => ({ id, keys: (mac) => chordLabel(codeDefaults(mac)[`code:${id}`]!, mac), label: LABEL[id] }))
+/** The key in force for a tab command, as the owner reads it ('' when unbound): for tooltips. */
+export function codeKeyLabel(id: CodeKey, rules: readonly KeyRule[], mac: boolean): string {
+  const b = effective(rules)[`code:${id}`]
+  return b ? chordLabel(b.custom ? b.key : codeDefaults(mac)[`code:${id}`]!, mac) : ''
+}
 /** Held back for the card itself (not a tab key): the focused request answers to these. */
 export const CARD_KEYS = (mac: boolean): { keys: string; label: string }[] => [
   { keys: mac ? '⌘↵' : 'Ctrl+↵', label: 'Approve once (the request must be focused)' },
@@ -31,22 +24,20 @@ export const CARD_KEYS = (mac: boolean): { keys: string; label: string }[] => [
 ]
 
 /** The tab key a keydown means, or null. */
-export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; repeat?: boolean }, mac: boolean): CodeKey | null {
+export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; repeat?: boolean }, mac: boolean, rules: readonly KeyRule[] = []): CodeKey | null {
   if (e.isComposing) return null
-  const mod = mac ? e.metaKey : e.ctrlKey
-  if (mac && e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Comma' || e.code === 'Period')) return e.code === 'Comma' ? 'effort-' : 'effort+' // effort steps
-  if (!mac && e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && (e.code === 'Comma' || e.code === 'Period')) return e.code === 'Comma' ? 'effort-' : 'effort+'
-  const other = mac ? e.ctrlKey : e.metaKey // the other platform's modifier never mixes in
-  if (other) return null
-  const c = e.code ?? ''
-  if (!mod) {
-    if (e.altKey || e.shiftKey) return null
-    if (e.key === '/' && !isTypingTarget(e.target)) return 'composer'
-    return null
+  const code = e.code ?? ''
+  const letter = /^Key[A-Z]$/.test(code) && !/^[a-z]$/i.test(e.key) // a non-Latin layout still means the physical letter
+  const chord = chordOf({ key: letter ? code.slice(3) : e.key, code, shiftKey: !!e.shiftKey, metaKey: !!e.metaKey, ctrlKey: !!e.ctrlKey, altKey: !!e.altKey }, mac)
+  if (!chord) return null
+  const eff = effective(rules), defs = codeDefaults(mac)
+  const at = (e.target as Element | null)?.closest?.bind(e.target) as ((q: string) => Element | null) | undefined
+  const ctx = { typing: isTypingTarget(e.target), terminal: !!at?.('.xterm'), editor: !!at?.('.cm-editor, [data-md-editor]') }
+  for (const k of Object.keys(LABEL) as CodeKey[]) {
+    const b = eff[`code:${k}`]
+    if (b && (b.custom ? b.key : defs[`code:${k}`]) === chord && whenOk(b.when, ctx)) return k
   }
-  if (e.altKey) return e.shiftKey ? null : isKeyLetter(e, 'e') ? 'effort' : isKeyLetter(e, 'b') ? 'branch' : c === 'ArrowRight' ? 'next' : c === 'ArrowLeft' ? 'prev' : null
-  if (!e.shiftKey) return isKeyLetter(e, 'j') ? 'dock' : isKeyLetter(e, 'p') ? 'findfile' : null
-  return isKeyLetter(e, 'f') ? 'search' : isKeyLetter(e, 'a') ? 'ask' : c === 'Period' ? 'stop' : isKeyLetter(e, 'd') ? 'diff' : isKeyLetter(e, 'j') ? 'terminal' : isKeyLetter(e, 'o') ? 'files' : isKeyLetter(e, 'k') ? 'model' : null
+  return null
 }
 
 /**

@@ -1,8 +1,12 @@
 import type { KeyRule } from '@boathouse/protocol'
 import { DEFAULT_CHORDS, EXTRA_CHORDS, SCRIPT_COMMAND, chordOf, effective, whenOk } from '../../../shared/keybindings'
+import { isCodeCommand } from '../../../shared/codeChords'
 import { isTypingTarget } from './keynav'
 import { emit } from './bus'
 import { undoLast } from './undoStack'
+import { goNext } from './needsNext'
+import { showToast } from './toast'
+import { t } from '../../../shared/i18n'
 
 const SYNTH = '__keyRule'
 const CODE: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash' }
@@ -80,7 +84,7 @@ function turn(dir: 'ArrowUp' | 'ArrowDown') {
   ;(ev as unknown as Record<string, unknown>)[SYNTH] = true // keyRules ignores it: no loop
   ;(document.activeElement ?? document.body).dispatchEvent(ev)
 }
-const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection, previousturn: () => stepTurns(-1), nextturn: () => stepTurns(1), undo: () => undoLast(), recentnext: () => emit('recent-switch', 1), recentprev: () => emit('recent-switch', -1), sendqueued: () => emit('code-send-queued'), turnprev: () => turn('ArrowUp'), turnnext: () => turn('ArrowDown') })
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection, neednext: () => { void goNext().then((found) => { if (!found) showToast(t('Nothing needs you'), { ms: 3000 }) }) }, previousturn: () => stepTurns(-1), nextturn: () => stepTurns(1), undo: () => undoLast(), recentnext: () => emit('recent-switch', 1), recentprev: () => emit('recent-switch', -1), sendqueued: () => emit('code-send-queued'), turnprev: () => turn('ArrowUp'), turnnext: () => turn('ArrowDown') })
 
 /** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
 export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {
@@ -93,7 +97,7 @@ export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): 
     const ctx = { typing: isTypingTarget(e.target), terminal: !!at?.('.xterm'), editor: !!at?.('.cm-editor, [data-md-editor]'), web: !!at?.('.screen-frame, webview'), modal: !!document.querySelector('[aria-modal="true"]:not(.fullview), [role="menu"]'),
       composer: !!at?.('textarea[aria-label="Message"]'), sidebar: !!at?.('.rail'), chat: !!at?.('.cs-chat'), stage: !!at?.('.stage') }
     const stop = () => { e.preventDefault(); e.stopImmediatePropagation() }
-    const hit = Object.entries(eff).find(([id, b]) => b.key === k && (b.custom || id in EXTRA_CHORDS) && whenOk(b.when, ctx))
+    const hit = Object.entries(eff).find(([id, b]) => b.key === k && (b.custom || id in EXTRA_CHORDS) && !isCodeCommand(id) && whenOk(b.when, ctx))
     if (hit) {
       const [id] = hit
       const script = SCRIPT_COMMAND.exec(id)?.[1]
@@ -104,8 +108,8 @@ export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): 
       return
     }
     // A default chord whose command moved or was unbound stays quiet, unless something else is bound to it now.
-    const moved = Object.keys(DEFAULT_CHORDS).some((id) => DEFAULT_CHORDS[id] === k && !(id in EXTRA_CHORDS) && eff[id]?.key !== k)
-    if (moved && !Object.values(eff).some((b) => b.key === k)) stop()
+    const moved = Object.keys(DEFAULT_CHORDS).some((id) => DEFAULT_CHORDS[id] === k && !(id in EXTRA_CHORDS) && !isCodeCommand(id) && eff[id]?.key !== k)
+    if (moved && !Object.entries(eff).some(([id, b]) => b.key === k && !isCodeCommand(id))) stop()
   }
   window.addEventListener('keydown', onKey, true)
   return () => window.removeEventListener('keydown', onKey, true)
