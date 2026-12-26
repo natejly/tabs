@@ -44,7 +44,7 @@ function PickTabs({ search }: { search(): void }) { useEffect(search, []); retur
 
 /** Secondary views (Diff, Terminal, Files) as their own Stage item, so they open through the Stage split beside the transcript. */
 export const codeKinds: TabKind[] = [
-  { kind: 'code', scope: 'coding', icon: 'terminal', Icon: SessionIcon, title: (t) => (termRef(t) ? t.title || 'Terminal' : sessionTabName(infoOf(t))), tip: (t) => (termRef(t) ? undefined : [sessionTabTip(infoOf(t)), t.hint].filter(Boolean).join('\n')), component: CodeKind, launcher: (p) => (termRef(p.tab) ? <PickTabs {...p} /> : <Suspense fallback={fb}><Launcher {...p} /></Suspense>), escBack: (t, from) => !termRef(t) && escToComposer(t.id, from) },
+  { kind: 'code', scope: 'coding', keepReplaced: true, icon: 'terminal', Icon: SessionIcon, title: (t) => (termRef(t) ? t.title || 'Terminal' : sessionTabName(infoOf(t))), tip: (t) => (termRef(t) ? undefined : [sessionTabTip(infoOf(t)), t.hint].filter(Boolean).join('\n')), component: CodeKind, launcher: (p) => (termRef(p.tab) ? <PickTabs {...p} /> : <Suspense fallback={fb}><Launcher {...p} /></Suspense>), escBack: (t, from) => !termRef(t) && escToComposer(t.id, from) },
   { kind: 'terminal', icon: 'terminal', title: (t) => t.title || 'Terminal', component: (p: TabViewProps) => <Suspense fallback={fb}><TerminalTab {...p} /></Suspense>, onClose: (t) => closeHomeShell(t.ref) },
   { kind: 'codeview', scope: 'coding', icon: 'file', title: viewTitle, tip: (t) => t.title, component: (p: TabViewProps) => <Suspense fallback={fb}><ViewTab {...p} /></Suspense> },
 ]

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
 import { touchKeys } from '../lib/keepAlive'
 
 // ponytail: keep the last 8 visited views mounted; the oldest unmount. Raise it if switching back feels cold, lower it if memory matters.
@@ -19,14 +19,16 @@ export function KeepAlive({ active, render, max = KEEP_ALIVE_MAX, alive }: { act
   const [seen, setSeen] = useState<string[]>(() => (active ? [active] : []))
   let keys = seen
   if (active && seen[seen.length - 1] !== active) { keys = touchKeys(seen, active, alive ? Infinity : max); setSeen(keys) }
+  const left = useRef(new Set<string>()) // views that have been behind another: coming back is instant, not a fade in from blank
   if (alive && keys.some((k) => !alive.includes(k))) { keys = keys.filter((k) => alive.includes(k)); setSeen(keys) } // adjust during render, no extra paint
   return (
     <>
       {keys.map((k) => {
         const on = k === active
         const live = on && parent
+        if (!on) left.current.add(k)
         // display:contents keeps the visible view a direct flex child of .main
-        return <div key={k} hidden={!on} style={on ? { display: 'contents' } : undefined}><ViewActive.Provider value={live}>{render(k)}</ViewActive.Provider></div>
+        return <div key={k} hidden={!on} data-seen={left.current.has(k) || undefined} style={on ? { display: 'contents' } : undefined}><ViewActive.Provider value={live}>{render(k)}</ViewActive.Provider></div>
       })}
     </>
   )
