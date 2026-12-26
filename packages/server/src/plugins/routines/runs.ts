@@ -1,4 +1,6 @@
 import type { Ctx } from '../../ctx.js'
+import { flag, MAY_HAVE_ACTED, onlyReads } from './failures.js'
+import { holdOf, holds } from './hold.js'
 
 /** One run of a routine. `entryId` links the chat entry it produced (a report or reminder), when it made one. */
 export interface RunRec { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'queued' | 'failed' | 'skipped'; summary?: string; entryId?: string }
@@ -21,13 +23,23 @@ export function putRun(ctx: Ctx, routineId: string, agentId: string, run: RunRec
   } catch { /* bookkeeping only */ }
 }
 
-/** Boot: a run still "running" belongs to a server that died; close it. */
+/** Boot: a run still "running" belongs to a server that died; close it. A run nothing else will pick up gets a card with a button. */
 export function closeStaleRuns(ctx: Ctx): void {
+  const carded = new Set<string>()
   for (const d of coll(ctx).list()) {
     if (!d.runs.some((r) => r.status === 'running')) continue
-    const r = ctx.scheduler.get(d.id) // a plain cron routine is not in the recovery list: say in its chat that the run was cut off
-    const sid = ctx.agents.get(d.agentId)?.currentSessionId
-    if (r && sid && r.trigger.kind === 'cron' && !r.until) { try { ctx.tx.add(d.agentId, sid, { kind: 'notice', text: `The routine "${r.name}" was running when the app closed and did not finish. It may have partly run; check before running it again.` }) } catch { /* notice only */ } }
-    coll(ctx).put({ ...d, runs: d.runs.map((r) => (r.status === 'running' ? { ...r, status: 'failed' as const, endedAt: r.startedAt, summary: 'Interrupted when the app closed' } : r)) })
+    const r = ctx.scheduler.get(d.id)
+    // A code or thread run leaves no tool cards here, so what it did is unknown.
+    const acted = !!r && (!!r.code || !ctx.agents.get(d.agentId) || !onlyReads(ctx, r.id))
+    if (r && !r.reminder && ((r.trigger.kind === 'cron' && !r.until) || holdOf(ctx, r.id)?.events.length)) {
+      flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed while it ran', 'The run was cut off and did not finish.', { acted })
+      carded.add(r.id)
+    }
+    coll(ctx).put({ ...d, runs: d.runs.map((x) => (x.status === 'running' ? { ...x, status: 'failed' as const, endedAt: x.startedAt, summary: `Interrupted when the app closed${acted ? `. ${MAY_HAVE_ACTED}` : ''}` } : x)) })
+  }
+  // Events still waiting behind a run when the app closed: nothing else would ever start them.
+  for (const h of holds(ctx)) {
+    const r = ctx.scheduler.get(h.id)
+    if (r && h.events.length && h.resumeAt == null && !carded.has(r.id) && !ctx.inbox.list().some((i) => i.id.startsWith(`routine-fail:${r.id}:`) || i.id.startsWith('routine-fail:all:'))) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
   }
 }

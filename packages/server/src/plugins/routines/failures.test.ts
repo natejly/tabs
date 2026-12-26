@@ -38,14 +38,14 @@ test('a transient failure that succeeds on the one retry leaves no Inbox item', 
   })
 })
 
-test('a transient failure twice: one retry only, one Inbox item and one push', async () => {
+test('a transient failure that keeps failing: three spaced retries, one Inbox item and one push', async () => {
   await setup(async ({ ctx, r, runs, script, pushes }) => {
     script(() => { throw blip() })
     await fire(ctx, r.id)
-    assert.equal(runs(), 2)
+    assert.equal(runs(), 4)
     const [i] = items(ctx)
     assert.equal(items(ctx).length, 1)
-    assert.equal(i!.title, 'Check mail did not run: it failed')
+    assert.equal(i!.title, 'Check mail did not run: the model could not be reached')
     assert.equal(i!.actionable, true)
     assert.ok(i!.href!.startsWith(`chat/${ctx.scheduler.get(r.id)!.agentId}`))
     assert.equal(pushes.length, 1)
@@ -127,6 +127,7 @@ test('a routine on a plan Bot fails with a typed notice, and runs on the Backgro
     assert.match(card!.summary, /Pick a model for background work:/)
     assert.ok(!ctx.tx.page(bot.id, undefined, 100, bot.currentSessionId).some((e) => e.body.kind === 'notice' && /stopped/.test(e.body.text)), 'the card is the one message')
     assert.deepEqual(card?.fix, { code: NEEDS_UNATTENDED_MODEL, routineId: r.id })
+    assert.ok(ctx.tx.page(bot.id, undefined, 100, bot.currentSessionId).some((e) => e.body.kind === 'widget'), 'posted as a card the owner sees, not only state')
     ctx.settings.put({ reviewerModel: 'openai:gpt-5' } as never, 'owner') // what the picker's Save does
     await fire(ctx, r.id)
     assert.notEqual((ctx.scheduler.get(r.id)!.lastResult as { outcome: string }).outcome, 'error')

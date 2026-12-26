@@ -346,3 +346,32 @@ test('A05: a refused wake keeps the baseline so the change is retried', async ()
     assert.equal(s.woke.length, 1)
   } finally { fs.rmSync(repo, { recursive: true, force: true }); s.cleanup() }
 })
+
+test('the baseline moves only once the wake run succeeds; Run now carries the change that a failed run had', async () => {
+  const s = setup(); const repo = fixtureRepo()
+  try {
+    s.ctx.triggers.notifier = { push: async () => 'sent' }
+    const seen: string[] = []
+    let fail = true
+    s.ctx.loop.runIsolated = (async (o: { text: string }) => { seen.push(o.text); if (fail) throw new Error('bad request'); return '' }) as never
+    delete s.opts.wakeFn
+    const w = createWatch(s.ctx, { agentId: s.bot.id, kind: 'git', name: 'fixture', config: { source: repo, branch: 'main' }, by: 'owner', everyMinutes: 1 })
+    await s.tick()
+    const baseline = JSON.stringify(watchesOf(s.ctx).get(w.id)!.state)
+    commit(repo, 'Fix parser')
+    await s.tick(120_000)
+    const routine = ensureWakeRoutine(s.ctx, s.bot.id)
+    await waitFor(() => seen.length === 1 && !s.ctx.triggers.busy(routine))
+    await s.tick(3_700_000)
+    assert.equal(seen.length, 1, 'the same change is not retried by itself')
+    assert.equal(JSON.stringify(watchesOf(s.ctx).get(w.id)!.state), baseline)
+    fail = false
+    const card = s.ctx.inbox.list().find((i) => i.id.startsWith(`routine-fail:${routine}:`))!
+    await s.ctx.inbox.act(card.id, 'run', { owner: true })
+    await waitFor(() => seen.length === 2 && !s.ctx.triggers.busy(routine))
+    assert.match(seen[1]!, /Fix parser/)
+    await s.tick(120_000)
+    assert.notEqual(JSON.stringify(watchesOf(s.ctx).get(w.id)!.state), baseline)
+    assert.equal(seen.length, 2)
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); s.cleanup() }
+})
