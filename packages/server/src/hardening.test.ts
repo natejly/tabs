@@ -54,7 +54,7 @@ test('H1: caps refuse before the call, usage is recorded, routines stay active, 
     await ctx.claude.stream(sonnet(a.id, 'routine'), h.handlers) // $6 spent by A, still allowed (check is before the call)
     assert.equal(inner.calls, 2)
     await assert.rejects(ctx.claude.stream(sonnet(a.id), h.handlers), {
-      message: 'Daily spend limit reached ($6.00 of $5.00). Raise it in Settings > Models > Spending or wait until tomorrow.',
+      message: 'Daily spend limit reached ($6.00 of $5.00). Raise it in Settings > Usage > Spending limits or wait until tomorrow.',
     })
     assert.equal(inner.calls, 2) // refused before reaching the model
     assert.equal(ctx.scheduler.get(routine.id)!.paused, false) // A12: a refusal pauses no routine

@@ -108,9 +108,8 @@ function AddressesDialog({ b, onClose, onSaved }: { b: BackendView; onClose(): v
 }
 
 /** Settings > Serving > Environments: every server this computer knows, with a map, pinning, the MCP address, Check connection and addresses. */
-export function Environments({ setting, again = 0 }: { setting?: string; again?: number }) {
+export function Environments({ setting }: { setting?: string }) {
   const { list, status, refresh, reload } = useBackends()
-  useEffect(() => { if (again) { reload(); refresh() } }, [again, reload, refresh])
   const [check, setCheck] = useState<BackendView | null>(null)
   const [addrs, setAddrs] = useState<BackendView | null>(null)
   const [copied, setCopied] = useState<string | null>(null)

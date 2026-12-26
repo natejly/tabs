@@ -40,7 +40,7 @@ test('import: only what is ticked, counts, no duplicates, honest about what was 
   try {
     await page.reload(); await page.locator('.rail').waitFor() // bookmarks are loaded before the import: it still has to show up without a restart
     await openSettingsPage(page, 'browser')
-    const sec = page.getByRole('region', { name: 'Browser', exact: true })
+    const sec = page.getByRole('region', { name: 'Import from Chrome', exact: true })
     const open = async (name: string) => { await sec.getByRole('button', { name }).click(); return page.getByRole('dialog', { name: /Chrome/ }) }
     let sheet = await open('Import from Chrome…')
     for (const n of [/Sign-ins \(cookies\)/, /Bookmarks/, /History/]) await expect(sheet.getByRole('checkbox', { name: n })).toBeChecked()

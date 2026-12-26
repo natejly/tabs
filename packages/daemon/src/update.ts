@@ -38,7 +38,7 @@ export async function updateCheckout(io: UpdateIO, channel = 'build'): Promise<U
 /** The real thing: git in this checkout, pnpm via corepack-free `pnpm install --frozen-lockfile`, and the daemon's own restart. */
 export function checkoutIO(restart: () => Promise<boolean>, log: (s: string) => void): UpdateIO | { error: string } {
   const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..')
-  if (!existsSync(join(repo, '.git'))) return { error: 'This daemon is not running from a git checkout, so it cannot update itself. Update it from the Tabs app (Settings > Connections > SSH environments) or reinstall it.' }
+  if (!existsSync(join(repo, '.git'))) return { error: 'This daemon is not running from a git checkout, so it cannot update itself. Update it from the Tabs app (Settings > Serving) or reinstall it.' }
   return {
     git: async (args) => (await pexec('git', ['-C', repo, ...args], { maxBuffer: 8e6 })).stdout,
     install: async () => { await pexec('pnpm', ['install', '--frozen-lockfile'], { cwd: repo, maxBuffer: 8e6 }) },

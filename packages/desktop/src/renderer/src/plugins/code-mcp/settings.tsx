@@ -1,7 +1,8 @@
 import type { SettingsBlock } from '../../pages/common'
-import { ToolsPage } from './ToolsPage'
+import { SessionToolsBlock, ToolsPage } from './ToolsPage'
 
-// Settings > Tools: the MCP servers coding sessions may use. The page sits in the Tools position (nav.ts).
+// Settings > Connections, "Tools for coding sessions": the MCP servers coding sessions may use.
 export const settingsPages: Record<string, SettingsBlock> = {
-  tools: { page: 'tools', Page: () => <ToolsPage /> },
+  tools: { page: 'connections', Page: () => <ToolsPage /> },
+  'session-tools': { page: 'connections', order: 90, Page: () => <SessionToolsBlock /> },
 }

@@ -51,12 +51,10 @@ test('home 1: Search (the omnibox) is a menu-bar item (File > Open…) with the 
   assert.match(rr('context.tsx'), /e\.key\.toLowerCase\(\) === 'k'[^\n]*emit\('omnibox'\)/)
 })
 
-test('home 3: Usage is the first thing on Settings > Models', () => {
+test('home 3: Usage is its own Settings page, with the daily limits on it', () => {
   const s = rr('pages/Settings.tsx')
-  const models = s.slice(s.indexOf("cur === 'models'"))
-  assert.ok(models.indexOf('<UsageToday') > 0 && models.indexOf('<UsageToday') < models.indexOf('<ModelDefaults'), 'Usage comes before the model defaults')
-  assert.match(models, /onUsage=\{\(\) => setUsage\(true\)\}/)
-  assert.match(rr('pages/SettingsSpending.tsx'), /t\('Open usage'\)/)
+  assert.match(s, /cur === 'usage' && <Usage><Spending save=\{save\} \/><\/Usage>/)
+  assert.doesNotMatch(rr('pages/SettingsSpending.tsx'), /Open usage/)
 })
 
 test('home 4: the update badge dot shows only while an update is ready, and Check for Updates… opens the Update dialog', () => {

@@ -20,7 +20,7 @@ export const hasToken = async (kind: TokenKind, host?: string): Promise<boolean>
 export async function forgeCall(kind: TokenKind, call: Call): Promise<Reply> {
   const def = HOSTS[kind]
   if (!def.rest) throw new ForgeCallError(`${def.label} has no token calls`)
-  if (!live || !enabled(live)) throw new ForgeCallError('Source control tokens are off. The owner can turn them on in Settings > Connections.')
+  if (!live || !enabled(live)) throw new ForgeCallError('Source control tokens are off. The owner can turn them on in Settings > Coding.')
   const host = call.host ?? Object.keys(def.rest.hosts)[0]!
   const root = def.rest.hosts[host]
   if (!root) throw new ForgeCallError(`${def.label} lives on ${Object.keys(def.rest.hosts).join(' and ')}, not ${host.slice(0, 80)}`) // the token goes to the provider's own hosts only
@@ -28,7 +28,7 @@ export async function forgeCall(kind: TokenKind, call: Call): Promise<Reply> {
   const template = matchTemplate(kind, method, call.path)
   if (!template) throw new ForgeCallError(`${def.label} ${method} ${call.path.slice(0, 80)} is not an allowed call`)
   const tok = await tokenFor(kind, host, live)
-  if (!tok) throw new ForgeCallError(`${def.label} has no token. Save one in Settings > Connections, or set ${def.env[0]} on the server.`, 401)
+  if (!tok) throw new ForgeCallError(`${def.label} has no token. Save one in Settings > Coding, or set ${def.env[0]} on the server.`, 401)
   const origin = new URL(root).origin, prefix = new URL(root).pathname.replace(/\/$/, '')
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(call.query ?? {})) { if (v === undefined) continue; if (!/^[\w.[\]-]{1,40}$/.test(k) || String(v).length > 500) throw new ForgeCallError('That query is not allowed'); q.set(k, String(v)) }
@@ -56,7 +56,7 @@ export async function forgeCall(kind: TokenKind, call: Call): Promise<Reply> {
       continue
     }
     const text = (await r.text()).slice(0, MAX_BYTES)
-    if (r.status === 401) throw new ForgeCallError(`${def.label} refused the token. Replace it in Settings > Connections.`, 401)
+    if (r.status === 401) throw new ForgeCallError(`${def.label} refused the token. Replace it in Settings > Coding.`, 401)
     if (r.status === 403) throw new ForgeCallError(`${def.label} says the token may not do that (403). Check its scopes.`, 403)
     if (r.status === 429) throw new ForgeCallError(`${def.label} is rate limiting this token. Try again later.`, 429)
     if (r.status < 200 || r.status >= 300) throw new ForgeCallError(`${def.label} answered ${r.status}${r.status === 404 ? ' (not found)' : ''}: ${text.replace(/\s+/g, ' ').slice(0, 160)}`, r.status)

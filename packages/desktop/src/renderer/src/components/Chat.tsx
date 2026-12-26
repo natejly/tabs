@@ -20,7 +20,7 @@ import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
 import { useLeavingCards } from '../lib/leavingCards'
 import { promptHistory } from '../lib/composerPrefs'
-import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries, toolCalls } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
@@ -356,11 +356,12 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
-  const zen = settings.toolCallFilter === 'zen' && !devMode && !finding // Zen (off while the find bar is open, so a match in a hidden reply can be shown): no tool calls, and only the last reply of each turn
-  const showTools = settings.showBotToolCalls === true && !zen // off by default: a missing value hides them too
+  const zen = settings.toolCallFilter === 'zen' && !finding // Zen (off while the find bar is open, so a match in a hidden reply can be shown): no tool calls, and only the last reply of each turn
+  const calls = toolCalls(settings, 'bot')
+  const showTools = calls !== 'hidden' && !zen
   const ordered = useMemo(() => (zen ? zenEntries(chatOrder(shownEntries)) : chatOrder(shownEntries)), [shownEntries, zen])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
-  const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode
+  const failuresOnly = calls === 'failures', paragraphs = settings.responseStreaming === 'paragraph'
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools, failuresOnly, paragraphs) || leaving.has(e.entryId)) && !announcedByDock(e, dock)).map((e) => e.body.kind === 'assistant_text' && e.body.streaming && paragraphs ? { ...e, body: { ...e.body, text: finishedBlocks(e.body.text) } } : e))), [ordered, devMode, showTools, failuresOnly, paragraphs, dock, leaving])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const questions = useMemo(() => railQuestions(feed), [feed])

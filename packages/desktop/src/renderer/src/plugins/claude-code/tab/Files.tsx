@@ -28,6 +28,7 @@ import { PdfFile, previewKind, TableFile, ZipFile } from './FilePreviews'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
 import { codeWrapDefault } from '../../../lib/codeWrap'
+import { onViewSetting } from '../viewPrefs'
 import { t } from '../../../../../shared/i18n'
 
 /** A viewer preference kept across files and restarts. */
@@ -140,9 +141,10 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   useEffect(() => { onDirty(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps -- onDirty is the shell's stable setter
   useEffect(() => () => onDirty(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [autosave, setAutosave] = usePref('fv.autosave', true)
-  const [wrapDef, setWrapDef] = useState(true) // Settings > coding > Word wrap in the file viewer; the Wrap button below overrides it for good once pressed
+  const [wrapDef, setWrapDef] = useState(true) // the wrap setting; the Wrap button below overrides it until the setting changes
   useEffect(() => { void api.settings().then((x) => setWrapDef((x.plugins?.['claude-code'] as Record<string, unknown> | undefined)?.fileWrap !== false)).catch(() => {}) }, [])
   const [wrapSet, setWrapSet] = useState<boolean | null>(() => { try { const x = localStorage.getItem('fv.wrap'); return x === null ? null : x === '1' } catch { return null } })
+  useEffect(() => onViewSetting((s) => { if (s.setting === 'fileWrap') { setWrapDef(s.value !== false); setWrapSet(null) } }), [])
   const wrap = wrapSet ?? (wrapDef || codeWrapDefault()) // Display > wrap code lines turns it on too
   const setWrap = (v: boolean) => { setWrapSet(v); try { localStorage.setItem('fv.wrap', v ? '1' : '0') } catch { /* private mode */ } }
   const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered

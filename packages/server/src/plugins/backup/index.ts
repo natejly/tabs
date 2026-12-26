@@ -149,6 +149,7 @@ export async function tick(ctx: Ctx, now = Date.now()): Promise<void> {
 const view = (ctx: Ctx) => {
   const c = config(ctx)
   return {
+    keychain: mac(),
     config: { enabled: c.enabled, mode: c.mode, intervalHours: c.intervalHours, keep: c.keep, targets: c.targets },
     volumes: detectVolumes(), cloudFolders: detectCloud(), lastRuns: runs(ctx).targets, running: busy,
   }

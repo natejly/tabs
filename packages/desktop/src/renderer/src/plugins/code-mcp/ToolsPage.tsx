@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'
 import { runOAuth } from '../../lib/apps'
-import { Sec } from '../../pages/common'
+import { MoreBlocks, Sec } from '../../pages/common'
+import { registerCodingServerDialog } from '../../lib/plugins'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Checkbox, Field, Modal, Segmented, Select, Skeleton, Switch, askConfirm } from '../../ui'
 import { codeApi } from '../claude-code/api'
@@ -178,6 +179,7 @@ export function ToolsPage() {
   const { config } = useCodeConfig()
   const share = (settings.plugins?.['code-mcp']?.share as boolean | undefined) === true
   const load = useCallback(() => { void codeMcpApi.list().then(setData, (e) => setErr(errText(e))) }, [])
+  useEffect(() => registerCodingServerDialog(() => setDlg({})), [])
   useEffect(() => { load(); void codeMcpApi.agentSignIns().then(setAgentSign, () => setAgentSign(null)) }, [load])
   const act = (fn: () => Promise<unknown>) => void fn().then(load, (e) => setErr(errText(e)))
   const signIn = (r: McpRow) => act(() => runOAuth({
@@ -194,14 +196,13 @@ export function ToolsPage() {
   return (
     <>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <Sec title={t('Coding sessions')} setting="tools.share">
-        <p className="hint">{t('Claude Code and Codex get the servers you approve. Other agents (ACP, such as OpenCode) get only those with no saved key or variable; URL servers with a key reach them through the MCP gateway in Settings > Labs. Cursor and Grok get none, because Tabs cannot check their calls to them.')}</p>
-        <SettingRow label={t('Share MCP servers with coding sessions')} desc={t('Off by default. When on, sessions get the servers you approve below, next to the Tabs one. Each call still asks while a session is in Normal mode.')}>
-          <Switch checked={share} label={t('Share MCP servers with coding sessions')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
+      <Sec title={t('Tools for coding sessions')}>
+        <SettingRow setting="tools.share" label={t('Share with coding sessions')} desc={t('Let coding sessions use these servers. In Normal mode they ask before each call.')}>
+          <Switch checked={share} label={t('Share with coding sessions')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
         </SettingRow>
       </Sec>
-      <Sec title={t('Servers')} setting="tools.servers" actions={<Button size="sm" icon="plus" onClick={() => setDlg({})}>{t('Add server')}</Button>}>
-        {!data ? <Skeleton lines={2} /> : data.servers.length === 0 ? <p className="hint">{t('No servers yet. Add one, or take one from the list of what your agents already use.')}</p> : data.servers.map((r) => (
+      <Sec title={t('Coding session servers')} setting="tools.servers">
+        {!data ? <Skeleton lines={2} /> : data.servers.length === 0 ? <p className="hint">{t('No servers yet.')}</p> : data.servers.map((r) => (
           <SettingRow key={r.id} label={r.name} desc={`${sub(r)}${r.projects.length ? ` | ${r.projects.map(repoName).join(', ')}` : ''}${r.signIn ? ` | ${STATE[r.signIn.state]}` : ''}`}>
             <div className="row gap">
               {!r.approved ? <Button size="sm" variant="primary" onClick={() => setApprove(r)}>{t('Approve')}</Button> : <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => act(() => codeMcpApi.edit(r.id, { enabled: v }))} />}
@@ -213,9 +214,15 @@ export function ToolsPage() {
           </SettingRow>
         ))}
       </Sec>
+      {(attention.length > 0 || claudeNeeds.length > 0 || codexNeeds.length > 0) && (
+        <Sec title={t('Needs sign-in')} setting="tools.signins">
+          {attention.map((r) => <SettingRow key={r.id} label={r.name} desc={STATE[r.signIn!.state]}><Button size="sm" onClick={() => signIn(r)}>{t('Sign in')}</Button></SettingRow>)}
+          <AgentSignIns items={[...claudeNeeds, ...codexNeeds]} />
+        </Sec>
+      )}
       <Sec title={t('Found in your agents')} setting="tools.found">
-        {!data ? <Skeleton lines={2} /> : data.found.length === 0 ? <p className="hint">{t('Nothing new in Claude, Codex, Cursor, Kiro or Antigravity config.')}</p> : data.found.map((f: Found) => (
-          <SettingRow key={f.key} label={f.name} desc={`${f.sources.map((s) => s.agent).join(', ')}${f.unsupported ? ' | SSE servers cannot be shared' : ''}${f.valuesToEnter.length ? ` | enter again: ${f.valuesToEnter.join(', ')}` : ''}${f.disabled ? ' | off in its agent' : ''}`}>
+        {!data ? <Skeleton lines={2} /> : data.found.length === 0 ? <p className="hint">{t('Nothing new found.')}</p> : data.found.map((f: Found) => (
+          <SettingRow key={f.key} label={f.name} desc={`${f.sources.map((s) => s.agent).join(', ')}${f.unsupported ? ' | this type cannot be shared' : ''}${f.valuesToEnter.length ? ` | you enter again: ${f.valuesToEnter.join(', ')}` : ''}${f.disabled ? ' | off in its agent' : ''}`}>
             <div className="row gap">
               {!f.unsupported && <Button size="sm" onClick={() => setDlg({ seed: formOf(f) })}>{t('Add')}</Button>}
               {f.sources.some((s) => s.agent === 'Claude') && <Checkbox checked={data.agentOff.includes(f.name)} label={t('Leave out of my sessions')} onChange={(v) => act(() => codeMcpApi.agentOff(f.name, v))} />}
@@ -223,18 +230,22 @@ export function ToolsPage() {
           </SettingRow>
         ))}
       </Sec>
-      {(attention.length > 0 || claudeNeeds.length > 0 || codexNeeds.length > 0) && (
-        <Sec title={t('Needs attention')} setting="tools.signins">
-          {attention.map((r) => <SettingRow key={r.id} label={r.name} desc={STATE[r.signIn!.state]}><Button size="sm" onClick={() => signIn(r)}>{t('Sign in')}</Button></SettingRow>)}
-          <AgentSignIns items={[...claudeNeeds, ...codexNeeds]} />
-        </Sec>
-      )}
-      <Sec title={t('One session')} setting="tools.thread">
-        <p className="hint">{t('Switch a server or a skill on or off for a single coding session. This changes only that session.')}</p>
-        <ThreadSwitches />
-      </Sec>
       {dlg && <ServerDialog {...dlg} onClose={() => setDlg(null)} onSaved={load} />}
       {approve && <ApproveDialog row={approve} onClose={() => setApprove(null)} onDone={load} />}
     </>
+  )
+}
+
+/** The page's one More group: tools for a single coding session. */
+export function SessionToolsBlock() {
+  return (
+    <MoreBlocks>
+      <Sec title={t('One session\'s tools')} setting="tools.thread">
+        <p className="hint">{t('Turn a server or skill on or off for one coding session.')}</p>
+        <ThreadSwitches />
+        <p className="hint">{t('Claude Code and Codex get approved servers. Cursor and Grok get none.')}</p>
+        <p className="hint">{t('Other agents get only servers without keys, unless the MCP gateway is on in Labs.')}</p>
+      </Sec>
+    </MoreBlocks>
   )
 }

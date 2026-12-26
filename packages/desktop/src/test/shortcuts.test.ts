@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { agentForDigit, CHEAT_SHEET, shortcutLabel, sidebarKeyLabel } from '../renderer/src/lib/shortcuts'
+import { agentForDigit, CHEAT_SHEET, shortcutLabel } from '../renderer/src/lib/shortcuts'
+import { LABELS, REBINDABLE } from '../shared/keybindings'
 
 test('labels come from the registry', () => {
   assert.equal(shortcutLabel('stage'), 'I')
@@ -12,11 +13,13 @@ test('labels come from the registry', () => {
   assert.equal(shortcutLabel('agent:3'), '3')
   assert.equal(shortcutLabel('agent:0'), null)
 })
-test('KB-1: the Settings sidebar line names every key of the platform', () => {
-  const mac = sidebarKeyLabel(true), other = sidebarKeyLabel(false)
-  for (const k of ['⌘B', '⌘\\', '⌃⌘S']) assert.ok(mac.includes(k), k)
-  assert.ok(other.includes('Ctrl+B') && other.includes('Ctrl+\\') && !other.includes('⌃⌘S'))
+test('the cheat sheet names the sidebar keys', () => {
   assert.ok(CHEAT_SHEET.flatMap((g) => g.rows).some(([k, d]) => k === 'Mod B / Mod \\' && d.includes('⌃⌘S')))
+})
+test('every command that can be rebound has a name, never its raw id', () => {
+  assert.deepEqual(REBINDABLE.filter((id) => !LABELS[id]), [])
+  const names = REBINDABLE.map((id) => LABELS[id])
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], 'no two rows read the same')
 })
 test('KB-1: the guide keeps the sidebar and Settings shortcuts on separate bullets', () => {
   const lines = readFileSync(new URL('../../../../docs/guide/BOATHOUSE.md', import.meta.url), 'utf8').split('\n')

@@ -1,6 +1,6 @@
 # SSH environments (P78)
 
-Settings > Connections > SSH environments. Off by default; the switch is `plugins.sshenv.enabled`. Owner on this Mac only (`ownerDirect`). Built against a fake ssh in tests; **not tried against a real host**.
+Settings > Serving > SSH environments. Off by default; the switch is `plugins.sshenv.enabled`. Owner on this Mac only (`ownerDirect`). Built against a fake ssh in tests; **not tried against a real host**.
 
 - **Add**: pick a host from `~/.ssh/config` (Host aliases, Include) and `known_hosts`, or type one. Tabs checks the host (Linux or macOS, Node 22+, tar), bundles `packages/daemon` with esbuild (`BOATHOUSE_SSH_RUNTIME=<dir with cli.mjs and main.mjs>` overrides it for installs without esbuild), unpacks it into `~/.boathouse/runtime/current` on the host, opens a reverse tunnel (`ssh -R`) to a relay on this server, mints a device pairing code and runs `boathouse-daemon join` there (login service, else a plain background daemon).
 - **Relay**: every tunnelled request gets an `x-forwarded-for` header, so the server never takes it for the Mac itself (loopback owner checks); a user on the host gets the same access as anyone on the network (a bearer token, or a pairing code).

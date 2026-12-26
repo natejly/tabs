@@ -58,7 +58,7 @@ export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<Jo
     const j = (await r.json().catch(() => null)) as (Partial<PairCompleteResponse> & { error?: string }) | null
     if (!r.ok || !j?.deviceToken) {
       const error = j?.error ?? `HTTP ${r.status}`
-      if (r.status === 409) { fail(error, 'This computer is paired there already, but its token here is gone or no longer works. On the server, remove it in Settings > Connections > Paired devices, get a new code, and join again.'); continue }
+      if (r.status === 409) { fail(error, 'This computer is paired there already, but its token here is gone or no longer works. On the server, remove it in Settings > Serving > Paired devices, get a new code, and join again.'); continue }
       if (r.status === 404) { fail(error, 'That address answers but is not a Boathouse server (or a very old one). Check the port.'); continue }
       fail(error, r.status === 400 || r.status === 429 ? undefined : explain(`HTTP ${r.status}`, t.url))
       continue
@@ -97,7 +97,7 @@ export async function verifyConnected(o: VerifyOpts): Promise<VerifyResult> {
     const line = st && st.pid === d.pid ? serverStatus(st, o.url) : undefined
     if (line?.error) lastError = line.error
     const c = await checkDevice(o.url, o.token, f)
-    if (!c.ok && (c.status === 401 || c.status === 403)) return { ok: false, reason: 'rejected', error: `HTTP ${c.status}`, hint: 'The server no longer accepts this computer\'s token (removed in Settings > Connections > Paired devices, or expired). Get a new code and join again.' }
+    if (!c.ok && (c.status === 401 || c.status === 403)) return { ok: false, reason: 'rejected', error: `HTTP ${c.status}`, hint: 'The server no longer accepts this computer\'s token (removed in Settings > Serving > Paired devices, or expired). Get a new code and join again.' }
     if (line?.state === 'connected') return { ok: true, via: 'daemon', ...(c.ok && c.online !== undefined ? { serverOnline: c.online } : {}) }
     if (c.ok && c.online === true) return { ok: true, via: 'server', serverOnline: true }
     if (Date.now() + pollMs > end) {

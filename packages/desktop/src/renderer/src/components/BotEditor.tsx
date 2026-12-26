@@ -27,7 +27,6 @@ import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/Settings
 import { MemoryPage } from '../plugins/memory/SettingsMemory'
 import { Jobs } from '../plugins/insight/settings'
 import { BotComputers } from '../plugins/computer/SettingsComputer'
-import { ProactiveCheckins } from '../plugins/routines/ScheduleSettings'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList } from './Lists'
 import { RecoveryPanel } from './Recovery'
@@ -176,7 +175,7 @@ function EditorShell({ inline, title, onClose, footer, children }: { inline: boo
 }
 
 export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; more?: boolean } } = {}) {
-  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, patchSettings, instance } = useApp()
+  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, instance } = useApp()
   const ed = embed ?? editor
   const existing = ed?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
@@ -498,8 +497,8 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                   </div>
                 </fieldset>
                 <Field setting="models.per-bot" label={t('Model')}>{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
-                <Field setting="models.per-bot-coding-engine" label={t('Coding engine')}>{(id) => <><select id={id} value={codingEngine} onChange={(e) => { const next = e.target.value as CodeEngineId | ''; setCodingEngine(next); setCodingModel((m) => keepCodingModel(m, next ? engines.value?.find((x) => x.id === next)?.models : undefined)) }}><option value="">{t('Use default')}</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">{t('Which CLI runs this Bot\'s coding sessions. The default is in {codingAgents}.', { codingAgents: SETTINGS_PATHS.codingAgents })}</span></>}</Field>
-                <Field setting="models.per-bot-coding-model" label={t('Coding model')}>{(id) => <><select id={id} value={codingModel} disabled={!codingEngine} onChange={(e) => setCodingModel(e.target.value)}><option value="">{t('Engine default')}</option>{codingModelOptions(codingModel, engineModels).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><span className="hint desc">{codingEngine ? t('The model this engine\'s CLI uses for this Bot\'s coding sessions, from the models it lists. A session started with its own model keeps that one.') : t('Pick a coding engine first: each engine lists its own models.')}</span></>}</Field>
+                <Field setting="models.per-bot-coding-engine" label={t('Coding engine')}>{(id) => <><select id={id} value={codingEngine} onChange={(e) => { const next = e.target.value as CodeEngineId | ''; setCodingEngine(next); setCodingModel((m) => keepCodingModel(m, next ? engines.value?.find((x) => x.id === next)?.models : undefined)) }}><option value="">{t('Use default')}</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">{t('Runs this Bot\'s coding sessions. The default is in {codingAgents}.', { codingAgents: SETTINGS_PATHS.codingAgents })}</span></>}</Field>
+                <Field setting="models.per-bot-coding-model" label={t('Coding model')}>{(id) => <><select id={id} value={codingModel} disabled={!codingEngine} onChange={(e) => setCodingModel(e.target.value)}><option value="">{t('Engine default')}</option>{codingModelOptions(codingModel, engineModels).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><span className="hint desc">{codingEngine ? t('A session started with its own model keeps that one.') : t('Pick a coding engine first.')}</span></>}</Field>
                 <Field label={t('Ambition')}>{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">{t('How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.')}</span></>}</Field>
                 <Field label={t('Code mode runs on')}>{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">{t('Server sandbox ({v0})', { v0: instanceLabel(instance) })}</option><option value="box">{t('Bot\'s computer')}</option></select><span className="hint desc">{t('Where the Bot\'s scripts run. The server sandbox works for every Bot, with no network, files or secrets, when {v0} supports it. Bot\'s computer needs Bot computers turned on for this Bot. If the first is not available the other is used.', { v0: instanceLabel(instance) })}</span></>}</Field>
                 {existing && <BotPermissions agent={agents.find((a) => a.id === existing.id) ?? existing} devMode={devMode} onSaved={refreshAgents} />} {/* live row: the editor's own copy is from when it opened, so a Remove would not show */}
@@ -574,14 +573,13 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
 
         {tab === 'routines' && existing && (
           <>
-            <RecoveryPanel setting="routines.recovery" />
+            <RecoveryPanel setting="routines.recovery" agentId={existing.id} />
             <Sec title={t('Routines')} setting="routines.list">
               <p className="hint">{t('Things this Bot does on a schedule. It does them on its own and tells you the result.')}</p>
               <AddRoutine agentId={existing.id} setting="routines.add" />
               <RoutineList routines={routines.filter((r) => r.agentId === existing.id)} tasks={tasks.filter((t) => t.agentId === existing.id)} />
             </Sec>
             <Jobs botId={existing.id} />
-            <Sec title={t('Check-ins')}><p className="hint">{t('This switch covers every Bot. The Proactivity tab sets this Bot\'s own heartbeat.')}</p><ProactiveCheckins saveSettings={patchSettings} /></Sec>
           </>
         )}
 

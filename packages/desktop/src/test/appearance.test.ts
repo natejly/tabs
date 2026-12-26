@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ACCENTS, THEMES, contrast, themeById } from '@boathouse/protocol'
@@ -133,6 +134,13 @@ test('--accent-text (the accent as text) keeps 4.5:1: the macOS blue mixed 70% t
     const c = mix('#007aff', mixTo, 0.7)
     assert.ok(contrast(c, bg) >= 4.5, `${c} on ${bg} = ${contrast(c, bg).toFixed(2)}`)
   }
+})
+
+test('no later rule turns --accent-text into the colour for text ON the accent: links were white on a white page', () => {
+  const css = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8')
+  const defs = [...css.matchAll(/--accent-text:\s*([^;]+);/g)].map((m) => m[1]!)
+  assert.ok(defs.length >= 2)
+  for (const d of defs) assert.match(d, /var\(--accent\)/, d)
 })
 
 test('scopedTheme: a subtree gets a theme\'s base, id and tokens; empty or a theme that is gone gives nothing, so it follows the app', () => {

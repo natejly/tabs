@@ -1,4 +1,4 @@
-import type { CodePeer } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodePeer } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { formatRelative } from '../../lib/format'
@@ -8,7 +8,7 @@ import { peersApi } from './api'
 import { rich } from '../../lib/i18nRich'
 import { t } from '../../../../shared/i18n'
 
-/** Settings > Models > Coding agents: Tabs servers on other computers. A session started on one is owned by it and keeps running when this computer is closed; this app lists and drives it through this computer's server. */
+/** Tabs servers on other computers. A session started on one is owned by it and keeps running when this computer is closed; this app lists and drives it through this computer's server. */
 export function PeersSettings() {
   const [peers, setPeers] = useState<CodePeer[] | null>(null)
   const [url, setUrl] = useState('')
@@ -33,7 +33,7 @@ export function PeersSettings() {
   return (
     <div className="card" role="group" aria-label={t('Linked servers')} data-testid="peers-settings">
       <h3>{t('Linked servers')}</h3>
-      <p className="hint">{rich('A computer that runs its own Tabs server owns the sessions started on it, so they keep going while this computer is closed. On that computer run <c>pnpm pair --owner --code-only</c>, then enter its address and the code here. The link reaches coding sessions only, and you can revoke it in that server\'s Settings > Devices.', { c: (x) => <code className="mono">{x}</code> })}</p>
+      <p className="hint">{rich('Sessions on a linked computer keep running while this one is closed. On it, run <c>pnpm pair --owner --code-only</c> and enter the code here. Revoke it there under {serving}.', { c: (x) => <code className="mono">{x}</code> }, { serving: SETTINGS_PATHS.devices })}</p>
       {peers?.map((p) => (
         <div key={p.id} className="row gap" data-testid="peer-row">
           <span className="grow"><b>{p.name}</b> <span className="hint">{p.online ? t('online') : p.error ?? t('offline')}{!p.online && p.lastOkAt ? ` · ${t('last seen {v0}', { v0: formatRelative(p.lastOkAt, Date.now()) })}` : ''}{p.sessions !== undefined ? ` · ${p.sessions} sessions` : ''}{p.online && p.route ? ` · ${t('now at {v0}', { v0: new URL(p.route).host })}` : ''}</span></span>

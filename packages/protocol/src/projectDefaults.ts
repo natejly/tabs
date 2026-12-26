@@ -2,7 +2,7 @@ import type { CodeEngineId } from './index.js'
 
 /** Per-project defaults for coding sessions (threads-projects-53/54, providers-09, automation-56). A field left out inherits: project override -> all projects (the environment) -> built-in default. */
 export type ProjectMergeMethod = 'merge' | 'squash' | 'rebase'
-/** A server switched off for this project (`enabled: false`). Adding a server for one project is Settings > Tools (its Projects list). */
+/** A server switched off for this project (`enabled: false`). Adding a server for one project is Settings > Connections (its Projects list). */
 export interface CodeProjectMcp { enabled?: boolean }
 export interface CodeProjectDefaults {
   /** Model for new Claude Code sessions that name none. */

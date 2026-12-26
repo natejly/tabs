@@ -3,10 +3,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import { InstallDialog } from '../components/plugins/InstallDialog'
 import { ReviewDialog } from '../components/plugins/ReviewDialog'
-import { visibleSlots } from '../lib/capabilities'
 import { SkeletonList, Button } from '../ui'
 import { ErrorBanner } from './common'
-import { Catalog, Engines } from './SettingsPlugins'
+import { Catalog, Engines, serviceSlots } from './SettingsPlugins'
 import { t } from '../../../shared/i18n'
 
 /** Advanced: which implementation runs each capability (anyone: it decides which service does the work). */
@@ -16,11 +15,11 @@ export function CapabilityEngines() {
   const loadSlots = useCallback(() => { api.capabilities().then(setSlots).catch((e) => { setSlots([]); if (!(e instanceof ApiError && e.notImplemented)) setErr(e) }) }, [])
   useEffect(loadSlots, [loadSlots])
   const onError = useCallback((e: unknown) => setErr(e), [])
-  if (!visibleSlots(slots).length && !err) return null
+  if (!serviceSlots(slots).length && !err) return null
   return (
     <>
       <ErrorBanner error={err} onRetry={loadSlots} onDismiss={() => setErr(null)} />
-      {visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
+      {serviceSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
     </>
   )
 }

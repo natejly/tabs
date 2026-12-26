@@ -19,7 +19,8 @@ interface Where {
   /** The Bot whose chat is selected (null in a crew). */
   botId: string | null
   mode: Settings['agentPages']
-  autoFloat: boolean
+  /** Float-on-hide (Stage.tsx): it never changes where a new page appears. */
+  autoFloat?: boolean
 }
 
 /** Puts the pages agents open where the owner is (lib/agentPages.ts has the rules). Never moves keyboard focus: the page is a background surface until clicked. */
@@ -49,7 +50,7 @@ export function useAgentPages(w: Where): void {
 /** Shows `p.item`; false when the setting says not to. `tabId` is the session's tab (a Bot page has none). */
 function present(p: AgentPage, w: Where, shown: string[], tabId: string | undefined): boolean {
   const float = () => { floatOnly(p.item); return true }
-  const mode = w.mode !== 'off' && !p.sessionId && w.autoFloat ? 'floating' : w.mode
+  const mode = w.mode
   if (mode === 'off') return false
   const s = stageGet()
   // One view per session or Bot: a newer page takes the older one's place, unless the owner is using it.

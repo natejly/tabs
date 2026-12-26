@@ -1,15 +1,16 @@
 import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodeScriptsView, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
+import { SettingRow } from '../../pages/settingRow'
 import { ActionsField } from './ActionsField'
 import { codeApi } from './api'
 import { PermissionDefaultField } from './PermissionDefaultField'
+import { useSavedConfig } from './codeConfig'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
 import { askConfirm, Banner, Field, Spinner, Button, Select } from '../../ui'
 import { deleteSession } from './sessions/deleteSession'
-import { useCodeConfig } from '../coding/hooks'
-import { keepWorktree } from './WorktreeSettings'
+import { SavedText, withText } from './WorktreeSettings'
 import { ForgeStatus, useForges } from './ForgeStatus'
 import { EnvPicker } from './EnvPicker'
 import { RepositoriesField } from './RepositoriesField'
@@ -18,87 +19,146 @@ import { useCodeMachines } from './useCodeMachines'
 import { repoMachine, serverMachineId } from '../../lib/codeMachines'
 import { t } from '../../../../shared/i18n'
 
-const AUTH: { value: CodeConfig['auth']; label: string }[] = [
-  { value: 'cli', get label() { return t('Your Claude login (subscription)') } },
-]
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
 const newRepo = (): CodeRepo => ({ id: `repo-${Math.random().toString(36).slice(2, 8)}`, path: '', label: '', base: 'origin/main' })
 
 /** The Session terminal choices (`interactive` false / true) and what each does. */
 export const SESSION_TERMINALS = [
-  { value: 'headless', get label() { return t('Structured') }, get hint() { return t('Tabs drives Claude Code directly and shows its output in the session tab.') } },
-  { value: 'live', get label() { return t('Live CLI') }, get hint() { return t('the real claude TUI in a terminal you can watch and type into. Claude Code approvals still come to your Tabs cards, and each finished turn reports.') } },
+  { value: 'headless', get label() { return t('Structured') }, get hint() { return t('Tabs runs Claude Code and shows its output in the session tab.') } },
+  { value: 'live', get label() { return t('Live CLI') }, get hint() { return t('A real terminal you can type into. Approvals still come to Tabs.') } },
 ] as const
 
 export const DENY_RULES_MAX = 50
 /** The Extra deny rules box: one Claude Code rule per line; blanks and repeats dropped, the first 50 kept. */
 export const parseDenyRules = (text: string): string[] => [...new Set(text.split('\n').map((l) => l.trim()).filter(Boolean))].slice(0, DENY_RULES_MAX)
 
-/** Repos, permissions and session settings; one Save sends the whole config. */
-export function ReposSettings() {
-  const { config, reload } = useCodeConfig()
-  if (!config) return <Spinner label={t('Loading…')} />
-  return <ReposSettingsForm config={config} reload={reload} />
+type Save = (edit: (c: CodeConfig) => CodeConfig) => Promise<boolean>
+const REPO_KEPT = ['worktreeDir', 'cleanup', 'sparsePaths', 'defaults'] as const // saved by their own controls: a project card never undoes them
+const finished = (a: { name: string; command: string }) => !!a.name.trim() && !!a.command.trim()
+/** The stored list with one project's card written over it (added when new), keeping what other controls own. */
+export function putRepo(c: CodeConfig, r: CodeRepo): CodeConfig {
+  const now = c.repos.find((x) => x.id === r.id)
+  const path = r.path.trim()
+  const next = { ...r, label: r.label.trim() || base(path), path } as Record<string, unknown>
+  if (r.actions) next.actions = r.actions.filter(finished) // a half-typed action stays on the card until it has both
+  for (const k of REPO_KEPT) { delete next[k]; if (now?.[k] !== undefined) next[k] = now[k] }
+  const repo = next as unknown as CodeRepo
+  return { ...c, repos: now ? c.repos.map((x) => (x.id === r.id ? repo : x)) : [...c.repos, repo] }
 }
 
-/** The form, drafted from the config as first loaded (so a test can render it without the network). */
-export function ReposSettingsForm({ config, reload }: { config: CodeConfig; reload(): Promise<void> }) {
-  const { agents } = useApp()
-  const [draft, setDraft] = useState<CodeConfig>(config)
-  const [denyText, setDenyText] = useState(() => (config.denyRules ?? []).join('\n')) // the box keeps what was typed; the draft gets the parsed rules
-  const [saved, setSaved] = useState(0) // bumps after a save so worktree lists reload
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const [ok, setOk] = useState(false)
-  const bots = agents.filter((a) => a.kind === 'bot')
+/** Asked before a change that lets sessions do more on their own. */
+const loosen = async (title: string, body: string, apply: () => unknown) => { if (await askConfirm({ title, body, confirmLabel: t('Turn on'), danger: true })) void apply() }
+
+/** The projects coding sessions run in. Each change saves at once. */
+export function ReposSettings() {
+  const { config, err, save } = useSavedConfig()
+  if (!config) return <Spinner label={t('Loading…')} />
+  return <ProjectList config={config} save={save} error={err} />
+}
+
+/** The list apart from the stored config, so a test can render it without the network. */
+export function ProjectList({ config, save, error }: { config: CodeConfig; save: Save; error?: string | null }) {
+  const [added, setAdded] = useState<CodeRepo[]>([]) // not stored until it has a folder
   const forges = useForges()
   const logins = forges.data?.forges.find((f) => f.kind === 'github')?.accounts ?? []
-  const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
-  const save = async () => {
-    setBusy(true); setErr(null); setOk(false)
-    try {
-      const out = await codeApi.putConfig(keepWorktree({ ...draft, repos: draft.repos.map((r) => ({ ...r, label: r.label.trim() || base(r.path), path: r.path.trim() })) }, await codeApi.config()))
-      setDraft(out); setDenyText((out.denyRules ?? []).join('\n')); setSaved((n) => n + 1); setOk(true); void reload()
-    } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
-  }
+  const repos = [...config.repos, ...added.filter((a) => !config.repos.some((r) => r.id === a.id))]
   return (
-    <div className="stack gap-4">
-      <section className="stack gap-3">
-        <h3 className="code-group">{t('Repos')}</h3>
-        {draft.repos.length === 0 && <p className="hint">{t('No folders yet. Add any folder to start sessions in it; a git repo also gets branches and pull requests.')}</p>}
-        {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} logins={logins} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
-        <div><Button type="button" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }} size="sm">{t('Add repo')}</Button></div>
-      </section>
-      <ForgeStatus info={forges.data} err={forges.err} reload={forges.reload} config={draft} onChange={(p) => { setOk(false); setDraft({ ...draft, ...p }) }} />
-      <section className="stack gap-3">
-        <h3 className="code-group">{t('Session')}</h3>
-        <div data-setting="coding.permission-default"><PermissionDefaultField initial={draft.defaultMode} /></div>
-        <Field label={t('Sign in with')}>
-          {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{t('Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.')}</span></>}
-        </Field>
-        <Field label={t('Session terminal')}>
-          {(id) => <><select id={id} aria-label={t('Session terminal')} value={draft.interactive ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}>{SESSION_TERMINALS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select>{SESSION_TERMINALS.map((t) => <span key={t.value} className="hint">{`${t.label}: ${t.hint}`}</span>)}</>}
-        </Field>
-        <Field label={t('Codex tools')}>
-          {(id) => <><select id={id} aria-label={t('Codex tools')} value={draft.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => { setOk(false); setDraft({ ...draft, codexGlobalSetup: e.target.value === 'global' }) }}><option value="own">{t('Tabs only (no plugins, apps or MCP servers)')}</option><option value="global">{t('Use my global Codex setup')}</option></select><span className="hint">{t('Your own Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards. Off by default; takes effect for new sessions.')}</span></>}
-        </Field>
-        <Field label={t('Allow bypass-permissions coding sessions')}>
-          {(id) => <><select id={id} aria-label={t('Allow bypass-permissions coding sessions')} data-testid="cc-allow-bypass" value={draft.allowBypass ? 'on' : 'off'} onChange={(e) => { setOk(false); setDraft({ ...draft, allowBypass: e.target.value === 'on' }) }}><option value="off">{t('Off: every session asks on approval cards (default)')}</option><option value="on">{t('On: a session may run in bypass-permissions mode when asked')}</option></select><span className="hint">{t('This is for Bots that ask for it. Your own sessions never need it: pick Full access.')} {t('Bypass-permissions is Claude Code\'s --dangerously-skip-permissions: that session runs commands and edits without approval cards (Tabs\'s deny list still applies). Only you can turn this on; a Bot can ask for the mode only while it is on, and never from a turn that read web, email or other outside content. Sessions in this mode show the Full access badge.')}</span></>}
-        </Field>
-        <Field label={t('Claude CLI path')}>
-          {(id) => <><input id={id} type="text" value={draft.cliPath ?? ''} placeholder={t('Auto-detect')} onChange={(e) => { setOk(false); setDraft({ ...draft, cliPath: e.target.value.trim() || undefined }) }} /><span className="hint">{t('Found automatically on your PATH, in ~/.local/bin, or in Homebrew. Set this only if detection fails.')}</span></>}
-        </Field>
-        <Field label={t('Default Bot for sessions started here')}>
-          {(id) => <select id={id} value={draft.defaultAgentId ?? ''} onChange={(e) => setDraft({ ...draft, defaultAgentId: e.target.value || undefined })}><option value="">{t('Main')}</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-        </Field>
-      </section>
-      <PermissionsSection value={draft.permissions ?? DEFAULT_CODE_PERMISSIONS} onChange={(permissions) => { setOk(false); setDraft({ ...draft, permissions }) }} deny={denyText} onDeny={(t) => { setOk(false); setDenyText(t); setDraft({ ...draft, denyRules: parseDenyRules(t) }) }} />
-      {err && <Banner kind="error">{err}</Banner>}
-      <div className="row gap">
-        <Button type="button" disabled={busy} loading={busy} onClick={() => void save()} variant="primary">{t('Save')}</Button>
-        {ok && <span className="hint" role="status">{t('Saved')}</span>}
-      </div>
+    <div className="stack gap-3">
+      {repos.length === 0 && <p className="hint">{t('Add a folder to start sessions in it.')}</p>}
+      {repos.map((r) => (
+        <RepoCard key={r.id} r={r} logins={logins}
+          commit={(next) => (next.path.trim() ? save((c) => putRepo(c, next)) : Promise.resolve(false))}
+          remove={() => { setAdded((a) => a.filter((x) => x.id !== r.id)); if (config.repos.some((x) => x.id === r.id)) void save((c) => ({ ...c, repos: c.repos.filter((x) => x.id !== r.id) })) }} />
+      ))}
+      {error && <Banner kind="error">{error}</Banner>}
+      <div><Button type="button" onClick={() => setAdded((a) => [...a, newRepo()])} size="sm">{t('Add repo')}</Button></div>
     </div>
+  )
+}
+
+/** Approvals for coding sessions: one group. */
+export function PermissionRows() {
+  const { config, err, save } = useSavedConfig()
+  if (!config) return <Spinner label={t('Loading…')} />
+  return <PermissionList config={config} save={save} error={err} />
+}
+
+const MODE_REACH: Record<CodePermissions['mode'], number> = { ask: 0, allowed: 1, auto: 2 }
+
+export function PermissionList({ config, save, error }: { config: CodeConfig; save: Save; error?: string | null }) {
+  const p = config.permissions ?? DEFAULT_CODE_PERMISSIONS
+  const [entry, setEntry] = useState('')
+  const set = (x: Partial<CodePermissions>) => save((c) => ({ ...c, permissions: { ...(c.permissions ?? DEFAULT_CODE_PERMISSIONS), ...x } }))
+  const add = () => { void set({ allowedTools: addTool(p.allowedTools, entry) }); setEntry('') }
+  const setMode = (mode: CodePermissions['mode']) => (MODE_REACH[mode] > MODE_REACH[p.mode] ? void loosen(t('Let sessions do more without asking?'), MODES.find((m) => m.value === mode)!.hint, () => set({ mode })) : void set({ mode }))
+  return (
+    <>
+      <PermissionDefaultField initial={config.defaultMode} />
+      <SettingRow label={t('When a session wants to act')} desc={t('Force-push and hard reset always ask.')}>
+        {(id) => <select id={id} value={p.mode} onChange={(e) => setMode(e.target.value as CodePermissions['mode'])}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label} ({m.hint})</option>)}</select>}
+      </SettingRow>
+      {p.mode === 'allowed' && (
+        <SettingRow label={t('Allowed tools')} desc={t('Run without asking.')} block>
+          {(id) => (
+            <div className="stack gap-2">
+              <div className="row gap wrap">
+                {p.allowedTools.map((x) => <span key={x} className="badge mono">{x} <Button type="button" aria-label={`Remove ${x}`} onClick={() => void set({ allowedTools: p.allowedTools.filter((y) => y !== x) })} size="sm">×</Button></span>)}
+                {p.allowedTools.length === 0 && <span className="hint">{t('None yet: everything but reading asks.')}</span>}
+              </div>
+              <div className="row gap">
+                <input id={id} className="grow mono" list="code-tool-suggestions" value={entry} placeholder={t('Pick or type a tool or command, like git or Edit')} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
+                <datalist id="code-tool-suggestions">{TOOL_SUGGESTIONS.filter((x) => !p.allowedTools.includes(x)).map((x) => <option key={x} value={x} />)}</datalist>
+                <Button type="button" disabled={!entry.trim()} onClick={add} size="sm">{t('Add')}</Button>
+              </div>
+            </div>
+          )}
+        </SettingRow>
+      )}
+      <SettingRow label={t('Extra deny rules')} desc={t('One Claude Code rule per line, up to {DENY_RULES_MAX}. Always refused.', { DENY_RULES_MAX })} block>
+        {(id) => <SavedText area id={id} className="mono" rows={3} spellCheck={false} placeholder={t('Bash(rm -rf *)\nRead(./secrets/**)')} value={(config.denyRules ?? []).join('\n')} onSave={(text) => void save((c) => ({ ...c, denyRules: parseDenyRules(text) }))} />}
+      </SettingRow>
+      <SettingRow label={t('Terminal approvals')} desc={t('Live terminal sessions. Automatic decisions are logged.')}>
+        {(id) => <select id={id} value={p.agentDecides ? 'agent' : 'ask'} onChange={(e) => (e.target.value === 'agent' ? void loosen(t('Let the agent decide?'), t('Terminal sessions stop asking you for routine approvals.'), () => set({ agentDecides: true })) : void set({ agentDecides: false }))}><option value="agent">{t('Agent decides, asks you only for real decisions')}</option><option value="ask">{t('Ask me for every approval')}</option></select>}
+      </SettingRow>
+      <SettingRow label={t('Allow bypass-permissions coding sessions')} desc={t('Lets a Bot ask for a session that runs without approval cards.')}>
+        {(id) => <select id={id} data-testid="cc-allow-bypass" value={config.allowBypass ? 'on' : 'off'} onChange={(e) => (e.target.value === 'on'
+          ? void loosen(t('Allow bypass-permissions sessions?'), t('A Bot may ask for a session that runs commands and edits without approval cards. The deny list still applies. A turn that read outside content can never ask.'), () => save((c) => ({ ...c, allowBypass: true })))
+          : void save((c) => ({ ...c, allowBypass: false })))}><option value="off">{t('Off (default)')}</option><option value="on">{t('On')}</option></select>}
+      </SettingRow>
+      {error && <Banner kind="error">{error}</Banner>}
+    </>
+  )
+}
+
+/** How Claude Code and Codex are run: rarely changed. */
+export function EngineSetupRows() {
+  const { config, err, save } = useSavedConfig()
+  if (!config) return <Spinner label={t('Loading…')} />
+  return <EngineSetupList config={config} save={save} error={err} />
+}
+
+export function EngineSetupList({ config, save, error }: { config: CodeConfig; save: Save; error?: string | null }) {
+  const { agents } = useApp()
+  const bots = agents.filter((a) => a.kind === 'bot')
+  const terminal = SESSION_TERMINALS.find((x) => x.value === (config.interactive ? 'live' : 'headless'))!
+  return (
+    <>
+      <SettingRow label={t('Session terminal')} desc={terminal.hint}>
+        {(id) => <select id={id} value={terminal.value} onChange={(e) => void save((c) => ({ ...c, interactive: e.target.value === 'live' }))}>{SESSION_TERMINALS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
+      </SettingRow>
+      <SettingRow label={t('Codex tools')} desc={t('Your own Codex plugins are not covered by approval cards.')}>
+        {(id) => <select id={id} value={config.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => (e.target.value === 'global'
+          ? void loosen(t('Use your own Codex setup?'), t('Your Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards.'), () => save((c) => ({ ...c, codexGlobalSetup: true })))
+          : void save((c) => ({ ...c, codexGlobalSetup: false })))}><option value="own">{t('Tabs only (no plugins, apps or MCP servers)')}</option><option value="global">{t('Use my global Codex setup')}</option></select>}
+      </SettingRow>
+      <SettingRow label={t('Claude CLI path')} desc={t('Set only if Tabs cannot find Claude Code.')}>
+        {(id) => <SavedText id={id} className="mono" value={config.cliPath ?? ''} placeholder={t('Auto-detect')} onSave={(v) => void save(withText('cliPath', v))} />}
+      </SettingRow>
+      <SettingRow label={t('Default Bot for sessions')} desc={t('Hosts the sessions you start here.')}>
+        {(id) => <select id={id} value={config.defaultAgentId ?? ''} onChange={(e) => void save((c) => ({ ...c, defaultAgentId: e.target.value || undefined }))}><option value="">{t('Main')}</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+      </SettingRow>
+      {error && <Banner kind="error">{error}</Banner>}
+    </>
   )
 }
 
@@ -141,14 +201,30 @@ function LayoutField({ r }: { r: CodeRepo }) {
   </Field>
 }
 
-function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: number; logins: string[]; patch(p: Partial<CodeRepo>): void; remove(): void }) {
+const typing = (e: Element | null) => e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && e.type === 'text')
+
+/** One project. A choice saves at once; typed text saves when its box loses focus. */
+function RepoCard({ r: stored, logins, commit, remove }: { r: CodeRepo; logins: string[]; commit(r: CodeRepo): Promise<boolean>; remove(): void }) {
+  const [r, setR] = useState(stored)
+  const sent = useRef(JSON.stringify(stored))
+  const card = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (JSON.stringify(r) === sent.current && (r.actions ?? []).every(finished)) { sent.current = JSON.stringify(stored); setR(stored) } }, [stored]) // eslint-disable-line react-hooks/exhaustive-deps -- a server change never overwrites an unsaved edit
+  const patch = (p: Partial<CodeRepo>) => setR((x) => ({ ...x, ...p }))
+  const flush = useCallback(() => {
+    const next = JSON.stringify(r)
+    if (next === sent.current || !r.path.trim()) return
+    const was = sent.current
+    sent.current = next
+    void commit(r).then((ok) => { if (!ok) sent.current = was })
+  }, [r, commit])
+  useEffect(() => { const a = document.activeElement; if (!(card.current?.contains(a) && typing(a))) flush() }, [r]) // eslint-disable-line react-hooks/exhaustive-deps
   const [branches, setBranches] = useState<string[] | null>(null)
   const plain = isPlainFolder(r) // no base branch, git host, hooks or worktree edits to configure
   useEffect(() => {
     setBranches(null)
     if (plain) return
     codeApi.branches(r.id).then(setBranches).catch(() => setBranches([])) // an unsaved repo has none yet; the current base stays listed
-  }, [r.id, saved, plain])
+  }, [r.id, stored.path, plain])
   const { machines } = useCodeMachines()
   const mid = repoMachine(r, machines)
   const folder = useFolderPicker(machines.find((m) => m.id === mid))
@@ -165,8 +241,11 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
       remove()
     } catch (e) { notifyError(e) }
   }
+  const removeKeeping = async () => {
+    if (!r.path.trim() || (await askConfirm({ title: `Remove "${r.label || base(r.path)}"?`, body: t('Its sessions stay. The folder and its files are not touched.'), confirmLabel: t('Remove'), danger: true }))) remove()
+  }
   return (
-    <div className="card code-repo">
+    <div className="card code-repo" ref={card} onBlur={flush} onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) flush() }}>
       {folder.dialog}
       <div className="code-grid">
         <Field label={t('Computer')}>{() => <EnvPicker machines={machines} value={mid} readOnly={!!r.path} onChange={(id) => patch({ machineId: id === serverMachineId(machines) ? undefined : id })} />}</Field>
@@ -181,27 +260,30 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
         <Field label={t('Name')}>{(id) => <input id={id} value={r.label} placeholder={base(r.path) || t('Project')} onChange={(e) => patch({ label: e.target.value })} />}</Field>
         {plain ? <p className="hint" data-testid="repo-plain">{PLAIN_NOTE}</p> : <Field label={t('Base branch')}>{(id) => <select id={id} className="mono" value={r.base} disabled={!branches} onChange={(e) => patch({ base: e.target.value })}>{[...new Set([r.base, ...(branches ?? [])])].map((b) => <option key={b} value={b}>{b}</option>)}</select>}</Field>}
       </div>
+      {!plain && r.projectScripts && <ScriptsField r={stored} />}
+      {!plain && <LayoutField r={stored} />}
+      <details>
+      <summary>{t('Project options')}</summary>
+      <div className="stack gap-3">
       {!plain && <Field label={t('Git host')}>
-        {(id) => <><select id={id} value={r.forge ?? ''} onChange={(e) => patch({ forge: (e.target.value || undefined) as CodeForge | undefined })}><option value="">{t('Detect from the remote (default)')}</option>{(Object.keys(CODE_FORGE_LABELS) as CodeForge[]).map((k) => <option key={k} value={k}>{CODE_FORGE_LABELS[k]}</option>)}</select><span className="hint">{t('Pick this only for a self-hosted server the remote\'s name does not give away. Pull requests open through that host\'s own command-line tool (gh, glab, az, tea) signed in on this Mac; Bitbucket has none, so its tasks end on the branch.')}</span></>}
+        {(id) => <><select id={id} value={r.forge ?? ''} onChange={(e) => patch({ forge: (e.target.value || undefined) as CodeForge | undefined })}><option value="">{t('Detect from the remote (default)')}</option>{(Object.keys(CODE_FORGE_LABELS) as CodeForge[]).map((k) => <option key={k} value={k}>{CODE_FORGE_LABELS[k]}</option>)}</select><span className="hint">{t('Only for a self-hosted server Tabs cannot recognise.')}</span></>}
       </Field>}
       {!plain && logins.length > 0 && <Field label={t('GitHub account')}>
-        {(id) => <><Select id={id} label={t('GitHub account')} value={r.ghUser ?? ''} options={[{ value: '', label: t('The owner\'s account from Source control, else the active gh login') }, ...logins.map((l) => ({ value: l, label: l }))]} onChange={(v) => patch({ ghUser: v || undefined })} /><span className="hint">{t('Pull request work and this repo\'s sessions run `gh` as this login. Its token is read from gh when needed and never stored.')}</span></>}
+        {(id) => <><Select id={id} label={t('GitHub account')} value={r.ghUser ?? ''} options={[{ value: '', label: t('The owner\'s account from Source control, else the active gh login') }, ...logins.map((l) => ({ value: l, label: l }))]} onChange={(v) => patch({ ghUser: v || undefined })} /><span className="hint">{t('Pull requests and sessions here run as this login.')}</span></>}
       </Field>}
       {!plain && <Field label={t('File edits')}>
-        {(id) => <><select id={id} value={r.permissionMode ?? 'ask'} onChange={(e) => patch({ permissionMode: e.target.value as NonNullable<CodeRepo['permissionMode']> })}><option value="ask">{t('Ask for each edit (default)')}</option><option value="edits">{t('Auto-approve in the task worktree (off by default)')}</option></select><span className="hint">{t('Shell commands, pushes, web and edits outside the worktree or to sensitive files (.git*, .claude, .env*, package.json, lockfiles, scripts/, Makefile) still ask.')}</span></>}
+        {(id) => <><select id={id} value={r.permissionMode ?? 'ask'} onChange={(e) => (e.target.value === 'edits' ? void loosen(t('Auto-approve file edits?'), t('Sessions in this project change files in their worktree without asking.'), () => patch({ permissionMode: 'edits' })) : patch({ permissionMode: 'ask' }))}><option value="ask">{t('Ask for each edit (default)')}</option><option value="edits">{t('Auto-approve in the task worktree (off by default)')}</option></select><span className="hint">{t('Shell commands, pushes, web and sensitive files still ask.')}</span></>}
       </Field>}
       {!plain && <Field label={t('Git hooks on Commit and Push buttons')}>
-        {(id) => <><select id={id} value={r.gitHooks ? 'on' : 'off'} onChange={(e) => patch({ gitHooks: e.target.value === 'on' })}><option value="off">{t('Skip hooks (default)')}</option><option value="on">{t('Run the repo\'s git hooks')}</option></select><span className="hint">{t('Applies to the Commit and Push buttons in a coding session\'s tab. A hook a worker wrote runs as you, so leave it off unless you rely on one.')}</span></>}
+        {(id) => <><select id={id} value={r.gitHooks ? 'on' : 'off'} onChange={(e) => (e.target.value === 'on' ? void loosen(t('Run this repo\'s git hooks?'), t('Commit and Push then run its hooks as you.'), () => patch({ gitHooks: true })) : patch({ gitHooks: false }))}><option value="off">{t('Skip hooks (default)')}</option><option value="on">{t('Run the repo\'s git hooks')}</option></select><span className="hint">{t('A hook runs as you, so leave this off unless you rely on one.')}</span></>}
       </Field>}
       {!plain && <Field label={t('Project file scripts')}>
-        {(id) => <><select id={id} value={r.projectScripts ? 'on' : 'off'} onChange={(e) => patch({ projectScripts: e.target.value === 'on' })}><option value="off">{t('Run only when I click (default)')}</option><option value="on">{t('Also run setup and settle actions by themselves')}</option></select><span className="hint">{t('Actions come from .tabs/project.json (or t3.json) in this project\'s folder. With this on, actions marked runOnWorktreeCreate run when you start a task in a new worktree, and runOnSettle ones when it finishes. Output appears in the session. Bot-started and untrusted sessions never run them.')}</span></>}
+        {(id) => <><select id={id} value={r.projectScripts ? 'on' : 'off'} onChange={(e) => (e.target.value === 'on' ? void loosen(t('Run project actions by themselves?'), t('Setup and settle actions from this project\'s file run without a click.'), () => patch({ projectScripts: true })) : patch({ projectScripts: false }))}><option value="off">{t('Run only when I click (default)')}</option><option value="on">{t('Also run setup and settle actions by themselves')}</option></select><span className="hint">{t('From .tabs/project.json. Bot and untrusted sessions never run them.')}</span></>}
       </Field>}
-      {!plain && r.projectScripts && <ScriptsField r={r} />}
-      {!plain && <LayoutField r={r} />}
       {!r.machineId && <ActionsField r={r} patch={patch} />}
       <RepositoriesField r={r} />
       <Field label={t('Trust this project')}>
-        {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">{t('Not trusted (default)')}</option><option value="on">{t('Trusted: new sessions start in Auto')}</option></select><span className="hint">{t('Sessions you start here run on their own and ask when a step is risky. Permissions for new coding sessions, if set, wins. You can still pick another mode per session.')}</span></>}
+        {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => (e.target.value === 'on' ? void loosen(t('Trust this project?'), t('New sessions you start here run on their own and ask when a step is risky.'), () => patch({ trusted: true })) : patch({ trusted: false }))}><option value="off">{t('Not trusted (default)')}</option><option value="on">{t('Trusted: new sessions start in Auto')}</option></select><span className="hint">{t('New sessions start in Auto unless a default permission is set.')}</span></>}
       </Field>
       <Field label={t('Colour')}>
         {(id) => <select id={id} value={r.color ?? ''} onChange={(e) => patch({ color: (e.target.value || undefined) as CodeRepo['color'] })}><option value="">{t('Automatic')}</option>{PROJECT_COLORS.map((c) => <option key={c} value={c}>{c[0]!.toUpperCase() + c.slice(1)}</option>)}</select>}
@@ -226,44 +308,9 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
       <Field label={t('Group checkouts')}>
         {(id) => <select id={id} value={r.grouping ?? ''} onChange={(e) => patch({ grouping: (e.target.value || undefined) as CodeRepo['grouping'] })}><option value="">{t('Follow the Sessions list setting')}</option><option value="repository">{t('By repository')}</option><option value="path">{t('By repository path')}</option><option value="separate">{t('Keep separate')}</option></select>}
       </Field>
-      <div className="row gap"><span className="spacer" /><Button type="button" onClick={() => void removeAll()} variant="danger" size="sm" tip="Delete this project and all its sessions. The folder's files stay.">{t('Remove with its sessions')}</Button><Button type="button" onClick={remove} variant="danger" size="sm" tip="Remove the project; its sessions stay">{t('Remove')}</Button></div>
+      </div>
+      </details>
+      <div className="row gap"><span className="spacer" /><Button type="button" onClick={() => void removeAll()} variant="danger" size="sm" tip="Delete this project and all its sessions. The folder's files stay.">{t('Remove with its sessions')}</Button><Button type="button" onClick={() => void removeKeeping()} variant="danger" size="sm" tip="Remove the project; its sessions stay">{t('Remove')}</Button></div>
     </div>
-  )
-}
-
-function PermissionsSection({ value: p, onChange, deny, onDeny }: { value: CodePermissions; onChange(p: CodePermissions): void; deny: string; onDeny(text: string): void }) {
-  const [entry, setEntry] = useState('')
-  const set = (x: Partial<CodePermissions>) => onChange({ ...p, ...x })
-  const add = () => { set({ allowedTools: addTool(p.allowedTools, entry) }); setEntry('') }
-  return (
-    <section className="stack gap-3">
-      <h3 className="code-group">{t('Permissions')}</h3>
-      <Field label={t('When a session wants to act')}>
-        {(id) => <><select id={id} value={p.mode} onChange={(e) => set({ mode: e.target.value as CodePermissions['mode'] })}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label} ({m.hint})</option>)}</select><span className="hint">{t('Force-push and hard reset always ask.')}</span></>}
-      </Field>
-      <Field label={t('Terminal approvals')}>
-        {(id) => <><select id={id} value={p.agentDecides ? 'agent' : 'ask'} onChange={(e) => set({ agentDecides: e.target.value === 'agent' })}><option value="agent">{t('Agent decides, asks you only for real decisions')}</option><option value="ask">{t('Ask me for every approval')}</option></select><span className="hint">{t('Live terminal sessions. Every auto-decision is logged on the session.')}</span></>}
-      </Field>
-      {p.mode === 'allowed' && (
-        <Field label={t('Allowed tools')}>
-          {(id) => (
-            <div className="stack gap-2">
-              <div className="row gap wrap">
-                {p.allowedTools.map((t) => <span key={t} className="badge mono">{t} <Button type="button" aria-label={`Remove ${t}`} onClick={() => set({ allowedTools: p.allowedTools.filter((x) => x !== t) })} size="sm">×</Button></span>)}
-                {p.allowedTools.length === 0 && <span className="hint">{t('None yet: everything but reading asks.')}</span>}
-              </div>
-              <div className="row gap">
-                <input id={id} className="grow mono" list="code-tool-suggestions" value={entry} placeholder={t('Pick or type a tool or command, like git or Edit')} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
-                <datalist id="code-tool-suggestions">{TOOL_SUGGESTIONS.filter((t) => !p.allowedTools.includes(t)).map((t) => <option key={t} value={t} />)}</datalist>
-                <Button type="button" disabled={!entry.trim()} onClick={add} size="sm">{t('Add')}</Button>
-              </div>
-            </div>
-          )}
-        </Field>
-      )}
-      <Field label={t('Extra deny rules')}>
-        {(id) => <><textarea id={id} className="mono" rows={4} value={deny} placeholder={t('Bash(rm -rf *)\nRead(./secrets/**)')} spellCheck={false} onChange={(e) => onDeny(e.target.value)} /><span className="hint">{t('One Claude Code rule per line, like Bash(rm -rf *). Every session refuses these on top of Tabs\'s own list. Up to {DENY_RULES_MAX}.', { DENY_RULES_MAX })}</span></>}
-      </Field>
-    </section>
   )
 }

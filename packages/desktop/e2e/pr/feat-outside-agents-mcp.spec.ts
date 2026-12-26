@@ -25,8 +25,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 const mcp = (url: string, token: string, name: string) => fetch(`${url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }) })
 const open = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Connections')
-  await page.getByRole('button', { name: /Claude Code/ }).first().click()
+  await openSettingsPage(page, 'Coding')
 }
 
 test('outside agents: create a token, see the ready-to-paste snippet once, see its call in Activity, revoke it', async ({ page, env }, info) => {

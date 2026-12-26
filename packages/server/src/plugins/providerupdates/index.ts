@@ -25,7 +25,7 @@ export const MANIFEST_URL = 'https://raw.githubusercontent.com/natejly/tabs/main
 const HOUR = 3600_000
 
 /**
- * Coding CLI maintenance (Settings > Models, the sidebar Update button): which of Claude Code, Codex, Cursor and Grok are installed, how far behind,
+ * Coding CLI maintenance (Settings > Coding, the sidebar Update button): which of Claude Code, Codex, Cursor and Grok are installed, how far behind,
  * the install and update through the install's own owner (Homebrew, npm, the CLI's updater), the version advisory manifest and the opt-in
  * automatic update. Never signs in and never makes a model call. Owner only; update checks off means no network request.
  */

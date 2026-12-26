@@ -1,12 +1,10 @@
-import { SETTINGS_PATHS, CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@boathouse/protocol'
 import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
 import { Button, Skeleton } from '../../ui'
-import { useApp } from '../../context'
 import { emit } from '../../lib/bus'
-import { ReposSettings } from '../claude-code/ReposSettings'
 import { usePoll } from '../coding/hooks'
 import { codexApi } from './api'
 import { t } from '../../../../shared/i18n'
@@ -63,9 +61,8 @@ function Sessions() {
   )
 }
 
-/** The Codex app's page: CLI status and sign-in, what Codex runs with, its sessions, and the repos and permissions it shares with Claude Code. */
+/** The Codex app's page: CLI status and sign-in, what Codex runs with, its sessions. Repos and permissions are shared with Claude Code on the Coding page. */
 export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean }; onChanged(): void }) {
-  const { devMode } = useApp()
   const [st, setSt] = useState<CodexStatus | null>(null)
   const [defaultEngine, setDefault] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -95,13 +92,13 @@ export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean };
       {ready && (
         <section className="card stack gap-2" aria-label={t('Codex defaults')}>
           <strong>{t('Defaults')}</strong>
-          <div className="row gap"><span className="hint grow">{t('The default coding engine is {v0}. A Bot can pick its own in its settings.', { v0: defaultEngine ? CODE_ENGINE_LABELS[defaultEngine as keyof typeof CODE_ENGINE_LABELS] ?? defaultEngine : '…' })}</span><Button variant="ghost" size="sm" onClick={() => emit('navigate', 'settings:models')}>{t('Change in {codingAgents}', { codingAgents: SETTINGS_PATHS.codingAgents })}</Button></div>
+          <div className="row gap"><span className="hint grow">{t('The default coding engine is {v0}. A Bot can pick its own in its settings.', { v0: defaultEngine ? CODE_ENGINE_LABELS[defaultEngine as keyof typeof CODE_ENGINE_LABELS] ?? defaultEngine : '…' })}</span></div>
           <p className="hint">{t('Model: {v0}', { v0: st!.models.length ? `${st!.models.find((m) => m.isDefault)?.label ?? st!.models[0]!.label} unless the session or Bot names another Codex model. Codex offers ${st!.models.map((m) => m.label).slice(0, 6).join(', ')}.` : "Codex's own default." })}</p>
           <p className="hint">{t('Approvals: Codex asks before every command (except its short list of read-only ones) and every file change, and runs in a workspace-only sandbox without network. Skip permissions apply as for Claude Code.')}</p>
         </section>
       )}
       <Sessions />
-      {devMode && <ReposSettings />}
+      <div><Button size="sm" onClick={() => emit('navigate', 'settings:coding')}>{t('Coding settings')}</Button></div>
     </div>
   )
 }

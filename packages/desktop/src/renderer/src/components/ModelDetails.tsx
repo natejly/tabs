@@ -26,7 +26,7 @@ const TRI_FIELDS: { key: TriKey; label: () => string }[] = [
 ]
 const yn = (v: boolean) => (v ? t('yes') : t('no'))
 
-/** Dev mode: correct what Boathouse believes about one model (context window, abilities, price). "Detected" = use what it detected. */
+/** Dev mode: correct what Boathouse believes about one model (context window, abilities). "Detected" = use what it detected. */
 export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save: Save }) {
   const { settings, devMode } = useApp()
   const [open, setOpen] = useState(false)
@@ -35,11 +35,9 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
   const stored: ModelOverride = settings.modelOverrides?.[model] ?? {}
   const [ctx, setCtx] = useState('')
   const [tris, setTris] = useState<Record<TriKey, Tri>>(EMPTY)
-  const [pin, setPin] = useState('')
-  const [pout, setPout] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    setCtx(stored.contextWindow?.toString() ?? ''); setPin(stored.priceIn?.toString() ?? ''); setPout(stored.priceOut?.toString() ?? '')
+    setCtx(stored.contextWindow?.toString() ?? '')
     setTris(Object.fromEntries(OVERRIDE_TRIS.map((k) => [k, tri(stored[k])])) as Record<TriKey, Tri>)
     if (open) api.modelCaps(model).then(setCaps).catch(() => setCaps(null))
   }, [model, open, settings.modelOverrides]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -51,10 +49,14 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
       await save({ modelOverrides: all })
     } finally { setBusy(false) }
   }
-  const submit = () => write(buildOverride({ contextWindow: num(ctx), priceIn: num(pin), priceOut: num(pout), ...tris }))
+  // A price stored here earlier is edited on the Usage page now: keep it through Save and Reset.
+  const price = { priceIn: stored.priceIn, priceOut: stored.priceOut }
+  const submit = () => write(buildOverride({ contextWindow: num(ctx), ...price, ...tris }))
+  const reset = () => write(buildOverride(price))
+  const overridden = Object.keys(stored).some((k) => k !== 'priceIn' && k !== 'priceOut')
   const imagesNow = (c: ModelCapsInfo) => (!c.visionKnown ? t('unknown') : c.vision ? t('reads') : t('cannot read'))
   return (
-    <SettingRow block setting="models.model-details" label={t('Model details')} desc={t('Correct the context window, abilities, reasoning and price Tabs assumes for a model.')}>
+    <SettingRow block setting="models.model-details" label={t('Model details')} desc={t('Correct what Tabs assumes about a model. Prices are on the Usage page.')}>
       <div className="stack gap" style={{ width: '100%', alignItems: 'flex-start' }}>
       <Button type="button" aria-label={t('Edit model details')} aria-expanded={open} onClick={() => setOpen(!open)} size="sm">{open ? t('Hide') : t('Edit')}</Button>
       {open && (
@@ -72,11 +74,9 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
           {TRI_FIELDS.map((f) => (
             <Field key={f.key} label={f.label()}>{(id) => <Select id={id} label={f.label()} value={tris[f.key]} onChange={(v) => setTris((s) => ({ ...s, [f.key]: v as Tri }))} options={TRI} />}</Field>
           ))}
-          <Field label={t('Price in (USD per 1M tokens)')}>{(id) => <input id={id} inputMode="decimal" value={pin} placeholder={t('Unknown')} onChange={(e) => setPin(e.target.value)} />}</Field>
-          <Field label={t('Price out (USD per 1M tokens)')}>{(id) => <input id={id} inputMode="decimal" value={pout} placeholder={t('Unknown')} onChange={(e) => setPout(e.target.value)} />}</Field>
           <div className="row gap">
             <Button type="button" disabled={busy} onClick={submit} variant="primary" size="sm">{t('Save')}</Button>
-            <Button type="button" disabled={busy || !settings.modelOverrides?.[model]} onClick={() => write(null)} variant="ghost" size="sm">{t('Reset')}</Button>
+            <Button type="button" disabled={busy || !overridden} onClick={reset} variant="ghost" size="sm">{t('Reset')}</Button>
           </div>
         </div>
       )}

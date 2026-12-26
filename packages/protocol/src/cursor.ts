@@ -1,4 +1,4 @@
-/** What Settings > Models shows about the Cursor SDK. `ready` = the SDK loads and a Cursor sign-in exists. Boathouse never sees the sign-in itself, only the SDK's status answer. */
+/** What Settings > Coding shows about the Cursor SDK. `ready` = the SDK loads and a Cursor sign-in exists. Boathouse never sees the sign-in itself, only the SDK's status answer. */
 export interface CursorSdkStatus {
   state: 'not_installed' | 'signed_out' | 'ready' | 'error'
   version?: string

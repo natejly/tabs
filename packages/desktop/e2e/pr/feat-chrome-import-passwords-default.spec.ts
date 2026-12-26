@@ -6,7 +6,7 @@ import { openSettingsPage } from '../settingsNav'
 test('import sheet opens with Passwords checked and no sensitive-sites option on', async ({ page }) => {
   await page.locator('.rail').waitFor()
   await openSettingsPage(page, 'browser')
-  const sec = page.getByRole('region', { name: 'Browser', exact: true })
+  const sec = page.getByRole('region', { name: 'Import from Chrome', exact: true })
   await sec.scrollIntoViewIfNeeded()
   await sec.getByRole('button', { name: 'Import from Chrome…' }).click()
   const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })

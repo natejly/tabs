@@ -6,7 +6,7 @@ import type { Ctx } from './ctx.js'
 import type { Block } from './claude.js'
 import { Coll, kvGet } from './db.js'
 import { ChatRules, scopeFor, type Scope } from './chatrules.js'
-import { UNAVAILABLE, autoCached, classifierInput, autoFloor, autoRemember, classify, type AutoVerdict } from './automode.js'
+import { UNAVAILABLE, autoCached, classifierInput, autoFloor, autoRemember, breaksOwnerRule, classify, type AutoVerdict } from './automode.js'
 import { isDestructive } from './destructive.js'
 import { skipFloor, skipSource, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
@@ -396,6 +396,8 @@ export class Approvals {
     autoOnly?: boolean
     /** The owning plugin's `risk.floors` entry; consulted after the kernel's own floors, so it can only add one. */
     pluginFloor?: SkipFloor
+    /** The loop already held this call against the owner's "Never allow" rules (a hit comes in as `force`). */
+    ruleChecked?: 'clear' | 'hit'
     /** Every reason `force` is set is one Auto may vet when nobody is present (untrusted content read, a default Ask, a non-floor outbound): set by the loop only. Attended turns ignore it. */
     autoForced?: boolean
     /** An owner-authored rule applies (danger list, an Ask the owner set): Auto never vets the call, attended or not. */
@@ -446,6 +448,7 @@ export class Approvals {
     // Auto mode: a classifier may allow or deny a gated call on an attended owner turn. Floors, forced cards and blocked / always-allow surfaces never reach it; unsure falls through to the normal card.
     let autoV: AutoVerdict | undefined
     let autoDown = false
+    const neverAllow = ctx.settings.get().autoReview.blockInstructions
     const unattendedSrc = p.source === 'routine' || p.source === 'agent' || p.source === 'task' // not heartbeat: it only reads
     if ((p.source === 'user' || unattendedSrc) && !skipOn && ctx.settings.autoFor(ctx.agents.get(t.agent.id) ?? t.agent) && (mode === 'needs-approval' || mode === 'auto-review' || p.autoOnly)) {
       const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor ?? p.pluginFloor
@@ -454,12 +457,12 @@ export class Approvals {
       const owner = unattendedSrc && !p.ownerContext ? [] : ownerTexts(ctx, t.tAgentId, 3) // a routine's chat history is not what the run came from
       // The key carries the last owner message, so a new instruction does not inherit an old allow; a tainted or unattended call is never cached.
       const cacheable = !p.turnTainted && !unattendedSrc
-      const cacheKey = `${hash}:${crypto.createHash('sha256').update(owner.at(-1) ?? '').digest('hex').slice(0, 16)}`
+      const cacheKey = `${hash}:${crypto.createHash('sha256').update(JSON.stringify([owner.at(-1) ?? '', neverAllow])).digest('hex').slice(0, 16)}`
       if (floor || forced) log({ verdict: 'ask', reason: floor ? `floor:${floor}` : 'forced' })
       else if (cacheable && autoCached(cacheKey)) { log({ verdict: 'allow', reason: 'cached' }, true); return { ok: true, authorizedBy: 'auto-mode' } }
       else {
         // The classifier never sees text the acting model wrote about its own call (a caller intent, a command's `description`): only what the input itself says.
-        autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: classifierInput(redactValue(p.autoSeesInput ? p.input : p.auditInput ?? p.input) as Record<string, unknown>), ownerMessages: owner, intent: deterministicIntent(p.toolName, { ...p.input, description: undefined }), flags: p.turnTainted ? ['tainted-turn'] : [], unattended: unattendedSrc, ...(unattendedSrc && p.task ? { task: p.task, taskAuthor: p.taskAuthor ?? 'bot' } : {}), agentId: t.agent.id })
+        autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: classifierInput(redactValue(p.autoSeesInput ? p.input : p.auditInput ?? p.input) as Record<string, unknown>), ownerMessages: owner, intent: deterministicIntent(p.toolName, { ...p.input, description: undefined }), flags: p.turnTainted ? ['tainted-turn'] : [], unattended: unattendedSrc, ...(unattendedSrc && p.task ? { task: p.task, taskAuthor: p.taskAuthor ?? 'bot' } : {}), agentId: t.agent.id, neverAllow })
         log(autoV)
         // No key (or the check timed out): the card itself says so, as a quiet note.
         if (autoV.reason === UNAVAILABLE) autoDown = true
@@ -472,6 +475,12 @@ export class Approvals {
       }
       mode = 'needs-approval' // an Auto ask is always a card; the older auto-review must not turn it into an allow
     }
+    // "Never allow" also holds where calls run unasked: an always-allow area asks when a rule forbids the call (or the check could not run). Only the owner's Skip permissions passes it by.
+    let ruleHit = p.ruleChecked === 'hit'
+    if (neverAllow.length && !p.ruleChecked && !skipOn && !strict && mode === 'always-allow') {
+      ruleHit = await breaksOwnerRule(ctx, { toolName: p.toolName, surface: p.surface, input: p.autoSeesInput ? p.input : p.auditInput ?? p.input, agentId: t.agent.id, rules: neverAllow, unattended: unattendedSrc })
+      if (ruleHit) mode = 'needs-approval'
+    }
     let d = decide(p.surface, strict ? 'needs-approval' : mode)
     if (d.outcome === 'review') {
       const rr = await autoReview(ctx, { surface: p.surface, toolName: p.toolName, input: p.input, ownerMessages: ownerTexts(ctx, t.tAgentId), botInstructions: t.agent.instructions, agentId: t.agent.id })
@@ -482,6 +491,7 @@ export class Approvals {
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
     if (floor === 'taint' && !note) note = 'Asked because this chat read outside content.'
+    if (ruleHit && !note) note = 'Asked because of your "Never allow" rules.'
     if (autoDown && !note) note = 'Auto check couldn\'t run, so it asked you.'
     const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? p.presentation?.title ?? SURFACE_TITLES[p.surface], /* a client that reads only `title` (iOS) gets the card's own title, not the surface class */ summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason && !autoDown ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.source && UNATTENDED_FROM[p.source] ? { context: UNATTENDED_FROM[p.source] } : {}), ...(p.card as object) }
     const cardTitle = approvalTitle({ title: p.presentation?.title || base.title, toolName: p.toolName, surface: p.surface }, t.agent.name) // the card names the tool and Bot on the client; inbox, voice and /api/approvals get the same wording

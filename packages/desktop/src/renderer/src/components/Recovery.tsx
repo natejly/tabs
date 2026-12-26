@@ -14,10 +14,16 @@ const KIND_ICON: Record<RecoveryKind, IconName> = { 'claude-code': 'code', turn:
 /** Shown above the main view while something was interrupted; "Later" hides it until next launch. */
 export function RecoveryBanner() {
   const { items, later } = useRecovery()
+  const { agents, setEditor } = useApp()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   if (!bannerVisible(items, later)) return null
   const n = pending(items).length
+  // A Bot's page lists only its own work, so Review opens a Bot that has some.
+  const review = () => {
+    const bot = agents.find((a) => pending(items).some((i) => i.agentId === a.id))
+    if (bot) setEditor({ agent: bot, tab: 'routines' }); else emit('navigate', 'settings:bots')
+  }
   const all = async () => {
     setBusy(true); setErr(null)
     try {
@@ -29,19 +35,19 @@ export function RecoveryBanner() {
     <Banner kind="warn" className="recovery-banner" retryLabel="Resume all" busy={busy} onRetry={all} onDismiss={snoozeBanner}>
       <>
         {bannerText(n)} {err && <span className="error-text">{err} </span>}
-        <Button type="button" onClick={() => emit('navigate', 'settings:bots')} variant="ghost" size="sm">{t('Review')}</Button>
+        <Button type="button" onClick={review} variant="ghost" size="sm">{t('Review')}</Button>
         <Button type="button" onClick={snoozeBanner} variant="ghost" size="sm">{t('Later')}</Button>
       </>
     </Banner>
   )
 }
 
-/** The Routines page section: one row per interrupted item. */
-export function RecoveryPanel({ setting }: { setting?: string }) {
+/** The Routines page section: one row per interrupted item; with `agentId`, that Bot's own and any that belongs to no Bot. */
+export function RecoveryPanel({ setting, agentId }: { setting?: string; agentId?: string }) {
   const { items } = useRecovery()
   const { select } = useApp()
   const now = useNow(30_000)
-  const rows = pending(items)
+  const rows = pending(items).filter((i) => !agentId || !i.agentId || i.agentId === agentId)
   const [errs, setErrs] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
   const setErr = (id: string, m: string | null) => setErrs((e) => { const n = { ...e }; if (m) n[id] = m; else delete n[id]; return n })
@@ -53,7 +59,9 @@ export function RecoveryPanel({ setting }: { setting?: string }) {
     setBusy('*')
     try {
       const next: Record<string, string> = {}
-      for (const r of await resumeAll()) if (!r.ok) next[r.id] = r.error ?? 'Not resumed'
+      // One Bot's panel resumes only that Bot's rows.
+      if (agentId) for (const it of rows) await resumeItem(it.id).catch((e) => { next[it.id] = errText(e) })
+      else for (const r of await resumeAll()) if (!r.ok) next[r.id] = r.error ?? 'Not resumed'
       setErrs(next)
     } catch (e) { setErrs({ '*': errText(e) }) } finally { setBusy(null) }
   }

@@ -81,7 +81,7 @@ export function MemoryTuning() {
   return (
     <Sec title={t('Memory')}>
       {own !== undefined && shared !== undefined && <Summaries setting="memory.summaries" own={own} shared={shared} q="" />}
-      <SearchModelStatus setting="memory.search-model" />
+      <SearchModelStatus />
     </Sec>
   )
 }

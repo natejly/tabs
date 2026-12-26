@@ -1,5 +1,5 @@
 import { forgejoApi, FORGEJO_API } from './forgejoapi.js'
-import { apiRule, cliFor, createLine, errText, firstLine, isMissing, sub2 } from './cli.js'
+import { apiRule, cliFor, createLine, errText, firstLine, isMissing, notInstalled, sub2 } from './cli.js'
 import type { Forge, PrLookup, RuleResult } from './types.js'
 
 /** The only tea invocations the server can make. The change request is found by filtering the repo's list locally, so no URL, number or branch ever reaches argv. */
@@ -34,7 +34,7 @@ const api = forgejoApi(tea, (ref0, remote) => num(ref0, remote))
 export const forgejo: Forge = {
   kind: 'forgejo', label: 'Forgejo / Gitea', cli: 'tea', noun: 'pull request',
   async problem(remote) {
-    try { await tea(['--version']) } catch (e) { return isMissing(e) ? 'tea is not installed. Install it with: brew install tea' : 'tea could not be run' }
+    try { await tea(['--version']) } catch (e) { return isMissing(e) ? notInstalled('tea') : 'tea could not be run' }
     const h = remote?.host
     const add = `Sign in with: tea login add${h ? ` --url https://${h}` : ''}`
     try {

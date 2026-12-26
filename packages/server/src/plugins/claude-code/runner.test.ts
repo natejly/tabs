@@ -877,7 +877,7 @@ t('budget: a reached claude-code feature limit refuses start and resume; no SDK 
   await idle(x, id)
   assert.equal(x.fakes.length, 1)
   overspend(x)
-  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings > Models > Spending/.test((e as Error).message)
+  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings > Usage > Spending limits/.test((e as Error).message)
   await assert.rejects(x.start(), refused)
   assert.equal(sessions(x.ctx).list().length, 1, 'no record left behind')
   await stop(x.ctx, id)

@@ -39,3 +39,15 @@ test('E1: destructive shell and login clicks raise a card at High; Skip runs the
 })
 
 // ---- E2: Auto vets decide-kind calls on the Mac, shell, MCP and outside the files folder ----
+
+test('"Never allow" rules hold however a call would have run: the Bot decides, always-allow, a standing grant; Skip permissions passes them by', async () => {
+  const rules = { autoReview: { allowInstructions: [], blockInstructions: ['Never touch the reports folder'] } }
+  const cmd = { command: 'echo hi > reports/a.txt' }
+  const plain = await runCall('box_shell', cmd, { auto: false })
+  assert.deepEqual([plain.pending, plain.ran], [0, true], 'High runs it when there are no rules')
+  // No Background model to ask: the rule cannot be checked, so the owner is asked.
+  const unsure = await runCall('box_shell', cmd, { auto: false, settings: rules })
+  assert.deepEqual([unsure.pending, unsure.ran], [1, false], 'asks')
+  const skip = await runCall('box_shell', cmd, { auto: false, skip: true, settings: rules })
+  assert.deepEqual([skip.pending, skip.go], [0, true], 'Skip permissions')
+})

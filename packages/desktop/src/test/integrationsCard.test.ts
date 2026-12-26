@@ -23,7 +23,7 @@ const cases: [CardState, IntegrationItem, AppRow | undefined, boolean][] = [
 
 test('cardState gives each of the eight states', () => {
   for (const [want, i, r, connecting] of cases) assert.equal(cardState(i, r, connecting), want)
-  assert.equal(cardState(item({ status: 'verified' })), 'available') // Unverified is a badge, not a state
+  assert.equal(cardState(item({ status: 'verified' })), 'available') // Unverified is a Dev mode badge, not a state
   assert.equal(cardState(item({ state: 'connected' })), 'connected') // rows not loaded yet: connected, nothing wrong known
 })
 
@@ -47,9 +47,8 @@ test('each state shows its pill, its one action, and never nests the button in t
   }
 })
 
-test('Unverified is a badge on an unverified entry only; the connected card shows the account label', () => {
-  assert.ok(html('available', item()).includes('Unverified'))
-  assert.ok(!html('available', item({ status: 'verified' })).includes('Unverified'))
+test('Unverified is not on the card outside Dev mode (the opened service says it); the connected card shows the account label', () => {
+  assert.ok(!html('available', item()).includes('Unverified'))
   assert.ok(html('connected', item({ state: 'connected' }), row({ account: { label: 'sam@example.com' } })).includes('sam@example.com'))
 })
 

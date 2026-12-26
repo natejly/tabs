@@ -1,5 +1,4 @@
-import { useGlass } from '../../lib/glass'
-import { modePatch, pickThemePatch, rescuePatch, isCustomThemeId, setCustomThemes, themeById, type CustomTheme } from '@boathouse/protocol'
+import { modePatch, pickThemePatch, rescuePatch, isCustomThemeId, setCustomThemes, type CustomTheme } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../../shared/i18n'
 import { useApp } from '../../context'
@@ -7,17 +6,17 @@ import { openThemeEditor, useThemeEditor } from '../../lib/themeEditor'
 import { Sec, type Save } from '../../pages/common'
 import { LayoutSection, TypographySection } from '../../pages/SettingsDisplay'
 import { SettingRow } from '../../pages/settingRow'
-import { Button, Segmented, Switch } from '../../ui'
+import { Button, Switch } from '../../ui'
 import { ThemeActions, ThemeEditor, ThemeImportDialog } from '../ThemeEditor'
 import { CommunityThemes, EnvironmentThemes } from '../ThemeSources'
 import { AccentSwatches } from './Accent'
+import { CodeThemeRow } from './rows'
 import { PanelPreview } from './Samples'
-import { ModeSwitch, ThemeCards, builtInCards, inUse, ownCards, pickBothPatch } from './ThemeCards'
+import { ModeSwitch, ThemeCards, builtInCards, ownCards, pickBothPatch } from './ThemeCards'
 import './appearance.css'
 
 /** Settings > Appearance, in order: mode, themes, accent, type, motion and glass, then the rest. */
 export function AppearancePage({ save }: { save: Save }) {
-  const glass = useGlass()
   const { settings } = useApp()
   const themes = settings.customThemes ?? []
   const editing = useThemeEditor()
@@ -30,7 +29,6 @@ export function AppearancePage({ save }: { save: Save }) {
     const gone = [settings.theme, settings.themeLight, settings.themeDark].some((id) => isCustomThemeId(id) && !next.some((c) => c.id === id))
     await save({ customThemes: next, ...(pick ? pickThemePatch(settings, pick.id) : {}), ...(gone ? rescuePatch(settings) : {}) }) // a removed theme in use falls back to the stock pair
   }
-  const used = inUse(settings)
   const cards = { settings, onPick: (d: { id: string }) => void save(pickThemePatch(settings, d.id)), onPickBoth: (l: { id: string }, d: { id: string }) => void save(pickBothPatch(settings, l.id, d.id)) }
   const search = (): void => {
     community.current?.scrollIntoView({ block: 'start' })
@@ -48,17 +46,15 @@ export function AppearancePage({ save }: { save: Save }) {
       <Button variant="secondary" size="sm" icon="upload" onClick={() => setImporting(true)}>{t('Add theme')}</Button>
       <Button variant="secondary" size="sm" icon="search" onClick={search}>{t('Find themes')}</Button>
     </div>}>
-      <SettingRow setting="appearance.theme-light" label={t('Light theme')} desc={t('Pick it on a card below.')}>
-        <span data-testid="light-theme-name">{themeById(used.light).label}</span>
-      </SettingRow>
-      <SettingRow setting="appearance.theme-dark" label={t('Dark theme')} desc={t('Pick it on a card below.')}>
-        <span data-testid="dark-theme-name">{themeById(used.dark).label}</span>
-      </SettingRow>
-      <div className="set-row block">
-        <ThemeCards label={t('Built-in themes')} cards={builtInCards()} {...cards} />
+      {/* The cards mark each mode's theme; the two markers keep search for either landing on them. */}
+      <div className="set-row block" data-setting="appearance.theme-light">
+        <div data-setting="appearance.theme-dark">
+          <ThemeCards label={t('Built-in themes')} cards={builtInCards()} {...cards} />
+        </div>
       </div>
-      <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={themes.length ? undefined : t('Make your own, or add a theme file.')} block>
-        {themes.length > 0 && <ThemeCards label={t('Your themes')} cards={ownCards(themes)} {...cards} actions={(c) => <ThemeActions theme={c.custom!} themes={themes} onChange={(next) => { void saveThemes(next) }} />} />}
+      <CodeThemeRow save={save} />
+      <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={themes.length ? undefined : t('Make your own, or add a theme file.')} block={themes.length > 0}>
+        {themes.length > 0 ? <ThemeCards label={t('Your themes')} cards={ownCards(themes)} {...cards} actions={(c) => <ThemeActions theme={c.custom!} themes={themes} onChange={(next) => { void saveThemes(next) }} />} /> : null}
       </SettingRow>
       <SettingRow setting="appearance.environment-themes" label={t('Themes on this computer')} desc={t('From your themes folder, or a Bot you approved.')} block>
         <EnvironmentThemes themes={themes} />
@@ -76,8 +72,8 @@ export function AppearancePage({ save }: { save: Save }) {
     </Sec>
     <TypographySection save={save} />
     <Sec title={t('Motion and glass')}>
-      <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('Milliseconds. 0 turns all motion off.')} block>
-        <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Panel animations')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
+      <SettingRow setting="appearance.panel-animation" label={t('Animation length')} desc={t('0 turns motion off.')} block>
+        <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Animation length')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
         <PanelPreview />
       </SettingRow>
       <SettingRow setting="appearance.liquid-glass" label={t('Liquid Glass')} desc={t('Frosted, see-through surfaces.')}>
@@ -85,21 +81,14 @@ export function AppearancePage({ save }: { save: Save }) {
       </SettingRow>
       {settings.liquidGlass !== false && (
         <SettingRow setting="appearance.glass-opacity" label={t('Glass opacity')} desc={t('Lower is more see-through.')}>
-          <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label={t('Glass opacity')} onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
+          <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label={t('Glass opacity')} onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}%</span></span>
         </SettingRow>
       )}
       <SettingRow setting="appearance.contrast" label={t('Contrast')} desc={t('Higher makes text and borders stronger.')}>
-        <span className="g-opacity"><input type="range" min={50} max={200} step={10} value={settings.contrast ?? 100} aria-label={t('Contrast')} onChange={(e) => void save({ contrast: Number(e.target.value) })} /><span aria-hidden>{settings.contrast ?? 100}</span></span>
+        <span className="g-opacity"><input type="range" min={50} max={200} step={10} value={settings.contrast ?? 100} aria-label={t('Contrast')} onChange={(e) => void save({ contrast: Number(e.target.value) })} /><span aria-hidden>{settings.contrast ?? 100}%</span></span>
       </SettingRow>
     </Sec>
-    <LayoutSection save={save}>
-      <SettingRow setting="appearance.panel-side" label={t('Panel side')} desc={t('Where tabs sit next to the chat.')}>
-        <Segmented label={t('Panel side')} value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: t('Left') }, { value: 'right', label: t('Right') }]} onChange={(v) => void save({ stageSide: v })} />
-      </SettingRow>
-      <SettingRow setting="appearance.bot-names" label={t('Show Bot names')} desc={glass ? t('The sidebar shows names when Liquid Glass is off.') : t('Show each Bot\'s name under its icon in the sidebar. Pinned sites show their names too.')}>
-        <Switch disabled={glass} checked={!glass && settings.showBotNames === true} label={t('Show Bot names')} onChange={(v) => void save({ showBotNames: v })} />
-      </SettingRow>
-    </LayoutSection>
+    <LayoutSection save={save} />
     {editing && <ThemeEditor key={editing} id={editing} themes={themes} onClose={() => openThemeEditor(null)} onSave={(next, saved) => { openThemeEditor(null); void saveThemes(next, saved) }} />}
     {importing && <ThemeImportDialog themes={themes} onClose={() => setImporting(false)} onDone={(next, added) => { setImporting(false); void saveThemes(next, added) }} />}
     </>

@@ -1,17 +1,9 @@
 import type { AppRow, CodeSummary } from '@boathouse/protocol'
 import { useApp } from '../../context'
+import { Button } from '../../ui/index'
+import { t } from '../../../../shared/i18n'
 import { useDesktopPlugins } from '../../lib/useDesktopPlugins'
-import { ReposSettings } from './ReposSettings'
 import { useCode } from '../coding/hooks'
-import { NotifySettings } from './NotifySettings'
-import { RowLayoutSettings } from './RowLayoutSettings'
-import { ProjectDefaults } from './ProjectDefaults'
-import { ThreadsSettings } from './ThreadsSettings'
-import { SessionListSettings } from './SessionListSettings'
-import { WorktreeSettings } from './WorktreeSettings'
-import { PullsSettings } from '../pulls/PullsSettings'
-import { OutsideAgents } from './OutsideAgents'
-import { ClaudeSetupCard } from './ClaudeSetupCard'
 
 /** The Claude Code app's page. Your Bot starts sessions from chat. */
 export function CodeAppView({ plugin }: { plugin: AppRow; onChanged(): void }) {
@@ -34,16 +26,13 @@ export function CodeAppPage({ devMode, summary }: { devMode: boolean; summary: C
       <section className="card row gap">
         <span className="grow">{codeAppStatus(devMode, summary)}</span>
       </section>
-      <NotifySettings />
-      <RowLayoutSettings />
-      <ProjectDefaults />
-      <ThreadsSettings />
-      <SessionListSettings />
-      <WorktreeSettings />
-      <PullsSettings />
-      <OutsideAgents />
-      <ReposSettings />
-      <ClaudeSetupCard />
+      <CodingSettingsLink />
     </div>
   )
+}
+
+/** The settings themselves are on their own page. */
+function CodingSettingsLink() {
+  const { navigate } = useApp()
+  return <div><Button type="button" onClick={() => navigate('settings:coding')}>{t('Coding settings')}</Button></div>
 }

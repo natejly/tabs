@@ -1,5 +1,5 @@
 import { azureApi, AZURE_API, azScope, type AzScope } from './azureapi.js'
-import { cliFor, type Pat, createLine, errText, firstLine, isMissing, number, REF } from './cli.js'
+import { cliFor, type Pat, createLine, errText, firstLine, isMissing, notInstalled, number, REF } from './cli.js'
 import type { Forge, PrLookup, RuleResult } from './types.js'
 
 const BRANCH = (a: string): boolean => /^refs\/heads\/(?!-)[\w./-]{1,300}$/.test(a)
@@ -56,7 +56,7 @@ const api = azureApi(az, scopeOf)
 export const azure: Forge = {
   kind: 'azure', label: 'Azure DevOps', cli: 'az', noun: 'pull request',
   async problem() {
-    try { await az(['version', '--output', 'json']) } catch (e) { return isMissing(e) ? 'az is not installed. Install it with: brew install azure-cli' : 'az could not be run' }
+    try { await az(['version', '--output', 'json']) } catch (e) { return isMissing(e) ? notInstalled('az') : 'az could not be run' }
     try { await az(['extension', 'show', '--name', 'azure-devops', '--output', 'none', '--only-show-errors']) } catch { return 'The Azure DevOps extension for az is not installed. Add it with: az extension add --name azure-devops' }
     try { await az(['account', 'show', '--output', 'none', '--only-show-errors']) } catch { return 'az is not signed in. Sign in with: az login' }
   },

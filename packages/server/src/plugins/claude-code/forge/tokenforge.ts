@@ -25,8 +25,8 @@ export function repoOf(remote: Remote | undefined, what: string): string {
 /** Why this kind cannot be used from here, or undefined when a token is available. */
 export async function tokenProblem(kind: TokenKind, host?: string): Promise<string | undefined> {
   const d = HOSTS[kind]
-  if (!enabled()) return `${d.label} needs a token and source control tokens are off. Turn them on in Settings > Connections`
-  return (await hasToken(kind, host)) ? undefined : `${d.label} has no token. Save one in Settings > Connections, or set ${d.env[0]} on the server`
+  if (!enabled()) return `${d.label} needs a token and source control tokens are off. Turn them on in Settings > Coding`
+  return (await hasToken(kind, host)) ? undefined : `${d.label} has no token. Save one in Settings > Coding, or set ${d.env[0]} on the server`
 }
 export const why = (e: unknown, fallback: string): string => (e instanceof ForgeCallError || e instanceof Error ? e.message.split('\n')[0]!.slice(0, 200) : fallback)
 export const tail = (s: string, lines: number): string => s.replace(/\u001b\[[0-9;]*m/g, '').trimEnd().split('\n').slice(-lines).join('\n')

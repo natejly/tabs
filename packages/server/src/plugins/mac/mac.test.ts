@@ -150,7 +150,7 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
   assert.deepEqual(seen, ['m2'])
   assert.equal((await prep({ command: 'ls' }, { ...agent, agentBox: 'm3' })).deviceId, 'm3') // per-Bot beats global
 
-  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings > Connections > Paired devices\./)
+  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings > Serving > Paired devices\./)
 
   const heard = collectNotices(ctx.hub)
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })

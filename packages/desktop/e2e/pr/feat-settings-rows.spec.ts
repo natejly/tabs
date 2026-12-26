@@ -6,7 +6,7 @@ import { openCodingAgents, openSettingsPage, PAGE_LABELS } from '../settingsNav'
 
 // SETTINGS_SHOTS=<dir> adds a screenshot of every page (QA only, never committed).
 const shots = process.env.SETTINGS_SHOTS
-const PAGES = Object.keys(PAGE_LABELS)
+const PAGES = Object.keys(PAGE_LABELS).filter((id) => id !== 'snapshots' || process.platform === 'darwin') // SnapShots is a Mac page
 
 test('every Settings page: nav, active state, the row style, no horizontal overflow', async ({ page, theme }, info) => {
   test.setTimeout(180_000)
@@ -114,7 +114,7 @@ test('no page nests a bordered card or dashed empty box inside a group', async (
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   for (const id of PAGES) {
     await openSettingsPage(page, id)
-    await page.locator('.settings-page > .sec').first().waitFor()
+    await page.locator('.settings-page').first().waitFor()
     await page.waitForTimeout(id === 'advanced/tuning' ? 3000 : 300) // the prompt parts load after the page
     const bad = await page.evaluate(() => [...document.querySelectorAll('.settings-page > .sec .card, .settings-page > .sec .empty-state')]
       .filter((e) => (e as HTMLElement).offsetParent && !e.closest('.u-card, .u-head') && !e.parentElement!.matches('.sec') && // a row that also carries .card is the group's own row
@@ -126,18 +126,19 @@ test('no page nests a bordered card or dashed empty box inside a group', async (
 // Regression guard (#1048 review): flattening a group must never hide a row's control.
 const visible = (l: import('@playwright/test').Locator) => l.evaluate((e) => { const b = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && b.width > 0 && b.height > 0 })
 
-test('Models: Main model, Background model, Coding engine and the Connect actions keep their controls', async ({ page }) => {
+test('Models and Coding: Main model, Background model, Default engine and the Connect actions keep their controls', async ({ page }) => {
   await devOn(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Models')
-  await openCodingAgents(page)
-  for (const label of ['Main model', 'Background model', 'Coding engine']) {
+  for (const label of ['Main model', 'Background model', 'Default engine']) {
+    if (label === 'Default engine') await openCodingAgents(page)
     const row = page.locator('.set-row').filter({ has: page.locator('.set-row-label', { hasText: new RegExp(`^${label}$`) }) })
     const sel = row.locator('select, [role="combobox"]').first()
     await expect(sel, `${label} has a control`).toBeVisible()
     expect(await visible(sel), `${label} control has size`).toBe(true)
     expect((await sel.boundingBox())!.width, `${label} control width`).toBeGreaterThan(80)
   }
+  await openSettingsPage(page, 'Models')
   const connect = page.locator('.provider-routes')
   await expect(connect.getByRole('button', { name: 'Check again' }).first(), 'Claude plan Check again').toBeVisible()
   await expect(connect.getByRole('button', { name: /Sign in with ChatGPT/ }), 'ChatGPT Connect').toBeVisible()
@@ -152,7 +153,7 @@ test('every page: each select, input and switch in a row is displayed and has si
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   for (const id of PAGES) {
     await openSettingsPage(page, id)
-    await page.locator('.settings-page > .sec').first().waitFor()
+    await page.locator('.settings-page').first().waitFor()
     await page.waitForTimeout(1500) // providers, models and plugin rows load after the page
     const bad = await page.evaluate(() => [...document.querySelectorAll('.settings-page .set-row :is(select, input:not([type="hidden"]), textarea, [role="switch"], [role="combobox"]), .settings-page .field :is(select, input:not([type="hidden"]), textarea)')]
       .filter((e) => { const s = getComputedStyle(e), b = e.getBoundingClientRect(); const own = e.closest('.sr-only, [hidden], details:not([open])'); return !own && (s.display === 'none' || (b.width === 0 && b.height === 0 && !(e as HTMLInputElement).matches('.ui-hit input, [type="checkbox"], [type="radio"]'))) })

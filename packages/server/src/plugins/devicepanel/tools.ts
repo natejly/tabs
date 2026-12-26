@@ -10,7 +10,7 @@ export const opened: { udid: string | null; at: number } = { udid: null, at: 0 }
 const setting = (ctx: Ctx, key: string): boolean => ctx.settings.pluginSetting('devicepanel', key) === true
 export const useDevices = (ctx: Ctx): boolean => setting(ctx, 'useDevices')
 export const agentDevices = (ctx: Ctx): boolean => setting(ctx, 'useDevices') && setting(ctx, 'agentDevices')
-const gate = { when: (ctx: Ctx) => agentDevices(ctx), whenNot: 'turned off in Settings > Devices (Use devices, Agents can use devices)' }
+const gate = { when: (ctx: Ctx) => agentDevices(ctx), whenNot: 'turned off in Settings > Serving (Use devices, Agents can use devices)' }
 const pick = async (ctx: Ctx, i: Record<string, unknown>): Promise<sim.Sim> => {
   const all = await backendFor(ctx, srcOf(i)).list(), want = typeof i.device === 'string' ? i.device.trim() : ''
   const hit = want ? all.find((d) => d.udid === want || d.name.toLowerCase() === want.toLowerCase()) : all.find((d) => d.booted)
@@ -18,7 +18,7 @@ const pick = async (ctx: Ctx, i: Record<string, unknown>): Promise<sim.Sim> => {
   return hit
 }
 const dev = S('Simulator name or id (default: the one that is open)')
-const source = S('Device source id from device_list (default: this Mac). Needs Remote device sources in Settings > Devices.')
+const source = S('Device source id from device_list (default: this Mac). Needs Remote device sources in Settings > Serving.')
 const xy = { x: { type: 'number', description: 'Fraction 0-1 from the left of the screenshot' }, y: { type: 'number', description: 'Fraction 0-1 from the top of the screenshot' } }
 
 export const deviceTools: ToolDef[] = ([

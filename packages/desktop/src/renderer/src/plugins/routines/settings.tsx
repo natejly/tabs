@@ -1,4 +1,4 @@
 import type { SettingsBlock } from '../../pages/common'
 
-// Routines, saved jobs and check-ins are on each Bot (the Bot editor's Routines tab); no Settings page holds them.
+// Routines and saved jobs are on each Bot (the Bot editor's Routines tab); the check-in switch is on Settings > General.
 export const settingsPages: Record<string, SettingsBlock> = {}

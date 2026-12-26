@@ -24,7 +24,7 @@ registerEngine({
   remoteBin: 'cursor-agent',
   remoteMissing: notInstalledOn,
   admit(ctx, o) {
-    if (ctx.plugins.isOff('cursor-cli')) throw new HttpError(409, 'Cursor is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
+    if (ctx.plugins.isOff('cursor-cli')) throw new HttpError(409, 'Cursor is off. Turn it on from Settings > Connections, or change the coding engine.')
     if (!o?.remote && !resolveCursor()) throw new HttpError(409, NOT_INSTALLED) // a session on another computer needs the CLI there, not here
   },
   fingerprint: cursorFingerprint,

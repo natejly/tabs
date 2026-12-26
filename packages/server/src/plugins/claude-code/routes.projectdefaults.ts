@@ -20,6 +20,8 @@ export function projectDefaultsRoutes(app: Hono, ctx: Ctx): void {
     return {
       repo: repo ? { id: repo.id, label: repo.label } : null,
       rows: rowsFor(ctx, repo, ws),
+      own: { model: config(ctx).model ?? '', workspace: config(ctx).workspace ?? '' }, // what all projects set themselves, apart from what is derived
+      automaticWorkspace: (config(ctx).interactive === true && config(ctx).auth === 'cli' ? 'new' : 'current') as 'new' | 'current', // runner.defaultWorkspace with nothing set
       overrides: repo?.defaults ?? {},
       engines: CODE_ENGINES.map((id) => ({ id, label: CODE_ENGINE_LABELS[id], on: projectEngineOn(repo?.defaults, id) })),
       mcp: [...new Set([...(repo && !repo.machineId ? Object.keys(userMcpServers(undefined, undefined, repo.path)) : []), ...(repo ? mcpStore(ctx).list().map((m) => m.name) : [])])].sort(), // names only: a server's command and env never leave

@@ -39,7 +39,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
 
   await openSettingsPage(page, 'Apps')
-  await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Claude Code/ }).click()
+  await page.getByRole('region', { name: 'Connected', exact: true }).getByRole('button', { name: /Claude Code/ }).click()
   await expect(page.getByText(sessionCopy)).toBeVisible()
 
   await setCoding(page, false)
@@ -62,7 +62,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   await expect(page.getByRole('option', { name: /^Coding\b/ }).first()).toBeVisible() // the ⌘N box row's name carries its shortcut or verb hint
   await page.keyboard.press('Escape')
   await openSettingsPage(page, 'Apps')
-  await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Claude Code/ }).click()
+  await page.getByRole('region', { name: 'Connected', exact: true }).getByRole('button', { name: /Claude Code/ }).click()
   await expect(page.getByText(sessionCopy)).toBeVisible({ timeout: 10_000 })
   expect(stops).toEqual([])
   expect(errors).toEqual([])
