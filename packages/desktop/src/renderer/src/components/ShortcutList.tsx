@@ -1,7 +1,7 @@
 import { CHEAT_SHEET, cheatKeys, cheatText, STARTER_SHORTCUTS } from '@boathouse/protocol'
 import { Kbd } from '../ui'
 
-export const isMac = () => window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+export const isMac = () => typeof window !== 'undefined' && (window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))
 
 /** The full shortcut list, grouped, from the one registry (protocol/shortcuts.ts): the `?` sheet and Settings > Shortcuts. */
 export function ShortcutGroups() {
