@@ -12,6 +12,12 @@ export type Align = 'start' | 'center' | 'end'
 export type Rect = { left: number; top: number; right: number; bottom: number }
 export type Placement = { x: number; y: number; side: Side; maxHeight: number }
 
+/** `transform-origin` for a `w` x `h` box placed at `p`: the point of it nearest the anchor's middle, so it opens out of what was clicked. */
+export function originFor(p: Placement, a: Rect, w: number, h: number): string {
+  const x = Math.round(Math.max(0, Math.min(w, (a.left + a.right) / 2 - p.x))), y = Math.round(Math.max(0, Math.min(h, (a.top + a.bottom) / 2 - p.y)))
+  return p.side === 'bottom' ? `${x}px top` : p.side === 'top' ? `${x}px bottom` : p.side === 'right' ? `left ${y}px` : `right ${y}px`
+}
+
 const OPPOSITE: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }
 
 /** Room on `side` of the anchor inside the viewport (minus the edge padding and the gap). */
@@ -53,8 +59,8 @@ const rectOf = (r: DOMRect): Rect => ({ left: r.left, top: r.top, right: r.right
  * @example
  * const p = usePlacement(panelRef, anchorRef, { active: open, side: "bottom" })
  */
-export function usePlacement(floating: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null> | { x: number; y: number }, o: { active: boolean; side?: Side; align?: Align; offset?: number; pad?: number; sameWidth?: boolean }): Placement | null {
-  const [p, setP] = useState<Placement | null>(null)
+export function usePlacement(floating: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null> | { x: number; y: number }, o: { active: boolean; side?: Side; align?: Align; offset?: number; pad?: number; sameWidth?: boolean }): (Placement & { origin: string }) | null {
+  const [p, setP] = useState<(Placement & { origin: string }) | null>(null)
   const isPoint = !('current' in anchor)
   const ax = isPoint ? anchor.x : 0, ay = isPoint ? anchor.y : 0
   useLayoutEffect(() => {
@@ -66,7 +72,9 @@ export function usePlacement(floating: RefObject<HTMLElement | null>, anchor: Re
       const rect = el ? rectOf(el.getBoundingClientRect()) : { left: ax, top: ay, right: ax, bottom: ay }
       if (o.sameWidth && el) f.style.minWidth = `${rect.right - rect.left}px`
       // the laid-out size: getBoundingClientRect is scaled down while the box is opening, which put a box above its anchor a few px over it
-      setP(computePosition({ anchor: rect, w: f.offsetWidth, h: Math.min(f.offsetHeight, f.scrollHeight), vw: window.innerWidth, vh: window.innerHeight, side: o.side, align: o.align, offset: el ? o.offset : 0, pad: o.pad }))
+      const w = f.offsetWidth, h = Math.min(f.offsetHeight, f.scrollHeight)
+      const at = computePosition({ anchor: rect, w, h, vw: window.innerWidth, vh: window.innerHeight, side: o.side, align: o.align, offset: el ? o.offset : 0, pad: o.pad })
+      setP({ ...at, origin: originFor(at, rect, w, h) })
     }
     run()
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(run) : null

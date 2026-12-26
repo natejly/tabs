@@ -806,10 +806,9 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .tool-group-head:hover { color: var(--text-2); }
 .tool-note { padding-left: var(--s-2); color: var(--text-3); font-size: var(--t-13); }
 .tool-group-body { margin: var(--s-1) 0 0 14px; padding-left: var(--s-3); border-left: var(--hairline) solid var(--border); display: flex; flex-direction: column; gap: 1px; } /* rail under the leading icon's centre (8px pad + 7) */
-@keyframes row-in { from { opacity: 0; translate: 0 4px; } }
+@keyframes row-in { from { opacity: var(--view-from, 0); translate: 0 var(--view-rise, 4px); } }
 .collapse.open .tool-group-body > * { animation: row-in var(--dur-snap) var(--ease-out) both; }
 .collapse.opening .tool-group-body > :nth-child(2) { animation-delay: 30ms; } .collapse.opening .tool-group-body > :nth-child(3) { animation-delay: 60ms; } .collapse.opening .tool-group-body > :nth-child(4) { animation-delay: 90ms; } .collapse.opening .tool-group-body > :nth-child(5) { animation-delay: 120ms; } .collapse.opening .tool-group-body > :nth-child(n+6) { animation-delay: 150ms; } /* stagger capped at 6 rows, only while opening: a row that streams in later shows at once */
-html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 /* Animated disclosure (components/entries/Collapse.tsx). Reduced motion zeroes transitions and animations globally. */
 .collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-snap) var(--ease-out), opacity var(--dur-snap) var(--ease-out), visibility 0s linear var(--dur-snap); }
 .collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: inherit; /* not visible: that showed an open section through the tab in front of its parked one */ transition-delay: 0s; }
@@ -1463,8 +1462,8 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings { flex: 1; min-height: 0; display: flex; width: 100%; height: 100%; box-sizing: border-box; }
 /* Settings is a modal over the app (T3 Code): dimmed backdrop, one solid panel; only the nav column and header take the chrome material. */
 .settings-scrim { padding: var(--s-8); }
-.settings-modal { display: flex; width: min(80rem, 100%); height: min(60rem, 100%); max-width: 100%; overflow: hidden; border-radius: var(--radius-lg); background: var(--bg); border: var(--hairline) solid var(--border); box-shadow: var(--overlay-shadow); color: var(--text); animation: set-modal-in var(--dur-1) var(--ease); }
-@keyframes set-modal-in { from { opacity: 0; transform: scale(0.985); } }
+.settings-modal { display: flex; width: min(80rem, 100%); height: min(60rem, 100%); max-width: 100%; overflow: hidden; border-radius: var(--radius-lg); background: var(--bg); border: var(--hairline) solid var(--border); box-shadow: var(--overlay-shadow); color: var(--text); animation: set-modal-in var(--dur-enter) var(--ease-out); }
+@keyframes set-modal-in { from { opacity: var(--view-from, 0); scale: var(--view-scale, 0.985); } }
 @media (prefers-reduced-motion: reduce) { .settings-modal { animation: none; } }
 .settings .mono { font-size: var(--t-12); }
 .settings-page .hint { font-size: var(--t-12); line-height: var(--lh-0); }
@@ -2959,7 +2958,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .pptx-field { display: flex; flex-direction: column; gap: var(--s-1); }
 
 /* A card just answered or acknowledged leaves the chat: collapse the row, fade the card (lib/leavingCards.ts). Grid rows is the one height animation the motion rules allow. */
-.entry-leave { display: grid; grid-template-rows: 1fr; opacity: 1; animation: entry-leave var(--dur-reveal) var(--ease-out) forwards; pointer-events: none; }
+.entry-leave { display: grid; grid-template-rows: 1fr; opacity: 1; animation: entry-leave var(--dur-enter) var(--ease-out) forwards; pointer-events: none; }
 .entry-leave-in { min-height: 0; overflow: hidden; }
 @keyframes entry-leave { to { grid-template-rows: 0fr; opacity: 0; } }
 
