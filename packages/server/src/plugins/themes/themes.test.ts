@@ -9,10 +9,10 @@ import { afterRemoval, fetchExtension, installCollection, searchThemes, type Fet
 import { restyleFile } from './index.js'
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'themes-'))
-const minimal = JSON.stringify({ version: 1, name: 'Ocean', appearance: 'dark', canvas: '#102030', accent: '#44aaff' }) // T3's minimal file: no colors
+const minimal = JSON.stringify({ version: 1, name: 'Ocean', appearance: 'dark', canvas: '#102030', accent: '#44aaff' }) // the minimal file: no colors
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)])
 
-test('themes folder: minimal T3 file lists, image is sniffed by bytes, a bad file shows its error', () => {
+test('themes folder: a minimal theme file lists, image is sniffed by bytes, a bad file shows its error', () => {
   const root = tmp()
   writeThemeFile(root, 'ocean', minimal, PNG)
   fs.mkdirSync(path.join(root, 'themes'), { recursive: true })

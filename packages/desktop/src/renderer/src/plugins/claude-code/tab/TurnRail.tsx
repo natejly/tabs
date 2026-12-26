@@ -3,7 +3,7 @@ import { Tooltip } from '../../../ui'
 import { markAt, type TurnMark } from './turnMarks'
 import { t } from '../../../../../shared/i18n'
 
-/** The rail beside the chat (T3's timeline minimap): a mark per owner message, a hover card with the prompt and the start of the reply, click or drag to jump, Up/Down step. Shown from 2 turns. */
+/** The rail beside the chat (a timeline minimap): a mark per owner message, a hover card with the prompt and the start of the reply, click or drag to jump, Up/Down step. Shown from 2 turns. */
 export function TurnRail({ marks, active, onJump }: { marks: TurnMark[]; active: number; onJump(i: number): void }) {
   const rail = useRef<HTMLDivElement>(null)
   const drag = useRef(false)

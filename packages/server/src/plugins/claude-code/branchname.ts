@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 
-/** Semantic branch prefixes the writer model may pick (T3's `feat/`, `fix/`). */
+/** Semantic branch prefixes the writer model may pick (`feat/`, `fix/`). */
 export const KINDS = ['feat', 'fix', 'chore', 'docs', 'refactor', 'test', 'perf'] as const
 const SCHEMA = { type: 'object', properties: { kind: { type: 'string', enum: [...KINDS] }, name: { type: 'string' } }, required: ['kind', 'name'], additionalProperties: false }
 const TIMEOUT_MS = 8_000

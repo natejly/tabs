@@ -1,5 +1,5 @@
 // Other browsers' cookies for the owner's import: Firefox and Zen (cookies.sqlite, not encrypted) and Safari (Cookies.binarycookies, needs Full Disk Access).
-// Electron-free and pure where it can be; the file and sqlite readers are injected. Design after T3 Code's BrowserImport (MIT), code is ours.
+// Electron-free and pure where it can be; the file and sqlite readers are injected.
 import { BROWSER_SOURCES, browserSource, type BrowserSource, type BrowserSourceId, type ChromeCookie, type OwnerProfile, type OwnerSource } from '@boathouse/protocol'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'

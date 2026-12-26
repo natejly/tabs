@@ -41,7 +41,7 @@ extension AppState {
     func publishActivity() {
         let snap = ActivitySnapshot.make(agents: agents, waiting: approvalBadge, todayUsd: todaySpend, budgetUsd: dailyBudget, approvalBots: approvalBotIds, plans: planUsage)
         SharedStore.appGroup().write(snap)
-        WidgetCenter.shared.reloadAllTimelines() // widgets refresh whenever the app has fresh numbers (T3: when the app opens)
+        WidgetCenter.shared.reloadAllTimelines() // widgets refresh whenever the app has fresh numbers (and when the app opens)
         publishShortcuts()
         let on = UserDefaults.standard.bool(forKey: Self.liveActivityKey)
         let api = self.api

@@ -1,4 +1,4 @@
-/** Device toolbar presets (CSS size only, not the user agent), as T3's device toolbar. Width x height in portrait. */
+/** Device toolbar presets (CSS size only, not the user agent). Width x height in portrait. */
 export const DEVICES: { name: string; w: number; h: number }[] = [
   { name: 'iPhone SE', w: 375, h: 667 }, { name: 'iPhone 15', w: 393, h: 852 }, { name: 'iPhone 15 Pro Max', w: 430, h: 932 },
   { name: 'Pixel 8', w: 412, h: 915 }, { name: 'Galaxy S23', w: 360, h: 780 }, { name: 'iPad Mini', w: 768, h: 1024 },
@@ -17,7 +17,7 @@ export const clampSize = (w: number, h: number): DeviceSize => ({
 export const rotate = (s: DeviceSize): DeviceSize => clampSize(s.h, s.w)
 export const APPEARANCES = ['system', 'light', 'dark'] as const
 export type Appearance = (typeof APPEARANCES)[number]
-/** Arrow keys on the grip resize by 10 CSS px, 50 with Shift (T3). Null for any other key. */
+/** Arrow keys on the grip resize by 10 CSS px, 50 with Shift. Null for any other key. */
 export function nudge(s: DeviceSize, key: string, shift: boolean): DeviceSize | null {
   const d = shift ? 50 : 10
   const by = key === 'ArrowRight' ? [d, 0] : key === 'ArrowLeft' ? [-d, 0] : key === 'ArrowDown' ? [0, d] : key === 'ArrowUp' ? [0, -d] : null

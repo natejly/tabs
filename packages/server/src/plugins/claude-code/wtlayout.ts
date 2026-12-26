@@ -12,7 +12,7 @@ import { ACTION_TIMEOUT_MS, commandHash, isAutomatic, readProjectFile, readWorkt
 import { config, repoOf, saveConfig } from './store.js'
 
 /**
- * Custom worktree layout (T3 `worktreeLayout`): `.tabs/project.json` may name a `create` command that builds a session's whole workspace and a `remove` command that tears it down.
+ * Custom worktree layout (`worktreeLayout`): `.tabs/project.json` may name a `create` command that builds a session's whole workspace and a `remove` command that tears it down.
  * These are owner-approved commands, not agent hooks: each exact string runs only after the owner approved it on this computer (Settings > Projects), a changed string asks again, and only an owner request can approve. 10 minute timeout, one run at a time per project.
  * `create` gets TABS_PROJECT_ROOT, TABS_WORKTREE_ROOT (an empty folder to fill), TABS_WORKTREE_PROJECT_PATH (where the project's own worktree goes), TABS_WORKTREE_BRANCH, TABS_WORKTREE_BASE and TABS_WORKTREE_REPOSITORIES. It must make a linked worktree of the project on that branch (checked afterwards).
  * A marker file in the root folder (outside the checkout, so git never sees it) is how removal knows a worktree came from a layout.

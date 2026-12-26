@@ -7,7 +7,7 @@ import { liveRec, save } from './runner.js'
 import { termEntry } from './term.js'
 import { config, env, sessions, type Rec } from './store.js'
 
-/** Co-input (docs/t3-parity.md section 3): the owner and the Bot that started a session may both send, queue and steer it at any time. There is no holder and no take or give. What is left here is who takes part (participant Bots), the owner's hand-over,  the one-worker-per-folder rules, and the recent-owner-input clock. */
+/** Co-input (docs/coding-orchestration.md section 3): the owner and the Bot that started a session may both send, queue and steer it at any time. There is no holder and no take or give. What is left here is who takes part (participant Bots), the owner's hand-over,  the one-worker-per-folder rules, and the recent-owner-input clock. */
 
 /** Sessions a Bot can see and act on: the ones it takes part in (it started them, or the owner handed them over or approved its join). */
 export const visibleTo = (ctx: Ctx, agentId: string): Rec[] => sessions(ctx).list().filter((s) => codeBotsOf(s).includes(agentId))

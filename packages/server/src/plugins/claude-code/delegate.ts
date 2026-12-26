@@ -28,7 +28,7 @@ import { waitingWord } from './notice.js'
 import { addEvent, repoOf, sessions, type Rec } from './store.js'
 
 /**
- * Orchestration for a coding session's OWN agent (T3 `delegate_task`): the same loopback `boathouse` host that serves the browser (browsermcp.ts) also serves these tools,
+ * Orchestration for a coding session's OWN agent (`delegate_task`): the same loopback `boathouse` host that serves the browser (browsermcp.ts) also serves these tools,
  * so every engine wired to it gets them. A child is a session of the same home Bot, repo and participants, never broader than its parent (mode, taint, source), one level deep.
  * Approval of the call itself is the session's existing permission pipeline (prompts.ask); the handler below never trusts it for the limits, the lineage or the engine's own ask rule.
  */

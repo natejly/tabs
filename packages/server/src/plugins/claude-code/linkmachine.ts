@@ -6,7 +6,7 @@ import { confirmLink } from './automove.js'
 import { linkSoon } from './autolink.js'
 import { listCodeMachines } from './machines.js'
 
-/** `data` of the `claude-code.link-machine` card (T3's link-a-machine request). The server wrote every field from its own machine list; the Bot's `reason` is plain text, cut. */
+/** `data` of the `claude-code.link-machine` card. The server wrote every field from its own machine list; the Bot's `reason` is plain text, cut. */
 export interface LinkMachineData { machineId: string; label: string; platform: string; reason: string; state: 'asked' | 'linking' | 'dismissed' }
 
 /** The computers a Bot may ask about: not this server's own, not one already linked to its own Tabs server. */

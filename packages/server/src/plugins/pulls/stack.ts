@@ -1,4 +1,4 @@
-// Stacked pull requests (T3 git-review-54): a PR's stack, Merge stack, Rebase stack, auto-merge for a stack. GitHub only, owner presses only.
+// Stacked pull requests (git-review-54): a PR's stack, Merge stack, Rebase stack, auto-merge for a stack. GitHub only, owner presses only.
 import { execFile } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

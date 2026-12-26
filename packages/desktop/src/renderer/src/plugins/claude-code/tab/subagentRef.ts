@@ -2,7 +2,7 @@ import { openItem, stageGet } from '../../../lib/stage'
 import type { CodeSession } from '@boathouse/protocol'
 import type { Item, Work } from './timeline'
 
-/** A subagent as its own Stage tab beside the session (T3's child thread): ref `sub:<session>:<Agent call id>`, a `codeview`. */
+/** A subagent as its own Stage tab beside the session: ref `sub:<session>:<Agent call id>`, a `codeview`. */
 export const subRef = (sessionId: string, toolId: string): string => `sub:${sessionId}:${toolId}`
 export const parseSubRef = (ref: string): { sessionId: string; toolId: string } | null => {
   if (!ref.startsWith('sub:')) return null

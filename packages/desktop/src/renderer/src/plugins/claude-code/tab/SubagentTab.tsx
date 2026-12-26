@@ -9,7 +9,7 @@ import { AgentAvatar, SubagentModel } from './WorkRows'
 import { Rows } from './Transcript'
 import { t } from '../../../../../shared/i18n'
 
-/** One subagent's timeline as a read-only tab (T3's child thread): its task, every step it took and its result. You message the parent, not the child. */
+/** One subagent's timeline as a read-only tab: its task, every step it took and its result. You message the parent, not the child. */
 export function SubagentTab({ session, toolId }: { session: CodeSession; toolId: string }) {
   const [events, setEvents] = useState<CodeEvent[]>([])
   const [loaded, setLoaded] = useState(false)

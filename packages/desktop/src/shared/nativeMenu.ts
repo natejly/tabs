@@ -1,4 +1,4 @@
-/** A right-click menu as plain data, so the main process can show it as a real OS menu (T3 does the same). Pure: both processes and the tests load it. */
+/** A right-click menu as plain data, so the main process can show it as a real OS menu. Pure: both processes and the tests load it. */
 export interface NativeItem { sep?: true; label?: string; disabled?: boolean; checked?: boolean; sub?: NativeItem[] }
 export interface MenuLike { label: string; disabled?: boolean; checked?: boolean; sub?: unknown[]; node?: unknown; onSelect?: () => void }
 

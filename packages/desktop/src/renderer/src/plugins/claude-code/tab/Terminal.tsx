@@ -114,7 +114,7 @@ export default function TerminalView({ session, dock }: TabCtx & { dock?: DockHo
     return true
   }
   const ended = list.filter((x) => x.kind === 'shell' && !x.live && x.exitCode !== null).map((x) => x.id).join(',')
-  useEffect(() => { // a shell that exits on its own prints [terminal] Process exited, then its tab goes (T3)
+  useEffect(() => { // a shell that exits on its own prints [terminal] Process exited, then its tab goes
     if (!ended) return
     const t = setTimeout(() => { for (const sid of ended.split(',')) void close(sid, false) }, 1500)
     return () => clearTimeout(t)

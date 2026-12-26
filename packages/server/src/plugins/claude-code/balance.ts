@@ -7,7 +7,7 @@ import { mem } from './memory.js'
 import { repoMachine } from './repos.js'
 import { config } from './store.js'
 
-/** Load balancing (T3 remote-devices-21): off by default. A new coding session that names no computer goes to the connected computer with the most free CPU and memory that has the same project (same name). Unverified against real computers. */
+/** Load balancing (remote-devices-21): off by default. A new coding session that names no computer goes to the connected computer with the most free CPU and memory that has the same project (same name). Unverified against real computers. */
 export const BAL = { staleMs: 90_000, cpuMax: 0.95, memMinPct: 5 }
 const MULT: Record<LoadWeight, number> = { prefer: 2, normal: 1, less: 0.5, manual: 0 }
 

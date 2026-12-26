@@ -1,4 +1,4 @@
-// Issues (T3 git-review-61..65): one shape for every tracker, so the page, the Bot tools and the session links read the same thing.
+// Issues (git-review-61..65): one shape for every tracker, so the page, the Bot tools and the session links read the same thing.
 export type TrackerKind = 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira' | 'gitcafe' | 'tanstack'
 export const TRACKERS: TrackerKind[] = ['github', 'gitlab', 'forgejo', 'azure', 'linear', 'jira', 'gitcafe', 'tanstack']
 export const TRACKER_LABEL: Record<TrackerKind, string> = { github: 'GitHub', gitlab: 'GitLab', forgejo: 'Forgejo', azure: 'Azure DevOps', linear: 'Linear', jira: 'Jira Cloud', gitcafe: 'GitCafe', tanstack: 'TanStack Source' }

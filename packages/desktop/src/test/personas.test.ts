@@ -6,7 +6,7 @@ import { botTabOf, settingsPage, viewTarget, visibleSettingsPages } from '../ren
 import { PLAIN } from '../renderer/src/lib/plain'
 
 test('everyday: settings lists the task pages', () => {
-  // The T3-style Settings rebuild added Appearance, Chat, Labs and About (Labs is no longer behind Dev mode: DECISIONS.md answer 2).
+  // The Settings rebuild added Appearance, Chat, Labs and About (Labs is no longer behind Dev mode: DECISIONS.md answer 2).
   assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about'])
   assert.equal(visibleSettingsPages(false).includes('advanced/engines'), false)
   const dev = visibleSettingsPages(true)

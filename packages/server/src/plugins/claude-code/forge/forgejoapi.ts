@@ -1,4 +1,4 @@
-// Forgejo / Gitea pull request diff, review threads, line comments and Actions logs/re-run through `tea api` (T3 git-review-52/53). Fixed endpoint templates on `repos/<owner>/<repo>` (taken from origin, never from the Bot). Unverified: no Forgejo account here, and `tea api` plus the Actions endpoints depend on the server and tea version.
+// Forgejo / Gitea pull request diff, review threads, line comments and Actions logs/re-run through `tea api` (git-review-52/53). Fixed endpoint templates on `repos/<owner>/<repo>` (taken from origin, never from the Bot). Unverified: no Forgejo account here, and `tea api` plus the Actions endpoints depend on the server and tea version.
 import type { Pat } from './cli.js'
 import type { Forge, Remote } from './types.js'
 

@@ -1,4 +1,4 @@
-/* The coding tabs' T3 Code look (docs/t3-parity.md): the Coding page and a session share one layout, the thread list at the left and the thread beside it.
+/* The coding tabs' look (docs/coding-orchestration.md): the Coding page and a session share one layout, the thread list at the left and the thread beside it.
    Colours come from the coding theme's tokens (useCodeTheme.ts), so another theme keeps the layout. Loaded with useCodeTheme.ts, after tab.css and sessions.css. */
 .ct-shell { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .ct-threads.stage-panel { flex: 0 0 256px; min-width: 0; min-height: 0; }
@@ -92,7 +92,7 @@ html.glass .ct-frame .ct-composer.cshell.cshell.cshell-glass.dragging { border-c
 html.glass .ct-frame .ct-composer.cshell.cshell .cshell-icon.g-round { background: none; box-shadow: none; }
 html.glass .ct-frame .ct-composer.cshell.cshell .cshell-icon.g-round:hover:not(:disabled) { background: var(--surface-hover); }
 html.glass .ct-frame .ct-composer.cshell.cshell .cshell-send.g-round:not(#x) { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
-/* Light: the box is the paper itself, lifted by its edge (T3), not a grey card. */
+/* Light: the box is the paper itself, lifted by its edge, not a grey card. */
 .ss[data-theme='light'] .ncs-card, .ct-frame[data-theme='light'] .ct-composer.cshell.cshell:not(.dragging) { background: var(--bg); border-color: var(--border-strong); }
 html.glass .ct-frame[data-theme='light'] .ct-composer.cshell.cshell.cshell-glass:not(.dragging) { background: var(--bg); border-color: var(--border-strong); }
 .ct-frame[data-theme='light'] .ct-bubble, .ss[data-theme='light'] .ss-list .ss-tile[data-current]:not(#x), .ss[data-theme='light'] .ss-list .ss-tile[data-current] .ss-acts { background: var(--surface); }

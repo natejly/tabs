@@ -11,7 +11,7 @@ export type { PickerModel } from './modelPickerModel'
 const mac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
 
 /**
- * The coding session's model picker, after T3's: a provider list down the left (every coding engine with its sign-in state), then a search box over the shown provider's models (name or id), Favorites first,
+ * The coding session's model picker: a provider list down the left (every coding engine with its sign-in state), then a search box over the shown provider's models (name or id), Favorites first,
  * older models folded under Legacy. Cmd/Ctrl+1..9 takes a row, arrows and Enter pick, and Cmd/Ctrl+Shift+Up and Down switch provider (appChords modelprev and modelnext). Per row of this session's own engine: a favorite star,
  * reorder arrows for favorites and a hide button. Another provider's models can be picked only while the thread has no first message (`canChangeProvider`): the session then moves to it with Continue on.
  */

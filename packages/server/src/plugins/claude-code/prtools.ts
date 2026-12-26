@@ -1,4 +1,4 @@
-// `code_pr`: a Bot's pull request and CI tool (T3 git-review-50/52/53). GitHub through gh's allowlist; GitLab, Azure DevOps and Forgejo through their own CLIs where those have the command; the rest say so plainly.
+// `code_pr`: a Bot's pull request and CI tool (git-review-50/52/53). GitHub through gh's allowlist; GitLab, Azure DevOps and Forgejo through their own CLIs where those have the command; the rest say so plainly.
 import fs from 'node:fs'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'

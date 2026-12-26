@@ -7,7 +7,7 @@ const SYS = 'system-ui, sans-serif' // the stylesheet's default --font: SF throu
 // 'system' is SF. 'inter' is a legacy stored value from when Inter was bundled: it validates and now means the system font too (NM-001).
 const FONTS = { system: SYS, inter: SYS, serif: "'New York', ui-serif, Georgia, serif", mono: 'var(--mono)' }
 const RADII = { sharp: [3, 4, 6, 8], default: [8, 12, 16, 24], round: [12, 16, 22, 30] }
-// default is the stylesheet's own --col-w (960); Wide and Full are T3's wider presets. Full lets the column fill the pane.
+// default is the stylesheet's own --col-w (960); Wide and Full are wider presets. Full lets the column fill the pane.
 const WIDTHS: Record<Settings['chatWidth'], string | null> = { narrow: '640px', default: null, wide: '1200px', full: '100%' }
 const PREVIEW_WIDTHS: Record<Settings['htmlPreviewWidth'], string | null> = { chat: null, wide: 'min(1240px, calc(100cqw - 32px))', full: 'calc(100cqw - 32px)' }
 // Font names the owner picked, as a CSS list: quoted, then the generic family so a missing font still renders.
@@ -45,7 +45,7 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
   if (def.id === 'dark' || def.id === 'light') { v['--text'] = 'var(--label)'; v['--border'] = 'var(--sys-separator)' } // alpha labels and separators from macOS (NM-003); the hex stays the fallback in def.t and for contrast maths
   v['--glass-rail-bg'] = FRAME[def.id] ?? FRAME[def.base] // the frame behind the inset panel
   if (def.base === 'dark') v['--bg-sunk'] = v['--glass-rail-bg'] // the rail and tab strip
-  if (def.id === 'midnight') { v['--frame-tint'] = '100%'; v['--rail-glass-bg'] = v['--glass-rail-bg'] } // T3's sidebar and title area are solid black: no vibrancy show-through
+  if (def.id === 'midnight') { v['--frame-tint'] = '100%'; v['--rail-glass-bg'] = v['--glass-rail-bg'] } // sidebar and title area are solid black: no vibrancy show-through
   const st = STAGE[def.id]
   if (st) [v['--stage-bg'], v['--stage-surface'], v['--stage-surface-2'], v['--stage-surface-hover']] = st
   // Selected rows: a neutral 7% overlay (white on dark, black on light), or the picked accent at 9% (light enough that status/text3 keep 4.5:1 on it, themes.test.ts)
@@ -166,7 +166,7 @@ function paintCss(css: string | undefined): void {
 }
 
 type LookIn = Partial<Look> & Partial<Pick<Settings, 'theme' | 'themeLight' | 'themeDark' | 'customThemes'>>
-// A published theme's background image: fetched with the app's token into a blob URL and exposed as --theme-background-image (T3's name).
+// A published theme's background image: fetched with the app's token into a blob URL and exposed as --theme-background-image.
 let bgFor = ''
 let bgUrl = ''
 function paintBackground(id: string, image: boolean): void {

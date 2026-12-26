@@ -9,7 +9,7 @@ import { git } from './git.js'
 import { config } from './store.js'
 
 /**
- * Labs "fast worktree checkout" (T3): a new task worktree is filled by copy-on-write clones (macOS `cp -c`, APFS clonefile; Linux `cp --reflink=always` on btrfs, XFS and the like) of a cached checkout of the same commit, then adopted with `git reset -q`.
+ * Labs "fast worktree checkout": a new task worktree is filled by copy-on-write clones (macOS `cp -c`, APFS clonefile; Linux `cp --reflink=always` on btrfs, XFS and the like) of a cached checkout of the same commit, then adopted with `git reset -q`.
  * The cache is seeded from the first ordinary checkout of a commit (copied right after `git worktree add`, before anything touches it), one commit per repo. Any doubt falls back to the ordinary checkout:
  * a disk that cannot clone, another drive than the cache, submodules, LFS or any filter in .gitattributes, no cache for this commit, a failed copy, or a status that is not clean afterwards.
  */

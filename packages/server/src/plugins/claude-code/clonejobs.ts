@@ -7,7 +7,7 @@ import { HttpError, errMsg } from '../../util.js'
 import { repoExecPairs, safeEnv } from './git.js'
 import { config } from './store.js'
 
-/** Background project clones (P25, T3 ProjectCloneTracker): staged progress parsed from git, cancel, retry, and the SSH/HTTPS fallback. Jobs live in memory; the folder only joins the project list once git finishes. */
+/** Background project clones (P25): staged progress parsed from git, cancel, retry, and the SSH/HTTPS fallback. Jobs live in memory; the folder only joins the project list once git finishes. */
 export type CloneStage = 'connecting' | 'counting' | 'receiving' | 'resolving' | 'checkout'
 export type ClonePhase = 'running' | 'done' | 'failed' | 'cancelled'
 export interface CloneSnapshot { id: string; url: string; destinationPath: string; phase: ClonePhase; stage: CloneStage; percent: number | null; detail: string | null; stalled: boolean; error: string | null; startedAt: number; endedAt: number | null; repoId?: string; label: string }
@@ -42,7 +42,7 @@ export function urlParts(u: string): { host: string; owner: string; repo: string
   return { host: safe(m[1]!.toLowerCase()), owner: segs.slice(0, -1).map(safe).join('/'), repo: safe(segs[segs.length - 1]!) }
 }
 
-/** The other protocol for a URL whose auth failed: ssh to https for any host, https to ssh for GitHub only (T3). */
+/** The other protocol for a URL whose auth failed: ssh to https for any host, https to ssh for GitHub only. */
 export function fallbackUrl(u: string): string | undefined {
   const p = urlParts(u); if (!p) return
   if (/^https:\/\//.test(u)) return p.host === 'github.com' ? `git@github.com:${p.owner}/${p.repo}.git` : undefined

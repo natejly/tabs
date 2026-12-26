@@ -94,7 +94,7 @@ export function rateChip(r: CodeSession['rateLimit'], fmt: (ms: number) => strin
 }
 
 /** The Terminal view: Dev mode, or a session that runs in the live terminal. */
-/** The terminal works outside Dev mode (owner decision Q3, as in T3); the shells stay owner-only on the server. */
+/** The terminal works outside Dev mode (owner decision Q3); the shells stay owner-only on the server. */
 export const terminalAllowed = (_devMode: boolean, _s: Pick<CodeSession, 'pty'>): boolean => true
 export const viewAllowed = (v: { devOnly?: boolean; id: string }, devMode: boolean, s: Pick<CodeSession, 'pty'>): boolean => !v.devOnly || (v.id === 'terminal' ? terminalAllowed(devMode, s) : devMode)
 

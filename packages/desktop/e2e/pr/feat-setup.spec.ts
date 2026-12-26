@@ -258,14 +258,14 @@ test('screenshots: 1440 and 900 wide', async ({ page, env, boot, theme, size }) 
       const w = world({ installed: ['codex'], signed: ['codex'] })
       await fresh(page, env, boot, w)
       await expect(dlg(page).getByRole('heading', { name: 'You’re ready to start' })).toBeVisible()
-      await page.screenshot({ path: shotPath('t3-setup', `page-${width}-${theme}.png`) })
+      await page.screenshot({ path: shotPath('setup', `page-${width}-${theme}.png`) })
       await agent(page, 'claude').getByRole('button', { name: 'Set up Claude Code' }).click()
       await expect(agent(page, 'claude').getByLabel('Install log')).toBeVisible()
-      await page.screenshot({ path: shotPath('t3-setup', `install-${width}-${theme}.png`) })
+      await page.screenshot({ path: shotPath('setup', `install-${width}-${theme}.png`) })
       await agent(page, 'claude').getByRole('button', { name: 'Open Claude Code sign-in' }).click()
       await expect(agent(page, 'claude').getByLabel('Sign-in code')).toBeVisible()
       await dlg(page).getByRole('button', { name: 'Show more agents' }).click()
-      await page.screenshot({ path: shotPath('t3-setup', `paste-${width}-${theme}.png`) })
+      await page.screenshot({ path: shotPath('setup', `paste-${width}-${theme}.png`) })
       current = undefined
     }
   } finally { await setMainSize(env.app, page, size.width, size.height) }

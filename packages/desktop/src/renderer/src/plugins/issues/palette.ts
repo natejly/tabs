@@ -2,7 +2,7 @@ import { openItem, stageGet } from '../../lib/stage'
 import { frontScope } from '../../lib/tabScope'
 import type { PaletteAction } from '../../lib/pluginActions'
 
-/** ⌘K: Open issues (T3 "Open issues" in the command palette). Listed only while a coding page is in front (read at each ⌘K open). */
+/** ⌘K: Open issues ("Open issues" in the command palette). Listed only while a coding page is in front (read at each ⌘K open). */
 export const paletteActions = (): PaletteAction[] => frontScope(stageGet()) !== 'coding' ? [] : [{
   id: 'issues-open', label: 'Open issues', keywords: 'issue tracker linear jira github gitlab ticket',
   run(env) {

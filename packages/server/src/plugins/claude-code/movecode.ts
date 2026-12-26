@@ -18,7 +18,7 @@ import { addRepo, repoMachine } from './repos.js'
 import { create, liveRec, resume, save, stopConfirmed } from './runner.js'
 
 /**
- * Continue a session on another computer's own Tabs server (T3 "Continue on another machine"). The session's conversation goes as the same digest a "Continue on another engine"
+ * Continue a session on another computer's own Tabs server ("Continue on another machine"). The session's conversation goes as the same digest a "Continue on another engine"
  * uses, its code as: the commits no remote has (a git bundle), the uncommitted edits (a binary patch) and the new files; the other server makes a new worktree from the same
  * commit, lays the edits on it and starts a session there. This server's copy ends and links to it (read-only). Nothing is deleted here. A folder with no git moves whole.
  * Off the owner's say-so nothing moves: owner only, an idle session, a linked server, at most 10,000 files and 44 MiB.

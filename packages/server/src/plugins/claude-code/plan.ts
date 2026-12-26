@@ -7,7 +7,7 @@ import { ownerSend } from './runner.js'
 import type { Rec } from './store.js'
 
 /**
- * Plans, todo lists and subagent labels for a coding session (docs/t3-parity.md rows 26 and 28).
+ * Plans, todo lists and subagent labels for a coding session (docs/coding-orchestration.md rows 26 and 28).
  *
  * Plan mapping per engine, all drawn by the tab as one plan card:
  *  - Claude Code: `ExitPlanMode` is a blocking ask. It goes through the same gate as every other ask (prompts.ask), so Stop all, expiry, the push and

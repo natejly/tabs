@@ -5,7 +5,7 @@ import { openSessions } from '../stage'
 // The thread list's keys and rows: STUBBED sessions (no engine), so the order is known. Newest first: Alpha, Bravo, Charlie.
 type W = { __posts: { path: string; body: unknown }[] }
 
-test('session list: T3 rows when narrow, arrows, F2, number jumps, list walking and a row menu', async ({ page, env }) => {
+test('session list: plain rows when narrow, arrows, F2, number jumps, list walking and a row menu', async ({ page, env }) => {
   test.setTimeout(180_000)
   await page.addInitScript(({ agentId }) => {
     const w = window as unknown as W
@@ -45,7 +45,7 @@ test('session list: T3 rows when narrow, arrows, F2, number jumps, list walking 
   const panel = page.locator('.stage-item:not(.kept) .ss').first()
   const row = (t: string) => panel.locator(`.ss-row[data-session="s-${t}"]`)
   await expect(row('alpha')).toBeVisible({ timeout: 15_000 })
-  // T3 rows at any width: no Active card, no sort row, no status dot on a row
+  // The same rows at any width: no Active card, no sort row, no status dot on a row
   await expect(page.getByTestId('sessions-active')).toHaveCount(0)
   await expect(panel.getByLabel('Sort sessions by')).toHaveCount(0)
   await expect(row('alpha').locator('.cs-dot')).toBeHidden()

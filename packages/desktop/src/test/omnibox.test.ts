@@ -163,7 +163,7 @@ test('empty state keeps recents and adds a short Create group', () => {
   const r = buildRows('', withCmds)
   const create = r.filter((x) => x.k === 'cmd').map((x) => rowLabel(x, bots))
   assert.deepEqual(create, ['New bot', 'New crew', 'New routine'])
-  assert.deepEqual(r.slice(0, 3).map((x) => x.k), ['cmd', 'cmd', 'cmd']) // the actions lead the empty box (T3's palette), recents follow
+  assert.deepEqual(r.slice(0, 3).map((x) => x.k), ['cmd', 'cmd', 'cmd']) // the actions lead the empty box , recents follow
   assert.deepEqual(kinds(''), buildRows('', src).map((x) => x.k)) // no commands supplied: unchanged
 })
 

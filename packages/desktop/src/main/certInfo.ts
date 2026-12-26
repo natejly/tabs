@@ -2,7 +2,7 @@ import { ipcMain, webContents, type Session } from 'electron'
 import { certInfoOf, type CertInfo } from '../shared/certInfo'
 
 /**
- * Display-only details of the certificate the interstitial refused (issuer, validity dates, SHA-256 fingerprint), as Chrome and T3 show them.
+ * Display-only details of the certificate the interstitial refused (issuer, validity dates, SHA-256 fingerprint), as Chrome shows them.
  * The verify procedure in certProceed.ts calls `noteCert` for every failed check; nothing here decides trust.
  */
 const seen = new WeakMap<Session, Map<string, CertInfo>>()

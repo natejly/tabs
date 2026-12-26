@@ -1,4 +1,4 @@
-// Prompt stash (T3's ⌘S): park the current draft with its files and chips, bring it back later. Global, in localStorage; never auto-deleted.
+// Prompt stash (⌘S): park the current draft with its files and chips, bring it back later. Global, in localStorage; never auto-deleted.
 // Stashed uploads are only kept server-side for a day: past STASH_FILE_TTL a restore drops them and says so.
 import type { AttachmentRef, CodeAttachmentRef, ImageInput } from '@boathouse/protocol'
 

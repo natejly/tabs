@@ -68,7 +68,7 @@ export async function updateAgentOptimistic(
   try { await io.update(id, patch); await io.refresh() } catch (e) { io.patchAgent(id, prev as Partial<Agent>); throw e }
 }
 
-/** Ctrl+Shift+, and Ctrl+Shift+. step the reasoning effort down and up (T3's keys; Ctrl on every platform, so ⌘ keeps its meaning). */
+/** Ctrl+Shift+, and Ctrl+Shift+. step the reasoning effort down and up (Ctrl on every platform, so ⌘ keeps its meaning). */
 export const effortStepKey = (e: { code: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): -1 | 0 | 1 =>
   !e.shiftKey || !e.ctrlKey || e.metaKey || e.altKey ? 0 : e.code === 'Comma' ? -1 : e.code === 'Period' ? 1 : 0
 /** The level one step from `cur`, clamped at the ends. */

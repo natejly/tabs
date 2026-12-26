@@ -1,6 +1,6 @@
 // Pure helpers of the tab screen recorder (renderer lib/tabRecorder.ts and main/webRecording.ts). No Electron, no DOM.
 
-/** The largest file a recording may become (T3's limit). The recorder stops itself at this size. */
+/** The largest file a recording may become. The recorder stops itself at this size. */
 export const REC_MAX_BYTES = 50 * 1024 * 1024
 /** Newest first: MP4 (H.264) where the browser can write it, else WebM. */
 export const REC_MIMES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'] as const

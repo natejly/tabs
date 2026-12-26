@@ -31,7 +31,7 @@ const mine = (row: ProjectRow, project: boolean): ProjectValue | undefined => ro
 /** The layer below the project, which "Inherit" falls back to. */
 const inherited = (row: ProjectRow): ProjectValue | undefined => row.chain.filter((l) => l.layer !== 'project').find((l) => l.value !== undefined)?.value
 
-/** The "Applying settings for" selector and the per-project defaults under it (T3 threads-projects-53/54, settings-misc-03, providers-09, automation-56). */
+/** The "Applying settings for" selector and the per-project defaults under it (threads-projects-53/54, settings-misc-03, providers-09, automation-56). */
 export function ProjectDefaults() {
   const [scope, setScope] = useState(ENV)
   const { data, err, reload } = usePoll(() => codeApi.projectDefaults(scope || undefined), null, scope)

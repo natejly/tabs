@@ -1,4 +1,4 @@
-// ChatGPT workspace limits (T3 providers-58): a ChatGPT Business admin caps how much of the plan other apps may use, and only the admin can raise it.
+// ChatGPT workspace limits (providers-58): a ChatGPT Business admin caps how much of the plan other apps may use, and only the admin can raise it.
 // Codex reports it as a usage-limit failure whose code or text names the workspace; Tabs says so in one line and offers a request to send the admin.
 
 /** The code and the sentence Codex (through ChatGPT sharing) uses for the workspace cap; either is enough. */

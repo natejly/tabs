@@ -8,7 +8,7 @@ import { engineChanged } from './clistate.js'
 import { sessions, type Rec } from './store.js'
 
 /**
- * Engine accounts (profiles), T3 parity row 5. A stored profile is a name plus a private folder `<dataRoot>/engine-profiles/<engine>/<id>` (mode 0700) that the CLI uses as its own
+ * Engine accounts (profiles), parity row 5. A stored profile is a name plus a private folder `<dataRoot>/engine-profiles/<engine>/<id>` (mode 0700) that the CLI uses as its own
  * config and sign-in home: CLAUDE_CONFIG_DIR for Claude Code, CODEX_HOME for Codex.
  * Boathouse only ever creates, lists and deletes the folder; it never opens a file in it. The folder is under the data root, so the secret-folder policy already refuses a worker's
  * read of it (policy.ts secretRoots). The Default profile is the CLI's normal location and is never stored.

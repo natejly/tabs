@@ -1,4 +1,4 @@
-/** Marks drawn on an attached image before it is sent (T3 composer-chat-32: freehand, arrow, text; colours theme, red, orange, green, white, black). Coordinates are image pixels. */
+/** Marks drawn on an attached image before it is sent (composer-chat-32: freehand, arrow, text; colours theme, red, orange, green, white, black). Coordinates are image pixels. */
 export type Pt = readonly [number, number]
 export type Mark =
   | { k: 'pen'; c: string; w: number; p: Pt[] }

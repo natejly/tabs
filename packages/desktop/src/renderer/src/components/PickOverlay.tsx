@@ -91,7 +91,7 @@ export function PickOverlay({ guestId, onPick, onAnnotate, onCancel }: { guestId
       if (e.key === 'Escape' && getDictation().target === NOTE_TARGET) { e.preventDefault(); e.stopPropagation(); emit('dictate-cancel', NOTE_TARGET); return }
       if (e.key === 'Escape' && hasOpenLayer()) return // a select's list closes first
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); return }
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); void latest.current.attach(true); return } // attach and send, as T3's annotate mode does
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); void latest.current.attach(true); return } // attach and send
       if ((e.target instanceof Element && e.target.closest('input, .style-panel')) || e.metaKey || e.ctrlKey || e.altKey) return
       const t = KEYS[e.key.toLowerCase()]
       if (t) { e.preventDefault(); e.stopPropagation(); latest.current.choose(t) } else if (e.key === 'Enter') { e.preventDefault(); void latest.current.attach() }

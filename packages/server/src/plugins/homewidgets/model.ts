@@ -1,4 +1,4 @@
-// Agent-made Home Screen widgets. Design and vocabulary follow T3 Code's home widgets (MIT); the code is our own.
+// Agent-made Home Screen widgets.
 // A widget never runs code: the phone draws this fixed vocabulary.
 export const MAX_WIDGETS = 50
 const TONES = ['primary', 'secondary', 'accent', 'success', 'warning', 'danger'] as const

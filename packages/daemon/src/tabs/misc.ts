@@ -85,7 +85,7 @@ export async function trace(argv: readonly string[], g: Global, c: () => Promise
 interface EnvList { current: { id: string; setAt: number } | null; themes: { id: string; name: string; base: string; image?: string; error?: string }[] }
 const THEME_HELP = `tabs theme list                       the themes in the server's themes folder (<data root>/themes/<id>.json, optional <id>.jpg|png|webp)
 tabs theme set <id>                  make that theme the default and switch every connected window to it, once
-tabs theme set <file.json> [--id x] [--image bg.jpg]   publish a theme file (T3 Code or VS Code format), then set it
+tabs theme set <file.json> [--id x] [--image bg.jpg]   publish a theme file (theme file or VS Code format), then set it
 tabs theme show                      what is set now
 tabs theme clear                     stop publishing a default (themes already added stay)`
 export async function theme(argv: readonly string[], g: Global, c: () => Promise<Conn>): Promise<number> {
@@ -142,7 +142,7 @@ export async function feedback(argv: readonly string[], g: Global, c: () => Prom
 // ---- browser ----------------------------------------------------------------------------------------------------------------
 export async function browser(argv: readonly string[], _g: Global, c: () => Promise<Conn>): Promise<number> {
   const [sub, ...rest] = argv
-  if (sub === 'setup') { // download Chromium on the server computer when it has no Chrome (T3's `browser setup`)
+  if (sub === 'setup') { // download Chromium on the server computer when it has no Chrome
     const conn = await c()
     type S = { state: string; output: string; hint?: string }
     let r = await api<S>(conn, 'POST', '/api/boathouse-browser/setup', {})

@@ -1,7 +1,7 @@
 import type { IconName } from '../../../components/icons'
 import type { CodeSession } from '@boathouse/protocol'
 
-/** What the "+" of a coding session's panel can add: Browser, Side chat, Files, Diff, Terminal, Subagents, Pull request, Issue, Workflow run, Device. A surface that cannot open says why (T3 lists it with the reason). */
+/** What the "+" of a coding session's panel can add: Browser, Side chat, Files, Diff, Terminal, Subagents, Pull request, Issue, Workflow run, Device. A surface that cannot open says why (it is listed with the reason). */
 export interface PanelSurface { id: string; label: string; icon: IconName; /** Picks it while the "+" menu or the launcher has the keyboard. */ letter?: string; /** Lower sorts first. */ order: number; /** Why it cannot open now; null when it can. */ unavailable(c: SurfaceEnv): string | null; open(c: SurfaceEnv): void }
 export interface SurfaceEnv { session: CodeSession; devMode: boolean; /** Running subagents of this session: Agent call id and label. */ agents: { id: string; label: string }[]; /** Kinds the Stage can draw (a later package registers its own). */ hasKind(kind: string): boolean; openView(view: string): void; openSub(id: string, label: string): void; openKind(kind: string, ref: string, title: string): void; /** A page beside the session: the dev server's when one runs, else a blank one. */ openBrowser(): void; /** The side chat there is, else the question that starts one. */ openSide(): void }
 

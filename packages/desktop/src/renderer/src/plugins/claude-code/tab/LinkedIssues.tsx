@@ -5,7 +5,7 @@ import { Button } from '../../../ui'
 import { issueLinkApi, issuesApi, linkOf } from '../../issues/api'
 import { t } from '../../../../../shared/i18n'
 
-/** Details section "Linked items": the issues this session works on (T3 git-review-64). Link adds one by address, `owner/repo#12` is the Bot's to say through link_issue. */
+/** Details section "Linked items": the issues this session works on (git-review-64). Link adds one by address, `owner/repo#12` is the Bot's to say through link_issue. */
 export function LinkedIssues({ s }: { s: CodeSession }) {
   const [list, setList] = useState<CodeLinkedIssue[] | null>(null)
   const [url, setUrl] = useState('')

@@ -36,7 +36,7 @@ function One({ h, on, done }: { h: HostView; on: boolean; done: (r: Hosts) => vo
 }
 
 /**
- * Settings > Connections > Source control > Tokens (T3 source-control settings): a token per host, saved sealed on this computer, as a 1Password reference, or taken from the server environment. Shown only as its last four characters.
+ * Settings > Connections > Source control > Tokens (source-control settings): a token per host, saved sealed on this computer, as a 1Password reference, or taken from the server environment. Shown only as its last four characters.
  * The tokens are the owner's: Bots never see them, every call goes through the server's fixed endpoint list, and each use is logged without the value. Off until the switch is on. Unverified for hosts with no real account tried here.
  */
 export function SourceTokens({ reload }: { reload: () => Promise<void> }) {

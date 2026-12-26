@@ -1,6 +1,6 @@
 import { CODE_ENGINE_LABELS, type CodeEngineId, type CodeSession, type CodeSessionState } from './index.js'
 
-/** Participants (docs/t3-parity.md section 3): the Bots that may see, message, steer, wait on, finish and stop a session. A Bot-started session starts with that Bot; an owner-started one (the New tab) may start with none. Records from before this field read as the starting Bot. */
+/** Participants (docs/coding-orchestration.md section 3): the Bots that may see, message, steer, wait on, finish and stop a session. A Bot-started session starts with that Bot; an owner-started one (the New tab) may start with none. Records from before this field read as the starting Bot. */
 export const codeBotsOf = (s: Pick<CodeSession, 'agentId'> & { bots?: string[] }): string[] => s.bots ?? [s.agentId]
 /** POST /api/claude-code/sessions/:id/bots { botId }: the owner (or a paired phone) hands the session to a Bot, no card. DELETE /sessions/:id/bots/:botId removes one. Both answer the participant list. */
 export interface CodeBotsReq { botId: string }
@@ -15,7 +15,7 @@ export type CodeLineageRes = { items: CodeLineageItem[] }
 /** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
 export type CodeStatusWait = 'any' | 'all'
 
-/** Co-input (docs/t3-parity.md section 3): the owner and the starting Bot may both send, queue and steer a session at any time; there is no holder. Old records may carry a `control` field; nothing reads it. */
+/** Co-input (docs/coding-orchestration.md section 3): the owner and the starting Bot may both send, queue and steer a session at any time; there is no holder. Old records may carry a `control` field; nothing reads it. */
 /** POST /api/claude-code/sessions/:id/send: owner-typed message (the owner's Mac or a paired phone); `steer` interrupts the running turn, else it queues behind it. */
 export interface CodeOwnerSendReq { text: string; steer?: boolean }
 export type CodeOwnerSendRes = { ok: true; queued: boolean }
@@ -46,7 +46,7 @@ export const wholeCommandShown = (w: { command?: string; detail?: string; detail
 /** What the server answers when the rule above fails. */
 export const OPEN_SESSION_TO_APPROVE = 'Open the session to approve this command'
 
-/** Outside agents (T3 row 42): a coding agent elsewhere on this Mac (Claude Code, Codex or Cursor in the owner's own terminal) that reaches Boathouse's loopback `/mcp` with a token the owner made. Never the owner: an untrusted participant with its own name. */
+/** Outside agents (row 42): a coding agent elsewhere on this Mac (Claude Code, Codex or Cursor in the owner's own terminal) that reaches Boathouse's loopback `/mcp` with a token the owner made. Never the owner: an untrusted participant with its own name. */
 export const OUTSIDE_CLIENTS = ['claude', 'codex', 'cursor', 'other'] as const
 export type OutsideClient = (typeof OUTSIDE_CLIENTS)[number]
 export const OUTSIDE_CLIENT_LABELS: Record<OutsideClient, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', other: 'Another MCP client' }
@@ -85,7 +85,7 @@ export function outsideSnippet(client: OutsideClient, url: string, token: string
   return JSON.stringify({ mcpServers: { [name]: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
 }
 
-// ---- switch engine and fork (docs/t3-parity.md rows 7 and 15) ----
+// ---- switch engine and fork (docs/coding-orchestration.md rows 7 and 15) ----
 
 /** A link between two sessions: the one a session was continued on, came from, or forked from. Stored on the record, so it survives a restart. */
 export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number; /** Continued on another computer's Tabs server: where it lives now (the session is read-only here). */ machine?: { label: string; peerId: string } }
@@ -101,7 +101,7 @@ export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: str
 /** Both answer the new session's id (the tab opens it). */
 export interface CodeHandoffRes { sessionId: string; session: CodeSession }
 
-/** Review guide (docs/t3-parity.md row 23). The facts are measured by the server from git; the narrative is a model's, written only when the owner presses "Write guide". */
+/** Review guide (docs/coding-orchestration.md row 23). The facts are measured by the server from git; the narrative is a model's, written only when the owner presses "Write guide". */
 export const CODE_REVIEW_FLAGS = ['auth', 'policy', 'migration', 'secrets', 'ci', 'lockfile', 'scripts'] as const
 export type CodeReviewFlag = (typeof CODE_REVIEW_FLAGS)[number]
 export interface CodeReviewFile { path: string; status: string; add: number; del: number; area: string; test: boolean; flags: CodeReviewFlag[]; /** A plan exists and neither this path nor its file name appears in it. */ unplanned?: boolean }
@@ -126,7 +126,7 @@ export interface CodeReviewNarrative { summary: string; order: string[]; checks:
 /** GET /api/claude-code/sessions/:id/review (owner only). `narrative` is the last one written for the same changes. */
 export interface CodeReviewRes { facts: CodeReviewFacts; narrative?: CodeReviewNarrative; /** The last guide, written before the changes moved on. */ stale?: CodeReviewNarrative }
 
-// ---- attachments, @file and /goal (docs/t3-parity.md rows 30 and 35) ----
+// ---- attachments, @file and /goal (docs/coding-orchestration.md rows 30 and 35) ----
 
 /** What a composer may attach to a coding session, by sniffed type (never the file's name or the client's content type). */
 /** `file`: anything else, or a text or PDF too long to sit in the message. The agent gets its path. */
@@ -196,7 +196,7 @@ export function parseGoal(text: string): { text: string | null } | undefined {
   return { text: /^(clear|off|none)$/i.test(m[1]!) ? null : m[1]! }
 }
 
-// ---- side chats, merge back and moving a session to another project (docs: T3 threads-projects-30, 33, 41) ----
+// ---- side chats, merge back and moving a session to another project (docs: threads-projects-30, 33, 41) ----
 
 /** POST /api/claude-code/sessions/:id/side { prompt }: the owner asks a question in a side chat. It starts from the session's record, folder, engine, model and permission step, and is hidden from the list. */
 export interface CodeSideReq { prompt: string }

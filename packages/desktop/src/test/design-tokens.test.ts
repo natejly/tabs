@@ -91,7 +91,7 @@ test('Settings spacing is on the 2/4/8/12/16/24/32/48 scale', () => {
   }
 })
 
-test('Settings metrics are tokens (T3 Code teardown): nav 240, content 896, section 16, row 14, controls 160/224/208, pulse 650 ms', () => {
+test('Settings metrics are tokens: nav 240, content 896, section 16, row 14, controls 160/224/208, pulse 650 ms', () => {
   const css = strip('styles.css')
   for (const [t, v] of [['set-nav-w', '240px'], ['set-content-w', '896px'], ['set-sec-title', '16px'], ['set-row-title', '14px'], ['set-select-w', '160px'], ['set-select-w-wide', '224px'], ['set-slider-w', '208px'], ['set-pulse', '650ms']]) assert.match(css, new RegExp(`--${t}: ${v}`), t)
   assert.match(css, /\.set-hit \{ animation: set-pulse var\(--set-pulse\) ease-in-out 2;/)

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { isWebUrl } from '../shared/webUrl'
 
-/** Longest prompt a draft link may carry (T3's limit). */
+/** Longest prompt a draft link may carry. */
 export const DRAFT_MAX = 8000
 // Zero-width, bidi and other invisible characters can hide text in a link that fills the composer: they are stripped, and the owner is told.
 const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F­​-‏‪-‮⁠-⁯﻿]/g

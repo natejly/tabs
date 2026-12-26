@@ -224,7 +224,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
     return c.json({ ok: true })
   })
-  // Co-input (docs/t3-parity.md section 3): the owner sends any time; the starting Bot sends through `code message` meanwhile.
+  // Co-input (docs/coding-orchestration.md section 3): the owner sends any time; the starting Bot sends through `code message` meanwhile.
   const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => ownerOrPhoneFor(ctx, c)
   app.post('/api/claude-code/sessions/:id/send', async (c) => {
     const no = ownerOrPhone(c); if (no) return no

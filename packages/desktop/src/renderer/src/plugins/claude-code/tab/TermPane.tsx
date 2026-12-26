@@ -12,7 +12,7 @@ import { t } from '../../../../../shared/i18n'
 import './view.css'
 
 /**
- * One terminal with T3's furniture around it: right-click menu (Add to chat, Copy, Paste, Select all, Jump to start and latest), a find bar over the scrollback (⌘F, Ctrl+Shift+F elsewhere),
+ * One terminal with its furniture: right-click menu (Add to chat, Copy, Paste, Select all, Jump to start and latest), a find bar over the scrollback (⌘F, Ctrl+Shift+F elsewhere),
  * clickable URLs and file paths, and the terminal-manager chords (`onCmd`). Text size and screen-reader mode come from Settings.
  * `sessionId` is the coding session whose composer "Add to chat" fills; a terminal in no session (the New tab's) has none.
  */

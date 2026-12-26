@@ -57,7 +57,7 @@ export async function checkoutPr(ctx: Ctx, s: Rec, input: string): Promise<{ bra
   return { branch: name, line: `Checked out #${ref.n} as ${name}.` }
 }
 
-/** Seconds between background fetches per folder (T3's Git fetch interval): the setting, default 30; 0 = never. An older build's `fetchMinutes` still counts until the owner picks again. */
+/** Seconds between background fetches per folder (the Git fetch interval): the setting, default 30; 0 = never. An older build's `fetchMinutes` still counts until the owner picks again. */
 export const fetchSecondsOf = (c: { fetchSeconds?: number; fetchMinutes?: number }): number => c.fetchSeconds ?? (c.fetchMinutes !== undefined ? c.fetchMinutes * 60 : 30)
 export const fetchEveryMs = (ctx: Ctx): number => { const sec = fetchSecondsOf(config(ctx)); return sec === 0 ? Infinity : sec * 1000 }
 const last = new Map<string, number>() // ponytail: per-folder memory, a restart just fetches once more

@@ -8,7 +8,7 @@ import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, b
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'models') // Usage folded into Models
   assert.equal(settingsPage('settings:usage'), 'models')
-  assert.equal(settingsPage('settings:voice'), 'voice') // the Voice page is back (T3 parity)
+  assert.equal(settingsPage('settings:voice'), 'voice') // the Voice page is back (parity)
   assert.equal(settingsPage('settings:providers'), null) // retired id, no longer aliased
   assert.equal(settingsPage('activity'), 'safety')
   assert.equal(settingsPage('settings:health'), 'advanced/server')

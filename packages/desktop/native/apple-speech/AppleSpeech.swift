@@ -3,7 +3,7 @@
 //   prepare <locale>             -> {"value":"en-US"}             resolved locale; the first use downloads the model
 //   transcribe <locale> <wav>    -> {"value":"..."}               transcript of a 16 kHz mono WAV file
 // Exit codes (read by main/appleSpeech.ts): 0 ok, 1 failed, 2 unsupported locale, 3 unavailable, 64 usage. A failure prints one line to stderr.
-// Design follows T3 Code's Apple Speech helper (MIT, see THIRD_PARTY_NOTICES.md); the code is written for Tabs.
+// See THIRD_PARTY_NOTICES.md.
 import Foundation
 
 enum Exit: Int32 { case failure = 1, unsupportedLocale = 2, unavailable = 3, usage = 64 }

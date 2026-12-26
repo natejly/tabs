@@ -109,7 +109,7 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   return <>{t('Not delivered')} · <Button size="sm" variant="ghost" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>{t('Send again')}</Button></>
 }
 const NO_ENDS: ReadonlySet<number> = new Set()
-/** The last reply of each finished turn: its actions and time stay on screen (T3), the others' show on hover. */
+/** The last reply of each finished turn: its actions and time stay on screen, the others' show on hover. */
 export function turnEnds(items: readonly Item[], live: boolean): ReadonlySet<number> {
   const out = new Set<number>()
   let last: number | undefined
@@ -121,7 +121,7 @@ export function turnEnds(items: readonly Item[], live: boolean): ReadonlySet<num
   if (last !== undefined && !live) out.add(last)
   return out
 }
-/** Items to markup: messages as before, work as T3-style lines, groups, the live row, folds and subagent cards. */
+/** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
 export function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
   const { settings, devMode } = useApp()
@@ -266,7 +266,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const t = setTimeout(() => void load(), 1500)
     return () => { on = false; clearTimeout(t) }
   }, [sessionId, settledNow, turnRows, ranges.length])
-  /** Jump to the owner message before/after the one at the top of the view (T3's previous/next turn). */
+  /** Jump to the owner message before/after the one at the top of the view. */
   const stepTurn = (dir: -1 | 1) => {
     const b = box.current
     if (!b) return

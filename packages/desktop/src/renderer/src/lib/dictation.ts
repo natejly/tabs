@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** Longest single recording (T3's limit): the host finishes it by itself. */
+/** Longest single recording: the host finishes it by itself. */
 export const MAX_DICTATION_MS = 5 * 60_000
 /** How often a streaming recording asks for a rolling partial. */
 export const PARTIAL_EVERY_MS = 2000

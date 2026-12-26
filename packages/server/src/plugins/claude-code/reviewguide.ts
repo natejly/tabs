@@ -12,8 +12,8 @@ import { repoOf, type Rec } from './store.js'
 import { secretReason } from './worktreefiles.js'
 
 /**
- * The review guide of a session's branch (docs/t3-parity.md row 23, after T3 Code's ReviewService and PullRequestReviewGuideService).
- * T3 asks a model for the whole guide the moment a PR opens. Here the FACTS are measured from git (commits, files by area, +/-, tests, risky paths, files the plan did not mention)
+ * The review guide of a session's branch (docs/coding-orchestration.md row 23).
+ * Here the FACTS are measured from git (commits, files by area, +/-, tests, risky paths, files the plan did not mention)
  * and need no model; the narrative is optional, written only on the owner's press, and fed only the facts plus a capped, secret-scrubbed diff.
  */
 

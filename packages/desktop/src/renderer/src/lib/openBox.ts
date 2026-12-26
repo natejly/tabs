@@ -138,7 +138,7 @@ const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code',
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'terminal'>): OpenItem => itemFor({ type: 'code', id: s.terminal ? `term:${s.id}` : s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
 const codeRow = (): BoxRow => ({ id: 'startcode', group: 'Computer', kind: 'code', hint: 'Coding', label: 'Start coding session', act: { do: 'compose' } })
-/** T3's "forward a port": `forward 8080` (or `fwd 8080`) on the New tab; a port from 1024 up, or null. */
+/** "Forward a port": `forward 8080` (or `fwd 8080`) on the New tab; a port from 1024 up, or null. */
 export const typedPort = (q: string): number | null => { const m = /^(?:forward|fwd)\s+(\d{4,5})$/i.exec(q.trim()); const n = m ? Number(m[1]) : 0; return n >= 1024 && n <= 65535 ? n : null }
 /** The typed port on each linked server that allows it, as server rows (an existing forward of it keeps its address). */
 export const typedRemote = (q: string, peers: BoxSource['peers'], have: RemoteServer[] = []): RemoteServer[] => {

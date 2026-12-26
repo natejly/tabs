@@ -44,7 +44,7 @@ export function parseThreadLink(href?: string): { agentId: string; sessionId: st
   try { return { agentId: decodeURIComponent(m[1]!), sessionId: decodeURIComponent(m[2]!) } } catch { return null }
 }
 
-/** `t3-citation://v1/<env>/<thread>/<message>?text=..&comment=..`: a quote of an earlier reply (T3's "Assistant quote" link). */
+/** `t3-citation://v1/<env>/<thread>/<message>?text=..&comment=..`: a quote of an earlier reply (an "Assistant quote" link). */
 export function parseCitation(href?: string): { text: string; comment?: string } | null {
   if (!href?.startsWith('t3-citation://v1/') || href.length > 20_000) return null
   try {

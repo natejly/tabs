@@ -111,7 +111,7 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
     const mine: Row[] = filter === 'all' || filter === 'session' ? (src.sessions ?? []).slice(0, EMPTY_SESSIONS).map((s) => ({ k: 'session', s })) : []
     const create = filter === 'all' || filter === 'command' ? (src.commands ?? []).filter((c) => c.create && !c.keywords?.includes('template')).slice(0, 3).map((c): Row => ({ k: 'cmd', c })) : []
     const sessions: Row[] = !mine.length && (filter === 'all' || filter === 'search') ? (src.recent ?? []).slice(0, 3).map((h) => ({ k: 'hit', h })) : []
-    return filter === 'session' ? mine : [...create, ...mine, ...recent, ...sessions] // actions first, then the 12 newest sessions (T3's empty palette)
+    return filter === 'session' ? mine : [...create, ...mine, ...recent, ...sessions] // actions first, then the 12 newest sessions
   }
   if (p.mode === 'ask') return p.text ? ask : []
   if (p.mode === 'cmd') {

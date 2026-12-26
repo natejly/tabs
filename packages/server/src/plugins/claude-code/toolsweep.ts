@@ -3,7 +3,7 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { dropTools } from './eventcap.js'
 import { env as clock, sessions } from './store.js'
 
-/** "Delete old tool calls" (off by default, after T3): once the database passes 1 GB, tool calls, output and thinking of sessions quiet for 30 days go. Messages, answers, plans and failed steps stay. */
+/** "Delete old tool calls" (off by default): once the database passes 1 GB, tool calls, output and thinking of sessions quiet for 30 days go. Messages, answers, plans and failed steps stay. */
 export const SWEEP = { days: 30, bytes: 1024 ** 3, everyMs: 6 * 3600_000, perRun: 50 }
 const last = new CtxWeakMap<number>()
 const swept = new CtxWeakMap<Set<string>>()

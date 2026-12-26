@@ -1,4 +1,4 @@
-// The review guide (docs/t3-parity.md row 23): measured facts, risky-file flags, what the model may see, the owner-only routes. Real git in a temp repo; the model is the recorded FakeClaude.
+// The review guide (docs/coding-orchestration.md row 23): measured facts, risky-file flags, what the model may see, the owner-only routes. Real git in a temp repo; the model is the recorded FakeClaude.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,6 +1,6 @@
 /**
  * The browsers a person can import signed-in sessions from (macOS, and Linux where `linux` is set). One table for the owner's own import (desktop main) and a Bot's import (daemon).
- * Design follows T3 Code's BrowserImport source list (MIT); the code is ours. `lib` paths are relative to ~/Library.
+ * `lib` paths are relative to ~/Library.
  */
 export type BrowserSourceId = 'chrome' | 'chromium' | 'edge' | 'brave' | 'vivaldi' | 'opera' | 'arc' | 'helium' | 'firefox' | 'zen' | 'safari'
 export interface BrowserSource {

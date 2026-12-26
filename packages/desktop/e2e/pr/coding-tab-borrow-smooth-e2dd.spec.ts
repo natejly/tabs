@@ -3,7 +3,7 @@ import { openSessions } from '../stage'
 
 // Coding tab smoothness (docs/research/coding-ui-teardown.md): a finished turn's Changes card, diff counts on groups, the fold's call count,
 // the live row's clock, animated disclosures, and no rise-in for rows already there when the tab opens.
-// Stubbed session, as feat-t3-style-transcript. SHOT_DIR, when set, receives screenshots named by the project.
+// Stubbed session, as feat-transcript-lines. SHOT_DIR, when set, receives screenshots named by the project.
 const SHOTS = process.env.SHOT_DIR
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 

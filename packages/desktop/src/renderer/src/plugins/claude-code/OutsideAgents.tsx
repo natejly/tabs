@@ -6,7 +6,7 @@ import { Banner, Button, Checkbox, Dialog, Select } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
 import { t } from '../../../../shared/i18n'
 
-// Outside agents (T3 row 42): Claude Code, Codex or Cursor in the owner's own terminal reach Boathouse's loopback /mcp with a token made here. Owner-only routes.
+// Outside agents (row 42): Claude Code, Codex or Cursor in the owner's own terminal reach Boathouse's loopback /mcp with a token made here. Owner-only routes.
 const B = '/api/claude-code/outside-agents'
 const api = {
   list: () => req<OutsideAgentsRes>('GET', B),

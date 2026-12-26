@@ -18,7 +18,7 @@ import { repoOf, sessions, type Rec } from './store.js'
 const Switch = z.object({ name: z.string().min(1).max(120).regex(BRANCH_NAME), create: z.boolean().optional() })
 
 /**
- * The session tab's Details panel (T3's ThreadDetailsPanel): machine and editors, branch and "Changes vs base", the session's listening ports and its lineage. EVERY route is owner-only.
+ * The session tab's Details panel: machine and editors, branch and "Changes vs base", the session's listening ports and its lineage. EVERY route is owner-only.
  * The folder is read from the session's record on each request (`cwd` moves when Claude enters a worktree), never cached.
  */
 export function detailsRoutes(app: Hono, ctx: Ctx): void {

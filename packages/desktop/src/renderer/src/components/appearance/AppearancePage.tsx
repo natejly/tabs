@@ -15,7 +15,7 @@ import { PanelPreview } from './Samples'
 import { ModeSwitch, ThemeCards, builtInCards, inUse, ownCards, pickBothPatch } from './ThemeCards'
 import './appearance.css'
 
-/** Settings > Appearance, in T3's order: mode, themes, accent, type, motion and glass, then the rest. */
+/** Settings > Appearance, in order: mode, themes, accent, type, motion and glass, then the rest. */
 export function AppearancePage({ save }: { save: Save }) {
   const glass = useGlass()
   const { settings } = useApp()
@@ -57,7 +57,7 @@ export function AppearancePage({ save }: { save: Save }) {
       <div className="set-row block">
         <ThemeCards label={t('Built-in themes')} cards={builtInCards()} {...cards} />
       </div>
-      <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={themes.length ? undefined : t('Make your own, or add a T3 Code or VS Code theme file.')} block>
+      <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={themes.length ? undefined : t('Make your own, or add a theme file.')} block>
         {themes.length > 0 && <ThemeCards label={t('Your themes')} cards={ownCards(themes)} {...cards} actions={(c) => <ThemeActions theme={c.custom!} themes={themes} onChange={(next) => { void saveThemes(next) }} />} />}
       </SettingRow>
       <SettingRow setting="appearance.environment-themes" label={t('Themes on this computer')} desc={t('Themes published from this computer\'s themes folder with the tabs theme command, or by a Bot you approved. Use switches to one; Follow keeps it updated; Duplicate makes your own copy.')} block>

@@ -40,7 +40,7 @@ export function RowLines({ layout, s, ctx }: { layout: RowLayout; s: CodeSession
   )
 }
 
-/** A row of the sidebar as T3 draws it: the project and the time, the title, then where it runs and on which provider. Used until the owner arranges the rows themself. */
+/** A row of the sidebar: the project and the time, the title, then where it runs and on which provider. Used until the owner arranges the rows themself. */
 export function RailLines({ s, ctx, repo }: { s: CodeSession; ctx: Ctx; repo?: CodeRepo }) {
   const pill = sessionPill(s)
   return (
@@ -52,7 +52,7 @@ export function RailLines({ s, ctx, repo }: { s: CodeSession; ctx: Ctx; repo?: C
   )
 }
 
-/** The hover card (T3's thread hover card): the facts the row has no room for. */
+/** The hover card: the facts the row has no room for. */
 export function RowCard({ s, ctx }: { s: CodeSession; ctx: Ctx }) {
   const rows: [string, string][] = ([['State', stateLabel(s)], ['Project', ctx.project], ['Branch', s.branch ?? ''], ['Pull request', prText(s)], ['Provider', engineLabel(s)], ['Computer', s.machineLabel ?? s.peer?.label ?? ''], ['Updated', formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, ctx.now)]] as [string, string][]).filter(([, v]) => v)
   return (
