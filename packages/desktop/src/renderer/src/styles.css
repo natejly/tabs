@@ -341,7 +341,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 /* Point at a card and its picture comes a little closer, inside its own frame: nothing moves around it. */
 .lib-card:hover { border-color: var(--hv-edge, var(--border-strong)); }
 .lib-card .ui-btn.icon { transition: opacity 100ms ease-out; }
-.lib-card .lib-img { transition: opacity var(--dur-reveal) var(--ease-out), scale 180ms ease-out; }
+.lib-card .lib-img { transition: opacity var(--dur-reveal) var(--ease-out), scale var(--dur-tile) var(--ease-out); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) { html:not([data-motion-off], [data-lowfx]) .lib-card:hover .lib-img { scale: 1.02; } }
 .lib-more { margin-top: var(--s-2); }
 .fullview { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg); }
@@ -2713,8 +2713,8 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .canvas-notes-err { padding: var(--s-1) var(--s-2); }
 .canvas-notes-list { align-self: stretch; min-height: 0; overflow: auto; margin: 0; padding: var(--s-1); list-style: none; }
 .canvas-notes-list li { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-1); border-radius: var(--radius-sm); }
-.canvas-notes-list li:hover, .canvas-notes-list li:focus-within { background: var(--surface-hover); }
-.canvas-notes-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: var(--t-11); font-weight: 700; }
+.canvas-notes-list li:hover, .canvas-notes-list li:focus-within { background: var(--hv-card); }
+.canvas-notes-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: var(--t-11); font-weight: 500; }
 .canvas-point-layer .ui-btn.canvas-notes-item { flex: 1; min-width: 0; height: auto; justify-content: flex-start; padding: 0; border: 0; background: transparent; color: var(--text); font-size: var(--t-13); font-weight: 400; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .canvas-point-layer .canvas-notes-item .ui-btn-label { overflow: visible; text-align: left; line-height: 1.35;  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; white-space: normal; }
 .canvas-point-layer .ui-btn.canvas-notes-item:disabled { cursor: default; color: var(--text-2); }
