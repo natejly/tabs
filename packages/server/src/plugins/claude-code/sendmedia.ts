@@ -192,6 +192,23 @@ export function storePage(ctx: Ctx, rec: Pick<Rec, 'id'>, title: unknown, html: 
   return { id, name: `${base || 'page'}.html`, kind: 'text', mime: 'text/plain', size: b.length, page: true }
 }
 
+/** A picture an engine made itself (Codex image generation): from its bytes, or from the file it saved inside `roots`. Images only, under the same caps as a sent file. */
+export function keepImage(ctx: Ctx, rec: Pick<Rec, 'id'>, src: { bytes?: Buffer; file?: string; roots: string[] }): CodeMediaRef | undefined {
+  if (!sendEnabled(ctx)) return undefined
+  try {
+    const rp = src.bytes ? undefined : resolveShare(src.file, src.roots.filter((r) => fs.existsSync(r)), ctx.cfg.dataRoot)
+    const b = src.bytes ?? readCapped(ctx, rp!)
+    const c = classify(b, '')
+    const had = usage(ctx, rec.id)
+    if (c.kind !== 'image' || b.length > limitFor(ctx, 'image') || had.n >= LIMITS.perSession || had.bytes + b.length > LIMITS.sessionBytes) return undefined
+    const d = dir(ctx, rec.id)
+    fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+    const id = `${crypto.randomBytes(8).toString('hex')}.${c.ext}`
+    fs.writeFileSync(path.join(d, id), b, { mode: 0o600, flag: 'wx' })
+    return { id, name: rp ? cleanName(path.basename(rp)).slice(0, 120) : `image.${c.ext}`, kind: c.kind, mime: c.mime, size: b.length }
+  } catch { return undefined }
+}
+
 /** "2 images", "a video", "3 files": the owner's one-line notice. */
 export function summarize(items: Pick<CodeMediaRef, 'kind' | 'page'>[]): string {
   if (items.length && items.every((i) => i.page)) return items.length === 1 ? 'a page' : `${items.length} pages`
