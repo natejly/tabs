@@ -132,7 +132,7 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   const sel = root.locator('[aria-selected="true"]')
   await expect(root).toBeVisible()
   await expect(field).toBeFocused()
-  await expect(field).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
+  await expect(field).toHaveAttribute('placeholder', /^Search .* or Tabs$/)
 
   // Empty (no Chrome import in the fixture): the Bot's tiles, then cards for what there is: Running now, Library. An empty Favorites is not shown. Sentence case, no uppercase transform.
   await expect(root.locator('.ntp-head h3', { hasText: 'Running now' })).toBeVisible()
@@ -140,7 +140,7 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await expect(root.locator('.ntp-head h3', { hasText: 'Bookmarks' })).toHaveCount(0)
   await expect(root.locator('.ntp-head h3', { hasText: 'Favorites' })).toHaveCount(0)
   for (const h of await root.locator('.ntp-head h3').all()) expect(await h.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
-  await expect(root.locator('.ntp-head-btn', { hasText: 'Library' })).toBeVisible()
+  await expect(root.getByTestId('ntp-show-all')).toBeVisible()
   await expect(root.getByRole('region', { name: 'Running now' }).getByRole('option', { name: /Fix checkout/ })).toContainText('Running') // the right-hand word (#958); the spinner is its icon
   await expect(root.getByRole('option', { name: /Fix flaky login test/ })).toHaveCount(0) // a finished session is history
   await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; it is a tile
@@ -180,7 +180,7 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await expect(root.locator('.ab-drop .ntp-head h3', { hasText: /^Go$/ })).toHaveCount(0)
   await expect(root.getByRole('option', { name: /Fix flaky login test/ })).toBeVisible()
   await expect(root.getByRole('option', { name: /New coding session/ })).toHaveCount(0)
-  await expect(root.locator('.ab-drop .ntp-head h3', { hasText: 'Computer' })).toBeVisible()
+  await expect(root.locator('.ab-drop .ntp-head h3', { hasText: 'Coding sessions' })).toBeVisible()
   await shot('typed')
   const toFix = async () => { for (let i = 0; i < 12 && !/Fix checkout/.test(await sel.innerText()); i++) await page.keyboard.press('ArrowDown') }
   await toFix(); await page.keyboard.press('Enter')

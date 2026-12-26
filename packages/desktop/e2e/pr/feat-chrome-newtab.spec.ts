@@ -218,7 +218,7 @@ test('Customize: each part switches off, stays off after a reload, and a removed
   await expect(library).toBeVisible()
   const item = (name: string) => page.getByRole('menuitemcheckbox', { name })
   await ntp(page).getByTestId('ntp-customize').click()
-  for (const n of ['Most visited sites', 'Running now', 'Favorites', 'Library', 'Local servers']) await expect(item(n)).toHaveAttribute('aria-checked', 'true')
+  for (const n of ['Most visited sites', 'Running now', 'Library', 'Local servers']) await expect(item(n)).toHaveAttribute('aria-checked', 'true')
   await item('Library').click()
   await expect(item('Library')).toHaveAttribute('aria-checked', 'false') // the menu stays open
   await item('Most visited sites').click()
@@ -232,7 +232,7 @@ test('Customize: each part switches off, stays off after a reload, and a removed
   await ntp(page).getByTestId('ntp-customize').click()
   await expect(item('Library')).toHaveAttribute('aria-checked', 'false')
   await expect(item('Most visited sites')).toHaveAttribute('aria-checked', 'false')
-  await expect(item('Favorites')).toHaveAttribute('aria-checked', 'true')
+  await expect(item('Running now')).toHaveAttribute('aria-checked', 'true')
   await item('Library').click()
   await expect(library).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Restore removed sites' })).toHaveCount(0)

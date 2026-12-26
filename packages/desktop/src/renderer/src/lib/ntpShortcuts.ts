@@ -5,8 +5,8 @@ import { webTarget } from '../../../shared/webUrl'
 /** The New tab's shortcuts (Chrome's): the owner's own first, then the most visited sites, ten at most. Kept per computer, like the rest of the page's choices. */
 export interface Shortcut { title: string; url: string }
 export interface NtpPrefs { mine: Shortcut[]; /** Most visited sites the owner removed (sameKey). */ hidden: string[]; /** Parts of the page that are switched off. */ off: NtpPart[] }
-export type NtpPart = 'sites' | 'running' | 'favorites' | 'library' | 'servers'
-export const NTP_PARTS: readonly NtpPart[] = ['sites', 'running', 'favorites', 'library', 'servers']
+export type NtpPart = 'sites' | 'running' | 'library' | 'servers'
+export const NTP_PARTS: readonly NtpPart[] = ['sites', 'running', 'library', 'servers']
 export const NTP_MAX = 10 // two rows of five
 export const EMPTY_NTP: NtpPrefs = { mine: [], hidden: [], off: [] }
 
