@@ -74,7 +74,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await page.getByRole('menuitemcheckbox', { name: 'beta-api' }).click()
   await expect(ncs.getByRole('button', { name: 'Project: beta-api' })).toBeVisible()
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
-  await page.getByRole('menuitemcheckbox', { name: /Auto \(review/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: /^Auto A reviewer/ }).click()
   await expect(ncs.getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
   await ncs.getByRole('button', { name: 'Add context or options' }).click() // owner-only unless a Bot is picked in the + menu
   await expect(page.getByRole('menuitemcheckbox', { name: 'With: nobody' })).toBeVisible()
@@ -104,7 +104,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await expect(session.locator('.ct-owner .ct-bubble').filter({ hasText: 'also cover the 404 case' })).toBeVisible()
   const sent = await page.evaluate(() => (window as any).__starts)
   expect(sent).toEqual([{ repoId: ids['beta-api'], machineId: 'local', engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'current', prompt: 'Add a /health route\nand a test for it' }])
-  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title.startsWith('Add a /health route'))
+  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.prompt?.startsWith('Add a /health route'))
   expect(made.source).toBe('user'); expect(made.origin).toBe('user'); expect(made.parent.agentId).toBe('owner')
   expect(made.cwd).toBe(beta) // workspace 'current': the project folder; Claude makes its own worktree (0791361e3)
 
@@ -160,14 +160,14 @@ test('an owner-started session that finishes raises the Finished system banner (
   const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
   await box.fill('Finish me quickly'); await box.press('Enter')
   await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
-  const made = async () => (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Finish me quickly')
+  const made = async () => (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.prompt === 'Finish me quickly')
   await expect.poll(async () => !!(await made()), { timeout: 20_000 }).toBe(true)
   // another tab in front, so this one is in the background
   await page.keyboard.press(`${MOD}+t`)
   await expect(page.getByTestId('newtab')).toBeVisible()
   const s = await made()
   const notes = () => env.app.evaluate(() => (globalThis as unknown as { __notes: string[] }).__notes)
-  const done = () => notes().then((n) => n.includes('Finished: Finish me quickly'))
+  const done = () => notes().then((n) => n.some((x) => /^Finished: .*Finish me quickly$/.test(x)))
   // the finish is the server's to announce 1.5 s after a turn ends: nudge the session to finish again if the first one went by unannounced
   for (let i = 0; i < 3 && !(await done()); i++) {
     await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }).catch(() => undefined))
@@ -201,13 +201,13 @@ test('Scratch in the project select starts a scratch session (no repo), with the
   const sent = await page.evaluate(() => (window as any).__starts)
   expect(sent[0]).toMatchObject({ repoId: 'scratch', scratch: true, engine: 'claude-code' })
   expect(sent[0].workspace).toBeUndefined()
-  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Try out a small idea')
+  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.prompt === 'Try out a small idea')
   expect(made.scratch).toBe(true); expect(made.origin).toBe('user')
   await expect(page.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toHaveCount(1)
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })
 
-test('With: another Bot starts the session with that Bot and is not remembered; Act on its own asks first and is never persisted', async ({ page, env, theme, size }) => {
+test('With: another Bot starts the session with that Bot and is not remembered; Full access asks first and is never persisted', async ({ page, env, theme, size }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('with-app') })
@@ -219,19 +219,19 @@ test('With: another Bot starts the session with that Bot and is not remembered; 
   const ncs = page.getByTestId('ncs')
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('boathouse.newtab.coding') ?? '{}'))
 
-  // Act on its own: pick Ask first (remembered), then ask for Act: a confirmation, Cancel keeps Ask, Turn on sets it for this box only
+  // Full access: pick Supervised (remembered), then ask for Full access: a confirmation, Cancel keeps Supervised, Turn on sets it for this box only
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
-  await page.getByRole('menuitemcheckbox', { name: /^Ask first/ }).click()
-  await expect(ncs.getByRole('button', { name: 'Mode: Ask first' })).toBeVisible()
+  await page.getByRole('menuitemcheckbox', { name: /^Supervised/ }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Supervised' })).toBeVisible()
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
-  await page.getByRole('menuitemcheckbox', { name: /^Act on its own/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-  await expect(ncs.getByRole('button', { name: 'Mode: Ask first' })).toBeVisible()
+  await page.getByRole('menuitemcheckbox', { name: /^Full access/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Supervised' })).toBeVisible()
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
-  await page.getByRole('menuitemcheckbox', { name: /^Act on its own/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Turn on', exact: true }).click()
-  await expect(ncs.getByRole('button', { name: 'Mode: Act on its own' })).toBeVisible()
-  expect((await stored()).mode).toBeUndefined() // never written down
+  await page.getByRole('menuitemcheckbox', { name: /^Full access/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Turn on Full access' }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Full access' })).toBeVisible()
+  expect((await stored()).mode).toBe('ask') // Full access is never written down
 
   // With: another Bot
   await ncs.getByRole('button', { name: 'Add context or options' }).click()
@@ -244,10 +244,10 @@ test('With: another Bot starts the session with that Bot and is not remembered; 
   await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
   const sent = await page.evaluate(() => (window as any).__starts)
   expect(sent[0].botId).toBeTruthy()
-  expect(sent[0].mode).toBe('act')
-  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Pair on this')
+  expect(sent[0].mode).toBe('skip')
+  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.prompt === 'Pair on this')
   expect(made.bots ?? []).toContain(sent[0].botId)
-  expect((await stored()).mode).toBeUndefined()
+  expect((await stored()).mode).toBe('ask')
 
   // neither is remembered
   await stubEngines(page, ENGINES)
@@ -255,7 +255,7 @@ test('With: another Bot starts the session with that Bot and is not remembered; 
   await page.locator('.rail .rail-bot').nth(1).click()
   await openComposer(page)
   await expect(page.getByTestId('ncs').getByTestId('ncs-with')).toHaveCount(0)
-  expect((await stored()).mode).toBeUndefined()
+  expect((await stored()).mode).toBe('ask')
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })
 

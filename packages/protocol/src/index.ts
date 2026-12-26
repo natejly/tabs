@@ -3449,6 +3449,8 @@ export interface CodeConfig {
   codexGlobalSetup?: boolean
   /** Owner only (the config route, never a Bot tool): Claude Code sessions may run in bypassPermissions mode when asked. Off by default. */
   allowBypass?: boolean
+  /** The permission mode new sessions the owner starts begin in. Set only by the owner's own route (routes.permdefault.ts); a config save keeps it. Unset = a trusted project runs on its own, else the last pick. */
+  defaultMode?: import('./codeMode.js').CodePermissionId
   /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */
   branchPrefix?: string
   /** 'repo' (default): `<repo>/.claude/worktrees`. 'folder': one `worktreeFolder` for every repo. 'perRepo': each repo's `worktreeDir`. */

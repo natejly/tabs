@@ -153,6 +153,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/chromeimport/web-share': 'owner',
   'POST /api/chromeimport/web-take': 'owner',
   'PUT /api/claude-code/config': 'owner',
+  'PUT /api/claude-code/permission-default': 'owner',
   'POST /api/claude-code/outside-agents': 'owner',
   'PATCH /api/claude-code/outside-agents/:id': 'owner',
   'DELETE /api/claude-code/outside-agents/:id': 'owner',
