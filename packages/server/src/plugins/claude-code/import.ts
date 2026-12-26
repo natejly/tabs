@@ -35,13 +35,13 @@ const adoptedMap = (ctx: Ctx): Map<string, string> => {
 const RECENT_MS = 120_000
 
 /** The owner's own CLI sessions for an approved repo (its folder and its worktrees), each marked when a Boathouse session already resumes it, or when it was written to in the last two minutes. */
-export async function listFor(ctx: Ctx, repoQuery: string): Promise<NativeListing> {
+export async function listFor(ctx: Ctx, repoQuery: string, limit?: number): Promise<NativeListing> {
   const repo = matchRepo(ctx, repoQuery)
   if (!repo) throw new HttpError(404, 'No such approved repo. Approve the folder first.')
   const wts = await worktrees(repo.path).then((w) => w.map((x) => x.path)).catch(() => [])
   const have = adoptedMap(ctx)
   const now = clock.now()
-  const list = (await listNative(repo.path, wts)).map((s): NativeSession => ({ ...s, ...(now - s.updatedAt < RECENT_MS ? { recent: true as const } : {}), ...(have.has(`${s.engine}:${s.id.toLowerCase()}`) ? { adopted: have.get(`${s.engine}:${s.id.toLowerCase()}`) } : {}) }))
+  const list = (await listNative(repo.path, wts, limit)).map((s): NativeSession => ({ ...s, ...(now - s.updatedAt < RECENT_MS ? { recent: true as const } : {}), ...(have.has(`${s.engine}:${s.id.toLowerCase()}`) ? { adopted: have.get(`${s.engine}:${s.id.toLowerCase()}`) } : {}) }))
   return { repo: { id: repo.id, label: repo.label, path: repo.path }, sessions: list, engines: { 'claude-code': true, codex: engineOk(ctx, 'codex') } }
 }
 
@@ -129,7 +129,9 @@ const inflight = new Map<string, Promise<{ session: Rec; already: boolean; warni
  * Imported text is untrusted: the record is tainted (its shell commands always ask, Skip permissions or not), the history is stored as data with a sender the server sets
  * (`imported`, never the owner's), and the record is not stamped as started by the user.
  */
-export function adopt(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: string; agentId: string }): Promise<{ session: Rec; already: boolean; warning?: string }> {
+export interface AdoptOpts { engine: NativeEngine; id: string; repo: string; agentId: string; /** A batch import: seed this many messages (the first prompt and the latest ones) and skip the running-in-a-terminal probe, whose warning nobody sees. */ keep?: number }
+
+export function adopt(ctx: Ctx, o: AdoptOpts): Promise<{ session: Rec; already: boolean; warning?: string }> {
   const key = `${o.engine}:${String(o.id).toLowerCase()}`
   const run = inflight.get(key)
   if (run) return run.then((r) => ({ ...r, already: true })) // a double click or a second window: one record
@@ -138,7 +140,7 @@ export function adopt(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: str
   return p
 }
 
-async function adoptNow(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: string; agentId: string }): Promise<{ session: Rec; already: boolean; warning?: string }> {
+async function adoptNow(ctx: Ctx, o: AdoptOpts): Promise<{ session: Rec; already: boolean; warning?: string }> {
   if (!isNativeEngine(o.engine) || !validId(o.id)) throw new HttpError(400, 'Not a session id')
   const repo = matchRepo(ctx, o.repo)
   if (!repo) throw new HttpError(404, 'No such approved repo. Approve the folder first.')
@@ -158,8 +160,8 @@ async function adoptNow(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: s
   const within = cwd === real(repo.path) || cwd.startsWith(real(repo.path) + path.sep)
   if (!hit && !within) throw new HttpError(400, 'That session ran outside this repo.')
   const where = fs.existsSync(cwd) ? (hit?.path ?? cwd) : repo.path // a folder that has since gone: continue in the repo
-  const live = o.engine === 'claude-code' && process.env.BOATHOUSE_FAKE_PROVIDER !== '1' ? await Promise.race([watchEnv.agents(ctx).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 3000))]).then((m) => !!m?.has(id)).catch(() => false) : false
-  const running = live || (await runningIds(ctx).catch(() => new Set<string>())).has(id.toLowerCase())
+  const live = !o.keep && o.engine === 'claude-code' && process.env.BOATHOUSE_FAKE_PROVIDER !== '1' ? await Promise.race([watchEnv.agents(ctx).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 3000))]).then((m) => !!m?.has(id)).catch(() => false) : false
+  const running = live || (!o.keep && (await runningIds(ctx).catch(() => new Set<string>())).has(id.toLowerCase()))
   const warning = running || clock.now() - t.session.updatedAt < RECENT_MS ? 'This session is running, or was active a moment ago, in a terminal. The Bot continues a copy (a fork): the original is not touched, your terminal will not see the Bot\'s messages and the Bot will not see what you type there.' : undefined
   const now = clock.now()
   const first = t.messages.find((m) => m.role === 'user')?.text ?? ''
@@ -173,7 +175,9 @@ async function adoptNow(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: s
   const again = dup(); if (again) return { session: again, already: true } // re-checked right before the write: no await between this and put
   sessions(ctx).put(rec)
   addEvent(ctx, rec.id, { kind: 'note', text: `Imported from ${o.engine === 'codex' ? 'Codex' : 'Claude Code'} (${id}): ${t.session.messages}${t.session.approx ? '+' : ''} messages${t.hidden ? `, the last ${t.messages.length} shown here` : ''}. The first message continues it as a copy; your original session is not changed.` })
-  for (const m of t.messages.slice(-SEED)) {
+  let seed = t.messages.slice(-(o.keep ?? SEED))
+  if (o.keep && t.opening && (t.hidden || t.truncated || t.messages.length > o.keep)) seed = [{ role: 'user', text: t.opening }, ...seed.slice(seed.length >= o.keep ? 1 : 0).filter((m, i) => i > 0 || m.text !== t.opening)]
+  for (const m of seed) {
     if (m.role === 'user') addEvent(ctx, rec.id, { kind: 'note', text: m.text.slice(0, 4000), from: 'imported' })
     else addEvent(ctx, rec.id, { kind: 'text', text: m.text.slice(0, 4000) })
   }

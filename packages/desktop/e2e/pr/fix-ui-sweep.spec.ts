@@ -46,7 +46,7 @@ test('connect-apps cards use real icons', async ({ page, env, boot }) => {
   await call('POST', '/api/onboarding/progress', { step: 'apps' })
   await boot()
   const dlg = page.getByRole('dialog', { name: 'Setup' })
-  await expect(dlg.getByText('Connect your apps')).toBeVisible()
+  await expect(dlg.getByTestId('setup-apps')).toBeVisible()
   await expect(dlg.locator('.app-tile').nth(3)).toBeVisible() // the app list loads after the step opens
   const tiles = await dlg.locator('.app-tile').evaluateAll((els) => els.map((t) => ({ svg: !!t.querySelector('svg, img'), text: t.textContent })))
   expect(tiles.length).toBeGreaterThan(3)

@@ -1,9 +1,10 @@
 import type { Settings as SettingsT } from '@boathouse/protocol'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { FontSample } from '../components/appearance/Samples'
 import { useApp } from '../context'
 import { MONO_FONTS, UI_FONTS, familyIsMonospace, installedFonts } from '../lib/fonts'
 import { Segmented, Switch, type SelectOption } from '../ui'
-import { Combobox } from '../ui/Select' // the new one: SelectOption rows, not the legacy string list
+import { Combobox, Select } from '../ui/Select' // the new one: SelectOption rows, not the legacy string list
 import { Sec, type Save } from './common'
 import { SettingRow } from './settingRow'
 import { LOCALES, t } from '../../../shared/i18n'
@@ -18,13 +19,12 @@ function FontPick({ id, label, value, mono, onChange }: { id?: string; label: st
   return <Combobox id={id} label={label} value={value} options={[{ value: '', label: t('Default') }, ...names.map((n) => ({ value: n, label: n }))]} onChange={onChange} />
 }
 
-/** Settings > Appearance: chat and preview width, clock, plan bars, panel motion, typography (T3's Interface and Typography groups; the interface size is Text size). */
-export function DisplaySections({ save }: { save: Save }) {
+/** Settings > Appearance: chat and preview width, clock, plan bars (T3's Interface group). `children` lead the section. */
+export function LayoutSection({ save, children }: { save: Save; children?: ReactNode }) {
   const { settings: s, devMode } = useApp()
-  const sep = s.separateFonts === true
   return (
-    <>
     <Sec title={t('Layout')}>
+      {children}
       <SettingRow setting="appearance.language" label={t('Language')} desc={t('The language of menus, Settings and the Library. System follows your computer; anything not translated yet stays in English.')}>
         {(id) => <Combobox id={id} label={t('Language')} value={s.language ?? 'system'} options={[{ value: 'system', label: t('System default') }, ...LOCALES.filter((l) => !l.pseudo || devMode || s.language === l.id).map((l) => ({ value: l.id, label: l.name }))]} onChange={(v) => void save({ language: v as SettingsT['language'] })} />}
       </SettingRow>
@@ -50,7 +50,26 @@ export function DisplaySections({ save }: { save: Save }) {
         <Segmented<string> label={t('Dev and Nightly marker')} value={s.envBadge ?? 'pill'} options={[{ value: 'pill', label: t('Version pill') }, { value: 'artwork', label: t('Artwork') }, { value: 'none', label: t('None') }]} onChange={(v) => void save({ envBadge: v as SettingsT['envBadge'] })} />
       </SettingRow>
     </Sec>
+  )
+}
+
+const FONT_PICK: Record<string, string> = { system: 'system', inter: 'system', serif: 'serif', mono: 'mono' } // 'inter' is a legacy stored value: it shows as the system font
+
+/** Settings > Appearance: fonts and sizes, with a sample of the result (T3's Typography group; the interface size is Text size). */
+export function TypographySection({ save }: { save: Save }) {
+  const { settings: s } = useApp()
+  const sep = s.separateFonts === true
+  return (
     <Sec title={t('Typography')}>
+      <FontSample terminal={sep} />
+      <SettingRow setting="appearance.font" label={t('Font')}>
+        {(id) => (
+          <Select id={id} label={t('Font')} value={FONT_PICK[s.fontFamily ?? 'system']!} options={[{ value: 'system', label: t('System font') }, { value: 'serif', label: t('Serif') }, { value: 'mono', label: t('Monospace') }]} onChange={(v) => void save({ fontFamily: v as SettingsT['fontFamily'] })} />
+        )}
+      </SettingRow>
+      <SettingRow setting="appearance.text-size" label={t('Text size')}>
+        <Segmented<string> label={t('Text size')} value={s.density ?? 'default'} options={[{ value: 'compact', label: t('Small') }, { value: 'default', label: t('Default') }, { value: 'comfortable', label: t('Large') }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
+      </SettingRow>
       <SettingRow setting="appearance.separate-fonts" label={t('Separate fonts')} desc={t('Off: the prompt box follows the interface font, and code and the terminal share one monospace font. On: pick all three.')}>
         <Switch checked={sep} label={t('Separate fonts')} onChange={(v) => void save({ separateFonts: v })} />
       </SettingRow>
@@ -80,7 +99,6 @@ export function DisplaySections({ save }: { save: Save }) {
         <Switch checked={s.codeWordWrap === true} label={t('Wrap long code lines')} onChange={(v) => void save({ codeWordWrap: v })} />
       </SettingRow>
     </Sec>
-    </>
   )
 }
 
