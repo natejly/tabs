@@ -66,8 +66,16 @@ export async function moveSession(ctx: Ctx, id: string, by: string): Promise<{ p
 
 /** The receiving half (`POST /api/claude-code/accept-session`, owner or a code-scoped link): step 2. The session arrives idle; this server's own `claude --resume` starts only when told. */
 export async function acceptSession(ctx: Ctx, h: Handover): Promise<{ id: string }> {
-  if (sessions(ctx).get(h.id)) throw new HttpError(409, 'This server already has that session')
   if (!h.sdkSessionId || !h.path || !Array.isArray(h.events)) throw new HttpError(400, 'Not a session handover')
+  const had = sessions(ctx).get(h.id)
+  if (had) {
+    // The sender never heard that it arrived (it slept, or changed network) and is moving it again. Taken again only if nothing was done with it here: its transcript is still part of what arrives.
+    const sent = new Map(h.events.map((e) => [e.seq, JSON.stringify(e)]))
+    const untouched = had.sdkSessionId === h.sdkSessionId && had.state === 'idle' && !had.live && events(ctx, h.id, 0, h.events.length + 1).every((e) => sent.get(e.seq) === JSON.stringify(e))
+    if (!untouched) throw new HttpError(409, 'This server already has that session')
+    writeEvents(ctx, h.id, h.events)
+    return { id: h.id }
+  }
   const { repo } = await addRepo(ctx, h.path)
   const made = await create(ctx, { agentId: ctx.agents.ensureMain().id, source: 'user', origin: 'user', repoId: repo.id, prompt: '', title: String(h.rec.title ?? 'Moved session'), bots: [], worktree: 'none' }, h.id)
   if ('needsConfirmation' in (made as object)) throw new HttpError(409, 'This server asked for confirmation (low memory). Try again.')
@@ -76,8 +84,13 @@ export async function acceptSession(ctx: Ctx, h: Handover): Promise<{ id: string
   rec.sdkSessionId = h.sdkSessionId // set after create: `create` with a resume id would start `claude` at once, and nothing may run here until the old server has let go
   rec.state = 'idle'; rec.live = false
   sessions(ctx).put(rec)
-  ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(rec.id) // whatever create wrote: the moved transcript replaces it, seq and time unchanged
-  const ins = ctx.db.prepare('INSERT OR REPLACE INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)')
-  for (const e of h.events) ins.run(rec.id, e.seq, JSON.stringify(e))
+  writeEvents(ctx, rec.id, h.events)
   return { id: rec.id }
+}
+
+/** The moved transcript replaces whatever is there, seq and time unchanged. */
+function writeEvents(ctx: Ctx, id: string, evs: CodeEvent[]): void {
+  ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(id)
+  const ins = ctx.db.prepare('INSERT OR REPLACE INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)')
+  for (const e of evs) ins.run(id, e.seq, JSON.stringify(e))
 }
