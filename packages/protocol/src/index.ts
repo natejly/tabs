@@ -2523,8 +2523,10 @@ export interface DesktopApi {
   setLocale?(id: string): Promise<void>
   /** The page's Reduce Transparency / Increase Contrast media query changed: main re-syncs vibrancy. */
   a11yChanged?(): void
+  /** The window buttons the page draws itself, where the system draws none (a see-through Linux window). */
+  windowControl?(what: 'minimize' | 'maximize' | 'close'): void
   /** Main's live vibrancy and contrast state (Reduce Transparency, Increase Contrast). */
-  onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
+  onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean; /** Maximized or full screen: a see-through Linux window drops its round corners. */ square?: boolean }) => void): () => void
   /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
   onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
   /** NM-005: the window's key state from main (BrowserWindow focus and blur, which also see a focused <webview> guest). */
