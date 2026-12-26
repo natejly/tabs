@@ -1,15 +1,11 @@
 import {
-  ACCENTS, DEFAULT_SETTINGS, customThemeDefs, isCustomThemeId, rescuePatch, setCustomThemes, type CustomTheme, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, modePatch, pickThemePatch, resetPatch, resolveTheme, themeById, themeMode, type ThemeMode, type Settings as SettingsT,
+  DEFAULT_SETTINGS, customThemeDefs, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, resetPatch, themeById, type Settings as SettingsT,
 } from '@boathouse/protocol'
-import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useState, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
-import { themeAttrs } from '../lib/appearance'
-import { openThemeEditor, useThemeEditor } from '../lib/themeEditor'
-import { CustomThemeList, ThemeEditor, ThemeImportDialog } from '../components/ThemeEditor'
-import { CommunityThemes, EnvironmentThemes } from '../components/ThemeSources'
-import { Banner, Combobox, Dialog, Segmented, Select, Switch, Button, Tip, askConfirm } from '../ui'
+import { Banner, Combobox, Dialog, Segmented, Select, Switch, Button, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { PLAIN } from '../lib/plain'
@@ -17,7 +13,7 @@ import { shownError } from '../lib/visibility'
 import { isManaged, useManaged } from '../lib/managed'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
-import { DisplaySections, ScreenReaderSection } from './SettingsDisplay'
+import { ScreenReaderSection } from './SettingsDisplay'
 import { HiddenSkills } from '../components/HiddenSkills'
 import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
 import { CapabilityEngines, EnginesPage } from './SettingsEngines'
@@ -34,6 +30,7 @@ import { Spending } from './SettingsSpending'
 import { ApprovalTuning, ResumeSetting, ServiceSetting, SafetyPage } from './SettingsSafety'
 import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
+import { AppearancePage } from '../components/appearance/AppearancePage'
 import { ShortcutsPage } from './SettingsShortcuts'
 import { AboutPage } from './SettingsAbout'
 import { LabsPage } from './SettingsLabs'
@@ -170,7 +167,7 @@ export function Settings() {
             </Sec>
             </>
           )}
-          {cur === 'appearance' && <Appearance save={save} />}
+          {cur === 'appearance' && <AppearancePage save={save} />}
           {cur === 'chat' && <ChatSettings save={save} />}
           {cur === 'labs' && <LabsPage />}
           {cur === 'snapshots' && <SnapShotsPage />}
@@ -217,95 +214,6 @@ export function Settings() {
       </div>
     </div>
     </Dialog>
-  )
-}
-
-function Appearance({ save }: { save: Save }) {
-  const { settings } = useApp()
-  // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
-  const def = themeById(themeAttrs(settings.theme, undefined, settings).id)
-  const themes = settings.customThemes ?? []
-  const editing = useThemeEditor()
-  const [importing, setImporting] = useState(false)
-  useEffect(() => () => openThemeEditor(null), []) // leaving Settings closes the editor (its unmount drops the live preview)
-  // Register the new list before picking: the pick patch reads the base of a theme that only exists in this list.
-  const saveThemes = async (next: CustomTheme[], pick?: CustomTheme): Promise<void> => {
-    setCustomThemes(next)
-    const gone = [settings.theme, settings.themeLight, settings.themeDark].some((id) => isCustomThemeId(id) && !next.some((c) => c.id === id))
-    await save({ customThemes: next, ...(pick ? pickThemePatch(settings, pick.id) : {}), ...(gone ? rescuePatch(settings) : {}) }) // a removed theme in use falls back to the stock pair
-  }
-  const FONT_PICK: Record<string, string> = { system: 'system', inter: 'system', serif: 'serif', mono: 'mono' } // 'inter' is a legacy stored value: it shows as the system font
-  const tabsTheme = def.id === 'dark' || def.id === 'light'
-  const swatch = (a: SettingsT['accent']): string => a === 'system' ? 'var(--accent-sys, #007aff)' : a === 'default' || a === 'ink' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
-  const accentNow = settings.accent === undefined || (settings.accent === 'default' && tabsTheme) ? (tabsTheme ? 'system' : 'default') : settings.accent
-  const ACCENT_LABEL: Record<string, string> = { system: t('System'), default: t('Theme'), ink: t('Ink') }
-  return (
-    <>
-    <Sec title={t('Look and feel')}>
-      <SettingRow setting="appearance.theme" label={t('Mode')} desc={t('System follows the OS between your light and dark themes. Light and Dark pin one. ⌘⌥⇧A cycles the mode.')}>
-        <Segmented<string> label={t('Mode')} value={themeMode(settings.theme)} options={[{ value: 'system', label: t('System') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} onChange={(v) => void save(modePatch(settings, v as ThemeMode))} />
-      </SettingRow>
-      {(['light', 'dark'] as const).map((b) => {
-        const list = [...THEMES, ...customThemeDefs()].filter((t) => t.base === b), cur = themeById(resolveTheme({ theme: 'system', themeLight: settings.themeLight, themeDark: settings.themeDark }, b === 'dark'))
-        return (
-          <SettingRow key={b} setting={`appearance.theme-${b}`} label={b === 'light' ? t('Light theme') : t('Dark theme')} desc={b === 'light' ? t('Used in Light mode and in System mode while the OS is light.') : t('Used in Dark mode and in System mode while the OS is dark.')}>
-            <Combobox label={b === 'light' ? t('Light theme') : t('Dark theme')} value={cur.label} options={list.map((t) => t.label)} onChange={(v) => { const t = list.find((x) => x.label === v); if (t) void save(pickThemePatch(settings, t.id)) }} />
-          </SettingRow>
-        )
-      })}
-      <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={t('Make your own, or add a VS Code theme file. ⌘⌥⇧T opens the editor.')} block>
-        <CustomThemeList themes={settings.customThemes ?? []} onChange={(next, pick) => { void saveThemes(next, pick) }} onImport={() => setImporting(true)} />
-      </SettingRow>
-      <SettingRow setting="appearance.community-themes" label={t('Community themes')} desc={t('Search VS Code theme extensions on Open VSX and install them. One extension can bring several variants.')} block>
-        <CommunityThemes themes={themes} onChange={(next) => { void saveThemes(next) }} />
-      </SettingRow>
-      <SettingRow setting="appearance.environment-themes" label={t('Themes on this computer')} desc={t('Themes published from this computer\'s themes folder with the tabs theme command, or by a Bot you approved. Use switches to one; Follow keeps it updated; Duplicate makes your own copy.')} block>
-        <EnvironmentThemes themes={themes} />
-      </SettingRow>
-      <SettingRow setting="appearance.liquid-glass" label={t('Liquid Glass')} desc={t('Frosted, reflective surfaces like Messages on macOS 27.')}>
-        <Switch checked={settings.liquidGlass !== false} label={t('Liquid Glass')} onChange={(v) => void save({ liquidGlass: v })} />
-      </SettingRow>
-      {settings.liquidGlass !== false && (
-        <SettingRow setting="appearance.glass-opacity" label={t('Glass opacity')} desc={t('How see-through the glass is. Lower shows more of the desktop.')}>
-          <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label={t('Glass opacity')} onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
-        </SettingRow>
-      )}
-      <SettingRow setting="appearance.contrast" label={t('Contrast')} desc={t('Makes secondary text and borders stronger (above 100) or softer (below 100). Works with Liquid Glass on or off.')}>
-        <span className="g-opacity"><input type="range" min={50} max={200} step={10} value={settings.contrast ?? 100} aria-label={t('Contrast')} onChange={(e) => void save({ contrast: Number(e.target.value) })} /><span aria-hidden>{settings.contrast ?? 100}</span></span>
-      </SettingRow>
-      <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in System Settings always wins.')}>
-        <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Panel animations')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
-      </SettingRow>
-      <SettingRow setting="appearance.panel-side" label={t('Panel side')} desc={t('Where the ⌘I tabs sit: on the left of the chat, or on the right.')}>
-        <Segmented label={t('Panel side')} value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: t('Left') }, { value: 'right', label: t('Right') }]} onChange={(v) => void save({ stageSide: v })} />
-      </SettingRow>
-      <SettingRow setting="appearance.bot-names" label={t('Show Bot names')} desc={t('Show each Bot\'s name under its icon in the sidebar (⌘B shows or hides it). Pinned sites show their names too.')}>
-        <Switch checked={settings.showBotNames === true} label={t('Show Bot names')} onChange={(v) => void save({ showBotNames: v })} />
-      </SettingRow>
-      <SettingRow setting="appearance.accent" label={t('Accent')} block>
-        <div className="swatches" role="radiogroup" aria-label={t('Accent')}>
-          {(['system', ...(tabsTheme ? [] : ['default']), 'ink', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
-            <Tip key={a} label={ACCENT_LABEL[a] ?? a}><button type="button" role="radio" aria-checked={accentNow === a} aria-label={ACCENT_LABEL[a] ?? a} className="swatch" style={{ '--sw': swatch(a) } as CSSProperties} onClick={() => save({ accent: a })} /></Tip>
-          ))}
-        </div>
-      </SettingRow>
-      <SettingRow setting="appearance.font" label={t('Font')}>
-        {(id) => (
-          <select id={id} value={FONT_PICK[settings.fontFamily ?? 'system']} onChange={(e) => save({ fontFamily: e.target.value as SettingsT['fontFamily'] })}>
-            <option value="system">{t('System font')}</option>
-            <option value="serif">{t('Serif')}</option>
-            <option value="mono">{t('Monospace')}</option>
-          </select>
-        )}
-      </SettingRow>
-      <SettingRow setting="appearance.text-size" label={t('Text size')}>
-        <Segmented<string> label={t('Text size')} value={settings.density ?? 'default'} options={[{ value: 'compact', label: t('Small') }, { value: 'default', label: t('Default') }, { value: 'comfortable', label: t('Large') }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
-      </SettingRow>
-    </Sec>
-    <DisplaySections save={save} />
-    {editing && <ThemeEditor key={editing} id={editing} themes={themes} onClose={() => openThemeEditor(null)} onSave={(next, saved) => { openThemeEditor(null); void saveThemes(next, saved) }} />}
-    {importing && <ThemeImportDialog themes={themes} onClose={() => setImporting(false)} onDone={(next, added) => { setImporting(false); void saveThemes(next, added) }} />}
-    </>
   )
 }
 

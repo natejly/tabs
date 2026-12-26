@@ -5,6 +5,7 @@ import { redact } from '../../redact.js'
 import { errMsg, HttpError } from '../../util.js'
 import { git } from '../claude-code/git.js'
 import { snapshotContext } from '../claude-code/handoff.js'
+import { standing } from '../claude-code/rewind.js'
 import { isServerMachine } from '../claude-code/machines.js'
 import { KEEP } from '../claude-code/move.js'
 import { addRepo } from '../claude-code/repos.js'
@@ -190,14 +191,12 @@ function clean(evs: CodeEvent[]): CodeEvent[] {
     return [rest as CodeEvent]
   })
 }
-/** Without the rows a rewind made void. */
-const current = (evs: CodeEvent[]): CodeEvent[] => evs.reduce<CodeEvent[]>((out, e) => (e.kind === 'rewind' ? out.filter((x) => x.seq <= e.after) : [...out, e]), [])
 
 const SENT = /^(?:Owner|Bot|Relay|Terminal)(?: \(queued\))?: /
 export interface Line { who: 'owner' | 'assistant' | 'bot' | 'note'; text: string }
 export async function read(ctx: Ctx, id: string): Promise<CloudSession & { prompt: string; lines: Line[] }> {
   const { summary, content } = await open(ctx, id)
-  const lines = current(content.events).flatMap((e): Line[] => {
+  const lines = standing(content.events).flatMap((e): Line[] => {
     if (e.kind === 'text') return e.agent ? [] : [{ who: 'assistant', text: e.text }]
     if (e.kind !== 'note') return []
     const who = e.from === 'owner' || e.from === 'terminal' ? 'owner' as const : e.from === 'bot' ? 'bot' as const : 'note' as const
@@ -245,7 +244,7 @@ export function continueHere(ctx: Ctx, id: string, path?: string): Promise<Conti
     ctx.db.transaction(() => { for (const e of c.events) ins.run(rec.id, e.seq, JSON.stringify(e)) })()
     const now = sessions(ctx).get(rec.id) ?? rec
     // Only words and the title travel: a mode, goal or account from a synced copy must not decide what this computer allows.
-    now.nextCtx = snapshotContext(title, String(c.rec.prompt ?? ''), current(c.events))
+    now.nextCtx = snapshotContext(title, String(c.rec.prompt ?? ''), standing(c.events))
     if (typeof c.rec.model === 'string' && (now.engine ?? 'claude-code') === c.engine && /^[\w.:[\]-]{1,80}$/.test(c.rec.model)) now.model = c.rec.model
     sessions(ctx).put(now)
     addEvent(ctx, rec.id, { kind: 'note', text: `Continued from ${summary.device || 'another computer'}. Nothing runs until you send a message.${engineNote}` })

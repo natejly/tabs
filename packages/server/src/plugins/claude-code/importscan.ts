@@ -6,7 +6,7 @@ import { git } from './git.js'
 import { CLAUDE_FILE, codexFiles, regFiles, roots, subdirs } from './nativesessions.js'
 
 /** One git repository the owner already works in through Claude Code or Codex, offered by the Welcome step "Import projects". */
-export interface ImportRow { path: string; label: string; conversations: number; lastUsedAt: number; /** Active in the last 30 days with at least three conversations: ticked by default. */ preselected: boolean }
+export interface ImportRow { path: string; label: string; /** owner/name of its origin remote: copies of one repository are listed together. */ repository?: string; conversations: number; lastUsedAt: number; /** Active in the last 30 days with at least three conversations: ticked by default. */ preselected: boolean }
 const DAY = 86_400_000
 const MAX_ROWS = 50
 const MAX_FOLDERS = 120
@@ -24,13 +24,16 @@ function codexCwd(file: string): string | undefined {
   } catch { /* unreadable */ } finally { if (fd !== undefined) fs.closeSync(fd) }
 }
 
-/** Folders that are never a project: Downloads, temp, Codex's own scratch space. */
+/** Folders that are never offered: the home folder itself, Downloads, temp, Codex's own scratch space. */
 export function isScratch(p: string, home = os.homedir(), tmp = os.tmpdir()): boolean {
   const under = (base: string) => p === base || p.startsWith(base + path.sep)
-  return [path.join(home, 'Downloads'), path.join(home, '.codex'), path.join(home, 'Documents', 'Codex'), tmp, '/tmp', '/private/tmp'].some(under)
+  return p === home || [path.join(home, 'Downloads'), path.join(home, '.codex'), path.join(home, 'Documents', 'Codex'), tmp, '/tmp', '/private/tmp'].some(under)
 }
 
 const real = (p: string): string | undefined => { try { return fs.realpathSync(p) } catch { return undefined } }
+
+/** Only the last two parts of the remote: its address may carry a token. */
+export const repositoryOf = (url: string): string | undefined => /[/:]([^/:@\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(url.trim())?.[1]
 
 /**
  * Git repos with Claude Code or Codex conversations on this computer, newest first, minus `exclude` (projects already added). Reads only the working folder
@@ -40,9 +43,16 @@ export async function scanImport(exclude: string[], now = Date.now(), skip: (p: 
   const hits: { cwd: string; at: number }[] = []
   const claude = roots().claude
   if (claude) for (const d of subdirs(claude)) {
-    const files = regFiles(path.join(claude, d.name)).filter((f) => CLAUDE_FILE.test(f.name))
-    const cwd = files[0] && cwdOf(path.join(claude, d.name, files[0].name))
-    if (cwd && path.isAbsolute(cwd)) for (const f of files) { try { hits.push({ cwd, at: fs.lstatSync(path.join(claude, d.name, f.name)).mtimeMs }) } catch { /* gone */ } }
+    const files: { file: string; at: number }[] = []
+    for (const f of regFiles(path.join(claude, d.name))) {
+      if (!CLAUDE_FILE.test(f.name)) continue
+      const file = path.join(claude, d.name, f.name)
+      try { const st = fs.lstatSync(file); if (st.size) files.push({ file, at: st.mtimeMs }) } catch { /* gone */ }
+    }
+    // One broken transcript must not hide its whole folder.
+    let cwd: string | undefined
+    for (const f of files.slice(0, 5)) { try { cwd = cwdOf(f.file) } catch { /* unreadable */ } if (cwd) break }
+    if (cwd && path.isAbsolute(cwd)) for (const f of files) hits.push({ cwd, at: f.at })
   }
   for (const f of codexFiles()) {
     const cwd = codexCwd(f.file)
@@ -62,6 +72,8 @@ export async function scanImport(exclude: string[], now = Date.now(), skip: (p: 
       const c = mains.get(main) ?? { n: 0, at: 0 }; c.n += v.n; c.at = Math.max(c.at, v.at); mains.set(main, c)
     } catch { /* not a git folder any more */ }
   }))
-  return [...mains].map(([p, v]) => ({ path: p, label: path.basename(p), conversations: v.n, lastUsedAt: v.at, preselected: now - v.at <= 30 * DAY && v.n >= 3 }))
+  const rows = [...mains].map(([p, v]): ImportRow => ({ path: p, label: path.basename(p), conversations: v.n, lastUsedAt: v.at, preselected: now - v.at <= 30 * DAY && v.n >= 3 }))
     .sort((a, b) => b.lastUsedAt - a.lastUsedAt).slice(0, MAX_ROWS)
+  await Promise.all(rows.map(async (r) => { const name = repositoryOf(await git(r.path, ['remote', 'get-url', 'origin']).catch(() => '')); if (name) r.repository = name }))
+  return rows
 }
