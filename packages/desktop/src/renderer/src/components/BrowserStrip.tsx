@@ -197,12 +197,15 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   }, [tabs.length, active])
   // Tabs slide to their new place when one opens, closes or moves (FLIP, lib/stripMotion.ts).
   const lefts = useRef(new Map<string, number>())
+  const room = useRef({ left: 0, width: 0 })
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
-    const next = tabLefts(el)
-    playFlip(el, flipDeltas(lefts.current, next))
-    lefts.current = next
+    const next = tabLefts(el), r = (el.parentElement ?? el).getBoundingClientRect()
+    // The strip's room moved or resized (the divider, the sidebar, the window): the tabs ride along. A slide here would restart at every step of a drag.
+    const rode = Math.abs(r.left - room.current.left) >= 0.5 || Math.abs(r.width - room.current.width) >= 0.5
+    if (!rode) playFlip(el, flipDeltas(lefts.current, next))
+    lefts.current = next; room.current = { left: r.left, width: r.width }
   })
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
