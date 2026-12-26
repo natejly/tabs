@@ -64,7 +64,7 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   await s.screenshot({ path: shotPath('provider-setup-routes', `models-page-${theme}-${size.width}.png`) })
 })
 
-test('Dev mode adds Models on this Mac, under Engines & Macs', async ({ page }) => {
+test('Dev mode adds Models on this Mac, under Engines & plugins', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await enableDevMode(page)
   await openSettingsPage(page, 'advanced/engines')

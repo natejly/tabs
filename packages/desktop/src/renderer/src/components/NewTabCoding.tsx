@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { forPlatform } from '../../../shared/platformWords'
 import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, permissionLabel, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeProjectRepos, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
@@ -569,7 +570,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label={t('Agent decides what to ask')}><Icon name="lock" size={14} /><span className="mode-text">{t('Agent decides')}</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
           {dictOn && <DictateButton target={DICTATE_ID} disabled={busy} />}
-          <Button variant="primary" icon="send" className="ncs-send" aria-label={t('Start coding session')} tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
+          <Button variant="primary" icon="send" className="ncs-send" aria-label={t('Start coding session')} tip={hasContent ? forPlatform('Start (Enter). ⌘Enter starts in the background') : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>
       {ccOn && <CcOptionsToggle open={ccOpen} onToggle={() => setCcOpen((o) => !o)} form={cc} errors={ccErrs} controls={ccId} />}

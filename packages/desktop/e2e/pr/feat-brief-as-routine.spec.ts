@@ -24,10 +24,10 @@ test('the Daily brief routine is on the main Bot, not on other Bots, and has the
   await expect(row).toContainText('Daily brief')
   await expect(row.getByRole('switch', { name: 'Pause Daily brief' })).toBeVisible()
   await expect(settings.locator('.routine-item', { hasText: 'Daily brief' })).toHaveCount(1)
-  // The briefings section (Meetings app detail, Dev mode > Engines & Macs > Built-in features) keeps only the meeting cards; the old morning-briefing card is gone.
+  // The briefings section (Meetings app detail, Dev mode > Engines & plugins > Built-in features) keeps only the meeting cards; the old morning-briefing card is gone.
   await page.keyboard.press('Escape') // close the Bot editor
   await enableDevMode(page)
-  await openSettingsPage(page, 'Engines & Macs')
+  await openSettingsPage(page, 'Engines & plugins')
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toHaveCount(0)

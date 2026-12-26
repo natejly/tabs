@@ -5,7 +5,7 @@ import { openSettingsPage } from '../settingsNav'
 // The per-Bot "Sensitive sites" control lives elsewhere and stays off; this sheet must not carry one.
 test('import sheet opens with Passwords checked and no sensitive-sites option on', async ({ page }) => {
   await page.locator('.rail').waitFor()
-  await openSettingsPage(page, 'general')
+  await openSettingsPage(page, 'browser')
   const sec = page.getByRole('region', { name: 'Browser', exact: true })
   await sec.scrollIntoViewIfNeeded()
   await sec.getByRole('button', { name: 'Import from Chrome…' }).click()

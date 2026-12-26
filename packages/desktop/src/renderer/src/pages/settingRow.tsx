@@ -5,6 +5,7 @@ import { Icon } from '../components/icons'
 import { Tip } from '../ui'
 import { isManaged, useManaged } from '../lib/managed'
 import { t } from '../../../shared/i18n'
+import { forPlatform } from '../../../shared/platformWords'
 
 /** One settings row: label and at most one sentence on the left, control on the right. */
 export function SettingRow({ label, desc, block, setting, children }: {
@@ -17,6 +18,8 @@ export function SettingRow({ label, desc, block, setting, children }: {
   children?: ReactNode | ((id: string) => ReactNode)
 }) {
   const id = useId()
+  label = forPlatform(label)
+  if (desc) desc = forPlatform(desc)
   const app = useAppOptional()
   const entry = setting ? settingsEntry(setting) : undefined
   // Reset to default: only while the value differs, and only for a row with a settings key and a known default (defaultsDiff decides).

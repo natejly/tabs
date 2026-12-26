@@ -69,7 +69,7 @@ export interface McpServer {
   /** Owner switch (owner-only route): believe the server's `readOnlyHint: true`. Absent = false. */
   trustHints?: boolean
   lastConnectedAt?: number
-  /** Owning plugin (`pkg:<id>`) when a package declared this server: managed under Engines & Macs (Dev mode), not removable here. */
+  /** Owning plugin (`pkg:<id>`) when a package declared this server: managed under Engines & plugins (Dev mode), not removable here. */
   source?: string
   /** Connected through (or adopted into) an integrations catalog entry: opaque data here. Its host is held to the same public-host and no-redirect rule as a package server, and it is never auto-enabled on Bots. */
   integration?: { id: string; variant?: string; v: number }

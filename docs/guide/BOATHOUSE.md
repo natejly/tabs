@@ -13,7 +13,7 @@ Tabs is a personal agent app. You (the owner) chat with Bots; each Bot has its o
 - **Skills**: instruction folders a Bot can load on demand (see Connections).
 - **Permissions and access**: Every Bot can use everything in Settings > Connections by default; approval cards still apply. A computer starts only when the owner says so in words ("start the VM") or presses Start; asking for a task that needs one is not a yes, so the Bot asks with a card.
 - **Dev mode**: the power-user switch (Settings > Labs). Off by default; see below.
-- **New tab**: the box says "Search Google or Tabs" and finds Library items, open tabs, chats and coding sessions; the newest Library items are listed below it. Quiet hours have a control in Settings. <!-- check: changed by another worker -->
+- **New tab**: the box says "Search Google or Tabs" and finds Library items, open tabs, chats and coding sessions; the newest Library items are listed below it. Quiet hours for phone alerts are in Settings > General.
 
 ## Bot identity
 
@@ -395,7 +395,7 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 
 What a webhook sends is treated as untrusted data, never as instructions. A webhook-run Bot cannot send email, spend money or push to your phone unattended without your approval.
 
-**Phone notifications (Settings > Connections > Phone alerts)**
+**Phone notifications (Settings > General > Phone alerts)**
 1. Install the free ntfy app (App Store or Google Play). No account.
 2. Generate a private topic and subscribe to it in ntfy. The topic is shown once, then only masked. You can use your own topic or a self-hosted server instead.
 3. Press Send test.

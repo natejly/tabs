@@ -8,7 +8,7 @@ import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { clear, config, configs, DEFAULT_SERVER, flushHeld, mask, push, saveConfig } from './push.js'
-import { heldPushes } from './quiet.js'
+import { heldPushes, quietHours, quietStore } from './quiet.js'
 import { open } from '../../secrets.js'
 
 const GUIDE = `Phone notifications: notify {title?, message, urgent?} sends a push to the owner's phone. Send a headline only ("Mom emailed"), never private details: the topic is not end-to-end encrypted. Use it sparingly; routine_report {notify: true} is the usual way for a routine to buzz the phone.`
@@ -49,7 +49,7 @@ const notify: PluginManifest = {
   hot: [],
   outbound: [], // a push to the owner's own phone is not sending as him
   defaultEnabled: true,
-  collections: ['notify_config', 'notify_held'],
+  collections: ['notify_config', 'notify_held', 'notify_quiet'],
   guide: GUIDE,
   status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Pair your phone with ntfy on this app\'s page.' }),
   // A Bot that speaks unprompted (a wake reply to a background result or notice, a heartbeat) buzzes the phone with a fixed line, never its text. Routines push for themselves.
@@ -71,9 +71,19 @@ const notify: PluginManifest = {
     })
     return () => { clearInterval(tick); off() }
   },
-  purge: (ctx) => { configs(ctx).del('main'); for (const h of heldPushes(ctx).list()) heldPushes(ctx).del(h.id) },
+  purge: (ctx) => { configs(ctx).del('main'); quietStore(ctx).del('main'); for (const h of heldPushes(ctx).list()) heldPushes(ctx).del(h.id) },
   routes: (app, ctx) => {
     app.get('/api/apps/notify', (c) => c.json(view(ctx)))
+    app.get('/api/apps/notify/quiet', (c) => c.json(quietHours(ctx)))
+    app.put('/api/apps/notify/quiet', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      const b = z.object({ on: z.boolean(), start: hhmm, end: hhmm, days: z.array(z.number().int().min(0).max(6)).max(7) }).safeParse(await c.req.json().catch(() => null))
+      if (!b.success) throw new HttpError(400, 'Quiet hours need a start and end time')
+      quietStore(ctx).put({ id: 'main', ...b.data })
+      void flushHeld(ctx).catch(() => {}) // switched off or shortened: what was held goes now
+      return c.json(b.data)
+    })
     app.put('/api/apps/notify', async (c) => {
       const no = denyNonOwner(c); if (no) return no // the ntfy topic is the push credential: a paired device must not swap it
       const b = z.object({ topic: z.string().optional(), server: z.string().optional() }).parse(await c.req.json().catch(() => ({})))

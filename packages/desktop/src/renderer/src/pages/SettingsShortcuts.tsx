@@ -30,7 +30,7 @@ export function ShortcutsPage() {
       </SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow setting="shortcuts.sidebar-key" label={t('Hide the sidebar')} desc={sidebarKeyLabel(isMac())} />
-      <SettingRow setting="shortcuts.recent-switcher" label={t('Ctrl+Tab switches by recent use')} desc={t('Ctrl+Tab lists your tabs by last visit and stays open while Ctrl is held. Off steps through them in strip order, as Chrome does. Ctrl+Alt+Tab always shows the list.')}>
+      <SettingRow setting="shortcuts.recent-switcher" label={t('Ctrl+Tab switches by recent use')} desc={t('Off steps through tabs in order.')}>
         <Switch checked={settings.recentSwitcher === true} label={t('Ctrl+Tab switches by recent use')} onChange={(v) => void patchSettings({ recentSwitcher: v })} />
       </SettingRow>
       <RuleEditor />
@@ -52,7 +52,8 @@ function RuleEditor() {
   const [jsonErr, setJsonErr] = useState<string | null>(null)
   const show = (k: string) => mac ? k.replace(/Mod\+?/, '⌘').replace(/Alt\+?/, '⌥').replace(/Shift\+?/, '⇧').replace(/Ctrl\+?/, '⌃') : k.replace('Mod', 'Ctrl')
   const save = (next: typeof rules) => void patchSettings({ keybindings: next })
-  const ids = REBINDABLE.filter((id) => { const t = q.trim().toLowerCase(); return !t || `${LABELS[id] ?? id} ${eff[id]?.key ?? ''} ${show(eff[id]?.key ?? '')}`.toLowerCase().includes(t) })
+  // A ⌃⌘ chord has no key elsewhere.
+  const ids = REBINDABLE.filter((id) => mac || !/Mod\+Ctrl|Ctrl\+Mod/.test(eff[id]?.key ?? '')).filter((id) => { const t = q.trim().toLowerCase(); return !t || `${LABELS[id] ?? id} ${eff[id]?.key ?? ''} ${show(eff[id]?.key ?? '')}`.toLowerCase().includes(t) })
   const applyJson = () => {
     try {
       const v = JSON.parse(json ?? '[]') as unknown
@@ -62,7 +63,7 @@ function RuleEditor() {
   }
   return (
     <>
-      <SettingRow setting="shortcuts.keybindings" label={t('Customize keybindings')} desc={t('Click a key, then press the new one. Esc or Unassign leaves it unbound. Menu bar items show the new key too.')}>
+      <SettingRow setting="shortcuts.keybindings" label={t('Customize keybindings')} desc={t('Click a key, then press the new one.')}>
         <Button type="button" variant="ghost" onClick={() => { setJsonErr(null); setJson(json === null ? JSON.stringify(rules, null, 2) : null) }}>{json === null ? t('Edit as JSON') : t('Close JSON')}</Button>
         {rules.length > 0 && <Button type="button" variant="ghost" onClick={() => save([])}>{t('Reset all')}</Button>}
       </SettingRow>
