@@ -1,5 +1,11 @@
 # Passkeys, Google sign-in and DRM spike (design row 0.3)
 
+> **2026-12-26: Tabs keeps new passkeys itself.** This works without Apple signing, on every platform. A site in one of the owner's Browser tabs asks, Tabs makes the key, seals it with the system keychain (`main/passkeys.ts`, `main/passkeysLogic.ts`) and signs with it after Touch ID or a PIN. The page side is `shared/passkeyPage.ts`, run by `preload/passkeys.ts`.
+>
+> - Bot tabs, tabs handed to a Bot, Private tabs and frames of another site never get a signature or a prompt.
+> - Passkeys already in iCloud, Chrome or on a phone still cannot be used here (the reasons below stand). The prompt offers "Open in Chrome" and "Use a security key" instead.
+> - Keys stay on this computer. Nothing syncs or backs them up, so the prompt tells the owner to keep another way to sign in.
+
 Written 2026-11-17 for `docs/browser-mode-design.md` row 0.3. This is a written spike. Nothing in the app changed.
 
 **Confidence labels.** *Checked* means I ran it in a dev Electron 45.3.4 (the build the repo pins in `packages/desktop/package.json`). *Sourced* means read in vendor docs or release notes and not run. *Unverified* means inferred or not found.

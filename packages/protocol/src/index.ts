@@ -2691,9 +2691,19 @@ export interface DesktopApi {
     clearSiteData(origin: string, profile?: string): Promise<void>
     /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
     clearCache(profile?: string): Promise<void>
-    /** Asks an open Browser tab whether Chromium offers a passkey platform authenticator (Touch ID needs a signed build). 'no-tab' when no https tab is open to ask. */
-    passkeyStatus(): Promise<'available' | 'unavailable' | 'unsupported' | 'no-tab'>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
+  }
+  /** Passkeys Tabs keeps itself (main/passkeys.ts). Keys never reach the renderer. */
+  passkeys?: {
+    list(): Promise<PasskeyInfo[]>
+    remove(id: string): Promise<void>
+    status(): Promise<PasskeyStatus>
+    /** Resolves with what is wrong, or null when it changed. */
+    changePin(old: string, next: string): Promise<string | null>
+    onAsk(cb: (e: PasskeyAsk) => void): () => void
+    onEnd(cb: (e: { id: string }) => void): () => void
+    /** Resolves with what is wrong (the prompt stays open), or null when it was taken. */
+    answer(id: string, reply: PasskeyReply): Promise<string | null>
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
   webProfiles?: {
@@ -3999,3 +4009,11 @@ export interface CloudSession {
   /** This computer already has a session continued from it. */
   here: boolean
 }
+
+/** A passkey as Settings lists it. */
+export interface PasskeyInfo { id: string; site: string; name: string; createdAt: number; usedAt?: number }
+export interface PasskeyStatus { ok: boolean; /** Linux without a keyring: the file is only lightly protected. */ weak: boolean; unlock: 'touchid' | 'pin'; pinSet: boolean }
+/** A site asked to make or use a passkey. `exists`: there is one already. `none`: a sign-in Tabs has no passkey for. */
+export interface PasskeyAsk { id: string; kind: 'create' | 'get' | 'exists' | 'none'; site: string; account: string; accounts: { id: string; name: string }[]; verify: 'touchid' | 'pin' | 'new-pin' | 'none'; weak: boolean; /** The page, for "Open in Chrome". */ url: string; /** The tab that asked: a tab nobody is looking at gets no prompt. */ guestId: number }
+/** `key`: use a security key instead. */
+export type PasskeyReply = { t: 'ok'; account?: string; pin?: string } | { t: 'key' | 'cancel'; account?: undefined; pin?: undefined }

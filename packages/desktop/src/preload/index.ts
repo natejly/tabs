@@ -128,7 +128,15 @@ const api: DesktopApi = {
     },
     clearSiteData: (origin, profile) => ipcRenderer.invoke('web:clearSiteData', origin, profile),
     clearCache: (profile) => ipcRenderer.invoke('web:clearCache', profile),
-    passkeyStatus: () => ipcRenderer.invoke('web:passkeyStatus'),
+  },
+  passkeys: {
+    list: () => ipcRenderer.invoke('passkeys:list'),
+    remove: (id) => ipcRenderer.invoke('passkeys:remove', id),
+    status: () => ipcRenderer.invoke('passkeys:status'),
+    changePin: (old, next) => ipcRenderer.invoke('passkeys:changePin', old, next),
+    onAsk: (cb) => sub('passkeys:ask', cb),
+    onEnd: (cb) => sub('passkeys:end', cb),
+    answer: (id, reply) => ipcRenderer.invoke('passkeys:answer', id, reply),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),
