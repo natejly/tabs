@@ -501,15 +501,16 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         options.stderr?.(`Codex: the message was not delivered: ${errMsg(e)}\n`)
         if (!turnId && !starting) result({ subtype: 'error_during_execution', error: `Codex did not take the message: ${errMsg(e).slice(0, 200)}` }) // no turn is open to end the runner's wait: it would read running until Stop
       }
-      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => startTurn(body)).then(sent, lost)
-      else await startTurn(body).then(sent, lost)
+      // `sent` goes in as the reply is read: after a result that is already in the same chunk, the runner would still count the message as queued and hold `running`
+      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }, undefined, sent).catch(() => startTurn(body, sent)).catch(lost)
+      else await startTurn(body, sent).catch(lost)
     }
   }
 
   /** `turn/start`, honouring a Stop that came while the request was in flight (the turn id is unknown then, so interrupt() could only note it). */
-  async function startTurn(body: ReturnType<typeof toCodexInput>): Promise<void> {
+  async function startTurn(body: ReturnType<typeof toCodexInput>, onOk?: () => void): Promise<void> {
     starting = true; stopRequested = false
-    try { open((await rpc!.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id) } finally { starting = false }
+    try { open((await rpc!.request<{ turn: { id: string } }>('turn/start', turnParams(body), undefined, onOk)).turn.id) } finally { starting = false }
     if (stopRequested) { stopRequested = false; await interrupt() }
   }
 

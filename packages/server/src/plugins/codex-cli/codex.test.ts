@@ -1359,6 +1359,15 @@ t('a steer Codex rejects falls back to a new turn with the words; the bubble sti
   assert.ok(!lines().some((l) => l.steer !== undefined))
 })
 
+// Codex's reply and the whole turn it starts can be one chunk (INSTANT): the echo must still come before the result, or the runner holds `running` for the steer grace (30 s).
+t('a message that starts a turn which finishes in the same chunk: the session reads idle at once, not after the steer grace', async (x) => {
+  const id = await x.start({ prompt: 'HOLD NOSTEER this one' })
+  await running(x, id, 'HOLD')
+  await steer(x.ctx, id, 'INSTANT also do Z', 'next')
+  await waitFor(() => x.get(id).state === 'idle', 5000).catch((e) => { throw new Error(`${e.message}: ${x.get(id).state} ${x.get(id).lastText}`) })
+  assert.equal(sentCount(x, id), 1)
+})
+
 t('a Bot message and a goal while a Codex turn runs are still held; they go out after the turn', async (x) => {
   const id = await x.start({ prompt: 'HOLD this one' })
   await running(x, id, 'HOLD')
