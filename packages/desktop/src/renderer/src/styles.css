@@ -3199,6 +3199,7 @@ html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]
 .wf-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s-2); }
 .wf-row { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); }
 .wf-row.on { border-color: var(--accent); }
+.wf-list > .wf-row, .wf-steps > .wf-step { align-items: stretch; } /* .list > li centers, and these are columns */
 .wf-pane { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--surface-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); min-width: 0; }
 .wf-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s-2); }
 .wf-step { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-2); border-top: var(--hairline) solid var(--border); }

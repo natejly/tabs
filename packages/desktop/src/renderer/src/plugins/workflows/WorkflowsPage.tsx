@@ -26,7 +26,7 @@ export function WorkflowsPage({ onBack }: { onBack(): void }) {
   const [servers, setServers] = useState<WorkflowServer[]>([])
   const [server, setServer] = useState('this')
   const [reasonFor, setReasonFor] = useState<string | null>(null)
-  const reasonEl = useRef<HTMLInputElement | null>(null)
+  const reasonEl = useRef<HTMLInputElement | null>(null), paneReason = useRef<HTMLInputElement | null>(null) // the open run is answered in the pane, any other in its row
   const [view, setView] = useState<WorkflowsView | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [f, setF] = useState<Filters>(NO_FILTERS)
@@ -80,8 +80,8 @@ export function WorkflowsPage({ onBack }: { onBack(): void }) {
     if (!k) return
     if (k.act === 'move') { const i = Math.max(0, ids.indexOf(sel ?? '')) + (sel ? k.by : 0); setSel(ids[Math.min(Math.max(i, 0), ids.length - 1)] ?? null) }
     else if (k.act === 'pick') { const o = cur?.waiting?.options?.[k.n - 1]; if (o) setPick(o) }
-    else if (k.act === 'answer') { if (cur && pick && needKind(cur) === 'question') answer(cur, pick, reasonText.current) }
-    else if (k.act === 'reason') { const what = reasonTarget(cur); if (what === 'resume') resume(cur!); else if (what === 'reason') { setReasonFor(cur!.id); setTimeout(() => reasonEl.current?.focus(), 0) } else return }
+    else if (k.act === 'answer') { if (cur && pick && needKind(cur) === 'question') answer(cur, pick, cur.id === openId ? paneReason.current?.value : reasonText.current) }
+    else if (k.act === 'reason') { const what = reasonTarget(cur); if (what === 'resume') resume(cur!); else if (what === 'reason' && cur!.id === openId) paneReason.current?.focus(); else if (what === 'reason') { setReasonFor(cur!.id); setTimeout(() => reasonEl.current?.focus(), 0) } else return }
     else if (k.act === 'link') { const u = cur && linkOf(cur); if (u) void window.desktop.openExternal?.(u) }
     else if (k.act === 'open') { if (cur) setOpenId(cur.id) }
     else if (k.act === 'filter') search.current?.focus()
@@ -110,34 +110,33 @@ export function WorkflowsPage({ onBack }: { onBack(): void }) {
             <Select label={t('Server')} value={server} options={[...servers.map((s) => ({ value: s.id, label: s.self ? t('This server') : `${s.label}${s.online ? '' : t(' (offline)')}` })), ...(servers.length > 1 ? [{ value: 'all', label: t('All servers') }] : [])]} onChange={setServer} />
             <Switch checked={f.skipped} label={t('Show skipped runs')} showLabel onChange={(v) => setF({ ...f, skipped: v })} />
           </div>
-          <p className="hint">{t('J and K move, 1 to 9 pick an answer and Enter sends it, R answers with a reason (on a failed or paused run it resumes), L opens the linked page, O opens the run, / filters.')}</p>
           <div className={openId ? 'wf-body open' : 'wf-body'}>
-            <ul className="list wf-list" role="listbox" aria-label={tab === 'needs' ? t('Needs you') : t('All runs')} tabIndex={0}>
+            <ul className="list wf-list" role="listbox" aria-keyshortcuts="J K O L R" aria-label={tab === 'needs' ? t('Needs you') : t('All runs')} tabIndex={0}>
               {runs && shown.length === 0 && <li className="hint">{tab === 'needs' ? t('Nothing needs you.') : t('No runs match.')}</li>}
               {shown.map((r) => {
-                const nk = needKind(r), s = STATUS[r.status], on = r.id === sel
+                const nk = needKind(r), s = STATUS[r.status], on = r.id === sel, inPane = r.id === openId && !!detail
                 return (
                   <li key={r.id} role="option" aria-selected={on} className={on ? 'wf-row on' : 'wf-row'} onClick={() => { setSel(r.id); setOpenId(r.id) }}>
                     <Row><strong className="wg-title truncate grow">{r.title ?? r.workflow}</strong>{nk ? <Chip tone="warn">{KIND_LABEL[nk]}</Chip> : <Chip tone={s.tone}>{s.label}</Chip>}</Row>
                     <Meta>{r.server && server === 'all' ? `${r.server.label} · ` : ''}{r.workflow} v{r.version} · {when(r.startedAt)}{r.subject ? ` · ${r.subject}` : ''}</Meta>
-                    {nk === 'question' && r.waiting && (
+                    {nk === 'question' && r.waiting && !inPane && (
                       <>
                         <Meta>{r.waiting.text}</Meta>
                         {reasonFor === r.id && <input ref={reasonEl} className="input" aria-label={t('Reason (optional)')} placeholder={t('Reason, then press Enter to send the picked answer')} maxLength={500} onClick={(e) => e.stopPropagation()} onChange={(e) => { reasonText.current = e.target.value }} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && pick) answer(r, pick, reasonText.current); if (e.key === 'Escape') { setReasonFor(null); root.current?.focus() } }} />}
                         <div className="wg-actions">
                           {!r.waiting.options?.length && <FreeAnswer disabled={busy} onSend={(c) => answer(r, c, reasonFor === r.id ? reasonText.current : undefined)} />}
-                          {(r.waiting.options ?? []).map((o, i) => <Button key={o} size="sm" variant={on && pick === o ? 'primary' : undefined} disabled={busy} onClick={(e) => { e.stopPropagation(); answer(r, o, reasonFor === r.id ? reasonText.current : undefined) }}>{`${i + 1}  ${o}`}</Button>)}
+                          {(r.waiting.options ?? []).map((o, i) => <Button key={o} size="sm" variant={on && pick === o ? 'primary' : undefined} tip={t('Answer {o}', { o })} shortcut={`${i + 1} ↵`} disabled={busy} onClick={(e) => { e.stopPropagation(); answer(r, o, reasonFor === r.id ? reasonText.current : undefined) }}>{`${i + 1}  ${o}`}</Button>)}
                           <Button size="sm" variant="ghost" disabled={busy} onClick={(e) => { e.stopPropagation(); answer(r, null) }}>{t('Withdraw')}</Button>
                         </div>
                       </>
                     )}
-                    {r.error && (nk === 'failed' || nk === 'paused') && <Meta>{r.error}</Meta>}
-                    {(nk === 'failed' || nk === 'paused') && <div className="wg-actions"><Button size="sm" variant="primary" disabled={busy} onClick={(e) => { e.stopPropagation(); resume(r) }}>{t('Resume')}</Button></div>}
+                    {r.error && !inPane && (nk === 'failed' || nk === 'paused') && <Meta>{r.error}</Meta>}
+                    {!inPane && (nk === 'failed' || nk === 'paused') && <div className="wg-actions"><Button size="sm" variant="primary" tip={t('Resume')} shortcut="R" disabled={busy} onClick={(e) => { e.stopPropagation(); resume(r) }}>{t('Resume')}</Button></div>}
                   </li>
                 )
               })}
             </ul>
-            {openId && detail && <RunPane run={detail} busy={busy} onResume={() => resume(detail)} onCancel={() => cancel(detail)} onClose={() => setOpenId(null)} onAnswer={(c, why) => answer(detail, c, why)} onOpenTab={() => openTab(detail)} access={detail.server && detail.server.id !== 'this' ? undefined : { value: view?.modes[detail.workflow] ?? 'ask', onChange: (m) => setMode(detail.workflow, m) }} />}
+            {openId && detail && <RunPane run={detail} busy={busy} onResume={() => resume(detail)} onCancel={() => cancel(detail)} onClose={() => setOpenId(null)} onAnswer={(c, why) => answer(detail, c, why)} onOpenTab={() => openTab(detail)} pick={detail.id === sel ? pick : null} reasonRef={(el) => { paneReason.current = el }} access={detail.server && detail.server.id !== 'this' ? undefined : { value: view?.modes[detail.workflow] ?? 'ask', onChange: (m) => setMode(detail.workflow, m) }} />}
           </div>
         </>
       )}

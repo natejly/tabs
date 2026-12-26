@@ -483,7 +483,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       )}
       {/* One quiet line, not tucked in the disclosure: why this card asked (outside content, Auto check down, ...). */}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
-      {pending && !request && <div className="approval-hint">{rich('From the message box: Tab or <k>{keys}</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> }, { keys: isMac() ? '⇧⌘A' : 'Ctrl+Shift+A' })}</div>}
+      {pending && !request && <div className="approval-hint approval-jump">{rich('From the message box: Tab or <k>{keys}</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> }, { keys: isMac() ? '⇧⌘A' : 'Ctrl+Shift+A' })}</div>}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">{t('Expires in {v0}', { v0: formatCountdown(Math.max(0, remaining)) })}</div>
