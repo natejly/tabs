@@ -1,12 +1,13 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test, SHOWN_CHAT } from '../fixtures'
+import { shotsDir } from '../shots'
 import { openNewTab, openSessions, setLayout } from '../stage'
 
 // Coding tab polish: ⌘T has no Bookmarks and ends with Start coding session; no floating Pinned card on canvases; the Sessions panel reads "Coding";
 // the session's model, branch and cost sit in the composer bar; Details is open by default in a wide window (closed in a narrow one) and has no Open in Cursor.
 // The session and its routes are STUBBED (as feat-cc-details-panel.spec.ts); the canvas comes from the fake provider.
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/coding-polish'
+const SHOTS = shotsDir('coding-polish')
 const TSX = `import { Section, Table } from 'boathouse/canvas'
 export default function Canvas() {
   return <Section id="s1" title="Venue shortlist"><Table columns={['Venue', 'Capacity']} rows={[['Lakehouse', 40], ['Mill Hall', 60]]} /></Section>
@@ -16,7 +17,6 @@ const tag = (size: { width: number }, theme: string) => `${size.width < 1000 ? '
 
 test('New tab: no Bookmarks or Favorites, Start coding session a tile above the cards, and it opens the Coding tab; a pinned canvas has no floating card', async ({ page, env, boot, theme, size }, info) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
@@ -105,7 +105,6 @@ for (const state of ['idle', 'running'] as const) {
   test(`session tab (${state}): model, branch and cost in the composer bar, Details by window width, no Open in Cursor, tab titled Coding`, async ({ page, env, theme, size }, info) => {
     test.setTimeout(120_000)
     info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
-    mkdirSync(SHOTS, { recursive: true })
     const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
     await stubSession(page, env.throwaway, agents.find((a) => a.id === env.throwaway)!.currentSessionId, state)
     await page.evaluate(() => localStorage.removeItem('boathouse.cc.details'))

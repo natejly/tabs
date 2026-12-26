@@ -323,7 +323,7 @@ export function ChatStage() {
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.ids.includes(s.current)) return
         if ((e.target as HTMLElement | null)?.closest?.('.ct[data-esc-turn]') || document.querySelector(`[data-tab="${CSS.escape(s.current)}"] .ct[data-esc-turn]`)) return // a running coding tab: Esc interrupts its turn first (its own handler); a second Esc, once idle, leaves the split
-        if ((e.target as HTMLElement | null)?.closest?.('.ntp, [data-own-esc]')) return // the New tab's field: Esc clears it, then closes the tab (its own rule); an empty pane's launcher also hands the keyboard back
+        if ((e.target as HTMLElement | null)?.closest?.('.ntp-tab, [data-own-esc]')) return // the New tab's field: Esc clears it, then closes the tab (its own rule); an empty pane's launcher also hands the keyboard back
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return // an open popover (or an overlay that closes itself) owns Escape even when focus has left it
         const from = e.target as HTMLElement | null
         if (from && s.split.ids.some((id) => { const i = itemOf(s, id); return !!i && !!tabKindOf(i.kind)?.escBack?.(i, from) })) { e.preventDefault(); return } // the pane beside hands the keyboard back first

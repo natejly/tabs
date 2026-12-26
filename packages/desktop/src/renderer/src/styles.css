@@ -572,7 +572,8 @@ html [data-sileo-viewport] [data-sileo-description] { display: flex; flex-wrap: 
 .row-dot { position: absolute; left: 6px; top: 6px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
 .row-dot.error { background: var(--bad); }
 .row-dot.needs { background: var(--warn); }
-.row-dot.running { background: var(--st-working); animation: dot-pulse 1.4s ease-in-out infinite; }
+.row-dot.running { background: var(--st-working); }
+.row-dot.running, .ntp-dot[data-tone='run'] { animation: dot-pulse 1.4s ease-in-out infinite; }
 .row-dot.unread { background: var(--accent); }
 [data-offline] .row-dot.running { animation: none; background: var(--st-idle); opacity: 0.5; }
 /* Long names fade out at the edge instead of an ellipsis. */

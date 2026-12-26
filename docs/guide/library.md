@@ -2,7 +2,7 @@
 
 [Guide](README.md) · Previous: [automations](automations.md) · Next: [linking computers](linked-computers.md)
 
-Everything Bots made and everything you uploaded: documents, canvases, files and delivered work. Open it with Ctrl+Shift+E, the sidebar button, or **Library** on the New tab.
+Everything Bots made and everything you uploaded: documents, canvases, files and delivered work. Open it with Ctrl+Shift+E, the sidebar button, or **Show all** beside Library on the New tab.
 
 - **This Bot** or **All Bots**, **New note**, **New folder**, **Upload** (or drop files).
 - Each Bot's files are a real folder, `~/.boathouse/bots/<Bot id>/files/`. Edit them in any editor; Tabs notices and keeps versions.

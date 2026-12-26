@@ -34,12 +34,10 @@ test('Library on the New tab: newest six with kind and age, opens in this tab, S
   await load(page, env)
   await expect(box(page)).toHaveAttribute('placeholder', 'Search Google or Tabs')
   await expect(ntp(page).getByTestId('bookmarks-bar')).toHaveCount(0)
-  expect(await ntp(page).evaluate((e) => e.firstElementChild!.className)).toBe('ntp-col') // nothing above the face and the box
   await expect(items(page)).toHaveCount(6)
   await expect(items(page).first()).toContainText('zq newest plan')
   await expect(items(page).first()).toContainText('Note · ')
   await expect(items(page).nth(1)).toContainText('Image · ')
-  await expect(items(page).first()).toBeInViewport()
   await page.screenshot({ path: shotPath('feat-newtab-library', `${size.width}-${theme}.png`) })
 
   const tabs = page.locator('.top-rail .bs-tab'), n = await tabs.count()
@@ -49,7 +47,7 @@ test('Library on the New tab: newest six with kind and age, opens in this tab, S
   await expect(page.locator('.top-rail .bs-tab.on')).toContainText('zq-photo')
 
   await openNewTab(page)
-  await ntp(page).getByTestId('ntp-show-all').click()
+  await ntp(page).getByTestId('ntp-more-library').click()
   await expect(page.locator(PANEL).getByRole('region', { name: 'Library', exact: true })).toBeVisible()
 })
 

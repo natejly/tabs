@@ -64,7 +64,6 @@
 .wtb-drive { flex: none; display: flex; align-items: center; gap: var(--s-2); max-width: 280px; padding: 0 var(--s-1) 0 var(--s-2); height: 32px; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); font-size: var(--t-13); font-weight: 400; }
 .wtb-drive-t { min-width: 0; }
 @container (max-width: 560px) { .wtb-agent-t { display: none; } .wtb-drive-t { display: none; } }
-.ntp-col > .ab { margin-bottom: var(--s-4); }
 
 /* An HTML file shown as a page: a read-only chip with the file's name stands where the address is (WebToolbar `file`). */
 .wtb-file { flex: 1; min-width: 72px; height: 34px; margin: 0 var(--s-1); display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-2); border-radius: var(--radius-full); background: var(--surface-hover); box-sizing: border-box; }

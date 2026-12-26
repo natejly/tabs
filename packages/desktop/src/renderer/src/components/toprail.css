@@ -118,3 +118,14 @@ html:not([data-mac]):not([data-rail-hidden]) .app:has(.top-rail:is([data-layout=
 .native-fs .top-rail .bs-tab .bs-body { position: relative; }
 .native-fs .top-rail .bs-tab .bs-body::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; }
 .native-fs .top-rail :is(.bs-scroll, .bs-bot-list) .bs-tab > .bs-hit { top: -10px; }
+
+/* ---- The chat runs to the window's top ----
+   The Bot's chat pane starts behind the window row (40px), so its text scrolls to the window's edge; the pill and the row's buttons float over it on the panel's own surface. The Stage beside it, a site, a crew's own header, a banner above the chat, the
+   Full window and the narrow drawer keep the row above them. .main stops clipping here, so each column rounds its own corners. */
+.app:not([data-site]) .main:not(:has(> .banner:not(.halted-banner))):has(.cs-chat:not(.strip, .over, [hidden])):not(:has(.cs-chat .chat-bar)) {
+  overflow: visible;
+  .cs-chat { --row-over: 40px; margin-top: calc(-1 * var(--row-over)); background: var(--bg); border-radius: var(--radius-panel); overflow: hidden; }
+  .chat-stage[data-stage='on'] .stage { border-radius: var(--radius-panel); overflow: hidden; }
+  .cs-chat .transcript.transcript { padding-top: calc(var(--row-over) + var(--s-4)); scroll-padding-top: calc(var(--row-over) + var(--s-4)); }
+}
+.top-rail[data-layout='hidden'] .tr-right { height: auto; padding: 0; background: var(--bg); border-radius: var(--radius-md); }

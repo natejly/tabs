@@ -2,7 +2,7 @@
 
 [Guide](README.md) · Previous: [importing](import-chrome.md) · Next: [the Bot's computer](computer.md)
 
-Press Ctrl+Shift+C, or **Coding** on the New tab. Choose a folder and computer, an agent (Claude Code, Codex and others), a permission level, and say what to build. A Bot can also start sessions for you.
+Press Ctrl+Shift+C, or **Show all** beside Coding sessions on the New tab. Choose a folder and computer, an agent (Claude Code, Codex and others), a permission level, and say what to build. A Bot can also start sessions for you.
 
 - **Permission levels**: Supervised, Auto-accept edits, Auto, Full access. Full access turns off the cards for that session; see [permissions](permissions.md). Set the default for new sessions in **Settings > Connections > Claude Code**.
 - **Worktrees** keep a session apart from your checkout. `.worktreeinclude` copies ignored files such as `.env` into a new one, project commands need your approval first, and each gets its own `TABS_PORT`.

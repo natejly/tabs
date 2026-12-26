@@ -5,15 +5,16 @@ import { ProviderLogo } from '../../../components/ProviderLogo'
 import { useApp } from '../../../context'
 import { Button, Popover } from '../../../ui'
 import { pickerSections, stepEngine, type PickerEngine, type PickerModel } from './modelPickerModel'
+import { modelRows } from '../modelNames'
 import { t } from '../../../../../shared/i18n'
 
 export type { PickerModel } from './modelPickerModel'
 const mac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
 
 /**
- * The coding session's model picker: a provider list down the left (every coding engine with its sign-in state), then a search box over the shown provider's models (name or id), Favorites first,
- * older models folded under Legacy. Cmd/Ctrl+1..9 takes a row, arrows and Enter pick, and Cmd/Ctrl+Shift+Up and Down switch provider (appChords modelprev and modelnext). Per row of this session's own engine: a favorite star,
- * reorder arrows for favorites and a hide button. Another provider's models can be picked only while the thread has no first message (`canChangeProvider`): the session then moves to it with Continue on.
+ * The coding session's model picker: a search box over one list of models (name or id), Favorites first, older ones folded under Legacy. No harness is shown or chosen: this session's models lead, and
+ * until the thread's first message (`canChangeProvider`) the models of every other engine that can run follow; picking one moves the session there with Continue on. Cmd/Ctrl+1..9 takes a row, arrows and Enter pick,
+ * and Cmd/Ctrl+Shift+Up and Down jump to the previous or next engine's first model (appChords modelprev and modelnext). Per row of this session's own engine: a favorite star, reorder arrows for favorites and a hide button.
  */
 export function ModelPicker({ anchor, models, current, engine, engines, canChangeProvider, onPick, onPickOther, onClose, onFavorite, onMove, onHide }: {
   anchor: RefObject<HTMLElement | null>
@@ -34,21 +35,18 @@ export function ModelPicker({ anchor, models, current, engine, engines, canChang
   const { settings } = useApp()
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
-  const [shownId, setShownId] = useState(engine)
   const [legacyOpen, setLegacyOpen] = useState(false)
   const list = useRef<HTMLDivElement>(null)
-  const own = shownId === engine
-  const rail = useMemo(() => (engines.some((e) => e.id === engine) ? engines : [{ id: engine, label: engine, ready: true, models: [] }, ...engines]), [engines, engine])
-  const rows: PickerModel[] = useMemo(() => (own ? models : (rail.find((e) => e.id === shownId)?.models ?? []).map((m) => ({ id: m.id, label: m.label, fav: false }))), [own, models, rail, shownId])
-  const sec = useMemo(() => pickerSections(rows, q, own ? current : undefined), [rows, q, own, current])
+  const rows: PickerModel[] = useMemo(() => {
+    const mine = engines.find((e) => e.id === engine) ?? { id: engine, label: engine }
+    const all = modelRows([{ ...mine, ready: true, models }, ...(canChangeProvider ? engines.filter((e) => e.id !== engine) : [])], engine)
+    return all.map((m) => ({ id: m.id, label: m.name, engine: m.engine, fav: m.engine === engine && !!models.find((x) => x.id === m.id)?.fav, ...(m.via ? { via: m.via } : {}) }))
+  }, [models, engines, engine, canChangeProvider])
+  const sec = useMemo(() => pickerSections(rows, q, current), [rows, q, current])
   const shown = [...sec.main, ...(legacyOpen ? sec.legacy : [])]
   const favs = shown.filter((m) => m.fav)
-  const shownEng = rail.find((e) => e.id === shownId)
-  const locked = !own && (!canChangeProvider || !shownEng?.ready) // another provider's model is only a pick before the thread starts, and only if it is signed in
-  const lockWhy = !shownEng?.ready ? (shownEng?.hint ?? 'Not signed in') : 'A thread keeps its provider after its first message. Use Continue on… to carry the work over.'
-  useEffect(() => { setAt(0) }, [shownId])
-  const take = (m: PickerModel | undefined) => { if (!m || locked) return; if (own) onPick(m.id); else onPickOther(shownId, m.id); onClose() }
-  const step = (dir: -1 | 1) => { setShownId((id) => stepEngine(rail.map((e) => e.id), id, dir)); setQ('') }
+  const take = (m: PickerModel | undefined) => { if (!m) return; if (m.engine === engine) onPick(m.id); else onPickOther(m.engine!, m.id); onClose() }
+  const step = (dir: -1 | 1) => { const ids = [...new Set(shown.map((m) => m.engine!))], to = stepEngine(ids, shown[at]?.engine ?? engine, dir); setAt(Math.max(shown.findIndex((m) => m.engine === to), 0)) }
   const key = (e: KeyboardEvent) => {
     const chord = chordOf(e.nativeEvent, mac), rules = effective(settings.keybindings ?? [])
     if (chord && chord === rules.modelprev?.key) { e.preventDefault(); e.stopPropagation(); step(-1); return }
@@ -57,10 +55,12 @@ export function ModelPicker({ anchor, models, current, engine, engines, canChang
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.min(Math.max(i + (e.key === 'ArrowDown' ? 1 : -1), 0), shown.length - 1)) }
     else if (e.key === 'Enter') { const m = shown[at]; if (m) { e.preventDefault(); take(m) } }
   }
-  const row = (m: PickerModel, i: number) => (
-    <div key={m.id} role="option" aria-selected={own && m.id === current} aria-disabled={locked || undefined} title={locked ? lockWhy : undefined} data-active={i === at || undefined} className="ui-menu-item ct-picker-row" onMouseEnter={() => setAt(i)} onClick={() => take(m)}>
-      <span className="ui-menu-label truncate">{m.label}{m.id !== m.label && m.id !== 'default' && <span className="ct-picker-id"> {m.id}</span>}</span>
-      {own && m.id === current && <span className="ct-picker-now">{t('Current')}</span>}
+  const row = (m: PickerModel, i: number) => {
+    const own = m.engine === engine, now = own && m.id === current
+    return <div key={`${m.engine}:${m.id}`} role="option" aria-selected={now} data-engine={m.engine} data-active={i === at || undefined} className="ui-menu-item ct-picker-row" onMouseEnter={() => setAt(i)} onClick={() => take(m)}>
+      <ProviderLogo model={m.id} engine={m.engine!} size={16} fallback={<Icon name="code" size={16} />} />
+      <span className="ui-menu-label truncate">{m.label}{m.via && <span className="ct-picker-id"> {t('via {engine}', { engine: m.via })}</span>}</span>
+      {now && <span className="ct-picker-now">{t('Current')}</span>}
       {own && <span className="ct-picker-acts" onClick={(e) => e.stopPropagation()}>
         {m.fav && !q && <Button variant="ghost" size="sm" aria-label={`Move ${m.label} up`} disabled={m === favs[0]} onClick={() => onMove(m.id, -1)}>↑</Button>}
         {m.fav && !q && <Button variant="ghost" size="sm" aria-label={`Move ${m.label} down`} disabled={m === favs[favs.length - 1]} onClick={() => onMove(m.id, 1)}>↓</Button>}
@@ -69,21 +69,11 @@ export function ModelPicker({ anchor, models, current, engine, engines, canChang
       </span>}
       {i < 9 && <kbd className="ui-kbd">{(mac ? '⌘' : 'Ctrl+') + (i + 1)}</kbd>}
     </div>
-  )
+  }
   return (
-    <Popover anchor={anchor} onClose={onClose} side="top" align="end" role="dialog" label={t('Choose the model')} className="ct-picker ct-picker-wide" onKeyDown={key}>
-      <div className="ct-picker-rail" role="group" aria-label={t('Providers')} data-testid="ct-picker-rail">
-        {rail.map((e) => (
-          <Button key={e.id} variant="ghost" size="sm" className={`ct-picker-prov${e.id === shownId ? ' on' : ''}`} aria-pressed={e.id === shownId} aria-label={`${e.label}${e.ready ? '' : `, ${e.hint ?? 'not signed in'}`}`} title={e.ready ? e.label : (e.hint ?? t('Not signed in'))} onClick={() => { setShownId(e.id); setQ('') }}>
-            <ProviderLogo model={undefined} engine={e.id} size={16} fallback={<Icon name="code" size={16} />} />
-            <span className="truncate">{e.label}</span>
-            <span className={`ct-picker-dot${e.ready ? ' ok' : ''}`} aria-hidden="true" />
-          </Button>
-        ))}
-      </div>
+    <Popover anchor={anchor} onClose={onClose} side="top" align="end" role="dialog" label={t('Choose the model')} className="ct-picker" onKeyDown={key}>
       <div className="ct-picker-main">
         <input className="ct-picker-q" data-autofocus type="search" role="combobox" aria-expanded="true" aria-controls="ct-picker-list" aria-label={t('Search models')} placeholder={t('Search models')} value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} />
-        {!own && <p className="ct-picker-note" role="status">{shownEng?.ready ? (canChangeProvider ? `Picking one moves this session to ${shownEng.label}.` : lockWhy) : `${shownEng?.label ?? ''}: ${shownEng?.hint ?? 'not signed in'}`}</p>}
         <div ref={list} id="ct-picker-list" role="listbox" aria-label={t('Models')} className="ct-picker-list">
           {sec.main.map((m, i) => row(m, i))}
           {sec.legacy.length > 0 && <Button variant="ghost" size="sm" className="ct-picker-fold" aria-expanded={legacyOpen} onClick={() => setLegacyOpen((o) => !o)}>{t('Legacy ({length})', { length: sec.legacy.length })}</Button>}

@@ -12,6 +12,10 @@
     mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px)));
   }
 }
+@media not (prefers-reduced-transparency: reduce) {
+  /* the fade ends where the first message rests (--row-over and --s-4), so text at rest stays clear; one as tall as a header this chat no longer has dimmed it */
+  html.glass:not(.glass-solid) .cs-chat:not(:has(.chat-bar)) .chat[data-focused] .transcript.transcript { --edge-top: var(--s-4); --edge: calc(var(--row-over, var(--s-6)) + var(--s-4)); }
+}
 html.glass .chat:has(.chat-bar) .transcript.transcript, html.glass .chat:has(.chat-head) .transcript.transcript { padding-top: calc(var(--g-h-bar) + var(--g-inset) + 12px); scroll-padding-top: calc(var(--g-h-bar) + var(--g-inset) + 12px); }
 html.glass .chat .transcript.transcript { padding-bottom: calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 24px); scroll-padding-bottom: calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 24px); }
 html.glass .chat .composer-wrap { z-index: 6; padding-bottom: var(--g-dock-inset); }

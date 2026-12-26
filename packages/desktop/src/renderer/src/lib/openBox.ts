@@ -35,7 +35,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Chats' | 'Sessions' | 'Computer' | 'Servers' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct; /** The short name under its icon where the row is drawn as a tile (the label stays its full name). */ tile?: string; /** One of the owner's own shortcuts. */ mine?: true }
+export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Chats' | 'Sessions' | 'Computer' | 'Servers' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** Colours the right-hand word: ok, warn, bad or info. */ tone?: string; /** A coding session's status dot: its tone, `run` while it works, or `idle`. */ dot?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct; }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -50,7 +50,7 @@ export function pagesOf(items: StageItem[], urlOf: (ref: string) => string): OPa
 }
 
 /** A coding or terminal session of the selected Bot: a `cli` task, or a coding terminal with no task. */
-export interface BoxSession { id: string; botId: string; title: string; status: SessionStatus; /** A coding terminal that is not a coding-agent task. */ terminal?: boolean; startedAt: number; /** The repo or folder it works in. */ repo?: string }
+export interface BoxSession { id: string; botId: string; title: string; status: SessionStatus; /** A coding terminal that is not a coding-agent task. */ terminal?: boolean; startedAt: number; /** The repo or folder it works in. */ repo?: string; /** Its state in a word, when it has one to tell. */ pill?: { label: string; tone?: string }; /** Its status dot (BoxRow `dot`). */ dot?: string; /** Its place on the empty New tab, lowest first; absent: found by typing only. */ rank?: number; /** Its Bot is another computer's, not one of this app's: the main Bot's page shows it. */ away?: boolean }
 /** The selected Bot's computer: its screen (when it has a box), and its sessions. */
 /** A listening local server: its port, process name and folder. `ours` is a terminal or agent of this app. */
 export interface LocalServer { port: number; pid: number; name: string; cwd?: string; ours: boolean }
@@ -90,8 +90,6 @@ export interface BoxSource {
   home: { bookmarks: OwnerSite[]; recent: OwnerSite[] }
   /** The Bot's most visited sites (main/chromeOwner top, filed by the Bot's own tabs): the tiles on the New tab. */
   top?: OwnerSite[]
-  /** The New tab's site tiles: the owner's shortcuts, then the most visited (lib/ntpShortcuts.ts). */
-  shortcuts?: (OwnerSite & { mine?: true })[]
   /** The main Bot's New tab is the owner's own browser: history, bookmarks and open pages match there as in any browser. */
   own?: boolean
   /** Whether the Library has answered yet. Given, the empty New tab keeps the Library's place while it waits and says so when there is nothing. */
@@ -151,6 +149,9 @@ const remoteRow = (v: RemoteServer): BoxRow => ({ id: `remote-${v.peer}-${v.port
 const termRow = (): BoxRow => ({ id: 'newterm', group: 'Computer', kind: 'terminal', hint: 'Terminal', label: 'New terminal', sub: 'A shell in your home folder', act: { do: 'terminal' } })
 const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s computer`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
 const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', ico: s.terminal ? undefined : s.status === 'running' ? 'spinner' : s.status === 'done' ? 'check' : s.status === 'failed' ? 'x' : undefined, label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), age: s.status === 'running' ? 'Running' : `${STATUS_WORD[s.status][0]!.toUpperCase()}${STATUS_WORD[s.status].slice(1)} ${ago(s.startedAt, Date.now())}`, status: s.status, act: { do: 'item', item: sessionItem(s) } })
+/** The empty New tab's coding sessions: the list comes in order (newTab.ts); a title, a state when there is one to tell, and how long ago. */
+const NTP_CODING = 8
+const codingRow = (s: BoxSession, now: number): BoxRow => ({ ...sessionRow(s), ico: undefined, sub: s.repo, dot: s.dot ?? 'idle', age: [s.pill?.label, ago(s.startedAt, now)].filter(Boolean).join(' · '), ...(s.pill?.tone ? { tone: s.pill.tone } : {}) })
 /** The Computer group: screens, then sessions (running first, then newest), narrowed by the typed text. */
 export function computerRows(c: BoxComputer | undefined, q: string, cap: number): BoxRow[] {
   if (!c) return []
@@ -216,7 +217,7 @@ export function groupJump(rows: { group: string }[], idx: number, dir: 1 | -1): 
 
 
 /** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns), `previews` (Library thumbnails) or `list`. */
-export interface TabSection { id: string; title: string; layout: 'tiles' | 'list' | 'recent'; rows: BoxRow[]; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct }; /** One quiet line shown in place of rows. */ empty?: string; /** Rows still loading: keep their place. */ wait?: boolean; /** A continuation of the section above: no heading of its own. */ noHead?: boolean; /** Rows held back behind "Show all". */ rest?: number }
+export interface TabSection { id: string; title: string; layout: 'tiles' | 'list' | 'recent' | 'sessions'; rows: BoxRow[]; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct }; /** Another button in the heading, before that link ("Terminal"). */ also?: { label: string; act: BoxAct }; /** One quiet line shown in place of rows. */ empty?: string; /** Rows still loading: keep their place. */ wait?: boolean; /** A continuation of the section above: no heading of its own. */ noHead?: boolean; /** Rows held back behind "Show all". */ rest?: number }
 export interface TabModel { sections: TabSection[]; all: BoxRow[] }
 /** "3 h", "2 d": how long ago, short. */
 export function ago(at: number, now: number): string {
@@ -237,7 +238,7 @@ function slashShortcuts(q: string, src: BoxSource): BoxRow[] {
 }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty, as Chrome's: Shortcuts (round site tiles), then the Bot's computer, then what there is: Running now, Library (newest 6), Local servers. Groups with nothing in them are left out.
+ * Empty, as Chrome's: the Bot's computer, then its coding sessions (status dots; Terminal and Show all in the heading), then what there is: Running now, Library (newest 6), Local servers. Groups with nothing in them are left out.
  * Typed `/`: the matching slash shortcuts alone (SLASH), when one applies. Otherwise typed: Go first, then Library, Open tabs, Chats, Coding sessions, Computer, History (bookmarks match there; the same rows as the Open box).
  */
 /** New tab slash shortcuts: `/` + an alias (or the start of one) jumps to a row the page already offers. One table; row ids are the page's own. */
@@ -267,13 +268,14 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   const src: BoxSource = !scoped.computer || q ? scoped : { ...scoped, computer: { ...scoped.computer, sessions: scoped.computer.sessions.filter((x) => x.status === 'running') } }
   let sections: TabSection[]
   if (!q) {
-    const libRows = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, NTP_RECENT).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
-    const apps = (src.computer?.screens ?? []).map((s): BoxRow => ({ ...screenRow(s), tile: 'Computer' })) // coding, a terminal and the Library are a few typed letters away (and in the title bar): no tiles for them
+    const here = (x: { botId: string; away?: boolean }) => !bot || x.botId === bot || !!(input.own && x.away) // the page is this Bot's own, the main Bot's too; typing reaches the rest
+    const libRows = src.files.filter(here).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, NTP_RECENT).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
+    const coding = (src.codeSessions ?? []).filter((x) => x.rank !== undefined && here(x))
     const ports = [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)]
     sections = [
-      { id: 'shortcuts', title: 'Shortcuts', layout: 'tiles', noHead: true, rows: (src.shortcuts ?? []).map((x, i) => ({ ...siteRow(x, 'Recent', i), ...(x.mine ? { mine: x.mine } : {}) })) },
-      { id: 'computer', title: 'Computer', layout: 'tiles', noHead: true, rows: apps },
-      { id: 'running', title: 'Running now', layout: 'list', rows: computerRows(src.computer && { ...src.computer, screens: [] }, '', 6) },
+      { id: 'computer', title: 'Computer', layout: 'tiles', noHead: true, rows: (src.computer?.screens ?? []).map(screenRow) },
+      ...(coding.length || src.coding ? [{ id: 'coding', title: t('Coding sessions'), layout: 'sessions' as const, rows: coding.slice(0, NTP_CODING).map((x) => codingRow(x, now)), ...(src.terminal ? { also: { label: t('Terminal'), act: { do: 'terminal' as const } } } : {}), ...(src.coding ? { more: { label: coding.length ? t('Show all') : t('New session'), act: { do: 'compose' as const } } } : {}), ...(coding.length ? {} : { empty: t('Coding sessions you start show up here.') }) }] : []),
+      { id: 'running', title: 'Running now', layout: 'list', rows: computerRows(src.computer && { ...src.computer, screens: [], sessions: src.computer.sessions.filter((x) => !coding.some((c) => c.id === x.id)) }, '', 6) },
       { id: 'library', title: t('Library'), layout: 'recent', rows: libRows, more: { label: t('Show all'), act: { do: 'library' } }, ...(!libRows.length && src.library === 'ready' ? { empty: t('Files, notes and pages you keep show up here.') } : {}), ...(!libRows.length && src.library === 'loading' ? { wait: true } : {}) },
       { id: 'servers', title: 'Local servers', layout: 'list', rows: src.allServers ? ports : ports.slice(0, 3), ...(!src.allServers && ports.length > 3 ? { rest: ports.length - 3 } : {}) },
     ]

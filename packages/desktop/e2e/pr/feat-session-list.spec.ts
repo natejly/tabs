@@ -90,6 +90,7 @@ test('session list: plain rows when narrow, arrows, F2, number jumps, list walki
 
   // With the window to itself the tab draws the list beside the thread, and the walk and jumps use its rows
   await page.keyboard.press(`${mod}+o`)
+  await page.locator('.stage-item:not(.kept)').getByTestId('ct-rail-toggle').click() // hidden until the owner shows it
   const rail = page.locator('.stage-item:not(.kept) .ct-threads')
   await expect(rail.locator('.ss-row[data-session="s-bravo"]')).toBeVisible()
   await page.locator('.stage-item:not(.kept) .ct-head').click({ position: { x: 400, y: 4 } })

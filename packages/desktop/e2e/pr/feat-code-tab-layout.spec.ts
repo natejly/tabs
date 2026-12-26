@@ -17,6 +17,7 @@ const ANSWER = ['The test failed on a double space, so `greet` now trims its res
 
 async function boot(page: any, env: any) {
   await page.addInitScript(({ agentId, THREADS, ANSWER }: any) => {
+    localStorage.setItem('boathouse.code.threads', '1') // the list is hidden until the owner shows it
     const orig = window.fetch.bind(window)
     const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
     const now = Date.now(), t = (k: number) => now - k * 1000
@@ -106,6 +107,9 @@ test('beside the chat there is no room: the list is its own page and the thread 
 })
 
 test('the Onyx code colours follow light and dark, and a finished reply keeps its actions on screen', async ({ page, env }, info) => {
+  const theme = (codeTheme: string) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ codeTheme }) })
+  await theme('pair:onyx') // the owner's pick; the app's own theme otherwise
+  try {
   const panel = await boot(page, env)
   const dark = info.project.name.includes('dark')
   await expect(panel).toHaveAttribute('data-theme-id', dark ? 'onyx-dark' : 'onyx')
@@ -117,6 +121,7 @@ test('the Onyx code colours follow light and dark, and a finished reply keeps it
   await expect(bars.locator('xpath=self::*[@data-end]')).toHaveCount(1) // the finished turn's last reply; the one still being written waits
   await page.mouse.move(0, 0)
   expect(await tab.locator('.ct-msg-actions[data-end]').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
+  } finally { await theme('') }
 })
 
 test('an opened "Worked for" section does not show through the tab in front of it', async ({ page, env }) => {

@@ -4,10 +4,11 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { deleteBotsItCreates, expect, test } from '../fixtures'
+import { shotsDir } from '../shots'
 import { gotoUrl, openNewTab, toggleFull } from '../stage'
 
 // Option K: one toolbar row (pins, back/forward, the active tab as the address field, chips, +, Hand to the Bot, more, full screen, layout) and a calm New tab. Local fixture pages only.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/toolbar-v2'
+const SHOTS = shotsDir('toolbar-v2')
 let srv: http.Server, base = ''
 test.beforeAll(async () => {
   srv = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(`<title>Fixture ${req.url}</title><body style="margin:0;font:20px sans-serif;background:#fff;color:#222"><h1>${req.url}</h1>`) })
@@ -18,24 +19,23 @@ test.afterAll(() => { srv.close() })
 
 test('one toolbar row: no Open, no count, the address in the active tab, icon-only Hand to the Bot, a menu, a chevron when tabs overflow; a calm New tab', async ({ page, theme, size: vp }) => {
   test.setTimeout(150_000)
-  mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   const rail = page.locator('.top-rail')
 
-  // The New tab: the chip says "New tab", the big box is in the body (48px, no hint line), rows are 36px
+  // The New tab: the chip says "New tab", the box is the toolbar's, rows are 36px (coding sessions 52px)
   await openNewTab(page)
   const body = page.getByTestId('newtab')
   await expect(rail.locator('.bs-tab[data-kind="newtab"]')).toContainText('New tab')
   await expect(rail.locator('.bs-tab[data-kind="web"].on')).toHaveCount(0)
   const col = (await body.locator('.ntp-col').boundingBox())!
-  expect(col.width).toBeLessThanOrEqual(600.5)
-  expect((await body.getByTestId('omnibox').boundingBox())!.height).toBe(48)
+  expect(col.width).toBeLessThanOrEqual(880.5)
+  await expect(body.locator('.wtb').getByTestId('omnibox')).toBeVisible()
   await expect(body.locator('.ntp-keys')).toHaveCount(0)
   await expect(body.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or Tabs$/)
   await expect(body.locator('.ntp-head h3', { hasText: /^[A-Z]+$/ })).toHaveCount(0) // sentence case
-  const row = body.locator('.ntp-row').first()
+  const row = body.locator('.ntp-row:not(.ntp-session)').first()
   if (await row.count()) expect((await row.boundingBox())!.height).toBe(36)
   await shot('newtab')
   if (vp.width > 1000) { await toggleFull(page); await page.waitForTimeout(400); await shot('newtab-full'); await toggleFull(page) }
@@ -112,7 +112,6 @@ deleteBotsItCreates()
 test('populated New tab: Library items with Show all, the Bot\'s screen (Live), the running session, no Recent; 36px rows', async ({ page, env, theme, size: vp }) => {
   test.skip(process.platform !== 'darwin', 'the Chrome reader runs /usr/bin/sqlite3 on macOS')
   test.setTimeout(150_000)
-  mkdirSync(SHOTS, { recursive: true })
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const sites: [string, string, [number, number, number]][] = [['Gmail', 'mail.fixture.test', [234, 67, 53]], ['Calendar', 'cal.fixture.test', [66, 133, 244]], ['Canvas', 'canvas.fixture.test', [224, 56, 56]], ['GitHub', 'github.fixture.test', [40, 44, 52]], ['Notion', 'notion.fixture.test', [240, 240, 240]], ['Linear', 'linear.fixture.test', [94, 106, 210]], ['Figma', 'figma.fixture.test', [242, 78, 30]], ['YouTube', 'youtube.fixture.test', [255, 0, 0]]]
   rmSync(FX, { recursive: true, force: true }); mkdirSync(FX, { recursive: true })
@@ -145,7 +144,7 @@ test('populated New tab: Library items with Show all, the Bot\'s screen (Live), 
     await openNewTab(page)
     const body = page.getByTestId('newtab')
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0) // no Bookmarks group on the New tab any more
-    await expect(body.locator('section[aria-label="Library"]').getByTestId('ntp-show-all')).toHaveText('Show all')
+    await expect(body.locator('section[aria-label="Library"]').getByTestId('ntp-more-library')).toHaveText('Show all')
     await expect(body.locator('section[aria-label="Library"] .ntp-item')).toHaveCount(5) // this Bot's own five files (the New tab lists the open Bot's, #1238)
     await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate').first()).toHaveText('Solutions to 5.1 and 5.2')
     const lib = body.locator('section[aria-label="Library"] .ntp-item')
@@ -155,11 +154,11 @@ test('populated New tab: Library items with Show all, the Bot\'s screen (Live), 
     await expect(running.locator('.spinner')).toBeVisible() // Running: a spinner
     await expect(running.locator('.ntp-age')).toHaveText('Running')
     await expect(body.getByText('Fix flaky login test')).toHaveCount(0) // finished sessions are history, not "running now"
-    await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the Coding tile
+    await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the Coding sessions heading's button
     await expect(body.getByRole('option', { name: /'s computer, Live$/ })).toBeVisible() // the Bot's screen is a tile with a green dot
     await expect(body.locator('.ntp-tile-live')).toBeVisible()
     await expect(body.locator('section[aria-label="Recent"]')).toHaveCount(0) // no Recent group any more (52d80dab5); the sessions are the Computer rows above
-    for (const r of await body.locator('.ntp-row').all()) { const b = (await r.boundingBox())!; expect(b.height).toBe(36); expect(await r.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px') }
+    for (const r of await body.locator('.ntp-row:not(.ntp-session)').all()) { const b = (await r.boundingBox())!; expect(b.height).toBe(36); expect(await r.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px') }
     await page.mouse.move(1, 1)
     await shot('newtab-populated')
     if (vp.width > 1000) { await toggleFull(page); await page.waitForTimeout(400); await shot('newtab-populated-full'); await toggleFull(page) }
