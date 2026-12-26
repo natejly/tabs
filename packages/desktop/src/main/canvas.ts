@@ -31,11 +31,12 @@ export function parseFileUrl(url: string): { id: string; version: number } | nul
 }
 export const fileUrl = (id: string, version: number): string => `canvas://f/${id}/${version}`
 
-// An ```html preview block in a chat or document runs through the same scheme: the renderer hands its html to main (`canvas:snippet`), gets canvas://s/<hash>/1, and the frame loads it from here, outside the app's own
+// An ```html preview block in a chat or document runs through the same scheme: the renderer hands its html to main (`canvas:snippet`), gets canvas://s-<hash>/1, and the frame loads it from here, outside the app's own
 // script policy (a srcdoc frame inherits it, so no inline script ever ran). Nothing can leave the frame: no scripts or styles from anywhere, no requests, no frames, no forms.
 export const SNIPPET_CSP =
   "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'"
-const SNIPPET_RE = /^canvas:\/\/s\/([a-f0-9]{32})\/1$/
+// The hash is in the host, so each block is its own site and so its own process: one that loops forever does not stall the others.
+const SNIPPET_RE = /^canvas:\/\/s-([a-f0-9]{32})\/1$/
 export const parseSnippetUrl = (url: string): string | null => SNIPPET_RE.exec(url)?.[1] ?? null
 export const MAX_SNIPPET = 2_000_000
 const MAX_SNIPPETS = 100
@@ -49,7 +50,7 @@ export function registerSnippet(html: unknown): string | null {
   let total = 0
   for (const h of snippets.values()) total += h.length
   while (snippets.size > 1 && (snippets.size > MAX_SNIPPETS || total > MAX_SNIPPET_TOTAL)) { const k = snippets.keys().next().value!; total -= snippets.get(k)!.length; snippets.delete(k) }
-  return `canvas://s/${id}/1`
+  return `canvas://s-${id}/1`
 }
 export const snippetHtml = (id: string): string | undefined => snippets.get(id)
 

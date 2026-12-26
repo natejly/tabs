@@ -629,6 +629,7 @@ Menu panel: mount to open. Up and Down move (wrapping), Home and End jump, typin
 | `onDismiss?` | `() => void` |  |
 | `icon?` | `IconName` |  |
 | `shortcut?` | `string` |  |
+| `letter?` | `string` | One letter that picks this row while the menu has the keyboard (shown as its shortcut). |
 | `danger?` | `boolean` |  |
 | `desc?` | `string` |  |
 | `checked?` | `boolean` |  |
