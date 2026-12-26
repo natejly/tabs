@@ -13,6 +13,7 @@ import { errMsg } from '../../util.js'
 import { dangerous, inside, real } from './perms.js'
 import { subagentLabel } from './plan.js'
 import { ask } from './prompts.js'
+import { bypassDecision } from './bypassfloor.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
@@ -885,6 +886,10 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   if (ANSWERED.has(h.tool_name)) {
     const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
     return v.behavior === 'allow' ? pre('allow', 'Answered in Tabs', v.updatedInput) : pre('deny', v.message)
+  }
+  if (rec.bypassPermissions) { // the terminal's bypass never prompts either: the same floors
+    const v = await bypassDecision(ctx, rec, h.tool_name, toolInput, signal)
+    if (v) return v as Record<string, unknown>
   }
   const i = policyInput(ctx, rec, h.tool_name, toolInput), c = classify(i)
   if (c.r === 'deny') return pre('deny', `Tabs blocked this: ${c.why}`)
