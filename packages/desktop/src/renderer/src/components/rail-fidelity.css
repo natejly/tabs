@@ -1,4 +1,4 @@
-/* Rail per the App-Rail mockup. Doubled/compound selectors beat styles.css and openbot.css whatever the import order.
+/* Rail per the App-Rail mockup. Doubled/compound selectors beat styles.css and structure.css whatever the import order.
    --tile-bot is each tile's own Bot color (set inline from its Crewmate), never the selected Bot's; falls back to --bot, then the accent. */
 .rail { --rail-ground: var(--glass-rail-bg, var(--surface)); }
 .rail-scroll { gap: 8px; }

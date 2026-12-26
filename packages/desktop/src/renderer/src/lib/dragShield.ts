@@ -1,7 +1,7 @@
 /**
  * A pointer drag that sets pointer capture (Stage dividers, the chat resize handles, tab and window drags) loses every move once the cursor crosses
  * a <webview> or an out-of-process iframe: the guest is its own surface and swallows the events, capture or not. So the divider sticks after a few pixels.
- * While any element holds pointer capture, `data-dragging` is on <html> and guests ignore the pointer (CSS in openbot.css); the host gets the moves.
+ * While any element holds pointer capture, `data-dragging` is on <html> and guests ignore the pointer (CSS in structure.css); the host gets the moves.
  */
 export function initDragShield(): void {
   const root = document.documentElement

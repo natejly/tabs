@@ -19,7 +19,7 @@ test('inactiveLook: force-key pins the state, otherwise the window decides', () 
 // NM-005: every selected-row class paints with --sel-bg (grey --sel-bg-inactive in a window that is not key); none may read --accent.
 const SELECTED = ['.rail-row.active', ".set-nav [role='tab'][aria-selected='true']", '.palette-list li.sel', '.doc-list > li.on', '.ftree-row.on', '.lib-row[aria-current]']
 test('selected rows read --sel-bg and --sel-fg, never --accent', () => {
-  const all = ['styles.css', 'openbot.css', 'liquid-sidebar.css', 'liquid-overlay.css'].flatMap(rules)
+  const all = ['styles.css', 'structure.css', 'liquid-sidebar.css', 'liquid-overlay.css'].flatMap(rules)
   for (const s of SELECTED) {
     const mine = all.filter((r) => r.sel.split(',').some((x) => x.trim().endsWith(s)) && /(^|;)\s*background(-color)?:/.test(r.body))
     assert.ok(mine.some((r) => /background:\s*var\(--sel-bg\)/.test(r.body)), `${s} has no --sel-bg rule`)

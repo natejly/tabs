@@ -13,7 +13,7 @@ const rules = (c: string) => [...c.matchAll(/(?:^|(?<=[}{;]))\s*([^{}@;]+?)\s*\{
 test('no Messages-style rows anywhere: no rail-row markup, row prop, preview, time or name filter', () => {
   assert.doesNotMatch(tsx, /rail-row|row=\{\{|railTime|mainPreview|threadsOf|useThreadsTick|rail-glass-head|asRow/)
   assert.doesNotMatch(tsx, /const hit = |setQ\(/)
-  for (const f of ['liquid-sidebar.css', 'components/rail-bots.css', 'plugins/avatar/avatar.css', 'openbot.css', 'ui/glass.css']) assert.doesNotMatch(rd(f), /rail-row/, f)
+  for (const f of ['liquid-sidebar.css', 'components/rail-bots.css', 'plugins/avatar/avatar.css', 'structure.css', 'ui/glass.css']) assert.doesNotMatch(rd(f), /rail-row/, f)
   assert.equal(existsSync(new URL('../renderer/src/lib/railTime.ts', import.meta.url)), false)
 })
 
