@@ -319,8 +319,8 @@ test('Library backup: the first step has its button, and one item is one item', 
   await boot()
   const sec = page.getByRole('region', { name: 'Library backup', exact: true })
   await openSettingsPage(page, 'Connections')
-  await expect(sec.getByText('Connect a Google account first.')).toBeVisible({ timeout: 30_000 })
-  await expect(sec.getByRole('button', { name: 'Open Google Workspace' })).toBeVisible()
+  await expect(sec.getByText('Needed first.')).toBeVisible({ timeout: 30_000 })
+  await expect(sec.getByRole('button', { name: 'Connect account' })).toBeVisible()
   await sec.scrollIntoViewIfNeeded(); await photo(page, info.project.name, 'backup-off')
   on = true
   await boot()
