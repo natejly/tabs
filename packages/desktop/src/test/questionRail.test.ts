@@ -21,3 +21,7 @@ test('the rail lists the owner\'s questions, each with the last reply before the
 test('a preview is plain words', () => {
   assert.equal(plainText('## Plan\n\n- **Do** `npm i` then [read](http://x.test) it\n\n```sh\nrm -rf\n```\n| a | b |\n|---|---|\n> 2 < 3 and my_var'), 'Plan Do npm i then read it a b 2 < 3 and my_var')
 })
+
+test('a preview keeps the signs of a sum', () => {
+  assert.equal(plainText('what is 5*12*2, or 2 * 3? **very** *much*, ***so***'), 'what is 5*12*2, or 2 * 3? very much, so')
+})
