@@ -219,16 +219,19 @@ async function shot(c: ToolCtx, d: SandboxDisplay, maxWidth = SCREEN.width): Pro
   const control = controlFor(c.ctx)
   const epoch = control.epoch(id)
   if (control.active(id) || control.blocksBot(id)) return { width: 0, height: 0, kept: false }
-  const full = await d.screenshot(id, { maxWidth })
+  // The model sees where the pointer is. Change detection uses the second, pointerless picture: a pointer that moved is not a change.
+  const full = await d.screenshot(id, { maxWidth, pointer: true })
   if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
   let thumb: Thumb | undefined
+  let still = full.jpegBase64
   try {
     const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH })
     if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
+    still = t.jpegBase64
     if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
   } catch { /* the thumbnail is a nicety */ }
   c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
-  return { width: full.width, height: full.height, kept: true, sig: sig(full.jpegBase64) }
+  return { width: full.width, height: full.height, kept: true, sig: sig(still) }
 }
 
 /** Page map for the focused Chromium window ('' when it is not a browser or the map fails), and what the step feedback compares. */
@@ -413,7 +416,9 @@ export const computerTool: ToolDef = {
       if (!s.kept) return OWNER_HAS_IT
       const { map, obs } = await look(c, sb, s.sig)
       observe(c.turn, obs)
-      return `Screenshot attached (${s.width}x${s.height}).${map ? `\n${map}` : ''}`
+      // Clicks are not rescaled, so a smaller picture has to say so.
+      const small = s.width < SCREEN.width ? ` It is smaller than the screen: coordinates are screen pixels (${SCREEN.width}x${SCREEN.height}), so multiply positions in this picture by ${Number((SCREEN.width / s.width).toFixed(3))}.` : ''
+      return `Screenshot attached (${s.width}x${s.height}).${small}${map ? `\n${map}` : ''}`
     }
     if (isElementAction(action)) {
       const [x, y] = raw!
