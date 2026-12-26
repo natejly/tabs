@@ -48,7 +48,7 @@ export interface SandboxDisplay {
   /** ready: the screen is up. asleep: it would start on ensure. unavailable: no display image or no Docker. Never starts anything. */
   status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
-  screenshot(agentId: string, o?: { maxWidth?: number; /** Draw the mouse pointer. */ pointer?: boolean }): Promise<{ jpegBase64: string; width: number; height: number }>
+  screenshot(agentId: string, o?: { maxWidth?: number; /** Draw the mouse pointer. */ pointer?: boolean; /** Also return a fingerprint of every full-size pixel. */ pixels?: boolean }): Promise<{ jpegBase64: string; width: number; height: number; pixels?: string }>
   /** A region of the screen at native resolution, scaled down only past `maxWidth`. Optional: a screen without it has no zoom. */
   zoom?(agentId: string, region: { x: number; y: number; width: number; height: number }, o?: { maxWidth?: number; signal?: AbortSignal }): Promise<{ jpegBase64: string; width: number; height: number }>
   input(agentId: string, a: DisplayAction, o?: { signal?: AbortSignal }): Promise<void>

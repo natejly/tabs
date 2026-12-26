@@ -219,15 +219,15 @@ async function shot(c: ToolCtx, d: SandboxDisplay, maxWidth = SCREEN.width): Pro
   const control = controlFor(c.ctx)
   const epoch = control.epoch(id)
   if (control.active(id) || control.blocksBot(id)) return { width: 0, height: 0, kept: false }
-  // The model sees where the pointer is. Change detection uses the second, pointerless picture: a pointer that moved is not a change.
+  // The model sees where the pointer is. Change detection uses the second, pointerless one (a pointer that moved is not a change), at full size: a ticked box is lost in the thumbnail.
   const full = await d.screenshot(id, { maxWidth, pointer: true })
   if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
   let thumb: Thumb | undefined
   let still = full.jpegBase64
   try {
-    const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH })
+    const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH, pixels: true })
     if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
-    still = t.jpegBase64
+    still = t.pixels || t.jpegBase64
     if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
   } catch { /* the thumbnail is a nicety */ }
   c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)

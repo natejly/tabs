@@ -120,3 +120,13 @@ test('typing gets a UTF-8 locale; the pointer is drawn only when asked', async (
   await d.screenshot('a')
   assert.match(calls.at(-1)!.join(' '), /scrot -o "\$f"/)
 })
+
+test('screenshot: the pixel fingerprint comes back only when asked, and a box without it still gives the picture', async () => {
+  let stdout = 'QUJD\nfeed'; const calls: string[][] = []
+  const d = createDockerDisplay({ box: { exec: async () => ({ output: '', exitCode: 0 }), state: async () => 'running' as const, isolated: async () => false }, name: () => 'box-a', run: async (args: string[]) => (calls.push(args), { code: 0, stdout, stderr: '', combined: '' }) } as never)
+  assert.deepEqual(await d.screenshot('a', { maxWidth: 320, pixels: true }), { jpegBase64: 'QUJD', width: 320, height: 200, pixels: 'feed' })
+  assert.match(calls.at(-1)!.join(' '), /identify -format '%#' "\$f"/)
+  stdout = 'QUJD\n'
+  assert.deepEqual(await d.screenshot('a', { maxWidth: 320, pixels: true }), { jpegBase64: 'QUJD', width: 320, height: 200 })
+  assert.doesNotMatch((await d.screenshot('a'), calls.at(-1)!.join(' ')), /identify/)
+})
