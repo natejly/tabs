@@ -120,13 +120,16 @@
 .infobar-icon { flex: none; display: flex; color: var(--text-3); }
 .infobar-copy { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .infobar-act { flex: none; display: flex; gap: var(--s-2); }
-.web-find { position: absolute; top: 44px; right: 12px; z-index: 5; display: flex; align-items: center; gap: var(--s-1); padding: 4px 6px 4px 10px; border: var(--hairline) solid var(--border); border-radius: 999px; background: var(--material-overlay, var(--surface-2)); backdrop-filter: blur(var(--material-overlay-blur, 0px)) saturate(var(--material-overlay-saturate, 1)); box-shadow: var(--shadow-2); animation: web-find-in 120ms ease-out; }
+.web-find-at { position: relative; z-index: 5; flex: none; height: 0; } /* no height of its own: the bar hangs 8px under whatever bars are on */
+.web-find { position: absolute; top: 8px; right: 12px; display: flex; align-items: center; gap: var(--s-1); padding: 4px 6px 4px 10px; border: var(--hairline) solid var(--border); border-radius: 999px; background: var(--material-overlay, var(--surface-2)); backdrop-filter: blur(var(--material-overlay-blur, 0px)) saturate(var(--material-overlay-saturate, 1)); box-shadow: var(--shadow-2); animation: web-find-in 120ms ease-out; }
 /* Dodge: the bar hops to the other side when it would cover the current match. */
 .web-find.left { right: auto; left: 12px; }
 @keyframes web-find-in { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .web-find { animation: none; } }
 .web-find .hint { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
-.web-find input { width: 180px; height: 26px; padding: 0 4px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); }
+.web-find input:not(#x) { width: 180px; height: 26px; padding: 0 4px; border: 0; outline: 0; box-shadow: none; background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); }
+.web-find:has(input:focus-visible) { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; }
+.web-find .ui-btn.icon { border-radius: var(--radius-full); }
 .web-stage { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; }
 .web-view { flex: 1; min-width: 0; border: 0; background: var(--white); } /* white canvas behind web content, as in Chrome: a page opts into dark with color-scheme */
 .web-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); background: var(--bg); color: var(--text); text-align: center; padding: var(--s-6); }
@@ -195,8 +198,6 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .stage-toast-face { position: relative; flex: none; display: inline-flex; }
 .stage-toast-dot { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--amber-pin); border: 2px solid var(--surface); box-sizing: content-box; }
 .stage-toast-text { min-width: 0; color: var(--text); font-weight: 600; font-size: var(--t-15); }
-.stage-toast .stage-toast-open { flex: none; height: 36px; padding: 0 18px; border: 0; border-radius: var(--radius-full); background: var(--accent-fill); color: var(--accent-fill-fg); font-weight: 500; }
-.stage-toast .stage-toast-open:hover { background: var(--accent-fill-hover); }
 
 .chat-stage[data-full] .stage-toast { left: auto; right: var(--s-3); }
 .chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
@@ -284,7 +285,9 @@ html.glass .web-bubble { background: var(--material-chrome); }
 .pick-ink rect { fill: color-mix(in srgb, var(--info) 10%, transparent); }
 .pick-layer[data-tool='erase'] { cursor: cell; }
 .pick-bar { position: absolute; top: var(--s-2); left: 50%; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: var(--s-2); max-width: calc(100% - var(--s-4)); padding: var(--s-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); background: var(--bg); cursor: default; }
-.pick-note { width: 220px; min-width: 0; }
+.pick-bar > .hint { color: var(--text-2); }
+html.glass .pick-layer .pick-bar { position: absolute; width: max-content; background-color: var(--material-overlay); } /* a page is right behind it: the menus' surface, and g-panel must not take it out of place */
+.pick-bar .pick-note:not(#x) { flex: 0 1 220px; width: 220px; min-width: 0; }
 .pick-bar { flex-wrap: wrap; }
 .pick-bar .dictate-bar { flex-basis: 100%; }
 /* Live style tweaks (P91): the panel under the bar scrolls by itself, the page behind keeps its own scroll. */
@@ -302,8 +305,9 @@ html.glass .web-bubble { background: var(--material-chrome); }
 
 /* A file outside the session folder, read-only (Markdown file link menu). */
 .outside-file { max-height: 60vh; overflow: auto; margin: 0; padding: var(--space-3, 12px); font: var(--font-mono-size, 12px)/1.5 var(--mono); white-space: pre; background: var(--surface-sunken, var(--surface)); border-radius: var(--radius-md, 8px); }
-.web-device-n { width: 64px; font-size: var(--t-13); }
-.web-device-lock { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
+.web-device .web-device-n:not(#x) { flex: none; width: 72px; }
+.web-device > .ui-combo { flex: 0 1 200px; min-width: 0; }
+.web-device > .web-device-lock { flex: none; white-space: nowrap; }
 .web-cert { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1) var(--s-3); margin: 0; text-align: left; font-size: var(--t-12); color: var(--text-2); }
 .web-cert dt { color: var(--text); }
 .web-cert dd { margin: 0; overflow-wrap: anywhere; }

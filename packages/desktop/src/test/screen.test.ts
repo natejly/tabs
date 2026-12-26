@@ -46,13 +46,16 @@ test('ws url: scheme follows http/https, token never in the URL', () => {
 
 const d = (display: DisplayResponse['display']): DisplayResponse => ({ state: 'running', display, width: 1280, height: 800, control: false })
 test('badge and placeholder per state', () => {
-  assert.equal(screenView(null, 'idle').badge.text, 'Starting')
+  assert.equal(screenView(null, 'idle').badge!.text, 'Starting')
   assert.deepEqual(screenView(d('asleep'), 'idle'), { badge: { text: 'Off', tone: '' }, placeholder: 'Start computer', canWake: true, live: false })
-  assert.equal(screenView(d('ready'), 'live').badge.text, 'Live')
+  assert.equal(screenView(d('ready'), 'live').badge!.text, 'Live')
   assert.equal(screenView(d('ready'), 'live').live, true)
-  assert.equal(screenView(d('ready'), 'connecting').badge.text, 'Starting')
-  assert.equal(screenView(d('unavailable'), 'idle').badge.text, 'No display image')
-  assert.match(screenView({ ...d('unavailable'), imageHint: 'Build it: pnpm box:build' }, 'idle').placeholder!, /pnpm box:build/)
+  assert.equal(screenView(d('ready'), 'connecting').badge!.text, 'Starting')
+  // No picture yet: the frame says so once, in plain words, with no developer's command and no second badge.
+  const none = screenView({ ...d('unavailable'), imageHint: 'Build it: pnpm box:build' }, 'idle', 'Maya')
+  assert.deepEqual(none, { placeholder: 'The screen is not set up yet. Maya can still use the computer without it.', canWake: false, live: false })
+  // No computer at all: the server's own reason stays.
+  assert.equal(screenView({ ...d('unavailable'), state: 'unavailable', imageHint: 'Docker is not available' }, 'idle').placeholder, 'Docker is not available')
   assert.deepEqual([screenView(d('ready'), 'failed').placeholder, screenView(d('ready'), 'failed').canWake], ['Disconnected. Retry', true])
 })
 

@@ -1,6 +1,10 @@
 /* Owner Chrome import: sheet (also inline in first run), Settings Browser section. Scale: radius 4/8/12/16, spacing 2/4/8/12/16/24, type 11/12/13/15/17. */
 .cis { display: flex; flex-direction: column; gap: 12px; }
 .cis p { margin: 0; }
+/* The sheet's buttons stand still under a list that may be longer than the window: it fades out at the bottom until its end is reached. */
+@property --cis-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.ui-dialog-body:has(> .cis) { mask-image: linear-gradient(var(--black) calc(100% - var(--cis-fade)), transparent); animation: cis-fade linear both; animation-timeline: scroll(self); animation-range: calc(100% - 40px) 100%; }
+@keyframes cis-fade { from { --cis-fade: 40px; } to { --cis-fade: 0px; } }
 .cis-sub { font-size: var(--t-13); color: var(--text-2); }
 .cis-note { font-size: var(--t-12); line-height: 1.45; color: var(--text-2); }
 .cis-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-12); font-weight: 400; color: var(--text-2); }
@@ -21,7 +25,8 @@
 .cis-tiles > div { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; background: var(--surface-2); }
 .cis-tiles strong { font-size: var(--t-22); font-variant-numeric: tabular-nums; }
 .cis-tiles span { font-size: var(--t-12); color: var(--text-2); }
-.cis-line { font-size: var(--t-13); }
+.cis-more > summary { font-size: var(--t-12); color: var(--text-2); }
+.cis-more > .cis-note { margin-top: 8px; }
 .cis :focus-visible { box-shadow: none; }
 
 

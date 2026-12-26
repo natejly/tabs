@@ -29,7 +29,7 @@ import { takeBack } from '../lib/handOff'
 import { showToast } from '../lib/toast'
 import { isRecording, startRecording, stopRecording } from '../lib/tabRecorder'
 import { canDiscard, dueForDiscard, DIRTY_SCRIPT } from '../../../shared/memorySaver'
-import { Button, Combobox, ContextMenu, Tip } from '../ui'
+import { Button, Checkbox, Combobox, ContextMenu, Tip } from '../ui'
 import { DEVICES, clampSize, deviceByName, lockedSize, nudge, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble, useWebToast } from '../lib/linkBubble'
 import { InfoBar } from './InfoBar'
@@ -155,6 +155,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [capture, setCapture] = useState(false) // the page was allowed camera, microphone or screen: the chip shows a recording dot until it navigates away
   const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string; url: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
+  const [badCert, setBadCert] = useState('') // the host whose certificate failed its check: past Proceed the page loads, but is still not secure
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
   const findBar = useRef<HTMLDivElement>(null)
   const [findLeft, setFindLeft] = useState(false) // the bar dodged to the left because it covered the current match
@@ -281,6 +282,13 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       else if ((d === 'console' || d === 'source' || d === 'save-page' || d === 'save-pdf') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
     } catch { /* not ready */ }
   }), []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (gid === null || !/^https:/i.test(url)) return
+    let dead = false
+    void window.desktop.web?.certInfo(gid, url).then((i) => { if (!dead) setBadCert(i ? failHost(url) : '') }).catch(() => {})
+    return () => { dead = true }
+  }, [loading, gid, url])
+  const trouble = failMore ? (failMore.code.startsWith('ERR_CERT_') ? 'cert' as const : 'failed' as const) : badCert && /^https:/i.test(url) && badCert === failHost(url) ? 'cert' as const : undefined
   const sync = useCallback(() => {
     const el = wv.current
     if (!el || !ready.current) return
@@ -684,22 +692,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">{t('Press Esc to exit')}</div>}
       <div className="web-fs-hot" aria-hidden="true" />
-      <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState, <ZoomRow percent={barState.zoom} by={zoomBy} />)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source(), ...(netSwitch ? { net: { on: netOn, set: setNet } } : {}) } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar title={title} slim={!!pin} {...(trouble ? { trouble } : {})} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState, <ZoomRow percent={barState.zoom} by={zoomBy} />)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source(), ...(netSwitch ? { net: { on: netOn, set: setNet } } : {}) } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         {...(codeSess ? { pickFor: barState.code! } : {})} picking={picking} onPick={() => { if (picking) setPicking(false); else { pickTo.current = codeSess ? 'code' : 'bot'; wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       {settings.showBookmarksBar === true && <BookmarksBar open={openBookmark} />}
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? t('Loading') : t('Loaded')} />
-      {finding && (
-        <div ref={findBar} className={`web-find${findLeft ? ' left' : ''}`} role="search" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}>
-          <input ref={find} aria-label={t('Find in page')} placeholder={t('Find in page')} value={finding.q} onChange={(e) => runFind(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); runFind(finding.q, !e.shiftKey, true) } else if (e.key === 'Escape') { e.preventDefault(); closeFind() } }} />
-          <span className="hint">{finding.q ? `${finding.at}/${finding.n}` : ''}</span>
-          <Button variant="ghost" size="sm" icon="chevronUp" aria-label={t('Previous match')} onClick={() => runFind(finding.q, false, true)} />
-          <Button variant="ghost" size="sm" icon="chevronDown" aria-label={t('Next match')} onClick={() => runFind(finding.q, true, true)} />
-          <button type="button" className="btn sm ghost icon" aria-label={t('Close find')} onClick={closeFind}><Icon name="x" size={12} /></button>
-        </div>
-      )}
       {(google ? google.rejected || gIn === false : form) && !driver && onDefault && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
         <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
           onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Tabs' : 'Opened in your browser') })().catch(() => toast(t('Could not open Chrome'))) }}
@@ -714,18 +712,28 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         <div className="web-device" role="toolbar" aria-label={t('Device toolbar')}>
           <Combobox label={t('Device')} value={device ? (DEVICES.find((d) => d.w === device.w && d.h === device.h || d.h === device.w && d.w === device.h)?.name ?? 'Custom') : 'Fill'} options={['Fill', 'Custom', ...DEVICES.map((d) => d.name)]}
             onChange={(v) => { const d = DEVICES.find((x) => x.name === v); const n = d ? { w: d.w, h: d.h } : v === 'Custom' ? { w: 600, h: 800 } : null; if (n) ratio.current = n.w / n.h; setDevice(n) }} />
-          {device ? (
+          {device && (
             <>
               <input className="web-device-n" type="number" aria-label={t('Width in CSS pixels')} min={240} max={3840} value={device.w} onChange={(e) => size(Number(e.target.value), device.h, 'w')} />
               <span className="hint">×</span>
               <input className="web-device-n" type="number" aria-label={t('Height in CSS pixels')} min={240} max={2160} value={device.h} onChange={(e) => size(device.w, Number(e.target.value), 'h')} />
-              <label className="web-device-lock"><input type="checkbox" checked={lock} onChange={(e) => { ratio.current = device.w / device.h; setLock(e.target.checked) }} /> {t('Lock ratio')}</label>
+              <Checkbox className="web-device-lock" checked={lock} onChange={(on) => { ratio.current = device.w / device.h; setLock(on) }} label={t('Lock ratio')} />
             </>
-          ) : <span className="hint">{t('Fills the tab')}</span>}
+          )}
           <Button size="sm" variant="ghost" disabled={!device} onClick={() => { if (device) { ratio.current = device.h / device.w; setDevice(rotate(device)) } }}>{t('Rotate')}</Button>
           <Button size="sm" variant="ghost" onClick={() => act.current?.toggleDevice()}>{t('Close')}</Button>
         </div>
       )}
+      {finding && <div className="web-find-at">
+        <div ref={findBar} className={`web-find${findLeft ? ' left' : ''}`} role="search" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}>
+          <input ref={find} aria-label={t('Find in page')} placeholder={t('Find in page')} value={finding.q} onChange={(e) => runFind(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); runFind(finding.q, !e.shiftKey, true) } else if (e.key === 'Escape') { e.preventDefault(); closeFind() } }} />
+          <span className="hint">{finding.q ? `${finding.at}/${finding.n}` : ''}</span>
+          <Button variant="ghost" size="sm" icon="chevronUp" aria-label={t('Previous match')} onClick={() => runFind(finding.q, false, true)} />
+          <Button variant="ghost" size="sm" icon="chevronDown" aria-label={t('Next match')} onClick={() => runFind(finding.q, true, true)} />
+          <Button variant="ghost" size="sm" icon="x" aria-label={t('Close find')} onClick={closeFind} />
+        </div>
+      </div>}
       <div className={device && deviceBar ? 'web-stage web-stage-device' : 'web-stage'}>
         {(!fsrc || fileUrl) && !discarded && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : partitionOfProfile(profile), allowpopups: 'true', src: restoreUrl.current ?? (start || 'about:blank'), className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
         {device && deviceBar && <div className="web-device-grip" role="separator" aria-label={t('Resize the page (arrow keys nudge, Shift for bigger steps)')} tabIndex={0} onKeyDown={(e) => { const n = device && nudge(device, e.key, e.shiftKey); if (n) { e.preventDefault(); size(n.w, n.h, e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? 'w' : 'h') } }} style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}

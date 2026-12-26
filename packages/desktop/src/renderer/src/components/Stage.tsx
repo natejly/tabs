@@ -13,7 +13,9 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { openBrowserWindow } from '../lib/webTab'
 import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
-import { useInlineAsks } from '../lib/inlineAsks'
+import { useBarAsks, useInlineAsks } from '../lib/inlineAsks'
+import { approvalDetail } from '../lib/botApprovals'
+import { actionOf } from '../lib/browserStates'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { gridSizes, rects, splitEdgeFor, stackedRects, streamPanes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
 import { inWebTab, isKeyLetter, keyInput, MODAL, tabArrow } from '../lib/keynav'
@@ -551,7 +553,7 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
   return floating ? (host ? createPortal(el, host) : null) : el
 })
 
-/** "<Bot> needs you: <one line> · Open", at the Stage's bottom-left, while a Bot waits on an approval you cannot see (its chat is behind the page). */
+/** "<Bot> wants to <click Add to cart> on <site> · Open" (else "<Bot> needs you: <one line>"), at the Stage's bottom-left, while a Bot waits on an approval you cannot see (its chat is behind the page). */
 function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void }) {
   const { agents, selectedId, select } = useApp()
   const st = useStage()
@@ -569,16 +571,24 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
     return () => { live = false; clearInterval(t) }
   }, [key, vis])
   const inline = useInlineAsks() // asks a tab in front already shows itself; any other ask still gets the toast
-  const hit = pending.find((p) => !gone.has(p.approvalId) && !inline.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
+  const barred = useBarAsks() // the Bot's page in front asks it in its own bar
+  const hit = pending.find((p) => !gone.has(p.approvalId) && !inline.has(p.approvalId) && !barred.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
   const bot = hit && agents.find((a) => a.id === hit.botId)
-  const hitId = hit?.approvalId
+  const hitId = hit?.approvalId, hitBot = hit?.agentId
+  const [said, setSaid] = useState<{ id: string; act: ReturnType<typeof actionOf> } | null>(null) // the same words as the bar on the Bot's page; read before the toast shows, so its line never changes under the eye
+  useEffect(() => {
+    if (!hitId || !hitBot) return
+    let live = true
+    approvalDetail(hitBot, hitId).then(({ body, labels }) => actionOf(body?.presentation?.fields, labels), () => null).then((act) => { if (live) setSaid({ id: hitId, act }) })
+    return () => { live = false }
+  }, [hitId, hitBot])
   // A heads-up, not a fixture: after a few seconds it hands over to the bell instead of sitting on the Stage for as long as the ask is open.
   useEffect(() => {
     if (!hitId) return
     const t = setTimeout(() => setGone((g) => new Set([...g, hitId])), 6000)
     return () => clearTimeout(t)
   }, [hitId])
-  if (!hit || !bot) return null
+  if (!hit || !bot || said?.id !== hit.approvalId) return null
   const line = (hit.intent || hit.title || hit.summary || 'an approval').split('\n')[0]!.slice(0, 90)
   const open = () => {
     select(bot.id)
@@ -588,8 +598,8 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
   return (
     <div className="stage-toast bot-scope" style={botStyleOf(bot)} role="status" data-testid="needs-toast">
       <span className="stage-toast-face"><Avatar agent={bot} size={20} /><span className="stage-toast-dot" aria-hidden="true" /></span>
-      <span className="stage-toast-text truncate">{t('{name} needs you: {line}', { name: bot.name, line })}</span>
-      <Button size="sm" className="stage-toast-open" onClick={open}>{t('Open')}</Button>
+      <span className="stage-toast-text truncate">{!said.act ? t('{name} needs you: {line}', { name: bot.name, line }) : said.act.site ? t('{name} wants to {act} on {site}', { name: bot.name, act: said.act.action, site: said.act.site }) : t('{name} wants to {act}', { name: bot.name, act: said.act.action })}</span>
+      <Button size="sm" variant="primary" onClick={open}>{t('Open')}</Button>
       <Button variant="ghost" size="sm" icon="x" aria-label={t('Dismiss')} onClick={() => setGone((g) => new Set([...g, hit.approvalId]))} />
     </div>
   )

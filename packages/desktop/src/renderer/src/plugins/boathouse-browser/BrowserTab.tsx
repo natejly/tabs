@@ -1,9 +1,10 @@
-import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval } from '@boathouse/protocol'
+import { containBox, keyMsg, pagePoint, type Agent, type PendingApproval } from '@boathouse/protocol'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
-import { useStreamActive } from '../../components/KeepAlive'
+import { useStreamActive, useViewActive } from '../../components/KeepAlive'
 import { api, errText, req } from '../../api'
-import { actionOf, pendingForTab, draftEdits, draftOf, refLabels, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
-import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
+import { actionOf, pendingForTab, draftEdits, draftOf, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
+import { approvalDetail, refreshPending, usePendingApprovals, type Approval } from '../../lib/botApprovals'
+import { showBarAsk } from '../../lib/inlineAsks'
 import { useCloseItem } from '../../components/useCloseItem'
 import { Icon } from '../../components/icons'
 import { approvalErr } from '../../components/entries/ApprovalCardView'
@@ -25,8 +26,6 @@ import { t } from '../../../../shared/i18n'
 import './browsertab.css'
 import { answerAsk, askFor } from './asks'
 
-type Approval = Extract<EntryBody, { kind: 'approval' }>
-
 /** The oldest approval this Bot has waiting, plus the transcript entry that carries its plain-words detail and any draft (never invented here). */
 function useApprovalBar(agentId: string, tab: string | undefined, acted: boolean) {
   const pend = pendingForTab(usePendingApprovals(), agentId, tab, acted) // the one waiting on this tab (an approval that names no tab belongs to the tab the Bot last acted on)
@@ -36,12 +35,10 @@ function useApprovalBar(agentId: string, tab: string | undefined, acted: boolean
   useEffect(() => { // the entry may have arrived before this tab was open: read it from the transcript
     if (!id) return
     let dead = false
-    api.transcript(agentId, undefined, 40).then((r) => {
+    approvalDetail(agentId, id).then(({ body, labels: l }) => {
       if (dead) return
-      const e = r.entries.find((x) => x.body.kind === 'approval' && x.body.approvalId === id)
-      if (e) setPres((p) => ({ ...p, [id]: e.body as Approval }))
-      const read = [...r.entries].reverse().find((x) => x.body.kind === 'tool_call' && x.body.name === 'boathouse_browser' && /snapshotId/.test(x.body.output ?? ''))
-      setLabels(read && read.body.kind === 'tool_call' ? refLabels(read.body.output) : {})
+      if (body) setPres((p) => ({ ...p, [id]: body }))
+      setLabels(l)
     }).catch(() => {})
     return () => { dead = true }
   }, [id, agentId])
@@ -69,6 +66,8 @@ export function ApprovalBar({ name, pend, body, step, site, labels }: { name: st
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { setText(draft?.body ?? ''); setEditing(false); setErr(null) }, [pend.approvalId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const front = useViewActive() // this bar is the prompt while its tab is in front: no toast over it asking the same
+  useEffect(() => (front ? showBarAsk(pend.approvalId) : undefined), [front, pend.approvalId])
   const go = (r: 'allow-once' | 'deny') => {
     setBusy(true); setErr(null)
     const edits = r === 'allow-once' && draft && text !== draft.body ? draftEdits(draft, text) : undefined
@@ -232,9 +231,9 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   return (
     <div className={`bt bot-scope${onTakeBack ? ' handed' : ''}`} style={botStyleOf(bot)}>
       <div ref={bar} className="bt-toolbar" role="toolbar" aria-label={t('Browser')}>
-        <Tip label={held ? t('Back') : t('Take over to navigate')}><button type="button" className="bt-icon" aria-label={t('Back')} disabled={!held || !canBack} onClick={() => nav('back')}><span className="flip"><Icon name="chevron" size={14} /></span></button></Tip>
-        <Tip label={held ? t('Forward') : t('Take over to navigate')}><button type="button" className="bt-icon" aria-label={t('Forward')} disabled={!held || !canFwd} onClick={() => nav('forward')}><Icon name="chevron" size={14} /></button></Tip>
-        <Tip label={held ? t('Reload') : t('Take over to navigate')}><button type="button" className="bt-icon" aria-label={t('Reload')} disabled={!held} onClick={() => nav('reload')}><Icon name="routines" size={14} /></button></Tip>
+        <Button variant="ghost" icon="arrowLeft" aria-label={t('Back')} tip={held ? t('Back') : t('Take over to navigate')} disabled={!held || !canBack} onClick={() => nav('back')} />
+        <Button variant="ghost" icon="arrowRight" aria-label={t('Forward')} tip={held ? t('Forward') : t('Take over to navigate')} disabled={!held || !canFwd} onClick={() => nav('forward')} />
+        <Button variant="ghost" icon="routines" aria-label={t('Reload')} tip={held ? t('Reload') : t('Take over to navigate')} disabled={!held} onClick={() => nav('reload')} />
         <AddressBar value={held && !state?.desktop ? (addr ?? url) : url} {...(url ? { page: url } : {})} readOnly={!(held && !state?.desktop)} label={t('Address and search bar')}
           placeholder={url ? '' : state?.running || state?.desktop ? t('Blank page') : t('Not open')}
           onChange={(v) => setAddr(v)}
@@ -250,7 +249,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
               : <button type="button" className="bt-btn" onClick={() => ctl(false)}>{t('Give back')}</button>}
           </> : isDone ? <>
             <span className="bt-done" role="img" aria-label={t('Done')}><Icon name="check" size={10} /></span>
-            <span className="bt-ctl-t">{t('Done')}</span><span className="bt-muted">·</span>
+            <span className="bt-ctl-t">{t('Done')}</span>
             <button type="button" className="bt-btn" onClick={() => clearDone(tabId!)}>{t('Keep tab')}</button>
             <button type="button" className="bt-btn" onClick={() => close(tabId!)}>{t('Close')}</button>
           </> : <>

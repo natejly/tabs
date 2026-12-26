@@ -5,8 +5,8 @@ import { Icon } from '../../components/icons'
 import { notifyError, useApp } from '../../context'
 import { copyImported } from '../../lib/bookmarks'
 import { useWebProfiles } from '../../lib/webProfiles'
-import { Banner, Modal, Button, Checkbox } from '../../ui'
-import { DEFAULT_WANT, doneLine, fmt, profileOption, SECRET_WANTS, sourceNote, stepsOf, STAYS_LOCAL, tiles, WANTS, WINDOWS } from './ownerLib'
+import { Banner, Modal, Button, Checkbox, Select } from '../../ui'
+import { DEFAULT_WANT, fmt, profileOption, SECRET_WANTS, sourceNote, stepsOf, STAYS_LOCAL, tiles, WANTS, WINDOWS } from './ownerLib'
 import { t, tn } from '../../../../shared/i18n'
 import './chromeimport.css'
 
@@ -68,52 +68,54 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   /** A part that could not be read gets no tile: its count would be the old one. */
   const shown = (r: NonNullable<typeof res>): OwnerWant => Object.fromEntries(Object.entries(r.want).map(([k, v]) => [k, v && !r.failed?.includes(k as keyof OwnerWant)])) as unknown as OwnerWant
   const row = (w: (typeof WANTS)[number]) => (
-    <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => { if (w.key === 'passwords') picked.current = true; setWant((x) => ({ ...x, [w.key]: v })) }} label={<><span><strong>{w.title}</strong>{peek?.[w.key] !== undefined && <span className="cis-n">{fmt(peek[w.key]!)}</span>}<span className="cis-s">{w.sub}</span></span></>} />
+    <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => { if (w.key === 'passwords') picked.current = true; setWant((x) => ({ ...x, [w.key]: v })) }} label={<><span><strong>{w.title}</strong>{peek?.[w.key] !== undefined && <span className="cis-n">{fmt(peek[w.key]!)}</span>}<span className="cis-s">{weak && w.key === 'passwords' ? t('Filled on matching sign-in pages, never for Bots') : w.sub}</span></span></>} />
   )
   const title = phase === 'run' ? `Importing from ${name}` : phase === 'done' ? (failed.length ? `Partly imported from ${name}` : `Imported from ${name}`) : inline ? 'Bring your browser' : `Bring your ${name} into Tabs`
   const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (res?.want.cookies && !failed.includes('sign-ins (cookies)') ? `You are signed in where you were in ${name}.` : 'Tabs is ready to use as your browser.') : inline ? 'Optional. Bring over your sign-ins, bookmarks and history, so Tabs is your browser too.' : 'Pick a profile and what to bring over.'
   const now = at === 'save' ? steps.length : Math.max(0, steps.findIndex((s) => s.key === at))
+  const size = inline ? 'sm' as const : 'md' as const
+  const acts = phase === 'pick' ? <>
+    <Button size={size} onClick={onClose}>{inline ? t('Skip for now') : t('Cancel')}</Button>
+    <Button size={size} variant="primary" disabled={!steps.length} onClick={() => void go()}>{t('Import')}</Button>
+  </> : phase === 'run' ? api.cancel && <Button size={size} disabled={at === 'save'} onClick={() => void api.cancel!()}>{t('Cancel')}</Button> : <>
+    <Button size={size} variant={inline || !res?.want.bookmarks ? 'primary' : 'secondary'} onClick={onClose}>{inline ? t('Continue') : t('Done')}</Button>
+    {!inline && res?.want.bookmarks && <Button size={size} variant="primary" onClick={() => { onOpenFavorites?.(); onClose() }}>{t('Open my favorites')}</Button>}
+  </>
   const body = (
       <div className="cis">
         <p className="cis-sub">{sub}</p>
         {err && <Banner kind="error" onDismiss={() => setErr('')}>{err}</Banner>}
         {phase === 'pick' && (
           <>
+            {/* First, not last: Import is always in view, so the warning has to be too. It does not come and go with the ticks, which would move them under the pointer. */}
+            {weak && offered.some((w) => SECRET_WANTS.includes(w.key)) && <Banner kind="warn">{t('This computer has no system keyring, so what you import is only lightly protected on disk: other programs running as you could read it.')}</Banner>}
             {sources.length > 1 && (
-              <label className="cis-field">{t('Browser')}
-                <select aria-label={t('Browser')} value={source} onChange={(e) => setSource(e.target.value as BrowserSourceId)}>
-                  {sources.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                </select>
-              </label>
+              <div className="cis-field"><span>{t('Browser')}</span>
+                <Select label={t('Browser')} value={source} options={sources.map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => setSource(v as BrowserSourceId)} />
+              </div>
             )}
-            <label className="cis-field">{t('{name} profile', { name })}
-              <select aria-label={`${name} profile`} value={profile} onChange={(e) => setProfile(e.target.value)}>
-                {profiles.map((p) => <option key={p.dir} value={p.dir}>{profileOption(p)}</option>)}
-                {!profiles.length && <option value="Default">{t('Default')}</option>}
-              </select>
-            </label>
+            <div className="cis-field"><span>{t('{name} profile', { name })}</span>
+              <Select label={t('{name} profile', { name })} value={profile} options={profiles.length ? profiles.map((p) => ({ value: p.dir, label: profileOption(p) })) : [{ value: 'Default', label: t('Default') }]} onChange={setProfile} />
+            </div>
             {web.list.length > 0 && (
-              <label className="cis-field">{t('Bring into Tabs profile')}
-                <select aria-label={t('Tabs profile')} value={into} onChange={(e) => setInto(e.target.value)}>
-                  <option value="default">{t('Default')}</option>
-                  {web.list.map((x) => <option key={x.id} value={x.id}>{t('{name} (sign-ins only)', { name: x.name })}</option>)}
-                </select>
-              </label>
+              <div className="cis-field"><span>{t('Bring into Tabs profile')}</span>
+                <Select label={t('Tabs profile')} value={into} options={[{ value: 'default', label: t('Default') }, ...web.list.map((x) => ({ value: x.id, label: t('{name} (sign-ins only)', { name: x.name }) }))]} onChange={setInto} />
+              </div>
             )}
             {offered.some((w) => !SECRET_WANTS.includes(w.key)) && <div className="cis-wants">{offered.filter((w) => !SECRET_WANTS.includes(w.key)).map(row)}</div>}
             {offered.some((w) => SECRET_WANTS.includes(w.key)) && (
               <div className="cis-wants" role="group" aria-label={t('Sign-ins and passwords')}>
                 <p className="cis-group">{t('Sign-ins and passwords')}</p>
-                <p className="cis-note">{t('They stay on this computer, never in sync or backups. Untick what you do not want.')}</p>
                 {offered.filter((w) => SECRET_WANTS.includes(w.key)).map(row)}
               </div>
             )}
             {api.peek && <Button type="button" size="sm" className="cis-count" onClick={count}>{t('Count what is there')}</Button>}
-            <p className="cis-note">{t('Open tabs and extensions are not brought over.')}</p>
             <p className="cis-note">{STAYS_LOCAL}</p>
-            <p className="cis-note">{sourceNote(cur ?? { id: 'chrome', name: 'Chrome', engine: 'chromium' })}</p>
-            {weak && (eff.cookies || eff.passwords) && <Banner kind="warn">{t('This computer has no system keyring, so what you import is only lightly protected on disk: other programs running as you could read it.')}</Banner>}
-            <div className="cis-act"><Button type="button" onClick={onClose} size="sm">{inline ? t('Skip for now') : t('Cancel')}</Button><Button type="button" disabled={!steps.length} onClick={() => void go()} variant="primary" size="sm">{t('Import')}</Button></div>
+            <details className="cis-more">
+              <summary>{t('More about this')}</summary>
+              <p className="cis-note">{sourceNote(cur ?? { id: 'chrome', name: 'Chrome', engine: 'chromium' })}</p>
+              <p className="cis-note">{t('Open tabs and extensions are not brought over.')}</p>
+            </details>
           </>
         )}
         {phase === 'run' && (
@@ -123,27 +125,22 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             </ul>
             <div className="cis-bar" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={now}><span style={{ '--p': Math.min(now + 0.5, steps.length) / Math.max(1, steps.length) } as CSSProperties} /></div>
             <p className="cis-note">{at === 'save' ? t('Saving…') : t('Only counts are kept in the log. Nothing here talks to a Bot or a model.')}</p>
-            {api.cancel && at !== 'save' && <div className="cis-act"><Button type="button" size="sm" onClick={() => void api.cancel!()}>{t('Cancel')}</Button></div>}
           </>
         )}
         {phase === 'done' && res && (
           <>
-            <div className="cis-tiles">{tiles(res.counts, shown(res)).map((t) => <div key={t.l}><strong>{t.n}</strong><span>{t.l}</span></div>)}</div>
-            <p className="cis-line" role="status">{doneLine(res.counts, shown(res))}</p>
+            <div className="cis-tiles" role="status">{tiles(res.counts, shown(res)).map((t) => <div key={t.l}><strong>{t.n}</strong><span>{t.l}</span></div>)}</div>
             {res.note && <Banner kind="warn">{res.note}</Banner>}
             {failed.length > 0 && <Banner kind="warn">{t('Could not read: {what}. Anything imported before was kept. Quit {name} and import again.', { what: failed.join(', '), name })}</Banner>}
             {!!res.unsupported && <Banner kind="warn">{tn(res.unsupported, '{n} sign-in is locked in a way Tabs cannot open. Sign in to that site here instead.', '{n} sign-ins are locked in a way Tabs cannot open. Sign in to those sites here instead.')}</Banner>}
             {res.skipped > (res.unsupported ?? 0) && <p className="cis-note">{t('{v0} cookies could not be read.', { v0: fmt(res.skipped - (res.unsupported ?? 0)) })}</p>}
             {engine && <div className="cis-engine"><span>{t('{name} searches with {engine}.', { name, engine: engine.label })}</span><Button type="button" size="sm" onClick={() => void patchSettings({ searchEngine: engine.id }).catch(notifyError)}>{t('Use {engine} here too', { engine: engine.label })}</Button></div>}
             <p className="cis-note">{t('Remove it any time in {browser}. Your {name} profile is not touched.', { browser: SETTINGS_PATHS.browser, name })}</p>
-            <div className="cis-act">
-              <button type="button" className={inline ? 'btn sm primary' : 'btn sm'} onClick={onClose}>{inline ? t('Continue') : t('Done')}</button>
-              {!inline && res.want.bookmarks && <Button type="button" onClick={() => { onOpenFavorites?.(); onClose() }} variant="primary" size="sm">{t('Open my favorites')}</Button>}
-            </div>
           </>
         )}
+        {inline && acts && <div className="cis-act">{acts}</div>}
       </div>
   )
   if (inline) return <section className="cis cis-inline" aria-label={title}><h2 className="cis-title">{title}</h2>{body}</section>
-  return <Modal title={title} onClose={onClose} size="sm" dismissable={phase !== 'run'}>{body}</Modal>
+  return <Modal title={title} onClose={onClose} size="sm" dismissable={phase !== 'run'} footer={acts}>{body}</Modal>
 }

@@ -1162,6 +1162,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 /* live view: the Bot's screen in the Computer tab */
 .screen-frame { position: relative; width: 100%; aspect-ratio: 16 / 10; background: var(--black); border: 2px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 .screen-frame.control { border-color: var(--accent); }
+.screen-frame.idle { background: var(--surface); border: var(--hairline) solid var(--border); }
 .screen-slot { position: absolute; inset: 0; }
 .screen-host { position: absolute; inset: 0; }
 .screen-host > div { background: transparent !important; }
