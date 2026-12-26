@@ -1,5 +1,5 @@
 import { Button } from '../../ui'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/icons'
 import { MermaidBlock } from '../../components/MermaidBlock'
 import type { CP } from './GenUi'
@@ -12,6 +12,13 @@ import { t } from '../../../../shared/i18n'
 const toneCls = (p: Record<string, unknown>) => (['good', 'warn', 'bad', 'info', 'muted'].includes(p.tone as string) ? ` ${p.tone as string}` : '')
 
 const FIRST_ROWS = 20 // a long table starts short, so a reply stays readable without its own scrollbar
+
+/** A heading and its sort arrow. Number columns take the arrow in front, so the words stay flush with the figures under them. */
+function sortLabel(label: ReactNode, num: boolean, dir: 'asc' | 'desc' | undefined) {
+  const tri = dir === 'asc' ? '▲' : '▼'
+  const mark = dir ? (num ? `${tri} ` : ` ${tri}`) : <span className="gu-sort" aria-hidden="true" />
+  return num ? <>{mark}{label}</> : <>{label}{mark}</>
+}
 
 export function Table({ p }: CP) {
   const cols = normCols(p.columns)
@@ -29,7 +36,7 @@ export function Table({ p }: CP) {
             <tr>
               {cols.map((c) => (
                 <th key={c.key} className={c.type === 'number' ? 'num' : ''} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                  <button type="button" onClick={() => setSort(nextSort(sort, c.key))}>{c.label}{sort?.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : <span className="gu-sort" aria-hidden="true" />}</button>
+                  <button type="button" onClick={() => setSort(nextSort(sort, c.key))}>{sortLabel(c.label, c.type === 'number', sort?.key === c.key ? sort.dir : undefined)}</button>
                 </th>
               ))}
             </tr>

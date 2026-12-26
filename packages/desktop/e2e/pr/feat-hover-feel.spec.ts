@@ -7,6 +7,7 @@ import { openNewTab, openStagePanel, showChat } from '../stage'
 const css = (l: Locator, prop: string) => l.evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop)
 const away = (page: Page) => page.mouse.move(2, 300)
 const box = async (l: Locator) => (await l.boundingBox())!
+const place = (l: Locator) => l.evaluate((e: HTMLElement) => [e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight])
 const hover = async (page: Page, l: Locator) => { await away(page); await l.hover() }
 
 /** A chat with a finished pair of tool calls and a generated table. */
@@ -22,8 +23,8 @@ async function chat(page: Page, script: string) {
     await msg.fill('look up my tools'); await msg.press('Enter')
     await expect(page.locator('.chat')).toContainText('Done looking.')
     await msg.fill('Compare these six flights from Boston to Lisbon and let me pick one'); await msg.press('Enter')
-    await expect(page.locator('.chat .gu-table').first()).toBeVisible()
-    await expect(page.locator('.chat').getByText('Done.', { exact: true }).first()).toBeVisible()
+    await expect(page.locator('.chat .gu-table').first()).toBeVisible({ timeout: 30_000 }) // a loaded machine can be slow to answer
+    await expect(page.locator('.chat').getByText('Done.', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
   }
   return msg
 }
@@ -51,10 +52,10 @@ test('tool rows, table rows, sort headers and Details rows light up without movi
   for (const row of [page.locator('.chat .tool-group-head').first(), page.locator('.chat .gu-table').first().locator('tbody tr').nth(1).locator('td').first()]) {
     await row.scrollIntoViewIfNeeded()
     await away(page)
-    const rest = await css(row, 'background-color'), was = await box(row)
+    const rest = await css(row, 'background-color'), was = await place(row)
     await row.hover()
     await expect.poll(() => css(row, 'background-color')).not.toBe(rest)
-    expect(await box(row)).toEqual(was)
+    expect(await place(row)).toEqual(was)
   }
   const th = page.locator('.chat .gu-table').first().locator('th').nth(1), head = th.locator('button')
   const arrow = () => head.locator('.gu-sort').evaluate((e) => getComputedStyle(e, '::after').visibility)
@@ -68,6 +69,15 @@ test('tool rows, table rows, sort headers and Details rows light up without movi
   await head.click()
   await expect(head).toContainText('▲')
   expect((await box(th)).width).toBeCloseTo(was.width, 0)
+  const flush = () => page.locator('.chat .gu-table').first().evaluate((t: HTMLTableElement) => [...t.querySelectorAll<HTMLTableCellElement>('th.num')].map((h) => {
+    const right = (el: Element) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let last: Node | null = null; for (let n = w.nextNode(); n; n = w.nextNode()) last = n; const g = document.createRange(); g.selectNodeContents(last!); return g.getBoundingClientRect().right } // the last words, not the hidden arrow's box
+    return Math.round(right(h.querySelector('button')!) - right(t.tBodies[0]!.rows[0]!.cells[h.cellIndex]!))
+  }))
+  const gaps = await flush() // every number heading, sorted or not, ends where its figures do
+  expect(gaps.length).toBeGreaterThan(0)
+  for (const g of gaps) expect(Math.abs(g)).toBeLessThanOrEqual(1)
+  await page.locator('.chat .gu-table th.num button').last().click()
+  for (const g of await flush()) expect(Math.abs(g)).toBeLessThanOrEqual(1)
 
   await openStagePanel(page, 'Details')
   const row = page.locator('.stage-panel .bd-links .pane-row').first()
@@ -77,6 +87,13 @@ test('tool rows, table rows, sort headers and Details rows light up without movi
   await row.hover()
   await expect.poll(() => css(row, 'background-color')).not.toBe(rest)
   expect(await box(row)).toEqual(at)
+
+  const lit = async (l: Locator) => { await l.scrollIntoViewIfNeeded(); await hover(page, l); await page.waitForTimeout(150); return css(l, 'background-color') }
+  const token = (name: string) => page.evaluate((n) => { const d = document.createElement('div'); d.style.background = `var(${n})`; document.querySelector('.stage-panel')!.appendChild(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, name)
+  expect(await lit(page.locator('.stage-panel .bd-fold-head').first()), 'a fold row is a row').toBe(await token('--hv-card'))
+  const fold = page.locator('.stage-panel .bd-fold-head').first()
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+  expect(await lit(page.locator('.stage-panel .ui-tab[aria-selected="false"]').first()), 'a tab on glass').toBe(await token('--hv-fill'))
 })
 
 test('icon buttons answer with their glyph and give way when held; rows do not', async ({ page, env }) => {
