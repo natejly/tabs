@@ -1,7 +1,7 @@
 import type { Effort } from '@boathouse/protocol'
 import type { Agent } from '@boathouse/protocol'
 import type { AgentPatch } from '../api'
-import { chatStep, chatStepPatch, CODE_PERMISSIONS, permissionOf, PERMISSION_STEPS, skipPatch, type CodeMode, type Autonomy, type PermissionStep } from '@boathouse/protocol'
+import { chatStep, chatStepPatch, CODE_PERMISSIONS, CODE_WORKFLOW_WHY, permissionOf, PERMISSION_STEPS, skipPatch, type CodeMode, type Autonomy, type PermissionStep } from '@boathouse/protocol'
 import type { MenuEntry } from '../ui/Menu'
 
 /** What the composer's mode chip shows: one of the three permission levels, or Skip permissions. Plan first is separate and combines with any of them. */
@@ -42,15 +42,13 @@ export const CODE_SKIP_CONFIRM_COPY = 'Agents run any command and change any fil
 /** Full access as the default for new sessions. */
 export const CODE_FULL_DEFAULT_COPY = 'Every new coding session you start will run any command and change any file without asking you, including deleting things and force pushes. Blocked actions stay blocked, and sending as you, payments and saved secrets still ask. Sessions your Bots start are not changed.'
 
-/** Why some entries cannot be picked: the Bot's own Skip overrides them all; a Bot-started session has no Full access of its own. */
-export interface CodeModeLimits { botSkip?: boolean; botStarted?: boolean }
-export const BOT_SKIP_WHY = "This Bot has Skip permissions on, so its sessions run in Full access. Change it in the Bot's chat."
-export const BOT_STARTED_WHY = "A Bot started this session, so Full access follows that Bot's Skip permissions."
+/** Why an entry cannot be picked: a workflow's session never runs in Full access. The owner sets every other session, whoever started it. */
+export interface CodeModeLimits { workflow?: boolean }
 
 /** The one Permissions menu of a coding session, the same for every engine. */
 export function codeModeEntries(mode: CodeMode, pick: (m: CodeMode) => void, limits: CodeModeLimits = {}): MenuEntry[] {
   return CODE_PERMISSIONS.map((p): MenuEntry => {
-    const why = limits.botSkip && p.id !== 'skip' ? BOT_SKIP_WHY : limits.botStarted && !limits.botSkip && p.id === 'skip' ? BOT_STARTED_WHY : ''
+    const why = limits.workflow && p.id === 'skip' ? CODE_WORKFLOW_WHY : ''
     return { label: p.label, desc: why || p.desc, checked: permissionOf(mode) === p.id, ...(why ? { disabled: true } : {}), ...(p.id === 'skip' ? { icon: 'warn' as const } : {}), onSelect: () => pick(p.id) }
   })
 }

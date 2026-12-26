@@ -163,7 +163,7 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
     const profile = cur.profile && (cur.engine ?? 'claude-code') === engine ? cur.profile.id : undefined
     const s = await create(ctx, {
       agentId: cur.agentId, source: cur.source, origin: 'agent', repoId: target.kind === 'daemon' ? target.repo.id : cur.repoId, ...(target.kind === 'daemon' ? { machineId: target.machine.id } : {}), prompt: stripForged(task) + (target.kind === 'daemon' ? awayNote(target.machine.label) : ''), title, engine, ...(model && model !== 'default' ? { model } : {}), effort, profile, ...(target.kind === 'daemon' ? {} : { startRef: head }), delegatedBy: cur.id,
-      ...(cur.startMode ? { startMode: cur.startMode } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
+      ...(cur.startMode ? { startMode: cur.startMode, ...(cur.ownerMode ? { ownerMode: true as const } : {}) } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
       parent: { agentId: cur.agentId, name: `session "${cur.title}"` },
     })
     if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%. An agent cannot confirm that, so try again in a few minutes rather than giving up on the task.`)

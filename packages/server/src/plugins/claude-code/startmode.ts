@@ -5,8 +5,10 @@ import { sessions, type Rec } from './store.js'
 /** The level the owner picked when they started this session (New tab); undefined = follows the Bot and the global level. */
 export const modeLevel = (rec: Rec): Autonomy | undefined => (rec.startMode ? autonomyOfStep(stepOfMode(rec.startMode)) : undefined)
 
+/** The owning Bot's live Skip switch, as this session sees it: a stricter mode the owner picked in the session's Permissions menu wins over it. */
+export const botSkips = (ctx: Ctx, rec: Rec): boolean => !unskippable(ctx, rec) && !rec.ownerMode && !!ctx.agents.get(rec.agentId)?.skipPermissions
 /** Skip permissions for this session: the session's own Skip pick or the owning Bot's live switch, whatever mode the session started at. Skip approves everything except sends as you, payments and saved secrets, which still ask. */
-export const skipOn = (ctx: Ctx, rec: Rec): boolean => !unskippable(ctx, rec) && (rec.startMode === 'skip' || !!ctx.agents.get(rec.agentId)?.skipPermissions)
+export const skipOn = (ctx: Ctx, rec: Rec): boolean => !unskippable(ctx, rec) && (rec.startMode === 'skip' || botSkips(ctx, rec))
 /** A workflow step, or a helper it started. */
 export const unskippable = (ctx: Ctx, rec: Rec): boolean => !!rec.noSkip || (!!rec.delegatedBy && !!sessions(ctx).get(rec.delegatedBy)?.noSkip)
 
