@@ -68,7 +68,7 @@ async function bot(env: Env, page: Page) {
 }
 
 async function copyVia(page: Page, site: string, opts: { passwords: boolean }) {
-  await openSettingsPage(page, 'general')
+  await openSettingsPage(page, 'Browser')
   await page.getByRole('button', { name: 'Copy logins from my Chrome…' }).click()
   const dlg = page.getByRole('dialog', { name: 'Copy logins from my Chrome' })
   await expect(dlg).toBeVisible()
@@ -116,7 +116,7 @@ test('copy a session cookie and a password to a cloud Bot; neither is ever shown
   expect(JSON.stringify(await api('GET', '/api/audit'))).not.toContain(SESSION)
 
   // 3. Sign the Bot out: its cookie is gone, the next visit shows the sign-in form again.
-  await openSettingsPage(page, 'general')
+  await openSettingsPage(page, 'Browser')
   await page.getByRole('button', { name: "Sign Bot 05 out of 127.0.0.1" }).click()
   await expect(page.getByTestId('copied-127.0.0.1')).toHaveCount(0)
   const c = await run('copy go after signout', [step({ action: 'navigate', url: `${cookieSite}/` }), step({ action: 'get_text' })])

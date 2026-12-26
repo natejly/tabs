@@ -106,7 +106,7 @@ export function AboutPage() {
     {managed.managed && <Banner kind="info">{managed.organization ? t('This Mac is managed by {v0}.', { v0: managed.organization }) : t('This Mac is managed by an organization.')} {t('Some settings are managed by your organization and cannot be changed here.')}</Banner>}
     <Sec title={t('App')}>
       <UpdateRows version={version} />
-      <SettingRow setting="about.links" label={t('Welcome and privacy')} desc={t('Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.')}>
+      <SettingRow setting="about.links" label={t('Welcome and privacy')} desc={t('Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this computer from Connections.')}>
         <Button type="button" onClick={() => setPage('general')}>{t('Get started')}</Button>
         <Button type="button" onClick={() => setPage('connections')}>{t('Pair a phone')}</Button>
       </SettingRow>

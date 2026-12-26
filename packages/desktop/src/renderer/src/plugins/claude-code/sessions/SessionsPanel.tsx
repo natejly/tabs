@@ -1,4 +1,5 @@
 import type { Agent, CodeGroup, CodeRepo, CodeSearchHit, CodeSession } from '@boathouse/protocol'
+import { forPlatform } from '../../../../../shared/platformWords'
 import { isSnoozed, parseRowLayout, parseSnoozePresets, SNOOZE_FOREVER, snoozeAt, snoozeLabel } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { notifyError, useApp } from '../../../context'
@@ -308,7 +309,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
         ...(canMoveAway(one) ? [{ label: t('Continue on another computer…'), icon: 'laptop' as const, onSelect: () => emit('code:continue', { id: one.id }) }] : []),
         { label: t('Copy'), icon: 'copy', sub: [
           { label: t('Link'), onSelect: () => copyText(threadLink(one), t('the session link')) }, { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
-          { label: t('Pull request link'), shortcut: '⌘⌥C', onSelect: () => void copyPr(one.id, 'url') }, { label: t('Pull request number'), shortcut: '⌘⌥K', onSelect: () => void copyPr(one.id, 'number') },
+          { label: t('Pull request link'), shortcut: forPlatform('⌘⌥C'), onSelect: () => void copyPr(one.id, 'url') }, { label: t('Pull request number'), shortcut: forPlatform('⌘⌥K'), onSelect: () => void copyPr(one.id, 'number') },
         ] },
         { label: t('Project settings'), onSelect: () => navigate('settings:connections') },
       )

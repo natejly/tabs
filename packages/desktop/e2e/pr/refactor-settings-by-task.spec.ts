@@ -5,7 +5,7 @@ import { expect, test } from '../fixtures'
 import { openBotEditor, openBotSettings, openSettingsPage, openUsage } from '../settingsNav'
 
 const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
-const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
+const DEV = ['Agent tuning', 'Engines & plugins', 'Server & logs']
 
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
 const tab = (page: Page, name: string) => page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
@@ -68,9 +68,10 @@ test('General holds get started, look and feel, the menu bar and the browser; ti
 
 test('Connections holds one Phone alerts card; check-ins are on the Bot; the meeting cards and Run now are Dev mode', async ({ page }) => {
   await openSettings(page)
-  await tab(page, 'Connections')
+  await tab(page, 'General')
   const card = page.getByRole('region', { name: 'Phone alerts', exact: true })
-  await expect(card.getByRole('switch', { name: 'Notifications' })).toBeVisible()
+  await expect(card.getByRole('switch', { name: 'Phone alerts' })).toBeVisible()
+  await card.getByText('Set up your phone').click()
   await expect(card.getByText('Install ntfy on your phone')).toBeVisible()
   await openBotSettings(page, 'routines')
   await expect(page.getByLabel('Morning note')).toHaveCount(0) // folded into the morning briefing
@@ -79,7 +80,7 @@ test('Connections holds one Phone alerts card; check-ins are on the Bot; the mee
   await page.keyboard.press('Escape')
   await setDev(page, true)
   await openSettings(page)
-  await tab(page, 'Engines & Macs') // the briefings card is in the Meetings app detail
+  await tab(page, 'Engines & plugins') // the briefings card is in the Meetings app detail
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Send a card before meetings' })).toBeVisible() // the card has its rows, not just a heading
@@ -127,7 +128,7 @@ test('Models: providers, then models, then spending; per-Bot model is on the Bot
   for (const n of ['Backup model', 'Thinking effort']) await expect(page.getByLabel(n, { exact: true })).toHaveCount(0)
   await tab(page, 'Advanced')
   await expect(page.getByLabel('Thinking effort')).toBeVisible()
-  await expect(page.getByLabel('Backup model', { exact: true })).toHaveCount(0) // Dev mode, on Engines & Macs
+  await expect(page.getByLabel('Backup model', { exact: true })).toHaveCount(0) // Dev mode, on Engines & plugins
   // A Bot with its own model shows it in its editor; choosing "Use default" there clears it.
   await tab(page, 'Models')
   const mainOpts = () => page.getByRole('combobox', { name: 'Main model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean))
@@ -146,10 +147,10 @@ test('Models: providers, then models, then spending; per-Bot model is on the Bot
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; model?: string }[]).find((x) => x.id === bot.id)?.model ?? '').toBe('')
 })
 
-test('Setup checklist (Dev mode, Engines & Macs): Phone access reports and links to Connections; settings:advanced/server opens Server & logs', async ({ page, env }) => {
+test('Setup checklist (Dev mode, Engines & plugins): Phone access reports and links to Connections; settings:advanced/server opens Server & logs', async ({ page, env }) => {
   await setDev(page, true)
   await openSettings(page)
-  await tab(page, 'Engines & Macs')
+  await tab(page, 'Engines & plugins')
   const setup = page.getByRole('region', { name: 'Setup', exact: true })
   await expect(setup.getByText('Bot computers', { exact: true })).toBeVisible()
   // Phone access Off / not installed / not connected is gray, not a red failure.
@@ -165,7 +166,7 @@ test('Setup checklist (Dev mode, Engines & Macs): Phone access reports and links
     await expect(page.getByRole('region', { name: 'Pair a phone', exact: true })).toBeVisible()
   }
   // Nothing set up is not a fault: the image row waits gray, never red.
-  await tab(page, 'Engines & Macs')
+  await tab(page, 'Engines & plugins')
   await expect(setup.locator('.field', { hasText: 'Bot computer setup' }).locator('.dot.bad')).toHaveCount(0)
   await env.app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', 'settings:advanced/server')

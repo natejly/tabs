@@ -1,4 +1,5 @@
 import { UI_LANGUAGES, type UiLanguage } from '@boathouse/protocol'
+import { forPlatform } from './platformWords'
 
 /**
  * Interface language. English is the source: the source text IS the message key (`t('Chat width')`), so a missing translation shows English and code reads as it renders.
@@ -90,19 +91,19 @@ export const msg = <S extends string>(s: S): S => s
 
 /** Translate English text. `{name}` placeholders take `vars`. Unknown text shows as written. */
 export function t(src: string, vars?: Vars): string {
-  if (current === 'en-XA') return fill(pseudo(src), vars)
+  if (current === 'en-XA') return fill(pseudo(forPlatform(src)), vars)
   const e = lookup(src)
-  return fill(typeof e === 'string' ? e : e?.other ?? src, vars)
+  return fill(forPlatform(typeof e === 'string' ? e : e?.other ?? src), vars)
 }
 
 /** A count with plural forms: tn(n, '{n} file', '{n} files'). The English `other` form is the key; `{n}` is the count, formatted for the locale. Other languages add the forms their plural rules need. */
 export function tn(n: number, one: string, other: string, vars?: Vars): string {
   const v = { ...vars, n: fmtNumber(n) }
-  if (current === 'en-XA') return fill(pseudo(n === 1 ? one : other), v)
+  if (current === 'en-XA') return fill(pseudo(forPlatform(n === 1 ? one : other)), v)
   const e = lookup(other)
   const cat = new Intl.PluralRules(current).select(n)
   const text = typeof e === 'string' ? e : e?.[cat] ?? e?.other ?? (cat === 'one' ? one : other)
-  return fill(text, v)
+  return fill(forPlatform(text), v)
 }
 
 /** The locale tag for Intl and toLocale*String. English (and the pseudo-locale) return undefined, so the computer's own regional format (en-GB dates, for one) is kept; other languages return their tag. */

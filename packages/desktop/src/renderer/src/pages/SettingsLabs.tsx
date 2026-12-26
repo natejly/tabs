@@ -39,14 +39,14 @@ export function LabsPage() {
       <SettingRow setting="general.dev-mode" label={PLAIN.devLabel} desc={PLAIN.devHint}>
         <Switch checked={devMode} label={PLAIN.devLabel} onChange={(v) => { setErr(null); setDevMode(v).catch((e) => setErr(errText(e))) }} />
       </SettingRow>
-      <SettingRow setting="labs.workflows" label={t('Workflows')} desc={t('Run TypeScript files from the workflows folder as durable runs: each step is saved, so a run picks up where it stopped after a restart. Runs pause while this is off. Files you put in that folder run on this Mac with the same reach as the app, so only add ones you wrote or read.')}>
+      <SettingRow setting="labs.workflows" label={t('Workflows')} desc={t('Durable runs of your own TypeScript files. They run with the app\'s full access.')}>
         {settings.workflowsEnabled === true && <Button size="sm" onClick={() => setFlows(true)}>{t('Open')}</Button>}
         <Switch checked={settings.workflowsEnabled === true} label={t('Workflows')} onChange={(v) => void patchSettings({ workflowsEnabled: v }).catch(notifyError)} />
       </SettingRow>
-      <SettingRow setting="labs.mcp-gateway" label={t('MCP gateway (unverified)')} desc={t('Coding sessions reach your URL servers through a loopback address on this Mac, so a server token never lands in an agent config. Needs \'Share MCP servers with coding sessions\' on (Settings > Tools).')}>
+      <SettingRow setting="labs.mcp-gateway" label={t('MCP gateway (unverified)')} desc={t('Keeps server tokens out of coding agent configs.')}>
         <Switch checked={codeMcp.gateway === true} label={t('MCP gateway')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'gateway', v) as never).catch(notifyError)} />
       </SettingRow>
-      <SettingRow setting="labs.agent-mcp" label={t('Let agents propose MCP servers (unverified)')} desc={t('A coding agent may propose adding, replacing or removing an MCP server. Every change asks you on a card first; keys come only through a secret card.')}>
+      <SettingRow setting="labs.agent-mcp" label={t('Let agents propose MCP servers (unverified)')} desc={t('Every change asks you first.')}>
         <Switch checked={codeMcp.agentAdd === true} label={t('Let agents propose MCP servers')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'agentAdd', v) as never).catch(notifyError)} />
       </SettingRow>
       {devMode && (

@@ -13,7 +13,7 @@ test('a boathouse:// link from a second launch lands in the composer', async ({ 
 })
 
 test('Settings says how things work on Linux: import, background service, local speech', async ({ page }) => {
-  await openSettingsPage(page, 'general')
+  await openSettingsPage(page, 'Browser')
   const browser = page.getByRole('region', { name: 'Browser', exact: true })
   await browser.getByRole('button', { name: /^Import from Chrome…|^Import again/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })
@@ -22,6 +22,7 @@ test('Settings says how things work on Linux: import, background service, local 
   await page.screenshot({ path: shotPath('linux-parity-import.png') })
   await sheet.getByRole('button', { name: 'Cancel' }).click()
 
+  await openSettingsPage(page, 'General')
   // the background service is offered and off; never clicked (it would install a unit on this account)
   const service = page.getByRole('switch', { name: 'Keep running after quit' })
   await service.scrollIntoViewIfNeeded()

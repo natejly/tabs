@@ -12,7 +12,7 @@ test('Settings, Browser shows without Dev mode: import card, passwords, history,
   await page.locator('.rail').waitFor()
   if (await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))) await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Dev mode off
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-dev'))
-  await openSettingsPage(page, 'general')
+  await openSettingsPage(page, 'browser')
   const sec = page.getByRole('region', { name: 'Browser', exact: true })
   await sec.scrollIntoViewIfNeeded()
   await expect(sec.getByRole('heading', { name: 'Import from Chrome' })).toBeVisible()

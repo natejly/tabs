@@ -1,6 +1,6 @@
 import type { ImportResult } from './components/onboarding/sections/projectsLogic'
 import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
-import type { HostPressure, IntegrationsResponse } from '@boathouse/protocol'
+import type { HostPressure, IntegrationsResponse, QuietHours } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
 import { redact } from '@boathouse/protocol/redact'
@@ -381,6 +381,8 @@ export const api = {
   routineDeliveries: (id: string) => req<HookDelivery[]>('GET', `/api/routines/${id}/webhook/deliveries`),
   regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
   plugins: (agentId?: string) => req<PluginInfo[]>('GET', `/api/plugins${q({ agentId })}`),
+  quietHours: () => req<QuietHours>('GET', '/api/apps/notify/quiet'),
+  saveQuietHours: (q: QuietHours) => req<QuietHours>('PUT', '/api/apps/notify/quiet', q),
   notifyConfig: () => req<NotifyView>('GET', '/api/apps/notify'),
   saveNotify: (b: { topic?: string; server?: string }) => req<NotifyView & { generatedTopic?: string; link?: string }>('PUT', '/api/apps/notify', b),
   removeNotify: () => req<unknown>('DELETE', '/api/apps/notify'),

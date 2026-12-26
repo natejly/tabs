@@ -100,6 +100,6 @@ export const webMoreItems = (bar: WebBar | null, zoomRow?: ReactNode): MenuEntry
       { label: t('Inspect'), icon: 'code', onSelect: bar.act.inspect },
       'sep',
     ] as MenuEntry[] : []),
-    { label: t('Settings'), icon: 'settings', ...key('settings'), onSelect: bar ? bar.act.settings : () => emit('navigate', 'settings:general') },
+    { label: t('Settings'), icon: 'settings', ...key('settings'), onSelect: bar ? bar.act.settings : () => emit('navigate', 'settings:browser') },
   ]
 }

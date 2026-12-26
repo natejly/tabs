@@ -35,7 +35,7 @@ function Group({ title, help, setting, children }: { title: string; help: string
 }
 
 /** Settings > Connections > Apps: apps (accounts, Claude Code, MCP servers), plugins (built in + packages) and skills as one card grid. */
-export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boolean): void; /** Dev mode, Engines & Macs shows only the built-in features. */ view?: 'connections' | 'engines' } = {}) {
+export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boolean): void; /** Dev mode, Engines & plugins shows only the built-in features. */ view?: 'connections' | 'engines' } = {}) {
   const { devMode, navigate } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)

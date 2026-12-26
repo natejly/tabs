@@ -2,7 +2,13 @@
 export function flashSetting(id: string): void {
   let tries = 0
   const t = setInterval(() => {
-    const el = document.querySelector<HTMLElement>(`.settings-page [data-setting="${id}"]`)
+    const found = document.querySelector<HTMLElement>(`.settings-page [data-setting="${id}"]`)
+    // A wrapper with no box of its own (.set-anchor) stands for what is inside it.
+    const el = found?.classList.contains('set-anchor') ? (found.querySelector<HTMLElement>('.sec') ?? null) : found
+    // Not drawn: it may sit under a "More" fold. Open the folds once, after the page has had a moment to load.
+    if (!el && tries === 3) document.querySelectorAll<HTMLElement>('.settings-page .more-toggle[aria-expanded=false]').forEach((b) => b.click())
+    // A folded <details> (phone setup) keeps its own place: open it rather than land on a hidden row.
+    if (el instanceof HTMLDetailsElement) el.open = true
     if (el) {
       clearInterval(t)
       const calm = matchMedia('(prefers-reduced-motion: reduce)').matches

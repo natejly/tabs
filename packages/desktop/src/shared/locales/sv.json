@@ -3891,7 +3891,7 @@
  "Tabs is available.": "Tabs är tillgängligt.",
  "Tabs is ready to install.": "Tabs är redo att installeras.",
  "Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.": "Tabs är din standardwebbläsare. Länkar från andra appar öppnas som en webbläsarflik i din öppna chatt.",
- "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.": "Tabs behåller chattar, filer och nycklar på din dator. Bara det du skickar till en modellleverantör du valt lämnar den. iPhone-appen parkopplas med den här Macen från Anslutningar.",
+ "Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this computer from Connections.": "Tabs behåller chattar, filer och nycklar på din dator. Bara det du skickar till en modellleverantör du valt lämnar den. iPhone-appen parkopplas med den här datorn från Anslutningar.",
  "Tabs only (no plugins, apps or MCP servers)": "Endast Tabs (inga tillägg, appar eller MCP-servrar)",
  "Tabs profile": "Tabs-profil",
  "Tabs signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs & Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.": "Tabs loggar in med din egen OAuth-klient i Google Cloud. Öppna APIs & Services → Credentials → Create credentials → OAuth client ID i Google Cloud console, välj programtyp Desktop app och klistra sedan in ID och hemlighet här.",
