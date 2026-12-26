@@ -368,7 +368,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   const st = useStage()
   const lv = useTabLive(tab?.id ?? '')
   const { toast } = useApp()
-  const [sub, setSub] = useState<'move' | 'send' | 'group' | null>(null) // the menu shows the Bots a tab can move or be sent to
+  const [sub, setSub] = useState<'send' | 'group' | null>(null) // the menu shows the Bots a tab can be sent to
   const [tunnel, setTunnel] = useState<TunnelMove[]>([]) // a localhost page: show it from a linked server (or back from one)
   const tabUrl = tab?.kind === 'web' ? webUrlOf(tab.ref) : ''
   useEffect(() => { if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+/.test(tabUrl)) api.remotePorts().then((r) => setTunnel(tunnelMoves(tabUrl, r.peers, r.forwards))).catch(() => {}) }, [tabUrl])
@@ -395,16 +395,15 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   ]
   const entry = (m: MenuEntry) => <button key={m.label} type="button" role="menuitem" className="bs-menu-item" disabled={!!m.off} aria-disabled={!!m.off || undefined} title={m.off} onClick={m.run}>{m.label}{(m.off || m.kbd) && <span className="bs-menu-kbd">{m.off ?? m.kbd}</span>}</button>
   const pick = (b: Agent, run: (id: string) => void) => <button key={b.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => run(b.id)}><Avatar agent={b} size={20} /><span className="truncate">{b.name}</span></button>
-  const move = (botId: string) => { onClose(); stageDispatch({ t: 'move', id: tab.id, botId }) } // the page leaves this Bot's tabs and joins the other's
   const send = (botId: string) => { // content first (it can fail), then the tab, then the note in the Bot's chat
     onClose()
     const to = bots.find((b) => b.id === botId), from = bots.find((b) => b.id === tab.botId)?.name ?? 'The owner'
     void (async () => {
       try {
         await sendContent(tab, botId)
-        if (mode === 'move') stageDispatch({ t: 'move', id: tab.id, botId })
+        stageDispatch({ t: 'move', id: tab.id, botId }) // the tab leaves this Bot's tabs and joins the other's
         await api.sendPrompt(botId, sendNote(tab, from), undefined, undefined, undefined, undefined, to?.status === 'working' || to?.status === 'thinking')
-        toast(mode === 'move' ? `Sent to ${to?.name ?? 'the Bot'}` : `Told ${to?.name ?? 'the Bot'} about it`)
+        toast(`Sent to ${to?.name ?? 'the Bot'}`)
       } catch (e) { toast(e instanceof Error ? e.message : 'Could not send') }
     })()
   }
@@ -415,15 +414,14 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   return (
     <LayerPortal anchor={anchor} align="left">
-      {sub ? <div ref={ref} className="bs-menu" role="menu" aria-label={sub === 'move' ? t('Move to') : sub === 'group' ? t('Add to group') : t('Send to')}>
-        <div className="bs-menu-head">{sub === 'move' ? t('Move to') : sub === 'group' ? t('Add to group') : t('Send to')}</div>
-        {sub === 'group' ? myGroups.filter((g) => !g.tabs.includes(tab.id)).map((g) => <button key={g.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); onJoin(g.id) }}><span className="bs-gsw" data-c={g.color} aria-hidden="true" /><span className="truncate">{g.name || t('Untitled group')}</span></button>) : bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, sub === 'move' ? move : send))}
+      {sub ? <div ref={ref} className="bs-menu" role="menu" aria-label={sub === 'group' ? t('Add to group') : t('Send to')}>
+        <div className="bs-menu-head">{sub === 'group' ? t('Add to group') : t('Send to')}</div>
+        {sub === 'group' ? myGroups.filter((g) => !g.tabs.includes(tab.id)).map((g) => <button key={g.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); onJoin(g.id) }}><span className="bs-gsw" data-c={g.color} aria-hidden="true" /><span className="truncate">{g.name || t('Untitled group')}</span></button>) : bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, send))}
       </div> :
       <div ref={ref} className="bs-menu" role="menu" aria-label={t('Tab menu')}>
         {splitItems.map(entry)}
         {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
         {tab.kind === 'web' && !isFileRef(tab.ref) && <>
-          {bots.length > 1 && entry({ label: t('Move to…'), run: () => setSub('move') })}
           {tunnel.map((m) => entry({ label: m.label, run: () => moveTunnel(m) }))}
           {bots.some((b) => b.id !== tab.botId) && <>
             <div className="bs-menu-head">{t('Hand to')}</div>
