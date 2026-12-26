@@ -6,6 +6,7 @@ import { PROJECT_COLORS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
+import { ownerSeen } from '../../ownerseen.js'
 import { denyCli, denyNonOwner, isCli, trackSession, bearerOf } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { enqueueSSE } from '../../events.js'
@@ -229,6 +230,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const s = get(c.req.param('id'))
     const gone = folderProblem(ctx, s); if (gone) throw new HttpError(409, gone) // sending pauses until the owner picks a folder
     const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0]) // a Bot's shell is not the owner typing
+    if (!cli) ownerSeen(ctx)
     const r = await sendOnce(s.id, b.clientId, () => (!cli && declineWithReply(ctx, s, b) ? Promise.resolve({ queued: false }) : ownerSendWith(ctx, s, b)))
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })

@@ -37,6 +37,9 @@ export function createFakeClaude(): ClaudeClient {
     runsUnattended: runs,
     async stream(req, h) {
       if (!runs(req.model, req.source ?? 'user')) throw new NeedsUnattendedModel("Your Claude plan only runs chats you're in.")
+      // The loop's one "check your work" note: a word of its own, so a scripted reply is not said twice.
+      const last = req.messages.at(-1)
+      if (last?.role === 'user' && JSON.stringify(last.content).includes('have not checked it since')) { h.start('text'); h.delta('text', 'Checked.'); return msg(req, [{ type: 'text', text: 'Checked.', citations: null }], 'end_turn', 1) }
       const script = loadScript()
       if (script.length) {
         // A scripted run of rounds: the prompt is the last user message that is not a tool result.

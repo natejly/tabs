@@ -25,7 +25,7 @@ import { termEntry } from './term.js'
 import { wakeText } from './botwake.js'
 import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, evidenceOfAsync, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch, suspendIfStale, liveOf } from './runner.js'
 import { env as watchEnv } from './watch.js'
-import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
 import { runningTasks } from './sdkmsgs.js'
 
 interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
@@ -1119,7 +1119,7 @@ ti('interactive: PermissionRequest asks the server; the agent decides, logs it, 
     assert.ok(notes.some((n) => /^Auto-denied: Delete ~ \(`rm -rf ~`\) — /.test(n)))
     // An always-approve-in-chat rule replaces the model on gray calls only: ask and deny rules still stand.
     const ag = x.ctx.agents.ensureMain(), chat = `${ag.id}:${ag.currentSessionId}`
-    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'swift run', label: 'swift run' })
+    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'swift run', folder: x.get(id).cwd, label: 'swift run' })
     const before = fake.reviews.length
     assert.equal((await dec(pr('Bash', { command: 'swift run gen', description: 'Generate the fixtures' }))).decision.behavior, 'allow')
     assert.equal(fake.reviews.length, before) // the rule answered, not the model
@@ -2099,6 +2099,28 @@ t('rewind: the next resume carries resumeSessionAt, the init clears it, and the 
   await waitFor(() => x.get(id).resumeAt === undefined)
 })
 
+const LOST = 'No message found with message.uuid of: a-uuid-0'
+for (const [how, step] of [['an error result', done({ subtype: 'error_during_execution', errors: [LOST] })], ['the process dying', { throw: new Error(LOST) }]] as const)
+  t(`rewind past a compaction (${how}): the pin is dropped, the written history goes along, one line says so`, [[init('sdk-r'), say('the blue plan'), done()], [step], [init('sdk-new'), done()]], async (x) => {
+    const id = await x.start({ origin: 'user' })
+    await idle(x, id)
+    await stop(x.ctx, id)
+    const after = events(x.ctx, id, 0, 100).at(-1)!.seq
+    addEvent(x.ctx, id, { kind: 'rewind', to: 1, after })
+    sessions(x.ctx).put({ ...x.get(id), resumeAt: 'a-uuid-0' })
+    await resume(x.ctx, id, 'redo it', undefined, undefined, { from: 'owner' })
+    await waitFor(() => x.fakes.length === 3 && x.fakes[2]!.pushed.length === 1)
+    const o = x.fakes[2]!.options as Record<string, unknown>
+    assert.equal('resumeSessionAt' in o, false)
+    assert.equal('resume' in o, false)
+    const sent = JSON.stringify(x.fakes[2]!.pushed[0]!.message.content)
+    assert.match(sent, /redo it/)
+    assert.match(sent, /the blue plan/)
+    await idle(x, id)
+    assert.equal(x.get(id).error, undefined)
+    assert.equal(events(x.ctx, id, 0, 100).filter((e) => e.kind === 'note' && /no longer has the point/.test(e.text)).length, 1)
+  })
+
 t('a turn that ends in an error is logged as failed and keeps its error while idle (never a quiet finish)', [[init(), done({ subtype: 'error_during_execution', errors: ['boom'] })]], async (x) => {
   const id = await x.start()
   await idle(x, id)
@@ -2188,7 +2210,7 @@ import { seal } from '../../secrets.js'
 const withPeer = (x: H) => x.ctx.store<Record<string, unknown>>('claude_code_peers').put({ id: 'p1', name: 'host', url: 'http://127.0.0.1:1', tokenSealed: seal(x.ctx.cfg.dataRoot, 'tok'), pairedAt: 1, machine: { id: 'm1', label: 'host', platform: 'linux' } } as never)
 const fakeFetch = (log: string[], over: (u: string) => Response | undefined = () => undefined) => {
   const real = globalThis.fetch
-  globalThis.fetch = (async (u: string, init?: RequestInit) => { log.push(`${init?.method ?? 'GET'} ${new URL(u).pathname}${init?.body ? ' ' + String(init.body).slice(0, 4000) : ''}`); return over(u) ?? new Response(JSON.stringify({ ok: true, id: 'x' })) }) as typeof fetch
+  globalThis.fetch = (async (u: string, init?: RequestInit) => { if (new URL(u).pathname === '/device-proof') return new Response('Not Found', { status: 404 }); log.push(`${init?.method ?? 'GET'} ${new URL(u).pathname}${init?.body ? ' ' + String(init.body).slice(0, 4000) : ''}`); return over(u) ?? new Response(JSON.stringify({ ok: true, id: 'x' })) }) as typeof fetch
   return () => { globalThis.fetch = real }
 }
 

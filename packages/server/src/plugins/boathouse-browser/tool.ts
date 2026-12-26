@@ -29,6 +29,7 @@ import { closeAsk, noteSkip, openAsk, skippedText, wasSkipped } from './asks.js'
 import { noteCheck, noteClear, pace, resting } from './pace.js'
 import { settledWall } from './wall.js'
 import * as B from './session.js'
+import { assertLive, watch, within, type Watch } from './outline.js'
 
 export const NAME = 'boathouse_browser'
 export const ACTIONS = ['navigate', 'read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot', 'tabs_list', 'tab_new', 'tab_close', 'tab_switch', 'handoff', 'take_owner_tab', 'give_tab', 'request_login', 'hover', 'select', 'drag', 'upload', 'wait_for', 'dialog', 'console', 'status', 'resize', 'appearance', 'preview_open', 'evaluate', 'downloads', 'back', 'forward', 'reload', 'recording_start', 'recording_stop'] as const
@@ -94,8 +95,8 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
       let targetId = t.targetId
       const point = (action === 'click' || action === 'hover') && atPoint(input)
       if (point) { backend = await B.backendAt(s, t.targetId, input.x, input.y); B.pointerOf(input) } // judged by the element under the point, like a click on it
-      else if (REF_ACTS.has(action)) { const r = B.refOf(s, epoch, input.snapshotId, typeof input.ref === 'string' ? input.ref : undefined, t.targetId); backend = r.backend; targetId = r.targetId }
-      if (action === 'drag') { const to = B.refOf(s, epoch, input.snapshotId, typeof input.toRef === 'string' ? input.toRef : undefined, t.targetId); toName = to.name; toFacts = await B.factsOf(s, to.targetId, to.backend) } // the drop target is judged like the source: dropping on "Pay now" is a click on it
+      else if (REF_ACTS.has(action)) { const r = B.refOf(s, epoch, input.snapshotId, typeof input.ref === 'string' ? input.ref : undefined, t.targetId); await assertLive(s, r, input.ref); backend = r.backend; targetId = r.targetId }
+      if (action === 'drag') { const to = B.refOf(s, epoch, input.snapshotId, typeof input.toRef === 'string' ? input.toRef : undefined, t.targetId); await assertLive(s, to, input.toRef); toName = to.name; toFacts = await B.factsOf(s, to.targetId, to.backend) } // the drop target is judged like the source: dropping on "Pay now" is a click on it
       if (action === 'upload') {
         if ((await B.pages(s)).find((p) => p.targetId === t.targetId)?.owner) throw new Error(OWNER_TAB_NO)
         fileName = typeof input.text === 'string' && isAbsolute(input.text.trim()) ? (await downloadOf(s, input.text)).name : fileOf(c as unknown as ToolCtx, input.text).name // a path is only ever one of the Bot's own downloads
@@ -238,7 +239,7 @@ async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, 
   const post = (o: typeof offer, error?: string) => { if (!o) delete ask.login; const c = cardOf(site, o, error); ctx.inbox.publish({ id: itemId, pluginId: B.ID, agentId: id, kind: 'question', title: `Needs you: ${ask.line}`, summary: c.summary, href: `chat/${id}`, actionable: true, actions: c.actions }) }
   post(offer)
   if (offer) track(ctx, id, { offer, targetId: t.targetId, busy: false, fail: (msg) => post(undefined, msg) })
-  void push(ctx, id, { title: 'Tabs needs you', message: `${what} needed in the browser (${site})`, urgent: reason !== 'other' }).catch(() => {})
+  void push(ctx, id, { title: 'Tabs needs you', message: `${what} needed in the browser (${site})`, urgent: reason !== 'other', evenQuiet: true }).catch(() => {})
   ctx.audit.log('browser_handoff', id, { agentId: id, reason, outcome: 'asked' })
   try {
     const waited = ctl.waitHandoff(tabKey(id, t.targetId), signal)
@@ -260,7 +261,7 @@ export const browserTool: ToolDef = {
   name: NAME,
   description:
     "Your own browser, inside the owner's Tabs app (not Chrome): every page is a tab they can watch in the Stage and take over. Your tabs start signed out; a site is signed in only if the owner shared it with you or handed you their tab. " +
-    'navigate returns just the title and address. read_page lists interactive elements as [ref] role "name" plus a snapshotId; click and type need that snapshotId and a ref, and a stale snapshotId is refused (read_page again; it goes stale after the page changes). find searches elements by text. get_text returns the page text (first 6000 characters; offset reads on). type replaces text unless append, and is never echoed back. screenshot attaches an image. ' +
+    'navigate returns just the title and address. read_page lists interactive elements as [ref] role "name" plus a snapshotId; click and type need that snapshotId and a ref. click, type, key, select and drag answer with what changed, so no read_page is needed after them; refs and snapshotId last until a new page loads or the owner uses the browser. find searches elements by text. get_text returns the page text (first 6000 characters; offset reads on). type replaces text unless append, and is never echoed back. screenshot attaches an image. ' +
     `Tabs: your own tabs and the owner's open tabs are listed in your context each turn (id, title, host; * marks your active tab). tabs_list shows yours with full addresses. tab_new opens a tab (at url if given; you keep at most ${B.MAX_TABS}, the least recently used closes), tab_switch makes one active, tab_close closes one; name a tab with tabId, default is the active tab. ` +
     "Hand-off: when the owner says 'take over my <site> tab', call take_owner_tab with that tab's id (like o12) from the owner's tabs in your context; the owner approves once, then it is their real tab, with their sign-in and what they typed, and you work in it like your own, but only on that site (use tab_new for any other site). When you are done, or the owner says take it back, call give_tab (tabId = that tab): you stop driving it and it stays theirs. give_tab on one of your own tabs opens that page as a new tab for the owner (it loads fresh; nothing is copied) and closes yours, after the owner approves. A bank or money site is never handed over. " +
     'More: back, forward and reload move through the tab history like the buttons do (they are judged like navigate); click, hover and scroll take x and y instead of a ref (a canvas or an unnamed widget; button, clickCount 2 or 3 and modifiers on click); scroll with a ref or x and y scrolls that list or panel and reports where it is. hover (ref), select (ref; text = option value or label of a native select; for a multiple select, one per line), drag (ref onto toRef; mouse events only), upload (ref of a file input; text = one of your library files; always asks, only in your own tabs), wait_for (text, query for an element, or url fragment; amount = seconds, max 15), status (url, title, loading, open dialog, open file chooser, size, who holds the tab), dialog (accept true or false; text answers a prompt; a leave-page prompt is the owner\'s), console (messages and failed loads since your last call), downloads (files the owner let a page save for you, with their paths, and ones still waiting or saving; text = a file name cancels it; a page that offers a file asks the owner first; upload accepts one of these paths too), resize (text: fill, phone, tablet, desktop or WIDTHxHEIGHT) and appearance (text: light, dark or system); recording_start and recording_stop record the tab to an MP4 or WebM file (max 50 MiB) with a cursor drawn over what you click, and stop gives its local path; those and the last four are not for a tab handed to you. A page dialog blocks every other call until dialog clears it. ' +
@@ -329,8 +330,20 @@ export const browserTool: ToolDef = {
     if (why) return why // a held call is no step
     const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
     const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
-    try { const r = (await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act))) + (await newsOf(c.ctx, id, act, input, c.signal)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
+    try { const r = (await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act))) + (await newsOf(c.ctx, id, act, input, c.signal)); announce(c, act, input, r); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
   },
+}
+
+/** Tells the owner's window a page was opened or navigated, so it can show it (a coding session's call runs under `code:<id>`). Only tabs in the app: the hidden browser has nothing to show. */
+function announce(c: ToolCtx, act: string, input: Record<string, unknown>, result: string): void {
+  if (act !== 'navigate' && act !== 'tab_new' && act !== 'preview_open') return
+  const s = B.browsersOf(c.ctx).sessions.get(c.t.agent.id)
+  if (!s?.l.desktop || typeof input._url !== 'string') return
+  const tabId = act === 'navigate' ? (typeof input.tabId === 'string' ? input.tabId : s.current) : /^(?:Opened )?tabId (t\d+)/.exec(result)?.[1]
+  let site = ''
+  try { site = new URL(input._url).host } catch { return }
+  const sessionId = c.t.mSessionId?.startsWith('code:') ? c.t.mSessionId.slice(5) : undefined
+  if (tabId && site) c.ctx.hub.publish('agentpage', { agentId: c.t.agent.id, ...(sessionId ? { sessionId } : {}), tabId, site })
 }
 
 /**
@@ -407,6 +420,8 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
     const b = B.browsersOf(ctx)
     const s = await b.get(ctx, id)
     s.busy++
+    let seen: Watch | undefined // set by the actions that answer with what changed
+    let said = '', typed: { ref: string; text: string } | undefined, secret = false
     try {
       const tabId = typeof args.tabId === 'string' ? args.tabId : undefined
       const on = targetOf(ctx, id, act, input) // the tab this call acts on (none for tab_new and tabs_list)
@@ -565,7 +580,9 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           return `Recording saved${r.truncated ? ' (stopped early at the 50 MiB limit)' : ''}: ${r.path ?? '(no path)'} (${((r.bytes ?? 0) / 1048576).toFixed(1)} MiB, ${r.secs ?? 0} s). It is a file on the owner's computer.`
         }
         case 'scroll': {
-          const at = atPoint(args) ? { x: args.x, y: args.y } : typeof args.ref === 'string' ? { backend: B.refOf(s, epoch, args.snapshotId, args.ref, t.targetId).backend } : undefined
+          const held = !atPoint(args) && typeof args.ref === 'string' ? B.refOf(s, epoch, args.snapshotId, args.ref, t.targetId) : undefined
+          if (held) await assertLive(s, held, args.ref)
+          const at = atPoint(args) ? { x: args.x, y: args.y } : held ? { backend: held.backend } : undefined
           { const w = again(); if (w) return w }
           return await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1, at)
         }
@@ -587,6 +604,9 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const lib = act === 'upload' && !dl ? fileOf(c, text) : undefined
           if (dl) { c.turn.tainted = true; c.turn.sources.add('web') } // it came from a page: it stays untrusted when it goes back into one
           const file = dl ? dl.path : lib ? stage(c, lib) : '' // read and copied before anything is dispatched
+          if (act === 'select' || act === 'drag') seen = await watch(s, r.targetId)
+          await assertLive(s, r, args.ref, seen?.before)
+          if (to) await assertLive(s, to, args.toRef, seen?.before)
           { const w = again(); if (w) return w }
           if (act === 'hover') { await B.hover(s, r.targetId, r.backend); return `Hovered [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}). Call read_page to see what it showed.` }
           if (act === 'upload') {
@@ -639,25 +659,42 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         case 'resize': { const size = B.parseSize(str(args.text, 'text')); { const w = again(); if (w) return w } await B.resize(s, t.targetId, size); return size === 'fill' ? 'The page has its own size again.' : `The page is now ${size[0]}x${size[1]}.` }
         case 'appearance': { const mode = str(args.text, 'text'); { const w = again(); if (w) return w } await B.setAppearance(s, t.targetId, mode); return `The page now follows ${mode === 'system' ? 'the system' : `a ${mode}`} colour scheme.` }
         case 'click': case 'type': {
-          if (act === 'click' && atPoint(args)) { const o = B.pointerOf(args); { const w = again(); if (w) return w } await B.clickAt(s, t.targetId, args.x, args.y, o); break }
+          if (act === 'click' && atPoint(args)) { const o = B.pointerOf(args); seen = await watch(s, t.targetId); { const w = again(); if (w) return w } await B.clickAt(s, t.targetId, args.x, args.y, o); break }
           const r = B.refOf(s, epoch, args.snapshotId, typeof args.ref === 'string' ? args.ref : undefined, t.targetId)
-          if (act === 'type') {
-            const text = str(args.text, 'text')
-            { const w = again(); if (w) return w }
-            await B.typeInto(s, r.targetId, r.backend, text, args.append === true)
-            return `Typed ${text.length} characters into [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}).` // count only: the text is never repeated
-          }
+          const text = act === 'type' ? str(args.text, 'text') : ''
+          seen = await watch(s, r.targetId)
+          await assertLive(s, r, args.ref, seen.before)
           { const w = again(); if (w) return w }
+          if (act === 'type') {
+            await B.typeInto(s, r.targetId, r.backend, text, args.append === true)
+            said = `Typed ${text.length} characters into [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}).` // count only: the text is never repeated
+            typed = { ref: String(args.ref), text }
+            secret = _sensitive === 'password'
+            break
+          }
           await B.click(s, r.targetId, r.backend, B.pointerOf(args))
           break
         }
-        case 'key': { const w = again(); if (w) return w; await B.pressKey(s, t.targetId, str(args.keys, 'keys')); break }
+        case 'key': { const keys = str(args.keys, 'keys'); B.keyEvent(keys); seen = await watch(s, t.targetId); { const w = again(); if (w) return w } await B.pressKey(s, t.targetId, keys); break }
       }
-      // click and key can navigate: the old refs are void until the next read_page.
-      s.snap = undefined
-      await new Promise((r) => setTimeout(r, 400))
-      const blocked = t.preview ? undefined : await landing(ctx, s, t.targetId, act, meta) // a preview stays on approved localhost in desktop main; landing's site list is for the web
-      return blocked ?? `Done: ${label(input)}. The page may have changed: call read_page for new refs.`
-    } finally { s.busy--; s.lastUsed = Date.now() }
+      // Every break above went through watch(): wait for the page, then say what changed. A new document voids the old refs by itself.
+      const stopped = (await seen?.settle())?.dialog
+      // A preview stays on approved localhost in desktop main; landing's site list is for the web. Typing is judged only when it took the page elsewhere, and then like a click.
+      const stayed = act === 'type' && (await B.pages(s)).find((p) => p.targetId === t.targetId)?.url === t.url
+      const blocked = t.preview || stayed ? undefined : await landing(ctx, s, t.targetId, act === 'type' ? 'click' : act, meta)
+      if (blocked) { s.snap = undefined; return blocked }
+      if (typed && !stopped) {
+        const back = await B.readBack(s, t.targetId, s.snap?.refs.get(typed.ref)?.backend ?? -1, typed.text, args.append === true)
+        secret ||= back?.secret === true
+        said += !back ? '' : back.ok ? ' The field matches.' : secret ? ' The field does NOT match what was sent. If nothing went in, click the field and type again.' : ` The field does NOT match what was sent: it holds ${back.have} characters${back.max ? ` (limit ${back.max})` : ''}. ${back.have ? 'Check it before you go on.' : 'Click the field, then type again.'}`
+      }
+      const head = said || `Done: ${label(input)}.`
+      if (blocks(ctx, id, held)) return `${head} The owner is using the browser now: call read_page before you act again.`
+      const changed = await seen?.report(epoch, typed)
+      const wall = stopped ? null : await within(B.wallOf(s, t.targetId), 1500)
+      const out = guard(ctx, site, `${head}${changed ? `\n${changed}` : ''}${wall ? `\n${WALL[wall]}` : ''}`)
+      // A page that mirrors a password must not hand it back, as it is or quoted.
+      return secret && typed && typed.text.length >= 3 ? [typed.text, JSON.stringify(typed.text).slice(1, -1)].reduce((t, w) => t.split(w).join('••••'), out) : out
+    } finally { seen?.stop(); s.busy--; s.lastUsed = Date.now() }
   }
 }
