@@ -58,7 +58,7 @@ struct BotEditorView: View {
                     lookSection(agent)
                 }
             } else {
-                LoadNote(error: nil, empty: "This Bot is not on the boathouse any more.")
+                LoadNote(error: nil, empty: "This Bot no longer exists.")
             }
         }
         .parityChrome(agent?.name ?? "Bot")

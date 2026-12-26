@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Boathouse</string>
+	<string>Tabs</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -55,15 +55,15 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.</string>
+	<string>Tabs uses the camera to scan the pairing QR code and to attach photos to a message.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Boathouse uses Face ID to keep your chats private when you open the app.</string>
+	<string>Tabs uses Face ID to keep your chats private when you open the app.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.</string>
+	<string>Tabs uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Boathouse reads the photos you choose to attach to a message.</string>
+	<string>Tabs reads the photos you choose to attach to a message.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Boathouse transcribes on this phone when the Mac cannot.</string>
+	<string>Tabs transcribes on this phone when the Mac cannot.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationShortcutItems</key>

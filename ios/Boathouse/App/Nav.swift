@@ -47,7 +47,7 @@ struct PlaceholderView: View {
         VStack(spacing: 8) {
             Image(systemName: "hammer").font(.largeTitle).foregroundStyle(Theme.text3)
             Text(title).font(.headline)
-            Text("Coming soon on the phone. Open Boathouse on your Mac for now.").font(.footnote).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+            Text("Coming soon on the phone. Open Tabs on your Mac for now.").font(.footnote).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -31,7 +31,7 @@ struct ComposerView: View {
     var body: some View {
         VStack(spacing: 6) {
             if state.halted {
-                Label("Boathouse is stopped. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).", systemImage: "stop.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.bad)
+                Label("Tabs is stopped. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).", systemImage: "stop.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.bad)
                     .frame(maxWidth: .infinity).padding(8).background(Theme.bad.opacity(Theme.statusTint))
             }
             if let reply { replyPill(reply) }
