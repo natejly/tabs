@@ -125,11 +125,21 @@ test('state: settle decides once; parse drops old step names', () => {
   assert.deepEqual(parse({ wizardSkipped: ['models', 'bot'] }).wizardSkipped, ['bot'])
 })
 
-test('wizard steps: "Connect your apps" sits between the browser and "Meet your first Bot", and the server accepts it as a position', async () => {
+test('a position saved by the five-step flow still loads on the one-page one; one from before it starts at the top', () => {
+  for (const step of ['welcome', 'model', 'browser', 'apps', 'bot'] as const) assert.equal(parse({ checked: true, wizardStep: step, wizardSkipped: ['model', step] }).wizardStep, step)
+  assert.equal(parse({ checked: true, wizardStep: 'tour' }).wizardStep, 'welcome')
+})
+
+test('every section of the page can be saved, and an existing install still never sees it', async () => {
   const { ONBOARDING_STEPS } = await import('@boathouse/protocol')
-  assert.deepEqual([...ONBOARDING_STEPS], ['welcome', 'model', 'browser', 'apps', 'bot'])
+  assert.deepEqual([...ONBOARDING_STEPS], ['welcome', 'model', 'look', 'browser', 'projects', 'apps', 'phone', 'bot'])
   const a = mk()
-  assert.equal((await post(a.app, 'progress', { step: 'apps', skipped: ['model', 'apps'] })).status, 200)
-  assert.deepEqual(await status(a.app).then((s) => [s.wizardStep, s.wizardSkipped]), ['apps', ['model', 'apps']])
+  for (const step of ['model', 'look', 'browser', 'projects', 'apps', 'phone', 'bot']) {
+    assert.equal((await post(a.app, 'progress', { step })).status, 200)
+    assert.equal((await status(a.app)).wizardStep, step)
+  }
   a.cleanup()
+  const b = mk((c) => { c.store('onboarding').put({ id: 'state', done: false, wizardStep: 'apps', wizardSkipped: ['model'] } as never) }) // a half-finished five-step row
+  assert.deepEqual(await status(b.app).then((s) => [s.show, s.done]), [false, true])
+  b.cleanup()
 })

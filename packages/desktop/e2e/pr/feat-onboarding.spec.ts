@@ -1,17 +1,16 @@
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron, type Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, stubApi, test, shownChat } from '../fixtures'
+import { deleteBotsItCreates, expect, test, shownChat } from '../fixtures'
 import { isMainUrl } from '../mainWindow'
 import { openSettingsPage } from '../settingsNav'
 
-// First run: four skippable screens. The worker's data root is seeded as onboarded, so most tests reset it (what "Run setup again" does) and the upgrade test builds its own root.
-// Fixture Chrome profiles only: the e2e main process reads no real Chrome and no Keychain (chromeOwner.ts e2eRoot). No real provider is signed in; the Claude plan is stubbed.
-// ONBOARD_SHOTS=<dir> saves one screenshot per step at 1440 and 900 (large projects only).
+// First run and replay of the setup page (its agents and rows: feat-t3-setup). The worker's data root is seeded as onboarded, so these reset it
+// (what "Run setup again" does) and the upgrade test builds its own root. No provider is signed in.
 type Env = { url: string; token: string }
 const call = async (env: Env, method: string, path: string, body?: unknown): Promise<any> => {
   const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -20,10 +19,11 @@ const call = async (env: Env, method: string, path: string, body?: unknown): Pro
 }
 const status = (env: Env) => call(env, 'GET', '/api/onboarding')
 const dlg = (page: Page) => page.getByRole('dialog', { name: 'Setup' })
+const opened = (page: Page, id: string) => dlg(page).locator(`li[data-section="${id}"] .setup-line button[aria-expanded="true"]`)
 const entries = async (env: Env, id: string) => (await call(env, 'GET', `/api/agents/${id}/transcript?limit=50`)).entries.length as number
 const agent = async (env: Env, id: string) => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === id)
 const mainId = async (env: Env) => (await call(env, 'GET', '/api/agents')).find((a: { isMain: boolean }) => a.isMain).id as string
-/** Open the flow at `step` as a fresh run (reset + saved position), the way a quit-and-relaunch finds it. */
+/** Open the page as a fresh run (reset + saved position), the way a quit-and-relaunch finds it. */
 async function openAt(page: Page, env: Env, boot: () => Promise<void>, step = 'welcome') {
   await call(env, 'POST', '/api/onboarding/reset')
   if (step !== 'welcome') await call(env, 'POST', '/api/onboarding/progress', { step })
@@ -35,117 +35,22 @@ const done = async (env: Env) => { await call(env, 'POST', '/api/onboarding/comp
 deleteBotsItCreates()
 test.afterEach(async ({ env }) => { await done(env) }) // leave the shared worker as seeded
 
-test('Skip setup is visible on every step and ends the flow', async ({ page, env, boot }) => {
-  for (const [step, marker] of [['welcome', 'Welcome to Tabs'], ['model', 'Connect a model'], ['browser', 'Bring your browser'], ['apps', 'Connect your apps'], ['bot', 'Your first Bot']] as const) {
+test('every position the five-step flow saved opens the one page, at its section', async ({ page, env, boot }) => {
+  for (const step of ['welcome', 'model', 'apps', 'bot']) {
     await openAt(page, env, boot, step)
-    await expect(dlg(page).getByText(marker).first()).toBeVisible()
-    await expect(dlg(page).getByText(`Step ${['welcome', 'model', 'browser', 'apps', 'bot'].indexOf(step) + 1} of 5`)).toBeVisible()
-    await dlg(page).getByRole('button', { name: 'Skip setup', exact: true }).click()
-    await expect(dlg(page)).toHaveCount(0)
-    await expect.poll(async () => (await status(env)).done).toBe(true)
-    await page.reload(); await page.locator('.rail').waitFor()
-    await expect(dlg(page)).toHaveCount(0) // done stays done across a relaunch
+    await expect(dlg(page).getByRole('region', { name: 'Agents' })).toBeVisible()
+    await expect(dlg(page).getByText(/Step \d of \d/)).toHaveCount(0)
+    if (step === 'apps' || step === 'bot') await expect(opened(page, step)).toBeVisible()
   }
 })
 
-test('every screen has its own skip, and walking them all lands in the chat', async ({ page, env, boot }) => {
-  await openAt(page, env, boot)
-  await dlg(page).getByRole('button', { name: 'Continue' }).click()
-  await expect(dlg(page).getByRole('heading', { name: 'Connect a model' })).toBeVisible()
-  await dlg(page).getByRole('button', { name: 'Do this later' }).click()
-  const sheet = dlg(page).getByRole('region', { name: 'Bring your browser' })
-  await expect(sheet.getByText('Optional. Import from Chrome so you stay signed in.')).toBeVisible()
-  await expect(sheet.getByLabel('Chrome profile')).toBeVisible()
-  await expect(sheet.getByLabel('Chrome profile').locator('option')).toHaveText(['Fixture Person (fixture@example.test)']) // the e2e fixture folder, never the owner's real profiles
-  await expect(sheet).toContainText('Stays on this Mac. Bots never see your passwords or logins unless you hand a page to one.')
-  expect((await status(env)).wizardSkipped).toContain('model')
-  await sheet.getByRole('button', { name: 'Skip for now' }).click() // reads nothing from Chrome: Import was not pressed
-  await expect(dlg(page).getByRole('heading', { name: 'Connect your apps' })).toBeVisible()
-  await dlg(page).getByRole('button', { name: 'Do this later' }).click()
-  await expect(dlg(page).getByLabel('Bot name')).toBeVisible()
-  await dlg(page).getByRole('button', { name: 'Skip, start with an empty chat' }).click()
-  await expect(dlg(page)).toHaveCount(0)
-  await expect(shownChat(page).box).toBeVisible()
-  expect((await status(env)).done).toBe(true)
-})
-
-test('quit and resume: relaunching returns to the step you were on', async ({ page, env, boot }) => {
-  await openAt(page, env, boot)
-  await dlg(page).getByRole('button', { name: 'Continue' }).click()
-  await expect.poll(async () => (await status(env)).wizardStep).toBe('model')
-  await boot() // quit and reopen
-  await expect(dlg(page).getByRole('heading', { name: 'Connect a model' })).toBeVisible()
-  await dlg(page).getByRole('button', { name: 'Do this later' }).click()
-  await expect.poll(async () => (await status(env)).wizardStep).toBe('browser')
-  await boot()
-  await expect(dlg(page).getByRole('region', { name: 'Bring your browser' })).toBeVisible()
-  expect((await status(env)).show).toBe(true)
-})
-
-test('connect a model: the Claude plan row signs in (stubbed) and shows plain status', async ({ page, env, boot }) => {
-  let enabled = false
-  await stubApi(page, /^\/api\/claude-plan\/(status|config)$/, ({ method, body }) => {
-    if (method === 'PUT') enabled = body?.enabled === true
-    return { json: { state: 'signed_in', plan: 'Max', method: 'oauth', enabled, prewarm: false } }
-  })
-  await openAt(page, env, boot, 'model')
-  const row = dlg(page).locator('[data-route="claude"]')
-  await expect(row).toContainText('Found Claude Code on this Mac')
-  await row.getByRole('button', { name: 'Connect' }).click()
-  await expect(row).toContainText('Connected to your Claude plan')
-  await expect(row.getByRole('img', { name: 'Connected' })).toBeVisible()
-  await expect(dlg(page).getByRole('button', { name: 'Continue' })).toBeEnabled()
-  await expect(dlg(page).getByRole('button', { name: 'Do this later' })).toBeVisible()
-  await dlg(page).locator('[data-route="key"]').getByRole('button', { name: 'Add key' }).click()
-  await expect(dlg(page).getByLabel('Provider')).toBeVisible()
-  await expect(dlg(page).getByLabel('API key')).toHaveAttribute('type', 'password')
-})
-
-test('step 4 has no starter cards and sends nothing; a new Bot chat has no starter grid', async ({ page, env, boot }) => {
-  const main = await mainId(env)
-  const sent = async () => (await call(env, 'GET', `/api/agents/${main}/transcript?limit=50`)).entries.map((e: any) => e.body).filter((b: any) => b.kind !== 'widget') // a background health notice may land in the chat; only messages and replies count
-  const before = (await sent()).length
-  await openAt(page, env, boot, 'bot')
-  await expect(dlg(page).getByTestId('starter-cards')).toHaveCount(0)
-  await expect(dlg(page).getByRole('textbox', { name: /^Message / })).toHaveValue('')
-  await page.waitForTimeout(800)
-  expect((await sent()).length, 'nothing ran').toBe(before)
-  await dlg(page).getByRole('button', { name: 'Skip setup', exact: true }).click()
-
-  const bot = await call(env, 'POST', '/api/agents', { name: 'Empty Starter' })
-  await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-  await expect(shownChat(page).box).toBeVisible()
-  await expect(page.getByTestId('starter-cards')).toHaveCount(0)
-  await page.waitForTimeout(800)
-  const mine = (await call(env, 'GET', `/api/agents/${bot.id}/transcript?limit=50`)).entries.map((e: any) => e.body.kind)
-  expect(mine.includes('user_message'), 'the greeting is the Bot speaking; nothing went out as the owner').toBe(false)
-})
-
-test('name and face: picking a face renames a default-named Bot, and Skip keeps the choice', async ({ page, env, boot }) => {
-  const main = await mainId(env)
-  const was = await agent(env, main)
-  try {
-    await openAt(page, env, boot, 'bot')
-    await dlg(page).getByLabel('Bot name').fill(was.name) // a default name: picking a face may rename
-    await dlg(page).getByRole('group', { name: 'Pick a face' }).getByRole('button', { name: 'Kite' }).click()
-    await dlg(page).getByRole('button', { name: 'Skip, start with an empty chat' }).click()
-    await expect(dlg(page)).toHaveCount(0)
-    const now = await agent(env, main)
-    expect(now.avatar.mate.shape).toBe('triangle')
-    expect(now.avatar.mate.color).toBe('sky')
-  } finally {
-    await call(env, 'PATCH', `/api/agents/${main}`, { name: was.name, avatar: was.avatar, avatarBy: was.avatarBy })
-  }
-})
-
-test('Run setup again from Settings reopens Welcome on an onboarded install', async ({ page, env }) => {
+test('Run setup again from Settings opens the page from the top on an onboarded install', async ({ page, env }) => {
   await done(env)
   await openSettingsPage(page, 'General')
   await page.getByRole('button', { name: 'Run setup again' }).click()
-  await expect(dlg(page).getByText('Welcome to Tabs')).toBeVisible()
+  await expect(dlg(page).getByRole('heading', { level: 1 })).toBeVisible()
   expect((await status(env)).done).toBe(false)
-  await dlg(page).getByRole('button', { name: 'Skip setup', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(dlg(page)).toHaveCount(0)
   await expect.poll(async () => (await status(env)).done).toBe(true)
 })
@@ -172,7 +77,11 @@ test('upgrade: a data root that already holds a chat is never onboarded (even wi
     server.kill()
     await new Promise((r) => setTimeout(r, 1500))
     // What an install from before this feature holds: an unfinished old wizard row and no "decided" mark.
-    execFileSync('/usr/bin/sqlite3', [join(data, 'server.db')], { input: `DELETE FROM onboarding; INSERT INTO onboarding(id,agent_id,data) VALUES('state',NULL,'{"id":"state","done":false,"step":"gmail","wizardStep":"tour","wizardStarted":true}');` })
+    const Database = createRequire(join(serverDir, 'package.json'))('better-sqlite3')
+    const db = new Database(join(data, 'server.db'))
+    db.prepare('DELETE FROM onboarding').run()
+    db.prepare("INSERT INTO onboarding(id,agent_id,data) VALUES('state',NULL,?)").run(JSON.stringify({ id: 'state', done: false, step: 'gmail', wizardStep: 'tour', wizardStarted: true }))
+    db.close()
     server = spawnServer(serverDir, envs)
     await up()
     expect(await status(env)).toMatchObject({ show: false, done: true })
@@ -190,28 +99,4 @@ test('upgrade: a data root that already holds a chat is never onboarded (even wi
     rmSync(root, { recursive: true, force: true })
     void info
   }
-})
-
-test('screenshots: each step at 1440 and 900', async ({ page, env, boot, theme }, info) => {
-  const dir = process.env.ONBOARD_SHOTS
-  test.skip(!dir || !info.project.name.startsWith('large'), 'set ONBOARD_SHOTS, large projects only')
-  mkdirSync(dir!, { recursive: true })
-  const size = async (w: number, h: number) => { await env.app.evaluate(({ BrowserWindow }, [a, b]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(a!, b!) }, [w, h]) }
-  try {
-    for (const [w, h] of [[1440, 900], [900, 600]] as const) {
-      await size(w, h)
-      for (const [i, step] of ['welcome', 'model', 'browser', 'bot'].entries()) {
-        await openAt(page, env, boot, step)
-        await page.waitForTimeout(600)
-        await page.screenshot({ path: join(dir!, `${i + 1}-${step}-${w}-${theme}.png`) })
-      }
-      await done(env); await boot()
-      const bot = await call(env, 'POST', '/api/agents', { name: 'Shot Bot' })
-      await page.reload(); await page.locator('.rail').waitFor()
-      await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-      await shownChat(page).box.waitFor(); await page.waitForTimeout(400)
-      await page.screenshot({ path: join(dir!, `5-empty-chat-${w}-${theme}.png`) })
-      await call(env, 'DELETE', `/api/agents/${bot.id}`)
-    }
-  } finally { await size(info.project.name.startsWith('large') ? 1600 : 900, info.project.name.startsWith('large') ? 1000 : 600) }
 })

@@ -1,3 +1,4 @@
+import type { ImportResult } from './components/onboarding/sections/projectsLogic'
 import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import type { HostPressure, IntegrationsResponse } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
@@ -333,8 +334,8 @@ export const api = {
   /** Other agents found on this Mac (Gemini, OpenCode, Kiro, Pi and the rest of the Other agents presets). */
   detectedAgents: () => req<{ agents: { id: string; name: string; command: string; path: string }[] }>('GET', '/api/provider-updates/detected'),
   removeAgyRuntime: () => req<{ ok: true }>('DELETE', '/api/provider-updates/antigravity/runtime'),
-  importScan: () => req<{ projects: { path: string; label: string; conversations: number; lastUsedAt: number; preselected: boolean }[] }>('GET', '/api/claude-code/repos/import-scan'),
-  importProjects: (paths: string[], conversations?: boolean) => req<{ added: string[]; refused: string[]; conversations?: { imported: number; skipped: number } }>('POST', '/api/claude-code/repos/import', { paths, ...(conversations ? { conversations } : {}) }),
+  importScan: () => req<{ projects: { path: string; label: string; repository?: string; conversations: number; lastUsedAt: number; preselected: boolean }[] }>('GET', '/api/claude-code/repos/import-scan'),
+  importProjects: (paths: string[], conversations?: boolean) => req<ImportResult>('POST', '/api/claude-code/repos/import', { paths, ...(conversations ? { conversations } : {}) }),
   providerUpdateCancel: () => req<ProviderUpdateState>('POST', '/api/provider-updates/cancel', {}),
   dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),

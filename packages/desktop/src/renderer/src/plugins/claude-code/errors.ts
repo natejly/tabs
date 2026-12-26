@@ -1,3 +1,4 @@
+import { CODE_LOCAL_MACHINE } from '@boathouse/protocol'
 import { shownError } from '../../lib/visibility'
 
 /** What went wrong with a coding session, in plain words, for the owner. Dev mode keeps the raw text (shownError). The coding tab is the developer's own surface, so a cause we can name is named. */
@@ -21,4 +22,12 @@ export function codeError(raw: string, dev: boolean): string {
   if (dev) return raw
   for (const [re, say] of RULES) { const m = re.exec(raw); if (m) return say(m, raw) }
   return shownError(raw, false)
+}
+
+const SETUP_AGENT = { 'claude-code': 'claude', codex: 'codex', 'cursor-cli': 'cursor', grok: 'grok' } as const
+/** The setup page's agent for an error that means the CLI is missing or signed out; nothing for a session on another computer, which the page cannot set up. */
+export function setupAgentFor(s: { engine?: string; machineId?: string; error?: string }): (typeof SETUP_AGENT)[keyof typeof SETUP_AGENT] | undefined {
+  if (!s.error || (s.machineId && s.machineId !== CODE_LOCAL_MACHINE)) return undefined
+  if (!/not (logged|signed) in|isn't signed in|\/login\b|login required|is not installed|sign in|authentication|unauthori[sz]ed|\b401\b/i.test(s.error) || /\b(gh|glab|az|tea|git)\b/i.test(s.error)) return undefined
+  return SETUP_AGENT[(s.engine ?? 'claude-code') as keyof typeof SETUP_AGENT]
 }

@@ -62,10 +62,10 @@ export interface BackgroundModelInfo {
 }
 /** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Not a model id, so every real model (Haiku included) can be picked. */
 export const REVIEWER_MODEL = 'auto'
-/** First-run steps, in order. Server persists the current one; the desktop draws them. */
-export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'apps', 'bot'] as const
+/** Places on the setup page. The server persists the open one; `welcome` is the top, `model` the Agents section, the rest a section id. */
+export const ONBOARDING_STEPS = ['welcome', 'model', 'look', 'browser', 'projects', 'apps', 'phone', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
-/** What GET /api/onboarding found already set up (the Model step shows it). */
+/** What GET /api/onboarding found already set up (the Agents section shows it). */
 export interface OnboardingDetected { models: boolean }
 export interface OnboardingStatus {
   /** True on a fresh data root until the owner finishes or skips, and again after "Run setup again". Never true for an existing install. */
