@@ -590,7 +590,17 @@ test('the picture the model sees has the pointer; change detection uses the one 
   const { sb } = fake({ screenshot: async (_i: string, o?: { maxWidth?: number; pointer?: boolean }) => (asked.push({ ...o }), { jpegBase64: 'QUJD', width: o?.maxWidth ?? 1280, height: 10 }) })
   const { c } = setup(sb)
   const out = await tool.run({ action: 'screenshot', max_width: 640 }, c) as string
-  assert.deepEqual(asked, [{ maxWidth: 640, pointer: true }, { maxWidth: 320 }])
+  assert.deepEqual(asked, [{ maxWidth: 640, pointer: true }, { maxWidth: 320, pixels: true }])
   assert.match(out, /coordinates are screen pixels \(1280x800\), so multiply positions in this picture by 2\./)
   assert.doesNotMatch(await tool.run({ action: 'screenshot' }, c) as string, /multiply/)
+})
+
+test('a change too small for the thumbnail still counts as a change; a pointer that only moved does not', async () => {
+  let n = 0, pixels = 'before'
+  const { sb } = fake({ screenshot: async (_i: string, o?: { maxWidth?: number; pointer?: boolean }) => ({ jpegBase64: o?.pointer ? `P${n++}` : 'SAME', width: o?.maxWidth ?? 1280, height: 10, ...(o?.pointer ? {} : { pixels }) }) })
+  const { c } = setup(sb)
+  await tool.run({ action: 'screenshot' }, c)
+  assert.match(await tool.run({ action: 'left_click', coordinate: [10, 20] }, c) as string, /nothing visible/)
+  pixels = 'ticked'
+  assert.match(await tool.run({ action: 'left_click', coordinate: [10, 20] }, c) as string, /The screen changed/)
 })
