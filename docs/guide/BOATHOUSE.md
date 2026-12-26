@@ -11,9 +11,9 @@ Tabs is a personal agent app. You (the owner) chat with Bots; each Bot has its o
 - **@mentions**: type `@` in any chat to tag a Bot, a crew, or (inside a crew) everyone. See Crews below.
 - **Plugins**: bundles of tools a Bot can use (plus optional Google Workspace, MCP servers, Voice and Providers). **Core** has sections: Basics (Memory, Web, Docs, Canvas, Files, Routines, Subagents, always on), Generative UI (interactive cards and PowerPoint decks, always on), Code (Code mode, Python and the private sandbox; the sandbox is always available), Computers (the Bot's computer and Your Mac) and Self-improvement. Code mode, Python, the Bot's computer, Your Mac and Self-improvement keep a per-Bot switch inside their section, with the same defaults as before; Your Mac stays opt-in.
 - **Skills**: instruction folders a Bot can load on demand (see Connections).
-- **Permissions and access**: Every Bot can use everything in Settings > Connections by default; approval cards still apply. A computer starts only when the owner says so. <!-- check: changed by another worker -->
+- **Permissions and access**: Every Bot can use everything in Settings > Connections by default; approval cards still apply. A computer starts only when the owner says so in words ("start the VM") or presses Start; asking for a task that needs one is not a yes, so the Bot asks with a card.
 - **Dev mode**: the power-user switch (Settings > Labs). Off by default; see below.
-- **New tab**: the box says "Search Google or Tabs" and shows Library items. Quiet hours have a control in Settings. <!-- check: changed by another worker -->
+- **New tab**: the box says "Search Google or Tabs" and finds Library items, open tabs, chats and coding sessions; the newest Library items are listed below it. Quiet hours have a control in Settings. <!-- check: changed by another worker -->
 
 ## Bot identity
 

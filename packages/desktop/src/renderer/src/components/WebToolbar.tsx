@@ -7,7 +7,7 @@ import { Avatar, Button, Menu, MenuTrigger, Switch, Tip, type MenuEntry } from '
 import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { FloatButton } from './FloatingPreview'
-import { AddressBar, addressPlaceholder, tabsPlaceholder } from './AddressBar'
+import { AddressBar, addressPlaceholder } from './AddressBar'
 import { BookmarkStar } from './BookmarkStar'
 import { BlockedPerms } from './SiteInfo'
 import { useAddressSuggest } from './AddressSuggest'
@@ -137,7 +137,7 @@ export function WebToolbar({ title, slim, blank, zoom, onFind, more, blocked, pr
       {!slim && settings.showHomeButton === true && <Button variant="ghost" icon="home" className="wtb-home" aria-label={t('Home')} tip={settings.homepage ? 'Home' : 'Home (New tab)'} shortcut={`${MOD}⇧H`} onClick={() => (settings.homepage ? act.go(settings.homepage) : act.home())} />}
       {file
         ? <div className="wtb-file" role="group" aria-label={t('File page')} title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />{t('File')}</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={(blank ? tabsPlaceholder : addressPlaceholder)(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{url ? <BlockedPerms url={url} /> : null}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={<>{chipEls}{url ? <BlockedPerms url={url} /> : null}{!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : null}</>} />}
       {file && chipEls}
       {file?.net && <Tip label={t('Off: the page cannot send or load anything from the internet. On: it can, and it then runs on its own, with no access to the other files beside it.')}><span className="wtb-net"><Switch checked={file.net.on} onChange={file.net.set} label={t('Allow internet for this page')} showLabel /></span></Tip>}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? t('View page') : t('View source')}</Button>}

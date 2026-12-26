@@ -2,10 +2,9 @@
 
 [Guide](README.md) · Previous: [permissions](permissions.md) · Next: [browser](browser.md)
 
-**Settings > Connections** is where you connect services and choose what Bots can use.
+**Settings > Connections** is where you connect services.
 
-<!-- check: every Bot can use everything in Connections by default (changed by another worker) -->
-Every Bot can use everything you connect by default. Access is not approval: [permission cards](permissions.md) still apply.
+Every Bot can use everything you connect, including Bots you made earlier and ones you make later. To keep one Bot off a connection, open that Bot's settings, then **More**, and clear it under **Apps this Bot can use**; that choice stays. Access is not approval: [permission cards](permissions.md) still apply.
 
 - **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets, with more than one account. It needs a Google sign-in client of your own the first time.
 - **Coding agents**: Claude Code, Codex, Cursor and Grok.

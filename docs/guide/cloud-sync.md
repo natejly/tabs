@@ -14,4 +14,4 @@ Another computer gets a read-only copy of a session and can continue it as a new
 
 Local backups are separate: **Settings > Safety > Backups**, off by default, encrypted.
 
-Details and the Worker's limits: [Tabs Cloud](../cloud-sync.md). Not tried against a real Cloudflare account here. <!-- check: end-to-end cloud setup on a real account -->
+Details and the Worker's limits: [Tabs Cloud](../cloud-sync.md). Not tried against a real Cloudflare account here.

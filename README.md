@@ -50,7 +50,6 @@ This installs `/Applications/Tabs.app`. The build is signed only if you have you
 
 ### Windows
 
-<!-- check: no Windows build exists (scripts/package.mjs refuses); running from source on Windows was not tried -->
 There is no Windows build. Running from source (`pnpm dev`) has not been tried on Windows.
 
 ### Run from source without installing
@@ -66,7 +65,6 @@ Do not run it while an installed Tabs is running: they use the same port and dat
 1. Open Tabs. The setup page asks you to set up one agent: sign in to a Claude or ChatGPT plan, or install a coding agent from there. You can also start without one.
 2. The rest is optional: look, browser import, apps, phone, sync and your first Bot. Run it again any time with **Settings > General > Run setup again**.
 3. To give Bots computers of their own, install Docker (or Apple containers on a Mac) and turn computers on for a Bot.
-   <!-- check: a computer starts only when the owner says so (changed by another worker) -->
    Nothing starts until you say so.
 
 To use API keys instead, open **Settings > Models**, or copy `.env.example` to `.env` when running from source.
