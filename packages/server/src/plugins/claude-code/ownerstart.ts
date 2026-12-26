@@ -10,7 +10,7 @@ import { assemble } from './attachmap.js'
 import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { engineFor, registeredEngine, type EngineStatus } from './engines.js'
-import { SCRATCH_REPO } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS, SCRATCH_REPO } from '@boathouse/protocol'
 import { REF_OK } from './git.js'
 import { beginSetup, SETUP_ID } from './wtsetup.js'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
@@ -106,10 +106,10 @@ const Start = z.object({
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(EFFORTS).optional(),
   /** Claude Code's own options for this session (codeClaude.ts CodeCcOptions; ccopts.ts checks them). */ cc: z.unknown().optional(),
   /** Check this pull request out (address, #42, or gh pr checkout 42): its branch, in a new worktree or the current folder (prcheckout.ts). */ pr: z.string().trim().min(1).max(300).optional(),
-  workspace: z.enum(['new', 'current']).optional(), worktreePath: z.string().min(1).max(1000).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
+  workspace: z.enum(['new', 'current']).optional(), worktreePath: z.string().min(1).max(1000).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(120_000).default(''), botId: z.string().min(1).max(100).optional(),
   /** Multi-repository worktree: the folders of the project's repositories that get a worktree each (taskfolder.ts checks them against the project's own list). */ repos: z.array(z.string().min(1).max(1000)).max(128).optional(),
   base: z.string().regex(REF_OK).optional(), setupId: z.string().regex(SETUP_ID).optional(),
-  /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
+  /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(CODE_ATTACH_LIMITS.perMessage).optional(),
 })
 
 /**
@@ -144,6 +144,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
     const startMode = startModeFor(b.mode ?? (cli ? 'ask' : config(ctx).defaultMode), repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; with no pick: the owner's default, else Act on its own for a trusted repo (the tabs command: Ask)
     const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
+    if (!mach.server && staged.some((i) => i.meta.kind === 'file')) throw new HttpError(400, 'Only pictures, PDFs and text files can go to a session on another computer.')
     if (!b.prompt && staged.length) throw new HttpError(400, 'Add a message to send the files with')
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
     const cc = b.engine === 'claude-code' ? validateCc(b.cc, 'owner', ctx.cfg.dataRoot) : undefined

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { externalAllowed, externalDetail, externalRemembers, isOpenableExternally, isPromptableExternally, promptableScheme, withExternalAllowed } from '../main/external'
 import { argvTargets, osHtmlFile, osLinkTarget, parseDraftLink, parseSigninLink } from '../main/links'
 import { osTarget, promptLink } from '../renderer/src/lib/osLink'
+import { linkText } from '../renderer/src/lib/startLink'
 
 describe('external app links', () => {
   it('offers known app schemes, never script or file schemes', () => {
@@ -81,4 +82,12 @@ describe('links on the command line (Linux)', () => {
   it('takes Tabs links and local HTML files, never switches, scripts or web addresses', () => {
     assert.deepEqual(argvTargets(['--no-sandbox', '.', '/x/main.js', 'boathouse://code/a/b', 'file:///tmp/a%20b.html', '/tmp/c.htm', 'https://x.example/p.html', 'file://otherhost/p.html', '--url=boathouse://join?v=1']), { links: ['boathouse://code/a/b'], files: ['/tmp/a b.html', '/tmp/c.htm'] })
   })
+})
+
+it('a prompt link may name a project, model and pull request, and nothing that changes permissions', () => {
+  const link = promptLink('review it', 'b1', { repo: 'tabs', model: 'opus', pr: 'https://github.com/o/r/pull/7' })
+  const got = osTarget(osLinkTarget(link + '&mode=skip&branch=x')!)
+  assert.deepEqual(got, { kind: 'draft', stripped: false, agentId: 'b1', text: 'review it', start: { repo: 'tabs', model: 'opus', pr: 'https://github.com/o/r/pull/7' } })
+  assert.equal(parseDraftLink('boathouse://draft?text=a&pr=https://evil.test/pull/1&model=%3Cb%3E')!.start, undefined)
+  assert.equal(linkText('typed', { text: 'review it', pr: 'https://github.com/o/r/pull/7' }), 'typed\n\nreview it\n\nPull request: https://github.com/o/r/pull/7')
 })

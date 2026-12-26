@@ -51,6 +51,9 @@ export function CodingEngine() {
       <SettingRow label={t('History a handoff carries')} setting="models.coding-handoff" desc={t('How much of the conversation goes along when a session continues on another engine, moves or is forked.')}>
         {(id) => <Select id={id} label={t('History a handoff carries')} value={String(settings.codeHandoffTokens)} options={[...new Set([4000, 8000, 16_000, 32_000, 64_000, settings.codeHandoffTokens])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: t('{v0} tokens', { v0: `${Math.round(n / 100) / 10}k` }) }))} onChange={(v) => void patchSettings({ codeHandoffTokens: Number(v) })} />}
       </SettingRow>
+      <SettingRow label={t('Suggest the next prompt')} setting="models.coding-suggest" desc={t('After a turn, Claude Code and Codex guess your next message: Tab takes it. Each guess is one more request on your plan.')}>
+        {() => <Switch label={t('Suggest the next prompt')} checked={!!settings.codeSuggestPrompt} onChange={(v) => void patchSettings({ codeSuggestPrompt: v })} />}
+      </SettingRow>
       <SettingRow label={t('Compact long idle sessions')} setting="models.coding-compaction" desc={t('Claude Code sessions over 200k tokens can compact when you return or just before the prompt cache lapses.')}>
         {(id) => <select id={id} value={settings.codeIdleCompaction} onChange={(e) => void patchSettings({ codeIdleCompaction: e.target.value as 'never' | 'on-return' | 'before-expiry' })}><option value="never">{t('Never')}</option><option value="on-return">{t('When I return')}</option><option value="before-expiry">{t('Before the cache expires')}</option></select>}
       </SettingRow>

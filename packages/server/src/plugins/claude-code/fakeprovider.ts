@@ -19,7 +19,11 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
     say(`Fake session: nothing ran.${options?.env?.CLAUDE_CONFIG_DIR ? ` Config dir: ${options.env.CLAUDE_CONFIG_DIR}` : ''}`), // e2e reads the account folder the session was given
   ]
   let wake = (): void => {}
-  const push = (m: SDKMessage) => { queue.push(m); wake() }
+  const push = (m: SDKMessage) => {
+    queue.push(m)
+    if (options?.promptSuggestions && m.type === 'result') queue.push({ ...base, type: 'prompt_suggestion', suggestion: 'Run the tests' } as unknown as SDKMessage) // after a turn, as Claude Code does when asked
+    wake()
+  }
   const closed = new Promise<void>((r) => options?.abortController?.signal.addEventListener('abort', () => r()))
   let close = (): void => {}
   const stopped = new Promise<void>((r) => (close = r))

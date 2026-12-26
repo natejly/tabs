@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeCaps, CodeControl, CodeEvent, CodeSession, CodeSetup } from '@boathouse/protocol'
 import type { MenuEntry } from '../renderer/src/ui'
 import { bashCommand, bashLine, ccMenu, ccModeOf, ccNote, ccWords, compact, contextChip, ctxLine, effortChoices, modelChoices, rateChip, taskLive, terminalAllowed, thinkingLabel, viewAllowed } from '../renderer/src/plugins/claude-code/tab/claude'
-import { PartialRow, showSuggestion, StatusLine, SuggestionChip, UsageChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
+import { PartialRow, showSuggestion, StatusLine, UsageChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
 import { ElicitCard, elicitContent, elicitLink, elicitStart } from '../renderer/src/plugins/claude-code/tab/ElicitCard'
 import { Tasks } from '../renderer/src/plugins/claude-code/tab/Tasks'
 import { ToolThumbs } from '../renderer/src/plugins/claude-code/tab/ToolThumbs'
@@ -93,8 +93,6 @@ test('suggestion chip: only with an empty box and no turn; picking it hands the 
   assert.equal(showSuggestion({ suggestion: 'Run the tests' }, 'typing', false), false)
   assert.equal(showSuggestion({ suggestion: 'Run the tests' }, '', true), false)
   assert.equal(showSuggestion({}, '', false), false)
-  const h = html(createElement(SuggestionChip, { text: 'Run the tests', onPick: () => {} }))
-  assert.match(h, /data-testid="ct-suggest"/); assert.match(h, /Suggested/); assert.match(h, /Run the tests/)
 })
 
 test('bash mode: "!cmd" on a Claude Code session runs, anything else sends', () => {
