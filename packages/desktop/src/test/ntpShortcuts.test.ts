@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
-import { cleanNtp, dropShortcut, EMPTY_NTP, gridStep, NTP_MAX, putShortcut, shortcutOf, shortcutSites, togglePart } from '../renderer/src/lib/ntpShortcuts'
+import { cleanNtp, dropShortcut, EMPTY_NTP, gridStep, hasShortcut, NTP_MAX, undropShortcut, putShortcut, shortcutOf, shortcutSites, togglePart } from '../renderer/src/lib/ntpShortcuts'
 
 const site = (url: string, title = url): OwnerSite => ({ kind: 'visited', url, title, at: 1 })
 const urls = (p: Parameters<typeof shortcutSites>[0], top: OwnerSite[]) => shortcutSites(p, top).map((s) => s.url)
@@ -25,6 +25,20 @@ test('editing: an own shortcut keeps its place; a visited one becomes the owner\
   assert.deepEqual(putShortcut(p, { title: 'Uno', url: 'https://uno.test/' }, { url: 'https://one.test/', mine: true }).mine.map((s) => s.title), ['Uno', 'Two'])
   const q = putShortcut(EMPTY_NTP, { title: 'Docs', url: 'https://a.test/docs' }, { url: 'https://a.test/' })
   assert.deepEqual(urls(q, [site('https://a.test/')]), ['https://a.test/docs'])
+})
+
+test('Undo puts back only the removed shortcut; an address already used is known', () => {
+  const mine = ['a', 'b', 'c'].map((n) => ({ title: n, url: `https://${n}.test/` }))
+  const was = { ...EMPTY_NTP, mine }
+  const later = putShortcut(dropShortcut(was, { url: 'https://b.test/', mine: true }), { title: 'later', url: 'https://later.test/' })
+  const back = undropShortcut(later, was, 'https://b.test/')
+  assert.deepEqual(back.mine.map((s) => s.title), ['a', 'b', 'c', 'later'])
+  assert.deepEqual(back.hidden, [])
+  const top = [site('https://v.test/')]
+  assert.deepEqual(urls(undropShortcut(dropShortcut(EMPTY_NTP, top[0]!), EMPTY_NTP, 'https://v.test/'), top), ['https://v.test/'])
+  assert.equal(hasShortcut(was, 'https://b.test'), true)
+  assert.equal(hasShortcut(was, 'https://b.test/', { url: 'https://b.test/' }), false, 'its own address while editing')
+  assert.equal(hasShortcut(was, 'https://c.test/', { url: 'https://b.test/' }), true)
 })
 
 test('an address is needed: a bare host works, a search or another scheme does not', () => {

@@ -1,3 +1,4 @@
+import { isMac } from '../ShortcutList'
 import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitleMsg, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
 import { tMsg } from '../../lib/msgText'
 import { rich } from '../../lib/i18nRich'
@@ -476,7 +477,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       )}
       {/* One quiet line, not tucked in the disclosure: why this card asked (outside content, Auto check down, ...). */}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
-      {pending && !request && <div className="approval-hint">{rich('From the message box: Tab or <k>⇧⌘A</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> })}</div>}
+      {pending && !request && <div className="approval-hint">{rich('From the message box: Tab or <k>{keys}</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> }, { keys: isMac() ? '⇧⌘A' : 'Ctrl+Shift+A' })}</div>}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">{t('Expires in {v0}', { v0: formatCountdown(Math.max(0, remaining)) })}</div>

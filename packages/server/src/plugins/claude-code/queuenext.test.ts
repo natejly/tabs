@@ -262,6 +262,11 @@ t("the owner's Queue follow-up is held by the server past the step boundary, and
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   const before = pending(x, 0).length
   assert.deepEqual(await ownerSend(x.ctx, id, 'after this turn', false, undefined, true), { queued: true })
+  // Taken back, it says all that is needed to send it again as it was: its files, and that it waits for the turn's end.
+  const refs = [{ id: 'f1', name: 'note.txt', kind: 'text' as const, mime: 'text/plain', size: 5 }]
+  await ownerSend(x.ctx, id, 'read this file', false, { blocks: [], tail: '', refs }, true)
+  const at = events(x.ctx, id, 0, 1000).find((e) => e.kind === 'note' && e.text.endsWith('read this file'))!.seq
+  assert.deepEqual(await withdrawQueued(x.ctx, id, at), { text: 'read this file', hold: true, attachments: refs })
   gq.a.open()
   await waitFor(() => events(x.ctx, id, 0, 1000).some((e) => e.kind === 'text'))
   assert.equal(pending(x, 0).length, before, 'neither the CLI queue nor the step boundary took it')

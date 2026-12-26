@@ -263,7 +263,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
     void codeApi.worktrees(repoIdNow).then((l) => { if (live) { setWts(l.slice(1)); if (primedWt && l.some((w) => w.path === primedWt)) { setPickedWt(primedWt); primedWt = undefined } } }).catch(() => undefined)
     return () => { live = false }
   }, [repoIdNow])
-  const scratch = prefs.repoId === SCRATCH && (!machine || machine.server) // a scratch folder is made on the server's computer
+  const scratch = (prefs.repoId === SCRATCH || repos?.length === 0) && (!machine || machine.server) // a scratch folder is made on the server's computer
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready && projectEngineOn(repo?.defaults, e.id as CodeEngineId)), [engines, repo]) // an engine this project switched off is not offered
   const engine = ready.find((e) => e.id === startEngineId(ready.map((e) => e.id), agent, prefs))

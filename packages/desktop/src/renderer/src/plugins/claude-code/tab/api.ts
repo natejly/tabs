@@ -1,4 +1,4 @@
-import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes, CodeMergeBackRes, CodeProjectMoveReq, CodeSession } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeWithdrawn, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes, CodeMergeBackRes, CodeProjectMoveReq, CodeSession } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 import { LONG_TIMEOUT_MS } from '../../../lib/net'
 
@@ -45,7 +45,7 @@ export const tabApi = {
   send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras, clientId?: string) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { ...(clientId ? { clientId } : {}), text, ...(steer ? { steer } : {}), ...(extras?.hold ? { hold: true } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}), ...(extras?.models?.length ? { models: extras.models } : {}), ...(extras?.prs?.length ? { prs: extras.prs } : {}) }),
   /** Owner only: "Send now" on the queued chip. The held messages go in as a steer; `sent: false` = nothing was held or the session cannot take it right now. A closed session says 409. */
   /** Take one waiting message back (Edit or Remove): its words, or 409 "Already sent". `seq` = the log position of its row. */
-  withdraw: (id: string, seq: number) => req<{ ok: true; text: string }>('POST', `${B}/${encodeURIComponent(id)}/queued/${seq}`, {}),
+  withdraw: (id: string, seq: number) => req<{ ok: true } & CodeWithdrawn>('POST', `${B}/${encodeURIComponent(id)}/queued/${seq}`, {}),
   aside: (id: string, askId: string, answers?: string[]) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/aside`, { askId, ...(answers ? { answers } : {}) }),
   sendHeld: (id: string) => req<{ ok: true; sent: boolean }>('POST', `${B}/${encodeURIComponent(id)}/send-held`, {}),
   /** The file's own bytes, typed by what they are on the server. */
