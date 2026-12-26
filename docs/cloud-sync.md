@@ -2,8 +2,6 @@
 
 Sync coding sessions between your computers and keep a copy of your backups, on your own free Cloudflare account.
 
-T3 Code does not do this: its Cloudflare relay handles sign-in, finding computers and tunnels, and never stores a session (`infra/relay/README.md` and `docs/user/thread-migration.md` in its repository). This design is ours.
-
 ## Shape
 
 | Piece | Where | What it does |

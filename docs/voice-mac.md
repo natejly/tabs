@@ -7,7 +7,7 @@ All three are desktop-only, macOS-only and **off by default**. Speech is turned 
 - Calls (one-shot child process each, `main/appleSpeech.ts`): `available` (locale list), `prepare <locale>` (first use downloads Apple's model), `transcribe <locale> <wav>`. Exit codes 2 unsupported locale, 3 unavailable.
 - The page sends a 16 kHz mono 16-bit WAV (`lib/wav.ts` clipToWav). Main checks the header and size, writes it to a private temp dir and deletes it after.
 - Settings > Voice > Transcribe with: "This Mac (Apple speech)" appears when the helper lists locales. The choice is per device (`appleSpeech` in the desktop's local settings.json), not a server setting. "Apple speech language" follows the Language row unless a locale is picked; Prepare downloads the model ahead of time.
-- Restart the audio service (Settings > Voice > Microphone): SIGTERM to Chromium's `audio.mojom.AudioService` utility process; Chromium starts a new one. Mirrors T3 Code's recovery for a stuck microphone.
+- Restart the audio service (Settings > Voice > Microphone): SIGTERM to Chromium's `audio.mojom.AudioService` utility process; Chromium starts a new one. This recovers a stuck microphone.
 
 ## Dictate anywhere
 - A global shortcut (default Control+Option+D) captures the focused field through `boathouse-act`, listens through `boathouse-stt` (on-device only, fails closed), and pastes on the second press with Command+V. Password fields and secure input are refused; newlines become spaces; the clipboard is restored.
