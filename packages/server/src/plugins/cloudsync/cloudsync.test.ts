@@ -181,6 +181,17 @@ test('connect, wrong passphrase on the second computer, sync, read, continue, de
     const second = await b.ok('POST', `/sessions/${s.id}/continue`, { path: other.path })
     assert.equal(sessions(b.ctx).get(second.sessionId)!.repoId, other.repo.id)
 
+    // Archived while the cloud still says it is running: the end is sent once, then nothing more.
+    sessions(a.ctx).put({ ...sessions(a.ctx).get(s.id)!, state: 'running' })
+    await a.sync()
+    assert.equal((await b.ok('GET', '/sessions')).find((x: any) => x.id === s.id).running, true)
+    sessions(a.ctx).put({ ...sessions(a.ctx).get(s.id)!, state: 'stopped', archivedAt: Date.now() })
+    await a.sync()
+    assert.equal((await b.ok('GET', '/sessions')).find((x: any) => x.id === s.id).running, false)
+    calls = []
+    await a.sync()
+    assert.deepEqual(calls.filter((c) => /^(PUT|POST)/.test(c)), [])
+
     sessions(a.ctx).del(s.id)
     await a.sync()
     assert.deepEqual(items('sessions').filter((i) => i.key === s.id), [{ key: s.id, gone: 1 }])

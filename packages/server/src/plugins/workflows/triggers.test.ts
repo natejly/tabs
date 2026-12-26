@@ -65,3 +65,20 @@ test('a run started by outside text never gets a step grant', async () => {
     assert.equal(await resolveMode(ctx, run, 'n', { brief: 'x', mode: 'full_access' }, new AbortController().signal), 'ask')
   } finally { cleanup() }
 })
+
+test('a daily trigger follows the timezone in Settings, once a day', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const w: WorkflowDef = { ...wf, triggers: { daily: '09:00' } }
+  const d: Resolver = { resolve: () => w, latest: () => w }
+  const engine = new Engine(ctx, host, d, () => true)
+  try {
+    ctx.settings.put({ timezone: 'Asia/Tokyo' }, 'owner')
+    const at = (iso: string) => Date.parse(iso)
+    setTrigger(ctx, d, 'w', 'daily', true, at('2026-03-01T23:00:00Z')) // 08:00 on the 2nd in Tokyo
+    await tickTriggers(ctx, engine, d, at('2026-03-01T23:59:00Z'))
+    assert.equal(engine.list().length, 0)
+    await tickTriggers(ctx, engine, d, at('2026-03-02T00:01:00Z'))
+    await tickTriggers(ctx, engine, d, at('2026-03-02T12:00:00Z'))
+    assert.deepEqual(engine.list().map((r) => r.key), ['daily:2026-03-02'])
+  } finally { cleanup() }
+})

@@ -6,7 +6,7 @@ import { recordError } from '../../errors.js'
 import { redact } from '../../redact.js'
 import { stripNoReply } from '@boathouse/protocol'
 import { due, heldPushes, hold, isQuiet } from './quiet.js'
-import { CtxWeakSet } from '../../rawctx.js'
+import { CtxWeakMap, CtxWeakSet } from '../../rawctx.js'
 
 export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured' | 'off' | 'held'
 export const DEFAULT_SERVER = 'https://ntfy.sh'
@@ -75,7 +75,7 @@ export async function post(server: string, topic: string, m0: { title?: string; 
 }
 
 /** POST to <server>/<topic>. 5 s timeout, one retry in the background after 15 s, 20 successful pushes per hour per Bot. */
-export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string; /** Sent in quiet hours too: a reminder the owner timed, or a card that blocks work. */ evenQuiet?: boolean }): Promise<PushResult> {
+export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string; /** Sent in quiet hours too: a reminder the owner timed, or a card that blocks work. */ evenQuiet?: boolean; /** The caller sends it again itself, so no background retry. */ once?: boolean }): Promise<PushResult> {
   m = { ...m, message: stripNoReply(m.message) }
   if (!m.message) return 'sent' // nothing to say: NO_REPLY is never pushed
   if (!ctx.settings.get().budget.ntfy) return 'off' // the Notifications switch (budget.ntfy): off means no phone push of any kind
@@ -110,6 +110,7 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
   } catch (e) {
     recordError(e, { source: 'notify', scope: 'push', botId: agentId })
     ctx.audit.log('notify_failed', agentId, { error: e instanceof Error ? e.name : 'error' })
+    if (m.once) return 'failed'
     const t = setTimeout(() => void deliver().catch(() => {}), retry.ms) // ponytail: one background retry, the caller already has 'failed'
     t.unref()
     return 'failed'
@@ -134,17 +135,21 @@ export async function clear(ctx: Ctx, id: string): Promise<void> {
   }
 }
 
-/** Quiet hours ended: one short summary. The rows go only once it is on its way, so a full hour limit keeps them for later. */
+/** Quiet hours ended: one short summary. The rows go only once it is on its way, so a full hour limit or no network keeps them for later. */
 export async function flushHeld(ctx: Ctx): Promise<void> {
   const d = due(ctx)
-  if (!d || flushing.has(ctx)) return
+  if (!d || flushing.has(ctx) || clock.now() < (flushAfter.get(ctx) ?? 0)) return
   flushing.add(ctx)
   try {
-    const res = await push(ctx, 'owner', { title: 'Tabs', message: d.message, evenQuiet: true })
-    if (res !== 'limited') for (const id of d.ids) heldPushes(ctx).del(id) // 'off' and 'unconfigured': the owner no longer wants a push
+    const res = await push(ctx, 'owner', { title: 'Tabs', message: d.message, evenQuiet: true, once: true })
+    if (res === 'failed') flushAfter.set(ctx, clock.now() + FLUSH_AGAIN_MS)
+    else if (res !== 'limited') for (const id of d.ids) heldPushes(ctx).del(id) // 'off' and 'unconfigured': the owner no longer wants a push
   } finally { flushing.delete(ctx) }
 }
 const flushing = new CtxWeakSet()
+/** After a failed summary (a computer that just woke has no network yet), the next try. */
+const FLUSH_AGAIN_MS = 2 * 60_000
+const flushAfter = new CtxWeakMap<number>()
 
 export const ntfyNotifier = { push }
 /** Test hook: forget the per-Bot counters. */
