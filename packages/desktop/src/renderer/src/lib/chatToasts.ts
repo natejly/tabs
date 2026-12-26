@@ -4,7 +4,7 @@ import { tMsg } from './msgText'
 
 /** What a chat's passing problems and failures become on screen: a toast, never a grey transcript row.
  *  - status (a fallback model, a retry, a restart): an info toast, the same words replacing one toast.
- *  - a failed turn: an error toast that stays until dismissed, with Try again or Open settings when one exists; the chat keeps only a small marker on that turn.
+ *  - a failed turn: one line in the chat with Try again. An error toast (it stays until dismissed) only when that line is not on screen: another thread, or the chat behind a full page.
  *  Everything the owner must act on or read in context (approval cards, questions, Stopped by you, sign-in links) is not planned here and stays inline. */
 export type ToastPlan =
   | { kind: 'status'; id: string; text: string }
@@ -13,6 +13,8 @@ export type ToastPlan =
 export interface PlanCtx {
   /** The chat is the one on screen. */
   viewed: boolean
+  /** Its transcript is showing this entry, so a failure is already said there. */
+  inChat: boolean
   /** When this app session began; older entries are history, not an arrival. */
   startedAt: number
   dev: boolean
@@ -27,6 +29,7 @@ export function planEntryToast(e: Pick<Entry, 'entryId' | 'createdAt' | 'body'>,
   const b = e.body
   if (b.kind === 'notice') return classifyNotice(b.text) === 'status' ? { kind: 'status', id: noticeKey(b.text), text: b.msg ? tMsg(b.msg) : b.text } : null
   if (b.kind === 'error') {
+    if (c.inChat) return null
     const v = errorView(b, c.dev)
     const action = b.code === NEEDS_UNATTENDED_MODEL ? 'settings' : v.retry && c.canRetry ? 'retry' : undefined
     return { kind: 'error', id: `err-${e.entryId}`, text: v.text, ...(action ? { action } : {}) }

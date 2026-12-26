@@ -476,17 +476,8 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
         {v.detail && <details className="quiet-more"><summary>{t('Details')}</summary><pre>{v.detail}</pre></details>}
         {b.code === NEEDS_UNATTENDED_MODEL && <BackgroundModelFix lead="" retry={b.routineId ? () => api.runRoutine(b.routineId!) : again ? () => api.sendPrompt(entry.agentId, again) : undefined} />}
       </>
-      // The failure itself is an error toast (lib/chatToasts.ts); the chat keeps a small marker on that turn that opens to the message and the same actions.
-      if (!devMode) {
-        return (
-          <details className="error-entry error-mark">
-            <summary aria-label={`This turn failed: ${v.text}`}><Icon name="x" size={12} /><span>{t('Failed')}</span></summary>
-            <div className="error-mark-body">{v.text}{actions}</div>
-          </details>
-        )
-      }
       return (
-        <div className="error-entry" role="alert">
+        <div className={`error-entry${devMode ? '' : ' error-mark'}`} role={Date.now() - entry.createdAt < 30_000 ? 'alert' : undefined /* said once, as it happens: an old failure is history */}>
           <span className="error-entry-ico"><Icon name="x" size={14} /></span>
           <span className="grow">
             {v.text}
