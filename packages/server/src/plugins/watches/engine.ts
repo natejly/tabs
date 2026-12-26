@@ -191,12 +191,14 @@ export function ensureWakeRoutine(ctx: Ctx, agentId: string): string {
   return r.id
 }
 
-function wake(ctx: Ctx, w: Watch, e: { key: string; headline: string; text: string }): boolean {
+/** True once the Bot has it; `{ routineId, ref }` when a run has to succeed before the baseline may move. */
+function wake(ctx: Ctx, w: Watch, e: { key: string; headline: string; text: string }): boolean | { routineId: string; ref: string } {
   try { ensureWakeRoutine(ctx, w.agentId) } catch (err) { logActivity(ctx, w.agentId, 'blocked', `Could not set up the wake routine: ${errMsg(err)}`, true); return false }
   const payload = `${e.headline}\nWatch: ${w.name}\n${e.text}`
-  const r = ctx.triggers.fire('watches', 'changed', payload, w.agentId, undefined, [`${w.id}:${e.key}`])
+  const ref = `${w.id}:${e.key}`
+  const r = ctx.triggers.fire('watches', 'changed', payload, w.agentId, undefined, [ref], { ref, group: w.id })
   if (r.started === 0) { logActivity(ctx, w.agentId, 'blocked', `Watch "${w.name}" saw a change but the Bot could not be woken (${r.dropped ? 'busy or paused' : 'watches are off for this Bot'})`, true); return false }
-  return true
+  return { routineId: r.routineIds[0]!, ref }
 }
 
 // ---- the poll loop -------------------------------------------------------------------------
@@ -206,8 +208,11 @@ const HOUR = 3_600_000
 
 export async function checkWatch(ctx: Ctx, w0: Watch, o: TickOpts = {}): Promise<Watch> {
   const now = (o.now ?? Date.now)()
-  const d = (o.deps ?? ((x) => liveDeps(ctx, x)))(w0)
   let w: Watch = { ...w0, lastCheckedAt: now, wakes: w0.wakes.filter((t) => now - t < HOUR) }
+  const sent = w.pending && ctx.triggers.eventState(w.pending.routineId, w.pending.ref)
+  if (sent === 'running') return { ...w, nextAt: now + w.everyMs } // changes fold into the next event
+  if (sent === 'done') w = { ...w, state: w.pending!.state, seen: w.pending!.seen, pending: undefined }
+  const d = (o.deps ?? ((x) => liveDeps(ctx, x)))(w)
   let res
   try { res = await poll(w, d) } catch (e) {
     const failures = w.failures + 1
@@ -220,11 +225,12 @@ export async function checkWatch(ctx: Ctx, w0: Watch, o: TickOpts = {}): Promise
     return w
   }
   w = { ...w, failures: 0, lastError: undefined, nextAt: now + w.everyMs }
-  const advance = (): Watch => ({ ...w, state: res.state, seen: (res.seen ?? w.seen).slice(-LIMITS.seenKeep) })
+  const advance = (): Watch => ({ ...w, pending: undefined, state: res.state, seen: (res.seen ?? w.seen).slice(-LIMITS.seenKeep) })
   if (!res.event) return advance()
   const e = res.event
   const key = `${w.id}:${e.key}`
   if (w.seen.includes(key)) return advance() // the same event twice is one event
+  if (w.pending?.key === key) return w // its run did not succeed: the card's "Run now" has it
   // The Bot cannot act (budget, disk): keep the old baseline so the change is delivered after it resumes.
   const planUntil = wakeLimitedUntil(ctx, w.agentId, 'routine')
   if (planUntil) { // the Claude plan ran out: hold the change, say so once, and deliver it after the reset
@@ -244,9 +250,10 @@ export async function checkWatch(ctx: Ctx, w0: Watch, o: TickOpts = {}): Promise
   }
   const ok = (o.wakeFn ?? wake)(ctx, w, e)
   if (!ok) return { ...w, nextAt: now + Math.max(w.everyMs, 10 * MINUTE) } // not woken: keep the baseline so the change is delivered later
-  const out = advance()
+  // Not succeeded yet: the baseline stays, so a failed run does not lose the change.
+  const out: Watch = typeof ok === 'object' ? { ...w, pending: { key, ...ok, state: res.state, seen: [...(res.seen ?? w.seen), key].slice(-LIMITS.seenKeep) } } : advance()
   logActivity(ctx, w.agentId, 'watch', `Watch "${w.name}": ${e.headline}${e.text ? ` (${sanitize(e.text.split('\n')[0], 120)})` : ''}`, true)
-  return { ...out, seen: [...out.seen, key].slice(-LIMITS.seenKeep), wakes: [...w.wakes, now], cooldownUntil: now + Math.min(HOUR, MINUTE * 2 ** w.wakes.length), lastChangeAt: now, lastEvent: sanitize(e.headline, 160) }
+  return { ...out, ...(typeof ok === 'object' ? {} : { seen: [...out.seen, key].slice(-LIMITS.seenKeep) }), wakes: [...w.wakes, now], cooldownUntil: now + Math.min(HOUR, MINUTE * 2 ** w.wakes.length), lastChangeAt: now, lastEvent: sanitize(e.headline, 160) }
 }
 
 /** The job: every due, unpaused watch, one at a time. Nothing runs while Stop all is on. */
