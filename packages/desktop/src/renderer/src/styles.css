@@ -2227,12 +2227,12 @@ body:has(.ov) { background: transparent; }
 .card-acts { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; }
 @media (hover: hover) {
   .card-acts { opacity: 0; transition: opacity var(--dur-1) var(--ease); }
-  :is(.canvas-card, .gu-card-chat):is(:hover, :focus-within, :fullscreen, :has([aria-expanded='true'])) .card-acts { opacity: 1; }
+  :is(.canvas-card, .gu-card-chat):is(:hover, :focus-within, :fullscreen, :has(.card-acts [aria-expanded='true'], .card-acts [aria-pressed='true'])) .card-acts { opacity: 1; }
 }
 /* a mouse is always on the card before it can press; a finger (touch screen beside a mouse) is not, so its first tap only shows them */
 @media (hover: hover) and (any-pointer: coarse) {
   .card-acts { pointer-events: none; }
-  :is(.canvas-card, .gu-card-chat):is(:hover, :focus-within, :fullscreen, :has([aria-expanded='true'])) .card-acts { pointer-events: auto; }
+  :is(.canvas-card, .gu-card-chat):is(:hover, :focus-within, :fullscreen, :has(.card-acts [aria-expanded='true'], .card-acts [aria-pressed='true'])) .card-acts { pointer-events: auto; }
 }
 /* A canvas page that reported an error: its first line and Ask Bot to fix, above the frame. */
 .canvas-error { display: flex; align-items: center; gap: var(--s-2); flex: none; min-width: 0; padding: 4px 8px; font-size: var(--t-13); color: var(--text); border-bottom: var(--hairline) solid var(--border); background: color-mix(in srgb, var(--bad) 10%, transparent); }
@@ -2700,6 +2700,27 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .canvas-point-chip { height: 26px; padding: 0 var(--s-3); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-full); background: transparent; color: var(--text); font-size: var(--t-13); }
 .canvas-point-chip:hover { background: var(--surface-hover); }
 .canvas-point-btn { gap: var(--s-1); font-weight: 400; }
+.lib-widget { position: absolute; inset: 0; box-sizing: border-box; background: var(--surface); padding: var(--s-3); overflow: hidden; font-size: var(--t-13); color: var(--text-2); text-align: left; white-space: pre-line; overflow-wrap: anywhere; }
+.canvas-point-host { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.canvas-point-layer .ui-btn.canvas-point-add { flex: none; width: 32px; height: 32px; padding: 0; border: var(--hairline) solid var(--border-strong); border-radius: 50%; }
+.canvas-notes { position: absolute; top: var(--s-2); left: var(--s-2); bottom: var(--s-2); width: min(320px, calc(100% - 2 * var(--s-2))); display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); min-height: 0; }
+.canvas-notes > * { pointer-events: auto; }
+.canvas-notes-bar, .canvas-notes-list, .canvas-notes-err { border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--overlay-shadow); }
+.canvas-notes-bar { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); }
+.canvas-point-layer .ui-btn.canvas-notes-send { height: 28px; padding: 0 var(--s-3); border: 0; font-size: var(--t-13); }
+.canvas-point-layer .canvas-notes-send .ui-btn-label { display: inline-flex; align-items: center; gap: var(--s-1); }
+.canvas-point-layer .ui-btn.canvas-notes-send:hover:not(:disabled), .canvas-point-layer .ui-btn.canvas-sel-ask:hover { filter: brightness(1.08); }
+.canvas-notes-err { padding: var(--s-1) var(--s-2); }
+.canvas-notes-list { align-self: stretch; min-height: 0; overflow: auto; margin: 0; padding: var(--s-1); list-style: none; }
+.canvas-notes-list li { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-1); border-radius: var(--radius-sm); }
+.canvas-notes-list li:hover, .canvas-notes-list li:focus-within { background: var(--surface-hover); }
+.canvas-notes-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: var(--t-11); font-weight: 700; }
+.canvas-point-layer .ui-btn.canvas-notes-item { flex: 1; min-width: 0; height: auto; justify-content: flex-start; padding: 0; border: 0; background: transparent; color: var(--text); font-size: var(--t-13); font-weight: 400; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.canvas-point-layer .canvas-notes-item .ui-btn-label { overflow: visible; text-align: left; line-height: 1.35;  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; white-space: normal; }
+.canvas-point-layer .ui-btn.canvas-notes-item:disabled { cursor: default; color: var(--text-2); }
+.canvas-notes-what { color: var(--text-2); }
+.canvas-notes-what em { margin-left: var(--s-2); color: var(--warn); font-style: italic; }
+.canvas-point-layer .ui-btn.canvas-sel-ask { position: absolute; height: 28px; padding: 0 var(--s-3); border: 0; color: var(--ink-0); translate: -50% 0; pointer-events: auto; white-space: nowrap; box-shadow: var(--overlay-shadow); }
 .canvas-elements { position: relative; }
 @keyframes canvas-ctl-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .canvas-tools, .canvas-zoom, .canvas-chip { animation: none; } }

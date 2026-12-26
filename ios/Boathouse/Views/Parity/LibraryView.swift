@@ -186,6 +186,7 @@ struct LibraryView: View {
             switch o.type {
             case "doc": state.path.append(.viewer(ViewerItem(kind: .document(o.id), title: i.title, agentId: agentId)))
             case "canvas": state.path.append(.viewer(ViewerItem(kind: .canvas(o.id), title: i.title, agentId: agentId)))
+            case "ui": state.path.append(.viewer(ViewerItem(kind: .widget(o.id), title: i.title, agentId: agentId)))
             case "file": state.path.append(.viewer(ViewerItem(kind: .file(o.id), title: i.title, agentId: agentId)))
             default: state.show("Open this one on your Mac.")
             }

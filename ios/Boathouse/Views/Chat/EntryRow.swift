@@ -63,7 +63,7 @@ struct EntryRow: View, Equatable {
             DocCardView(id: d.documentId, type: "doc", title: d.title, version: nil) { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
             if a.type == "ui" {
-                Text("\(a.title): open on your computer to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(8).card()
+                WidgetTextRow(id: a.id, title: a.title, version: a.version)
             } else if a.type == "canvas", a.version != nil {
                 CanvasEmbedRow(id: a.id, title: a.title, version: a.version) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
             } else if a.type == "canvas" {
@@ -895,13 +895,34 @@ struct BotCard: View {
     }
 }
 
-/// Canvas shown inline in chat: slim header, rounded clipped web view, bottom grip to resize (height, remembered per canvas; double-tap resets).
-/// Falls back to the old OpenRow if the html can't be fetched.
+/// A chat widget as text: its title and the values the server wrote out. No buttons: it is answered on the computer.
+private struct WidgetTextRow: View {
+    @Environment(AppState.self) private var state
+    let id: String, title: String, version: Int?
+    @State private var text: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            if let text, !text.isEmpty { Text(text).font(.subheadline).textSelection(.enabled) }
+            Text("Open on your computer to use it.").font(.caption).foregroundStyle(Theme.text3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(Metrics.inner).card()
+        .task(id: version) { if let w = try? await state.api?.widget(id) { text = w.fallback } }
+    }
+}
+
+/// Canvas shown inline in chat: a picture of the real page under a slim header, tap to open it full. Without a picture, a stored HTML page is shown in the
+/// offline web view (bottom grip to resize; height remembered per canvas, double-tap resets) and a code page is just its title.
 struct CanvasEmbedRow: View {
     @Environment(AppState.self) private var state
     let id: String, title: String, version: Int?
     let open: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var picture: UIImage?
+    @State private var width: CGFloat = 0
     @State private var html: String?
+    @State private var noPage = false
     @State private var failed = false
     @State private var height: CGFloat?
     @State private var dragStart: CGFloat?
@@ -919,8 +940,8 @@ struct CanvasEmbedRow: View {
     }
 
     var body: some View {
-        if failed {
-            OpenRow(icon: "macwindow", title: title, subtitle: "Canvas" + (version.map { " · v\($0)" } ?? ""), action: open)
+        if failed || noPage {
+            OpenRow(icon: "macwindow", title: title, subtitle: noPage ? "Open on your computer" : "Canvas" + (version.map { " · v\($0)" } ?? ""), action: open)
         } else {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -933,10 +954,24 @@ struct CanvasEmbedRow: View {
                 }
                 .padding(.leading, Metrics.inner).frame(minHeight: Metrics.tap)
                 Divider()
+                if let picture {
+                    Button(action: open) {
+                        Color.clear
+                            .frame(height: CGFloat(CanvasPicture.height(width: width, pictureWidth: picture.size.width, pictureHeight: picture.size.height)))
+                            .frame(maxWidth: .infinity)
+                            .overlay(alignment: .top) { Image(uiImage: picture).resizable().frame(width: width, height: width * picture.size.height / max(1, picture.size.width)) }
+                            .clipped()
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Picture of \(title)")
+                    .accessibilityHint("Opens it full size")
+                } else {
                 Group {
                     if let html { OfflineWebView(html: html) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
-                .frame(height: h)
+                .frame(height: html == nil ? Self.minH : h)
+                if html != nil {
                 Capsule().fill(Theme.text3.opacity(0.5)).frame(width: 36, height: 4)
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     .accessibilityElement().accessibilityLabel("Resize canvas")
@@ -956,12 +991,23 @@ struct CanvasEmbedRow: View {
                         UserDefaults.standard.set(Double(h), forKey: Self.key(id))
                     })
                     .onTapGesture(count: 2) { UserDefaults.standard.removeObject(forKey: Self.key(id)); height = fallback }
+                }
+                }
             }
+            .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } })
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
-            .task(id: version) {
+            .task(id: "\(version ?? 0)-\(scheme == .dark)") {
                 guard let api = state.api else { return }
-                do { html = try await api.canvas(id).html } catch { failed = true }
+                do {
+                    let data = try await api.canvasPicture(id, version: version, dark: scheme == .dark)
+                    if let img = UIImage(data: data) { picture = img; return }
+                } catch APIError.notFound {} catch { if picture != nil { return } }
+                picture = nil
+                do {
+                    let doc = try await api.canvas(id)
+                    if let page = doc.offlinePage { html = page } else { noPage = true }
+                } catch { failed = true }
             }
         }
     }

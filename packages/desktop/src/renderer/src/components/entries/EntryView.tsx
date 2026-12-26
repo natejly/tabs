@@ -141,7 +141,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   )
   const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
   const hist2 = changes || versions ? <>{changes}{versions}</> : undefined
-  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={(bg) => openArtifact(b.version, bg)} history={hist2} />
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} agentId={entry.agentId} onOpen={(bg) => openArtifact(b.version, bg)} history={hist2} />
   return <FileCard entry={entry} body={b} now={now} flash={flash} history={changes || undefined} onOpen={(bg) => openArtifact(undefined, bg)} />
 }
 
