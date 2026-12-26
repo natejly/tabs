@@ -1,6 +1,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { readFileSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
 
 /**
  * The SDK stand-in when BOATHOUSE_FAKE_PROVIDER=1 (e2e runs): says hello, then stays open until stopped. Never spawns Claude.
@@ -81,6 +83,19 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           const r = ok?.behavior === 'allow' ? ((await c.callTool({ name: 'send_to_owner', arguments: { files, caption: 'Fake caption' } })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join(' | ') : 'not allowed'
           push(say(`Fake share: ${r.slice(0, 900)}`))
         } catch (e) { push(say(`Fake share failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
+      }
+      const rd = /^render (.+)/is.exec(t.trim()) // e2e: "render <file>..." calls the session's html_render tool over MCP with each file's text (permission check first, as the engine would)
+      if (rd && srv && options?.canUseTool) {
+        const c = new Client({ name: 'fake-claude', version: '1' })
+        try {
+          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } }))
+          for (const f of rd[1]!.trim().split(/\s+/)) {
+            const args = { title: basename(f, '.html'), html: readFileSync(resolve(options.cwd ?? '.', f), 'utf8') }
+            const ok = await options.canUseTool('mcp__boathouse__html_render', args, { signal: options.abortController!.signal, toolUseID: `fake-render-${f}` } as never)
+            const r = ok?.behavior === 'allow' ? ((await c.callTool({ name: 'html_render', arguments: args })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join(' | ') : 'not allowed'
+            push(say(`Fake render: ${r.slice(0, 200)}`))
+          }
+        } catch (e) { push(say(`Fake render failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
       const rn = /^rename (.+)/is.exec(t.trim()) // e2e: "rename <title>" calls the session's own rename_session tool over MCP, with the tool_use and tool_result rows the CLI would show
       if (rn && srv && options?.canUseTool) {

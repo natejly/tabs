@@ -4,11 +4,11 @@ import type { CodeSession } from '@boathouse/protocol'
 import { canPr, panelSurfaces, surfaceRows, type SurfaceEnv } from '../renderer/src/plugins/claude-code/tab/surfaces'
 import { rememberScroll, scrollOf } from '../renderer/src/plugins/claude-code/tab/fileScroll'
 
-const env = (o: Partial<SurfaceEnv> & { vcs?: string; ship?: unknown; branch?: string | null } = {}): SurfaceEnv => ({ session: { id: 's', title: 'T', vcs: o.vcs ?? 'git', ...(o.branch === null ? {} : { branch: o.branch ?? 'b' }), ...(o.ship ? { ship: o.ship } : {}) } as unknown as CodeSession, devMode: false, agents: [], hasKind: () => false, openView: () => {}, openSub: () => {}, openKind: () => {}, ...o })
+const env = (o: Partial<SurfaceEnv> & { vcs?: string; ship?: unknown; branch?: string | null } = {}): SurfaceEnv => ({ session: { id: 's', title: 'T', vcs: o.vcs ?? 'git', ...(o.branch === null ? {} : { branch: o.branch ?? 'b' }), ...(o.ship ? { ship: o.ship } : {}) } as unknown as CodeSession, devMode: false, agents: [], hasKind: () => false, openView: () => {}, openSub: () => {}, openKind: () => {}, openBrowser: () => {}, openSide: () => {}, ...o })
 const reason = (e: SurfaceEnv, id: string) => surfaceRows(e).find((r) => r.id === id)?.reason
 
 test('the panel "+" lists every surface and says why one cannot open', () => {
-  assert.deepEqual(surfaceRows(env()).map((r) => r.id), ['files', 'diff', 'terminal', 'subagents', 'pr', 'issue', 'pulls-all', 'issues-all', 'workflow', 'device'])
+  assert.deepEqual(surfaceRows(env()).map((r) => r.id), ['browser', 'side', 'files', 'diff', 'terminal', 'subagents', 'pr', 'issue', 'pulls-all', 'issues-all', 'workflow', 'device'])
   assert.match(reason(env({ vcs: 'none' }), 'diff')!, /not a git/)
   assert.match(reason(env(), 'subagents')!, /No subagent/)
   assert.equal(reason(env({ agents: [{ id: 'a', label: 'x' }] }), 'subagents'), null)
@@ -17,6 +17,14 @@ test('the panel "+" lists every surface and says why one cannot open', () => {
   assert.match(reason(env({ vcs: 'none' }), 'pr')!, /not a git/)
   assert.match(reason(env({ ship: { mode: 'branch', noForge: true } }), 'pr')!, /no pull requests/)
   assert.equal(reason(env({ hasKind: (k) => k === 'device' }), 'device'), null)
+})
+
+test('Browser and Side chat lead the "+", and every row has its own letter', () => {
+  assert.deepEqual(surfaceRows(env()).slice(0, 2).map((r) => r.id), ['browser', 'side'])
+  const letters = surfaceRows(env()).map((r) => r.letter)
+  assert.ok(letters.every((l) => /^[a-z]$/.test(l ?? '')))
+  assert.equal(new Set(letters).size, letters.length)
+  assert.equal(letters.includes('o'), false) // the launcher's "Other tabs"
 })
 
 test('GP-5: the cross-repo pages open from the "+" when their kind exists', () => {
