@@ -6,7 +6,7 @@ import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { emit, on } from '../../../lib/bus'
 import { itemFor, openItem } from '../../../lib/stage'
-import { Banner, Button, Dialog, MenuTrigger, Select, Skeleton, type MenuEntry, type SelectOption } from '../../../ui'
+import { Banner, Button, Dialog, MenuTrigger, Select, Skeleton, Tip, type MenuEntry, type SelectOption } from '../../../ui'
 import { Combobox } from '../../../ui/Select' // the new one: grouped SelectOption rows, not the legacy string list
 import { useApp } from '../../../context'
 import { codeApi } from '../api'
@@ -187,7 +187,7 @@ export function DetailsPanel({ children, views, s, devMode, onView, goal, onGoal
 
         {hasWorkspace && (
           <Section label={t('workspace')}>
-            <div className="dp-row static" data-testid="dp-folder"><Icon name="folder" /><span className="dp-label truncate" title={d.cwd}>{base(d.cwd)}</span>
+            <div className="dp-row static" data-testid="dp-folder"><Icon name="folder" /><Tip label={d.cwd}><span className="dp-label truncate" tabIndex={0}>{base(d.cwd)}</span></Tip>
               {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} tip={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="popout" /></Button>}
             </div>
             <SessionRepos s={s} />
