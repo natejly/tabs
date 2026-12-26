@@ -147,6 +147,11 @@ export function QuestionRail({ items, root, ready, onJump }: { items: RailQuesti
   }
   /** The mark that has the keyboard (or would take it). */
   const tabStop = () => Math.max(0, Array.from(list.current?.querySelectorAll('button') ?? []).findIndex((b) => b.tabIndex === 0))
+  /** Enter, or a screen reader, presses one mark's own button: go to that one. A pointer lands on the column. */
+  const picked = (e: MouseEvent<HTMLElement>) => {
+    const i = Array.from(list.current?.querySelectorAll('button') ?? []).indexOf((e.target as Element).closest('button')!)
+    return i >= 0 ? i : e.detail ? nearest(e) : tabStop()
+  }
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     const from = tabStop()
     const to = e.key === 'ArrowUp' ? from - 1 : e.key === 'ArrowDown' ? from + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null
@@ -160,7 +165,7 @@ export function QuestionRail({ items, root, ready, onJump }: { items: RailQuesti
     <div className="qrail" data-show={near || scrolling || undefined} style={{ right: bar }}>
       <ul ref={list} className="qrail-list" aria-label={t('Questions in this chat')} style={{ height: `min(100%, ${items.length * 12}px)` }}
         onPointerMove={(e) => { if (e.pointerType !== 'touch') setHover(nearest(e)) }} onPointerLeave={() => setHover(-1)}
-        onClick={(e) => jump(e.detail ? nearest(e) : tabStop())} onKeyDown={keys}
+        onClick={(e) => jump(picked(e))} onKeyDown={keys}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(-1) }}>
         {marks}
       </ul>
