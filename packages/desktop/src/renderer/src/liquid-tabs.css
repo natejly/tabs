@@ -31,13 +31,13 @@ html.glass .stage-open:focus-visible { outline: 3px solid var(--focus-ring-color
 /* ---------- in-content strips (Bot editor sections, sheets, Terminal tabs, Office sheet tabs): the same pill, no blur ---------- */
 html.glass .ui-tabs { border-bottom: 0; }
 html.glass .ui-tab { border-radius: var(--gr-2); font-family: var(--font); color: var(--text-2); }
-html.glass .ui-tab:hover:not(:disabled):not([aria-selected='true']) { background-color: var(--material-control-hover); color: var(--text); }
+html.glass .ui-tab:hover:not(:disabled):not([aria-selected='true']) { background-color: var(--hv-fill); color: var(--text); }
 html.glass .ui-tab[aria-selected='true'] { color: var(--text); background-color: var(--material-control); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px; }
 html.glass .ui-tab[aria-selected='true']::after { inset: 0; height: auto; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
 html.glass .ui-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 html.glass .xl-tabs { border-top: 0; gap: 4px; padding-block: 4px; }
 html.glass .xl-tab { position: relative; isolation: isolate; border-radius: var(--gr-2); font-family: var(--font); color: var(--text-2); }
-html.glass .xl-tab:not(.on):hover { background-color: var(--material-control-hover); color: var(--text); }
+html.glass .xl-tab:not(.on):hover { background-color: var(--hv-fill); color: var(--text); }
 html.glass .xl-tab.on { color: var(--text); background-color: var(--material-control); background-image: var(--glass-sheen); }
 html.glass .xl-tab.on::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
 html.glass .xl-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }

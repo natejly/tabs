@@ -27,7 +27,7 @@
 .bd-fold-head { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 44px; padding: 0 var(--s-1); border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 500; text-align: left; }
 .bd-fold-head > svg { color: var(--text-3); transition: transform var(--dur-hover) var(--ease); }
 .bd-fold-head[aria-expanded='true'] > svg { transform: rotate(90deg); }
-.bd-fold-head:hover { color: var(--text); background: var(--surface-hover); }
+.bd-fold-head:hover { color: var(--text); background: var(--hv-card); border-radius: 8px; }
 .bd-fold-body { display: flex; flex-direction: column; gap: var(--s-8); padding: var(--s-2) 0 var(--s-6); }
 
 /* The Computer tab: the live screen on top (it collapses to a strip), the sessions below. */
