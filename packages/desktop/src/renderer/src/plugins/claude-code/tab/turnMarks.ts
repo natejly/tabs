@@ -4,7 +4,7 @@ import type { Row } from './model'
 export type TurnMark = { seq: number; prompt: string; reply: string }
 const cut = (s: string, n: number): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 
-/** The rail's marks (a timeline minimap): one per sent owner message, in order. */
+/** The rail's marks (timeline minimap): one per sent owner message, in order. */
 export function turnMarks(rows: readonly Row[]): TurnMark[] {
   const out: TurnMark[] = []
   for (const r of rows) {

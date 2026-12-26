@@ -1,4 +1,4 @@
-/** The Agents section's decisions, without React (agentSetupSteps, enqueueSetup and openSetupAgent). */
+/** The Agents section's decisions, without React. */
 
 /** `claude`, `codex`, `antigravity`, `cursor`, `grok`: the ids of /api/provider-updates, which are the CLIs Tabs can install. */
 export const INSTALLABLE = ['claude', 'codex', 'antigravity', 'cursor', 'grok'] as const

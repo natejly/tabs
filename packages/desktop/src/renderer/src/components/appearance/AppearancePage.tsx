@@ -57,7 +57,7 @@ export function AppearancePage({ save }: { save: Save }) {
       <div className="set-row block">
         <ThemeCards label={t('Built-in themes')} cards={builtInCards()} {...cards} />
       </div>
-      <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={themes.length ? undefined : t('Make your own, or add a VS Code theme file.')} block>
+      <SettingRow setting="appearance.custom-themes" label={t('Custom themes')} desc={themes.length ? undefined : t('Make your own, or add a theme file.')} block>
         {themes.length > 0 && <ThemeCards label={t('Your themes')} cards={ownCards(themes)} {...cards} actions={(c) => <ThemeActions theme={c.custom!} themes={themes} onChange={(next) => { void saveThemes(next) }} />} />}
       </SettingRow>
       <SettingRow setting="appearance.environment-themes" label={t('Themes on this computer')} desc={t('From your themes folder, or a Bot you approved.')} block>

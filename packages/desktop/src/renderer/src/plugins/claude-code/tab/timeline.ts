@@ -1,5 +1,4 @@
-// How the timeline groups, folds and labels its rows (notices: THIRD_PARTY_NOTICES.md);
-// this is Boathouse's own implementation over its CodeEvent log.
+// Groups, folds and labels the work in a coding session: Boathouse's own implementation over its CodeEvent log. See THIRD_PARTY_NOTICES.md.
 import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@boathouse/protocol'
 import { queuedLast } from '../../../lib/queueOrder'
 import { boundaries, buildRows, drawable, type Row, type ToolRow } from './model'
@@ -57,7 +56,7 @@ export interface Work {
 }
 
 export interface Approval { title: string; command?: string }
-/** One file's net edits over a turn (Claude Code's Changes card, the turn diff summary). */
+/** One file's net edits over a turn (Claude Code's Changes card). */
 export interface FileChange { file: string; add: number; del: number; edits: number; diff: DiffLine[] }
 export interface Changes { files: FileChange[]; add: number; del: number }
 export type Item =

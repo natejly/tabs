@@ -1,5 +1,5 @@
 // Row anatomy (icon cell, one muted line, hover-only time, expandable body), the live row and the subagent card follow
-// The work log (notices: THIRD_PARTY_NOTICES.md), drawn with Boathouse's tokens and icons.
+// The work log, drawn with Boathouse's tokens and icons. See THIRD_PARTY_NOTICES.md.
 import { pendingSummary } from './labels'
 import { subagentModel } from './subagentModel'
 import { ProviderLogo } from '../../../components/ProviderLogo'
@@ -146,7 +146,7 @@ function GroupThumbs({ works }: { works: Work[] }) {
 
 /** While a turn runs: only the latest entry; click for the run so far. A thought in progress shows above it. */
 /** `still`: tool calls are hidden (Settings), so the row is only the activity line, with no list to open. */
-export function LiveRow({ latest, works, thought, still, paused, since }: { latest: Work; works: Work[]; thought?: string; still?: boolean; /** An approval or question waits: the card is the focus, so the shimmer rests (as in Bot chat). */ paused?: boolean; /** When the turn began: a quiet clock at the right ("Working for", Claude Code's spinner time). */ since?: number }) {
+export function LiveRow({ latest, works, thought, still, paused, since }: { latest: Work; works: Work[]; thought?: string; still?: boolean; /** An approval or question waits: the card is the focus, so the shimmer rests (as in Bot chat). */ paused?: boolean; /** When the turn began: a quiet clock at the right (Claude Code's spinner time). */ since?: number }) {
   const [open, setOpen] = useState(false)
   const now = useNow(1000, !!since && !paused)
   const elapsed = since && now - since >= 1000 ? <span className="tl-elapsed tnum" data-testid="tl-elapsed" aria-label={`Working for ${duration(now - since)}`}>{duration(now - since)}</span> : null
@@ -236,7 +236,7 @@ export function AgentCard({ w, children, live, inGroup, engine, inherited, known
   )
 }
 
-/** Subagents launched side by side as one card (V2SubagentGroup): stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
+/** Subagents launched side by side as one card: stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
 export function AgentGroup({ g, children, live, engine, inherited, known, catalog, onOpen }: { onOpen?(w: Work): void; inherited?: string; known?: readonly string[]; catalog?: readonly { id: string; label: string }[]; g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false) // Show more / Show less on a long list of subagents
@@ -300,7 +300,7 @@ function FileChangeRow({ f, root, seq }: { f: Changes['files'][number]; root?: s
   )
 }
 
-/** What a finished turn changed, under its last words (Claude Code's Changes card; Open diff): "3 files changed +12 -4", a row per file, and Open diff for the whole tree. */
+/** What a finished turn changed, under its last words (Claude Code's Changes card): "3 files changed +12 -4", a row per file, and Open diff for the whole tree. */
 export function ChangesCard({ c, root, onDiff, seq }: { seq: number; c: Changes; /** The session folder: paths show relative to it. */ root?: string; /** Opens the session's Diff view; absent when there is none (not a git folder). */ onDiff?(): void }) {
   const [open, setOpen] = useState(false)
   const n = c.files.length

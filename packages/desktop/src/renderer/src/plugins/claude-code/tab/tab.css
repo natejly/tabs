@@ -1,4 +1,4 @@
-/* The coding session tab (CodeSessionTab.tsx), a thread view: one quiet header row, a centred 736 px lane, assistant text on the page,
+/* The coding session tab (CodeSessionTab.tsx): one quiet header row, a centred 736 px lane, assistant text on the page,
    flat work-log rows, the owner's messages as the only filled shapes. Flat, tokens only, no glows or gradients. */
 .ct { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 
@@ -275,11 +275,11 @@
 .ct-mcpapp { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
 .ct-mcpapp > .ui-btn { align-self: flex-start; }
 
-/* Branch toolbar under the composer (ComposerContext.tsx): host, workspace and branch chips in one quiet row. */
+/* The branch toolbar under the composer (ComposerContext.tsx): host, workspace and branch chips in one quiet row. */
 .ct-context { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); padding: var(--s-1) var(--s-3) 0; color: var(--text-3); font-size: var(--t-12); min-width: 0; }
 .ct-ctx-chip { max-width: 180px; gap: var(--s-1); color: var(--text-3); }
 .ct-ctx-branch { min-width: 140px; max-width: 240px; }
-/* A request or progress card in the transcript (the worktree setup card): a dot, what it is, its state, and the log behind Details. */
+/* A request or progress card in the transcript (worktree setup): a dot, what it is, its state, and the log behind Details. */
 .ct-reqcard { display: flex; flex-direction: column; gap: var(--s-1); margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border: var(--hairline) solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--t-12); }
 .ct-reqcard-head { display: flex; align-items: center; gap: var(--s-2); margin: 0; min-width: 0; }
 .ct-reqcard-head .ct-divider-detail { flex: 1; min-width: 0; }

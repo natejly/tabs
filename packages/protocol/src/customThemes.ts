@@ -1,5 +1,5 @@
 import { contrast } from './botid.js'
-import { THEMES, THEME_TOKENS, isCustomThemeId, registerCustomThemes, themeById, type ThemeDef, type ThemeToken } from './themes.js'
+import { THEMES, THEME_TOKENS, currentThemeId, isCustomThemeId, registerCustomThemes, themeById, type ThemeDef, type ThemeToken } from './themes.js'
 // Owner-made themes (settings key `customThemes`): editor, import, export and per-theme CSS. See THIRD_PARTY_NOTICES.md.
 
 export interface CustomTheme {
@@ -26,7 +26,8 @@ const HEX6 = /^#[0-9a-f]{6}$/i
 
 /** A custom theme as a full ThemeDef: its overrides on top of its starting theme (or the stock theme of its base). */
 export function themeFromCustom(c: CustomTheme): ThemeDef {
-  const start = c.from && THEMES.some((t) => t.id === c.from && t.base === c.base) ? themeById(c.from) : themeById(c.base)
+  const from = c.from && currentThemeId(c.from)
+  const start = from && THEMES.some((t) => t.id === from && t.base === c.base) ? themeById(from) : themeById(c.base)
   const t = { ...start.t }
   for (const k of THEME_TOKENS) { const v = c.t[k]; if (v && HEX6.test(v)) t[k] = v.toLowerCase() }
   return { id: c.id, label: c.label, base: c.base, t }
@@ -121,7 +122,7 @@ export function toHex(input: unknown, over = '#ffffff'): string | null {
 
 // ---- Quick mode ----------------------------------------------------------------------------------------------------
 
-/** Quick mode: two colours (background and accent) and the rest derived, in the theme editor. Status colours stay the stock ones for the base. */
+/** Quick mode: two colours (background and accent) and the rest derived. Status colours stay the stock ones for the base. */
 export function quickTokens(base: 'light' | 'dark', bg: string, accent: string): Partial<Record<ThemeToken, string>> {
   const ink = '#0b0d18', white = '#ffffff'
   const text = contrast(white, bg) >= contrast(ink, bg) ? white : ink
@@ -284,7 +285,7 @@ export function parseThemeImport(text: string, fallbackName = 'Imported theme'):
     if (typeof r === 'string') return { error: r }
     return { themes: [mk(r.label, r.base, r.t)] }
   }
-  // Theme file
+  // theme file (version 1)
   if (v.version !== undefined && v.version !== THEME_FILE_VERSION) return { error: `This theme file uses an unsupported version. Expected ${THEME_FILE_VERSION}.` }
   const name = typeof v.name === 'string' ? v.name.trim() : ''
   if (!name || name.length > 48) return { error: 'Theme files need a name (48 characters or fewer).' }

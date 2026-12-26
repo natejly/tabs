@@ -266,7 +266,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const t = setTimeout(() => void load(), 1500)
     return () => { on = false; clearTimeout(t) }
   }, [sessionId, settledNow, turnRows, ranges.length])
-  /** Jump to the owner message before/after the one at the top of the view (previous/next turn). */
+  /** Jump to the owner message before/after the one at the top of the view. */
   const stepTurn = (dir: -1 | 1) => {
     const b = box.current
     if (!b) return

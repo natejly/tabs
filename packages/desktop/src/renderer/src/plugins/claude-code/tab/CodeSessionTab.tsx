@@ -91,7 +91,7 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 }
 
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
-/** "Copy request for admin" on a ChatGPT workspace cap: its fixed request, with the plan Codex reports filled in. */
+/** "Copy request for admin" on a ChatGPT workspace cap: a fixed request, with the plan Codex reports filled in. */
 async function copyAdminRequest(s: CodeSession, toast: (m: string) => void): Promise<void> {
   const plan = await codexApi.status().then((st) => st.plan, () => undefined)
   try { await navigator.clipboard.writeText(chatGptAdminRequest({ ...(plan ? { plan } : {}), at: s.endedAt ?? Date.now() })); toast(t('Request copied. Send it to your workspace admin.')) } catch { toast(t('Could not copy the request.')) }

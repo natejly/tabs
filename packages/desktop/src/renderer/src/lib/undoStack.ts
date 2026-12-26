@@ -1,7 +1,7 @@
 import { t } from '../../../shared/i18n'
 import { showToast } from './toast'
 
-/** The sidebar's undo (thread.undo): each undoable action shows a 5-second Undo toast and waits here, newest last; ⌘Z runs the newest one still in its window. */
+/** The sidebar's undo: each undoable action shows a 5-second Undo toast and waits here, newest last; ⌘Z runs the newest one still in its window. */
 export const UNDO_MS = 5000
 interface Entry { label: string; run(): void | Promise<unknown>; until: number }
 let stack: Entry[] = []

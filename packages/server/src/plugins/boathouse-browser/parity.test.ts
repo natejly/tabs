@@ -8,7 +8,7 @@ import { createFile } from '../files/tools.js'
 import * as B from './session.js'
 import { ACTIONS, browserTool, prepareBrowser } from './tool.js'
 
-// The browser actions: hover, select, drag, upload, wait_for, dialog, console, status, resize, appearance.
+// The parity actions: hover, select, drag, upload, wait_for, dialog, console, status, resize, appearance.
 const cleanups: (() => unknown)[] = []
 afterEach(() => { for (const c of cleanups.splice(0)) c() })
 const bot = 'bot1'

@@ -83,7 +83,7 @@ export function useChatModel(agentId: string): string {
   return full((prefs?.usable === false ? '' : prefs?.model) || prefs?.botModel || agents.find((a) => a.id === agentId)?.model || settings.model)
 }
 
-/** The "open the model picker" shortcut: Mod+Shift+M is this composer's mode cycle, so Mod+Shift+L. */
+/** The "open the model picker" shortcut: Mod+Shift+M is this composer's mode cycle, so it is Mod+Shift+L. */
 export const isModelPickerKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 

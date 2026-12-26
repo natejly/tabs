@@ -1,4 +1,4 @@
-// Forward a linked server's dev-server port to this computer's localhost ("Forwarded ports"). Off by default on the HOST: the setting `portForwarding` there gates both listing and tunnelling.
+// Forward a linked server's dev-server port to this computer's localhost. Off by default on the HOST: the setting `portForwarding` there gates both listing and tunnelling.
 // Host side: a linked server (mesh link token, scope mesh) may list this computer's dev-server ports and open a WebSocket per TCP connection to one of them. Only ports the scanner lists, only loopback.
 // Client side (owner only): `forward` listens on 127.0.0.1:<free port> and dials the peer's tunnel for every connection. Tokens travel in the bearer subprotocol, never in a URL.
 import net from 'node:net'
@@ -23,7 +23,7 @@ export interface RemotePort { port: number; name: string; folder?: string }
 export interface Forward { id: string; peer: string; peerName: string; remotePort: number; localPort: number }
 
 export const hostEnabled = (ctx: Ctx): boolean => ['on', 'any'].includes(String(ctx.settings.pluginSetting(ID, 'portForwarding')))
-/** `any`: a linked server may also forward a port it types (any port can be typed), not only the ones the scanner lists. */
+/** `any`: a linked server may also forward a port it types, not only the ones the scanner lists. */
 export const anyPort = (ctx: Ctx): boolean => ctx.settings.pluginSetting(ID, 'portForwarding') === 'any'
 /** May a linked server tunnel to this port now? Listed dev servers always; any other port from 1024 up only with the `any` setting. */
 export const mayTunnel = (ctx: Ctx, port: number, listed: RemotePort[] = offered(ctx)): boolean => hostEnabled(ctx) && (listed.some((p) => p.port === port) || (anyPort(ctx) && port >= 1024 && port <= 65535))

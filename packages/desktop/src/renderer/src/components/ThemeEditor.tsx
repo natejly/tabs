@@ -9,7 +9,7 @@ import { t } from '../../../shared/i18n'
 import { BLACK } from '../lib/artColors'
 import './theme-editor.css'
 
-// Colour roles are grouped: Tabs' tokens under four headings plus syntax.
+// Colour roles grouped: Tabs' tokens under four headings plus syntax.
 const GROUPS: { title: string; tokens: ThemeToken[] }[] = [
   { get title() { return t('Foundation') }, tokens: ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'codeBg'] },
   { get title() { return t('Text') }, tokens: ['text', 'text2', 'text3'] },
@@ -150,7 +150,7 @@ function ColorRow({ value, label, onChange }: { value: string; label: string; on
   )
 }
 
-/** Paste or drop a VS Code theme file. A name that matches an installed theme asks: Update existing or Keep both. */
+/** Paste or drop a theme file. A name that matches an installed theme asks: Update existing or Keep both. */
 export function ThemeImportDialog({ themes, onDone, onClose }: { themes: CustomTheme[]; onDone: (next: CustomTheme[], added: CustomTheme) => void; onClose: () => void }) {
   const [text, setText] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -178,7 +178,7 @@ export function ThemeImportDialog({ themes, onDone, onClose }: { themes: CustomT
   return (
     <Dialog title={t('Add theme')} size="md" onClose={onClose} footer={clash.length ? <><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="secondary" onClick={() => apply(false)}>{t('Keep both')}</Button><Button variant="primary" onClick={() => apply(true)}>{t('Update existing')}</Button></> : <><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" disabled={!incoming.length} onClick={() => apply(false)}>{t('Add{v0}', { v0: incoming.length > 1 ? ` ${incoming.length} themes` : '' })}</Button></>}>
       <div className={'te-drop' + (over ? ' over' : '')} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => void drop(e)}>
-        <Field label={t('Theme JSON')} error={error}>{(fid) => <textarea id={fid} className="textarea te-css" rows={10} spellCheck={false} value={text} placeholder={t('Paste a VS Code theme, or drop a .json file here')} onChange={(e) => { setErr(null); setText(e.target.value) }} />}</Field>
+        <Field label={t('Theme JSON')} error={error}>{(fid) => <textarea id={fid} className="textarea te-css" rows={10} spellCheck={false} value={text} placeholder={t('Paste a theme, or drop a .json file here')} onChange={(e) => { setErr(null); setText(e.target.value) }} />}</Field>
       </div>
       {incoming.length > 0 && <p className="hint" role="status">{incoming.map((t) => `${t.label} (${t.base})`).join(', ')}{clash.length ? `. Already installed: ${clash.map((t) => t.label).join(', ')}.` : ''}{incoming.some((t) => t.t.synKeyword) ? t(' Includes code colours.') : ''}</p>}
     </Dialog>

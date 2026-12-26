@@ -44,7 +44,7 @@ const sfx = (size: { width: number }) => (size.width < 1000 ? '-small' : '')
 const snap = async (l: Locator | Page, name: string, theme: string, size: { width: number }) => { await (l as Locator).screenshot({ path: `${SHOTS}/${name}-${theme}${sfx(size)}.png` }) }
 const ENGINES = [{ id: 'claude-code', label: 'Claude Code', ready: true, decides: false, models: [{ id: 'default', label: 'Default', isDefault: true }] }]
 const mkRepo = () => {
-  const d = join(mkdtempSync(join(tmpdir(), 'cc-t3d-')), 'list-app'); mkdirSync(d)
+  const d = join(mkdtempSync(join(tmpdir(), 'cc-diff-')), 'list-app'); mkdirSync(d)
   for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '-q', '--allow-empty', '-m', 'init']]) execFileSync('git', a, { cwd: d })
   return d
 }

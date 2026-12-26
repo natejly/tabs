@@ -42,7 +42,7 @@ public struct PlanUsage: Codable, Equatable, Sendable, Identifiable {
     }
     public var providerName: String { provider == "claude" ? "Claude" : provider == "codex" ? "Codex" : provider.capitalized }
 
-    /// Claude and Codex only; the 5-hour window is "session", the 7-day one "weekly".
+    /// Claude and Codex only (the two shown); the 5-hour window is "session", the 7-day one "weekly".
     public static func make(from r: UsageLimitsResponse) -> [PlanUsage] {
         r.accounts.filter { $0.provider == "claude" || $0.provider == "codex" }.compactMap { a in
             func pick(_ weekly: Bool) -> UsageLimitsResponse.Window? {
