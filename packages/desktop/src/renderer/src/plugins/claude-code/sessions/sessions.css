@@ -39,33 +39,20 @@
 .ss > :not(.ss-hero) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
 .ss:not([data-empty]) .ss-hero { min-height: 0; flex: none; padding-top: var(--s-6); padding-bottom: var(--s-2); } /* with sessions to list, the composer is just the top of the page: no empty gap above the list */
 .ss[data-empty] .ss-hero { --hero-h: max(280px, calc(100vh - 200px)); }
-.ss-recent { display: flex; align-items: center; gap: var(--s-2); }
-.ss-scope { flex: none; max-width: 150px; }
+.ss-scope { flex: none; align-self: flex-start; max-width: 100%; }
 .ss-recent-h { margin: 0; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
-.ss-search:not(#x) { margin-left: auto; width: 140px; flex: none; height: 28px; box-sizing: border-box; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm, 6px); background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--t-13); }
+.ss-search:not(#x) { width: 140px; flex: none; height: 28px; box-sizing: border-box; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm, 6px); background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--t-13); }
 .ss-search::placeholder { color: var(--text-3); }
 .ss-search:hover:not(:focus):not(#x), .ss-search:focus:not(#x) { background: var(--surface); }
 .ss-search:focus-visible:not(#x) { outline: 3px solid var(--focus-ring-color); outline-offset: 0; }
-.ss-date { margin: var(--s-2) 0 0; padding-inline: var(--s-2); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
 .ss-import, .ss-import-quiet { color: var(--text-3); }
 .ss-import-quiet { align-self: center; margin-top: calc(-1 * var(--s-6)); }
 .ss:not([data-empty]) .ss-group, .ss:not([data-empty]) .ss-top { color: var(--text-2); }
 /* Wide windows: the list and composer widen a step instead of floating as a narrow column in a big pane. */
 @media (min-width: 1900px) { .ss > :not(.ss-hero), .ss-hero { max-width: 800px; } }
 .ss .ss-tile.ss-helper:not(#x) { padding-left: calc(var(--s-3) + var(--s-5)); } /* a helper sits under its parent, indented: .pane-tile's own padding out-specified the plain .ss-helper rule, so it never moved */
-/* Active sessions: a state chip beside the title; the hover buttons stay over the right edge. */
 .ss-line { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .ss-line .item-title { min-width: 0; }
-.ss-chip { flex: none; font-size: var(--t-11); line-height: 16px; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-2); }
-.ss-chip[data-kind='working'] { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
-.ss-chip[data-kind='needs'] { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
-.ss-chip[data-kind='sleeping'] { color: var(--text-3); }
-.ss-act[data-selected] > .ss-row { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent, var(--text-2)); }
-.ss-acts[data-always] { opacity: 1; }
-.ss-tile[data-kind='sleeping'] .ss-main { padding-right: 96px; }
-.ss-endsel { margin-left: auto; color: var(--bad); }
-.stage-panel .ss-act.ss-tile:hover .pane-row .hint, .stage-panel .ss-act.ss-tile:focus-within .pane-row .hint { visibility: visible; } /* beats stagepanels.css, which hides the hint under hover buttons */
-.ss-active + .ss-recent, .ss-active ~ .ss-recent { margin-top: var(--s-4); }
 .ss-line { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .ss-line .item-title { flex: 1; min-width: 0; }
 .ss-row[data-unread] .item-title { font-weight: 400; }
@@ -111,3 +98,7 @@
 .ss-scope-panel { display: flex; flex-direction: column; gap: var(--s-2); min-width: 220px; max-width: 300px; }
 .ss-scope-list { display: flex; flex-direction: column; gap: var(--s-1); max-height: 240px; overflow-y: auto; }
 .ss-scope-foot { display: flex; justify-content: space-between; gap: var(--s-2); }
+
+/* Held Mod: the number that opens each of the first nine rows (jumpKeys.ts). */
+.ss-row[data-jump] { position: relative; }
+.ss-row[data-jump]::after { content: attr(data-jump); position: absolute; right: var(--s-2); bottom: var(--s-2); min-width: 16px; line-height: 16px; text-align: center; border-radius: var(--r-mini); background: var(--accent); color: var(--white); font-size: var(--t-11); font-weight: 500; }

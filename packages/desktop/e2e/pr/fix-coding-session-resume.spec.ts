@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,15 @@ import { openSessions, showChat } from '../stage'
 // Hand to Bot: one click adopts a terminal session and adds the open Bot to it. Transcript folder is the fixture's fake home.
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' })
 const ID = 'dddddddd-1111-4222-8333-000000000004'
+/** Import: a button on an empty list, else in List options. */
+const openImport = async (page: Page): Promise<void> => {
+  const panel = page.getByTestId('sessions-panel')
+  const quiet = panel.getByTestId('sessions-import'), options = panel.getByRole('button', { name: 'List options' })
+  await expect(quiet.or(options).first()).toBeVisible()
+  if (await quiet.count()) return quiet.click()
+  await options.click()
+  await page.getByRole('menuitem', { name: 'Import' }).click()
+}
 
 test('Hand to Bot imports a terminal session and makes the Bot a participant', async ({ page, env }) => {
   test.setTimeout(120_000)
@@ -25,7 +35,7 @@ test('Hand to Bot imports a terminal session and makes the Bot a participant', a
   await showChat(page)
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await openSessions(page)
-  await page.getByTestId('sessions-panel').getByTestId('sessions-import').click()
+  await openImport(page)
   const pane = page.getByTestId('import-pane')
   await pane.getByRole('combobox', { name: 'Project' }).click()
   await page.getByRole('option', { name: 'hand-repo-zq' }).click()
@@ -54,7 +64,7 @@ test('a running claude in an unapproved folder is listed (idle transcript) and H
     await showChat(page)
     if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
     await openSessions(page)
-    await page.getByTestId('sessions-panel').getByTestId('sessions-import').click()
+    await openImport(page)
     const row = page.getByTestId('import-terminals').locator(`[data-terminal="${ID2}"]`)
     await expect(row).toContainText('running in a terminal now', { timeout: 15_000 })
     await expect(row).toContainText('will not see its messages')

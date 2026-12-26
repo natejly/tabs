@@ -7,6 +7,7 @@ const P = {
   undo: 'M3 6h6.5a3.5 3.5 0 0 1 0 7H6M5.5 3.5 3 6l2.5 2.5',
   tasks: 'M5.5 4h8M5.5 8h8M5.5 12h8M2 4h.01M2 8h.01M2 12h.01',
   clock: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 5v3.2l2 1.3',
+  sort: 'M4 3v10M2 11l2 2 2-2M9 4h5M9 8h4M9 12h2.5',
   tune: 'M2 5h5M10 5h4M7 3v4h3V3zM2 11h2M7 11h7M4 9v4h3V9z',
   routines: 'M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5',
   library: 'M3 2.5h7.5a2 2 0 0 1 2 2V13.5H5a2 2 0 0 1-2-2zM3 11.5a2 2 0 0 1 2-2h7.5',
