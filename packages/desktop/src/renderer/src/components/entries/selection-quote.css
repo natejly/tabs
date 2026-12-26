@@ -1,0 +1,4 @@
+.selection-quote { position: fixed; z-index: 200; display: flex; gap: 2px; padding: var(--s-1); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); white-space: nowrap; user-select: none; -webkit-app-region: no-drag; animation: selection-quote-in 120ms ease-out; }
+@keyframes selection-quote-in { from { opacity: 0; translate: 0 4px; } }
+/* the glass popover look (liquid-overlay.css) also sets position: relative, which would drop the bar to the foot of the page */
+html.glass .selection-quote.selection-quote { position: fixed; }

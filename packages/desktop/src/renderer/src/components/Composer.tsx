@@ -184,9 +184,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     else if (t && typeof (t as { text?: unknown }).text === 'string') { const n = (t as { text: string }).text; setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n\n${n}` : n)); area.current?.focus() } // from a link: kept after what is already typed
   }), [])
   useEffect(() => on('quote-text', (d) => {
-    const r = d as { agentId: string; text: string }
+    const r = d as { agentId: string; text: string; ask?: string }
     if (r.agentId !== agentId) return
-    const q = `${r.text.trim().split('\n').map((l) => `> ${l}`).join('\n')}\n\n`
+    // Every line is quoted, whatever ends it: the words may come from a web page or an email, and must not read as the owner's own.
+    const q = `${r.text.trim().split(/\r\n|[\r\n\u2028\u2029]/).map((l) => `> ${l}`).join('\n')}\n\n${r.ask ?? ''}`
     const next = (area.current?.value ?? '').replace(/\s+$/, '')
     const t = next ? `${next}\n\n${q}` : q
     pendingCaret.current = t.length; setText(t); area.current?.focus()
