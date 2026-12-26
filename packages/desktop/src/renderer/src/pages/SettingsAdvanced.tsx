@@ -13,7 +13,7 @@ import { useApp } from '../context'
 import { Banner, Dialog, Field, Segmented, Select, Skeleton, Switch, Button } from '../ui'
 import type { BackendView } from '@boathouse/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
-import { PairWithHome, pairAndTell } from '../plugins/devices/SettingsDevices'
+import { PairWithHome, pairAndTell, pairBackAndTell } from '../plugins/devices/SettingsDevices'
 import { TailnetComputers } from '../plugins/devices/TailnetComputers'
 import { AddPhoneDialog } from '../plugins/devices/JoinNodes'
 import { ServeComputers } from '../plugins/devices/ServeComputers'
@@ -265,6 +265,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
   const [again, setAgain] = useState(0)
   const recheck = () => { reload(); refresh(); setAgain((n) => n + 1) }
   const pairNow = async (url: string, name: string) => { setBusy(true); setPaired(null); setPaired(await pairAndTell(url, null, name)); setBusy(false); recheck() }
+  const backNow = async (id: string, name: string) => { setBusy(true); setPaired(null); setPaired(await pairBackAndTell(id, name)); setBusy(false); recheck() }
   const [addPhone, setAddPhone] = useState(false)
   const [renaming, setRenaming] = useState<BackendView | null>(null)
   const [name, setName] = useState('')
@@ -298,7 +299,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
         {msg && <div className="error-text" role="alert">{msg}</div>}
       </Sec>
       <Sec title={t('Your other computers')}>
-        {window.desktop.tailnetComputers && <TailnetComputers busy={busy} again={again} onPair={(url, name) => void pairNow(url, name)} onCode={setPairing} />}
+        {window.desktop.tailnetComputers && <TailnetComputers busy={busy} again={again} onPair={(url, name) => void pairNow(url, name)} onCode={setPairing} {...(window.desktop.pairBack ? { onBack: (id: string, name: string) => void backNow(id, name) } : {})} />}
         {paired && (paired.kind === 'ok' ? <span className="hint" role="status">{paired.text}</span> : <div className="error-text" role="alert">{paired.text}</div>)}
         <SettingRow label={t('Use an address, code or link')} desc={t('For a computer that is not listed here.')}>
           <Button size="sm" icon="plus" onClick={() => setPairing('')}>{t('Pair another computer')}</Button>

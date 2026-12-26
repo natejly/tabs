@@ -12,8 +12,8 @@ import { checkPorts, startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
-import { joinNodes, mintJoin, pairWithHome } from './pairing'
-import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair, type ServingDeps } from './localserving'
+import { joinNodes, letItUseThis, mintJoin, pairWithHome, serving as localServing } from './pairing'
+import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
@@ -217,8 +217,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const u = new URL(serverUrl())
     return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
   })
-  handle('desktop:tailnetComputers', () => tailscale.computers(getBackendState().backends.flatMap((b) => (b.kind === 'remote' ? [b.url, ...(b.routes ?? [])] : []))))
+  handle('desktop:tailnetComputers', async () => {
+    const mine = getBackendState().backends.filter((b) => b.kind === 'remote')
+    const [list, here] = await Promise.all([tailscale.computers(mine.map((b) => ({ id: b.id, urls: [b.url, ...(b.routes ?? [])] }))), localComputers(localServing).catch(() => [])])
+    return list.map((c) => { const m = mine.find((b) => b.id === c.backendId)?.machineId; return m && here.some((x) => x.id === m) ? { ...c, both: true } : c })
+  })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
+  handle('desktop:pairBack', (id) => letItUseThis(String(id)))
   handle('desktop:refreshAuth', () => refreshDeviceToken({
     remote: () => remoteServer(),
     fetch,
@@ -226,7 +231,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     adopt: adoptRemoteToken,
   }))
   handle('desktop:mintJoinBundle', () => mintJoin())
-  const localServing: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
   handle('desktop:localServing', () => servingStatus(localServing))
   handle('desktop:localServe', () => enableServing(localServing))
   handle('desktop:localAutoPair', (on) => setAutoPair(localServing, on === true))

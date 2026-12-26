@@ -54,10 +54,11 @@ export function NewTabTab({ tab, close }: TabViewProps) {
   const hist = useStageHistory((id) => stageGet().items.some((i) => i.id === id && i.botId === tab.botId)) // no page of its own: the arrows step through the tabs you were on
   return (
     <div className="wb-item newtab-item">
-      <WebToolbar blank botId={tab.botId} tabId={tab.id} url="" loading={false} nav={{ back: hist.back, fwd: hist.forward }} focusToken={0} bots={agents} more={webMoreItems(null)}
-        act={{ back: () => emit('stage-history', { dir: -1 }), forward: () => emit('stage-history', { dir: 1 }), reload: none, stop: none, hardReload: none, clearCache: none, home: () => setToken((n) => n + 1), go: (url) => onPick({ do: 'web', url }, 'open') }}
-        onPick={none} onAsk={none} onHand={none} onTakeBack={none} />
-      <NewTabPage botId={tab.botId} onPick={onPick} onClose={close} focusToken={token} />
+      <NewTabPage botId={tab.botId} onPick={onPick} onClose={close} focusToken={token} bar={(address) => (
+        <WebToolbar blank address={address} botId={tab.botId} tabId={tab.id} url="" loading={false} nav={{ back: hist.back, fwd: hist.forward }} focusToken={0} bots={agents} more={webMoreItems(null)}
+          act={{ back: () => emit('stage-history', { dir: -1 }), forward: () => emit('stage-history', { dir: 1 }), reload: none, stop: none, hardReload: none, clearCache: none, home: () => setToken((n) => n + 1), go: (url) => onPick({ do: 'web', url }, 'open') }}
+          onPick={none} onAsk={none} onHand={none} onTakeBack={none} />
+      )} />
     </div>
   )
 }

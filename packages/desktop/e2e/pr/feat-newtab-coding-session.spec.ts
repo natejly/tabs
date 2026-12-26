@@ -57,14 +57,13 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await expect(ncs).toBeVisible()
   await shot('1-composer')
 
-  // engine + model picker (the chat composer's card): the rail lists engines, only ready ones can be picked
-  const chip = ncs.getByRole('button', { name: /^Engine and model/ })
+  // engine + model picker (the chat composer's card): one list of models from every engine that is ready, no engine to choose
+  const chip = ncs.getByRole('button', { name: /^Model:/ })
   await chip.click()
-  const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
+  const card = page.getByRole('dialog', { name: 'Choose the model' })
   await shot('2-engines')
-  await card.getByRole('button', { name: 'Codex', exact: true }).click()
-  await expect(card.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible() // the model list follows the rail
-  await card.getByRole('button', { name: 'Claude Code', exact: true }).click()
+  await expect(card.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible()
+  await expect(card.getByRole('button', { name: /^(Codex|Claude Code)$/ })).toHaveCount(0)
   await card.getByRole('option', { name: 'Sonnet' }).click()
   await expect(chip).toContainText('Sonnet')
 
@@ -117,7 +116,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await page.locator('.rail .rail-bot').nth(1).click()
   await openComposer(page)
   await expect(page.getByTestId('ncs').getByRole('button', { name: 'Project: beta-api' })).toBeVisible()
-  await expect(page.getByTestId('ncs').getByRole('button', { name: /^Engine and model/ })).toContainText('Sonnet')
+  await expect(page.getByTestId('ncs').getByRole('button', { name: /^Model:/ })).toContainText('Sonnet')
   await expect(page.getByTestId('ncs').getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
   await page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' }).focus()
   await page.keyboard.press('Escape') // just blurs: there is no mode to go back to
@@ -266,18 +265,17 @@ test('the Workspace default follows the engine (Claude Code: current checkout, C
   await openComposer(page)
   const ncs = page.getByTestId('ncs')
   const pick = async (engine: string) => {
-    await ncs.getByRole('button', { name: /^Engine and model/ }).click()
-    await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: engine, exact: true }).click()
-    await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('option').first().click()
+    await ncs.getByRole('button', { name: /^Model:/ }).click()
+    await page.getByRole('dialog', { name: 'Choose the model' }).locator(`[role="option"][data-engine="${engine}"]`).first().click()
   }
-  await pick('Claude Code')
+  await pick('claude-code')
   await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible()
-  await pick('Codex')
+  await pick('codex')
   await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible()
   await ncs.getByRole('button', { name: /^Workspace:/ }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click()
-  await pick('Claude Code')
+  await pick('claude-code')
   await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible()
-  await pick('Codex')
+  await pick('codex')
   await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible() // an explicit pick sticks
 })

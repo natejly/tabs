@@ -4,11 +4,11 @@
  */
 
 /* ---------- two speeds: the answer is instant, the leaving soft ---------- */
-.ui-menu-item, .session-card, .gu-table th button, .gu-table tbody td, .stage-panel .pane-tile, .ed-more > summary, .ed .crew-mood, .ntp-tilewrap, .ntp-row, .ntp-item {
+.ui-menu-item, .session-card, .gu-table th button, .gu-table tbody td, .stage-panel .pane-tile, .ed-more > summary, .ed .crew-mood, .ntp-tile, .ntp-row, .ntp-item {
   transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
 /* The whole list is restated, so a transform keeps its own time while the colours arrive at once. */
-:root:root :is(.ui-btn, .btn, .chip, .ui-tab, .ui-seg-item, .ui-menu-item, .rail-tile, .cshell-icon, .cshell-txt, .tool-head, .tool-group-head, .session-card, .gu-table th button, .pane-tile, .ed-more > summary, .crew-mood, .ntp-tilewrap, .ntp-row, .ntp-item, .reaction-bar button):is(:hover, :focus-visible):not(:active) {
+:root:root :is(.ui-btn, .btn, .chip, .ui-tab, .ui-seg-item, .ui-menu-item, .rail-tile, .cshell-icon, .cshell-txt, .tool-head, .tool-group-head, .session-card, .gu-table th button, .pane-tile, .ed-more > summary, .crew-mood, .ntp-tile, .ntp-row, .ntp-item, .reaction-bar button):is(:hover, :focus-visible):not(:active) {
   transition: background 0s, border-color 0s, color 0s, outline-color 0s, box-shadow var(--dur-hover) var(--ease-out), scale var(--dur-release) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
 }
 .gu-table tbody tr:hover td { transition-duration: 0s; }

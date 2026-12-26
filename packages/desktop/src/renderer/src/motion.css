@@ -190,5 +190,3 @@ html.blurred :is(.chat, .page, .stage-item:not(.kept, .pane-empty))::after {
 }
 
 /* New tab tiles: the page fades in as one (no stagger); hover colour and the "more" button ease like every other row. */
-.ntp-tile-ico { transition: background var(--dur-hover) var(--ease-out); }
-.ntp-tile-more.ui-btn { transition: opacity var(--dur-hover) var(--ease-out); }

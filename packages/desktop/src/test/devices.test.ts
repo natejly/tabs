@@ -124,10 +124,10 @@ test('tailnet computers: own computers only', () => {
 test('tailnet computers: asks online ones, ready ones first, direct address when it pairs without a code', async () => {
   const st = net(peer({ DNSName: 'off.t.ts.net.', Online: false, TailscaleIPs: ['100.64.0.3'] }), peer({ DNSName: 'none.t.ts.net.', TailscaleIPs: ['100.64.0.4'] }), peer({ DNSName: 'serve.t.ts.net.', TailscaleIPs: ['100.64.0.5'] }), peer({ DNSName: 'auto.t.ts.net.', TailscaleIPs: ['100.64.0.6'] }))
   const asked: string[] = []
-  const list = await computers(['https://serve.t.ts.net'], { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => { asked.push(u); return u === 'https://serve.t.ts.net' || u.includes('auto') || u.includes('100.64.0.6') }, auto: async (u) => u === 'http://100.64.0.6:4000' })
+  const list = await computers([{ id: 'b1', urls: ['https://serve.t.ts.net'] }], { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => { asked.push(u); return u === 'https://serve.t.ts.net' || u.includes('auto') || u.includes('100.64.0.6') }, auto: async (u) => u === 'http://100.64.0.6:4000' })
   assert.deepEqual(list, [
     { name: 'auto', os: 'linux', online: true, url: 'http://100.64.0.6:4000', auto: true },
-    { name: 'serve', os: 'linux', online: true, url: 'https://serve.t.ts.net', paired: true },
+    { name: 'serve', os: 'linux', online: true, url: 'https://serve.t.ts.net', paired: true, backendId: 'b1' },
     { name: 'none', os: 'linux', online: true },
     { name: 'off', os: 'linux', online: false },
   ])

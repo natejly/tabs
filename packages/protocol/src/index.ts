@@ -786,7 +786,7 @@ export const DEFAULT_SETTINGS: Settings = {
   messageBubbles: 'on',
   showBotToolCalls: false,
   showCodeToolCalls: true,
-  codeTheme: 'pair:onyx',
+  codeTheme: '',
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',
@@ -1431,7 +1431,11 @@ export interface TailscaleStatus { installed: boolean; connected: boolean; selfD
   /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
   enableUrl?: string }
 /** Another of the owner's computers on the tailnet. `url`: where its Tabs answered; without one it is offline, or its Tabs is not open to other computers. */
-export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean }
+export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean; /** The paired server's id in this computer's list. */ backendId?: string; /** It is paired with this computer's server too, so each can use the other. */ both?: boolean }
+/** A paired computer offering its own server, so the pairing works both ways. `ask`: the owner answers in the app first. */
+export interface PairBackOffer { id: string; url: string; code: string; name: string; machineId: string; ask: boolean }
+/** What came of setting up the other direction. `asked`: a question waits on that computer. `waiting`: its app has not answered. `off`: this computer's server is not open to others. `old`: that Tabs is too old. `limited`: paired without full control. */
+export type PairBack = 'both' | 'asked' | 'waiting' | 'off' | 'old' | 'limited' | 'failed'
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
 /** What Settings > About shows about the `tabs` launcher. */
 export type UpdateChannel = 'stable' | 'nightly'
@@ -2447,7 +2451,7 @@ export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-cred
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
 /** One server this computer can use. `local` is this Mac's own server (token read from server.json, so `token` is empty). */
-export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean; /** Other addresses of the same server, after `url` in preference order; the fastest one answering is used on connect. */ routes?: string[]; /** Listed first in Environments. */ pinned?: boolean }
+export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean; /** Other addresses of the same server, after `url` in preference order; the fastest one answering is used on connect. */ routes?: string[]; /** Listed first in Environments. */ pinned?: boolean; /** That computer's own id, once known: tells whether it is paired with this one too. */ machineId?: string }
 /** What the renderer gets: never the token. */
 export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean; routes: string[]; pinned: boolean; /** The outside-agent MCP endpoint of this machine. */ mcpUrl: string }
 export type BackendStatus = Record<string, 'online' | 'offline'>
@@ -2523,7 +2527,9 @@ export interface DesktopApi {
   /** Turns pairing without a code on or off for the local server. */
   localAutoPair?(on: boolean): Promise<LocalServing>
   /** Pair this computer with a server using a code from its QR. Adds it to the backends list (re-pairing the same address updates its token). */
-  pairWithHome?(s: { url: string; /** Absent: ask a server on the owner's tailnet that pairs without one. */ code?: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }>
+  pairWithHome?(s: { url: string; /** Absent: ask a server on the owner's tailnet that pairs without one. */ code?: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string; back?: PairBack }>
+  /** Lets a paired computer use this one as well: offers it this computer's server, and waits a little for its app to take it. */
+  pairBack?(backendId: string): Promise<PairBack>
   /** After a 401: rotate this computer's device token on the paired server (main stores it). `remote: false` = the local server, nothing to rotate. */
   refreshAuth?(): Promise<{ ok: boolean; remote: boolean; status?: number }>
   /** The backends list for the switcher (no tokens). */

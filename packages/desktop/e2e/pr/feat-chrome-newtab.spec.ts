@@ -16,15 +16,16 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.closeAllConnections(); srv.close() })
 
-const NAMES = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf']
-/** Own shortcuts only: what other specs visited must not change what is on the page. */
-const seedShortcuts = async (page: Page, names = NAMES) => {
-  await page.evaluate(([names, base]) => localStorage.setItem('boathouse.ntp', JSON.stringify({ mine: (names as string[]).map((title) => ({ title, url: `${base as string}/${title.toLowerCase()}` })), hidden: [], off: ['sites'] })), [names, base] as const)
-  await page.reload(); await page.locator('.rail').waitFor()
-}
 const ntp = (page: Page) => page.getByTestId('newtab')
 const box = (page: Page) => ntp(page).getByRole('combobox')
-const tile = (page: Page, name: string) => ntp(page).locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap', { has: page.locator('.ntp-tile-t', { hasText: new RegExp(`^${name}$`) }) })
+/** Three notes in the main Bot's Library: the first line of previews. */
+const seedNotes = async (page: Page, env: { url: string; token: string }) => {
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const main = (await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; isMain?: boolean }[]).find((a) => a.isMain)!
+  for (const n of ['one', 'two', 'three']) expect((await fetch(`${env.url}/api/files`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: main.id, name: `chrome-${n}-${Date.now()}.md`, text: `# ${n}` }) })).ok).toBe(true)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${main.id}"]`).click()
+}
 const rect = async (l: Locator) => (await l.boundingBox())!
 /** The box once it has stopped moving (the Stage slides in). */
 const still = async (l: Locator) => {
@@ -34,8 +35,7 @@ const still = async (l: Locator) => {
 }
 const toolbar = (page: Page) => page.locator('.stage-item:not(.kept) .wtb')
 
-test('the New tab is laid out as Chrome\'s in split and full: face, big focused box, round tiles, its own toolbar', async ({ page, theme, size }) => {
-  await seedShortcuts(page)
+test('the New tab is laid out in split and full: the toolbar holds the only box, the face is centred under it', async ({ page, theme, size }) => {
   await openNewTab(page)
   for (const layout of ['split', 'full'] as const) {
     await setLayout(page, layout)
@@ -46,17 +46,11 @@ test('the New tab is laid out as Chrome\'s in split and full: face, big focused 
     await expect(toolbar(page).locator('.wtb-pick')).toHaveCount(0) // no page to point at
     await expect(page.locator('.top-rail .tr-hist')).toHaveCount(0) // the window row does not repeat the arrows
     const panel = await still(ntp(page)), face = await rect(ntp(page).locator('.ntp-face')), search = await rect(ntp(page).getByTestId('omnibox'))
-    expect(search.height).toBe(48)
-    expect(search.width).toBeLessThanOrEqual(600.5)
-    expect(face.y + face.height).toBeLessThanOrEqual(search.y)
-    expect(Math.abs(search.x + search.width / 2 - (panel.x + panel.width / 2))).toBeLessThanOrEqual(8) // centred (a scrollbar takes a few px)
-    await expect(ntp(page).locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap')).toHaveCount(NAMES.length + 1) // and Add shortcut after them
-    const ico = await rect(tile(page, 'Alpha').locator('.ntp-tile-ico'))
-    expect([ico.width, ico.height]).toEqual([48, 48])
-    expect(parseFloat(await tile(page, 'Alpha').locator('.ntp-tile-ico').evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThanOrEqual(24)
-    for (const t of await ntp(page).locator('.ntp-tilewrap').all()) { const b = await rect(t); expect(b.x).toBeGreaterThanOrEqual(panel.x - 1); expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width + 1) }
-    await expect(ntp(page).locator('.ntp-sec[data-id="computer"] .ntp-tile-t', { hasText: /^Library$/ })).toBeVisible()
-    await expect(ntp(page).getByTestId('ntp-add-shortcut')).toBeVisible()
+    expect(search.y - panel.y).toBeLessThan(20) // in the toolbar's row
+    expect(face.y).toBeGreaterThan(search.y + search.height)
+    expect(Math.abs(face.x + face.width / 2 - (panel.x + panel.width / 2))).toBeLessThanOrEqual(8) // centred (a scrollbar takes a few px)
+    await expect(ntp(page).locator('.ntp-tile-t', { hasText: /^(Coding|Terminal|Library|Add shortcut)$/ })).toHaveCount(0)
+    await expect(ntp(page).locator('[data-id="shortcuts"]')).toHaveCount(0)
     await expect(ntp(page).getByTestId('ntp-customize')).toBeInViewport()
     await expect(ntp(page).locator('[aria-selected="true"]')).toHaveCount(0)
     await page.screenshot({ path: shotPath('feat-chrome-newtab', `${size.width}-${layout}-${theme}.png`) })
@@ -66,59 +60,14 @@ test('the New tab is laid out as Chrome\'s in split and full: face, big focused 
   await expect(box(page)).toBeVisible()
 })
 
-test('shortcuts: add (only a web address), edit, remove with Undo, and they survive a reload', async ({ page }) => {
-  await seedShortcuts(page, ['Alpha'])
-  await openNewTab(page)
-  await ntp(page).getByTestId('ntp-add-shortcut').click()
-  const add = page.getByRole('dialog', { name: 'Add shortcut' })
-  const done = add.getByRole('button', { name: 'Done' })
-  await expect(add.getByLabel('Name')).toBeFocused()
-  await expect(done).toBeDisabled()
-  await add.getByLabel('Name').fill('Mine')
-  for (const bad of ['how to cook', 'javascript:alert(1)', 'file:///etc/passwd']) {
-    await add.getByLabel('URL').fill(bad)
-    await expect(done).toBeDisabled()
-    await expect(add.getByRole('alert')).toBeVisible()
-  }
-  await add.getByLabel('URL').fill(`${base}/mine`)
-  await add.getByLabel('URL').press('Enter')
-  await expect(add).toHaveCount(0)
-  await expect(tile(page, 'Mine')).toBeVisible()
-
-  const menu = async (name: string, item: string) => {
-    await tile(page, name).hover()
-    await tile(page, name).getByRole('button', { name: `More actions for ${name}` }).click()
-    await page.getByRole('menuitem', { name: item }).click()
-  }
-  await menu('Mine', 'Edit shortcut')
-  const edit = page.getByRole('dialog', { name: 'Edit shortcut' })
-  await expect(edit.getByLabel('Name')).toHaveValue('Mine')
-  await expect(edit.getByLabel('URL')).toHaveValue(`${base}/mine`)
-  await edit.getByLabel('Name').fill('Renamed')
-  await edit.getByRole('button', { name: 'Done' }).click()
-  await expect(tile(page, 'Renamed')).toBeVisible()
-  await expect(tile(page, 'Mine')).toHaveCount(0)
-
-  await menu('Renamed', 'Remove')
-  await expect(tile(page, 'Renamed')).toHaveCount(0)
-  await page.locator('[data-sileo-button]', { hasText: 'Undo' }).last().click()
-  await expect(tile(page, 'Renamed')).toBeVisible()
-  await menu('Alpha', 'Remove')
-  await expect(tile(page, 'Alpha')).toHaveCount(0)
-
-  await page.reload(); await page.locator('.rail').waitFor()
-  await openNewTab(page)
-  await expect(tile(page, 'Renamed')).toBeVisible()
-  await expect(tile(page, 'Alpha')).toHaveCount(0)
-})
-
-test('keyboard: arrows go by place, Enter with nothing chosen stays, Tab leaves only an empty box, a letter goes back to it', async ({ page }) => {
-  await seedShortcuts(page)
+test('keyboard: arrows go by place, Enter with nothing chosen stays, Tab leaves only an empty box, a letter goes back to it', async ({ page, env }) => {
+  await seedNotes(page, env)
   await openNewTab(page)
   await expect(box(page)).toBeFocused()
-  const chosen = ntp(page).locator('[role="option"][aria-selected="true"]')
+  const chosen = ntp(page).locator('[role="option"][aria-selected="true"]'), notes = ntp(page).getByTestId('ntp-library-item')
   const tabs = page.locator('.top-rail .bs-tab')
   const n = await tabs.count()
+  await expect(notes.nth(2)).toBeVisible()
 
   await expect(chosen).toHaveCount(0)
   await box(page).press('Enter')
@@ -126,68 +75,61 @@ test('keyboard: arrows go by place, Enter with nothing chosen stays, Tab leaves 
   await expect(tabs).toHaveCount(n)
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(0)
 
-  await box(page).press('ArrowDown')
-  await expect(chosen).toHaveText('Alpha')
+  // Down to the previews, along the line, and back up to the box.
+  for (let i = 0; i < 12 && !(await notes.and(chosen).count()); i++) await box(page).press('ArrowDown')
+  await expect(notes.and(chosen)).toHaveCount(1)
   await expect(box(page)).toHaveAttribute('aria-activedescendant', (await chosen.getAttribute('id'))!)
-  await box(page).press('ArrowRight')
-  await expect(chosen).toHaveText('Bravo')
+  while (await notes.first().getAttribute('aria-selected') !== 'true') await box(page).press('ArrowLeft')
   const from = await rect(chosen)
-  await box(page).press('ArrowDown')
-  await expect(chosen).not.toHaveText('Bravo')
-  const to = await rect(chosen)
-  expect(to.y).toBeGreaterThan(from.y + from.height / 2) // the next line, not the next in order
-  expect(Math.abs(to.x - from.x)).toBeLessThanOrEqual(from.width)
-  await box(page).press('ArrowUp')
+  await box(page).press('ArrowRight')
+  await expect(notes.nth(1)).toHaveAttribute('aria-selected', 'true')
   expect(Math.abs((await rect(chosen)).y - from.y)).toBeLessThanOrEqual(1)
-  await box(page).press('ArrowUp')
+  for (let i = 0; i < 12 && await chosen.count(); i++) await box(page).press('ArrowUp')
   await expect(chosen).toHaveCount(0) // back in the box
   await expect(box(page)).toBeFocused()
 
   // Typing: Tab stays in the box (it jumps groups there)
-  await box(page).pressSequentially('al')
+  await box(page).pressSequentially('ch')
   await box(page).press('Tab')
   await expect(box(page)).toBeFocused()
   await box(page).press('Escape')
   await expect(box(page)).toHaveValue('')
 
-  // Empty: Tab is the browser's own; a letter typed on a tile goes to the box
+  // Empty: Tab is the browser's own; a letter typed on a preview goes to the box
   await box(page).press('Tab')
   await expect(box(page)).not.toBeFocused()
-  const alpha = tile(page, 'Alpha').getByRole('option')
-  await alpha.focus()
-  await alpha.press('ArrowRight')
-  await expect(tile(page, 'Bravo').getByRole('option')).toBeFocused()
+  await notes.first().focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(notes.nth(1)).toBeFocused()
   await page.keyboard.press('q')
   await expect(box(page)).toBeFocused()
   await expect(box(page)).toHaveValue(/^q/)
   await box(page).press('Escape')
 
-  // Enter on a focused tile opens it
-  await tile(page, 'Charlie').getByRole('option').focus()
+  // Enter on a focused preview opens it
+  await notes.first().focus()
   await page.keyboard.press('Enter')
-  await expect(toolbar(page).getByTestId('omnibox')).toContainText('127.0.0.1')
-  await expect(page.locator('.top-rail .bs-tab[data-kind="web"].on')).toContainText('charlie')
+  await expect(page.locator('.top-rail .bs-tab.on')).toContainText('chrome-')
 })
 
-test('the typed list covers the page without moving the box, and the page behind is inert', async ({ page }) => {
-  await seedShortcuts(page)
+test('the typed list hangs from the toolbar over the page, and the page behind is inert', async ({ page, env }) => {
+  await seedNotes(page, env)
   await openNewTab(page)
-  const pill = ntp(page).getByTestId('omnibox')
-  const was = await still(pill), alphaWas = await rect(tile(page, 'Alpha'))
+  const pill = ntp(page).getByTestId('omnibox'), note = ntp(page).getByTestId('ntp-library-item').first()
+  await expect(note).toBeVisible()
+  const was = await still(pill), noteWas = await rect(note)
   await box(page).pressSequentially('terminal')
   const drop = ntp(page).locator('.ab-drop')
   await expect(drop).toBeVisible()
-  expect(await rect(pill)).toEqual(was)
-  const d = await rect(drop)
-  expect(Math.abs(d.x - was.x)).toBeLessThanOrEqual(1)
-  expect(Math.abs(d.width - was.width)).toBeLessThanOrEqual(1)
+  expect((await rect(pill)).y).toBe(was.y)
+  const d = await still(drop)
   expect(d.y + d.height).toBeGreaterThan(was.y + was.height)
   expect(await drop.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 12)) })).toBe(true) // painted over the page, not under it
   const behind = ntp(page).locator('.ntp-sections')
   await expect(behind).toHaveAttribute('inert', '')
   await expect(behind).toHaveAttribute('aria-hidden', 'true')
   await expect(behind.locator('[role="option"], [id]')).toHaveCount(0)
-  expect(await rect(behind.locator('.ntp-tilewrap').first())).toEqual(alphaWas)
+  expect(await rect(behind.locator('.ntp-item').first())).toEqual(noteWas)
   await expect(drop.locator('[role="option"]').first()).toHaveAttribute('aria-selected', 'true')
   await expect(drop.locator('.ntp-head h3', { hasText: /^Go$/ })).toHaveCount(0)
   await box(page).press('Escape')
@@ -208,7 +150,7 @@ test('Enter in the same breath as the typing still goes there', async ({ page })
   await expect(ntp(page)).toHaveCount(0)
 })
 
-test('Customize: each part switches off, stays off after a reload, and a removed site can be restored', async ({ env, page }) => {
+test('Customize: each part switches off and stays off after a reload', async ({ env, page }) => {
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const main = (await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; isMain?: boolean }[]).find((a) => a.isMain)!
   expect((await fetch(`${env.url}/api/files`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: main.id, name: 'ntp-card.md', text: '# card' }) })).ok).toBe(true)
@@ -218,12 +160,10 @@ test('Customize: each part switches off, stays off after a reload, and a removed
   await expect(library).toBeVisible()
   const item = (name: string) => page.getByRole('menuitemcheckbox', { name })
   await ntp(page).getByTestId('ntp-customize').click()
-  for (const n of ['Most visited sites', 'Running now', 'Library', 'Local servers']) await expect(item(n)).toHaveAttribute('aria-checked', 'true')
+  for (const n of ['Coding sessions', 'Running now', 'Library', 'Local servers']) await expect(item(n)).toHaveAttribute('aria-checked', 'true')
   await item('Library').click()
   await expect(item('Library')).toHaveAttribute('aria-checked', 'false') // the menu stays open
-  await item('Most visited sites').click()
   await expect(library).toHaveCount(0)
-  await expect(ntp(page).locator('.ntp-sec[data-id="computer"] .ntp-tile-t', { hasText: /^Library$/ })).toBeVisible() // the way into the Library stays
   await page.keyboard.press('Escape')
 
   await page.reload(); await page.locator('.rail').waitFor()
@@ -231,19 +171,9 @@ test('Customize: each part switches off, stays off after a reload, and a removed
   await expect(library).toHaveCount(0)
   await ntp(page).getByTestId('ntp-customize').click()
   await expect(item('Library')).toHaveAttribute('aria-checked', 'false')
-  await expect(item('Most visited sites')).toHaveAttribute('aria-checked', 'false')
   await expect(item('Running now')).toHaveAttribute('aria-checked', 'true')
   await item('Library').click()
   await expect(library).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: 'Restore removed sites' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
-
-  await page.evaluate(() => localStorage.setItem('boathouse.ntp', JSON.stringify({ mine: [], hidden: ['k'], off: [] })))
-  await page.reload(); await page.locator('.rail').waitFor()
-  await openNewTab(page)
-  await ntp(page).getByTestId('ntp-customize').click()
-  await page.getByRole('menuitem', { name: 'Restore removed sites' }).click()
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('boathouse.ntp')!).hidden)).toEqual([])
 })
 
 test('the toolbar address opens in this tab, Back returns to the tab before, and the strip joins the panel', async ({ page }) => {
@@ -261,7 +191,7 @@ test('the toolbar address opens in this tab, Back returns to the tab before, and
   await expect(ntp(page)).toBeHidden()
 
   await openNewTab(page)
-  const field = toolbar(page).getByTestId('omnibox').getByRole('textbox').or(toolbar(page).getByTestId('omnibox').getByRole('combobox'))
+  const field = box(page)
   await field.click(); await field.fill(`${base}/second`); await field.press('Enter')
   await expect(page.locator('.top-rail .bs-tab.on')).toContainText('second')
   await expect(web).toHaveCount(2)

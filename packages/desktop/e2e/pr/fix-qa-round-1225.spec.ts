@@ -79,37 +79,6 @@ test('beside a Diff in a 900px window the message box keeps its buttons on one l
   await expect.poll(async () => { const t = await tab.locator('.ct-composer .cshell-bar button:visible').evaluateAll((l) => l.map((b) => { const r = b.getBoundingClientRect(); return r.top + r.height / 2 })); return t.length > 3 && Math.max(...t) - Math.min(...t) < 4 }).toBe(true)
 })
 
-test('the New tab: ten shortcuts at most, none twice, and Undo brings back only the removed one', async ({ page }) => {
-  const seed = async (names: string[]) => {
-    await page.evaluate(([n, b]) => localStorage.setItem('boathouse.ntp', JSON.stringify({ mine: (n as string[]).map((title) => ({ title, url: `${b as string}/${title}` })), hidden: [], off: ['sites'] })), [names, base])
-    await page.reload(); await page.locator('.rail').waitFor()
-  }
-  const ntp = page.getByTestId('newtab'), names = () => ntp.locator('.ntp-sec[data-id="shortcuts"] .ntp-tile-t').allInnerTexts()
-  const add = async (name: string, url: string) => {
-    await ntp.getByTestId('ntp-add-shortcut').click()
-    const d = page.getByRole('dialog', { name: 'Add shortcut' })
-    await d.getByLabel('Name').fill(name); await d.getByLabel('URL').fill(url)
-    return d
-  }
-  await seed(['a0', 'a1', 'a2'])
-  await openNewTab(page)
-  const dup = await add('other', `${base}/a1`)
-  await expect(dup.getByRole('alert')).toHaveText('You already have a shortcut to this page.')
-  await expect(dup.getByRole('button', { name: 'Done' })).toBeDisabled()
-  await dup.getByRole('button', { name: 'Cancel' }).click()
-  const a1 = ntp.locator('.ntp-tilewrap', { hasText: 'a1' })
-  await a1.hover(); await a1.getByRole('button', { name: 'More actions for a1' }).click()
-  await page.getByRole('menuitem', { name: 'Remove' }).click()
-  await (await add('later', `${base}/later`)).getByRole('button', { name: 'Done' }).click()
-  await expect.poll(names).toEqual(['a0', 'a2', 'later', 'Add shortcut'])
-  await page.locator('[data-sileo-button]', { hasText: 'Undo' }).last().click()
-  await expect.poll(names).toEqual(['a0', 'a1', 'a2', 'later', 'Add shortcut'])
-  await seed(Array.from({ length: 10 }, (_, i) => `b${i}`))
-  await openNewTab(page)
-  await expect(ntp.locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap')).toHaveCount(10)
-  await expect(ntp.getByTestId('ntp-add-shortcut')).toHaveCount(0)
-})
-
 test('a tab\'s right-click menu is over the web toolbar, with one Mute', async ({ page }) => {
   await openNewTab(page); await gotoUrl(page, `${base}/one`)
   await openNewTab(page); await gotoUrl(page, `${base}/two`)

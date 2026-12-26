@@ -80,3 +80,21 @@ test('the Serving switch turns pairing without a code on, and says what to do ne
   await expect(page.getByText(/press Pair next to this one/)).toBeVisible()
   await page.screenshot({ path: info.outputPath('serving.png') })
 })
+
+test('a computer paired one way offers the other direction, and one paired both ways says so', async ({ page, env }) => {
+  await fake(env.app, 'desktop:tailnetComputers', [
+    { name: 'studio', os: 'macOS', online: true, url: 'http://100.64.0.6:4000', paired: true, backendId: 'b1' },
+    { name: 'box', os: 'linux', online: true, url: 'http://100.64.0.7:4000', paired: true, backendId: 'b2', both: true },
+  ])
+  await fake(env.app, 'desktop:pairBack', 'old')
+  await openSettingsPage(page, 'backends')
+  const sec = page.getByRole('region', { name: 'Your other computers' })
+  await expect(sec.locator('.set-row').filter({ hasText: 'box' }).first()).toContainText('Each can run Bots and coding sessions on the other')
+  await expect(sec.getByRole('button', { name: 'Pair both ways with box' })).toHaveCount(0)
+  await sec.getByRole('button', { name: 'Pair both ways with studio' }).click()
+  await expect(sec.getByRole('alert')).toContainText('update Tabs on studio')
+  expect(await calls(env.app, 'desktop:pairBack')).toEqual(['b1'])
+  await fake(env.app, 'desktop:pairBack', 'both')
+  await sec.getByRole('button', { name: 'Pair both ways with studio' }).click()
+  await expect(sec.getByRole('status')).toContainText('studio and this computer can now use each other')
+})

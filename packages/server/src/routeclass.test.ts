@@ -190,6 +190,10 @@ const CLASS: Record<string, Class> = {
   'POST /api/devices/pair/start': 'owner',
   'GET /api/devices/pair/tailnet': 'owner',
   'PUT /api/devices/pair/tailnet': 'owner',
+  'GET /api/devices/pair/back': 'owner', // a paired full-control computer asks which computer this is
+  'POST /api/devices/pair/back': 'owner', // that computer offers its own server; handler: a paired computer only, and only its own address
+  'GET /api/devices/pair/back/waiting': 'owner',
+  'POST /api/devices/pair/back/claim': 'owner', // hands the codes to the app here; handler refuses every token but the app's own
   'POST /api/mesh/peers': 'owner', // link flow; owner token, no scope (devices/mesh.ts)
   'DELETE /api/mesh/peers/:id': 'owner',
   'PUT /api/mesh/self': 'owner',

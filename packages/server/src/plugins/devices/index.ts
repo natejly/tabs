@@ -11,6 +11,7 @@ import { HttpError, uid } from '../../util.js'
 import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
+import { pairBackRoutes } from './pairback.js'
 import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh } from './mesh.js'
@@ -438,6 +439,7 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('tailnet_pair_set', undefined, { on })
     return c.json({ on })
   })
+  pairBackRoutes(app, ctx, async (ip) => autoPairOn(ctx) && (await tailnetSeam.callerAt(ip)) === 'own')
   // The owner's answer to a code the `tabs` command asked for. Only the app's own owner token: the command's token, a Bot's shell and a paired device are refused.
   app.get('/api/devices/pair/requests', (c) => { const w = pairing(ctx).awaiting(); return c.json(w ? [w] : []) })
   app.post('/api/devices/pair/requests/:id', async (c) => {

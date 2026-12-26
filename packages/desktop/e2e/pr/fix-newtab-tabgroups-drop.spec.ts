@@ -1,11 +1,11 @@
 import { expect, test, SHOWN_CHAT } from '../fixtures'
+import { shotsDir } from '../shots'
 import { gotoUrl } from '../stage'
 import { createServer, type Server } from 'node:http'
-import { mkdirSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 
 // New tab has no "This page" starters; a file dragged over the chat lights the composer ring and drop clears it.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/fix-newtab-tabgroups-drop'
+const SHOTS = shotsDir('fix-newtab-tabgroups-drop')
 let srv: Server, port = 0
 test.beforeAll(async () => {
   srv = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Fixture</title><body>x') })
@@ -42,7 +42,7 @@ test('dragging a file over the chat highlights the composer, drop clears it', as
   await expect(composer).not.toHaveClass(/dragging/)
 })
 
-test('Computer tiles: computer, Coding, Terminal, Library in order; the Library tile opens it', async ({ page, env }) => {
+test('the Bot\'s one tile is its computer; Show all opens the Library', async ({ page, env }) => {
   await page.reload(); await page.locator('.rail').waitFor()
   await page.evaluate((agentId) => { // a running box for the Bot, as feat-computer-tab does
     const orig = window.fetch.bind(window)
@@ -62,12 +62,10 @@ test('Computer tiles: computer, Coding, Terminal, Library in order; the Library 
   await expect(body.locator('.ntp-head button', { hasText: /Start coding/ })).toHaveCount(0)
   const lib = body.getByTestId('ntp-more-library')
   await expect(lib).toBeVisible()
-  // The Bot's tiles, in order: its computer (when its box exists), Coding, Terminal, Library, then Add shortcut.
+  // The Bot's one tile: its computer, when its box exists.
   const tiles = body.locator('section[aria-label="Computer"] .ntp-tile')
-  await expect(tiles).toHaveText(['Computer', 'Coding', 'Terminal', 'Library', 'Add shortcut'])
+  await expect(tiles).toHaveText(['Computer'])
   await expect(tiles.nth(0)).toHaveAccessibleName(/'s computer/)
-  await expect(tiles.nth(1)).toHaveAccessibleName('Start coding session')
-  await expect(tiles.nth(2)).toHaveAccessibleName('New terminal')
   await tiles.nth(0).click()
   await expect(page.locator('.stage-item[data-kind="computer"]:not(.kept)')).toBeVisible()
   await page.keyboard.press(`${MOD}+t`)
@@ -77,7 +75,6 @@ test('Computer tiles: computer, Coding, Terminal, Library in order; the Library 
 
 test('New tab and split group screenshots', async ({ page, theme }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)

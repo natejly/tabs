@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
@@ -6,7 +8,7 @@ import { devOn } from '../devMode'
 
 // The top rail: one 40px row across the window top (pill, Stage tabs, all tabs, Open, layout), no segmented row, panels as tabs, and the layout cycle.
 // Fixture pages only (blank browser pages), mocked model.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
+const SHOTS = process.env.TOP_RAIL_SHOTS ?? join(tmpdir(), 'tabs-top-rail')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 async function newPage(page: Page): Promise<void> {
   const field = page.getByTestId('newtab').getByRole('combobox')
@@ -416,7 +418,7 @@ test('the rail is plain frame (no blur, no fill) above the chat; the active tab 
   expect(css.filter || 'none').toBe('none') // #1115: the row is above the panel, the chat no longer scrolls under it
   expect(css.bg).toBe('rgba(0, 0, 0, 0)')
   expect(css.border).toBe('0px') // the line is a layer under the tabs (::after), so the lit tab can cover it
-  expect(await page.locator('.cs-chat').evaluate((e) => e.getBoundingClientRect().top)).toBeGreaterThanOrEqual((await rail.boundingBox())!.y + 39) // the chat starts below the 40px row
+  expect(await page.locator('.cs-chat').evaluate((e) => e.getBoundingClientRect().top)).toBeLessThanOrEqual(1) // the chat runs to the window's top, behind the row
   await page.locator('.cs-chat .transcript').evaluate((e) => { e.scrollTop = Math.max(0, e.scrollHeight / 3) })
   const on = page.locator('.top-rail .bs-tab.on')
   expect(await on.evaluate((e) => getComputedStyle(e).boxShadow)).toBe('none') // the lit tab joins the Stage: its surface, no raised layer

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inFront, itemOfOpen } from '../renderer/src/plugins/showtab/plan'
+import { findOpen, inFront, itemOfOpen } from '../renderer/src/plugins/showtab/plan'
 
 const o = { agentId: 'b1', kind: 'codeview' as const, ref: 'diff:s1', title: 'Diff · Fix login' }
 test('only known shapes become a tab', () => {
@@ -13,4 +13,11 @@ test('only known shapes become a tab', () => {
 test('a tab comes to the front only for the Bot on screen, and never over typing in another tab', () => {
   assert.equal(inFront({ mine: true, chatView: true, typingInStage: false }), true)
   for (const x of [{ mine: false }, { chatView: false }, { typingInStage: true }]) assert.equal(inFront({ mine: true, chatView: true, typingInStage: false, ...x }), false)
+})
+test('switching finds an open tab by title or address, the last used first, in that Bot\'s strip only', () => {
+  const it = (id: string, title: string, url = '', botId = 'b1') => ({ id, title, url, botId })
+  const items = [it('1', 'Plan notes'), it('2', 'Pull requests', 'https://github.com/a/b/pulls'), it('3', 'Plan draft'), it('4', 'Secret plan', '', 'b2')]
+  const f = (w: string) => findOpen(items, 'b1', w, ['3', '1'], (i) => i.url)?.id
+  assert.equal(f('plan'), '3'); assert.equal(f('plan notes'), '1'); assert.equal(f('GitHub pulls'), '2')
+  assert.equal(f('secret'), undefined); assert.equal(f('  '), undefined)
 })

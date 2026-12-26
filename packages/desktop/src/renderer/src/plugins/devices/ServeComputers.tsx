@@ -34,7 +34,7 @@ export function ServeComputers({ again = 0 }: { again?: number }) {
           : <Button size="sm" variant="primary" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{t('Turn on')}</Button>}
       </SettingRow>
       {on && s.autoPair !== undefined && window.desktop.localAutoPair && (
-        <SettingRow label={t('Pair my Tailscale computers without a code')} desc={`${s.autoPair ? `${t('On. To pair, open Settings > Serving on your other computer and press Pair next to this one.')} ` : ''}${t('Any computer signed in to your Tailscale account, and any program on it, can then get full control of this server. Phones, shared and tagged machines still need a code.')}`}>
+        <SettingRow label={t('Pair my Tailscale computers without a code')} desc={`${s.autoPair ? `${t('On. To pair, open Settings > Serving on your other computer and press Pair next to this one. It works both ways.')} ` : ''}${t('Any computer signed in to your Tailscale account, and any program on it, can then get full control of this server, and this computer pairs back with it. Phones, shared and tagged machines still need a code.')}`}>
           <Switch label={t('Pair my Tailscale computers without a code')} checked={s.autoPair} disabled={busy} onChange={autoPair} />
         </SettingRow>
       )}

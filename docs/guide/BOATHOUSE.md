@@ -13,7 +13,7 @@ Tabs is a personal agent app. You (the owner) chat with Bots; each Bot has its o
 - **Skills**: instruction folders a Bot can load on demand (see Connections).
 - **Permissions and access**: Every Bot can use everything in Settings > Connections by default; approval cards still apply. A computer starts only when the owner says so in words ("start the VM") or presses Start; asking for a task that needs one is not a yes, so the Bot asks with a card.
 - **Dev mode**: the power-user switch (Settings > Labs). Off by default; see below.
-- **New tab**: the box says "Search Google or Tabs" and finds Library items, open tabs, chats and coding sessions; the newest Library items are listed below it. Quiet hours for phone alerts are in Settings > General.
+- **New tab**: the bar at the top says "Search Google or Tabs" and finds Library items, open tabs, chats and coding sessions; the open Bot's coding sessions and newest Library items are below it. Quiet hours for phone alerts are in Settings > General.
 
 ## Bot identity
 

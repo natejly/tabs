@@ -47,6 +47,18 @@ test('a panel by its shown name; nothing outside the list', async () => {
   } finally { x.cleanup() }
 })
 
+test('switch to an open tab, split, and arrange the window', async () => {
+  const x = rig()
+  try {
+    assert.match(String(await x.call({ what: 'open_tab', ref: 'github pulls' })), /Asked the app to switch/)
+    await x.call({ what: 'layout', ref: 'Full' })
+    assert.match(String(await x.call({ what: 'panel', ref: 'Library', split: true })), /side by side/)
+    assert.deepEqual(x.sent.map((s) => [s.kind, s.ref, s.split]), [['find', 'github pulls', undefined], ['layout', 'full', undefined], ['pane', 'Library', true]])
+    await assert.rejects(x.call({ what: 'layout', ref: 'sideways' }), /one of chat, split, full/)
+    await assert.rejects(x.call({ what: 'open_tab' }), /"ref" is required/)
+  } finally { x.cleanup() }
+})
+
 test('no tabs from an unattended run, and at most six a minute', async () => {
   const x = rig()
   try {

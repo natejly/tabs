@@ -1,9 +1,9 @@
-import { mkdirSync } from 'node:fs'
 import { expect, test, shownChat } from '../fixtures'
+import { shotsDir } from '../shots'
 
 // PR 1.8: the Open box (⌘T) gets kind icons, one Computer group (screen, then coding sessions), New coding session, and ⇧↵ open beside.
 // The sessions are two `cli` tasks the page's /api/tasks answers with (no real coding agent runs); the box is the fixture's running stub.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/openbox-groups'
+const SHOTS = shotsDir('openbox-groups')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const stub = (agentId: string) => {
@@ -30,7 +30,6 @@ const stub = (agentId: string) => {
 // ⌘T is the New tab now (feat/newtab-wiring); the overlay only opens from a page's address. The rows model is shared and the New tab test below covers the groups, icons and pick modes.
 test.fixme('Open box: kind icons, Computer group, Enter opens a session, ⇧↵ opens beside, an open one is switched to, New coding session prefills', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` }) }
   await page.addInitScript(stub, env.throwaway)
   await page.reload(); await page.locator('.rail').waitFor()
@@ -119,7 +118,6 @@ test.fixme('Open box: kind icons, Computer group, Enter opens a session, ⇧↵ 
 
 test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Esc', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
-  mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-newtab-${n}-${theme}.png` }) }
   // Tab jumps between groups, so the fixture needs two with rows: a Library file besides the Computer sessions.
   await fetch(`${env.url}/api/files`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: env.throwaway, name: 'tab-jump.md', text: '# a' }) })
@@ -140,18 +138,18 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await expect(root.locator('.ntp-head h3', { hasText: 'Bookmarks' })).toHaveCount(0)
   await expect(root.locator('.ntp-head h3', { hasText: 'Favorites' })).toHaveCount(0)
   for (const h of await root.locator('.ntp-head h3').all()) expect(await h.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
-  await expect(root.getByTestId('ntp-show-all')).toBeVisible()
+  await expect(root.getByTestId('ntp-more-library')).toBeVisible()
   await expect(root.getByRole('region', { name: 'Running now' }).getByRole('option', { name: /Fix checkout/ })).toContainText('Running') // the right-hand word (#958); the spinner is its icon
   await expect(root.getByRole('option', { name: /Fix flaky login test/ })).toHaveCount(0) // a finished session is history
-  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; it is a tile
+  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; the Coding sessions heading opens it
   const kinds = await root.locator('[data-kind]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.kind))
   expect(kinds).toEqual(expect.arrayContaining(['code', 'computer']))
   for (const ico of await root.locator('.ntp-ico svg').all()) expect(await ico.getAttribute('width')).toBe('16')
   await shot('empty')
 
-  // Layout: the column is capped at 600 and centred.
+  // Layout: the column is capped at 880 and centred.
   const col = (await root.locator('.ntp-col').boundingBox())!, outer = (await root.boundingBox())!
-  expect(col.width).toBeLessThanOrEqual(600.5)
+  expect(col.width).toBeLessThanOrEqual(880.5)
   expect(Math.abs((col.x - outer.x) - (outer.x + outer.width - col.x - col.width))).toBeLessThan(24) // scrollbar aside
 
   // Keys, empty box: nothing is chosen until an arrow; arrows then choose and focus stays in the field.

@@ -123,15 +123,15 @@ test('Tab and ⇧Tab jump between groups, wrapping', () => {
 const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: i % 2 ? 'canvas' as const : 'file' as const, id: `f${i}`, title: `File ${i}` }, botId: 'a', updatedAt: 1_000_000 + i * 3_600_000 }))
 
 const sec = (t: ReturnType<typeof tabModel>, id: string) => t.sections.find((x) => x.id === id)
-test('New tab, empty: site tiles, then the Bot\'s own tiles, then cards only for what there is (open pages are the strip chips, bookmarks the bar)', () => {
+test('New tab, empty: the Bot\'s computer, its coding sessions, what is running, the Library; no sites and no bookmarks', () => {
   const bare = tabModel('', src())
-  assert.deepEqual(bare.all.map((r) => r.tile), ['Library']) // nothing yet: Library is always a tile, and no empty cards
+  assert.deepEqual(bare.all, []) // nothing yet: no tiles for coding, a terminal or the Library, and no empty cards
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
-  const t = tabModel('', src({ pages, computer, coding: true, terminal: true, botId: 'a', files: lib(6), shortcuts: [{ ...site('https://gh.test/', 'GH'), mine: true }, site('https://news.test/', 'News')], home: { bookmarks: [site('https://f.test/', 'F', 'bookmark')], recent: [site('https://old.test/', 'Old')] } }), 1_000_000 + 10 * 3_600_000)
-  assert.deepEqual(t.sections.map((x) => x.id), ['shortcuts', 'computer', 'running', 'library'])
-  assert.deepEqual(sec(t, 'shortcuts')!.rows.map((r) => [r.label, r.mine ?? false]), [['GH', true], ['News', false]])
-  assert.deepEqual(sec(t, 'computer')!.rows.map((r) => r.tile), ['Computer', 'Coding', 'Terminal', 'Library'])
-  assert.equal(sec(t, 'computer')!.rows[0]!.label, "Scout's computer") // the tile's full name is what a screen reader and a tooltip say
+  const t = tabModel('', src({ pages, computer, coding: true, terminal: true, botId: 'a', files: lib(6), codeSessions: [{ id: 's1', botId: 'a', title: 'Fix login', status: 'running', startedAt: 1, repo: 'web · studio', pill: { label: 'Working', tone: 'info' }, dot: 'run', rank: 2 }, { id: 's2', botId: 'a', title: 'Docs', status: 'done', startedAt: 1, rank: 3 }], home: { bookmarks: [site('https://f.test/', 'F', 'bookmark')], recent: [site('https://old.test/', 'Old')] } }), 1_000_000 + 10 * 3_600_000)
+  assert.deepEqual(t.sections.map((x) => x.id), ['computer', 'coding', 'running', 'library'])
+  assert.deepEqual(sec(t, 'coding')!.rows.map((r) => [r.label, r.sub, r.dot]), [['Fix login', 'web · studio', 'run'], ['Docs', undefined, 'idle']])
+  assert.deepEqual([sec(t, 'coding')!.also!.act, sec(t, 'coding')!.more!.act], [{ do: 'terminal' }, { do: 'compose' }]) // both in its heading
+  assert.equal(sec(t, 'computer')!.rows[0]!.label, "Scout's computer")
   assert.equal(sec(t, 'computer')!.rows[0]!.live, true)
   assert.ok(sec(t, 'running')!.rows.every((r) => r.status === 'running' && r.kind !== 'computer'))
   assert.deepEqual(sec(t, 'library')!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1', 'File 0']) // the newest six
@@ -155,7 +155,7 @@ test('New tab Library: it keeps its place while it loads, says so when empty, an
   assert.deepEqual([wait.wait, wait.empty, wait.rows.length], [true, undefined, 0])
   const none = tabModel('', src({ library: 'ready', home }))
   assert.ok(sec(none, 'library')!.empty && !sec(none, 'library')!.wait)
-  assert.deepEqual(none.sections.map((x) => x.id), ['computer', 'library'])
+  assert.deepEqual(none.sections.map((x) => x.id), ['library'])
 })
 
 test('New tab, typed: Library (server matches too), open tabs, chats and coding sessions, each under its own heading; Go stays first', () => {
@@ -205,7 +205,8 @@ test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browse
   const own = tabModel('a', { ...s, own: true }) // the main Bot's New tab is the owner's: history and the whole Library match, but no other Bot's computer or sessions
   assert.ok(labels(own).includes('hist a'))
   assert.ok(!labels(own).some((x) => /B job|By/.test(x)))
-  assert.ok(labels(tabModel('', { ...s, own: true })).includes('b-2'))
+  assert.ok(labels(tabModel('b-', { ...s, own: true })).includes('b-2')) // found by typing; the page itself stays the Bot's own
+  assert.ok(!labels(tabModel('', { ...s, own: true })).includes('b-2'))
 })
 
 test('ago: minutes, hours, days', () => {
@@ -240,18 +241,28 @@ test('Computer: active first (live screen, running sessions), then sessions newe
   assert.deepEqual(computerRows(c, '', 9).map((r) => r.label), ["L's computer", 'run', 'new', 'old', "S's computer"])
 })
 
-test('The Bot\'s tiles: its computer, then Start coding session (only when coding is on), then New terminal', () => {
-  const rows = (coding: boolean) => tabModel('', src({ coding, terminal: true, computer })).sections.find((x) => x.id === 'computer')!.rows
-  assert.deepEqual(rows(true).slice(-3).map((r) => r.label), ['Start coding session', 'New terminal', 'Library'])
-  assert.deepEqual(rows(true).at(-3)!.act, { do: 'compose' })
-  assert.equal(rows(true).at(-3)!.kind, 'code')
-  assert.ok(!rows(false).some((r) => r.id === 'startcode'))
+test('The New tab shows its own Bot\'s sessions and Library, the main Bot\'s too; typing still finds the rest', () => {
+  const one = (id: string, botId: string, o: object = {}) => ({ id, botId, title: `Job ${id}`, status: 'done' as const, startedAt: 1, rank: 3, ...o })
+  const f = (id: string, botId: string) => ({ item: { type: 'file' as const, id, title: `Paper ${id}` }, botId, updatedAt: 1 })
+  const both = { coding: true, codeSessions: [one('m', 'main'), one('o', 'other'), one('r', 'mac-bot', { away: true })], files: [f('m', 'main'), f('o', 'other')] }
+  const shown = (own: boolean, botId: string) => { const t = tabModel('', src({ ...both, own, botId })); return [sec(t, 'coding')!.rows.map((r) => r.label), sec(t, 'library')!.rows.map((r) => r.label)] }
+  assert.deepEqual(shown(true, 'main'), [['Job m', 'Job r'], ['Paper m']]) // a session of another computer's Bot has no other page to be on
+  assert.deepEqual(shown(false, 'other'), [['Job o'], ['Paper o']])
+  const typed = (q: string) => tabModel(q, src({ ...both, own: true, botId: 'main' })).all.map((r) => r.label)
+  assert.ok(typed('job').includes('Job o') && typed('paper').includes('Paper o'))
 })
 
-test('New terminal: on the New tab only when the claude-code plugin is on; typing terminal or shell finds it', () => {
+test('Coding sessions: the section stays with nothing in it while coding is on, and is gone when it is off', () => {
+  const empty = sec(tabModel('', src({ coding: true, terminal: false })), 'coding')!
+  assert.deepEqual([empty.rows.length, !!empty.empty, empty.more!.label, empty.also], [0, true, 'New session', undefined])
+  assert.equal(sec(tabModel('', src({ coding: false, terminal: true })), 'coding'), undefined)
+  assert.deepEqual(tabModel('/code', src({ coding: true })).all.map((r) => r.act), [{ do: 'compose' }])
+})
+
+test('New terminal: only when the claude-code plugin is on; typing terminal or shell finds it', () => {
   const rows = (q: string, terminal?: boolean) => tabModel(q, src({ terminal })).all.filter((r) => r.id === 'newterm')
-  assert.deepEqual(rows('', true).map((r) => r.act), [{ do: 'terminal' }])
-  assert.equal(rows('', false).length + rows('terminal', false).length, 0)
+  assert.deepEqual(rows('terminal', true).map((r) => r.act), [{ do: 'terminal' }])
+  assert.equal(rows('', true).length + rows('terminal', false).length, 0)
   assert.equal(rows('term', true).length, 1)
   assert.equal(rows('shell', true).length, 1)
   assert.equal(rows('example.com', true).length, 0)
