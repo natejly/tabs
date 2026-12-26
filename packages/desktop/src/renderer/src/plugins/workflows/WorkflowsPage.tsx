@@ -100,7 +100,7 @@ export function WorkflowsPage({ onBack }: { onBack(): void }) {
       </Row>
       <ErrorBanner error={err} onRetry={load} />
       {view && !view.enabled && <Banner kind="warn">{t('Workflows are off. Turn them on in Settings > Labs; runs stay paused until then.')}</Banner>}
-      {tab === 'defs' ? <Definitions view={view} onChanged={load} /> : (
+      {tab === 'defs' ? <Definitions view={view} onChanged={load} onStarted={(r) => { setTab('all'); setF(NO_FILTERS); load(); setSel(r.id); setOpenId(r.id) }} /> : (
         <>
           <div className="wf-filters">
             <input ref={search} className="input" aria-label={t('Filter runs')} placeholder={t('Filter (press /)')} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Escape') { setF({ ...f, text: '' }); e.currentTarget.blur(); root.current?.focus() } }} />

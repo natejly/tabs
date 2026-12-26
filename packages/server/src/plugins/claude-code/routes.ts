@@ -7,6 +7,7 @@ import { gitRoutes } from './routes.git.js'
 import { multiRepoRoutes } from './routes.multirepo.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
 import { clearRoutes } from './clearctx.js'
+import { threadCliRoutes } from './threadcli.js'
 import { rewindRoutes } from './rewind.js'
 import { handoffRoutes } from './routes.handoff.js'
 import { sideRoutes } from './routes.side.js'
@@ -61,6 +62,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   checkpointRoutes(app, ctx)
   rewindRoutes(app, ctx)
   clearRoutes(app, ctx)
+  threadCliRoutes(app, ctx)
   handoffRoutes(app, ctx)
   sideRoutes(app, ctx)
   planRoutes(app, ctx)

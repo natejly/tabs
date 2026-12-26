@@ -3146,6 +3146,8 @@ html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]
 .wf-file { width: 100%; justify-content: space-between; }
 .wf-file[aria-current] { background: var(--accent-soft); }
 .wf-loaderr { display: block; }
+.wf-start, .wf-def { display: flex; flex-direction: column; gap: var(--s-2); }
+.wf-def { flex: 1; min-width: 0; }
 @media (max-width: 760px) { .wf-body.open, .wf-defs-grid { grid-template-columns: minmax(0, 1fr); } }
 
 

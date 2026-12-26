@@ -95,7 +95,7 @@ const Steer = z.object({
   text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
-const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional(), fast: z.boolean().optional(), ultrathink: z.boolean().optional() })
+const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional(), fast: z.boolean().optional(), ultrathink: z.boolean().optional(), option: z.object({ id: z.string().min(1).max(120), value: z.string().min(1).max(120) }).optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
 const Send = z.object({ /** The tab's id for this message: a Retry of the same one is answered, not sent twice (sendonce.ts). */ clientId: z.string().regex(/^[\w-]{8,64}$/).optional(), text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
