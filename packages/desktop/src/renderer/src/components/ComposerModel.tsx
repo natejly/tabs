@@ -46,16 +46,15 @@ const FIXED: Route[] = [
   { key: 'grok', mark: 'grok', get title() { return t('Grok') }, tip: 'Grok CLI', pays: 'Grok CLI' },
   { key: 'local', mark: 'local', get title() { return t('Local') }, tip: 'On the server', pays: 'On the server' }, // named after the server in rowsAndRoutes
 ]
-interface Row { id: string; label: string; route: string }
+interface Row { id: string; label: string; route: string; /** A Claude model with a newer one of its family in the list. */ older?: boolean }
 /** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
 const short = (r: Row) => r.label.replace(/^Claude\s+/i, '')
 const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 
 /** Which route a row from groupModels belongs to; availability itself stays groupModels' job. */
 function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; routes: Route[] } {
-  const rows: Row[] = groupModels(list, devMode).flatMap((g) => g.options.map((o): Row => {
-    return { id: o.id, label: o.label, route: routeOf(o) }
-  }))
+  const older = new Set(list.filter((p) => p.id === 'claude-cli').flatMap((p) => p.models.filter((m) => m.group === 'older').map((m) => m.id)))
+  const rows: Row[] = groupModels(list, devMode).flatMap((g) => g.options.map((o): Row => ({ id: o.id, label: o.label, route: routeOf(o), older: older.has(o.id) })))
   const used = new Set(rows.map((r) => r.route))
   const custom = [...used].filter((k) => !FIXED.some((f) => f.key === k)).map((k): Route => {
     const name = list.find((p) => p.id === k)?.name ?? k
@@ -92,7 +91,7 @@ const LEVELS: { id: Effort; label: string; desc: string }[] = [
   { id: 'medium', get label() { return t('Medium') }, get desc() { return t('Balanced') } },
   { id: 'high', get label() { return t('High') }, get desc() { return t('Thinks longest; slowest and costliest') } },
 ]
-/** Older model families sit in a collapsed section; the check is on the id, so a new family is never hidden by accident. */
+/** Older model families sit in a collapsed section; the check is on the id, so a new family is never hidden by accident. The server says which Claude models have a newer one. */
 const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4|gpt-4|gpt-3|o1|o3-mini|gemma-2|llama-3)/i
 const FAV_KEY = 'boathouse.favModels'
 const readFavs = (): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] } }
@@ -144,7 +143,7 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
     const route = rows.filter((r) => r.route === shown?.key)
     const fav = rows.filter((r) => favs.includes(r.id))
     const rest = route.filter((r) => !favs.includes(r.id)) // a starred model is listed once, under Favorites
-    const older = rest.filter((r) => LEGACY.test(r.id) && r.id !== current)
+    const older = rest.filter((r) => (r.older || LEGACY.test(r.id)) && r.id !== current)
     const main = rest.filter((r) => !older.includes(r))
     return [
       ...(fav.length ? [{ key: 'fav', title: t('Favorites'), rows: fav }] : []),

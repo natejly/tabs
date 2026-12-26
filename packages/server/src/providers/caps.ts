@@ -46,7 +46,7 @@ export const LOCAL_DEFAULT_WINDOW = 32_768
 const CLAUDE = /^(?:anthropic|claude-cli):claude-/
 const WINDOWS: [RegExp, number][] = [
   [/\[1m\]/i, 1_000_000],
-  [new RegExp(CLAUDE.source + '(?:(?:fable|mythos)-5|opus-(?:4-[7-9]|[5-9])|sonnet-[5-9]|haiku-5-5)'), 1_000_000],
+  [new RegExp(CLAUDE.source + '(?:(?:fable|mythos)-5|opus-(?:4-[7-9]|[5-9])|sonnet-[5-9]|haiku-(?:5-[5-9]|[6-9]))'), 1_000_000],
   [/^openai:gpt-6/, 1_050_000],
 ]
 /** The OpenAI catalog's documented window for an id, else the table above. */

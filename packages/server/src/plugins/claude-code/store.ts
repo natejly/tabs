@@ -44,7 +44,7 @@ export const staleMs = (ctx: Ctx): number | undefined => { const v = ctx.setting
 export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }], default: 'cli' },
   { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
-  { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
+  { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses your installed Claude Code or the one that comes with Tabs, whichever is newer.', default: '' },
   { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },
   { key: 'notify', kind: 'select', label: 'Notifications', desc: 'Tell me when a coding session needs me, finishes, fails or its pull request is merged.', options: CODE_NOTIFY_MODES.map((value) => ({ value, label: CODE_NOTIFY_LABELS[value] })), default: DEFAULT_CODE_NOTIFY },
   { key: 'notifyHow', kind: 'select', label: 'How to tell me', desc: 'On this Mac: a banner, a sound, or both.', options: CODE_NOTIFY_HOWS.map((value) => ({ value, label: CODE_NOTIFY_HOW_LABELS[value] })), default: 'both' },

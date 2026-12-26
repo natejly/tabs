@@ -202,7 +202,7 @@ export function snapshotContext(title: string, prompt: string, evs: CodeEvent[],
 }
 
 // ---- engines ----
-const CLAUDE_MODELS = [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
+const CLAUDE_MODELS = [{ id: 'opus', label: 'Opus' }, { id: 'fable', label: 'Fable' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
 const within = <T>(p: Promise<T>, ms: number, dflt: T): Promise<T> => Promise.race([p.catch(() => dflt), new Promise<T>((r) => setTimeout(() => r(dflt), ms).unref())])
 
 /** The engines the Continue on menu may list: installed, turned on and signed in. An engine whose own check fails or hangs is left out, never guessed ready. */

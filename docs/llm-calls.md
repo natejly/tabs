@@ -130,6 +130,8 @@ Model ids come from `packages/protocol/src/index.ts` and `providers/models.ts`:
 | local | local:default | local:default |
 | claude-cli | claude-opus-5-5 | claude-sonnet-5-5 |
 
+The Claude models a picker offers are not listed in code: `plugins/claude-plan/models.ts` asks the `claude` CLI (its `initialize` answer, no model call), keeps the last good list, and falls back to `CLAUDE_FALLBACK` in `providers/models.ts` only when the CLI has never answered. The newest version of each family comes first and the rest are marked `older`. Coding sessions run the newer of the installed `claude` and the one bundled with the SDK (`claude-code/cli.ts`), because a new model needs a CLI that knows it.
+
 Custom providers have no tiers: a Bot on one keeps its own model (`tierModel`).
 
 - `settings.globalModel()` swaps the untouched default (current or legacy) for `gpt-6.1-terra` when only OpenAI has a key.
