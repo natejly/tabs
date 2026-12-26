@@ -7,7 +7,7 @@ import { Button, Checkbox, Select, Skeleton } from '../../ui'
 import { profilesApi } from './api'
 import { t } from '../../../../shared/i18n'
 
-/** Known variables per engine: the API-key and endpoint instances of T3 ("a second Claude on a proxy, a Codex on an API key"). */
+/** Known variables per engine: the API-key and endpoint instances ("a second Claude on a proxy, a Codex on an API key"). */
 const PRESETS: Record<LaunchEngine, { label: string; key: string; sensitive: boolean }[]> = {
   'claude-code': [{ get label() { return t('Anthropic API key') }, key: 'ANTHROPIC_API_KEY', sensitive: true }, { get label() { return t('Anthropic endpoint') }, key: 'ANTHROPIC_BASE_URL', sensitive: false }, { get label() { return t('Auth token') }, key: 'ANTHROPIC_AUTH_TOKEN', sensitive: true }],
   codex: [{ get label() { return t('OpenAI API key') }, key: 'OPENAI_API_KEY', sensitive: true }, { get label() { return t('OpenAI endpoint') }, key: 'OPENAI_BASE_URL', sensitive: false }],

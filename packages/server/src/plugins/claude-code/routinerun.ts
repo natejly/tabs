@@ -10,7 +10,7 @@ import { repoOf, sessions, type Rec } from './store.js'
 type Target = Pick<Routine, 'name' | 'agentId'> & { code: RoutineCode; promptBy?: 'owner' | 'bot' }
 
 /**
- * One scheduled run of a routine that targets a coding session (T3 scheduled tasks): a new session each run, or the one session it keeps
+ * One scheduled run of a routine that targets a coding session (scheduled tasks): a new session each run, or the one session it keeps
  * (`continue` keeps the conversation, `fresh` forgets it first). A busy session queues the prompt as its next turn, or with `send: steer` injects it.
  * Returns the session the prompt went to; the caller remembers it so the next run finds the same one.
  */

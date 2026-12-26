@@ -1,4 +1,4 @@
-// Cursor Origin (origin.cursor.com) through its REST API (T3 source-control-cursor-origin). The token is the one `origin auth token` prints, or one the owner saved or set in the server environment.
+// Cursor Origin (origin.cursor.com) through its REST API (source-control-cursor-origin). The token is the one `origin auth token` prints, or one the owner saved or set in the server environment.
 // Unverified: no account here; tested against a fake server.
 import { forgeCall, forgeJson } from '../../sourcecontrol/gateway.js'
 import { refOf, repoOf, tail, tokenProblem, why, type J } from './tokenforge.js'
@@ -91,7 +91,7 @@ export const origin: Forge = {
     async review(ref0, verdict, _cwd, remote) { const f = need(await find(ref0, remote)); await forgeCall('origin', { method: 'POST', path: `${pp(f.r, f.j.number)}/reviews`, body: { verdict: verdict === 'approve' ? 'approve' : 'request_changes' } }) },
     async update(ref0, o, _cwd, remote) { const f = need(await find(ref0, remote)); await forgeCall('origin', { method: 'PATCH', path: pp(f.r, f.j.number), body: { ...(o.title ? { title: o.title } : {}), ...(o.body !== undefined ? { body: o.body } : {}) } }) },
   },
-  // CI: Origin's check runs carry a title and a details link, not a log (T3 shows the same). Re-running is not offered by Origin.
+  // CI: Origin's check runs carry a title and a details link, not a log. Re-running is not offered by Origin.
   ci: {
     async logs(ref0, lines, _cwd, remote) {
       const f = need(await find(ref0, remote))

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 // `boathouse-daemon update`: bring this checkout up to date (fast-forward only), install what changed, restart the daemon, and go back if the daemon does not come up.
-// T3's `t3 update` does the same for its server (snapshot, trial run, roll back). A bundled runtime on an SSH host is updated from the Tabs app instead (plugins/sshenv).
+// A bundled runtime on an SSH host is updated from the Tabs app instead (plugins/sshenv).
 
 const pexec = promisify(execFile)
 export type Git = (args: string[]) => Promise<string>

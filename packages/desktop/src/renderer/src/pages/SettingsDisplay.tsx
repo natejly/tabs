@@ -20,7 +20,7 @@ function FontPick({ id, label, value, mono, onChange }: { id?: string; label: st
   return <Combobox id={id} label={label} value={value} options={[{ value: '', label: t('Default') }, ...names.map((n) => ({ value: n, label: n }))]} onChange={onChange} />
 }
 
-/** Settings > Appearance: chat and preview width, clock, plan bars (T3's Interface group). `children` lead the section. */
+/** Settings > Appearance: chat and preview width, clock, plan bars. `children` lead the section. */
 export function LayoutSection({ save, children }: { save: Save; children?: ReactNode }) {
   const { settings: s, devMode } = useApp()
   return (
@@ -58,7 +58,7 @@ export function LayoutSection({ save, children }: { save: Save; children?: React
 
 const FONT_PICK: Record<string, string> = { system: 'system', inter: 'system', serif: 'serif', mono: 'mono' } // 'inter' is a legacy stored value: it shows as the system font
 
-/** Settings > Appearance: fonts and sizes, with a sample of the result (T3's Typography group; the interface size is Text size). */
+/** Settings > Appearance: fonts and sizes, with a sample of the result (the interface size is Text size). */
 export function TypographySection({ save }: { save: Save }) {
   const { settings: s } = useApp()
   const sep = s.separateFonts === true

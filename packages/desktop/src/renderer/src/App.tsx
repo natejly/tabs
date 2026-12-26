@@ -150,7 +150,7 @@ function Shell() {
               />
             ))
           : null} />
-        {view === 'settings' && <Suspense fallback={null}><Settings /></Suspense>}{/* a modal over the chat (T3 Code): the app stays behind it */}
+        {view === 'settings' && <Suspense fallback={null}><Settings /></Suspense>}{/* a modal over the chat: the app stays behind it */}
         <PinnedWorkspaces />{/* every opened pinned site, kept mounted: a site is its own full-window workspace (view 'site') */}
         <BotWebHost />{/* here, not in the Stage: the Bot's pages are live webviews, and leaving the chat (Settings, Library) must not destroy them or drop main's open requests */}
       </main>

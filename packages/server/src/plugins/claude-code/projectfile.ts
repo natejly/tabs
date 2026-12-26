@@ -5,11 +5,11 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { errMsg } from '../../util.js'
 import { loginShell, ownerEnv } from './shell.js'
-import { readT3File } from './t3file.js'
+import { readRootProjectFile } from './rootfile.js'
 import { CODE_ACTION_ICONS } from '@boathouse/protocol'
 
 /**
- * Project actions: named shell commands from a checked-in `.tabs/project.json` (T3's t3.json). Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).
+ * Project actions: named shell commands from a checked-in `.tabs/project.json` (or a `t3.json`). Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).
  * Not a terminal: the output lands in the session as a note, so it works headless and outside Dev mode. The file is always read from the owner's checkout (repo.path), never from the task worktree, which the agent writes to.
  * Automatic runs need the per-repo `projectScripts` switch (default off) and an owner-started, untainted session; a manual run is an owner click that names the exact command.
  */
@@ -70,7 +70,7 @@ function projectFileText(repoPath: string): string {
 /** Ours wins whole: `t3.json` is read only where there is no `.tabs/project.json` at all. */
 const hasOwnFile = (repoPath: string): boolean => !!fs.lstatSync(path.join(repoPath, PROJECT_FILE), { throwIfNoEntry: false })
 export function readProjectFile(repoPath: string): ProjectAction[] {
-  return parseProjectFile(hasOwnFile(repoPath) ? projectFileText(repoPath) : JSON.stringify({ actions: readT3File(repoPath).scripts }))
+  return parseProjectFile(hasOwnFile(repoPath) ? projectFileText(repoPath) : JSON.stringify({ actions: readRootProjectFile(repoPath).scripts }))
 }
 
 /** `own`: written by the owner in Settings, so it needs no approval of its own. */
@@ -81,7 +81,7 @@ export function actionsOf(repo: { path: string; actions?: ProjectAction[] }): Re
   return [...own, ...readProjectFile(repo.path).filter((a) => !own.some((o) => o.id === a.id))]
 }
 
-/** T3's `worktreeLayout`: shell commands that build (`create`) and tear down (`remove`) a session's workspace. Run only after the owner approved the exact strings (wtlayout.ts). */
+/** `worktreeLayout`: shell commands that build (`create`) and tear down (`remove`) a session's workspace. Run only after the owner approved the exact strings (wtlayout.ts). */
 export interface WorktreeLayout { create?: string; remove?: string }
 const Layout = z.object({ create: z.string().trim().min(1).max(2000).optional(), remove: z.string().trim().min(1).max(2000).optional() })
 export function parseLayout(text: string): WorktreeLayout {
@@ -92,14 +92,14 @@ export function parseLayout(text: string): WorktreeLayout {
 }
 export const readWorktreeLayout = (repoPath: string): WorktreeLayout => parseLayout(projectFileText(repoPath))
 
-/** T3's `ignoreRepositories`: relative folders of the project that are not part of a multi-repository project (multirepo.ts). */
+/** `ignoreRepositories`: relative folders of the project that are not part of a multi-repository project (multirepo.ts). */
 export function parseIgnoreRepositories(text: string): string[] {
   try {
     const l = (JSON.parse(text) as { ignoreRepositories?: unknown } | null)?.ignoreRepositories
     return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 300).map((x) => x.replace(/^\.\//, '').replace(/\/+$/, '')).slice(0, 200) : []
   } catch { return [] }
 }
-export const readIgnoreRepositories = (repoPath: string): string[] => parseIgnoreRepositories(hasOwnFile(repoPath) ? projectFileText(repoPath) : JSON.stringify({ ignoreRepositories: readT3File(repoPath).ignoreRepositories }))
+export const readIgnoreRepositories = (repoPath: string): string[] => parseIgnoreRepositories(hasOwnFile(repoPath) ? projectFileText(repoPath) : JSON.stringify({ ignoreRepositories: readRootProjectFile(repoPath).ignoreRepositories }))
 
 /** The first localhost URL a command printed (`http://localhost:5173`, `127.0.0.1:3000`, `[::1]:8080`), or undefined. */
 export function detectPreviewUrl(out: string): string | undefined {

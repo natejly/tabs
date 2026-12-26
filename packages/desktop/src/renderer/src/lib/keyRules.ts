@@ -61,7 +61,7 @@ function sendNext(mac: boolean) {
   setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })), 0)
 }
 /** Quote the selection of a reply into the session's message box (the transcript's selection bar listens); false when nothing is selected, so the key reaches the page. */
-/** The open coding transcript steps to the previous or next owner message (T3's thread.previousTurn / nextTurn); a key nobody answered passes through. */
+/** The open coding transcript steps to the previous or next owner message; a key nobody answered passes through. */
 function stepTurns(dir: -1 | 1): boolean {
   const d = { dir, done: false }
   emit('code:step-turn', d)

@@ -16,7 +16,7 @@ export interface Seen { turns: number; diff: string; pr: string }
 export type Proactive = { id: string; panel: 'diff' | 'pr' }
 
 /**
- * "Open panels proactively" (T3): panels to open now. A session with a tab open that finished a turn with edits gets Diff; a new pull request gets PR.
+ * "Open panels proactively": panels to open now. A session with a tab open that finished a turn with edits gets Diff; a new pull request gets PR.
  * First sight only records. A panel the owner picked meanwhile (`owner(id)`) is refused, and that change still counts as seen, so it is not retried.
  */
 export function pickProactive(list: readonly CodeSession[], seen: Map<string, Seen>, hasTab: (id: string) => boolean, owner: (id: string) => boolean): Proactive[] {

@@ -31,7 +31,7 @@ html.glass .palette-list li[aria-selected='true'] * { color: inherit; }
 html.glass .ui-dialog.g-surface { border: 0; border-radius: var(--gr-5); }
 html.glass .web-sheet, html.glass .modal { border: 0; border-radius: var(--gr-5); background-color: var(--material-overlay); box-shadow: 0 0 0 var(--hairline) var(--glass-keyline), var(--glass-shadow-pop); }
 
-/* Settings modal scrim: the dimmed backdrop gets T3's light 4px blur (a named blur surface in design-tokens.test.ts); no blur when transparency is reduced, contrast is raised or the window is unfocused */
+/* Settings modal scrim: the dimmed backdrop gets a light 4px blur (a named blur surface in design-tokens.test.ts); no blur when transparency is reduced, contrast is raised or the window is unfocused */
 html.glass .settings-scrim { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 html.glass.glass-solid .settings-scrim, html.glass.hi-contrast .settings-scrim, html.glass.inactive .settings-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-contrast: more) { html.glass .settings-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; } }

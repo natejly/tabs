@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 /** The sidebar's dragged width, per Liquid Glass mode (the classic rail and the glass sidebar have different defaults). Per computer, in localStorage. */
 export const RAIL_MAX = 480
-/** Dragging this far under the minimum hides the sidebar, as T3 does. */
+/** Dragging this far under the minimum hides the sidebar. */
 export const RAIL_HIDE_SLACK = 48
 const KEY = (glass: boolean) => `boathouse.railW.${glass ? 'glass' : 'classic'}`
 export const railMin = (glass: boolean): number => (glass ? 220 : 76)

@@ -19,7 +19,7 @@ async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodTy
   return p.data
 }
 
-/** Scratch sessions (docs/t3-parity.md row 12): coding in a fresh folder with no project. Every route is the owner's: a paired phone gets 403 (it cannot start, move or delete a folder). */
+/** Scratch sessions (docs/coding-orchestration.md row 12): coding in a fresh folder with no project. Every route is the owner's: a paired phone gets 403 (it cannot start, move or delete a folder). */
 export function scratchRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/scratch', async (c) => {
     const no = denyNonOwner(c); if (no) return no

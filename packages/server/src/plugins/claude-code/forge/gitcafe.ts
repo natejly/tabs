@@ -1,4 +1,4 @@
-// GitCafe (git.cafe) through its REST API with the owner's token (T3 source-control-gitcafe). Unverified: no account here; written from T3's driver and tested against a fake server.
+// GitCafe (git.cafe) through its REST API with the owner's token (source-control-gitcafe). Unverified: no account here; tested against a fake server.
 // Stacks are native: `stack.merge` lands the selected pull request and every open layer below it, `stack.restack` rebases the stack, both fenced on the revision just read.
 import { randomUUID } from 'node:crypto'
 import { forgeCall, forgeJson } from '../../sourcecontrol/gateway.js'

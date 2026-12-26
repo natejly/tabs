@@ -11,7 +11,7 @@ import { HOME_SECRET_DIRS } from './secretpaths.js'
 import { FileRefused, listDir, readFile, readRange, readRaw, type Confine } from './worktreefiles.js'
 
 /**
- * Host folders outside the workspace (T3: files there open read-only). The owner picks a folder with the native dialog; its realpath joins an allowlist in this plugin's store. The tree routes below take
+ * Host folders outside the workspace: files there open read-only. The owner picks a folder with the native dialog; its realpath joins an allowlist in this plugin's store. The tree routes below take
  * an allowlisted root's id, never a path of their own, and read through the same confinement as a session worktree (realpath, `..`, symlinks, O_NOFOLLOW, secret names). Reads only: no route here writes.
  * Owner only: a Bot, a paired phone and every other device get 403, and nothing a Bot can call adds a root. Removing a root ends access on the next request.
  */

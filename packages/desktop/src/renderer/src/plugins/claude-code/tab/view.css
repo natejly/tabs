@@ -1,4 +1,4 @@
-/* Terminal and Files views of the coding tab (Terminal.tsx, Files.tsx). Flat, tokens only; the terminal sits on --surface like T3's panel. */
+/* Terminal and Files views of the coding tab (Terminal.tsx, Files.tsx). Flat, tokens only; the terminal sits on --surface. */
 .tv { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .tv-bar { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-3); border-bottom: var(--hairline) solid var(--border); min-width: 0; overflow-x: auto; }
 .tv-bar > [role='tablist'] { flex: 0 1 auto; min-width: 0; overflow-x: auto; }

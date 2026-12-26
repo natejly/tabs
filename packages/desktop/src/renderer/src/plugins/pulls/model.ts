@@ -1,4 +1,4 @@
-// Pull requests page logic with no React: filters, search qualifiers, sorting, saved views (T3 git-review-37/38).
+// Pull requests page logic with no React: filters, search qualifiers, sorting, saved views (git-review-37/38).
 export interface Row {
   url: string; number: number; title: string; repo: string; author: string; draft: boolean; state: 'open' | 'merged' | 'closed'
   updatedAt: string; createdAt: string; labels: string[]; decision: string; checks: string; additions: number; deletions: number; reviewers: string[]; mergeable: string; host?: 'gitlab' | 'azure' | 'forgejo'

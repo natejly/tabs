@@ -1,5 +1,5 @@
 import type { CodeEngineId } from '@boathouse/protocol'
-/** T3's send variants: ⌘↵ / ⌘⌥↵ start in the background or send and open the next draft; shift-clicked models fan one prompt out to several sessions. */
+/** Send variants: ⌘↵ / ⌘⌥↵ start in the background or send and open the next draft; shift-clicked models fan one prompt out to several sessions. */
 export interface VariantKey { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
 export type SendVariant = 'background' | 'next'
 

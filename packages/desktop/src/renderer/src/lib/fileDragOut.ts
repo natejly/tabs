@@ -1,6 +1,6 @@
 import { fileBytes } from './delivered'
 
-/** Drag a Library file out to Finder or another app (T3 fileDrag): hold Option while dragging. The copy is staged when the pointer arrives, because the OS drag has to start inside the dragstart event. */
+/** Drag a Library file out to Finder or another app: hold Option while dragging. The copy is staged when the pointer arrives, because the OS drag has to start inside the dragstart event. */
 const staged = new Map<string, number>()
 export const canDragOut = (): boolean => !!window.desktop?.startDrag
 export function prepareDragOut(id: string): void {

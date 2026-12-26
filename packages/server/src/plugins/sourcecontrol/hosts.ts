@@ -1,4 +1,4 @@
-// Source control hosts that sign in with a token (T3 Settings > Source control & issues): which hosts exist, where their tokens may be sent, and the fixed endpoint templates a call may use.
+// Source control hosts that sign in with a token (Settings > Source control & issues): which hosts exist, where their tokens may be sent, and the fixed endpoint templates a call may use.
 // The templates are the only way a driver reaches a host: a Bot never passes a path, only ids that these patterns re-check.
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'

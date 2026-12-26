@@ -2,8 +2,8 @@ import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** T3-style chip row under the chat input: model picker, effort chip, mode chip. A pick belongs to that chat, persists, and changes the next request. */
-const SHOTS = join(import.meta.dirname, '../../../../../qa-shots/feat-chat-composer-t3')
+/** Chip row under the chat input: model picker, effort chip, mode chip. A pick belongs to that chat, persists, and changes the next request. */
+const SHOTS = join(import.meta.dirname, '../../../../../qa-shots/feat-chat-composer-chips')
 
 test('model and effort picks reach the request, persist across reload, reset to the Bot default, and effort hides where unsupported', async ({ page, env }, testInfo) => {
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }

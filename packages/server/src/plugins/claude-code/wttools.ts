@@ -14,7 +14,7 @@ import { copiedLine, copyIncluded } from './wtinclude.js'
 import { beginSetup, nestedRefusal, prepareWorktree } from './wtsetup.js'
 
 /**
- * `worktree_list`, `worktree_status` and `worktree_handoff` for the coding agent (T3's t3_worktree_*), served by the session's own loopback host (browsermcp.ts) so the session is
+ * `worktree_list`, `worktree_status` and `worktree_handoff` for the coding agent, served by the session's own loopback host (browsermcp.ts) so the session is
  * fixed by the host, never by an argument. Claude Code has EnterWorktree built in; Codex, Cursor and Grok get the move through `worktree_handoff`. Every git call is the allowlisted wrapper.
  */
 export const WT_READS = ['worktree_list', 'worktree_status'] as const

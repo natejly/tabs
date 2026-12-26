@@ -5,7 +5,7 @@ import type { Item } from './timeline'
 const when = (it: Item): number | undefined => (it.kind === 'row' ? ('at' in it.row ? it.row.at : undefined) : it.kind === 'work' || it.kind === 'agents' ? (it.kind === 'work' ? it.w.at : it.at) : undefined)
 
 /**
- * The parent side of "Created thread": one divider per helper session this one started (T3's row in the transcript of the thread that made it), drawn from the helper's own record, so nothing is written
+ * The parent side of "Created thread": one divider per helper session this one started (a row in the transcript of the thread that made it), drawn from the helper's own record, so nothing is written
  * into the parent's log at start. Each sits before the first item that happened after the helper was created, else at the foot. `seq` is the previous item's plus a fraction, so keys stay unique and ordered.
  */
 export function withHelperRows(items: readonly Item[], helpers: readonly Pick<CodeLineageItem, 'id' | 'title' | 'createdAt' | 'relation' | 'phase'>[]): Item[] {

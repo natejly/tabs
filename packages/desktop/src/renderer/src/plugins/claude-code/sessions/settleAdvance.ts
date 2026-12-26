@@ -9,7 +9,7 @@ import { recent } from './model'
 /** After settling an open session, the one to show next: the row below it in the list, else the one above. */
 export const nextAfter = <T extends { id: string }>(rows: readonly T[], id: string): T | undefined => { const i = rows.findIndex((r) => r.id === id); return rows[i + 1] ?? rows[i - 1] }
 
-/** If the session's own tab is the one in front, close it and open the next session (T3: settling the open thread advances to the next one). `order` is the visible list; without it the server's list decides. */
+/** If the session's own tab is the one in front, close it and open the next session (settling the open thread advances to the next one). `order` is the visible list; without it the server's list decides. */
 export async function advanceFromOpen(settled: Pick<CodeSession, 'id'>, order?: readonly CodeSession[]): Promise<void> {
   const st = stageGet()
   const item = st.items.find((i) => i.id === st.current && i.kind === 'code' && i.ref === settled.id)

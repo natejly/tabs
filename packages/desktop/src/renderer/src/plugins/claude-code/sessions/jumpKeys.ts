@@ -1,4 +1,4 @@
-// T3's thread jumps: while a coding session or the Sessions list is in front, Mod+1..9 open the Nth row shown and the previous / next keys walk the list. Anywhere else these chords keep their app meaning (Bots, browser tabs).
+// Thread jumps: while a coding session or the Sessions list is in front, Mod+1..9 open the Nth row shown and the previous / next keys walk the list. Anywhere else these chords keep their app meaning (Bots, browser tabs).
 import type { CodeSession, KeyRule } from '@boathouse/protocol'
 import { codeDefaults } from '../../../../../shared/codeChords'
 import { chordOf, effective } from '../../../../../shared/keybindings'

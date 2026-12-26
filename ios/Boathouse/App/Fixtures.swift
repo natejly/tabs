@@ -39,7 +39,7 @@ extension AppState {
             bot("inbox", "Inbox Keeper", "#2BB3A3", "solid", "Mail triage", ago: 26 * h, plugins: #"["google"]"#),
             bot("cc", "Claude Code", "#2BB3A3", "stripes", "Coding", status: "working", ago: 0.1 * h, plugins: #"["code"]"#),
             bot("cursor", "Cursor", "#9B8CF2", "checks", "Coding", ago: 0.4 * h, plugins: #"["code"]"#),
-            bot("grok", "Grok Bot", "#F2C14E", "hoops", "General", ago: 5 * h),
+            bot("grok", "Grok", "#F2C14E", "hoops", "General", ago: 5 * h),
             bot("recruit", "Recruiting", "#5DA9E9", "chevron", "Calendar and mail", ago: 30 * h, plugins: #"["google"]"#),
         ]
         func look(_ i: Int, _ g: String, _ h: String, _ e: String, _ a: String, _ c: String) { agents[i].avatar = AvatarSpec(glyph: g, hat: h, eyewear: e, accessory: a, accent: c) }

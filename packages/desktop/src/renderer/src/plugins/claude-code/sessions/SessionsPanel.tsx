@@ -56,7 +56,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
 
-/** The Stage's Sessions list (T3's thread list): the coding composer on top (a start opens that session's tab), then every coding session by date or in project folders, optionally in named groups. Right-click a row for its menu (the selection's, after Shift- or ⌘-click), drag pinned rows to reorder, ⌘Z undoes a pin, settle or group change. */
+/** The Stage's Sessions list: the coding composer on top (a start opens that session's tab), then every coding session by date or in project folders, optionally in named groups. Right-click a row for its menu (the selection's, after Shift- or ⌘-click), drag pinned rows to reorder, ⌘Z undoes a pin, settle or group change. */
 export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the sidebar of an open session: the list alone. A row swaps the thread in that tab, New session turns the tab back into this page. */ rail?: { current: string; open(s: CodeSession): void; fresh(): void } }) {
   const box = useRef<HTMLDivElement>(null)
   const width = useWidth(box)
@@ -106,7 +106,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   const repoInfo = useMemo(() => new Map<string, RepoInfo>(repos.map((r) => [r.id, { id: r.id, path: r.path, label: r.label, machineId: r.machineId, grouping: r.grouping }])), [repos])
   const repoById = useMemo(() => new Map(repos.map((r) => [r.id, r])), [repos])
   const [layout, setLayout] = useState(() => parseRowLayout(''))
-  const [ownRows, setOwnRows] = useState(false) // the owner arranged the rows: the sidebar follows that instead of T3's
+  const [ownRows, setOwnRows] = useState(false) // the owner arranged the rows: the sidebar follows that instead of the default
   useEffect(() => {
     if (!viewActive) return
     void api.settings().then((st) => {
@@ -132,7 +132,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     const t = setTimeout(() => void codeApi.search(term).then((h) => { if (live) setHits(h) }).catch(() => { if (live) setHits([]) }), 200)
     return () => { live = false; clearTimeout(t) }
   }, [q])
-  // Project and computer filter (T3's Projects menu): any number of each, kept on this device; one that no longer has a session drops out. None chosen = all.
+  // Project and computer filter: any number of each, kept on this device; one that no longer has a session drops out. None chosen = all.
   const [proj, setProj] = useState(() => readScope('ss-project'))
   const [mach, setMach] = useState(() => readScope('ss-machine'))
   const scopes = useMemo(() => scopeOptions(list ?? [], label), [list, label])
@@ -242,7 +242,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     if (isUnread(s)) void codeApi.unread(s.id, false).then(load).catch(() => undefined)
     open(s, e.altKey) // Alt-click opens it beside
   }
-  /** In the T3 layout a row swaps the thread in place, unless it already has a tab or is asked for beside; otherwise it opens its own tab. */
+  /** In the sidebar layout a row swaps the thread in place, unless it already has a tab or is asked for beside; otherwise it opens its own tab. */
   const open = (s: CodeSession, beside = false) => {
     if (beside || !(rail || wide) || stageGet().items.some((i) => i.kind === 'code' && i.ref === s.id)) return openCode(s, agent.id, beside)
     if (rail) return rail.open(s)

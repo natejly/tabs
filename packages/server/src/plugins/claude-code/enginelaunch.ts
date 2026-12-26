@@ -11,7 +11,7 @@ import { getProfile } from './profiles.js'
 import type { Rec } from './store.js'
 
 /**
- * Per-engine launch settings (T3 parity providers-03): the environment variables, launch arguments and CLI path the owner set for an engine, and for each of its accounts on top.
+ * Per-engine launch settings (providers-03): the environment variables, launch arguments and CLI path the owner set for an engine, and for each of its accounts on top.
  * `<engine>/default` is the engine's own list (every account inherits it); `<engine>/<profile id>` adds to it. A sensitive value is sealed in the store and never returned; a value may name
  * a vault secret (`{{vault:name}}`) so the key itself is never stored here. Resolved only at launch, from the session record, never from a request or a repo file.
  */

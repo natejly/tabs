@@ -1,7 +1,7 @@
 import type { Rec } from './store.js'
 
 /**
- * Typed turn results (T3 automation-42): a caller hands a JSON Schema with a start; the worker is told to end with one JSON object of that shape.
+ * Typed turn results (automation-42): a caller hands a JSON Schema with a start; the worker is told to end with one JSON object of that shape.
  * What it wrote is checked here and the caller gets `output` (or what did not fit) next to the text.
  * ponytail: a small subset of JSON Schema (type, enum, required, properties, items, min/max, additionalProperties:false); upgrade to ajv if callers need more.
  */

@@ -35,7 +35,7 @@ const SHAPES: Pat[][] = [
   ['run', 'list', '--branch', (a) => /^(?!-)[\w./@-]{1,300}$/.test(a), '--json', RUN_FIELDS, '--limit', '20'],
   ['run', 'view', (a) => /^\d{1,15}$/.test(a), '--log-failed'],
   ['run', 'rerun', (a) => /^\d{1,15}$/.test(a), '--failed'],
-  // The rest of the Bot's `code_pr` tool (T3 git-review-52): read the body and diff, open and edit a pull request, review threads, line comments, merge. All gated by the tool's own surface.
+  // The rest of the Bot's `code_pr` tool (git-review-52): read the body and diff, open and edit a pull request, review threads, line comments, merge. All gated by the tool's own surface.
   ['pr', 'view', REF_OK, '--json', READ_FIELDS],
   ['pr', 'diff', REF_OK],
   ...[[], ['--draft']].flatMap((d) => [[], ['--label']].map((l) => ['pr', 'create', '--base', REF_OK, '--head', REF_OK, '--title', TEXT, '--body', (a: string) => a.length <= 20_000, ...d, ...(l.length ? ['--label', (a: string) => /^[\w .:/-]{1,50}$/.test(a)] : [])] as Pat[])),

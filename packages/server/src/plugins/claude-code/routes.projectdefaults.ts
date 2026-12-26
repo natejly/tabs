@@ -11,7 +11,7 @@ import { config, repoOf, saveConfig } from './store.js'
 
 const Env = z.object({ model: z.string().trim().max(100).optional(), fallbackModel: z.string().trim().max(200).optional(), workspace: z.enum(['new', 'current', '']).optional() }).strict()
 
-/** Owner-only: per-project overrides and the all-projects values behind them (T3 threads-projects-53/54, providers-09, automation-56). */
+/** Owner-only: per-project overrides and the all-projects values behind them (threads-projects-53/54, providers-09, automation-56). */
 export function projectDefaultsRoutes(app: Hono, ctx: Ctx): void {
   const view = (repoId: string | undefined) => {
     const repo = repoId ? repoOf(ctx, repoId) : undefined

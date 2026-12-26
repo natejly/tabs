@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { contrast } from './botid.js'
-import { ACCENTS, BAD_FG, FRAME, THEMES, controlBorder, migrateTheme, modePatch, nextMode, pickThemePatch, resolveTheme, THEME_FAMILIES, themeMode, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
+import { ACCENTS, BAD_FG, FRAME, THEMES, controlBorder, migrateTheme, modePatch, nextMode, pickThemePatch, resolveTheme, THEME_FAMILIES, themeMode, THEME_IDS, THEME_TOKENS, themeById, RENAMED_THEMES, scopedThemeId, isThemePair, currentThemeId } from './themes.js'
+import { themeFromCustom } from './customThemes.js'
 
 const HEX = /^#[0-9a-f]{6}$/i
 const atLeast = (what: string, a: string, b: string, min: number): void => assert.ok(contrast(a, b) >= min, `${what}: ${a} on ${b} = ${contrast(a, b).toFixed(2)} < ${min}`)
@@ -9,7 +10,7 @@ const atLeast = (what: string, a: string, b: string, min: number): void => asser
 test('every theme has every token as a hex and a unique id', () => {
   assert.equal(new Set(THEME_IDS).size, THEMES.length)
   assert.deepEqual(THEME_IDS.slice(0, 3), ['dark', 'light', 'midnight'])
-  for (const id of ['cream', 'solarized-dark', 'nord', 'catppuccin-latte', 'high-contrast', 't3-code', 't3-code-dark', 't3-chat', 't3-chat-dark', 'grove', 'ocean-dark', 'ember', 'iris-dark']) assert.ok(THEME_IDS.includes(id), `${id} is a theme`)
+  for (const id of ['cream', 'solarized-dark', 'nord', 'catppuccin-latte', 'high-contrast', 'onyx', 'onyx-dark', 'orchid', 'orchid-dark', 'grove', 'ocean-dark', 'ember', 'iris-dark']) assert.ok(THEME_IDS.includes(id), `${id} is a theme`)
   for (const th of THEMES) for (const k of THEME_TOKENS) assert.match(th.t[k], HEX, `${th.id}.${k}`)
   assert.equal(themeById('nope').id, 'dark')
 })
@@ -142,4 +143,21 @@ test('midnight: dark base, near-black neutral surfaces, body text >= 7:1 and mut
     assert.ok(Math.max(...ch) - Math.min(...ch) <= 2, `${k} ${m.t[k]} is tinted`)
   }
   for (const b of SURFACES) { atLeast(`text/${b}`, m.t.text, m.t[b], 7); atLeast(`text3/${b}`, m.t.text3, m.t[b], 4.5) }
+})
+
+test('renamed theme ids still resolve: mode, pair halves, code theme and a custom theme\'s starting theme', () => {
+  for (const [old, now] of Object.entries(RENAMED_THEMES)) {
+    assert.ok(THEME_IDS.includes(now) && !THEME_IDS.includes(old))
+    assert.equal(themeById(old).id, now)
+    assert.equal(migrateTheme(old, false), now)
+    assert.equal(themeMode(old), themeById(now).base)
+    assert.equal(scopedThemeId(old, 'light'), now)
+  }
+  assert.equal(resolveTheme({ theme: 'system', themeLight: 't3-code', themeDark: 't3-chat-dark' }, false), 'onyx')
+  assert.equal(resolveTheme({ theme: 'system', themeLight: 't3-code', themeDark: 't3-chat-dark' }, true), 'orchid-dark')
+  assert.ok(isThemePair('pair:t3-code'))
+  assert.equal(scopedThemeId('pair:t3-code', 'dark'), 'onyx-dark')
+  assert.equal(scopedThemeId('pair:t3-chat', 'light'), 'orchid')
+  assert.deepEqual(themeFromCustom({ id: 'custom-mine', label: 'Mine', base: 'dark', from: 't3-chat-dark', t: {} }).t, themeById('orchid-dark').t)
+  for (const v of ['nord', 'pair:grove', '', 'constructor', 'custom-t3']) assert.equal(currentThemeId(v), v)
 })

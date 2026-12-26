@@ -9,7 +9,7 @@ import { revokeAll } from '../mcp/oauth.js'
 import { NAME_RE, parse, signature, store, view, type CodeMcp, type Val } from './model.js'
 
 /**
- * `mcp_servers_read` and `mcp_server_update` (Labs, off by default; T3's t3_mcp_servers_read / t3_mcp_server_update): the coding agent lists the MCP servers Tabs hands to
+ * `mcp_servers_read` and `mcp_server_update` (Labs, off by default): the coding agent lists the MCP servers Tabs hands to
  * coding sessions and PROPOSES an add, replace or remove. Nothing changes until the owner answers a card that names the whole change; the card is never waived by Skip or Auto
  * (strict + secret). A secret comes only from a vault secret the owner saved through a `request_secret` card (`secretRef`), a shell variable reference (`env`) or `stored` (keep the
  * old one); a literal value is accepted only for a name that does not look like a credential. Served by the session's own loopback host (browsermcp.ts): the session is fixed by the host.

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, isThemePair, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
+import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, isThemePair, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, currentThemeId, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -71,6 +71,8 @@ const usageConfig = z.object({
 /** A font-family list the stylesheet can take as-is: names, commas, quotes; no braces, semicolons or url(). */
 const cssFamily = (f: string) => /^[\w .,'"-]*$/.test(f)
 const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
+/** A theme id from any client or era, under today's name (renamed themes). */
+const themeId = z.string().transform(currentThemeId)
 const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
@@ -85,10 +87,10 @@ const patchSchema = z
     modelOverrides: z.record(z.string().min(1).max(250), modelOverride),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.string().refine((id) => THEME_SETTINGS.includes(id) || isCustomThemeId(id), 'Unknown theme'),
+    theme: themeId.refine((id) => THEME_SETTINGS.includes(id) || isCustomThemeId(id), 'Unknown theme'),
     // A custom id passes here; resolveTheme falls back when the theme is gone or the wrong base.
-    themeLight: z.string().refine((id) => isCustomThemeId(id) || (themeById(id).id === id && themeById(id).base === 'light'), 'Not a light theme'),
-    themeDark: z.string().refine((id) => isCustomThemeId(id) || (themeById(id).id === id && themeById(id).base === 'dark'), 'Not a dark theme'),
+    themeLight: themeId.refine((id) => isCustomThemeId(id) || (themeById(id).id === id && themeById(id).base === 'light'), 'Not a light theme'),
+    themeDark: themeId.refine((id) => isCustomThemeId(id) || (themeById(id).id === id && themeById(id).base === 'dark'), 'Not a dark theme'),
     customThemes: z.array(customTheme).max(CUSTOM_THEME_LIMIT).superRefine((l, ctx) => { const why = customThemeProblem(l); if (why) ctx.addIssue({ code: 'custom', message: why }) }),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
@@ -161,7 +163,7 @@ const patchSchema = z
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
     showCodeToolCalls: z.boolean(),
-    codeTheme: z.string().refine((id) => id === '' || isThemePair(id) || isCustomThemeId(id) || themeById(id).id === id, 'Unknown theme'), // a custom id passes; the tab follows the app when that theme is gone
+    codeTheme: themeId.refine((id) => id === '' || isThemePair(id) || isCustomThemeId(id) || themeById(id).id === id, 'Unknown theme'), // a custom id passes; the tab follows the app when that theme is gone
     toolCallFilter: z.enum(['all', 'failures', 'zen']),
     sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
     followUpDefault: z.enum(['steer', 'queue']),
@@ -478,7 +480,7 @@ export class SettingsStore {
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) === true, // off unless turned on; one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
-      codeTheme: typeof s.codeTheme === 'string' && (s.codeTheme === '' || isThemePair(s.codeTheme) || isCustomThemeId(s.codeTheme) || themeById(s.codeTheme).id === s.codeTheme) ? s.codeTheme : DEFAULT_SETTINGS.codeTheme,
+      codeTheme: typeof s.codeTheme === 'string' && (s.codeTheme === '' || isThemePair(s.codeTheme) || isCustomThemeId(s.codeTheme) || themeById(s.codeTheme).id === currentThemeId(s.codeTheme)) ? s.codeTheme : DEFAULT_SETTINGS.codeTheme,
       showBotNames: s.showBotNames === true,
       docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,
@@ -501,7 +503,9 @@ export class SettingsStore {
       const v = s.plugins?.[id]?.[f.key]
       if (f.legacy && v !== undefined && (s as Record<string, unknown>)[f.legacy] === undefined) (out as unknown as Record<string, unknown>)[f.legacy] = v
     }
-    return Object.keys(this.managed.values).length ? Object.assign(out, this.managed.values) : out // the organization's values win over anything stored
+    Object.assign(out, this.managed.values) // the organization's values win over anything stored
+    for (const k of ['theme', 'themeLight', 'themeDark', 'codeTheme'] as const) out[k] = currentThemeId(out[k]) // saved before a theme was renamed
+    return out
   }
 
   /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to the OpenAI default; old cheap picks (reviewer, activity line) to the OpenAI background model. */

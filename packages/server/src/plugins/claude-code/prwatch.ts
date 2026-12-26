@@ -1,4 +1,4 @@
-// PR watching ("babysit", T3 git-review-51) and the manual PR links of a session (git-review-50).
+// PR watching ("babysit", git-review-51) and the manual PR links of a session (git-review-50).
 // A watched PR is read about every 2 minutes through `gh pr view` (no webhook). A change that matters wakes the session's Bots (and steers the session when it is running).
 import { backgroundPaused } from '../health/background.js'
 import fs from 'node:fs'
@@ -16,7 +16,7 @@ import { save } from './save.js'
 import { env as clock, repoOf, sessions, type Rec } from './store.js'
 
 export const POLL_MS = 120_000
-/** While checks run the PR is read more often (T3: running checks every 30 s on hosts without live updates). */
+/** While checks run the PR is read more often (running checks every 30 s on hosts without live updates). */
 export const POLL_FAST_MS = 30_000
 const MAX_COMMENT_WAKES = 10, MAX_FAILED_READS = 8
 

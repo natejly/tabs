@@ -4,7 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { findBrowser } from './binary.js'
 
 /**
- * The one-time Chromium download for a server computer that has no Chrome (P77, browser-preview-50; T3's `browser setup`). Playwright's own installer puts Chromium in its cache,
+ * The one-time Chromium download for a server computer that has no Chrome (P77, browser-preview-50). Playwright's own installer puts Chromium in its cache,
  * which findBrowser already searches, so the Bot's browser starts with no other change. Owner only, one at a time; the output is kept (last 4 KB) for the owner to read.
  */
 export const PLAYWRIGHT = 'playwright@1.64.1'

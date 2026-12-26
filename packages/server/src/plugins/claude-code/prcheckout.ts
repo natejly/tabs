@@ -1,4 +1,4 @@
-// Check a pull request out into a coding session (T3 git-review-47): a PR address, `#42`, `42` or a pasted `gh pr checkout 42`.
+// Check a pull request out into a coding session (git-review-47): a PR address, `#42`, `42` or a pasted `gh pr checkout 42`.
 // Same-repo PRs track origin/<head>; fork PRs get a head remote named after the fork's owner and track that. The session record links the PR.
 import { HttpError } from '../../util.js'
 import { CHECKOUT_FIELDS, gh } from './gh.js'

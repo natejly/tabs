@@ -26,7 +26,7 @@ export function pausedFor(s: { powerProfile: string; pauseWhenLocked: boolean; p
 }
 export const backgroundPaused = (ctx: Ctx): string | undefined => (ctx.settings.get().halted ? undefined : pausedFor(ctx.settings.get(), hostPower()))
 
-/** Visibility leases: a client that is showing a scope renews it; Battery saver only does opportunistic work for scopes that hold one (45 s default, as T3). */
+/** Visibility leases: a client that is showing a scope renews it; Battery saver only does opportunistic work for scopes that hold one (45 s default). */
 export const LEASE_TTL_MS = 45_000
 const leases = new Map<string, number>()
 let anyLease = false

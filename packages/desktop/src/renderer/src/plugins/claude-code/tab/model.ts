@@ -63,12 +63,12 @@ export type Row =
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
-  /** A system divider: context compacted, a fresh session after /clear, a handoff (T3's timeline dividers). */
+  /** A system divider: context compacted, a fresh session after /clear, a handoff. */
   | ({ kind: 'divider'; seq: number } & Divider)
 
 const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
 /** A break or lifecycle event in the conversation drawn as a divider: `open` = a session to Open chat, `limit` = a usage-limit wait (Resume now while it holds), `pending` = still going (folds into the result that follows). */
-export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Cut off by a restart and not continued: Resume while the session is closed. */ resume?: true; /** T3's worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
+export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** Cut off by a restart and not continued: Resume while the session is closed. */ resume?: true; /** The worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
 /** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts, handoff.ts, delegate.ts and runner.ts write). */
 export function dividerOf(text: string): Divider | undefined {
   let m = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)

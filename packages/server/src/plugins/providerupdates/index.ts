@@ -80,7 +80,7 @@ const providerupdates: PluginManifest = {
     const begin = (go: () => Promise<boolean>) => { if (svc.running) throw new HttpError(409, 'Another install or update is running'); void go().catch(() => {}); return svc.state() }
     // Welcome > Coding agents: the other agents on this Mac, by their command names on PATH and the usual install folders. Nothing runs; the owner adds one in Models > Other agents.
     app.get('/api/provider-updates/detected', (c) => c.json({ agents: PRESETS.filter((p) => p.id !== 'antigravity').flatMap((p) => { const bin = findBinary(p.command); return bin ? [{ id: p.id, name: p.label, command: p.command, path: bin }] : [] }) }))
-    // T3's "Remove downloaded runtime": deletes Tabs' own copy of agy (never one the owner installed). Sign-in stays where agy keeps it.
+    // "Remove downloaded runtime": deletes Tabs' own copy of agy (never one the owner installed). Sign-in stays where agy keeps it.
     app.delete('/api/provider-updates/antigravity/runtime', (c) => { if (svc.running) throw new HttpError(409, 'Another install or update is running'); removeManaged(agyRoot); forgetAll(); return c.json({ ok: true }) })
     app.post('/api/provider-updates/update-all', async (c) => { await svc.refresh(); return c.json(begin(() => svc.updateAll())) })
     app.post('/api/provider-updates/cancel', (c) => { svc.cancel(); return c.json(svc.state()) })

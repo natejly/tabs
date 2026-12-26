@@ -12,7 +12,7 @@ import { config, events, type Rec } from './store.js'
 import { setTags } from './tags.js'
 
 /**
- * The outside agent's other tools (T3 thread tools): organize, configure, queue, transfer, scheduled tasks and a milestone stream. Each needs its own switch on the token
+ * The outside agent's other tools (thread tools): organize, configure, queue, transfer, scheduled tasks and a milestone stream. Each needs its own switch on the token
  * (all off by default; Settings > Outside agents). What it may touch is only what `env.pick` returns: sessions this token started.
  */
 export interface Env {

@@ -6,7 +6,7 @@ import { askConfirm, Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
 
 /**
- * Settings > Browser > Profiles (T3's browser profiles): Default and Private are built in; named profiles each keep their own cookies and storage. A tab keeps its profile for
+ * Settings > Browser > Profiles: Default and Private are built in; named profiles each keep their own cookies and storage. A tab keeps its profile for
  * life, Bots and hand-off only ever work with Default. The list lives in desktop main (main/webProfiles.ts).
  */
 export function ProfilesBlock() {

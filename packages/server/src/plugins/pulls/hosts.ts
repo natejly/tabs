@@ -1,4 +1,4 @@
-// Azure DevOps and Forgejo pull requests on the Pull requests page (T3 git-review-37 "every host"): read-only lists through az and tea, one call per repository the owner added whose origin is on that host. Unverified (no account here); a missing or signed-out CLI is an empty list. Acting on a row stays on the host's own site.
+// Azure DevOps and Forgejo pull requests on the Pull requests page (git-review-37, every host): read-only lists through az and tea, one call per repository the owner added whose origin is on that host. Unverified (no account here); a missing or signed-out CLI is an empty list. Acting on a row stays on the host's own site.
 import { az } from '../claude-code/forge/azure.js'
 import { detectForge, forgeOff, remoteOf } from '../claude-code/forge/index.js'
 import { tea } from '../claude-code/forge/forgejo.js'

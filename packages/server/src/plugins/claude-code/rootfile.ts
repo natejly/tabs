@@ -2,13 +2,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /**
- * A repository's `t3.json` (T3 Code's project file), read from the owner's checkout when it has no `.tabs/project.json`, or for the fields ours lacks.
- * Its scripts become project actions under the same approval rule. `worktreeLayout` is not read: its commands expect T3's own variables.
+ * A repository's `t3.json` project file, read from the owner's checkout when it has no `.tabs/project.json`, or for the fields ours lacks.
+ * Its scripts become project actions under the same approval rule. `worktreeLayout` is not read: its commands expect variables that are not set here.
  */
-export const T3_FILE = 't3.json'
+export const ROOT_PROJECT_FILE = 't3.json'
 const MAX_FILE = 64 * 1024
 
-export interface T3File {
+export interface RootProjectFile {
   scripts: Record<string, unknown>[]
   iconPath?: string
   /** Only the isolating choice is taken: a repository cannot move work into the owner's own checkout. */
@@ -24,9 +24,9 @@ const readOwn = (file: string): string | undefined => {
   try { const st = fs.lstatSync(file); return st.isFile() && st.size <= MAX_FILE ? fs.readFileSync(file, 'utf8') : undefined } catch { return undefined }
 }
 
-export function readT3File(repoPath: string): T3File {
+export function readRootProjectFile(repoPath: string): RootProjectFile {
   let raw: Record<string, unknown>
-  try { raw = JSON.parse(readOwn(path.join(repoPath, T3_FILE)) ?? '{}') as Record<string, unknown> } catch { return { scripts: [] } }
+  try { raw = JSON.parse(readOwn(path.join(repoPath, ROOT_PROJECT_FILE)) ?? '{}') as Record<string, unknown> } catch { return { scripts: [] } }
   if (!raw || typeof raw !== 'object') return { scripts: [] }
   const str = (v: unknown) => (typeof v === 'string' && v.trim() && v.length <= 512 ? v.trim() : undefined)
   const sub = SUBMODULES[raw.worktreeSubmodules as keyof typeof SUBMODULES]
@@ -49,8 +49,8 @@ export function readT3File(repoPath: string): T3File {
 }
 
 /** Sparse checkout here is cone mode (whole folders). A pattern file of plain folder lines maps onto it; anything else (globs, `!`) returns undefined and the checkout stays full. */
-export function t3SparseFolders(repoPath: string): { folders: string[] } | { unusable: string } | undefined {
-  const rel = readT3File(repoPath).sparsePatternsPath
+export function rootSparseFolders(repoPath: string): { folders: string[] } | { unusable: string } | undefined {
+  const rel = readRootProjectFile(repoPath).sparsePatternsPath
   if (!rel) return undefined
   const file = path.resolve(repoPath, rel)
   let text: string | undefined

@@ -23,7 +23,7 @@ export { friendlyModel, modelLabel, modelShown } from './labels'
 export const EFFORTS = [{ value: 'low', get label() { return t('Low') } }, { value: 'medium', get label() { return t('Medium') } }, { value: 'high', get label() { return t('High') } }, { value: 'xhigh', get label() { return t('Extra high') } }, { value: 'max', get label() { return t('Max') } }]
 const CAN_SWITCH = new Set(['claude-code', 'codex'])
 const mac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
-/** Effort as level bars (T3's bars display): one to five. */
+/** Effort as level bars: one to five. */
 const effortBars = (e: string): string => { const n = Math.max(EFFORTS.findIndex((x) => x.value === e), 0) + 1; return '▂▃▅▆▇'.slice(0, n).padEnd(5, '·') }
 const ENGINE_ICON: Record<string, IconName> = { cursor: 'cube', 'cursor-cli': 'cube' } // the rest read as code; Claude Code and Codex show their maker's logo
 

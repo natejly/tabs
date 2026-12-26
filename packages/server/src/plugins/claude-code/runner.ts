@@ -29,7 +29,7 @@ import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { blockingSetup, runAutomatic, setupPlan } from './projectactions.js'
 import { copiedLine, copyIncluded } from './wtinclude.js'
-import { readT3File } from './t3file.js'
+import { readRootProjectFile } from './rootfile.js'
 import { portEnv } from './portblock.js'
 import { fastOpt } from './fastcheckout.js'
 import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
@@ -1860,7 +1860,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
   const setup = o.setup ?? beginSetup(ctx, undefined)
   const multi = !!o.repos?.length && !remote && !o.scratch && !o.resume && (o.worktree === undefined || o.worktree === 'new')
-  const wt = multi ? 'new' : plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && (repo?.defaults?.workspace ?? (repo && !remote ? readT3File(repo.path).workspace : undefined) ?? defaultWorkspace(ctx, engine)) === 'current') ? 'none' : 'new') // a resume names its own folder
+  const wt = multi ? 'new' : plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && (repo?.defaults?.workspace ?? (repo && !remote ? readRootProjectFile(repo.path).workspace : undefined) ?? defaultWorkspace(ctx, engine)) === 'current') ? 'none' : 'new') // a resume names its own folder
   let cwd = repo?.path ?? ''
   let branch: string | undefined
   let madeWt: string | undefined

@@ -4,7 +4,7 @@ import type { Ctx } from '../../ctx.js'
 interface OwnerShell { pty?: { resize(cols: number, rows: number): void } }
 
 /**
- * Shared owner terminals (T3's terminal-files-22): several clients on one pty, one grid size, one viewer that answers terminal queries,
+ * Shared owner terminals (terminal-files-22): several clients on one pty, one grid size, one viewer that answers terminal queries,
  * and read-only watchers. Off by default: without the owner's "Share terminals with a paired phone" switch only the owner principal reaches a shell (viewroutes.ts).
  * `operate` is this server's terminal-operate scope: the owner always has it; a paired phone has it only with the second switch.
  */
@@ -23,7 +23,7 @@ export function shareRole(ctx: Ctx, p: Principal | undefined): Role | null {
   return set(ctx, 'sharedTerminalsOperate') ? 'operate' : 'watch'
 }
 
-/** One pty, many windows: the grid every operating viewer can show whole (the smallest width and height), as T3 shares one size. */
+/** One pty, many windows: the grid every operating viewer can show whole (the smallest width and height). */
 export function sharedGrid(sizes: Size[]): Size | null {
   if (!sizes.length) return null
   return { cols: Math.min(...sizes.map((s) => s.cols)), rows: Math.min(...sizes.map((s) => s.rows)) }

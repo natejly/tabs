@@ -140,7 +140,7 @@ test('todo checklist: one compact line above the composer that opens into the li
   const todos = tab.getByTestId('ct-todos')
   await expect(todos).toContainText('1 of 4', { timeout: 15_000 })
   await expect(todos).toContainText('Writing the helper')
-  await expect(tab.getByTestId('tl-agent')).toContainText('Review the helper') // the subagent card (T3-style timeline)
+  await expect(tab.getByTestId('tl-agent')).toContainText('Review the helper') // the subagent card (timeline)
   await shot(page, 'todos-collapsed', info)
   await todos.getByRole('button').click()
   await expect(todos.locator('li')).toHaveCount(4)

@@ -195,7 +195,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     if (!p.success) throw new HttpError(400, 'Bad request')
     const home = c.req.param('id') === HOME_SHELLS
     if (home && p.data.script !== undefined) throw new HttpError(400, 'A home terminal runs no scripts')
-    if (!home) { // T3 recreates a removed worktree before opening a terminal in it; a folder that cannot come back is reported as it is
+    if (!home) { // a removed worktree is recreated before a terminal opens in it; a folder that cannot come back is reported as it is
       const gone = sessions(ctx).get(c.req.param('id'))
       if (gone && !onOtherComputer(ctx, gone) && !fs.existsSync(gone.cwd)) { const why = await ensureFolder(ctx, gone, () => {}); if (why) throw new HttpError(409, `Terminal folder does not exist. ${why}`) }
     }

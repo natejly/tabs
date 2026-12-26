@@ -9,7 +9,7 @@ import { bearer, needsOwner } from '../mcp/oauth.js'
 import { approved, lookupEnv, shareOn, store, warmEnv, warmCodeMcpRefs, wireOf, type CodeMcp, type Wire } from './model.js'
 
 /**
- * The MCP gateway (Labs, off by default; T3's `/mcp/up/<name>`): Tabs holds the sign-in and the stored headers of a URL server and the coding agent talks to
+ * The MCP gateway (Labs, off by default): Tabs holds the sign-in and the stored headers of a URL server and the coding agent talks to
  * `http://127.0.0.1:<port>/mcp/up/<name>` instead, so no upstream token ever lands in an agent config (and an agent without OAuth support still gets the server).
  * The agent's config holds only a gateway token: HMAC(boot secret, session id + server name), good for that one server in that one session, gone at the next server start.
  * The route refuses a non-loopback peer, a browser (any Origin), a Host that is not loopback, a bad token, a server that is not approved, and more than `limits.perMinute` calls a minute per token.

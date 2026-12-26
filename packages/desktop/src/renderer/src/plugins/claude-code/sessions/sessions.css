@@ -1,4 +1,4 @@
-/* Stage > Sessions: the T3-style list, and Import. Dots reuse .cs-dot from stagepanels.css. */
+/* Stage > Sessions: the list, and Import. Dots reuse .cs-dot from stagepanels.css. */
 .ss { display: flex; flex-direction: column; gap: var(--s-4); min-height: 0; }
 .ss-pages { display: flex; gap: var(--s-2); justify-content: flex-end; padding-top: var(--s-3); }
 .ss-top { display: flex; flex-direction: column; gap: var(--s-2); }

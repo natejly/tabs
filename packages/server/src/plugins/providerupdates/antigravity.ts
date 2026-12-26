@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 
 /**
  * Antigravity's managed runtime: a copy of Google's `agy` that Tabs downloads when the vendor installer fails or has no build for this Mac.
- * Layout follows T3 Code's (MIT) design: a release manifest per platform, a sha512 check, one executable pulled out of the archive, kept under
+ * Layout: a release manifest per platform, a sha512 check, one executable pulled out of the archive, kept under
  * `<root>/versions/<id>/` with an `active.json` pointer. Built against a fake server: the live manifest host was never reached from here.
  */
 export const MANIFEST_BASE = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests'

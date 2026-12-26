@@ -4,11 +4,11 @@ import { expect, test } from '../fixtures'
 import { devOn } from '../devMode'
 import { openCodingAgents, openSettingsPage, PAGE_LABELS } from '../settingsNav'
 
-// SETTINGS_T3_SHOTS=<dir> adds a screenshot of every page (QA only, never committed).
-const shots = process.env.SETTINGS_T3_SHOTS
+// SETTINGS_SHOTS=<dir> adds a screenshot of every page (QA only, never committed).
+const shots = process.env.SETTINGS_SHOTS
 const PAGES = Object.keys(PAGE_LABELS)
 
-test('every Settings page: nav, active state, T3-style rows, no horizontal overflow', async ({ page, theme }, info) => {
+test('every Settings page: nav, active state, the row style, no horizontal overflow', async ({ page, theme }, info) => {
   test.setTimeout(180_000)
   await devOn(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -55,7 +55,7 @@ test('every Settings page: nav, active state, T3-style rows, no horizontal overf
     expect(m.pageOverflowX, `${id}: document overflows horizontally`).toBe(false)
     expect(m.bodyOverflowX, `${id}: settings body overflows horizontally`).toBe(false)
     expect(m.pageW, id).toBeLessThanOrEqual(720)
-    // T3 rows: 14/500 title, 12 muted description, hairline separators between rows, 12px group radius.
+    // Rows: 14/500 title, 12 muted description, hairline separators between rows, 12px group radius.
     for (const w of m.rowTitleW) expect(w, `${id}: row title weight`).toBe(500)
     for (const s of m.rowDescSize) expect(s, `${id}: row description size`).toBe(12)
     for (const s of m.sepRows) expect(s, `${id}: rows are separated by a 1px rule`).toBe(1)

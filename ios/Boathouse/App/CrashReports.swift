@@ -1,7 +1,7 @@
 import Foundation
 import MetricKit
 
-/// Startup crash and hang reports, kept on the phone for Settings > Diagnostics (T3 shows them there too). MetricKit hands the previous
+/// Startup crash and hang reports, kept on the phone for Settings > Diagnostics. MetricKit hands the previous
 /// launch's diagnostics to the app after a crash; each payload is stored as its own JSON file and never leaves the phone unless the owner shares it.
 /// Unverified: MetricKit only delivers on a real device build.
 final class CrashReports: NSObject, MXMetricManagerSubscriber {

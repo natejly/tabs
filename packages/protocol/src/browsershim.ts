@@ -1,4 +1,4 @@
-// The BROWSER shim of a Tabs terminal (T3's `BROWSER=t3 browser open`). A command that opens a page (a sign-in, a dev server) runs the shim, which prints a private OSC
+// The BROWSER shim of a Tabs terminal. A command that opens a page (a sign-in, a dev server) runs the shim, which prints a private OSC
 // sequence into the terminal; the terminal view turns it into a tab. No address of the server and no token travels, so it works the same on this computer and on a paired one.
 export const BROWSER_OSC = 7777
 /** The shim: writes `ESC ] 7777 ; open ; <url> BEL` to the terminal and prints the address, so it can still be copied. Only http(s) addresses without spaces or control characters.

@@ -35,7 +35,7 @@ export type BrowserClientMsg =
   | { t: 'chooser-cancel' }
 
 export const MAX_TEXT = 10_000
-/** Streamed tabs: the most files, and the most bytes each, one file chooser takes (T3's limits). */
+/** Streamed tabs: the most files, and the most bytes each, one file chooser takes. */
 export const CHOOSER_MAX_FILES = 20
 export const CHOOSER_MAX_BYTES = 100 * 1024 * 1024
 const MAX_COORD = 50_000

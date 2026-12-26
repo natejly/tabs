@@ -1,6 +1,6 @@
 import type { CodeSession } from '@boathouse/protocol'
 
-/** T3 folds the composer's secondary controls into a "More composer controls" menu below this width (composerFooterLayout.ts, 620 px). */
+/** The composer's secondary controls fold into a "More composer controls" menu below this width. */
 export const COMPACT_COMPOSER_PX = 620
 export const compactComposer = (width: number | null): boolean => width !== null && width > 0 && width < COMPACT_COMPOSER_PX
 

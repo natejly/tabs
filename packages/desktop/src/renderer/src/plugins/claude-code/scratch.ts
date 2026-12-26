@@ -1,7 +1,7 @@
 import type { CodeScratchProjectRes, CodeScratchStartReq, CodeScratchStartRes, CodeScratchUsage } from '@boathouse/protocol'
 import { req } from '../../api'
 
-/** Coding sessions without a project (docs/t3-parity.md row 12). The New tab composer's project select adds `scratchProject()` to its options; picking it starts through `startScratch`. */
+/** Coding sessions without a project (docs/coding-orchestration.md row 12). The New tab composer's project select adds `scratchProject()` to its options; picking it starts through `startScratch`. */
 export const SCRATCH_VALUE = '__scratch__'
 export interface ProjectOption { value: string; label: string; hint?: string }
 /** The one extra option for a project select. A fresh git folder, no remote, nothing pushed. */

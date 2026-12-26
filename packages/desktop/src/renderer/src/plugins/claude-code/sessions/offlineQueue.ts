@@ -1,6 +1,6 @@
 import { ApiError } from '../../../lib/net'
 
-/** Settle, un-settle and snooze taps made while the server could not be reached wait here and are sent when it is back (T3 queues them offline). One entry per session and op: the last tap wins. */
+/** Settle, un-settle and snooze taps made while the server could not be reached wait here and are sent when it is back. One entry per session and op: the last tap wins. */
 export interface QueuedFlag { id: string; op: 'settle' | 'snooze'; /** settle: true settles, false brings back. */ on?: boolean; /** snooze: a time in ms, or null to wake. */ until?: number | null }
 const KEY = 'tabs.code.offlineFlags'
 type Store = Pick<Storage, 'getItem' | 'setItem'>

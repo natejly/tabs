@@ -89,7 +89,7 @@ test('RT2: a turn that edits .gitignore never makes undo delete a formerly ignor
   assert.equal(r(wt, '.gitignore'), 'ignored.log\n.env\n')
 })
 
-test('RT3: a session on an existing worktree (madeWt empty) is checkpointed too (Match T3: any git folder)', opts, async () => {
+test('RT3: a session on an existing worktree (madeWt empty) is checkpointed too (any git folder)', opts, async () => {
   const { repo, wt } = fixture()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {

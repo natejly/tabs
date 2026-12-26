@@ -10,7 +10,7 @@ export interface ListKeyOpts {
   rename(sessionId: string): void
 }
 
-/** T3's keys on the thread list: Up/Down/Home/End move without opening, Right/Left open and close a section, F2 (or the owner's key for Rename) renames. True when the key was taken. */
+/** Keys on the thread list: Up/Down/Home/End move without opening, Right/Left open and close a section, F2 (or the owner's key for Rename) renames. True when the key was taken. */
 export function listKey(e: KeyboardEvent, root: HTMLElement, o: ListKeyOpts): boolean {
   const at = (e.target as HTMLElement).closest<HTMLElement>(LIST_STOPS)
   if (!at || !root.contains(at)) return false // the search box and the composer keep their keys

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import http2 from 'node:http2'
 
-/** The phases a lock-screen run card shows (T3's Live Activity phases). Mirrors ios AgentPhase. */
+/** The phases a lock-screen run card shows. Mirrors ios AgentPhase. */
 export type Phase = 'starting' | 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'stale'
 const BUSY: Phase[] = ['starting', 'running', 'waiting_approval', 'waiting_input']
 export const isBusy = (p: Phase | undefined): boolean => !!p && BUSY.includes(p)

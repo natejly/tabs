@@ -23,7 +23,7 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [step, setStep] = useState(0)
-  const [folded, setFolded] = useState(false) // T3 Code's panel collapses to its header
+  const [folded, setFolded] = useState(false) // the panel collapses to its header
   const [files, setFiles] = useState<Record<string, CodeAttachmentRef[]>>({}) // per question: files attached to its answer
   const [up, setUp] = useState(0)
   const pickFile = useRef<HTMLInputElement>(null)
@@ -50,7 +50,7 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   const pick = (id: string) => {
     if (x.multi) return setPicks((p) => ({ ...p, [x.id]: (p[x.id] ?? []).includes(id) ? (p[x.id] ?? []).filter((i) => i !== id) : [...(p[x.id] ?? []), id] }))
     setPicks((p) => ({ ...p, [x.id]: [id] }))
-    if (step < last) { clearTimeout(timer.current); timer.current = setTimeout(() => setStep((n) => Math.min(n + 1, last)), 200) } // a single choice moves on by itself, as T3 Code's panel does
+    if (step < last) { clearTimeout(timer.current); timer.current = setTimeout(() => setStep((n) => Math.min(n + 1, last)), 200) } // a single choice moves on by itself
   }
   const onKey = (e: KeyboardEvent) => { // 1-9 pick the nth option unless a text box has the key
     if (e.target instanceof HTMLInputElement && e.target.type === 'text' || e.metaKey || e.ctrlKey || e.altKey) return

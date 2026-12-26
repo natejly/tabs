@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** From this width (px) a coding tab has room for the thread list beside the thread, as T3 lays it out. Below it the list is the Coding page alone. */
+/** From this width (px) a coding tab has room for the thread list beside the thread. Below it the list is the Coding page alone. */
 export const RAIL_MIN = 900
 const KEY = 'boathouse.code.rail'
 const subs = new Set<() => void>()

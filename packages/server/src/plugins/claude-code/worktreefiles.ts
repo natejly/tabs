@@ -265,7 +265,7 @@ const SCRIPT_BODY = 2000
 /** Files a package manager reads before it runs anything: a changed one is code the agent chose. */
 export const PM_FILES = ['package.json', '.npmrc', '.yarnrc', '.yarnrc.yml', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'yarn.lock', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', 'pnpm-workspace.yaml']
 
-/** The worktree's package.json scripts (T3's project scripts) with their pre/post hooks, and the package manager its lockfile names. */
+/** The worktree's package.json scripts with their pre/post hooks, and the package manager its lockfile names. */
 export function projectScripts(c: Confine): { pm: Pm; scripts: Script[] } {
   const has = (f: string) => { try { return fs.statSync(resolveIn(c, f).abs).isFile() } catch { return false } }
   const pm: Pm = has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : has('bun.lock') || has('bun.lockb') ? 'bun' : 'npm'

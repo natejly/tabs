@@ -7,7 +7,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const mine = (ctx: Ctx, p: Rec) => ctx.scheduler.list(p.agentId).filter((r) => r.code?.repoId === p.repoId && r.createdBySession === p.id)
 
 /**
- * schedule_task and friends for a coding session's own agent (T3 `schedule_task`). Off until the owner's `agentSchedules` switch is on.
+ * schedule_task and friends for a coding session's own agent (`schedule_task`). Off until the owner's `agentSchedules` switch is on.
  * A session sees and changes only the tasks it made. A tainted session cannot schedule: the prompt would run later with no one watching.
  */
 export async function scheduleCall(ctx: Ctx, p: Rec, name: string, a: Record<string, unknown>, signal: AbortSignal = new AbortController().signal): Promise<string> {

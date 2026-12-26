@@ -12,7 +12,7 @@ import { t } from '../../../../shared/i18n'
 interface Prompt { id: string; host: string; text: string; kind: 'password' | 'confirm'; expiresAt: number }
 interface State { enabled: boolean; hosts: DiscoveredHost[]; envs: SshEnvView[]; prompts: Prompt[]; latest?: string }
 
-/** What ssh asked (a password, or whether to trust a host key), with the time left. T3's SSH prompt dialog. */
+/** What ssh asked (a password, or whether to trust a host key), with the time left. The SSH prompt dialog. */
 function PromptDialog({ p, onDone }: { p: Prompt; onDone(): void }) {
   const [value, setValue] = useState('')
   const [err, setErr] = useState<string | null>(null)

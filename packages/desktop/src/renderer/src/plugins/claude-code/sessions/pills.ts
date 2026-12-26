@@ -2,7 +2,7 @@ import type { CodeSession } from '@boathouse/protocol'
 import { statusOf, type StatusSrc } from '../status'
 import { watching } from './model'
 
-/** The row pill (T3's thread status pill): one word and a tone. Precedence: asks first, then failure, then live work, then the unread finish. */
+/** The row pill: one word and a tone. Precedence: asks first, then failure, then live work, then the unread finish. */
 export interface Pill { label: string; tone: 'ok' | 'warn' | 'bad' | 'info' | undefined; kind: 'plan' | 'woke' | 'needs' | 'failed' | 'waiting' | 'connecting' | 'working' | 'watching' | 'completed' }
 type Src = StatusSrc & Pick<CodeSession, 'unreadAt' | 'settledAt' | 'wokeAt' | 'linkedPrs'>
 

@@ -36,7 +36,7 @@ export function useSessionContext(s: CodeSession, enabled = true): { d: Details 
 }
 
 /**
- * T3's branch toolbar under the composer: host, workspace and branch. The host and workspace are fixed once a session exists (a menu says so and offers Continue on); the branch is a searchable switch, refused while the session is
+ * The branch toolbar under the composer: host, workspace and branch. The host and workspace are fixed once a session exists (a menu says so and offers Continue on); the branch is a searchable switch, refused while the session is
  * working (the server checks too). `narrow`: only the branch stays here; the other two move into the More menu.
  */
 export function ComposerContext({ s, ctx, narrow, onMove }: { s: CodeSession; ctx: { d: Details | null; reload(): void }; narrow: boolean; /** "Move to another computer…": opens Continue on. */ onMove(): void }) {

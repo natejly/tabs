@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { capsOf } from '../../providers/caps.js'
 import { windowFor } from './ctxcalc.js'
 
-/** How much history a handoff or a fork carries (after T3's handoffBudget.ts): the owner's cap in tokens, less when the target model's window is small. The new prompt is never the part that gives way. */
+/** How much history a handoff or a fork carries: the owner's cap in tokens, less when the target model's window is small. The new prompt is never the part that gives way. */
 export const HANDOFF_TOKENS = { min: 1024, dflt: 16_000, max: 64_000 }
 const UNKNOWN_WINDOW = 128_000
 const BYTES = 4 // prose and tool output: about four bytes a token

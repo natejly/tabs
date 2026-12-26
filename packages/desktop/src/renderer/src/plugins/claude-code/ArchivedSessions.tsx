@@ -9,7 +9,7 @@ import { codeApi } from './api'
 import { deleteSession } from './sessions/deleteSession'
 import { t } from '../../../../shared/i18n'
 
-/** Archived sessions match a search by title, project or engine (T3: title, project or environment). */
+/** Archived sessions match a search by title, project or engine. */
 export const archivedMatch = (s: Pick<CodeSession, 'title' | 'engine' | 'branch'>, project: string, q: string): boolean => {
   const n = q.trim().toLowerCase()
   return !n || [s.title, project, s.engine ?? 'claude-code', s.branch ?? ''].some((x) => x.toLowerCase().includes(n))

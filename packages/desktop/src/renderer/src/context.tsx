@@ -501,7 +501,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
-      // ⌘⌥A opens the theme picker, ⌘⌥⇧A cycles System / Light / Dark: T3's theme.select and mode cycle, rebindable.
+      // ⌘⌥A opens the theme picker, ⌘⌥⇧A cycles System / Light / Dark, both rebindable.
       const tc = chordOf(e, mac), tb = effective(settingsRef.current.keybindings ?? [])
       if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('theme-picker'); return }
       if (tc && tc === tb.themeeditor?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) { const s = settingsRef.current; emit('navigate', 'settings:appearance'); openThemeEditor(isCustomThemeId(s.theme) ? s.theme : 'new') } return }

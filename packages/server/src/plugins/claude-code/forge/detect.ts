@@ -22,7 +22,7 @@ export function parseRemote(raw: string | undefined): Remote | undefined {
 }
 
 /**
- * Forge from the host's labels, in T3 Code's recognition order (a host such as `gitea.github.example` is Forgejo, not GitHub). Unknown hosts act as GitHub, as they did before forges existed; the repo's `forge` setting overrides this for self-hosted names.
+ * Forge from the host's labels, in recognition order (a host such as `gitea.github.example` is Forgejo, not GitHub). Unknown hosts act as GitHub, as they did before forges existed; the repo's `forge` setting overrides this for self-hosted names.
  */
 export function detectForge(remote: Remote | undefined): CodeForge {
   const h = remote?.host

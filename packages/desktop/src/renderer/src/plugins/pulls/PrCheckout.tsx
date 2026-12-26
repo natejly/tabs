@@ -1,4 +1,4 @@
-// Check a pull request out into a thread, and hand a comment, a failing check or a conflict to an agent (T3 git-review-47, 48).
+// Check a pull request out into a thread, and hand a comment, a failing check or a conflict to an agent (git-review-47, 48).
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'

@@ -1,4 +1,4 @@
-/** What each coding-session row in the Sessions list shows, and where (T3's customizable thread rows). Stored as the claude-code plugin setting `rowLayout`: JSON of line -> ["id" | "id:form"]. */
+/** What each coding-session row in the Sessions list shows, and where. Stored as the claude-code plugin setting `rowLayout`: JSON of line -> ["id" | "id:form"]. */
 export const ROW_LINES = ['top', 'middle', 'bottom', 'hidden'] as const
 export type RowLine = (typeof ROW_LINES)[number]
 export const ROW_ITEMS = ['title', 'status', 'state', 'project', 'branch', 'provider', 'pullRequest', 'time', 'spacer'] as const

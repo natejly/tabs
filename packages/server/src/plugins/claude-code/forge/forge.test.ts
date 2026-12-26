@@ -22,7 +22,7 @@ test('detect: https, ssh, scp-style and ssh:// remotes land on the right forge; 
     ['https://bitbucket.org/w/r.git', 'bitbucket'], ['git@bitbucket.org:w/r.git', 'bitbucket'], ['https://bitbucket.corp.example/scm/p/r.git', 'bitbucket'],
     ['https://dev.azure.com/org/proj/_git/repo', 'azure'], ['git@ssh.dev.azure.com:v3/org/proj/repo', 'azure'], ['https://org.visualstudio.com/proj/_git/repo', 'azure'], ['org@vs-ssh.visualstudio.com:v3/org/proj/repo', 'azure'],
     ['https://codeberg.org/o/r.git', 'forgejo'], ['https://gitea.example.com/o/r', 'forgejo'], ['git@forgejo.example.com:o/r.git', 'forgejo'],
-    // labels overlap: Forgejo/Gitea wins over GitHub, as in T3 Code
+    // labels overlap: Forgejo/Gitea wins over GitHub
     ['https://gitea.github.example/o/r', 'forgejo'],
     // unknown self-hosted host and non-URLs act as GitHub (as before forges existed)
     ['https://git.example.com/o/r', 'github'], ['/tmp/x/remote.git', 'github'], ['', 'github'],

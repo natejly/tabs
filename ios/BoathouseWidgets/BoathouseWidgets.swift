@@ -95,7 +95,7 @@ struct UsageProvider: AppIntentTimelineProvider {
     }
 }
 
-/// Subscription limits (Claude and Codex, session and weekly) from the connected server, as T3's usage widget shows them.
+/// Subscription limits (Claude and Codex, session and weekly) from the connected server.
 struct SubscriptionUsageView: View {
     @Environment(\.widgetFamily) private var family
     let e: UsageEntry

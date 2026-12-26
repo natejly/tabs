@@ -1,4 +1,4 @@
-// T3's preview tunnel menu: a page on `localhost` can be shown from this computer or from a linked server (its `localhost`, reached through the port forward of devices/ports.ts).
+// The preview tunnel menu: a page on `localhost` can be shown from this computer or from a linked server (its `localhost`, reached through the port forward of devices/ports.ts).
 // Pure: which moves a tab's address allows, given the linked servers and the forwards open now.
 export interface PeerPorts { id: string; name: string; ports: { port: number }[]; any?: boolean }
 export interface OpenForward { peer: string; peerName: string; remotePort: number; localPort: number }

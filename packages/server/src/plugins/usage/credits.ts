@@ -47,7 +47,7 @@ export function claudeCredits(block: unknown, now = Date.now()): UsageResetCredi
 /** Version in the user agent the usage endpoint expects (it can answer 429 to an unknown client). */
 export const claudeVersion = (): string => '2.1.273'
 export interface ClaudeAuth { token?: string; org?: string; /** Why there is no token, in words for the owner. */ why?: string }
-/** The plan's sign-in as the CLI keeps it. On a Mac the login lives in the Keychain, which Tabs does not open: resets are unavailable there (the same limit T3 Code states). */
+/** The plan's sign-in as the CLI keeps it. On a Mac the login lives in the Keychain, which Tabs does not open: resets are unavailable there. */
 export function readClaudeAuth(configDir?: string, platform = process.platform): ClaudeAuth {
   if (platform === 'darwin') return { why: 'Claude resets are unavailable on macOS Keychain logins.' }
   const dir = configDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude')

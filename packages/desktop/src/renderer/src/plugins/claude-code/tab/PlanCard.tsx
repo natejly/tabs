@@ -19,7 +19,7 @@ const CUT = '\n\n[plan cut]' // the server's marker on a plan it kept only the f
 const sha256 = async (s: string): Promise<string> => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 /**
- * A proposed plan (T3's ProposedPlanCard): the plan as plain Markdown (no links, images or fetches; hidden and bidi characters shown as marks), collapsed to a
+ * A proposed plan: the plan as plain Markdown (no links, images or fetches; hidden and bidi characters shown as marks), collapsed to a
  * fixed height with a fade, and Accept / Edit / Reject under it while it can still be answered. A Claude plan is a waiting ask (`askId`): the answer names it.
  * Any other plan (Codex) is answered with a message to the session. Only the owner answers.
  */

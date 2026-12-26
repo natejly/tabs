@@ -4,11 +4,11 @@ import type { CodeSession } from '@boathouse/protocol'
 export interface PickerEngine { id: string; label: string; ready: boolean; hint?: string; models: { id: string; label: string }[] }
 export interface PickerModel { id: string; label: string; fav: boolean }
 
-/** Older model families sit in a collapsed "Legacy" fold (T3 does the same). By id, so a new family is never hidden by accident. */
+/** Older model families sit in a collapsed "Legacy" fold. By id, so a new family is never hidden by accident. */
 const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4(-\d{8})?$|claude-(opus|sonnet)-4-[01]\b|gpt-4|gpt-3|gpt-5(\.[0-3])?(-codex|-mini)?$|o1|o3|o4-mini|codex-mini)/i
 export const isLegacyModel = (id: string): boolean => LEGACY.test(id)
 
-/** T3 locks a thread's provider at its first message; until then another provider can take it over (Continue on). A session that has turns, or runs now, keeps its engine. */
+/** A thread's provider locks at its first message; until then another provider can take it over (Continue on). A session that has turns, or runs now, keeps its engine. */
 export const providerLocked = (s: Pick<CodeSession, 'turns' | 'state' | 'live'>): boolean => s.turns > 0 || s.state === 'running' || s.state === 'waiting' || s.state === 'queued'
 
 /** The engine `dir` steps from `at` in the list (wrapping), or `at` when there is nowhere to go. */

@@ -204,7 +204,7 @@ export const events = (ctx: Ctx, sessionId: string, after = 0, limit = 200): Cod
 export function refuseArchived(s: Pick<Rec, 'archivedAt'>): void {
   if (s.archivedAt) throw new HttpError(409, 'This session is archived. Unarchive it to send it work.')
 }
-/** A new message puts a settled or snoozed session back in the list (T3: any new message reactivates it). Mutates the record the caller saves. */
+/** A new message puts a settled or snoozed session back in the list (any new message reactivates it). Mutates the record the caller saves. */
 export function reactivate(s: Pick<Rec, 'settledAt' | 'snoozedUntil'>): void {
   delete s.settledAt
   delete s.snoozedUntil

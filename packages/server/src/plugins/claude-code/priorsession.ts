@@ -7,7 +7,7 @@ import { liveRec, save } from './runner.js'
 import { events, sessions, type Rec } from './store.js'
 
 /**
- * read_prior_session: what a handoff or a fork left out, on demand (T3's thread-reading tool). Read-only, and only this session's own chain (the sessions it was continued or forked from, and theirs):
+ * read_prior_session: what a handoff or a fork left out, on demand. Read-only, and only this session's own chain (the sessions it was continued or forked from, and theirs):
  * the same short lines the digest is made of, never raw tool output, fenced as data. A fork reads its source up to the point it was cut at, not what that session did afterwards.
  */
 export const PRIOR_TOOL = 'read_prior_session'

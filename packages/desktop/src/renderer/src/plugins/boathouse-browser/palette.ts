@@ -3,7 +3,7 @@ import { emit } from '../../lib/bus'
 import type { PaletteAction } from '../../lib/pluginActions'
 import { openWebTab } from '../../lib/webTab'
 
-/** ⌘K "Forwarded ports" (T3): forward a port of a linked server to this computer's localhost, open it, copy its address, stop it. Read each time ⌘K opens; nothing shows while no linked server lets ports through. */
+/** ⌘K "Forwarded ports": forward a port of a linked server to this computer's localhost, open it, copy its address, stop it. Read each time ⌘K opens; nothing shows while no linked server lets ports through. */
 export async function paletteActions(): Promise<PaletteAction[]> {
   const r = await api.remotePorts().catch(() => null)
   if (!r) return []

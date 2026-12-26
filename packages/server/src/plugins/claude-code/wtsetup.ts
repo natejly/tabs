@@ -6,10 +6,10 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import { git } from './git.js'
-import { t3SparseFolders } from './t3file.js'
+import { rootSparseFolders } from './rootfile.js'
 
 /**
- * Staged progress for making a worktree (T3 `worktreeSetup`): check the project, fetch the base, check out, submodules, sparse checkout, start the agent.
+ * Staged progress for making a worktree (`worktreeSetup`): check the project, fetch the base, check out, submodules, sparse checkout, start the agent.
  * The New tab names the run with a `setupId`, polls GET /setup/:id and may POST /setup/:id/cancel, which aborts the git child; create() then takes back what it made.
  * In memory only: a restart forgets a run, and a finished one is dropped after a minute.
  */
@@ -86,7 +86,7 @@ export async function prepareWorktree(repo: Pick<CodeRepo, 'sparsePaths'> & { pa
     await git(dir, mode === 'recursive' ? ['submodule', 'update', '--init', '--recursive'] : ['submodule', 'update', '--init'], { timeout: 600_000, signal: setup.signal })
   } else setup.skip('submodules')
   let sparse = (repo.sparsePaths ?? []).filter(Boolean)
-  const file = !sparse.length && repo.path ? t3SparseFolders(repo.path) : undefined // the project's own t3.json, when the owner set no folders
+  const file = !sparse.length && repo.path ? rootSparseFolders(repo.path) : undefined // the project's own t3.json, when the owner set no folders
   if (file && 'folders' in file) sparse = file.folders
   if (sparse.length) {
     setup.stage('sparse', `git sparse-checkout set ${sparse.length} folder${sparse.length === 1 ? '' : 's'}`)

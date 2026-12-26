@@ -41,7 +41,7 @@ struct PullRequestsView: View {
         loading = true; defer { loading = false }
         do { lists = try await api.prLists(state: filter); note = nil; if filter == "open", let d = try? JSONEncoder().encode(lists) { UserDefaults.standard.set(d, forKey: Self.cacheKey) } }
         catch {
-            // Offline or refused: the last open list, if there is one (T3 keeps lists readable offline).
+            // Offline or refused: the last open list, if there is one.
             if lists == nil, filter == "open", let d = UserDefaults.standard.data(forKey: Self.cacheKey), let c = try? JSONDecoder().decode(PrLists.self, from: d) { lists = c; note = "Offline. Showing the last list. \(error.localizedDescription)" }
             else { note = Visibility.errorText(error.localizedDescription) }
         }

@@ -26,7 +26,7 @@ import { ownWorktree, resolveShip } from './ship.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 import { childEnv } from './term.js'
 
-/** The owner's Commit / Push / Open PR buttons in the tab (docs/t3-parity.md PR 5, decision 4: the press is the approval, so no card). Owner only. Merge is never here. */
+/** The owner's Commit / Push / Open PR buttons in the tab (docs/coding-orchestration.md PR 5, decision 4: the press is the approval, so no card). Owner only. Merge is never here. */
 
 type Pat = string | ((a: string) => boolean)
 const REF: Pat = (a) => /^(?![-@])[\w./-]{1,200}$/.test(a)

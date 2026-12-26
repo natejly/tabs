@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { DB } from '../../db.js'
 import { freeBytes } from '../../uploads/blobs.js'
 
-/** The reclaim hint shows from this much free space inside the file (T3's 1 GiB). */
+/** The reclaim hint shows from this much free space inside the file. */
 export const RECLAIM_SUGGEST = 1024 ** 3
 
 export interface DbStorage { path: string; bytes: number; walBytes: number; pageSize: number; pages: number; freePages: number; reclaimableBytes: number; suggested: boolean; freeDiskBytes: number }

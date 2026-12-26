@@ -18,7 +18,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 /** Pull requests are written as https://host/owner/repo/pull/12 (also merge_requests, pullrequests). */
 export const PR_URL = /^https:\/\/[\w.-]+\/[\w./-]+\/(?:pull|pulls|merge_requests|pullrequests|pullrequest)\/\d+$/
 
-/** Link a pull request to a session by hand, or unlink one (T3's Link pull request to thread). The server also links an open PR that matches the session's branch by itself. */
+/** Link a pull request to a session by hand, or unlink one. The server also links an open PR that matches the session's branch by itself. */
 export function LinkPrDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const [list, setList] = useState<CodeLinkedPr[] | null>(null)
   const [url, setUrl] = useState('')
@@ -62,7 +62,7 @@ export function SessionKeys() {
     const sid = id && currentSessionId()
     if (!id || !sid) return
     e.preventDefault()
-    if (id === 'wtthread') { // T3 "New thread in this worktree": the start box opens on this session's project with its worktree picked (a session in the checkout itself opens it plain)
+    if (id === 'wtthread') { // "New thread in this worktree": the start box opens on this session's project with its worktree picked (a session in the checkout itself opens it plain)
       void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); if (s) { primeStartBox({ repoId: s.repoId, engine: s.engine ?? 'claude-code', botId: s.agentId, ...(s.model ? { model: s.model } : {}), worktree: s.cwd }); requestCodeComposer(s.agentId) } })
     } else if (id === 'code:retitle' || id === 'code:unread') void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); if (s) return id === 'code:retitle' ? regenTitles([s], () => emit('code:update', { sessionId: sid })) : markUnread([s], !isUnread(s), () => emit('code:update', { sessionId: sid })) })
     else if (id === 'openeditor') emit('code:open-editor', { sessionId: sid })

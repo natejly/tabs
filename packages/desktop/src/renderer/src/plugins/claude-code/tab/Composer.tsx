@@ -130,7 +130,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   useEffect(() => on('code-insert', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setText((t) => (t ? `${t}\n\n${r.text}` : r.text)); area.current?.focus() }), [s.id]) // a pick on a file page of this session: its file, selector and element (WebTab)
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
-  // Compact before send (T3): a long Claude session whose prompt cache has lapsed offers /compact first; the chip is a switch for the next send.
+  // Compact before send: a long Claude session whose prompt cache has lapsed offers /compact first; the chip is a switch for the next send.
   const idleSince = useRef(Date.now())
   const [now, setNow] = useState(Date.now())
   const [compactFirst, setCompactFirst] = useState(false)
@@ -172,7 +172,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const filesHere = useFilesHere(s.machineId) // a folder is added by its path, which means something only where the session runs
   const addFolders = (paths: string[]) => { if (!paths.length) return; if (!filesHere) return att.setNotice('Folders can only be added when the session runs on this computer'); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${folderPathText(paths)} `); area.current?.focus() }
   const { settings } = useApp()
-  // T3's composer footer: below 620 px the secondary controls fold into a "More composer controls" menu, and the branch strip keeps only the branch.
+  // The composer footer: below 620 px the secondary controls fold into a "More composer controls" menu, and the branch strip keeps only the branch.
   const shell = useRef<HTMLElement>(null)
   const narrow = compactComposer(useWidth(shell))
   const stripOn = contextStripShows(s, settings.keepComposerContext === true)

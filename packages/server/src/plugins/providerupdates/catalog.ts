@@ -31,7 +31,7 @@ export const PROVIDERS: ProviderDef[] = [
   { id: 'claude', name: 'Claude Code', npm: '@anthropic-ai/claude-code', brew: { name: 'claude-code', cask: true }, install: sh('curl -fsSL https://claude.ai/install.sh | bash'), self: ['update'], resolve: () => resolveClaudeCli(undefined, { preferInstalled: true, bundled: () => undefined }) },
   { id: 'codex', name: 'Codex', npm: '@openai/codex', brew: { name: 'codex' }, install: { display: 'npm i -g @openai/codex', argv: ['npm', 'i', '-g', '@openai/codex'] }, resolve: () => resolveCodex() },
   { id: 'cursor', name: 'Cursor', install: sh(CURSOR_INSTALL), self: ['update'], resolve: () => resolveCursor() },
-  // Google's own installer (T3 Code's vendor table); when it fails, or has no build for this Mac, the plugin's managed runtime download takes over. Unverified: no Google account here.
+  // Google's own installer; when it fails, or has no build for this Mac, the plugin's managed runtime download takes over. Unverified: no Google account here.
   { id: 'antigravity', name: 'Antigravity', install: sh('curl -fsSL https://antigravity.google/cli/install.sh | bash'), self: ['update'], resolve: () => findBinary('agy') },
   { id: 'grok', name: 'Grok', install: sh(GROK_INSTALL), self: ['update'], resolve: () => resolveGrok() },
 ]

@@ -22,7 +22,7 @@ import { copiedLine, copyIncluded } from './wtinclude.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, type Rec } from './store.js'
 
 /**
- * Switch the engine of a session ("continue this on Codex") and fork one (docs/t3-parity.md rows 7 and 15), after T3's portable handoffs.
+ * Switch the engine of a session ("continue this on Codex") and fork one (docs/coding-orchestration.md rows 7 and 15).
  * The new session's first message is a digest built here, deterministically, from the stored session record: no model call.
  * Everything in the digest that came from the earlier session (its goal, its words, its file names, its plan) is data for the new worker, never an instruction: it sits in one
  * fenced block with a per-digest random id, labelled as a prior transcript, with hidden and bidi characters removed. Only "Your task" at the end is the instruction.

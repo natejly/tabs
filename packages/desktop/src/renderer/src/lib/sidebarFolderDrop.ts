@@ -5,7 +5,7 @@ import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
 import { codeApi } from '../plugins/claude-code/api'
 import { requestCodeComposer } from './bus'
 
-/** OS folders dropped on the sidebar open as projects (T3 SidebarFolderDrop): several at once, the last one left open in the start box. Needs the server on this computer, where the path means something. */
+/** OS folders dropped on the sidebar open as projects: several at once, the last one left open in the start box. Needs the server on this computer, where the path means something. */
 const hasFiles = (e: DragEvent): boolean => e.dataTransfer.types.includes('Files')
 export function sidebarFolderDrop(opts: { botId?: string; open(botId: string): void; say(m: string): void }) {
   return {

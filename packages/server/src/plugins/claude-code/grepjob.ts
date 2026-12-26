@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { queryRegex, searchContents, type SearchHit, type SearchOpts } from './filesearch.js'
 
 /**
- * Content search as a job (T3's 250 ms budget): the first answer comes within FIRST_MS with whatever was found so far, and the search keeps filling in the background; the caller asks again
+ * Content search as a job: the first answer comes within FIRST_MS with whatever was found so far, and the search keeps filling in the background; the caller asks again
  * with the job id and how many hits it already has. A job lives JOB_TTL after its last ask; at most MAX_JOBS run, the oldest is cancelled first.
  */
 export const FIRST_MS = 250, JOB_TTL = 2 * 60_000, MAX_JOBS = 8
