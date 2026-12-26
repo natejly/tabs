@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openNewTab, setLayout } from '../stage'
+import { openNewTab, openSessions, setLayout } from '../stage'
 
 // The chat runs to the window's top edge, under the Bot pill; the Stage keeps its tabs above it. The New tab's shortcuts are one row.
 const top = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => Math.round(e.getBoundingClientRect().top))
@@ -47,4 +47,30 @@ test('New tab shortcuts stay on one row, narrow or wide', async ({ page }, info)
     await page.locator('.ntp-tiles').first().evaluate((e) => { (e as HTMLElement).style.width = '320px' })
     expect(await tops()).toBe(1)
   } finally { await page.evaluate(() => localStorage.removeItem('boathouse.ntp')) }
+})
+
+test('New tab lists coding sessions: needs you, then finished, then running, then the rest', async ({ page }, info) => {
+  const now = Date.now(), base = { agentId: '', repoId: 'r', prompt: 'p', createdAt: now - 9e6, engine: 'claude-code', turns: 1, files: [] }
+  const id = (await page.locator('.rail .rail-bot').first().getAttribute('data-id'))!
+  const s = (n: string, o: object) => ({ ...base, agentId: id, id: n, title: n, state: 'ready', live: false, startedAt: now - 6e5, ...o })
+  await page.route(/\/sessions(\?.*)?$/, (r) => r.fulfill({ json: [s('older', { startedAt: now - 8e6 }), s('newer', {}), s('running', { state: 'running', live: true }), s('finished', { unreadAt: now - 1e5, endedAt: now - 1e5 }), s('asks', { state: 'waiting', live: true, waiting: { kind: 'approval', approvalId: 'a', toolName: 'Bash', summary: 'x' } }), s('put-away', { settledAt: now })] }))
+  await page.locator('.rail .rail-bot').first().click()
+  await openNewTab(page)
+  const rows = page.locator('.ntp-sec[data-id="coding"] .ntp-row:visible')
+  await expect(rows).toHaveCount(5, { timeout: 15_000 })
+  await page.screenshot({ path: info.outputPath('coding-list.png') })
+  expect((await rows.locator('.ntp-text').allInnerTexts()).map((x) => x.trim())).toEqual(['asks', 'finished', 'running', 'newer', 'older'])
+})
+
+test('the coding model picker lists models, not harnesses', async ({ page }, info) => {
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await openSessions(page)
+  await page.getByTestId('ncs').getByRole('button', { name: /^Model:/ }).click()
+  const card = page.getByRole('dialog', { name: 'Choose the model' })
+  await expect(card.getByRole('option', { name: 'Opus' })).toBeVisible()
+  await expect(card.getByRole('option', { name: 'Fake Codex 1' })).toBeVisible() // another engine's model, in the same list
+  await expect(card).not.toContainText(/Claude Code|Codex CLI/)
+  await page.screenshot({ path: info.outputPath('picker.png') })
+  await card.getByRole('option', { name: 'Fake Codex 1' }).click()
+  await expect(page.getByTestId('ncs').getByRole('button', { name: /^Model: Fake Codex 1/ })).toBeVisible()
 })
