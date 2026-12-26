@@ -5,7 +5,7 @@ import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Banner, EmptyState, Field, Modal, Select, Switch, Button, Checkbox } from '../../ui'
+import { Banner, EmptyState, Field, Modal, Select, Skeleton, Switch, Button, Checkbox } from '../../ui'
 import { useSecretProviders } from '../secrets/SecretSourceInput'
 import { Icon } from '../../components/icons'
 import { isMac } from '../../components/ShortcutList'
@@ -189,6 +189,8 @@ function AccessLog() {
   )
 }
 
+const EMPTY_H = 64 // the "No secrets yet" box, kept while the list loads
+
 export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
   const { devMode } = useApp()
   const [rows, setRows] = useState<SecretRow[] | null>(null)
@@ -206,6 +208,7 @@ export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
     <Sec title={t('Secrets')} setting={setting} actions={<Button onClick={() => setDlg('new')} variant="primary"><Icon name="plus" size={14} /> {t('Add secret')}</Button>}>
       <p className="hint">{t('Bots use these without seeing them. Turn Vault on in a Bot\'s settings, under Apps.')}</p>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      {!rows && <div aria-busy="true" style={{ height: EMPTY_H }}><Skeleton lines={1} /></div>}
       {rows && rows.length === 0 && <EmptyState title={t('No secrets yet')} />}
       {rows && rows.length > 0 && (
         <ul className="list">{rows.map((s) => <Row key={s.id} s={s} canReveal={touch} onEdit={() => setDlg(s)} onDeleted={load} onError={setErr} />)}</ul>

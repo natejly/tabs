@@ -17,10 +17,10 @@ export function IntegrationCard({ item, row, state, busy, tag, extra, onOpen, on
   const act = actionOf(state)
   const note = state === 'unreachable'
     ? t('Last try: {why}.', { why: reachWords(row?.reachClass) })
-    : state === 'unavailable' ? (item.blocker ?? t('Not available yet.')) : ''
+    : state === 'unavailable' ? (item.blocker ?? '') : ''
   const footer = act || note || extra
     ? <span className="row gap wrap">
-        {act && <Button type="button" variant={state === 'available' || state === 'vendor-app' ? 'primary' : 'secondary'} size="sm" disabled={busy || state === 'connecting'} loading={busy} data-testid={`integration-${act.action}-${item.id}`} onClick={() => onAction(act.action)}>{act.label}</Button>}
+        {act && <Button type="button" variant={state === 'needs-signin' || state === 'review' ? 'primary' : 'secondary'} size="sm" disabled={busy || state === 'connecting'} loading={busy} data-testid={`integration-${act.action}-${item.id}`} onClick={() => onAction(act.action)}>{act.label}</Button>}
         {extra}
         {note && <span className="hint" role="status">{note}</span>}
       </span>

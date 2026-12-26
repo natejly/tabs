@@ -56,16 +56,15 @@ async function openPage(page: Page) {
   return sec
 }
 
-test('the real server answers: the page shows its setup command', async ({ page }) => {
+test('the real server answers: with no Google account yet, the page asks for one', async ({ page }) => {
   const sec = await openPage(page)
-  await expect(sec.getByRole('textbox', { name: 'Setup command' })).toHaveValue(/@boathouse\/cloud run setup/)
-  await expect(sec.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled()
+  await expect(sec.getByRole('button')).toHaveText(['Connect account'])
 })
 
 test('not connected: three steps, and a refused connect shows why in place', async ({ page }, info) => {
   const calls = await cloud(page, off, { connect: 'That passphrase does not match the one this cloud was set up with.' })
   const sec = await openPage(page)
-  await expect(sec.getByRole('textbox', { name: 'Setup command' })).toHaveValue(COMMAND)
+  await expect(sec.getByRole('group', { name: 'Setup command' }).locator('code')).toHaveText(COMMAND)
   await expect(sec.getByRole('button', { name: 'Copy', exact: true })).toBeVisible()
   await expect(sec.getByText('If you lose it, it cannot be recovered.')).toBeVisible()
   const connect = sec.getByRole('button', { name: 'Connect', exact: true })
@@ -82,11 +81,12 @@ test('not connected: three steps, and a refused connect shows why in place', asy
   await shot(page, info, 'setup')
 })
 
-test('no Google account: points to Google in Settings', async ({ page }) => {
+test('no Google account: only that is asked, and its button opens Google in Settings', async ({ page }) => {
   await cloud(page, { ...off, accounts: [] })
   const sec = await openPage(page)
-  await expect(sec.getByText('Connect a Google account in Settings > Connections > Google Workspace first.')).toBeVisible()
-  await expect(sec.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled()
+  await expect(sec.locator('.tc-step')).toHaveCount(0)
+  await sec.getByRole('button', { name: 'Connect account' }).click()
+  await expect(page.getByRole('heading', { name: 'Google Workspace' })).toBeVisible()
 })
 
 test('connected: switches save at once, a computer is removed, erase asks first', async ({ page }, info) => {

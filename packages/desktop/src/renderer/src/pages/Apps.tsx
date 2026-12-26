@@ -35,7 +35,7 @@ function AddCard({ label, onClick }: { label: string; onClick(): void }) {
 }
 
 function Group({ title, help, setting, children }: { title: string; help?: string; setting: string; children: ReactNode }) {
-  return <section className="sec" aria-label={title} data-setting={setting}><h2 className="sec-title">{title}</h2>{help && <p className="hint">{help}</p>}{children}</section>
+  return <section className="sec app-group" aria-label={title} data-setting={setting}><h2 className="sec-title">{title}</h2>{help && <p className="hint">{help}</p>}{children}</section>
 }
 
 const Grid = ({ children }: { children: ReactNode }) => <div className="app-grid">{children}</div>
@@ -92,13 +92,13 @@ export function Apps({ onDetail, view = 'connections', blocks = [] }: { onDetail
 
   const hide = (r: RecommendedItem) => <Button type="button" size="sm" variant="ghost" aria-label={t('Hide the suggestion for {name}', { name: r.name })} onClick={() => { setRecs({ items: recs!.items.filter((x) => x.id !== r.id), hidden: recs!.hidden + 1 }); api.dismissRecommended(r.id).then(setRecs).catch(() => load()) }}>{t('Hide')}</Button>
   const appCard = (r: AppRow) => {
+    const connect = r.connect && r.state === 'needs_connection'
     // Core stands in for its folded plugins: it is not ready while any of them needs setup, so their Connect prompts stay visible.
-    const p = r.includes?.some((i) => i.state !== 'ready') && r.state === 'ready' ? { label: t('Needs setup'), tone: 'warn' } : pillOf(r)
+    const p = r.includes?.some((i) => i.state !== 'ready') && r.state === 'ready' ? { label: t('Needs setup'), tone: 'warn' } : connect && !r.account ? { label: '', tone: '' } : pillOf(r) // the Connect button says it
     const desc = r.includes?.length ? `Includes ${[...new Set(r.includes.map((i) => i.section))].join(', ')}` : r.description
     const tip = tips.forApp(r.id)
-    const connect = r.connect && r.state === 'needs_connection'
     return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={desc} pill={p.label} tone={p.tone} tag={tip ? t('Suggested') : undefined} badge={r.defaultOn === false ? defaultBadge(r) : null} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
-      footer={connect || tip ? <span className="row gap wrap">{connect && <ConnectButton row={r} onChanged={load} onOpenApp={() => setOpen({ type: 'app', id: r.id })} />}{tip && hide(tip)}</span> : undefined} />
+      footer={connect || tip ? <span className="row gap wrap">{connect && <ConnectButton quiet row={r} onChanged={load} onOpenApp={() => setOpen({ type: 'app', id: r.id })} />}{tip && hide(tip)}</span> : undefined} />
   }
   const start = (r: RecommendedItem) => {
     if (r.how.kind === 'navigate') navigate(r.how.target)
@@ -109,7 +109,7 @@ export function Apps({ onDetail, view = 'connections', blocks = [] }: { onDetail
     const go = () => r.available && !desktopOnly && start(r)
     return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={r.available ? r.benefit : (r.reason ?? r.benefit)} pill={r.available ? '' : t('Unavailable')} tone="warn" tag={t('Suggested')} onClick={go}
       footer={<span className="row gap wrap">
-        <Button type="button" variant="primary" size="sm" disabled={!r.available || desktopOnly} onClick={go}>{r.how.kind === 'navigate' ? r.how.label : t('Add')}</Button>
+        <Button type="button" size="sm" disabled={!r.available || desktopOnly} onClick={go}>{r.how.kind === 'navigate' ? r.how.label : t('Add')}</Button>
         {hide(r)}
         {desktopOnly && <span className="hint">{t('Open the desktop app to add this.')}</span>}
       </span>} />
@@ -122,13 +122,13 @@ export function Apps({ onDetail, view = 'connections', blocks = [] }: { onDetail
   const first = <T,>(list: T[], is: (x: T) => boolean): T[] => [...list.filter(is), ...list.filter((x) => !is(x))]
   const groups = groupItems(addable, '')
   const before = blocks.filter((b) => b.order < 50), after = blocks.filter((b) => b.order >= 50)
-  return (
-    <div className="page">
+  return ( // each group is a direct child of the Settings page, like every other page's groups
+    <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {catalog.err && <Banner kind="error" onRetry={catalog.load} onDismiss={catalog.clearErr}>{catalog.err}</Banner>}
       {catalog.unknown && <Banner kind="info" onDismiss={catalog.clearUnknown}>{t('That service is not in the list.')}</Banner>}
       {rows === null || skills === null || (main && catalog.items === null) ? <SkeletonList rows={4} /> : (
-        <div className="stack apps-groups">
+        <>
           {main && <>
             <Group title={t('Connected')} help={t('Accounts and services your Bots can use.')} setting="apps.list">
               {apps.length || services.length ? <Grid>{apps.map(appCard)}{services.map((i) => catalog.card(i))}</Grid> : !needle && <p className="hint">{t('Nothing is connected yet.')}</p>}
@@ -160,13 +160,13 @@ export function Apps({ onDetail, view = 'connections', blocks = [] }: { onDetail
           </Group>}
           {after.map((b) => b.node)}
           {needle && main && !apps.length && !services.length && !addApps.length && !addable.length && !extra.length && !mine.length && <EmptyState title={t('No matches')} />}
-        </div>
+        </>
       )}
       {dialog === 'ask' && <AddCustomServer onClose={() => setDialog(null)} onBots={() => setDialog('mcp')} onCoding={() => { setDialog(null); openCodingServerDialog() }} />}
       {dialog === 'mcp' && <AddMcpDialog preset={preset ?? undefined} onClose={() => { setDialog(null); setPreset(null) }} onAdded={(id) => { setDialog(null); setPreset(null); load(); setOpen({ type: 'app', id }) }} />}
       {dialog === 'skill' && <AddSkillDialog onClose={() => setDialog(null)} onInstalled={() => { setDialog(null); load() }} />}
       {catalog.dialog}
       {reviewer}
-    </div>
+    </>
   )
 }

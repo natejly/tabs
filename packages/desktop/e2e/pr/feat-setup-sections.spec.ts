@@ -185,8 +185,8 @@ test('Sync and back up: opens the steps, asks for nothing, and can wait', async 
   await openSetup(page, env, boot)
   await expect(row(page, 'cloud')).toContainText('Sync and back up')
   const body = await open(page, 'cloud')
-  await expect(body.getByRole('textbox', { name: 'Setup command' })).toBeVisible()
-  await expect(body.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled()
+  await expect(body.getByRole('button', { name: 'Connect account' })).toBeVisible() // no Google account on the test server: that comes first
+  await expect(body.getByRole('textbox')).toHaveCount(0)
   await shot(page, 'cloud', 'cloud')
   await body.getByRole('button', { name: 'Later' }).click()
   await expect(body).toHaveCount(0)

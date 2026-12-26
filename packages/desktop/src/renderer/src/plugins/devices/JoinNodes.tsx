@@ -65,10 +65,10 @@ export function JoinWithLink({ onDone }: { onDone(): void }) {
   }
   return (
     <div className="stack gap">
-      <p className="hint">{rich('Or paste a join link (boathouse://join…) from that computer’s Add a computer screen or <c>pnpm pair</c>.', { c: (x) => <span className="mono">{x}</span> })}</p>
+      <p className="hint">{rich('Paste the link from that computer’s Add a computer screen or <c>pnpm pair</c>.', { c: (x) => <span className="mono">{x}</span> })}</p>
       <Field label={t('Join link')}>{(id) => <input id={id} value={link} placeholder="boathouse://join?v=1&n=…" onChange={(e) => setLink(e.target.value)} />}</Field>
-      <div className="row gap"><Button disabled={busy || !link.trim()} loading={busy} onClick={go}>{t('Join')}</Button></div>
       {err && <div className="error-text" role="alert">{err}</div>}
+      <div className="row gap end"><Button disabled={busy || !link.trim()} loading={busy} onClick={go}>{t('Join')}</Button></div>
       {results && <ul className="stack gap-2">{results.map((r) => <li key={r.url}><span className={`badge ${r.ok ? 'ok' : 'bad'}`}>{r.ok ? t('Joined') : t('Failed')}</span> {r.name}{r.error && <span className="hint"> {errText(r.error)}</span>}</li>)}</ul>}
     </div>
   )

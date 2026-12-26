@@ -7,8 +7,7 @@ import { skillBlurb, skillTitle } from '../../lib/skillText'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Avatar, SkeletonList, Switch, Button } from '../../ui'
 import { Markdown } from '../Markdown'
-import { AppIcon } from './AppIcon'
-import { Back } from './AppDetail'
+import { Back, DetailHead } from './AppDetail'
 import { t } from '../../../../shared/i18n'
 
 /** The full SKILL.md (read-only), its files, which Bots use it, review-after-change and remove. */
@@ -43,14 +42,9 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
   return (
     <div className="page app-detail">
       <Back onBack={onBack} />
-      <div className="page-head">
-        <AppIcon icon="sparkle" name={name} size={52} />
-        <div className="grow"><h1 className="page-title">{devMode ? name : skillTitle(name)}</h1><p className="hint">{devMode ? s?.description : skillBlurb(s?.description ?? '')}</p></div>
-        <div className="page-actions">
-          {s?.source.startsWith('pkg:') ? <Button disabled tip="Remove the package in Settings" variant="danger">{t('Remove')}</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">{t('Confirm remove')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
-            : <Button disabled={busy} onClick={remove} variant="danger">{t('Remove')}</Button>}
-        </div>
-      </div>
+      <DetailHead icon="sparkle" name={devMode ? name : skillTitle(name)} desc={s && <p className="hint desc">{devMode ? s.description : skillBlurb(s.description)}</p>}
+        actions={s?.source.startsWith('pkg:') ? <Button disabled tip="Remove the package in Settings">{t('Remove')}</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">{t('Confirm remove')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
+            : <Button disabled={busy} onClick={remove}>{t('Remove')}</Button>} />
       {s?.source.startsWith('pkg:') && <p className="hint">{t('From the package {v0}. Remove the package in {builtIn}.', { v0: s.source.slice(4), builtIn: SETTINGS_PATHS.builtIn })}</p>}
       {confirming && <p className="hint" role="status">{t('Removes the skill and turns it off for every Bot.')}</p>}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
