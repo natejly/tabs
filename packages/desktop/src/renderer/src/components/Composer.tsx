@@ -9,7 +9,7 @@ import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/transcriptScroll'
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
-import { isModeCycleKey, modeOf, modePatch, nextMode, updateAgentOptimistic, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
+import { isModeCycleKey, modeLabel, modeOf, modePatch, nextMode, updateAgentOptimistic, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
@@ -29,10 +29,11 @@ import { prepareImage } from '../lib/image'
 import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Banner, Button, CrewAvatar, Popover, Tip } from '../ui'
+import { ContextMenu, type MenuEntry } from '../ui/Menu'
 import { ContextBar } from './ContextBar'
-import { ComposerModel } from './ComposerModel'
-import { ComposerMode } from './ComposerMode'
+import { ComposerModel, type ComposerCtl } from './ComposerModel'
+import { ComposerMode, modeItems } from './ComposerMode'
 import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
 
@@ -97,6 +98,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const pageCtx = usePageContext(agentId)
   const wb = useStage()
   const pages = openPages(wb)
+  const plusBtn = useRef<HTMLButtonElement>(null)
+  const modelCtl = useRef<ComposerCtl | null>(null), ctxCtl = useRef<ComposerCtl | null>(null)
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null)
   const [text, setText] = useState(() => getDraft(agentId))
   const [images, setImages] = useState<ImageInput[]>([])
@@ -497,11 +500,6 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That page has no address to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
   const pickRef = useRef(pickPage)
   pickRef.current = pickPage
-  const attachItems: MenuItem[] = [
-    { label: t('Attach files…'), icon: 'file', onSelect: () => fileInput.current?.click() },
-    ...(window.desktop?.pickFolder ? [{ label: t('Folder…'), icon: 'folder' as const, onSelect: () => { void isRemoteServer().then(async (remote) => { if (remote) return setToast('Folders can only be added when the server runs on this computer'); const p = await window.desktop.pickFolder().catch(() => null); if (p) { addToText(folderPathText([p])); area.current?.focus() } }) } }] : []),
-    { label: t('Open pages'), icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
-  ]
   const ready = docs.filter((d) => d.ref)
   const { uploading: docsUploading, failed } = chipState(docs)
   const uploading = docsUploading || preparing > 0
@@ -556,6 +554,21 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   }
 
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+  // The simple message box keeps the chat's controls here; each row says what it is set to now.
+  const simple = settings.composerControls !== 'full'
+  const attachItems: MenuEntry[] = [
+    { label: t('Attach files…'), icon: 'file', onSelect: () => fileInput.current?.click() },
+    ...(window.desktop?.pickFolder ? [{ label: t('Folder…'), icon: 'folder' as const, onSelect: () => { void isRemoteServer().then(async (remote) => { if (remote) return setToast('Folders can only be added when the server runs on this computer'); const p = await window.desktop.pickFolder().catch(() => null); if (p) { addToText(folderPathText([p])); area.current?.focus() } }) } }] : []),
+    ...(!simple || pages.length ? [{ label: t('Open pages'), icon: 'globe' as const, sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) }] : []),
+    ...(simple && !isCrew ? [
+      'sep' as const,
+      { label: t('Mode: {mode}', { mode: modeLabel(mode, plan) }), icon: 'lock' as const, sub: modeItems(mode, plan, mac, (m) => { setMode(m).catch((e) => setError(errText(e))) }, (on) => { setPlan(on).catch((e) => setError(errText(e))) }) },
+      ...(modelCtl.current ? [{ label: t('Model: {model}', { model: modelCtl.current.label }), icon: 'brain' as const, onSelect: () => modelCtl.current?.open() }] : []),
+      ...(ctxCtl.current ? [{ label: t('Context: {used}', { used: ctxCtl.current.label }), icon: 'info' as const, onSelect: () => ctxCtl.current?.open() }] : []),
+    ] : []),
+  ]
+  const plusMenu = pages.length > 0 || (simple && !isCrew)
+  const plusLabel = simple && !isCrew ? t('Attach files, mode and model') : pages.length ? t('Attach') : t('Attach files')
   const stash = useComposerStash({
     mac, glass,
     snapshot: () => { const refs = docs.flatMap((d) => (d.ref ? [d.ref] : [])); return text.trim() || refs.length || images.length ? { text, docs: refs, images, meta: chips } : null },
@@ -607,7 +620,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">{t('Replying will skip the pending card')}</div>}
       {pasted.chips}
       <ComposerShell
-        as="form" barClass="composer-meta" ref={formRef as React.Ref<HTMLElement>} data-toast-clear dragging={dragging}
+        as="form" barClass="composer-meta" ref={formRef as React.Ref<HTMLElement>} data-toast-clear dragging={dragging} inline={simple}
         className={`composer${plan ? ' mode-plan' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
         top={<>
@@ -651,8 +664,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         {lengthErr && <div className="attach-error error-text" role="alert">{lengthErr}</div>}
         </>}
         left={<>
-          <Tip label={pages.length ? t('Attach') : t('Attach files')} side="top"><Button variant="ghost" size="sm" className={`cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? t('Attach') : t('Attach files')} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
-            onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
+          <Tip label={plusLabel} side="top"><Button ref={plusBtn} variant="ghost" size="sm" className={`cshell-icon${glass ? ' g-round' : ''}`} aria-label={plusLabel} aria-haspopup={plusMenu ? 'menu' : undefined} aria-expanded={plusMenu ? !!attachMenu : undefined} disabled={halted}
+            onClick={(e) => { if (!plusMenu) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
           </Button></Tip>
           {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
@@ -661,16 +674,16 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           {stash.button}
         </>}
         right={!isCrew ? <>
-          <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
-          <ComposerModel agentId={agentId} />
-          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+          {(!simple || plan || mode !== modeOf(undefined, settings.autonomy)) && <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />}
+          <ComposerModel agentId={agentId} quiet={simple} anchor={plusBtn} ctl={modelCtl} />
+          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} quiet={simple} ctl={ctxCtl} />}
         </> : undefined}
         send={<>
           {stopShows ? (
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
           <>
-          {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>{t('New request')}</Button></Tip>}
+          {busy && (!simple || hasContent) && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>{t('New request')}</Button></Tip>}
           {busy && devMode && <Tip label={t('Queue for after this turn (Alt+Enter)')} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>{t('Queue')}</Button></Tip>}
           <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : t('Send (Enter)')} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent || !!lengthErr} aria-busy={uploading}
               aria-label={failed ? t('Remove or retry the failed file') : uploading ? t('Uploading attachments') : busy ? t('Send to the running turn') : t('Send')}>

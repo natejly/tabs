@@ -29,6 +29,9 @@ html.glass .cshell.cshell.cshell-glass { gap: 8px; padding: 12px 12px 8px; borde
 html.glass .cshell.cshell.cshell-glass:focus-within { background-color: var(--material-control-hover); }
 html.glass .cshell.cshell.cshell-glass.dragging { border: var(--hairline) solid var(--accent); }
 html.glass .cshell.cshell.cshell-glass textarea { min-height: 52px; font-size: var(--prompt-fs, var(--t-15)); line-height: 22px; padding: 4px; }
+/* The one-line box keeps its own tight padding in glass. */
+html.glass .cshell.cshell.cshell-glass.cshell-inline { gap: 4px 6px; padding: 8px; }
+html.glass .cshell.cshell.cshell-glass.cshell-inline textarea { min-height: 32px; padding: 5px 4px; }
 html.glass .cshell.cshell .cshell-send.g-round:not(#x) { width: 32px; height: 32px; background-color: var(--glass-accent); color: var(--glass-on-accent); }
 html.glass .cshell.cshell .cshell-icon.g-round { border-radius: var(--gr-full); }
 

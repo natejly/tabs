@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Icon } from '../../components/icons'
 import { errText } from '../../api'
 import { useApp } from '../../context'
 import { registerTabKind, type TabViewProps } from '../../lib/tabKinds'
@@ -99,11 +100,9 @@ function IssuesTab({ tab, setTitle }: TabViewProps) {
 export function IssuesLauncher({ agentId }: { agentId?: string }) {
   if (!agentId) return null
   return (
-    <section className="pane-section" aria-label={t('Issues')} data-testid="bot-issues">
-      <h3 className="pane-title">{t('Issues')}</h3>
-      <p className="hint">{t('Issues from GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira, with edits and comments as your own presses.')}</p>
-      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agentId, title: t('Issues') }, { beside: true })}>{t('Open issues')}</Button>
-    </section>
+    <Button variant="ghost" className="pane-row" data-testid="bot-issues" aria-label={t('Open issues')} title={t('Issues from GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira, with edits and comments as your own presses.')} onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agentId, title: t('Issues') }, { beside: true })}>
+      <Icon name="tasks" size={16} /><span className="grow">{t('Issues')}</span><Icon name="chevron" size={14} />
+    </Button>
   )
 }
 

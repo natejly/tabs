@@ -65,8 +65,8 @@ export function usePlacement(floating: RefObject<HTMLElement | null>, anchor: Re
       const el = 'current' in anchor ? anchor.current : null
       const rect = el ? rectOf(el.getBoundingClientRect()) : { left: ax, top: ay, right: ax, bottom: ay }
       if (o.sameWidth && el) f.style.minWidth = `${rect.right - rect.left}px`
-      const r = f.getBoundingClientRect()
-      setP(computePosition({ anchor: rect, w: r.width, h: Math.min(r.height, f.scrollHeight), vw: window.innerWidth, vh: window.innerHeight, side: o.side, align: o.align, offset: el ? o.offset : 0, pad: o.pad }))
+      // the laid-out size: getBoundingClientRect is scaled down while the box is opening, which put a box above its anchor a few px over it
+      setP(computePosition({ anchor: rect, w: f.offsetWidth, h: Math.min(f.offsetHeight, f.scrollHeight), vw: window.innerWidth, vh: window.innerHeight, side: o.side, align: o.align, offset: el ? o.offset : 0, pad: o.pad }))
     }
     run()
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(run) : null
