@@ -1,7 +1,7 @@
 // The owner's own Chrome import, pure half (Electron-free: tests load it directly). Everything here runs in the desktop main process only.
 // A saved password exists as plaintext in main's memory for one fill and nowhere else: never in a return value that crosses IPC, never in a log.
 import { isPublicSuffix, registrableDomain, type ChromeCookie, type OwnerLoginInfo, type OwnerProfile, type OwnerSite, type OwnerSuggest } from '@boathouse/protocol'
-import { PROFILE_RE, WIN_EPOCH_S, decryptValue } from '@boathouse/protocol/chromecrypto'
+import { PROFILE_RE, WIN_EPOCH_S, decryptValue, type CookieKey } from '@boathouse/protocol/chromecrypto'
 import { randomUUID } from 'node:crypto'
 import { isWebUrl } from '../shared/webUrl'
 import { favoriteTitle, looksLikeUrl } from '../shared/siteName'
@@ -57,7 +57,7 @@ export function cookieToDetails(c: ChromeCookie, nowS: number): Details | null {
 }
 
 /** Cookie rows (decrypted by the caller) to the owner's import. `skipped` counts what could not be read (a v11 value, a changed key). */
-export function cookiesFromRows(rows: Row[], key: Buffer, dbVersion: number, nowS: number): { cookies: ChromeCookie[]; skipped: number } {
+export function cookiesFromRows(rows: Row[], key: CookieKey, dbVersion: number, nowS: number): { cookies: ChromeCookie[]; skipped: number } {
   const cookies: ChromeCookie[] = []
   let skipped = 0
   for (const r of rows) {
@@ -75,7 +75,7 @@ export function cookiesFromRows(rows: Row[], key: Buffer, dbVersion: number, now
 }
 
 /** Saved logins from `Login Data` rows. Never-save entries, blank passwords, non-web origins and ones that cannot be decrypted are dropped; one account per origin and username. */
-export function loginsFromRows(rows: Row[], key: Buffer): OwnerLogin[] {
+export function loginsFromRows(rows: Row[], key: CookieKey): OwnerLogin[] {
   const out = new Map<string, OwnerLogin>()
   for (const r of rows) {
     const origin = str(r.origin_url, 2000)

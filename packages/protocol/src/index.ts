@@ -1437,8 +1437,10 @@ export interface ProviderUpdateState { checks: boolean; auto: boolean; checkedAt
 export type DesktopUpdatePhase = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'manual' | 'error'
 export interface DesktopUpdateStatus {
   phase: DesktopUpdatePhase; version: string; channel: UpdateChannel; next?: string; percent?: number; checkedAt?: number; error?: string
-  /** Why this copy cannot update itself: not a packaged build, no feed token, or the other track holds the newer build. */
-  manual?: 'unpackaged' | 'no-token' | 'track'
+  /** Why this copy cannot update itself: not a packaged build, no feed token, or the other track holds the newer build, or a Linux copy (updated from its source folder). */
+  manual?: 'unpackaged' | 'no-token' | 'track' | 'linux'
+  /** Linux: the command that gets the newer build. */
+  how?: string
 }
 export interface CliCommandStatus { /** This build has the command inside it. */ available: boolean; /** The launcher runs on the system's Node, and none is on PATH. */ needsNode: boolean; installed: boolean; current: boolean; path: string; onPath: boolean; shadowedBy?: string; foreign?: boolean }
 export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
@@ -2349,6 +2351,8 @@ export interface LocalWhisperStatus {
   binary: string | null
   /** Homebrew found (install button possible) */
   brew: boolean
+  /** Linux: Install downloads whisper.cpp itself, no package manager. */
+  direct?: boolean
   /** chosen model id, default 'base.en' */
   model: string
   /** binary && chosen model file present */
@@ -2733,9 +2737,11 @@ export interface DesktopApi {
     /** Browsers found on this Mac that can be imported from. */
     sources(): Promise<OwnerSource[]>
     profiles(source?: BrowserSourceId): Promise<OwnerProfile[]>
-    run(profile: string, want: OwnerWant, source?: BrowserSourceId, into?: string): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
+    run(profile: string, want: OwnerWant, source?: BrowserSourceId, into?: string): Promise<{ ok: true; counts: OwnerCounts; skipped: number; note?: string } | { ok: false; error: string }>
     onProgress(cb: (step: keyof OwnerWant) => void): () => void
     status(): Promise<OwnerCounts & { importedAt: number }>
+    /** Linux without a system keyring: imported data is only lightly protected on disk. */
+    weakStorage?(): Promise<boolean>
     removeAll(): Promise<void>
     passwords: { list(): Promise<OwnerLoginInfo[]>; remove(id: string): Promise<void>; removeAll(): Promise<void> }
     /** The saved logins that match the page in this Browser tab (main reads the address itself). */

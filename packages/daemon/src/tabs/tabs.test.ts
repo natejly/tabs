@@ -9,7 +9,7 @@ import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
 import { localChecks } from './misc.js'
 import { pick } from './project.js'
-import { pair, serverLaunch, tailscaleIp } from './serve.js'
+import { appCommand, pair, serverLaunch, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
 import { answerJson } from './thread.js'
 import { logLine, runLine, waitText, workflow } from './workflow.js'
@@ -143,4 +143,15 @@ test('a run line says what it waits on, and a journal line carries the answer re
   assert.match(waitText({ status: 'failed', error: 'boom' }), /boom/)
   assert.match(runLine({ id: 'abcdef1234', workflow: 'w', version: '1', status: 'done', tags: [], startedAt: 1, updatedAt: 1 }), /^abcdef12  done/)
   assert.match(logLine({ id: 'x', runId: 'r', name: 'n', kind: 'ask', state: 'ok', value: 'yes', at: 1, data: { reason: 'why' } }), /\(reason: why\)/)
+})
+
+test('how a terminal reaches the desktop app: the installed app on Linux, nothing without a screen', () => {
+  const x = { DISPLAY: ':0' }
+  assert.deepEqual(appCommand('boathouse://code/a/b', 'linux', x, '/h', () => true), { cmd: '/h/.local/opt/Tabs/tabs', args: ['boathouse://code/a/b'] })
+  assert.deepEqual(appCommand(undefined, 'linux', { ...x, TABS_APP: '/opt/t/tabs' }, '/h', () => true), { cmd: '/opt/t/tabs', args: [] })
+  assert.equal(appCommand(undefined, 'linux', x, '/h', () => false), undefined)
+  assert.deepEqual(appCommand('boathouse://x', 'linux', x, '/h', () => false), { cmd: 'xdg-open', args: ['boathouse://x'] })
+  assert.equal(appCommand('boathouse://x', 'linux', {}, '/h', () => true), undefined)
+  assert.deepEqual(appCommand(undefined, 'darwin', {}, '/h'), { cmd: 'open', args: ['-a', 'Tabs'] })
+  assert.deepEqual(appCommand('boathouse://x', 'darwin', {}, '/h'), { cmd: 'open', args: ['boathouse://x'] })
 })

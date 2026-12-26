@@ -21,8 +21,10 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   const [want, setWant] = useState<OwnerWant>({ ...DEFAULT_WANT })
   const [phase, setPhase] = useState<'pick' | 'run' | 'done'>('pick')
   const [at, setAt] = useState<keyof OwnerWant | null>(null)
-  const [res, setRes] = useState<{ counts: OwnerCounts; skipped: number; want: OwnerWant } | null>(null)
+  const [res, setRes] = useState<{ counts: OwnerCounts; skipped: number; note?: string; want: OwnerWant } | null>(null)
   const [err, setErr] = useState('')
+  const [weak, setWeak] = useState(false) // Linux with no keyring: warn, and leave passwords unticked
+  useEffect(() => { void api?.weakStorage?.().then((w) => { setWeak(w); if (w) setWant((x) => ({ ...x, passwords: false })) }).catch(() => {}) }, [api])
   const web = useWebProfiles()
   const [into, setInto] = useState('default') // the Browser profile the cookies go to; a named profile gets cookies only
   useEffect(() => {
@@ -47,7 +49,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
     setPhase('run'); setErr(''); setAt(steps[0]?.key ?? null)
     const r = await api.run(profile, eff, source, named ? into : undefined).catch((e) => ({ ok: false as const, error: String(e?.message ?? e) }))
     if (!r.ok) { setErr(r.error); setPhase('pick'); return }
-    setRes({ counts: r.counts, skipped: r.skipped, want: { ...eff } })
+    setRes({ counts: r.counts, skipped: r.skipped, note: r.note, want: { ...eff } })
     setPhase('done'); onImported?.(r.counts)
   }
   const title = phase === 'run' ? `Importing from ${name}` : phase === 'done' ? `Imported from ${name}` : inline ? 'Bring your browser' : `Bring your ${name} into Tabs`
@@ -87,6 +89,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             </div>
             <p className="cis-note">{STAYS_LOCAL}</p>
             <p className="cis-note">{sourceNote(cur ?? { id: 'chrome', name: 'Chrome', engine: 'chromium' })}</p>
+            {weak && <Banner kind="warn">{t('This computer has no system keyring, so what you import is only lightly protected on disk: other programs running as you could read it.')}</Banner>}
             <div className="cis-act"><Button type="button" onClick={onClose} size="sm">{inline ? t('Skip for now') : t('Cancel')}</Button><Button type="button" disabled={!steps.length} onClick={() => void go()} variant="primary" size="sm">{t('Import')}</Button></div>
           </>
         )}
@@ -103,6 +106,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
           <>
             <div className="cis-tiles">{tiles(res.counts, res.want).map((t) => <div key={t.l}><strong>{t.n}</strong><span>{t.l}</span></div>)}</div>
             <p className="cis-line" role="status">{doneLine(res.counts, res.want)}</p>
+            {res.note && <Banner kind="warn">{res.note}</Banner>}
             {res.skipped > 0 && <p className="cis-note">{t('{v0} cookies could not be read.', { v0: res.skipped.toLocaleString(localeTag()) })}</p>}
             <p className="cis-note">{t('Remove it any time in {browser}. Your {name} profile is not touched.', { browser: SETTINGS_PATHS.browser, name })}</p>
             <div className="cis-act">

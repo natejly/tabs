@@ -1,4 +1,4 @@
-import { app, session, webContents, type BrowserWindow, type WebContents } from 'electron'
+import { app, safeStorage, session, webContents, type BrowserWindow, type WebContents } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { browserSource, registrableDomain, type BrowserSourceId, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
@@ -84,7 +84,8 @@ const e2eRoot = resolveChromeRoot()
 const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never asks the real Keychain
 /** The browser a caller named (default Chrome); anything else is refused. */
 const sourceOf = (v: unknown): BrowserSourceId => { const s = v === undefined || v === null ? browserSource('chrome') : browserSource(v); if (!s) throw new Error('That browser cannot be imported from.'); return s.id }
-const readOpts = (source: BrowserSourceId) => { const root = sourceRoot(source, e2eRoot); return { source, ...(root ? { root } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password' } : {}) } }
+const readOpts = (source: BrowserSourceId) => { const root = sourceRoot(source, e2eRoot); return { source, ...(root ? { root } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password', secret: async () => ({ state: 'found' as const, secret: 'fixture-keychain-password' }) } : {}) } }
+const CANNOT_PROTECT = process.platform === 'linux' ? 'This computer cannot protect imported data (no system keyring), so nothing was imported.' : 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.'
 
 export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => BrowserWindow | null): void {
   const handle: IpcHandle = (channel, fn) => rawHandle(channel, async (...a) => { await ensure(); return fn(...a) })
@@ -106,13 +107,15 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   onGuestHanded((id, on) => { if (on) void handedOver(webContents.fromId(id), afDeps) })
   handle('chromeOwner:sources', () => (process.env.BOATHOUSE_E2E === '1' ? (e2eRoot && existsSync(e2eRoot) ? [{ id: 'chrome' as const, name: 'Chrome', engine: 'chromium' as const }] : []) : installedSources())) // e2e: only the fixture Chrome
   handle('chromeOwner:profiles', (source?: unknown) => { const id = sourceOf(source); return readProfiles(sourceRoot(id, e2eRoot) ?? rootOf(browserSource(id)!), id) })
+  // Linux with no keyring: Electron seals with a fixed key, so what is kept is only lightly protected, and the owner is told before importing.
+  handle('chromeOwner:weakStorage', () => process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')
   handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
   handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>, sourceArg?: unknown, into?: unknown) => {
     const named = isNamedProfileId(into) && profileKnown(into) ? sessionOfProfile(into) : null // a chosen Browser profile gets the cookies only: they sit in that profile's own session, and are cleared with it (Settings > Browser > Profiles)
     const w: OwnerWant = { cookies: !!want?.cookies, passwords: !!want?.passwords, bookmarks: !!want?.bookmarks, history: !!want?.history }
     if (named) { w.passwords = false; w.bookmarks = false; w.history = false }
     if (!Object.values(w).some(Boolean)) return { ok: false, error: 'Choose something to import.' }
-    if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
+    if (!sealOk) return { ok: false, error: CANNOT_PROTECT }
     try {
       const source = sourceOf(sourceArg)
       const read = await readChrome(String(profile), w, readOpts(source), (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
@@ -142,7 +145,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
       await save(s)
       const n = counts(s)
       console.log(`[desktop] chrome import: ${importSummary(n, w)}${read.failed.length ? ` (could not read: ${read.failed.join(', ')})` : ''}`) // counts only
-      return { ok: true, counts: n, skipped: read.skippedCookies, ...(read.failed.length ? { failed: read.failed } : {}) }
+      return { ok: true, counts: n, skipped: read.skippedCookies, ...(read.note ? { note: read.note } : {}), ...(read.failed.length ? { failed: read.failed } : {}) }
     } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
   })
   handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); await save({ ...emptyStore(), autofill: s.autofill, history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported
@@ -175,12 +178,13 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
     const wc = guest(g)
     const pageUrl = wc?.getURL() ?? ''
     if (!wc || !siteHost(pageUrl)) return { ok: false, error: 'Tabs cannot bring a sign-in for this page.' }
-    if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
+    if (!sealOk) return { ok: false, error: CANNOT_PROTECT }
     try {
       // ponytail: the whole cookie and password tables are read and decrypted in main, then all but this site's are dropped unread; a SQL filter would read less.
       const source = sourceOf(sourceArg)
       const read = await readChrome(String(profile), { cookies: true, passwords: browserSource(source)!.engine === 'chromium', bookmarks: false, history: false }, readOpts(source))
       const mine = forSite(pageUrl, read.cookies, read.logins)
+      if (read.note && !mine.cookies.length && !mine.logins.length) return { ok: false, error: read.note }
       const s = load()
       let cookies = 0
       for (const c of mine.cookies) {

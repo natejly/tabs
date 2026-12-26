@@ -306,9 +306,9 @@ export function ResumeSetting() {
   )
 }
 
-type ServiceState = { supported: boolean; why?: string; installed: boolean; running: boolean }
+type ServiceState = { supported: boolean; why?: string; installed: boolean; running: boolean; note?: string }
 
-/** P28: the server as a login-start background service, so quitting the app keeps runs going. Off by default; needs a node-run server (macOS). */
+/** P28: the server as a login-start background service, so quitting the app keeps runs going. Off by default. */
 export function ServiceSetting() {
   const [st, setSt] = useState<ServiceState | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -322,6 +322,7 @@ export function ServiceSetting() {
         <>
           <Switch label={t('Keep running after quit')} checked={st.installed} disabled={!st.supported || busy} onChange={(on) => run(req<ServiceState>('PUT', '/api/recovery/service', { installed: on }))} />
           {st.installed && <Button size="sm" disabled={busy} onClick={() => run(req<ServiceState>('POST', '/api/recovery/service/restart', {}))}>{t('Restart service')}</Button>}
+          {st.note && <p className="hint">{st.note}</p>}
           {err && <span className="error-text"> {err}</span>}
         </>
       )}

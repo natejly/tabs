@@ -12,7 +12,7 @@ import { BotTabsOn } from '../boathouse-browser/BotTabsOn'
 import { ChromeImportSheet } from './ChromeImportSheet'
 import { ProfilesBlock } from './ProfilesBlock'
 import { CopyLoginsSheet } from './CopyLoginsSheet'
-import { fmt, STAYS_LOCAL } from './ownerLib'
+import { fmt, LINUX, STAYS_LOCAL } from './ownerLib'
 import { useOwnerData } from './OwnerImport'
 import './chromeimport.css'
 import { Button } from '../../ui'
@@ -167,7 +167,7 @@ export function BrowserSettings() {
       <ProfilesBlock />
       <div className="bset-block">
         <h3>{t('Import from Chrome')}</h3>
-        <p className="hint">{t('Brings your own Chrome browsing into Tabs. Bots never get it: it stays on this Mac, in this app. macOS will ask for Keychain access to Chrome’s data (cookies and passwords).')}</p>
+        <p className="hint">{LINUX ? t('Brings your own browsing into Tabs. Bots never get it: it stays on this computer, in this app. Your system keyring may ask to be unlocked (cookies and passwords).') : t('Brings your own Chrome browsing into Tabs. Bots never get it: it stays on this Mac, in this app. macOS will ask for Keychain access to Chrome’s data (cookies and passwords).')}</p>
         {d.imported && s ? (
           <>
             <div className="bset-tiles">
@@ -198,7 +198,7 @@ export function BrowserSettings() {
       </div>
       <div className="bset-block" data-setting="general.browser-history">
         <h3>{t('Browsing history')}</h3>
-        <p className="hint">{s && s.history > 0 ? `${fmt(s.history)} pages kept on this Mac, used for address suggestions.` : t('0 pages. Pages you visit here are kept on this Mac for address suggestions.')}</p>
+        <p className="hint">{s && s.history > 0 ? `${fmt(s.history)} pages kept on this computer, used for address suggestions.` : t('0 pages. Pages you visit here are kept on this computer for address suggestions.')}</p>
         <div className="bset-act"><Button type="button" disabled={!s || s.history === 0} onClick={() => void d.clearHistory()} size="sm">{t('Clear browsing history')}</Button></div>
       </div>
       {window.desktop?.downloads && (
