@@ -2660,6 +2660,7 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 .canvas-point-chip { height: 26px; padding: 0 var(--s-3); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-full); background: transparent; color: var(--text); font-size: var(--t-13); }
 .canvas-point-chip:hover { background: var(--surface-hover); }
 .canvas-point-btn { gap: var(--s-1); font-weight: 400; }
+.lib-widget { position: absolute; inset: 0; box-sizing: border-box; background: var(--surface); padding: var(--s-3); overflow: hidden; font-size: var(--t-13); color: var(--text-2); text-align: left; white-space: pre-line; overflow-wrap: anywhere; }
 .canvas-point-host { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .canvas-point-layer .ui-btn.canvas-point-add { flex: none; width: 32px; height: 32px; padding: 0; border: var(--hairline) solid var(--border-strong); border-radius: 50%; }
 .canvas-notes { position: absolute; top: var(--s-2); left: var(--s-2); bottom: var(--s-2); width: min(320px, calc(100% - 2 * var(--s-2))); display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); min-height: 0; }
