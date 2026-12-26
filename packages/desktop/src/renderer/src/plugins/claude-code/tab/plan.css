@@ -6,6 +6,7 @@
 .ct-plan-head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: var(--t-13); }
 .ct-plan-head > strong { flex: 1; min-width: 0; font-weight: 500; }
 .ct-plan-body { position: relative; min-width: 0; max-height: 416px; overflow: hidden; font-size: var(--t-13); line-height: var(--lh-2); overflow-wrap: anywhere; }
+.ct-plan-body.ct-text { font-size: var(--t-13); line-height: var(--lh-2); } /* the body is also a .ct-text (15px in the lane): a card keeps the UI size whichever sheet loads last */
 .ct-plan-body.full { max-height: none; overflow: visible; }
 .ct-plan-body .md { background: transparent; padding: 0; }
 .ct-plan-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: linear-gradient(to top, var(--surface), transparent); pointer-events: none; } /* a flat fade into the card colour, no hue */

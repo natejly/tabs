@@ -37,7 +37,7 @@
 }
 .ct-lane { width: 100%; max-width: 736px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .ct-empty, .ct-folded { margin: 0; font-size: var(--t-12); color: var(--text-3); }
-.ct-text { font-size: var(--t-13); line-height: var(--lh-2); min-width: 0; overflow-wrap: anywhere; padding: 2px var(--s-1); }
+.ct-text { font-size: var(--t-15); line-height: var(--lh-3); min-width: 0; /* the reading step (15/22), as a Bot chat: 13 read small beside the 15px message box */ overflow-wrap: anywhere; padding: 2px var(--s-1); }
 .ct-text .md { background: transparent; padding: 0; }
 .ct-link { text-decoration: underline dotted; text-underline-offset: 2px; }
 .ct-open.ct-open { display: inline; text-decoration: underline; text-underline-offset: 2px; color: var(--link); height: auto; min-height: 0; padding: 0; font: inherit; white-space: normal; text-align: start; vertical-align: baseline; overflow-wrap: anywhere; }
@@ -46,7 +46,7 @@
 
 /* Owner messages: the only filled shapes */
 .ct-owner { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.ct-bubble { max-width: 80%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--radius-bubble); background: var(--surface-2); color: var(--text); font-size: var(--t-13); line-height: var(--lh-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-bubble { max-width: 80%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--radius-bubble); background: var(--surface-2); color: var(--text); font-size: var(--t-15); line-height: var(--lh-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ct-bubble.queued { color: var(--label-2); }
 .ct-bubble.cmd { font-family: var(--mono); font-size: var(--t-12); }
 .ct-owner-meta.failed { color: var(--bad); }
@@ -106,7 +106,7 @@
 .ct-chip > svg { flex: none; }
 .ct-perm-short { display: none; }
 .ct-err { font-size: var(--t-12); }
-.ct-botsent { margin: 0; padding: 0 var(--s-1); font-size: var(--t-13); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.ct-botsent { margin: 0; padding: 0 var(--s-1); font-size: var(--t-15); line-height: var(--lh-3); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .ct-botsent strong { font-weight: 500; color: var(--text); }
 
 /* Handoff: links to the other session, the Continue on dialog, the turn-row fork */

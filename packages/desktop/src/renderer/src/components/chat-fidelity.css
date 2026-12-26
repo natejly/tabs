@@ -29,6 +29,11 @@
 /* crew prose: the sender name sits 12px in, so the reply text starts at the same x and 2px under it (the .md surface padding would add 16px across and 12px down) */
 .chat.crew-view .transcript:not(.bubbles) .sender-body .assistant > .md { padding: 2px 0 0 var(--s-3); }
 .chat .assistant { font-size: var(--t-15); line-height: 22px; }
+/* Reading measure: a reply's prose wraps at about 72 characters however wide the column is (Chat width Wide or Full). Only text blocks are capped: tables, code, math, cards, embeds and canvases keep the column,
+   and so does a text block that holds one. A registered length, so 72ch resolves once against the reply's own 15px and a heading ends where the paragraphs do. */
+@property --read-w { syntax: '<length>'; inherits: true; initial-value: 648px; }
+.chat .assistant { --read-w: 72ch; }
+.chat .assistant .md > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6):not(:has(.codeblock, .md-table, .katex-display, img, video, iframe, canvas)) { max-width: var(--read-w); }
 
 /* Bot turns as bubbles (the default): raised surface, no border, radius 16. A run of bubbles from one sender sits 2px apart with 4px corners where they join; the last one is a full 16. */
 .chat .transcript.bubbles .bub-agent .assistant { padding: 8px 12px; font-size: var(--t-15); line-height: 22px; border: 0; border-radius: 16px; background: var(--surface); color: var(--text); overflow-wrap: anywhere; }
