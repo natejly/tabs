@@ -58,12 +58,35 @@ The Bot's browser in the running app against local pages, driven by a scripted m
 
 - Before, text sent to a tab nobody had clicked was dropped, so every field of the long form stayed empty. Fixed: if the field saw no input, it is clicked and the text is sent once more.
 - Before, a re-rendering button could never be clicked, and a web component was refused as covered.
-- The one "after" miss is the download: the file stayed "waiting for the owner" after the test allowed it. The old code does the same when that page runs alone, and both finished it in some runs. Not explained.
+- The one "after" miss is the download: the file stayed "waiting for the owner" after the test allowed it. Cause and fix: pausing does not stop a small file, so it could finish before the owner answered, and the finish was only listened for after the Allow. The finish is now listened for from the start, the bytes wait in a holding folder, and only an Allow moves them where the Bot can read them. The download page alone, 10 downloads each: 5 saved before, 10 after; 10 denied left no file.
 - The hidden-text page: before, the model saw text at opacity 0, off screen, at size 0 and white on white. After, none of it.
 
 ## Models
 
 The browser tool is the app's own tool, so it works with every engine; no model or tool version setting was changed. Adopting Anthropic's toolsets would be Claude-only and a larger change.
+
+## The Bot's own computer (box screen tool)
+
+Read from the code; no container or VM was started, so none of this ran on a real screen.
+
+Already in place: 1280x800 screen and picture, so x and y match one to one; all the click kinds, drag with a path, scroll with modifiers, key chords, hold, wait, zoom into a region; a screenshot and a "what changed" note after each action; only the newest two screenshots stay in history; typed text is kept out of the audit log; password fields are refused.
+
+Fixed now (tested with fakes):
+
+- The mouse pointer was not in the picture. It is now; change detection uses a second picture without it.
+- `xdotool type` ran with no locale, where it is known to refuse non-ASCII text. It now runs with `C.UTF-8`. Not reproduced here.
+- A screenshot asked for with `max_width` was smaller than the screen while clicks stayed in screen pixels, and nothing said so. The result now says what to multiply by.
+
+Left, ranked:
+
+1. No batching: each action is one model turn.
+2. A drag jumps from start to end with no steps between; pages that use drag and drop may not see it.
+3. The settle wait is a fixed 0.4 s, not "until the screen stops changing".
+4. Page maps from older steps stay in history; only screenshots are trimmed.
+5. `expect`, `evidence` and `label` go to the audit log as written, so a model could repeat a typed secret there.
+6. `wait` and `mouse_move` return no picture.
+
+The Mac desktop helper in `packages/daemon` (the owner's computer, a different tool) was not reviewed.
 
 ## What is left, ranked
 
@@ -71,7 +94,6 @@ The browser tool is the app's own tool, so it works with every engine; no model 
 2. A classifier over page text for injected instructions; the phrase list is easy to evade.
 3. Offer `browser_toolset_20260801` / `computer_toolset_20260801` to Claude models and compare on the same tasks.
 4. Per-site memory (what worked last time on this site).
-5. The download that stays "waiting" after Allow.
-6. `zoom` for the Bot browser, and a screenshot attached after a click on pages the tree cannot describe.
-7. `fill` for coding sessions' browser tools.
-8. Run the box computer tool on the same kind of pages; it was not exercised here.
+5. `zoom` for the Bot browser, and a screenshot attached after a click on pages the tree cannot describe.
+6. `fill` for coding sessions' browser tools.
+7. Run the box computer tool on the same kind of pages, on a real box; it was not exercised here.
