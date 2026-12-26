@@ -584,3 +584,13 @@ test('prepare: Enter and Space gestures consult the focus probe; the stricter of
     assert.deepEqual(seen, [])
   } finally { probes.targetKind = o.t; probes.focusKind = o.f; s.cleanup() }
 })
+
+test('the picture the model sees has the pointer; change detection uses the one without; a small picture says how to click in it', async () => {
+  const asked: { maxWidth?: number; pointer?: boolean }[] = []
+  const { sb } = fake({ screenshot: async (_i: string, o?: { maxWidth?: number; pointer?: boolean }) => (asked.push({ ...o }), { jpegBase64: 'QUJD', width: o?.maxWidth ?? 1280, height: 10 }) })
+  const { c } = setup(sb)
+  const out = await tool.run({ action: 'screenshot', max_width: 640 }, c) as string
+  assert.deepEqual(asked, [{ maxWidth: 640, pointer: true }, { maxWidth: 320 }])
+  assert.match(out, /coordinates are screen pixels \(1280x800\), so multiply positions in this picture by 2\./)
+  assert.doesNotMatch(await tool.run({ action: 'screenshot' }, c) as string, /multiply/)
+})

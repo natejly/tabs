@@ -108,3 +108,15 @@ test('ensure: on an isolated box the Terminal listener is started as box after b
   assert.deepEqual(calls.at(-1), ['exec', '-u', 'box', 'box-a', 'box-term-listen'])
   assert.ok(!setup().calls.some((c) => c.includes('box-term-listen')))
 })
+
+test('typing gets a UTF-8 locale; the pointer is drawn only when asked', async () => {
+  const calls: string[][] = []
+  const d = createDockerDisplay({ box: { exec: async () => ({ output: '', exitCode: 0 }), state: async () => 'running' as const, isolated: async () => false }, run: async (args: string[]) => (calls.push(args), { code: 0, stdout: 'QUJD', stderr: '', combined: '' }), name: () => 'box-a' })
+  await d.input('a', { type: 'type', text: 'héllo ✓' })
+  assert.deepEqual(calls.at(-1)!.slice(2, 6), ['env', 'DISPLAY=:1', 'LANG=C.UTF-8', 'xdotool'])
+  assert.equal(calls.at(-1)!.at(-1), 'héllo ✓')
+  await d.screenshot('a', { pointer: true })
+  assert.match(calls.at(-1)!.join(' '), /scrot -o -p "\$f"/)
+  await d.screenshot('a')
+  assert.match(calls.at(-1)!.join(' '), /scrot -o "\$f"/)
+})
