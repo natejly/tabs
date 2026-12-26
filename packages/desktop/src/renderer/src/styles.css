@@ -1589,6 +1589,8 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-row-control > select, .set-row-control > .ui-combo, .set-row-control > .ui-select:only-child { flex: 1; min-width: 0; width: auto; }
 .set-row-control > :is(select, .ui-select) { min-width: var(--set-select-w); max-width: var(--set-select-w-wide); }
 .set-row-control:where(:has(> :is(select, .ui-select):only-child)) { width: var(--set-select-w-wide); max-width: 100%; } /* one width for every dropdown, so a card has one left edge */
+.set-row-control:has(> .ui-select + .ui-select) { flex-direction: column; align-items: stretch; } /* two dropdowns: one under the other, each as wide as the rest */
+.set-row-control > .ui-select:has(+ .ui-select), .set-row-control > .ui-select + .ui-select { width: 100%; }
 .set-row-control > input[type='range'] { width: var(--set-slider-w); } /* equal select widths down a column; max: else a long option name sets the auto column's max-content and the control spills past the card */
 .set-row-control > .btn, .set-row-control > .ui-switch, .set-row-control > .ui-btn { flex: none; }
 .set-row-control:not(:has(select, input, .ui-combo, > .ui-select:only-child, .ui-seg, .seg, .model-select)) { width: auto; }
