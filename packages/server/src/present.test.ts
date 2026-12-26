@@ -94,3 +94,15 @@ test('Content and other field values keep line breaks; only the cap differs by l
   assert.match(p.warning!, /Showing first 2000 of 2500/)
   assert.equal(sanitizePresentation({ title: 'a\nb', summary: 's\nt', fields: [] }).title, 'a b')
 })
+
+test('an edit reads as a diff, and a long old side does not push the new one off the card', () => {
+  for (const input of [{ path: 'a.ts', old: 'x = 1\ny = 2', new: 'x = 3' }, { file_path: 'a.ts', old_string: 'x = 1\ny = 2', new_string: 'x = 3' }]) {
+    const p = sanitizePresentation(fallbackPresentation('box_edit_file', input))
+    assert.equal(p.fields?.find((f) => f.label === 'Change')?.value, '- x = 1\n- y = 2\n+ x = 3')
+    assert.ok(!p.fields?.some((f) => /^(Old|New)/.test(f.label)))
+    assert.equal(p.warning, undefined)
+  }
+  const long = sanitizePresentation(fallbackPresentation('box_edit_file', { path: 'a', old: 'o'.repeat(5000), new: 'the replacement' }))
+  assert.match(long.fields!.find((f) => f.label === 'Change')!.value, /more characters\)\n\+ the replacement$/)
+  assert.match(long.warning!, /too long to show whole/)
+})
