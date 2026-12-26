@@ -120,8 +120,7 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const target: Target = want ? (() => { try { return delegateTarget(ctx, repo, want) } catch (e) { throw new Error(`Not started: ${errMsg(e)}`) } })() : { kind: 'here' }
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
-  // ponytail: a count of helpers, not a spend budget; upgrade path: charge each helper's cost to the parent's budget
-  // The limits are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
+  // The limits count helpers. They are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
   const pending = starting.get(parent.id) ?? 0
   if (kids(ctx, parent.id).length + pending >= LIMIT.total) throw new Error(`Not started: this session has already started ${LIMIT.total} helpers, the most it may. The owner can start more work themselves.`)
   const live = liveKids(ctx, parent.id) + pending

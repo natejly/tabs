@@ -41,28 +41,21 @@ test('H1: pricing table', () => {
   assert.equal(estimateUsd('claude-cli:claude-unlisted', t), 0)
 })
 
-test('H1: caps refuse before the call, usage is recorded, routines stay active, other Bots unaffected', async () => {
+test('H1: usage is recorded per Bot and source, and no amount spent stops a call', async () => {
   const inner = new MeteredClaude()
   const { ctx, cleanup } = makeCtx(inner)
   try {
     const a = ctx.agents.ensureMain()
     const b = ctx.agents.create({ name: 'B' })
     const routine = ctx.scheduler.create(a.id, { name: 'r', prompt: 'p', cron: '0 9 * * *' })
-    ctx.settings.put({ budget: { dailyUsdPerBot: 5, dailyUsdTotal: 20 } }, 'owner')
 
     await ctx.claude.stream(sonnet(a.id), h.handlers)
-    await ctx.claude.stream(sonnet(a.id, 'routine'), h.handlers) // $6 spent by A, still allowed (check is before the call)
+    await ctx.claude.stream(sonnet(a.id, 'routine'), h.handlers) // $6 spent by A
     assert.equal(inner.calls, 2)
-    await assert.rejects(ctx.claude.stream(sonnet(a.id), h.handlers), {
-      message: 'Daily spend limit reached ($6.00 of $5.00). Raise it in Settings > Usage > Spending limits or wait until tomorrow.',
-    })
-    assert.equal(inner.calls, 2) // refused before reaching the model
-    assert.equal(ctx.scheduler.get(routine.id)!.paused, false) // A12: a refusal pauses no routine
-    assert.equal(ctx.usage.isPaused(a.id), true)
-    assert.equal(ctx.usage.isPaused(b.id), false)
-    assert.ok(ctx.audit.list().some((e) => e.kind === 'budget_refusal' && e.agentId === a.id))
+    assert.equal(ctx.scheduler.get(routine.id)!.paused, false)
+    assert.equal(ctx.usage.isPaused(a.id), false)
 
-    await ctx.claude.stream(sonnet(b.id), h.handlers) // Bot B still fine
+    await ctx.claude.stream(sonnet(b.id), h.handlers)
     assert.equal(inner.calls, 3)
 
     const rep = ctx.usage.report(7)
@@ -72,15 +65,12 @@ test('H1: caps refuse before the call, usage is recorded, routines stay active, 
     assert.deepEqual(rows.map((r) => r.source).sort(), ['routine', 'user'])
     assert.equal(rows.find((r) => r.source === 'user')!.inputTokens, 1_000_000)
 
-    // reviewer + prewarm are metered and capped too
+    // reviewer + prewarm are metered too
     await ctx.claude.review({ model: 'openai:gpt-6-luna', system: '', user: '', schema: {}, agentId: b.id })
     await ctx.claude.prewarm!(sonnet(b.id, 'prewarm'))
     const brows = ctx.usage.report(1).rows.filter((r) => r.agentId === b.id)
     assert.ok(brows.some((r) => r.source === 'reviewer' && Math.abs(r.usd - 0.1) < 1e-9))
     assert.ok(brows.some((r) => r.source === 'prewarm' && Math.abs(r.usd - 2.5) < 1e-9)) // cache write 1.25x
-    await assert.rejects(ctx.claude.review({ model: 'openai:gpt-6-luna', system: '', user: '', schema: {}, agentId: a.id }), /Daily spend limit/)
-    ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')
-    await assert.rejects(ctx.claude.prewarm!(sonnet(b.id, 'prewarm')), /\$\d+\.\d\d of \$1\.00/)
   } finally {
     cleanup()
   }
@@ -93,23 +83,24 @@ test('H1: the day rolls over by settings.timezone', async () => {
     const t0 = Date.parse('2026-03-10T23:30:00Z')
     const t1 = Date.parse('2026-03-11T00:30:00Z')
     assert.equal(dayOf(t0, 'UTC'), '2026-03-10')
-    ctx.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'UTC' }, 'owner')
+    ctx.settings.put({ timezone: 'UTC' }, 'owner')
     ctx.usage.now = () => t0
     await ctx.claude.stream(sonnet(a.id), h.handlers)
-    await assert.rejects(ctx.claude.stream(sonnet(a.id), h.handlers), /Daily spend limit/)
-    ctx.usage.now = () => t1 // new UTC day -> allowed again, and the pause flag no longer applies
-    assert.equal(ctx.usage.isPaused(a.id), false)
-    await ctx.claude.stream(sonnet(a.id), h.handlers)
+    ctx.usage.pause(a.id)
+    assert.deepEqual([ctx.usage.spentToday().total, ctx.usage.isPaused(a.id)], [3, true])
+    ctx.usage.now = () => t1 // new UTC day: the count starts again and the pause flag no longer applies
+    assert.deepEqual([ctx.usage.spentToday().total, ctx.usage.isPaused(a.id)], [0, false])
 
-    // Auckland (UTC+13 in March): t0 and t1 are the same local day, so the cap still holds across the UTC boundary.
+    // Auckland (UTC+13 in March): t0 and t1 are the same local day, so the count goes on across the UTC boundary.
     const { ctx: c2, cleanup: clean2 } = makeCtx(new MeteredClaude())
     try {
       const a2 = c2.agents.ensureMain()
-      c2.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'Pacific/Auckland' }, 'owner')
+      c2.settings.put({ timezone: 'Pacific/Auckland' }, 'owner')
       c2.usage.now = () => t0
       await c2.claude.stream(sonnet(a2.id), h.handlers)
       c2.usage.now = () => t1
-      await assert.rejects(c2.claude.stream(sonnet(a2.id), h.handlers), /Daily spend limit/)
+      await c2.claude.stream(sonnet(a2.id), h.handlers)
+      assert.equal(c2.usage.spentToday().perBot[a2.id], 6)
     } finally {
       clean2()
     }
@@ -188,7 +179,7 @@ test('H7 + H6 + H11: kill switch over HTTP, audit rows without secrets, credenti
     assert.ok(page2.length > 0 && !page2.some((e) => page1.some((p) => p.id === e.id)))
 
     // usage endpoint + prewarm route exist
-    assert.equal(((await (await call('GET', '/api/usage?days=7')).json()) as { budget: { dailyUsdTotal: number } }).budget.dailyUsdTotal, 20)
+    assert.equal(((await (await call('GET', '/api/usage?days=7')).json()) as { budget: { dailyUsdTotal: number } }).budget.dailyUsdTotal, 0) // sent as 0 (no limit) for phones that still read it
     assert.equal((await call('POST', `/api/agents/${main.id}/prewarm`)).status, 200)
     // proactivity accepted; invalid rejected
     const pro = { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '09:00', end: '21:00' }, digestTime: null }

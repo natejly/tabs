@@ -43,7 +43,7 @@ test('auto-review rule limits', () => {
 })
 
 import {
-  budgetBar, formatActiveHours, formatCountdown, formatRelative, formatTime12, formatTokens, formatUsd, intervalLabel,
+  formatActiveHours, formatCountdown, formatRelative, formatTime12, formatTokens, formatUsd, intervalLabel,
   isValidHHMM, spendLabel, summarizeUsage,
 } from '../renderer/src/lib/format'
 import {
@@ -101,19 +101,6 @@ test('formatUsd / formatTokens / intervalLabel', () => {
   assert.equal(intervalLabel(60), 'Every hour')
   assert.equal(intervalLabel(15), 'Every 15 minutes')
   assert.equal(intervalLabel(90), 'Every 90 minutes')
-})
-
-test('budgetBar levels and edge cases', () => {
-  assert.deepEqual(budgetBar(1, 5), { pct: 20, level: 'ok', label: '$1.00 of $5.00' })
-  assert.equal(budgetBar(3.75, 5).level, 'warn')
-  assert.equal(budgetBar(3.7, 5).level, 'ok')
-  assert.equal(budgetBar(5, 5).level, 'bad')
-  assert.equal(budgetBar(9, 5).pct, 100)
-  assert.equal(budgetBar(-1, 5).pct, 0)
-  const none = budgetBar(2, 0)
-  assert.equal(none.pct, 0)
-  assert.equal(none.level, 'ok')
-  assert.match(none.label, /no cap/)
 })
 
 test('groupEntries groups only consecutive tool calls', () => {

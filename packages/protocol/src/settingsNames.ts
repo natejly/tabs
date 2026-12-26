@@ -17,7 +17,6 @@ export const SETTINGS_WHERE = {
   models: ['models'],
   connect: ['models', 'Connect'],
   claudePlan: ['models', 'Claude plan'],
-  spending: ['usage', 'Spending limits'],
   codingAgents: ['coding', 'Coding engine'],
   safety: ['safety'],
   stopAll: ['safety', 'Stop everything'],
@@ -51,5 +50,5 @@ const where = (k: SettingsPlace): string => {
   return `Settings > ${SETTINGS_PAGE_LABELS[page]}${section ? ` > ${section}` : ''}${dev ? ' (Dev mode)' : ''}`
 }
 
-/** "Settings > Usage > Spending limits" and so on, ready to drop into a sentence. */
+/** "Settings > Models > Connect" and so on, ready to drop into a sentence. */
 export const SETTINGS_PATHS = Object.fromEntries((Object.keys(SETTINGS_WHERE) as SettingsPlace[]).map((k) => [k, where(k)])) as Record<SettingsPlace, string>

@@ -29,7 +29,7 @@ test('coding start box: environment picker names the computer, disables offline 
   const put: unknown[] = []
   await page.evaluate(() => { localStorage.removeItem('boathouse.newtab.coding') })
   await stubEngines(page)
-  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [{ id: 'alpha', label: 'alpha-app', path: '/srv/alpha-app', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' } }))
+  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [{ id: 'alpha', label: 'alpha-app', path: '/srv/alpha-app', base: 'origin/main' }], idleCloseMin: 30, auth: 'cli' } }))
   await stubApi(page, /^\/api\/claude-code\/machines$/, () => ({ json: MACHINES }))
   await stubApi(page, /^\/api\/claude-code\/machine$/, ({ body }) => { put.push(body); return { json: { ok: true } } })
   await page.reload(); await page.locator('.rail').waitFor()

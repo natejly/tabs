@@ -25,7 +25,7 @@ const session = (agentId: string, over: Record<string, unknown> = {}) => ({
   id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Add greeting', prompt: 'p', source: 'agent', sdkSessionId: 'sdk-1', state: 'running', live: true,
   files: [], costUsd: 0.12, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: Date.now() - 60_000, ...over,
 })
-const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
+const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], idleCloseMin: 30, auth: 'cli', interactive: true }
 const card = (id: string, over: Record<string, unknown>) => ({ sessionId: 's1', title: 'Add greeting', repo: 'repo', state: 'running', live: true, files: [], filesCount: 0, costUsd: 0.12, turns: 2, startedAt: Date.now() - 60_000, ...over, _id: id })
 
 async function load(page: Page, env: { throwaway: string; url: string; token: string }, bodies: Record<string, unknown>[], sess: Record<string, unknown>[] = []) {

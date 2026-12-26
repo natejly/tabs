@@ -332,13 +332,13 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     assert.equal(calls[0]!.url, `https://ntfy.sh/${ph.topic}`)
     assert.deepEqual([h.Title, calls[0]!.init.body, h.Priority, h.Click], ['Tabs', 'Check Tabs', '4', 'boathouse://chat/a1?entry=e1'])
 
-    // finished jobs ping once; routine chatter, streaming, and held text stay quiet; spend-limit errors ping
+    // finished jobs ping once; routine chatter, streaming, and held text stay quiet; limit errors ping
     pub(text('t1', { streaming: true }))
     pub(text('t1', { held: true }))
     pub(text('t2', { proactive: undefined }))
     pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
     pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
-    pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Daily spend limit reached' } })
+    pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Rate limit reached' } })
     await new Promise((r) => setTimeout(r, 20))
     assert.equal(calls.length, 3)
     assert.ok(calls.slice(1).every((c) => (c.init.headers as Record<string, string>).Priority === undefined && c.init.body === 'Check Tabs'))

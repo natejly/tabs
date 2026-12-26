@@ -206,13 +206,11 @@ describe('wired failure paths', { concurrency: 1 }, () => {
     } finally { cleanup() }
   })
 
-  test('a failed heartbeat is recorded as a soft wake failure; the spend-limit stop is not', async () => {
+  test('a failed heartbeat is recorded as a soft wake failure', async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try {
       const agent = ctx.agents.ensureMain()
       const loop = (msg: string) => ({ runConversation: async () => { throw new Error(msg) } }) as never
-      await runHeartbeat(ctx, loop('Daily spend limit reached'), agent, new AbortController().signal, 'test')
-      assert.equal(recentErrors().length, 0)
       await runHeartbeat(ctx, loop('provider down'), agent, new AbortController().signal, 'test')
       const r = recentErrors()[0]!
       assert.deepEqual([r.level, r.surface, r.botId, r.msg], ['soft', 'wake', agent.id, 'provider down'])

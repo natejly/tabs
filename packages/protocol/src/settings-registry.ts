@@ -303,18 +303,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.providers', 'Connect', 'models', { kw: ['anthropic', 'openai', 'providers', 'sign in'], was: ['Providers'] }),
   e('models.local-backend', 'Server for local models', 'models', { kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend', 'Models on this Mac'] }),
 
-  // Usage (the Usage page: spend and spending caps)
+  // Usage (the Usage page: what was spent, never a limit on it)
   e('usage.details', 'Usage', 'usage', { cond: true, kw: ['usage details', 'usage', 'range', 'today', 'daily spend', 'spend by bot', 'where it goes', 'spend by model', 'paid with', 'chart', 'cost', 'tokens', 'breakdown'], was: ['Range', 'Today', 'Daily spend', 'Spend by Bot', 'Where it goes', 'Spend by model', 'Paid with'] }),
-  e('usage.cap-per-bot', 'Daily limit, each Bot', 'usage', { key: 'budget.dailyUsdPerBot', kw: ['daily cap', 'limit', 'budget'], was: ['Limits', 'Per Bot (USD)'] }),
-  e('usage.cap-total', 'Daily limit, all Bots', 'usage', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'], was: ['All Bots (USD)', 'Spending caps'] }),
-  e('usage.cap-provider', 'Per provider caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perProvider' }),
-  e('usage.cap-feature', 'Per feature caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perFeature' }),
   e('usage.model-prices', 'Model prices', 'usage', { cond: true, key: 'usageConfig.priceOverrides', kw: ['price', 'cost', 'per million', 'set price', 'unpriced', 'override', 'alias', 'map', 'merge', 'rename model', 'counts as'], was: ['Model aliases', 'Model prices and names'] }),
   e('usage.model-filter', 'Model filter', 'usage', { cond: true, key: 'usageConfig.filter', kw: ['include', 'exclude', 'hide model', 'filter'] }),
   e('usage.retention', 'Usage history kept', 'usage', { cond: true, key: 'usageConfig.retentionDays', kw: ['retention', 'days', 'history', 'forever', 'unlimited'] }),
   e('usage.sources', 'Limits from another service', 'usage', { key: 'usageSources.enabled', kw: ['quota', 'http', 'hub', 'cliproxyapi', 'cliproxy', 'limits', 'accounts', 'bearer', 'source'], was: ['Outside quota sources'] }),
   e('usage.reset-credits', 'Show saved plan resets', 'usage', { key: 'usageSources.resetCredits', kw: ['reset', 'credit', 'use reset', 'claude', 'codex', 'banked', 'redeem', 'limits'], was: ['Reset credits'] }),
-  e('usage.hard-stop', 'Stop at the limit', 'usage', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Secret providers (Safety > Secret providers)
   e('safety.secret-providers', '1Password accounts', 'safety', { kw: ['secret', 'secrets', 'provider', '1password', 'op', 'onepassword', 'service account', 'connect', 'vault', 'reference', 'op://', 'unverified'] }),
@@ -442,7 +437,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 /** Settings that were removed: not rows, but search still answers for them and says where the choice went. Stored values keep working. */
 export interface RemovedSetting { label: string; was: string[]; where: string }
 export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
-  { label: 'Agent loop and crew limits, coding session limits', was: ['max steps', 'rounds', 'subagent', 'parallel subagents', 'job stall', 'cost cap', 'bot-started chats', 'bot-to-bot', 'per hour', 'budget per session', 'idle sessions', 'silent session', 'minutes per turn', 'concurrent sessions'], where: 'Removed: these limits are fixed in code' },
+  { label: 'Spending limits', was: ['spending', 'daily limit', 'daily cap', 'limit', 'limits', 'budget', 'cost cap', 'spending caps', 'per provider caps', 'per feature caps', 'budget per session', 'hard stop', 'stop at the limit', 'all bots (usd)', 'per bot (usd)'], where: 'Removed: Bots never stop because of money. Usage shows what was spent' },
+  { label: 'Agent loop and crew limits, coding session limits', was: ['max steps', 'rounds', 'subagent', 'parallel subagents', 'job stall', 'bot-started chats', 'bot-to-bot', 'per hour', 'idle sessions', 'silent session', 'minutes per turn', 'concurrent sessions'], where: 'Removed: these limits are fixed in code' },
   { label: 'Corner radius, message bubbles', was: ['corner radius', 'radius', 'round', 'sharp', 'message bubbles', 'bubbles'], where: 'Removed: one fixed look' },
   { label: 'Show Bot edits in documents', was: ['doc diffs', 'document diffs', 'bot edits', 'changes'], where: 'Removed: always on, every edit has Undo' },
   { label: 'Describe your style', was: ['style prompt', 'custom style', 'dashboard style prompt'], where: 'Removed: tell the Bot in chat' },

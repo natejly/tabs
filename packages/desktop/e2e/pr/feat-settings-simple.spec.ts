@@ -81,21 +81,21 @@ test('a Bot setting that moved onto the Bot saves to the same place', async ({ p
   await page.locator('[data-setting="autonomy.standing"]').getByRole('button', { name: /^Remove/ }).click()
   await expect.poll(async () => (await agents()).find((a) => a.id === bot.id)?.allowTools ?? []).toEqual([])
   // routines and memory are tabs of the same editor
-  for (const t of ['Routines', 'Memory', 'Spending']) {
+  for (const t of ['Routines', 'Memory']) {
     await page.getByRole('tab', { name: t, exact: true }).click()
     await expect(page.getByRole('tab', { name: t, exact: true })).toHaveAttribute('aria-selected', 'true')
   }
-  await expect(page.locator('[data-setting="usage.cap-per-bot"]')).toHaveCount(0) // shown read-only; the limit itself is on Usage
+  await expect(page.getByRole('tab', { name: 'Spending', exact: true })).toHaveCount(0) // spending limits were removed
 })
 
-test('the daily limit still saves the same budget fields, now from Usage', async ({ page, env }) => {
-  const budget = async () => ((await (await fetch(`${env.url}/api/settings`, { headers: headers(env) })).json()) as { budget: { dailyUsdTotal: number; dailyUsdPerBot: number; hardStop: boolean } }).budget
+test('spending limits are gone: Usage has none, and an older app that still sends them is not refused', async ({ page, env }) => {
+  const r = await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: headers(env), body: JSON.stringify({ budget: { dailyUsdTotal: 25, dailyUsdPerBot: 5, hardStop: true } }) })
+  expect(r.status).toBe(200)
+  expect(Object.keys(((await (await fetch(`${env.url}/api/settings`, { headers: headers(env) })).json()) as { budget: object }).budget)).toEqual(['ntfy'])
   await openSettings(page)
   await openSettingsPage(page, 'usage')
-  await page.getByRole('combobox', { name: 'Daily limit, all Bots' }).selectOption('25')
-  await expect.poll(async () => (await budget()).dailyUsdTotal).toBe(25)
-  await page.getByRole('combobox', { name: 'Daily limit, all Bots' }).selectOption('0')
-  await expect.poll(async () => (await budget()).dailyUsdTotal).toBe(0)
+  await expect(page.getByRole('combobox', { name: /Daily limit/ })).toHaveCount(0)
+  await expect((await search(page, 'daily limit')).getByRole('note').first()).toContainText('never stop because of money')
 })
 
 test('at 900px the page list still works as the nav, and below 760px it is a select', async ({ page, env, size }) => {
@@ -109,7 +109,7 @@ test('at 900px the page list still works as the nav, and below 760px it is a sel
   await setMainSize(env.app, page, 700, 700)
   await expect(page.getByLabel('Settings page', { exact: true })).toBeVisible()
   await page.getByLabel('Settings page', { exact: true }).selectOption({ label: 'Usage' })
-  await expect(page.locator('.settings-page').getByRole('heading', { name: 'Spending' })).toBeVisible()
+  await expect(page.locator('.settings-page').getByRole('heading', { name: 'By Bot' })).toBeVisible()
   await setMainSize(env.app, page, size.width, size.height)
 })
 
@@ -153,7 +153,7 @@ test('screenshots of every page', async ({ page, env, theme }) => {
   await setMainSize(env.app, page, 1440, 900)
   await openSettings(page)
   await (await search(page, 'search memories')).getByRole('option').filter({ hasText: 'On each Bot' }).click()
-  for (const tab of ['General', 'Memory', 'Routines', 'Spending']) {
+  for (const tab of ['General', 'Memory', 'Routines']) {
     await page.locator('#bot-editor').getByRole('tab', { name: tab, exact: true }).click()
     await page.waitForTimeout(900)
     await page.screenshot({ path: join(dir!, `bot-editor-${tab.toLowerCase()}-1440-${theme}.png`) })

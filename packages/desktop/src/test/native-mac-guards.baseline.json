@@ -167,7 +167,6 @@
   "pages/SettingsContext.tsx": 3,
   "pages/SettingsPlugins.tsx": 1,
   "pages/SettingsSafety.tsx": 3,
-  "pages/SettingsSpending.tsx": 1,
   "plugins/SchemaSettings.tsx": 1,
   "plugins/backup/BackupView.tsx": 5,
   "plugins/boathouse-browser/HandOffSheet.tsx": 1,

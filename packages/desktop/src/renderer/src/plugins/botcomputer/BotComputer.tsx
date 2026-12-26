@@ -8,7 +8,7 @@ import { t } from '../../../../shared/i18n'
 import './botcomputer.css'
 
 const LEVELS: { value: Autonomy; label: string }[] = [{ value: 'report', get label() { return t('Report only') } }, { value: 'workspace', get label() { return t('Act in its computer') } }, { value: 'full', get label() { return t('Full (gated)') } }]
-const PAUSE: Record<string, string> = { usd: 'its daily dollar limit', minutes: 'its daily computer time', disk: 'its disk limit' }
+const PAUSE: Record<string, string> = { minutes: 'its daily computer time', disk: 'its disk limit' }
 
 /** The Bot's computer, re-read every 5 s, and one busy action at a time. */
 function useBotComputer(agentId: string | undefined, toast: (m: string) => void) {
@@ -35,7 +35,7 @@ export function BotComputer({ agentId }: { agentId?: string }) {
   const pct = Math.min(100, Math.round((st.diskMb / Math.max(1, st.quotaMb)) * 100))
   const num = (label: string, value: number, key: string, unit: string) => (
     <Field label={label}>{(id) => (<>
-      <input id={id} className="input bc-num" type="number" min={0} step={key === 'dailyUsd' ? 0.5 : 10} defaultValue={value} key={`${key}-${value}`} aria-label={label}
+      <input id={id} className="input bc-num" type="number" min={0} step={10} defaultValue={value} key={`${key}-${value}`} aria-label={label}
         onBlur={(e) => { const n = Number(e.currentTarget.value); if (Number.isFinite(n) && n !== value) void act(key, () => saveComputer(agentId, { [key]: n }), 'Saved') }} />
       <span className="hint">{unit}</span></>
     )}</Field>
@@ -68,7 +68,6 @@ export function BotComputer({ agentId }: { agentId?: string }) {
         <SegmentedControl label={t('Autonomy')} value={s.autonomy} options={LEVELS} onChange={(v) => void act('autonomy', () => saveComputer(agentId, { autonomy: v }), 'Saved')} />
         <p className="hint">{d.levels[s.autonomy].says}</p>
         <p className="hint">{t('Risky actions always wait for you, however long it takes: pushing to main, sending a message, deleting outside its computer, spending money and using your accounts.')}</p>
-        {num('Daily dollar limit', s.dailyUsd, 'dailyUsd', s.dailyUsd === 0 ? `Off. ${st.spentUsd ? `$${st.spentUsd.toFixed(2)} so far today.` : 'The Settings limit still applies.'}` : `$${st.spentUsd.toFixed(2)} so far today`)}
         {num('Daily computer time (minutes)', s.dailyMinutes, 'dailyMinutes', `${st.minutesToday} used today`)}
       </div>
 

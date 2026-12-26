@@ -36,7 +36,7 @@ test('Models: Connect before the defaults; no Routines or spending. Routines are
   expect(heads.findIndex((h) => h.startsWith('Connect')), heads.join(' | ')).toBeGreaterThanOrEqual(0)
   expect(heads.findIndex((h) => h.startsWith('Connect'))).toBeLessThan(heads.findIndex((h) => h === 'Defaults'))
   await expect(s.getByRole('heading', { name: /Routines/ })).toHaveCount(0)
-  await expect(s.getByRole('heading', { name: 'Spending' })).toHaveCount(0) // the daily limits are on Usage
+  await expect(s.getByRole('heading', { name: 'Spending' })).toHaveCount(0)
   await openBotSettings(page, 'routines')
   await expect(page.getByTestId('bot-settings').getByRole('heading', { name: /Routines/ }).first()).toBeVisible()
   await expect(page.getByTestId('bot-settings').getByRole('combobox', { name: 'Main model', exact: true })).toHaveCount(0)

@@ -12,7 +12,7 @@ import { macHost } from '../../../shared/platformWords'
 import type { BotTab, SettingsPage } from '../lib/nav'
 import { msg, t } from '../../../shared/i18n'
 
-const BOT_TAB_LABEL: Record<string, string> = { model: msg('Model'), permissions: msg('Permissions'), memory: msg('Memory'), routines: msg('Routines'), spending: msg('Spending'), computer: msg('Computer') }
+const BOT_TAB_LABEL: Record<string, string> = { model: msg('Model'), permissions: msg('Permissions'), memory: msg('Memory'), routines: msg('Routines'), computer: msg('Computer') }
 /** Section names, in the words the page list uses. */
 export const PAGE_LABELS: Record<SettingsPage, string> = SETTINGS_PAGE_LABELS
 /** Where a row lives, for the results list: a page, or "On each Bot › <tab>". */

@@ -31,14 +31,13 @@ import { AddRoutine } from './AddRoutine'
 import { RoutineList } from './Lists'
 import { RecoveryPanel } from './Recovery'
 import { Sec } from '../pages/common'
-import { formatUsd } from '../lib/format'
 import { botApps } from '../lib/plugins'
 import type { BotTab } from '../lib/nav'
 import type { AppRow } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
 import { t as tr } from '../../../shared/i18n'
 
-const TAB_LABEL: Record<BotTab, string> = { general: 'General', proactivity: 'Proactivity', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer', context: 'Context' }
+const TAB_LABEL: Record<BotTab, string> = { general: 'General', proactivity: 'Proactivity', memory: 'Memory', routines: 'Routines', computer: 'Computer', context: 'Context' }
 const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love', watching: 'Watching' }
 /** The status word per mood; the preview card reads "Idle · Ready". */
 const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love', watching: 'Watching a task' }
@@ -149,22 +148,6 @@ function BotApps({ agentId }: { agentId: string }) {
         <Checkbox key={r.id} checked={r.usedBy.includes(agentId)} onChange={(v) => void toggle(r, v)} label={<>{r.name}{r.state !== 'ready' && <span className="hint"> {t('(needs setup)')}</span>}{!r.enabledGlobally && <span className="hint"> {t('(off for the whole app)')}</span>}</>} />
       ))}
     </fieldset>
-  )
-}
-
-/** This Bot's day: the daily limit that applies to it (set in Settings > Models), and what it has spent today. */
-function BotSpending({ agentId }: { agentId: string }) {
-  const { settings } = useApp()
-  const [today, setToday] = useState<number | null>(null)
-  useEffect(() => { api.usage(1).then((d) => setToday(d.today.perBot?.[agentId] ?? 0)).catch(() => {}) }, [agentId])
-  const cap = settings.budget.dailyUsdPerBot
-  return (
-    <div className="stack gap">
-      <div className="row gap"><span className="grow item-title">{t('Today')}</span><span className="tnum">{today === null ? '' : formatUsd(today)}</span></div>
-      <div className="row gap">
-        <span className="grow stack"><span className="item-title">{t('Daily limit')}</span><span className="hint">{t('{v0} It is the same for every Bot and is changed in {spending}.', { v0: cap > 0 ? `${formatUsd(cap)} a day for every Bot.` : 'No limit.', spending: SETTINGS_PATHS.spending })}</span></span>
-      </div>
-    </div>
   )
 }
 
@@ -412,7 +395,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
       }
     >
       <form id="bot-editor" className="stack gap-4 ed" style={{ '--ed': tint } as CSSProperties} onSubmit={submit}>
-        <Tabs label={t('Bot sections')} value={tab} onChange={setTab} tabs={(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'spending', 'computer'] as const) : []), ...(devMode && existing ? (['context'] as const) : [])] as const).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
+        <Tabs label={t('Bot sections')} value={tab} onChange={setTab} tabs={(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'computer'] as const) : []), ...(devMode && existing ? (['context'] as const) : [])] as const).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
 
         {tab === 'general' && (
           <>
@@ -583,7 +566,6 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
           </>
         )}
 
-        {tab === 'spending' && existing && <BotSpending agentId={existing.id} />}
 
         {tab === 'computer' && existing && <BotComputers agentId={existing.id} />}
 

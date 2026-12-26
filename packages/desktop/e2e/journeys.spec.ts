@@ -223,7 +223,7 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   await page.keyboard.press('Escape')
 })
 
-test('journey 5: settings, no bubbles row, dev budget, google permissions, backup', async ({ page, env }, info) => {
+test('journey 5: settings, no bubbles row, no spending limits, google permissions, backup', async ({ page, env }, info) => {
   const shot = shooter(page, 'settings', info)
   execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES('acct1', NULL, '${JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', drive: 'read' } })}')`])
   await page.reload()
@@ -243,12 +243,11 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByRole('tab', { name: 'Agent tuning' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
-  // Daily caps live on Usage (Agent loop does not duplicate them)
+  // Usage has no spending limits
   await page.getByRole('tab', { name: 'Usage', exact: true }).click()
-  const cap = page.getByRole('combobox', { name: 'Daily limit, all Bots' })
-  await cap.selectOption('5')
-  await expect(cap).toHaveValue('5')
-  await shot('limits-capped')
+  await expect(page.getByRole('heading', { name: 'By Bot' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: /Daily limit/ })).toHaveCount(0)
+  await shot('usage')
   await openSettingsPage(page, 'General')
   await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
   // Google account permissions

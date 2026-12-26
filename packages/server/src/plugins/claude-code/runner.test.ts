@@ -641,7 +641,6 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   assert.equal(o.permissionMode, 'default')
   assert.equal(o.includePartialMessages, true) // token streaming: the tab shows the turn's text as it comes
   assert.equal(o.includeHookEvents, true) // hook runs are reported (a failing hook is noted)
-  assert.ok(!('maxBudgetUsd' in o), 'no per-session cap unless the owner sets one')
   assert.equal(o.cwd, x.root)
   assert.equal(o.model, 'claude-opus-4-1')
   assert.deepEqual(o.settingSources, ['project', 'local'])
@@ -866,51 +865,20 @@ t('a steer closes the approval it interrupted: card skipped, session leaves Need
   assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Skipped: Bash (you steered)'))
 })
 
-// ---- budget hard stop ----
-// A plan session is $0, so the budget gate only trips on a metered model: give this one the $3 per 1M input price it had.
-const overspend = (x: H, source = 'claude-code') => { priceModel(x.ctx, 'claude-sonnet-4-5', 3, 15); return x.ctx.usage.record({ agentId: x.agentId, source, model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } // ~$30
-const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')
-
-t('budget: a reached claude-code feature limit refuses start and resume; no SDK query, no record, audited', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
-  const id = await x.start()
-  await idle(x, id)
-  assert.equal(x.fakes.length, 1)
-  overspend(x)
-  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings > Usage > Spending limits/.test((e as Error).message)
-  await assert.rejects(x.start(), refused)
-  assert.equal(sessions(x.ctx).list().length, 1, 'no record left behind')
-  await stop(x.ctx, id)
-  await assert.rejects(resume(x.ctx, id), refused)
-  assert.equal(x.fakes.length, 1, 'the SDK was never invoked again')
-  assert.equal(x.get(id).state, 'stopped')
-  const r = budgetRefusals(x)
-  assert.equal(r.length, 2)
-  assert.ok(r.every((e) => e.agentId === x.agentId && e.data.scope === 'feature' && e.data.key === 'feature:claude-code' && e.data.source === 'claude-code'))
-})
-
-t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } }, 'owner')
-  overspend(x, 'user')
-  await assert.rejects(x.start(), (e: { status?: number }) => e.status === 429)
-  assert.equal(x.fakes.length, 0)
-  assert.equal(budgetRefusals(x)[0]!.data.scope, 'total')
-})
-
-t('budget: hardStop off or under the limit starts normally', [[init(), done()], [init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } }, 'owner')
+// ---- money never stops a session ----
+t('spending limits are gone: old limits in the settings, long exceeded, refuse no start and no resume', [[init(), done()], [init(), done()], [init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { hardStop: true, dailyUsdTotal: 1, dailyUsdPerBot: 1, perFeature: { 'claude-code': 1 } } } as never, 'owner')
+  priceModel(x.ctx, 'claude-sonnet-4-5', 3, 15)
+  x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+  assert.ok(x.ctx.usage.spentToday().total > 1)
   const a = await x.start()
   await idle(x, a)
-  overspend(x) // ~$30 of $50: under
-  const b = await x.start()
-  await idle(x, b)
-  overspend(x) // over
-  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
   await stop(x.ctx, a)
-  await stop(x.ctx, b) // one live session per worktree: these two share the folder
+  sessions(x.ctx).put({ ...x.get(a), costUsd: 30, cc: { maxBudgetUsd: 2 } } as never) // an older version stored a cap with the session
   await resume(x.ctx, a)
-  assert.equal(x.fakes.length, 3)
-  assert.equal(budgetRefusals(x).length, 0)
+  await waitFor(() => x.fakes.length === 2)
+  assert.equal('maxBudgetUsd' in (x.fakes[1]!.options as object), false)
+  assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 0)
 })
 
 // ---- interactive (tmux pty) sessions: Claude Code hooks are the handshake ----

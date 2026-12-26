@@ -157,9 +157,6 @@ interface Live {
   /** The session ran under the owner's CLI login: its tokens are plan usage, not API dollars. Never set for other engines. */
   plan?: boolean
   done: boolean
-  /** Cost of the earlier processes of this crash-restart chain, and of this one: a restart's budget is the cap minus what the chain already spent. */
-  carried?: number
-  procCost?: number
   /** Started with allowDangerouslySkipPermissions (a bypass session): only such a process can be switched into bypass live. */
   bypassOk?: true
   /** The engine's `system/init` arrived: before it a steer at `now` has no turn to interrupt, so it is queued instead. */
@@ -754,13 +751,12 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   if (!empty) {
     s.turns += r.num_turns
     s.costUsd = Math.max(s.costUsd, r.total_cost_usd)
-    l.procCost = r.total_cost_usd
     accrue(ctx, l, mu)
   }
   let err: string | undefined
-  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? 'Session budget reached' : r.subtype
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype
   else if (r.is_error) err = r.result
-  const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
+  const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error stays a failure
   if (cut) err = undefined // the result of our own interrupt
   if (err && pinLost(ctx, l, err)) return
   if (!err) delete l.pinned
@@ -1083,7 +1079,7 @@ function freshOnLost(ctx: Ctx, l: Live, err: string): boolean {
   delete s.error
   note(ctx, s, said)
   const extra: Extra = { blocks: [], refs: [], ...start?.extra, tail: `${start?.extra?.tail ?? ''}\n\n${digest}` }
-  try { spawn(ctx, s, words, start?.addDirs, null, extra, (l.carried ?? 0) + (l.procCost ?? 0)) } catch (e) { l.done = false; finish(ctx, l, 'failed', errMsg(e)) }
+  try { spawn(ctx, s, words, start?.addDirs, null, extra) } catch (e) { l.done = false; finish(ctx, l, 'failed', errMsg(e)) }
   return true
 }
 
@@ -1138,7 +1134,7 @@ function pinLost(ctx: Ctx, l: Live, err: string): boolean {
   if (bash) s.bashCtx = bash
   note(ctx, s, 'Claude Code no longer has the point you rewound to, so this continues from the written history.')
   try {
-    spawn(ctx, s, p.first, p.addDirs, p.by, { blocks: [], refs: [], ...p.extra, tail: `${p.extra?.tail ?? ''}\n\n${history}` }, (l.carried ?? 0) + (l.procCost ?? 0))
+    spawn(ctx, s, p.first, p.addDirs, p.by, { blocks: [], refs: [], ...p.extra, tail: `${p.extra?.tail ?? ''}\n\n${history}` })
   } catch (e) { l.done = false; finish(ctx, l, 'failed', errMsg(e)) }
   return true
 }
@@ -1152,7 +1148,7 @@ function awayMachine(ctx: Ctx, s: Rec, err: string): string | undefined {
 
 /**
  * The computer is offline: hold the session as `waiting` (the status line says so; no restart is counted, no row, no failure) and carry on a short settle time after it says hello again.
- * Messages sent meanwhile are held for the new process; Stop ends the wait; after `offlineMaxMs` it fails once. False = the wait is over budget (the caller fails the session).
+ * Messages sent meanwhile are held for the new process; Stop ends the wait; after `offlineMaxMs` it fails once. False = it waited too long (the caller fails the session).
  */
 function waitForMachine(ctx: Ctx, l: Live): boolean {
   const s = l.rec
@@ -1189,7 +1185,6 @@ function restartLive(ctx: Ctx, l: Live, retries: number): void {
   if (s.remote && s.machineId && !ctx.bridge.isOnline(s.machineId)) { if (!waitForMachine(ctx, l)) finish(ctx, l, 'failed', `${machineLabel(ctx, s.machineId)} stayed offline`); return } // gone again: wait, no budget used
   l.done = true
   if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
-  const carried = (l.carried ?? 0) + (l.procCost ?? 0)
   const first = !l.ready && !(l.start?.extra?.goal && goalDelivered(s, l.start.extra.goal.id)) ? l.start : undefined // it never answered: the computer was away, so the start itself was never seen
   try {
     // the same gates as a normal resume: plugin on, not halted, a free slot, memory, one worker per folder
@@ -1199,11 +1194,11 @@ function restartLive(ctx: Ctx, l: Live, retries: number): void {
     if (why) throw new HttpError(409, `Not restarted: ${why}.`)
     const lost = !first && giveBack(s) ? lostWords(s) : [] // sent just before it died: it never saw them
     if (!first) noteCut(ctx, s, 'crash', true)
-    spawn(ctx, s, first?.first ?? withLost(ctx, s, CONTINUE_AFTER_CRASH, lost), first?.addDirs, first ? first.by : null, first?.extra ?? lostExtra(ctx, s, lost), carried)
+    spawn(ctx, s, first?.first ?? withLost(ctx, s, CONTINUE_AFTER_CRASH, lost), first?.addDirs, first ? first.by : null, first?.extra ?? lostExtra(ctx, s, lost))
     if (lost.length && livesOf(ctx).get(s.id)) { resent(s, lost); save(ctx, s) }
   } catch (e) { l.done = false; return finish(ctx, l, 'failed', errMsg(e)) } // a refused restart ends like any other end: task row, MCP host, Bot report
   const nl = livesOf(ctx).get(s.id)
-  if (!nl) { l.done = false; return finish(ctx, l, 'failed', s.error) } // spawn refused it itself (budget, folder, engine): failNow ended the record but not the rest
+  if (!nl) { l.done = false; return finish(ctx, l, 'failed', s.error) } // spawn refused it itself (folder, engine): failNow ended the record but not the rest
   nl.retries = retries
   // A process that stays up for a while is healthy: the next crash starts a fresh count, and the problem is over.
   nl.healthyTimer = setTimeout(() => { if (nl.done || !nl.ready) return; forgetRestarts(s.id); endProblem(ctx, s); save(ctx, s, true) }, timing.healthyMs)
@@ -1389,28 +1384,16 @@ function failNow(ctx: Ctx, s: Rec, msg: string): void {
   setState(ctx, s, 'failed')
 }
 
-/** The budget hard stop, before any SDK query: throws 429 naming the limit; audited like withGuards' refusals. */
-function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
-  const over = ctx.usage.check(s.agentId, { source: 'claude-code', model })
-  if (!over) return
-  ctx.audit.log('budget_refusal', s.agentId, { source: 'claude-code', message: over.message, scope: over.scope, key: over.key })
-  throw new HttpError(429, over.message)
-}
-
-/** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
 /** What rides the owner's next message without showing in their row: carried-in history, then bash-mode output. */
 const ridersOf = (s: Rec): string => [s.nextCtx, ...(s.bashCtx ?? [])].filter(Boolean).map((x) => `\n\n${x}`).join('')
 const takeRiders = (s: Rec): string => { const t = ridersOf(s) + (s.cutOff ? `\n\n${cutNote(s.cutOff)}` : ''); delete s.bashCtx; delete s.nextCtx; delete s.cutOff; return t }
 
-/** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
-function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0, taken?: RemoteProcess): void {
+/** Every start and resume ends here. Throws before touching the SDK or the record's state.
+ *  `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, taken?: RemoteProcess): void {
   const c = config(ctx)
-  const cap = s.cc?.maxBudgetUsd // only the session's own start option; unset or 0 = no cap
-  const budgetLeft = cap ? cap - carried : undefined // a crash restart does not get a fresh cap
-  if (budgetLeft !== undefined && budgetLeft <= 0) return failNow(ctx, s, `Budget of $${cap} reached`)
   const eng = engineFor(s)
   if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, knownEngine(s.engine) ? `The ${engineLabel(s)} engine is not available` : `The ${engineLabel(s)} engine was removed, so this session is read-only. Start a new one on Claude Code or Codex.`)
-  budgetGate(ctx, s, s.model ?? c.model)
   const remote = !!s.remote // runs on another computer: its folder and its `claude` are there, not here
   if (!remote && !fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   try { eng?.admit(ctx, { remote }) } catch (e) { return failNow(ctx, s, errMsg(e)) }
@@ -1421,12 +1404,12 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
   try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) {
-    if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
+    if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
     return failNow(ctx, s, errMsg(e))
   }
   // A worker never holds a GitHub token: its Bash can print it, and the model's history would keep it. The repo's chosen gh login (ghacct.ts) acts only inside the server's own gated calls (code_pr, the Pulls page).
   for (const k of Object.keys(sdkEnv)) if (/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$/i.test(k)) delete sdkEnv[k]
-  if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) { void warmCodeMcpRefs(ctx).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a shared MCP server's secret-provider reference: read it, then start again
+  if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) { void warmCodeMcpRefs(ctx).then(() => spawn(ctx, s, first, addDirs, by, extra, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a shared MCP server's secret-provider reference: read it, then start again
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)
@@ -1465,7 +1448,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const mcpFile = !eng && (owned && Object.keys(owned).length || Object.keys(shared.servers).length) ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
-      permissionMode: 'default', disallowedTools: denyRules(ctx, s), canUseTool: canUseToolFor(ctx, s), includePartialMessages: !eng, ...(!eng ? { includeHookEvents: true, onElicitation: elicitFor(ctx, s) } : {}), ...(budgetLeft !== undefined ? { maxBudgetUsd: budgetLeft } : {}),
+      permissionMode: 'default', disallowedTools: denyRules(ctx, s), canUseTool: canUseToolFor(ctx, s), includePartialMessages: !eng, ...(!eng ? { includeHookEvents: true, onElicitation: elicitFor(ctx, s) } : {}),
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
       ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR) : isolation(useGlobalSetup(ctx))), ...(mcpFile || !eng ? { extraArgs: { ...(mcpFile ? { 'mcp-config': mcpFile } : {}), ...(eng ? {} : { 'replay-user-messages': null }) } } : {}), ...(!mcpFile && Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { ...remoteHooks(ctx, s), ...(taken ? { taken } : {}), onSpawn: (p) => { holder.p = p; if (!taken) trackRemote(ctx, s, p) } }) } : {}),
@@ -1481,7 +1464,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const holder: { p?: RemoteProcess } = {}
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
     if (!eng && !remote) lowerSession(s.id)
-    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(taken ? { ready: true as const } : {}), ...(remote ? { remoteOf: () => holder.p } : {}), ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(taken ? { ready: true as const } : {}), ...(remote ? { remoteOf: () => holder.p } : {}), ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}) }
   }
   if (!taken) delete s.unread
   if (!taken && !l.pty) handed(s, [...(ahead?.q ?? []), ...(by && first && !goal ? [heldOf(first, slashFirst ? { ...by, cmd: true } : by, extra)] : [])]) // the brief of a new session is on its record already
@@ -1620,8 +1603,6 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
       lastFull.set(s.id, h.last_assistant_message)
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
-    const cap = s.cc?.maxBudgetUsd // the SDK path's maxBudgetUsd, checked at each turn's end on Claude Code's own running cost (its status line)
-    if (cap && s.costUsd >= cap) { finish(ctx, l, 'failed', `Budget of $${cap} reached`); return shut(l) }
     if (s.cc?.maxTurns && s.turns >= s.cc.maxTurns) { note(ctx, s, `Reached the limit of ${s.cc.maxTurns} turns; Resume continues it`); finish(ctx, l, 'idle'); return shut(l) }
     turnEnded(ctx, l)
   } else if (ev === 'StopFailure') {
@@ -1757,7 +1738,7 @@ export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.promp
   startBuf.set(rec.id, [])
   try {
     await ensureBrowserMcp(ctx, rec) // spawn is sync and needs the host's url
-    try { spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+    try { spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused: leave no queued record behind
   } finally { drainStart(ctx, rec.id) }
 }
 
@@ -1943,7 +1924,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   if (task) { rec.taskFolder = task.root; rec.taskRepos = task.repos; if (task.extraDirs.length && engine === 'claude-code') rec.cc = { ...rec.cc, addDirs: [...(rec.cc?.addDirs ?? []), ...task.extraDirs] } } // folders outside the project folder are the agent's extra folders
-  // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
+  // A start refused after its worktree was made (a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
   const undoWt = async (): Promise<void> => { if (task && !sessions(ctx).get(id)) await removeTaskRepos({ id, taskFolder: task.root, taskRepos: task.repos }).catch(() => []); if (repo && madeWt && !o.scratch && !sessions(ctx).get(id)) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {}) }
   if (blocking.length) {
     setup.stage('script', `${blocking.join(', ')}: the agent starts when this finishes`)
@@ -2316,7 +2297,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   } finally { drainStart(ctx, id) }
 }
 
-/** The start was refused before a process existed (no folder, no engine, over budget): the owner's words wait for Resume instead of vanishing. */
+/** The start was refused before a process existed (no folder, no engine): the owner's words wait for Resume instead of vanishing. */
 function keepRefused(ctx: Ctx, s: Rec, text: string | undefined, by?: By, extra?: Extra): void {
   if (!text?.trim() || by?.from !== 'owner') return
   hold(ctx, s, by, text.trim(), extra)
@@ -2464,7 +2445,7 @@ export async function adoptSession(ctx: Ctx, id: string): Promise<boolean | void
   clearNotice(s)
   denyWaiting(ctx, s) // an approval card from before the restart: the process asks again through the new query
   try {
-    spawn(ctx, s, '', undefined, null, undefined, 0, p)
+    spawn(ctx, s, '', undefined, null, undefined, p)
   } catch (e) { try { p.kill('SIGKILL') } catch { /* gone */ } return gone(errMsg(e)) }
   const l = livesOf(ctx).get(id)
   if (!l) { try { p.kill('SIGKILL') } catch { /* gone */ } return gone(s.error ?? 'the session could not be taken over') }

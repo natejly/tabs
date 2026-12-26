@@ -1130,16 +1130,19 @@ p('C14', 'cc.maxTurns sets options.maxTurns; on a live terminal the Stop that re
   assert.ok(x.notes(t).includes('Reached the limit of 1 turns; Resume continues it'))
 })
 
-p('C15', 'cc.maxBudgetUsd sets options.maxBudgetUsd; on a live terminal a StatusLine cost at the cap fails the session at the next Stop', HOLD, async (x) => {
-  const id = await x.start({ cc: { maxBudgetUsd: 2 } })
-  assert.equal(x.opts(id).maxBudgetUsd, 2)
+p('C15', 'an old cc.maxBudgetUsd is accepted and dropped: no process gets it, and a live terminal goes on whatever the StatusLine says it cost', HOLD, async (x) => {
+  const cc = { maxBudgetUsd: 2, maxTurns: 9 } as never
+  const id = await x.start({ cc })
+  assert.equal('maxBudgetUsd' in x.opts(id), false)
+  assert.deepEqual(x.get(id).cc, { maxTurns: 9 })
   x.live(true)
-  const t = await x.start({ prompt: 'Second', cc: { maxBudgetUsd: 2 } })
+  const t = await x.start({ prompt: 'Second', cc })
   x.pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
-  x.pty().hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 2.5 } } })
+  x.pty().hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 250 } } })
   x.pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'spent it' })
-  await waitFor(() => x.get(t).state === 'failed')
-  assert.match(x.get(t).error!, /^Budget of \$2 reached/)
+  await waitFor(() => x.get(t).costUsd === 250)
+  assert.equal(x.get(t).live, true)
+  assert.notEqual(x.get(t).state, 'failed')
 })
 
 p('C16', 'an append system prompt is added to Claude Code\'s own preset', HOLD, async (x) => {

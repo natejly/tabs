@@ -35,7 +35,7 @@ test('coding start box: another computer offers Claude Code, Codex and Cursor fr
   test.setTimeout(120_000)
   await page.evaluate(() => { localStorage.removeItem('boathouse.newtab.coding') })
   await stubEngines(page)
-  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [{ id: 'alpha', label: 'alpha-app', path: '/srv/alpha-app', base: 'origin/main' }, { id: 'beta', label: 'mac-app', path: '/Users/nate/mac-app', base: 'origin/main', machineId: 'mac' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' } }))
+  await stubApi(page, /^\/api\/claude-code\/config$/, () => ({ json: { repos: [{ id: 'alpha', label: 'alpha-app', path: '/srv/alpha-app', base: 'origin/main' }, { id: 'beta', label: 'mac-app', path: '/Users/nate/mac-app', base: 'origin/main', machineId: 'mac' }], idleCloseMin: 30, auth: 'cli' } }))
   await stubApi(page, /^\/api\/claude-code\/machines$/, () => ({ json: MACHINES }))
   await stubApi(page, /^\/api\/claude-code\/machine$/, () => ({ json: { ok: true } }))
   await page.reload(); await page.locator('.rail').waitFor()

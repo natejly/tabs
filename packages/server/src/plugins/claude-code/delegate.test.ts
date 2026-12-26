@@ -287,12 +287,12 @@ t('rule 5: task_send cannot resume a helper past the live cap', async (x) => {
 t('a start refused after its worktree was made leaves no worktree or branch behind', async (x) => {
   const count = (): number => g(x.repo, 'worktree', 'list').split('\n').length
   const before = count(), branches = g(x.repo, 'branch', '--list')
-  const orig = x.ctx.usage.check
-  x.ctx.usage.check = (() => ({ message: 'Over budget', scope: 'bot', key: 'k' })) as never // the budget gate runs at spawn, after the worktree exists
+  const get = x.ctx.settings.get.bind(x.ctx.settings)
+  x.ctx.settings.get = () => Object.defineProperty({ ...get() }, 'disabledSkills', { get() { throw new Error('No start today') } }) // read by the start itself, after the worktree exists
   try {
     const r = await x.call('delegate_task', { task: 'x' })
-    assert.equal(r.isError, true); assert.match(r.text, /Over budget/)
-  } finally { x.ctx.usage.check = orig }
+    assert.equal(r.isError, true); assert.match(r.text, /No start today/)
+  } finally { x.ctx.settings.get = get }
   assert.equal(count(), before); assert.equal(g(x.repo, 'branch', '--list'), branches)
   assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0)
 })

@@ -29,14 +29,11 @@ test('delete memory: removes at once and Undo puts it back', async ({ page, env 
   await expect(page.getByText('likes tea')).toHaveCount(0)
 })
 
-test('Usage: no Budget section, Limits present, hard-stop switch autosaves', async ({ page, env }) => {
+test('Usage: no Budget or Spending section and no limit controls', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'usage') // the caps are in its Spending section
+  await openSettingsPage(page, 'usage')
   const s = page.locator('.settings-page')
-  await expect(s.getByRole('heading', { name: 'Spending' })).toBeVisible()
-  await expect(s.getByRole('heading', { name: 'Budget', exact: true })).toHaveCount(0)
-
-  const before = ((await call(env, 'GET', '/api/settings')) as any).budget.hardStop as boolean
-  await s.getByRole('switch', { name: 'Stop at the limit' }).click()
-  await expect.poll(async () => ((await call(env, 'GET', '/api/settings')) as any).budget.hardStop).toBe(!before)
+  await expect(s.getByRole('heading', { name: 'By Bot' })).toBeVisible()
+  await expect(s.getByRole('heading', { name: /^(Budget|Spending)$/ })).toHaveCount(0)
+  await expect(s.getByRole('switch', { name: 'Stop at the limit' })).toHaveCount(0)
 })

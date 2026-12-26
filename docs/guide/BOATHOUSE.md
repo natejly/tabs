@@ -182,11 +182,11 @@ Turn it on in Settings > Labs ("Dev mode"). It adds:
 - **Chat details**: thinking, tool calls, plan, costs and raw errors.
 - **Context bar**: how full the Bot's context window is.
 - **Model per Bot**: a Model field in the Bot's settings and the `/model` command.
-- **Settings pages**: Agent tuning (context, the agent loop, approvals by area, crew limits), Engines & Macs (engines and Bot computers) and Server & logs.
+- **Settings pages**: Agent tuning (context, the agent loop, approvals by area, crew routing), Engines & Macs (engines and Bot computers) and Server & logs.
 - **OpenAI models.** The picker lists the GPT-6 family under "Latest" (GPT-6 Astra: most capable, $10/$50 per 1M tokens in/out; GPT-6.1 Sol: balanced and the default, $2/$10; GPT-6 Sol, $2/$10; GPT-6 Luna: cheapest, $0.10/$0.50) and the GPT-5 family under "Older" (kept so existing Bots keep working). Dev mode adds the price to each label. Only these models are offered; GPT-4.1, GPT-4o and the o-series are gone. The GPT-6 models have a 1.05M-token window. Background work on OpenAI (the live activity line, spoken quick replies) uses GPT-6 Luna. On startup, a Bot or the default model on a removed OpenAI model moves to GPT-6.1 Sol, and an old small model saved as the reviewer or activity-line model moves to GPT-6 Luna; Bots on a model that is still listed are left alone. Fireworks and Anthropic are unchanged.
 - **Engines**: Settings > Engines & Macs has an Engines list (one engine per capability), and a Bot's settings gain a per-Bot Engines override. See Engines below.
 - **Context panel**: a fifth tab in the right pane (also `/context`). See below.
-- **Observability**: spending is in Settings > Models (Usage); the activity log is in Settings > Safety.
+- **Observability**: usage and cost are in Settings > Usage; the activity log is in Settings > Safety.
 
 ### Context panel
 
@@ -200,7 +200,7 @@ The Context tab (Dev mode only) shows where this chat's context goes. The server
 
 ## Settings pages
 
-General (run setup again, search engine and browser settings), Appearance (light, dark and themes), Chat, Keybindings, Voice, SnapShots, Models (usage, plans, API keys, coding agents, spending), Tools (MCP servers for coding sessions), Safety (Stop all, what Bots can do, secrets, backups), Archive, Serving (which server, phones and other computers), Connections, Integrations, Advanced, Labs and About. Dev mode adds Agent tuning, Engines & Macs and Server & logs.
+General (run setup again, search engine and browser settings), Appearance (light, dark and themes), Chat, Keybindings, Voice, SnapShots, Models (plans, API keys, coding agents), Usage, Tools (MCP servers for coding sessions), Safety (Stop all, what Bots can do, secrets, backups), Archive, Serving (which server, phones and other computers), Connections, Integrations, Advanced, Labs and About. Dev mode adds Agent tuning, Engines & Macs and Server & logs.
 
 ## Remote server and Tailscale
 
@@ -245,7 +245,7 @@ Drag any divider to resize it: the sidebar, the Settings sidebar, the Bot detail
 - **A skill is disabled "changed"**: open it in Settings > Connections, review the change, and accept it.
 - **"Something went wrong"**: try again; turn on Dev mode to see the full error.
 - **A Bot does nothing and waits**: check for an approval card (Ctrl+Shift+A, Cmd+Shift+A on a Mac).
-- **Cost or limit errors**: check Settings > Models (Spending) for daily caps.
+- **Limit errors**: these come from your plan or provider. Settings > Usage > Limits shows when a plan resets. Tabs has no spending limits of its own.
 - **Remote server unreachable**: check Settings > Serving and your private network.
 
 ## Context and tool search
@@ -495,7 +495,7 @@ A crew is a group-chat room: you and several Bots in one chat, with a shared bri
 - **Safety**: only your own message carries your authority. A crewmate's message is labelled with that Bot's name and is a colleague's request; anything a Bot read from the web or email taints the rest of the room's turns, and approvals still come to you.
 - **Shared brief**: in Crew settings, the instructions (up to 8,000 characters) are added to the context of every member, in the room and in its own chat with you, as their own block.
 - **Shared files**: files in Crew settings are visible to every member. Bots read and edit them like their own, and can create one with file_create scope "crew". Taking a Bot out of the crew removes them from its context; nothing is copied.
-- **Brakes**: a cost cap (default $1.00, set in Dev mode > Crew) and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the room says "Crew paused. Say continue to keep going."
+- **Brakes**: the message counts above and 5 minutes. When Bots or routines (not you) start the talk, one crew runs at most 30 chats an hour and all crews together 60. There is no cost cap. A new message from you, or Stop, halts everything in flight. When a brake trips the room says "Crew paused. Say continue to keep going.", or for the hourly count "Crew paused: Bots started too many crew chats in the last hour. Say continue to keep going."
 - **Old group chats and sections**: they became crews with the same members, brief, files and conversation.
 
 ## @mentions

@@ -429,7 +429,7 @@ export interface Settings {
   toolPolicy: Record<string, ToolPolicy>
   /** Capability slot -> provider id; a missing slot uses its default. */
   capabilities: Partial<Record<SlotId, string>>
-  budget: Budget
+  budget: PhoneAlerts
   halted: boolean
   /** Plugin ids the owner turned off for the whole app (`core` and `packages` cannot be). */
   disabledPlugins: string[]
@@ -566,16 +566,10 @@ export interface ActivitySettings {
 }
 export type ConciergeMode = 'off' | 'suggest' | 'auto'
 export interface CrewSettings {
-  /** Most a crew thread may spend on one owner message, in USD. */
-  costCapUsd: number
   /** Whether the main Bot routes to other Bots and crews: Off, Suggest only, Auto. */
   concierge: ConciergeMode
-  /** Most Bot-started floors (a Bot wrote into an idle crew) may spend in one crew per rolling hour, in USD. */
-  botHourlyUsd: number
-  /** Most Bot-started floors may spend across all crews per rolling hour, in USD. */
-  botGlobalHourlyUsd: number
 }
-export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 1, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
+export const DEFAULT_CREW_SETTINGS: CrewSettings = { concierge: 'auto' }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number
@@ -665,10 +659,9 @@ export const DEFAULT_LOOP: LoopSettings = {
   jobStallMin: 10,
   profile: '',
 }
-export const BUDGET_FEATURES = ['chat', 'routines', 'tasks', 'heartbeat', 'agents', 'claude-code', 'background'] as const
-export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
-/** The budget feature a usage `source` counts toward. */
-export function featureOf(source: string): BudgetFeature {
+export type LedgerFeature = 'chat' | 'routines' | 'tasks' | 'heartbeat' | 'agents' | 'claude-code' | 'background'
+/** The feature a usage `source` counts toward. */
+export function featureOf(source: string): LedgerFeature {
   switch (source) {
     case 'user': case 'voice': case 'triage': case 'stt': case 'tts': case 'realtime': return 'chat' // voice, tts and realtime are historical ledger rows (archived voice feature); stt is Meetings transcription
     case 'codex': case 'cursor': return 'claude-code' // cursor: historical ledger rows (removed engine)
@@ -680,19 +673,12 @@ export function featureOf(source: string): BudgetFeature {
     default: return 'background'
   }
 }
-/** Daily USD limits, 0/absent = off. */
-export interface Budget {
-  dailyUsdPerBot: number
-  dailyUsdTotal: number
-  perProvider: Partial<Record<ProviderId, number>>
-  perFeature: Partial<Record<BudgetFeature, number>>
-  /** false = limits only alert, calls keep going. */
-  hardStop: boolean
+/** The phone alerts switch. Stored under `settings.budget`: phones already in use read and patch it there. */
+export interface PhoneAlerts {
   /** Also push alerts to the phone (notify plugin). */
   ntfy: boolean
 }
-export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20, perProvider: {}, perFeature: {}, hardStop: true, ntfy: true }
-export const BUDGET_ALERT_PCTS = [50, 80, 100] as const
+export const DEFAULT_PHONE_ALERTS: PhoneAlerts = { ntfy: true }
 /** The host's current IANA zone, read at call time. */
 export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 /** The effective zone for a Settings.timezone value ('' follows the system). */
@@ -830,7 +816,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autonomyOverride: false,
   toolPolicy: {},
   capabilities: {},
-  budget: DEFAULT_BUDGET,
+  budget: DEFAULT_PHONE_ALERTS,
   halted: false,
   disabledPlugins: [],
   pluginCatalog: '',
@@ -1897,8 +1883,7 @@ export interface UsageResponse {
   /** Per-call ledger totals, grouped. Absent on old servers. */
   breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
   rows: UsageRow[]
-  today: { total: number; perBot: Record<string, number>; perProvider: Record<string, number>; perFeature: Partial<Record<BudgetFeature, number>> }
-  budget: Settings['budget']
+  today: { total: number; perBot: Record<string, number> }
 }
 /** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
 export const USAGE_RANGES = ['today', '7d', '30d', 'month', '90d'] as const

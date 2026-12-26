@@ -53,9 +53,9 @@ test('registry labels match the labels the rows render', () => {
 
 /** Files that only ever mount rows for known pages: a registry row tagged there must name one of them (a row moved without its registry entry fails here). */
 const FILE_PAGES: Record<string, string[]> = {
-  'pages/SettingsSafety.tsx': ['safety', 'advanced/tuning', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsSpending.tsx': ['usage'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
+  'pages/SettingsSafety.tsx': ['safety', 'advanced/tuning', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
   'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['backends', 'models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['general'], 'pages/Apps.tsx': ['connections', 'advanced/engines'],
-  'components/BotEditor.tsx': ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer'],
+  'components/BotEditor.tsx': ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/computer'],
 }
 test('rows mounted in a single-page file are registered for that page', () => {
   const bad: string[] = []
@@ -74,7 +74,7 @@ test('every rowShown() call names a registry row', () => {
 })
 
 test('registry sections are real pages (or a Bot tab) and Dev-only pages hold only dev rows', () => {
-  for (const x of SETTINGS_REGISTRY) assert.ok((SETTINGS_PAGES as readonly string[]).includes(x.section) || /^bot\/(model|permissions|memory|routines|spending|computer)$/.test(x.section), x.id)
+  for (const x of SETTINGS_REGISTRY) assert.ok((SETTINGS_PAGES as readonly string[]).includes(x.section) || /^bot\/(model|permissions|memory|routines|computer)$/.test(x.section), x.id)
   for (const x of SETTINGS_REGISTRY.filter((y) => (ADVANCED_PAGES as readonly string[]).includes(y.section))) assert.equal(x.tier, 'dev', x.id)
   // a plain-mode page that has "More" rows can fold them; no Dev page does
   for (const x of SETTINGS_REGISTRY.filter((y) => y.tier === 'more')) assert.ok(!(ADVANCED_PAGES as readonly string[]).includes(x.section), x.id)
