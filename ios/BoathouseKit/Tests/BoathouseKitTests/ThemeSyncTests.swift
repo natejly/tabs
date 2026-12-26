@@ -20,7 +20,7 @@ final class ThemeSyncTests: XCTestCase {
         XCTAssertNotNil(ThemeCatalog.theme("t3-chat-dark"))
         XCTAssertEqual(ThemeCatalog.theme("midnight")?.dark, true)
         XCTAssertEqual(ThemeSync.local(theme: "midnight"), "midnight")
-        XCTAssertEqual(ThemeCatalog.theme("dark")?.bg, 0x171717)
+        XCTAssertEqual(ThemeCatalog.theme("dark")?.bg, 0x1e1e1e)
         XCTAssertEqual(ThemeCatalog.theme("light")?.bg, 0xffffff)
         XCTAssertEqual(ThemeCatalog.accent("pink")?.dark, 0xffaad1)
     }

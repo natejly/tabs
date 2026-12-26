@@ -115,6 +115,37 @@ public enum ApprovalSensitivity {
     /// A card the phone cannot show whole is never approved from the lock screen: it opens the app.
     public static func isSensitive(_ a: ApprovalBody) -> Bool { a.detailCut == true || isSensitive(surface: a.surface, title: a.presentation?.title ?? a.title, summary: a.summary) }
 
-    /// The pending list carries no surface; the server marks only low-risk cards `inline`, so a non-inline card is sensitive.
-    public static func isSensitive(_ p: PendingApproval) -> Bool { !p.inline || !p.canApprove || isSensitive(surface: "", title: p.title, summary: p.summary) }
+    /// The server marks only low-risk cards `inline`, so a non-inline card is sensitive.
+    public static func isSensitive(_ p: PendingApproval) -> Bool { !p.inline || !p.canApprove || isSensitive(surface: p.surface ?? "", title: p.title, summary: p.summary) }
+}
+
+public extension ApprovalBody {
+    /// A pending-list row as a card, so a list can open the same approval sheet as the chat.
+    init(_ p: PendingApproval) {
+        self.init(approvalId: p.approvalId, surface: p.surface ?? "", title: p.title, summary: p.summary, detail: p.detail, status: .pending,
+                  expiresAt: p.expiresAt, actionHash: p.actionHash, command: p.command, detailCut: p.canApprove ? nil : true)
+    }
+}
+
+/// What a notification button may do without opening the app. The server's `inline` is the rule; anything unsure goes to the app, where the whole command and Face ID are.
+public enum LockScreenAnswer: Equatable, Sendable {
+    case send, needsApp
+    /// Not waiting any more: answered elsewhere or expired.
+    case gone
+
+    /// `p` is the row the server lists right now, never what the notification said.
+    public static func decide(_ r: ApprovalResolution, for p: PendingApproval?, nowMs: Double) -> LockScreenAnswer {
+        guard let p else { return .gone }
+        if let e = p.expiresAt, e <= nowMs { return .gone }
+        guard p.actionHash != nil else { return .needsApp }
+        if r == .deny { return .send }
+        return r == .allowOnce && !ApprovalSensitivity.isSensitive(p) ? .send : .needsApp
+    }
+
+    /// The notification for a waiting card. Approve works in place only when the exact command is in the text the owner sees; otherwise it opens the app.
+    public static func notice(_ a: ApprovalBody, pending p: PendingApproval?, detailsHidden: Bool, nowMs: Double) -> (approveHere: Bool, body: String) {
+        let title = a.presentation?.title ?? a.title
+        guard !detailsHidden, !ApprovalSensitivity.isSensitive(a), ApprovalDetail.canApprove(a), decide(.allowOnce, for: p, nowMs: nowMs) == .send else { return (false, title) }
+        return (true, [title, ApprovalDetail.shown(a)?.text ?? a.summary].filter { !$0.isEmpty }.joined(separator: "\n"))
+    }
 }

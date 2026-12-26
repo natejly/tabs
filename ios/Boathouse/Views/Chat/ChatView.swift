@@ -19,7 +19,6 @@ struct ChatView: View {
     @State private var openedAt = Date().timeIntervalSince1970 * 1000
     /// While a send's scroll glides to the bottom, re-aims animate with it.
     @State private var jumpEnds = Date.distantPast
-    @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @State private var approvalRoute: ApprovalSheetRoute?
     @State private var dismissedApprovals: Set<String> = []
@@ -70,34 +69,29 @@ struct ChatView: View {
         let childLine: String? = (isCrew || busy) ? nil : Typing.childStatus(childTasks, agentId: id)
         let entering = arrivals.note(id, list, load: state.transcriptLoads[id])
         let ownerSend = ScrollFollow.ownerSend(list, openedAtMs: openedAt)
-        VStack(spacing: 0) {
+        // Named steps, not one long chain: the compiler gives up on expressions that grow too large.
+        let thread = VStack(spacing: 0) {
             ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 12) {
+                let feed = ScrollView {
+                    LazyVStack(spacing: Metrics.gap) {
                         // Just cleared (`blank`): no reveal row or empty-state copy until the new topic has a message.
                         if blank {
                             EmptyView()
                         } else if state.earlierHidden(id) {
-                            Button("Show earlier messages") { pinned = false; state.revealEarlier(id) }
-                                .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
+                            earlierButton("Show earlier messages") { pinned = false; state.revealEarlier(id) }
                         } else if !raw.isEmpty {
-                            Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
-                                .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
+                            earlierButton("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                         }
                         if let err = state.transcriptErrors[id] {
                             LoadNote(error: err, empty: nil, retry: { Task { await state.loadTranscript(id) } })
-                        } else if !blank, visible.isEmpty, queued.isEmpty, state.transcriptLoads[id] != nil, let a = agent {
-                            VStack(spacing: 8) {
-                                BotCrewmate(agent: a, size: 48)
-                                Text("No messages yet").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-                                Text("Say something below to start the conversation.").font(.footnote).foregroundStyle(Theme.text3)
-                            }.frame(maxWidth: .infinity).padding(.vertical, 48)
+                        } else if !blank, visible.isEmpty, queued.isEmpty {
+                            emptyNote
                         }
                         ForEach(visible) { e in
                             entryRow(e, raw: raw, marks: marks, run: runs[e.entryId], stamp: breaks[e.entryId], rise: entering.contains(e.entryId), proxy: proxy).id(e.entryId)
                         }
                         ForEach(Array(queued.enumerated()), id: \.element.messageId) { i, item in
-                            OutboxBubble(item: item, sending: state.outboxSending.contains(item.messageId)).padding(.top, i > 0 ? -10 : 0) // 2pt apart, like a run of bubbles
+                            OutboxBubble(item: item, sending: state.outboxSending.contains(item.messageId)).padding(.top, i > 0 ? -6 : 0) // 2pt apart, like a run of bubbles
                         }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
                         ForEach(statusers, id: \.self) { who in statusRow(who) }
@@ -107,7 +101,7 @@ struct ChatView: View {
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .padding(.horizontal, Metrics.gutter).padding(.vertical, 8)
                     // Desktop .presence: opacity over --dur-hover on --ease-out; none with Reduce Motion.
                     .animation(reduceMotion ? nil : Motion.easeOut(Motion.hover), value: busy)
                 }
@@ -117,6 +111,7 @@ struct ChatView: View {
                 .modifier(PinBottomOnResize())
                 .opacity(revealed || list.isEmpty ? 1 : 0)
                 .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in pin(false) })
+                feed
                 // Any row edited (a streamed or grown reply) can push the bottom down.
                 .onChange(of: stamp) { _, _ in follow(proxy) }
                 .modifier(OnContentHeight { follow(proxy) })
@@ -133,15 +128,8 @@ struct ChatView: View {
                 .onAppear { focusIfNeeded(proxy, list); follow(proxy) }
                 .onDisappear { stopSettle() }
                 // Desktop .chat-jump: shows and hides without motion, and jumps straight to the newest (no smooth scroll).
-                .overlay(alignment: .bottomTrailing) {
-                    if !atBottom {
-                        Button { proxy.scrollTo("bottom", anchor: .bottom) } label: {
-                            BHIcon(name: "chevron", size: 20).rotationEffect(.degrees(90)).foregroundStyle(Theme.text)
-                                .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true)
-                        }
-                        .padding(.trailing, 16).padding(.bottom, 16)
-                        .accessibilityLabel("Scroll to latest")
-                    }
+                .overlay(alignment: .bottom) {
+                    if !atBottom { jumpButton(proxy) }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     // The composer grows with its text, a reply quote or attachments, and shrinks when a send clears it.
@@ -150,9 +138,13 @@ struct ChatView: View {
                 }
             }
         }
-        .background(Theme.page)
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .background(Theme.bg)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarRole(.editor) // the system back button, with no back text
+        .toolbar { chatToolbar }
+        .modifier(ChatHaptics(sends: state.sends[id] ?? 0, card: sheetCandidate))
+        thread
         .task(id: id) {
             await state.loadTranscript(id)
             if let a = agent, a.markedUnread == true { _ = try? await state.api?.updateAgent(id, AgentPatch(markedUnread: false)) }
@@ -208,12 +200,12 @@ struct ChatView: View {
         }.equatable()
         let body = Group { if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row } }
             .entryFlash(flash == e.entryId)
-        // A run of bubbles sits 2pt apart (the stack gap is 12); a stamp above a group opens a new one.
-        VStack(spacing: 12) {
-            if let stamp { Text(RowTime.stamp(stamp)).font(.caption2).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).padding(.top, 4) }
+        // A run of bubbles sits 2pt apart (the stack gap is 8); a stamp above a group opens a new one.
+        VStack(spacing: Metrics.gap) {
+            if let stamp { Text(RowTime.stamp(stamp)).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).padding(.top, 4) }
             body
         }
-        .padding(.top, run?.joinsPrevious == true && stamp == nil ? -10 : 0)
+        .padding(.top, run?.joinsPrevious == true && stamp == nil ? -6 : 0)
     }
 
     /// The per-row lookups into the rest of the transcript, so EntryRow needs only values.
@@ -245,7 +237,7 @@ struct ChatView: View {
         let a = agent.map { x -> Agent in var c = x; c.status = status; return c }
         return HStack(spacing: 8) {
             BotCrewmate(agent: a, size: 64)
-            if let line = WorkingPresence.line(status, activity: state.activity[id]) { StatusShimmer(text: line, size: 14) }
+            if let line = WorkingPresence.line(status, activity: state.activity[id]) { StatusShimmer(text: line, font: .subheadline) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("workingPresence")
@@ -333,29 +325,48 @@ struct ChatView: View {
         }
     }
 
-    private func circle(_ icon: String, rotate: Double = 0) -> some View {
-        BHIcon(name: icon, size: 22).rotationEffect(.degrees(rotate)).foregroundStyle(Theme.text)
-            .glassCircle().hoverEffect()
+    /// Not drawn (the Bot or crew sits in the middle of the bar); it names the screen for the system and VoiceOver.
+    private var title: String { isCrew ? (state.crew(id)?.name ?? "Crew") : state.name(of: id) }
+
+    private func earlierButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).tapTarget() }
+            .font(.footnote).foregroundStyle(Theme.text3)
     }
 
-    private var topBar: some View {
-        // Phone: a glass back circle, the Bot in a centre pill, a glass ⋯ circle. The iPad split keeps the Mac-style header.
-        let phone = !state.split
-        return GlassGroup(spacing: 8) { HStack(spacing: 8) {
-            if phone {
-                Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
-                Spacer(minLength: 0)
-                Button { if isCrew { } else { showDetails = true } } label: { header.padding(.horizontal, 14).glassSurface(Capsule(), interactive: true) }
-                    .buttonStyle(.plain).accessibilityHint(isCrew ? "" : "Opens the Bot's details").accessibilityIdentifier("botPill")
-                Spacer(minLength: 0)
-            } else {
-                header // top-left like the Mac app; the sidebar is the way back
-                Spacer(minLength: 8)
-                if !isCrew { Button { inspector.toggle() } label: { circle("folder") }.accessibilityLabel("Toggle files") }
+    /// Nothing to show yet: a spinner until the first page arrives, then the empty state.
+    @ViewBuilder private var emptyNote: some View {
+        if state.transcriptLoads[id] == nil {
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
+        } else if agent != nil {
+            ContentUnavailableView("No messages yet", systemImage: "bubble.left", description: Text("Say something below to start the conversation."))
+                .padding(.vertical, 48)
+        }
+    }
+
+    private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        Button { proxy.scrollTo("bottom", anchor: .bottom) } label: {
+            Image(systemName: "arrow.down").font(.body.weight(.semibold)).foregroundStyle(Theme.text)
+                .glassCircle().contentShape(Circle())
+        }
+        .padding(.bottom, 8)
+        .accessibilityLabel("Scroll to latest")
+    }
+
+    /// The system bar: back, the Bot (or crew) in the middle, More on the right. The iPad split adds Computer and files.
+    @ToolbarContentBuilder private var chatToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) { header }
+        if state.split && !isCrew {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { state.screen = ScreenRoute(id: id) } label: { Label("Computer", systemImage: "display") }
             }
-            Menu { moreMenu } label: { circle("moreH") }.accessibilityLabel("More").accessibilityIdentifier("chatMore")
-        } }
-        .padding(.horizontal, 16).padding(.vertical, 6)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { inspector.toggle() } label: { Label("Toggle files", systemImage: "folder") }
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu { moreMenu } label: { Label("More", systemImage: "ellipsis") }
+                .accessibilityLabel("More").accessibilityIdentifier("chatMore")
+        }
     }
 
     /// The ⋯ menu: the gateway to everything else for this Bot (a crew gets its own short list).
@@ -387,10 +398,14 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var header: some View {
-        if isCrew { crewHeader } else { botHeader }
+        if isCrew {
+            crewHeader
+        } else {
+            Button { showDetails = true } label: { botHeader }
+                .buttonStyle(.plain).accessibilityHint("Opens the Bot's details").accessibilityIdentifier("botPill")
+        }
     }
 
-    /// Crew chats: only the member bots, compact avatar + name, centered between back and ⋯.
     /// Crew title: an overlapping avatar stack (up to 4, then "+N"), the crew's name over "N Bots". Tapping lists the members to open. It is one compact row inside the header, so it never covers the transcript.
     private var crewHeader: some View {
         let shown = Array(crewMembers.prefix(4)), more = crewMembers.count - shown.count
@@ -400,12 +415,12 @@ struct ChatView: View {
         } label: {
             HStack(spacing: 10) {
                 HStack(spacing: -8) {
-                    ForEach(shown) { a in BotCrewmate(agent: a, size: 26, still: true).padding(1).background(Theme.page, in: Circle()) }
-                    if more > 0 { Text("+\(more)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text2).frame(width: 28, height: 28).background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.page, lineWidth: 1)) }
+                    ForEach(shown) { a in BotCrewmate(agent: a, size: 26, still: true).padding(1).background(Theme.bg, in: Circle()) }
+                    if more > 0 { Text("+\(more)").font(.caption2.weight(.semibold)).foregroundStyle(Theme.text2).frame(width: 28, height: 28).background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.bg, lineWidth: 1)) }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(state.crew(id)?.name ?? "Crew").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(sub).font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
+                    Text(state.crew(id)?.name ?? "Crew").font(.headline).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(sub).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1)
                 }
             }
             .frame(minHeight: 44)
@@ -420,11 +435,11 @@ struct ChatView: View {
         let status = agent?.status ?? .idle
         let line = status == .idle ? nil : Visibility.presenceLine(state.activity[id])
         return HStack(spacing: 8) {
-            BotCrewmate(agent: agent, size: 28)
+            BotCrewmate(agent: agent, size: Metrics.headerAvatar)
             VStack(alignment: .leading, spacing: 0) {
-                Text(state.name(of: id)).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                // Only while it works: an idle Bot gets a plain one-line pill.
-                if status != .idle { Text(status.call + (line.map { " · \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "")).font(.system(size: 11)).foregroundStyle(Theme.text3).lineLimit(1) }
+                Text(state.name(of: id)).font(.headline).foregroundStyle(Theme.text).lineLimit(1)
+                // Only while it works: an idle Bot gets a plain one-line title.
+                if status != .idle { Text(status.call + (line.map { " · \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "")).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1) }
             }
         }
         .frame(minHeight: 44)
@@ -456,6 +471,17 @@ private struct SpeakerRow<Content: View>: View {
     }
 }
 
+/// A light tap when the owner sends, a warning when a card needs an answer.
+private struct ChatHaptics: ViewModifier {
+    let sends: Int
+    let card: String?
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .light), trigger: sends)
+            .sensoryFeedback(trigger: card) { _, new in new == nil ? nil : SensoryFeedback.warning }
+    }
+}
+
 /// iOS 18+: content height changes (images decoding, markdown and widgets laying out) re-pin while following.
 private struct OnContentHeight: ViewModifier {
     var changed: () -> Void
@@ -484,13 +510,10 @@ struct OutboxBubble: View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack(spacing: 6) {
                 if case .failed = bubble { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.bad) }
-                Text(item.text.isEmpty ? "(attachment)" : item.text)
-                    .font(.system(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 9)
-                    .foregroundStyle(Theme.accentFg)
-                    .background(Theme.accent, in: OwnerBubble.shape(run: nil))
-                    .frame(maxWidth: OwnerBubble.maxWidth, alignment: .trailing)
+                BubbleText(text: item.text.isEmpty ? "(attachment)" : item.text, mine: true)
                     .opacity(0.75)
             }
+            .bubbleWidth(.trailing)
             switch bubble {
             case .sending:
                 Text("Sending…").font(.caption).foregroundStyle(Theme.text3)
@@ -500,9 +523,9 @@ struct OutboxBubble: View {
                 HStack(spacing: 6) {
                     Text("Not delivered").font(.caption).foregroundStyle(Theme.bad)
                     Text("·").font(.caption).foregroundStyle(Theme.text3)
-                    Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+                    Button { Task { await state.retryOutbox(item.messageId) } } label: { Text("Retry").tapTarget() }.font(.caption.weight(.semibold))
                     Text("·").font(.caption).foregroundStyle(Theme.text3)
-                    Button("Delete", role: .destructive) { Task { await state.deleteOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+                    Button(role: .destructive) { Task { await state.deleteOutbox(item.messageId) } } label: { Text("Delete").tapTarget() }.font(.caption.weight(.semibold))
                 }
                 if let reason {
                     Text(Visibility.surfaceError(reason)).font(.caption2).foregroundStyle(Theme.text3).lineLimit(2).multilineTextAlignment(.trailing)
@@ -552,7 +575,7 @@ struct TypingBubble: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .background(Theme.agentBubble, in: RoundedRectangle(cornerRadius: Metrics.bubbleRadius))
         .accessibilityElement().accessibilityLabel("Typing").accessibilityIdentifier("typingIndicator")
     }
 }
@@ -560,7 +583,7 @@ struct TypingBubble: View {
 /// Port of the desktop `.activity-line.shimmer` and `.status-flip`. Static text-2 with Reduce Motion.
 struct StatusShimmer: View {
     let text: String
-    var size: CGFloat = 17
+    var font: Font = .body
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         label
@@ -569,7 +592,7 @@ struct StatusShimmer: View {
     }
 
     @ViewBuilder private var label: some View {
-        let t = Text(text).font(.system(size: size)).lineLimit(1).truncationMode(.tail)
+        let t = Text(text).font(font).lineLimit(1).truncationMode(.tail)
         if reduceMotion {
             t.foregroundStyle(Theme.text2)
         } else {
@@ -626,12 +649,12 @@ struct ChatRulesChips: View {
                         ForEach(rules) { r in
                             Button { Task { try? await state.api?.revokeChatRule(agentId: agentId, id: r.id); await refetch() } } label: {
                                 Text("\(r.label) \u{2715}").font(.caption).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 4)
-                                    .background(Theme.surface2, in: Capsule())
+                                    .background(Theme.surface2, in: Capsule()).tapTarget()
                             }
                             .buttonStyle(.plain).foregroundStyle(Theme.text2)
                             .accessibilityLabel("Stop auto-approving \(r.label)")
                         }
-                    }.padding(.horizontal, 16).padding(.vertical, 6)
+                    }.padding(.horizontal, Metrics.gutter)
                 }
             }
         }

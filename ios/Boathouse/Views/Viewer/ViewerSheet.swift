@@ -289,7 +289,8 @@ struct MarkdownEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> UITextView {
         let v = UITextView()
-        v.font = .monospacedSystemFont(ofSize: 16, weight: .regular)
+        v.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 16, weight: .regular))
+        v.adjustsFontForContentSizeCategory = true
         v.backgroundColor = .clear
         v.textContainerInset = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         v.accessibilityLabel = "File text"

@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Everything the sidebar can open. To add a screen: add a case, a row in SidebarView's "More" section, and a branch in `DestinationView`.
 enum NavDestination: Hashable {
@@ -38,21 +37,6 @@ struct DestinationView: View {
         case .viewer(let item): ViewerSheet(item: item, embedded: true)
         }
         }
-        .modifier(EdgeSwipeBack())
-    }
-}
-
-/// Swipe right from the left edge goes back, even where a scroll view or custom header would swallow the system gesture.
-private struct EdgeSwipeBack: ViewModifier {
-    @Environment(\.dismiss) private var dismiss
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .leading) {
-            Color.clear.frame(width: 18).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onEnded { v in
-                    if v.translation.width > 70, abs(v.translation.height) < 80 { dismiss() }
-                })
-                .accessibilityHidden(true)
-        }
     }
 }
 
@@ -71,15 +55,4 @@ struct PlaceholderView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
-}
-
-/// The custom chat header hides the system nav bar; keep the edge-swipe back gesture working.
-extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
-    override open func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
-    }
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
-    /// Let the edge swipe run alongside chat scrolling and drag gestures instead of losing to them.
-    public func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { g == interactivePopGestureRecognizer }
 }

@@ -20,7 +20,7 @@ struct RetryButton: View {
     var done: () async -> Void = {}
     var body: some View {
         Button("Retry") { Task { _ = await state.attempt { try await state.api?.retryTask(id) }; await done() } }
-            .buttonStyle(.bordered).disabled(!state.canWrite)
+            .buttonStyle(AccentButtonStyle(filled: false)).disabled(!state.canWrite)
     }
 }
 
@@ -69,7 +69,7 @@ struct LoadNote: View {
         } else if let error {
             VStack(spacing: 8) {
                 Text(Visibility.surfaceError(error)).font(.footnote).foregroundStyle(Theme.bad).multilineTextAlignment(.center)
-                if let retry { Button("Try again", action: retry).font(.footnote.weight(.semibold)) }
+                if let retry { Button(action: retry) { Text("Try again").tapTarget() }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) }
             }.frame(maxWidth: .infinity).padding(.vertical, 12)
         } else if let empty {
             Text(empty).font(.footnote).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -95,24 +95,26 @@ enum HHMM {
     }
 }
 
-/// One routine as its own card (mirrors desktop RoutineCard): title + toggle, schedule, next/last, 2-line prompt preview that expands on tap.
+/// One routine as a plain list row (mirrors desktop RoutineCard): title + toggle, schedule, next/last, 2-line prompt preview that expands on tap.
 struct RoutineCard: View {
     @Environment(AppState.self) private var state
     let routine: Routine
     var agentName: String? = nil
+    /// Reload after the toggle: the row draws the routine it was given.
+    var changed: () async -> Void = {}
     @State private var expanded = false
     var body: some View {
         let now = Date().timeIntervalSince1970
         let sub = RoutineText.trigger(routine) + (agentName.map { " · \($0)" } ?? "")
         let preview = routine.reminder ?? routine.prompt ?? ""
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: Metrics.tight) {
+            HStack(alignment: .center, spacing: Metrics.inner) {
                 Text(routine.name).font(.body).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
                 if RoutineText.canTogglePause(routine) {
-                    Toggle("", isOn: Binding(
+                    Toggle(routine.name, isOn: Binding(
                         get: { RoutineText.isActive(routine) },
-                        set: { _ in Task { await state.attempt { _ = try await state.api!.setRoutinePaused(routine.id, paused: RoutineText.isActive(routine)) } } }
+                        set: { _ in toggle() }
                     )).labelsHidden().toggleStyle(.switch)
                 }
             }
@@ -120,17 +122,23 @@ struct RoutineCard: View {
             Text("\(RoutineText.nextText(routine, now: now)) · \(RoutineText.lastText(routine, now: now))")
                 .font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
             if !preview.isEmpty {
-                Text(preview).font(.caption).foregroundStyle(Theme.text3)
-                    .lineLimit(expanded ? nil : 2)
-                    .onTapGesture { expanded.toggle() }
+                Button { expanded.toggle() } label: {
+                    Text(preview).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.leading)
+                        .lineLimit(expanded ? nil : 2)
+                        .frame(maxWidth: .infinity, minHeight: Metrics.tap, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.border, lineWidth: 1))
         .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+    }
+
+    private func toggle() {
+        Task {
+            await state.attempt { _ = try await state.api?.setRoutinePaused(routine.id, paused: RoutineText.isActive(routine)) }
+            await changed()
+        }
     }
 }

@@ -15,7 +15,7 @@ struct LibraryHubView: View {
                 .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
             if tab == 0 { LibraryView() } else if let id = fileAgent { FilesView(agentId: id) } else { Spacer() }
         }
-        .background(Theme.page)
+        .background(Theme.bg)
         .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
     }
 }
