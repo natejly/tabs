@@ -27,7 +27,7 @@ test('Apps: folded plugins live under Core; default badges on the rest', async (
   for (const n of ['Your computer', 'Code mode']) await expect(coreRow(page, n).locator('summary')).toContainText('on for new Bots')
   await expect(coreRow(page, 'Bot computers (containers)').locator('summary')).toContainText('off for new Bots') // #637: renamed, and off until the owner turns it on
   for (const n of ['Memory', 'Web']) await expect(coreRow(page, n).locator('.badge', { hasText: 'Always on' })).toBeVisible()
-  await page.getByRole('button', { name: 'Apps', exact: true }).click()
+  await page.getByRole('button', { name: 'Connections', exact: true }).click()
   const coreIds = new Set(((await get('/api/apps')) as { id: string; includes?: { id: string }[] }[]).flatMap((r) => r.includes ?? []).map((i) => i.id))
   const off = ((await get('/api/plugins/manage')) as { id: string; name: string; kind: string; app?: boolean; defaultOn?: boolean }[]).find((r) => r.defaultOn === false && r.kind === 'builtin' && !r.app && !r.id.startsWith('pkg:') && !coreIds.has(r.id))
   if (off) await expect(card(page, off.name).locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible()

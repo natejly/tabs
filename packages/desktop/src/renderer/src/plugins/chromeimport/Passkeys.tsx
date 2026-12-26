@@ -21,7 +21,7 @@ export function PasskeysRow() {
   return (
     <>
       <SettingRow setting="general.passkeys" label={t('Passkeys')} desc={st.ok ? (st.unlock === 'touchid' ? t('Sites can save new ones here. Touch ID unlocks them.') : t('Sites can save new ones here. Your PIN unlocks them.')) : t('Not available: Tabs cannot reach this computer\'s keychain.')}>
-        {() => st.unlock === 'pin' && st.pinSet ? <Button size="sm" onClick={() => setPin(true)}>{t('Change PIN')}</Button> : null}
+        {st.unlock === 'pin' && st.pinSet ? <Button size="sm" onClick={() => setPin(true)}>{t('Change PIN')}</Button> : null}
       </SettingRow>
       {list.map((k) => (
         <SettingRow key={k.id} label={k.site} desc={k.name}>

@@ -1,4 +1,5 @@
-import type { AppRow, PackageDiff, PackageOrigin, PackagePreview, StageResponse } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem, PackageDiff, PackageOrigin, PackagePreview, RecommendedItem, StageResponse } from '@boathouse/protocol'
+import { integrationTarget } from './nav'
 
 export const kindLabel = (r: AppRow): 'Built in' | 'Package' | 'MCP' => (r.package || r.id.startsWith('pkg:') ? 'Package' : r.kind === 'mcp' ? 'MCP' : 'Built in')
 
@@ -100,3 +101,40 @@ export function reviewWarnings(p: PackagePreview, update?: StageResponse['update
 
 /** Classes for one line of a unified patch. */
 export const patchLineClass = (l: string): string => (l.startsWith('+') ? 'diff add' : l.startsWith('-') ? 'diff del' : 'diff')
+
+/**
+ * The Connections page lists each service once: connected (an app row, or a catalog service) or still to add, never both.
+ * A catalog service's row (and its not-connected placeholder) is shown by its catalog card; a service you added by hand under the same id wins over the catalog.
+ */
+export function splitConnections(rows: AppRow[], items: IntegrationItem[], query = ''): { apps: AppRow[]; services: IntegrationItem[]; addApps: AppRow[]; catalog: IntegrationItem[] } {
+  const ids = new Set(items.map((i) => i.id))
+  const { apps } = groupPage(rows, query)
+  // A placeholder whose catalog did not load is still not a connection.
+  const own = apps.filter((r) => !(r.integration && (ids.has(r.integration) || (r.state === 'needs_connection' && !r.tools.length))))
+  const waiting = (r: AppRow) => r.kind !== 'mcp' && r.state === 'needs_connection' && !r.account
+  const needle = query.toLowerCase().trim()
+  const hit = items.filter((i) => (!needle || `${i.name} ${i.description}`.toLowerCase().includes(needle)) && !rows.some((r) => r.id === `mcp:${i.id}` && !r.integration))
+  return { apps: own.filter((r) => !waiting(r)), addApps: own.filter(waiting), services: hit.filter((i) => i.state === 'connected'), catalog: hit.filter((i) => i.state !== 'connected') }
+}
+
+/** Suggestions are a tag on a card, not a list of their own. Plan sign-ins belong to Settings > Models, so they are not offered here. */
+export function suggestions(recs: RecommendedItem[]): { forApp(id: string): RecommendedItem | undefined; forService(id: string): RecommendedItem | undefined; extra: RecommendedItem[] } {
+  const here = recs.filter((r) => !(r.how.kind === 'navigate' && r.how.target === 'settings:models'))
+  const service = (r: RecommendedItem) => (r.how.kind === 'navigate' ? integrationTarget(r.how.target) : null)
+  return {
+    forApp: (id) => here.find((r) => r.how.kind === 'app' && r.how.pluginId === id),
+    forService: (id) => here.find((r) => service(r) === id),
+    extra: here.filter((r) => r.how.kind !== 'app' && !service(r)), // no card of their own yet: a preset server, or a Settings page
+  }
+}
+
+/** The one "Add a custom server" button asks who it is for; the coding-session dialog belongs to its plugin, which registers it here. */
+let codingDialog: (() => void) | null = null
+export function registerCodingServerDialog(open: () => void): () => void {
+  codingDialog = open
+  return () => { if (codingDialog === open) codingDialog = null }
+}
+export const openCodingServerDialog = (): void => codingDialog?.()
+
+/** The app page a Connections row is drawn on; '' for a row on the list itself. */
+export const connectionApp = (id: string): string => (id.startsWith('apps.view.') ? id.slice('apps.view.'.length) : '')

@@ -163,7 +163,7 @@ export async function acceptContinue(ctx: Ctx, h: ContinueBody): Promise<{ id: s
 /** The linked server a target (its link id, or the id of the computer it stands for) means. */
 export function targetPeer(ctx: Ctx, target: string): PeerRow {
   const p = peerById(ctx, target) ?? peerForMachine(ctx, target)
-  if (!p) throw new HttpError(409, 'That computer has no Tabs server linked to this one. Link it in Settings > Models > Coding agents first.')
+  if (!p) throw new HttpError(409, 'That computer has no Tabs server linked to this one. Link it in Settings > Serving first.')
   return p
 }
 

@@ -4,7 +4,7 @@ import { engineProblem, dropOff, ProjectDefaultsSchema, tidy } from './projectde
 
 test('schema refuses unknown keys, a server with both command and address, and a non-http address', () => {
   assert.equal(ProjectDefaultsSchema.safeParse({ model: 'x', bogus: 1 }).success, false)
-  assert.equal(ProjectDefaultsSchema.safeParse({ mcp: { a: { command: 'x' } } }).success, false) // a project only switches servers off; adding one is Settings > Tools
+  assert.equal(ProjectDefaultsSchema.safeParse({ mcp: { a: { command: 'x' } } }).success, false) // a project only switches servers off; adding one is Settings > Connections
   assert.equal(ProjectDefaultsSchema.safeParse({ mcp: { a: { enabled: false } }, engines: { codex: false } }).success, true)
 })
 test('tidy drops empty fields so inherit is an absent key', () => {

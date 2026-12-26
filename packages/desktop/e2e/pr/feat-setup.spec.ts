@@ -199,16 +199,9 @@ test('with no agent, a first message typed for the Bot lands in the chat box uns
   await shownChat(page).box.fill('') // the draft is kept per chat: leave none behind
 })
 
-test('Settings reopens the page: About’s Welcome page row and a Get started row', async ({ page, env, boot }) => {
+test('Settings reopens the page: a Get started row', async ({ page, env, boot }) => {
   await script(page, world({ installed: ['claude'], signed: ['claude'] }))
   await boot()
-  await openSettingsPage(page, 'About')
-  await page.getByRole('button', { name: 'Open the welcome page' }).click()
-  await expect(dlg(page).getByRole('heading', { name: 'You’re ready to start' })).toBeVisible()
-  await expect(agent(page, 'claude').getByRole('button', { name: 'Use Claude Code for Bots' })).toBeVisible() // signed in before: Bots only on a click
-  await page.keyboard.press('Escape')
-  await expect(dlg(page)).toHaveCount(0)
-  await expect(page.locator('.settings-page'), 'leaving a reopened page stays where you were').toBeVisible()
   await openSettingsPage(page, 'General')
   await page.getByRole('region', { name: 'Get started' }).getByRole('button', { name: /^Look/ }).click()
   await expect(section(page, 'look').locator('.setup-line button')).toHaveAttribute('aria-expanded', 'true')

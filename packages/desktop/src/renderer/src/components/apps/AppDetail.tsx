@@ -27,7 +27,7 @@ const SECTION_NOTES: Record<string, string> = {
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', get label() { return t('Allow') } }, { value: 'ask', get label() { return t('Ask') } }, { value: 'block', get label() { return t('Block') } }]
 
 export function Back({ onBack }: { onBack(): void }) {
-  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {t('Apps')}</Button>
+  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {t('Connections')}</Button>
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
@@ -57,7 +57,7 @@ export function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen, catalog }: { /** A catalog service's own buttons; they replace Remove. */ catalog?: ReactNode; row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
   const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -103,14 +103,15 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           ))}
         </div>
         <div className="page-actions">
-          {row.connect && row.state === 'needs_connection' && <>{row.hint && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
+          {!catalog && row.connect && row.state === 'needs_connection' && <>{row.hint && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
           {row.kind === 'account' && (connected || !!row.account) && (confirming
             ? <><Button disabled={busy} onClick={disconnect} variant="danger">{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : t('Confirm disconnect')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
             : <Button disabled={busy} onClick={disconnect} variant="danger">{lbl?.disconnect ?? t('Disconnect')}</Button>)}
-          {row.kind === 'mcp' && !managed && (confirming
+          {catalog}
+          {!catalog && row.kind === 'mcp' && !managed && (confirming
             ? <><Button disabled={busy} onClick={disconnect} variant="danger">{t('Confirm remove')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
             : <Button disabled={busy} onClick={disconnect} variant="danger">{t('Remove')}</Button>)}
-          {row.kind === 'mcp' && managed && <Button disabled tip="Remove the package in Settings" variant="danger">{t('Remove')}</Button>}
+          {!catalog && row.kind === 'mcp' && managed && <Button disabled tip="Remove the package in Settings" variant="danger">{t('Remove')}</Button>}
         </div>
       </div>
       {managed && (

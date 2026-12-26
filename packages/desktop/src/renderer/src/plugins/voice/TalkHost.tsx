@@ -14,6 +14,7 @@ import { Button } from '../../ui'
 import { useEvents } from '../../useEvents'
 import { t } from '../../../../shared/i18n'
 import './talk.css'
+import { isMac } from '../../components/ShortcutList'
 
 type Win = Window & { __voiceMockAudio?: boolean }
 const BARS = 15
@@ -83,6 +84,8 @@ export function TalkHost() {
   const start = useCallback(async (agentId: string) => {
     if (callRef.current || opening.current) return
     if (!talk) return showToast(t('Talk mode needs the Tabs desktop app'))
+    // Push to talk needs the Mac helper: without it the mic would stay shut, and opening it unasked is not ours to do.
+    if (s.current.talkListen === 'ptt' && !isMac()) return showToast(t('Push to talk works on a Mac only. Pick Hands-free in Settings > Voice.'), { id: 'talk-ptt' })
     opening.current = true
     try {
       const mock = (window as Win).__voiceMockAudio

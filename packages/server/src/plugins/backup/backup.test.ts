@@ -456,6 +456,7 @@ test('Linux: passphrase backup runs unattended from the sealed key store, and a 
   const b = makeCtx(new FakeClaude([]))
   try {
     assert.equal((await s.call('GET', '')).json.config.mode, 'passphrase') // default off macOS
+    assert.equal((await s.call('GET', '')).json.keychain, false) // so the app does not offer a keychain there
     assert.equal((await s.enable({ mode: 'keychain' })).status, 400) // a random key kept only on this box would be lost with it
     assert.equal((await s.enable({ mode: 'passphrase' })).status, 400) // needs a passphrase
     assert.equal((await s.enable({ mode: 'passphrase', passphrase: 'a linux box passphrase' })).status, 200)

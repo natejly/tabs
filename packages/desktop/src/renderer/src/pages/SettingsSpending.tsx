@@ -1,8 +1,5 @@
-import { useEffect, useState } from 'react'
-import { api } from '../api'
 import { useApp } from '../context'
-import { formatUsd } from '../lib/format'
-import { Switch, Button } from '../ui'
+import { Switch } from '../ui'
 import { Sec, type Save } from './common'
 import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
@@ -20,22 +17,7 @@ function LimitSelect({ id, value, label, onPick }: { id: string; value: number; 
   )
 }
 
-/** Today's spend with a way into the usage view, at the top of Models. */
-export function UsageToday({ onUsage }: { onUsage(): void }) {
-  const { agents } = useApp()
-  const [today, setToday] = useState<number | null>(null)
-  useEffect(() => { api.usage(1).then((d) => setToday(d.today.total)).catch(() => setToday(null)) }, [])
-  const bots = agents.filter((a) => a.kind === 'bot' && !a.archived).length
-  return (
-    <Sec title={t('Usage')}>
-      <SettingRow setting="usage.details" label={t('Usage')} desc={today === null ? t('Spend by day, Bot, model and plan.') : `${formatUsd(today)} today across ${bots} ${bots === 1 ? 'Bot' : 'Bots'}.`}>
-        <Button type="button" onClick={onUsage} size="sm">{t('Open usage')}</Button>
-      </SettingRow>
-    </Sec>
-  )
-}
-
-/** Models > Spending: the daily limits and what happens at them. */
+/** Usage: the daily limits and what happens at them. */
 export function Spending({ save }: { save: Save }) {
   const { settings } = useApp()
   const sb = settings.budget

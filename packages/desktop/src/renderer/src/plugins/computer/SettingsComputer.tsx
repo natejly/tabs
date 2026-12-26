@@ -6,6 +6,7 @@ import { BOX_BADGE, clickConfirm, fmtBytes, fmtMem, fmtPct, MEMORY_CHOICES, rese
 import { Banner, EmptyState, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
+import { isMac } from '../../components/ShortcutList'
 import { useViewActive } from '../../components/KeepAlive'
 import { t } from '../../../../shared/i18n'
 
@@ -45,9 +46,10 @@ export function ComputerSettings() {
   const appleAvailable = apple?.state === 'available' || apple?.state === 'enabled'
   const value = slot?.global === 'apple-container' ? 'apple-container' : 'docker'
   return (
-    <Sec title={t('Computer')}>
+    <Sec title={t('Bot computers')}>
       {err && <p className="error-text" role="alert">{err}</p>}
-      {slot && (
+      {/* Off macOS Docker is the only choice (the server runs a saved Apple containers on it). */}
+      {slot && isMac() && (
         <ComputerRuntime
           value={value}
           appleAvailable={appleAvailable}

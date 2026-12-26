@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { useApp } from '../../context'
 import { Sec } from '../../pages/common'
+import { SettingRow } from '../../pages/settingRow'
 import { schemaPatch } from '../SchemaSettings'
 import { useViewActive } from '../../components/KeepAlive'
 import { askConfirm, Banner, Button, Dialog, Field, Switch, useNow } from '../../ui'
@@ -74,7 +75,7 @@ function ForwardDialog({ e, onClose, onDone }: { e: SshEnvView; onClose(): void;
   )
 }
 
-/** Settings > Connections: computers added by SSH. Off until switched on (it runs ssh and a daemon on other machines). */
+/** Settings > Serving > More: computers added by SSH. Off until switched on (it runs ssh and a daemon on other machines). */
 export function SshEnvironments() {
   const { settings, patchSettings } = useApp()
   const on = settings.plugins?.sshenv?.enabled === true
@@ -89,9 +90,10 @@ export function SshEnvironments() {
   useEffect(() => { if (!on || !active) return; const t = setInterval(load, busy ? 1000 : 8000); return () => clearInterval(t) }, [on, active, busy, load])
   const act = (fn: () => Promise<unknown>) => { setErr(null); fn().then(load).catch((e) => setErr(errText(e))) }
   return (
-    <Sec title={t('SSH environments')} setting="devices.ssh" actions={on ? <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{t('Add a computer')}</Button> : undefined}>
-      <Field label={t('Use SSH environments')}>{() => <Switch checked={on} label={t('Use SSH environments')} showLabel onChange={(v) => act(() => patchSettings(schemaPatch('sshenv', 'enabled', v)))} />}</Field>
-      <span className="hint desc">{t('Add a computer by its SSH host. Tabs runs ssh on this Mac, puts its daemon in ~/.boathouse on that computer, and keeps a tunnel open so it can reach this server. Off: Tabs starts no ssh connection. Not yet tried against a real host.')}</span>
+    <Sec title={t('SSH environments')} setting="devices.ssh" actions={on ? <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{t('Add by SSH')}</Button> : undefined}>
+      <SettingRow label={t('Use SSH environments')} desc={t('Add computers over SSH.')}>
+        <Switch checked={on} label={t('Use SSH environments')} onChange={(v) => act(() => patchSettings(schemaPatch('sshenv', 'enabled', v)))} />
+      </SettingRow>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {on && s && !s.envs.length && <span className="hint">{t('No SSH computers yet.')}</span>}
       {on && !!s?.envs.length && <ul className="plain">

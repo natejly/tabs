@@ -86,7 +86,7 @@ test('Settings: no Voice page; the Shortcuts page is there with the quick entry 
   await openSettingsPage(page, 'Shortcuts')
   await expect(page.getByRole('heading', { level: 2, name: 'Shortcuts' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Quick entry shortcut/ })).toBeVisible()
-  await expect(page.getByText('Hide the sidebar')).toBeVisible()
+  await expect(page.getByText('Customize keybindings')).toBeVisible()
   for (const gone of [/wake word/i, /hey tabby/i, /reply voice/i, /speaking speed/i, /dictate/i, /push-to-talk/i]) await expect(page.locator('.settings-page').getByText(gone)).toHaveCount(0)
   // a stored or linked "voice" page still lands on Shortcuts
   await openSettingsPage(page, 'General')

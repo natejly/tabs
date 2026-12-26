@@ -3,12 +3,12 @@ import type { Ctx } from '../../ctx.js'
 import { cachedStatus, planConfig } from '../claude-plan/status.js'
 
 /**
- * The connections most worth setting up, as data: edit this list to change what Settings > Connections > Recommended offers.
+ * The connections most worth setting up, as data: edit this list to change what Settings > Connections offers.
  * Only items that can be connected today with the existing flows (an app's own sign-in, a Settings page, the Add MCP dialog
  * pre-filled). `keywords` float an item up when an owner's Bot mentions the domain. `done` overrides "the app is ready".
  * Remote servers that sign in with OAuth are offered from `plugins/integrations/catalog.json`; this list keeps the apps, Settings
  * pages, token servers (GitHub) and the no-sign-in servers still offered here (Context7, DeepWiki: catalog data, opened on
- * Settings > Integrations).
+ * Settings > Connections).
  */
 export interface Rec {
   id: string
@@ -18,7 +18,7 @@ export interface Rec {
   icon: string
   keywords?: RegExp
   how: RecommendedHow
-  /** A catalog entry (plugins/integrations) this row opens on Settings > Integrations: connected once a server tagged with this id is stored. */
+  /** A catalog entry (plugins/integrations) this row opens on Settings > Connections: connected once a server tagged with this id is stored. */
   integration?: string
   /** The server address of that entry, so an older hand-added record at it still counts as connected. */
   url?: string

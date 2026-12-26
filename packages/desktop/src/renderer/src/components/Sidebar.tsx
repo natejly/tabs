@@ -130,7 +130,7 @@ try { for (const k of ['boathouse.railWidth', 'rail-expanded', 'boathouse.railWi
 export function Sidebar() {
   const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, navigate, refreshAgents, refreshRoutines, devMode, failedChats, settings } = useApp()
   const confirmDelete = (copy: Parameters<typeof askConfirm>[0]): Promise<boolean> => settings?.confirmDelete === false ? Promise.resolve(true) : askConfirm({ ...copy, danger: true }) // Settings > General > Confirm before deleting
-  const names = settings?.showBotNames === true // Show Bot names: a small name under each Bot and pinned-site icon
+  const names: boolean = false // icons only: a `showBotNames` stored by an older build is ignored
   const glass = useGlass()
   const [menu, setMenu] = useState<Menu | null>(null)
   const say = (m: string) => showToast(m, { ms: 6000 })

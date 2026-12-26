@@ -39,8 +39,8 @@ test('every registry id is marked in the renderer exactly once, and nothing else
 
 /** A row written as `<SettingRow setting="id" label="X"` (both on one line) must carry the registry's label, so search names what the page shows. */
 test('registry labels match the labels the rows render', () => {
-  // memory.corrections: a "Show" filter that switches between memories and corrections. The two tool-call rows keep a short label under their Bot chats / Coding sessions section titles, which carry the surface; the registry uses long search labels.
-  const OK = new Set(['memory.corrections', 'appearance.bot-tool-calls', 'appearance.code-tool-calls'])
+  // memory.corrections: a "Show" filter that switches between memories and corrections.
+  const OK = new Set(['memory.corrections'])
   const bad: string[] = []
   for (const f of walk(R)) for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
     if (!/<(SettingRow|Field)\b/.test(line)) continue
@@ -53,8 +53,8 @@ test('registry labels match the labels the rows render', () => {
 
 /** Files that only ever mount rows for known pages: a registry row tagged there must name one of them (a row moved without its registry entry fails here). */
 const FILE_PAGES: Record<string, string[]> = {
-  'pages/SettingsSafety.tsx': ['safety', 'advanced/tuning', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsSpending.tsx': ['models'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
-  'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['backends', 'models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['general'], 'pages/Integrations.tsx': ['integrations'],
+  'pages/SettingsSafety.tsx': ['safety', 'advanced/tuning', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsSpending.tsx': ['usage'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
+  'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['backends', 'models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['general'], 'pages/Apps.tsx': ['connections', 'advanced/engines'],
   'components/BotEditor.tsx': ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer'],
 }
 test('rows mounted in a single-page file are registered for that page', () => {
@@ -91,7 +91,7 @@ test('tier gating: dev rows wait for Dev mode, everything else shows, unknown id
   }
   // rows that used to be listed in DEV_ONLY_ROWS / EVERYDAY_ROWS
   for (const id of ['routines.run-now', 'models.model-details', 'memory.summaries']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
-  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'general.timezone', 'general.dev-mode', 'shortcuts.quick', 'shortcuts.sidebar-key', 'memory.corrections', 'models.reviewer', 'usage.details', 'models.effort', 'health.webhooks', 'autonomy.skip-permissions']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
+  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'general.timezone', 'general.dev-mode', 'shortcuts.quick', 'shortcuts.keybindings', 'memory.corrections', 'models.reviewer', 'usage.details', 'models.effort', 'health.webhooks', 'autonomy.skip-permissions']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
   // power settings fold under each page's "More" group
   for (const id of ['appearance.corner-radius', 'appearance.bubbles', 'models.fallback', 'voice.model', 'voice.speed', 'voice.wake', 'voice.stt-engine', 'voice.ptt']) assert.equal(settingsEntry(id), undefined, id) // deleted: only the control goes (voice.dictate and voice.commands came back with P124)
   // retired rows are gone: the duplicate quick-check model, the Morning note select, the per-Bot schedule table, the Raw health link, the Activity link

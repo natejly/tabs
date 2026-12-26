@@ -27,7 +27,6 @@
 
 .bset { display: flex; flex-direction: column; gap: 16px; }
 .bset-block { display: flex; flex-direction: column; gap: 8px; }
-.bset-block h3 { margin: 0; font-size: var(--t-13); font-weight: 600; }
 .bset p { margin: 0; }
 .bset .hint { font-size: var(--t-12); color: var(--text-2); }
 .bset-tiles { display: flex; flex-wrap: wrap; gap: 8px; }

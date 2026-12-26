@@ -500,3 +500,43 @@ test('loop wiring: a routine run hands the classifier its own instruction; a tas
   assert.deepEqual(worker[0].ownerMessages, ['fix the login test'])
   assert.equal(worker[0].task, 'run the login test')
 })
+
+test('Never allow rules reach the check: they are in what the model reads, and a new rule drops an old allow', async () => {
+  const s = setup({ verdict: 'allow' })
+  try {
+    assert.equal((await s.gate({ input: { command: 'npm publish' } })).ok, true)
+    assert.ok(!String(s.calls.at(-1)!.user).includes('ownerNeverAllow'))
+    const before = s.calls.length
+    s.ctx.settings.put({ autoReview: { blockInstructions: ['Never publish a package'] } }, 'owner')
+    s.set({ verdict: 'deny', reason: 'not_asked' })
+    const r = await s.gate({ input: { command: 'npm publish' } }) // the same call, allowed a moment ago
+    assert.equal(r.ok, false)
+    assert.equal(s.calls.length, before + 1)
+    assert.match(String(s.calls.at(-1)!.user), /"ownerNeverAllow":\["Never publish a package"\]/)
+    assert.match(String(s.calls.at(-1)!.system), /they win over everything else/)
+  } finally { s.done() }
+})
+
+test('Never allow holds in an always-allow area: a call that breaks a rule, or a check that fails, asks; others run; no rules = no check', async () => {
+  const s = setup({ verdict: 'allow' })
+  try {
+    s.ctx.agents.update(s.agent.id, { autoMode: false })
+    const always = () => s.ctx.settings.put({ approvalModes: { ...s.ctx.settings.get().approvalModes, box_shell: 'always-allow' } }, 'owner')
+    always()
+    let answer: unknown = { breaks: 'no' }
+    let n = 0
+    s.ctx.claude.review = (async () => { n++; if (answer instanceof Error) throw answer; return answer }) as never
+    assert.equal((await s.gate({ input: { command: 'ls' } })).ok, true)
+    assert.equal(n, 0, 'no rules, no model call')
+    s.ctx.settings.put({ autoReview: { blockInstructions: ['Never publish a package'] } }, 'owner')
+    assert.equal((await s.gate({ input: { command: 'ls' } })).ok, true)
+    assert.equal(n, 1)
+    for (const a of [{ breaks: 'yes' }, { breaks: 'unsure' }, new Error('no key')]) {
+      answer = a
+      const p = s.gate({ input: { command: 'npm publish' } })
+      const e = await denyPending(s)
+      assert.match(JSON.stringify(e.body), /Never allow/)
+      assert.equal((await p).ok, false)
+    }
+  } finally { s.done() }
+})

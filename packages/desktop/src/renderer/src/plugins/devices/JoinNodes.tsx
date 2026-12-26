@@ -1,14 +1,14 @@
 import type { JoinBundle, JoinResult } from '@boathouse/protocol'
 import QRCode from 'qrcode'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { Banner, Button, Dialog, Field, Spinner, useNow } from '../../ui'
 import { hostOf } from '../../lib/backends'
 import { t } from '../../../../shared/i18n'
 import { rich } from '../../lib/i18nRich'
 
-/** "Add a phone": one QR with a one-time code for every reachable node. Codes are minted in main; the renderer only draws the link. */
-export function AddPhoneDialog({ onClose }: { onClose(): void }) {
+/** "Add a phone": one QR with a one-time code for every reachable node. Codes are minted in main; the renderer only draws the link. `children`: turning access on and the 6-digit code. */
+export function AddPhoneDialog({ onClose, children }: { onClose(): void; children?: ReactNode }) {
   const [bundle, setBundle] = useState<JoinBundle | null>(null)
   const [qr, setQr] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -42,6 +42,12 @@ export function AddPhoneDialog({ onClose }: { onClose(): void }) {
             {bundle.included.map((n) => <li key={n.url}><span className="badge ok">{t('Included')}</span> {n.name} <span className="hint mono">{hostOf(n.url)}</span></li>)}
             {bundle.skipped.map((n) => <li key={n.name}><span className="badge">{t('Skipped')}</span> {n.name} <span className="hint">{n.reason}</span></li>)}
           </ul>
+        )}
+        {children && (
+          <details open={!!err || (!!bundle && !bundle.link)}>
+            <summary className="hint">{t('Turn access on or off, or use a code')}</summary>
+            {children}
+          </details>
         )}
       </div>
     </Dialog>

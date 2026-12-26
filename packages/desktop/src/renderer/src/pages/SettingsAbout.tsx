@@ -3,10 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { UPDATE_CHANNELS, type UpdateChannel } from '@boathouse/protocol'
 import { notifyError, useApp } from '../context'
-import { emit } from '../lib/bus'
 import { updateLine, useDesktopUpdate } from '../lib/updates'
-import { Banner, Button, Select, Switch } from '../ui'
-import { useManaged } from '../lib/managed'
+import { Button, Select, Switch } from '../ui'
 import notices from '../../../../../../THIRD_PARTY_NOTICES.md?raw'
 import { filterNotices, parseNotices } from '../lib/notices'
 import { Sec } from './common'
@@ -28,7 +26,7 @@ function CliRow() {
   const run = async (f: () => Promise<{ ok: boolean; error?: string }>, done: string) => { const r = await f().catch((e) => ({ ok: false, error: errText(e) })); setMsg(r.ok ? done : r.error ?? 'Failed'); load() }
   const state = !st.available ? 'This build has no tabs command.' : st.foreign ? `${st.path} is a different program; move it away to install.` : !st.installed ? 'Not installed.' : !st.current ? 'Installed, but it points at an old copy of the app. Install again.' : st.shadowedBy ? `Installed, but ${st.shadowedBy} comes first on your PATH.` : st.onPath ? `Installed at ${st.path}.` : `Installed at ${st.path}, which is not on your PATH.`
   return (
-    <SettingRow setting="about.cli" label={t('tabs command')} desc={`${state}${st.needsNode ? ' It needs Node 22 on your PATH.' : ''} Open folders and start sessions from a terminal: tabs . or tabs thread start.${msg ? ` ${msg}` : ''}`}>
+    <SettingRow setting="about.cli" label={t('tabs command')} desc={msg ?? `${state}${st.needsNode ? ' It needs Node 22 on your PATH.' : ''} Start sessions from a terminal with tabs.`}>
       {() => (
         <>
           {st.available && !st.foreign && (!st.installed || !st.current) && <Button type="button" onClick={() => void run(cli.install, 'Installed.')}>{st.installed ? t('Reinstall') : t('Install')}</Button>}
@@ -40,8 +38,8 @@ function CliRow() {
   )
 }
 
-/** Free space inside the database file, and a button that gives it back (the same as `tabs doctor --fix`). */
-function DatabaseRow() {
+/** Settings > Advanced > Storage: free space inside the database file and a button that gives it back (`tabs doctor --fix`), and old tool output. */
+export function DatabaseRows() {
   const { settings, patchSettings } = useApp()
   const [s, setS] = useState<Awaited<ReturnType<typeof api.dbStorage>> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -52,10 +50,10 @@ function DatabaseRow() {
   const reclaim = async () => { setBusy(true); setMsg(null); try { const r = await api.dbReclaim(); setMsg(`${fmt(r.reclaimedBytes)} given back.`) } catch (e) { setMsg(errText(e)) } finally { setBusy(false); load() } }
   return (
     <>
-    <SettingRow setting="about.database" label={t('Database space')} desc={`${fmt(s.bytes)} on disk; ${fmt(s.reclaimableBytes)} of it is empty and can be given back.${s.suggested ? ' Worth doing.' : ''} Compacting pauses Tabs for a moment, so do it while no sessions run.${msg ? ` ${msg}` : ''}`}>
+    <SettingRow setting="about.database" label={t('Database space')} desc={msg ?? `${fmt(s.bytes)} used, ${fmt(s.reclaimableBytes)} can be freed. Tabs pauses while it does.`}>
       {() => <Button type="button" disabled={busy || s.reclaimableBytes === 0} onClick={() => void reclaim()}>{busy ? t('Compacting…') : t('Reclaim')}</Button>}
     </SettingRow>
-    <SettingRow setting="about.old-tools" label={t('Delete old tool calls')} desc={t('Once the database passes 1 GB, coding sessions quiet for 30 days lose their tool calls and output. Messages, answers and plans stay.')}>
+    <SettingRow setting="about.old-tools" label={t('Delete old tool calls')} desc={t('After 1 GB, drop tool output from sessions idle 30 days.')}>
       {() => <Switch label={t('Delete old tool calls')} checked={settings.codeDeleteOldTools} onChange={(v) => void patchSettings({ codeDeleteOldTools: v })} />}
     </SettingRow>
     </>
@@ -86,40 +84,29 @@ function UpdateRows({ version }: { version: string | null }) {
         </>
       ) : null}
     </SettingRow>
-    <SettingRow setting="about.channel" label={t('Update track')} desc={t('Stable gets releases once they are ready. Nightly gets prereleases first and can break. Moving back to Stable waits for the next stable release.')}>
+    <SettingRow setting="about.channel" label={t('Update track')} desc={t('Nightly gets new features first and can break.')}>
       {(id) => <Select id={id} label={t('Update track')} value={channel} options={UPDATE_CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABEL[c] }))} onChange={(v) => void patchSettings({ updateChannel: v as UpdateChannel }).then(() => up?.check()).catch(notifyError)} />}
     </SettingRow>
     </>
   )
 }
 
-/** Settings > About: the version and updates, the tabs command, the database, links back to Get started, the welcome page and the phone pairing, and the searchable open source licenses (THIRD_PARTY_NOTICES.md, bundled). */
+/** Settings > About: version and updates, the tabs command, privacy, and the searchable open source licenses (THIRD_PARTY_NOTICES.md, bundled). */
 export function AboutPage() {
-  const { setPage } = useApp()
   const [version, setVersion] = useState<string | null>(null)
   const [q, setQ] = useState('')
-  const managed = useManaged()
   useEffect(() => { window.desktop.appVersion?.().then(setVersion).catch(() => {}) }, [])
   const shown = filterNotices(NOTICES, q)
   return (
     <>
-    {managed.managed && <Banner kind="info">{managed.organization ? t('This Mac is managed by {v0}.', { v0: managed.organization }) : t('This Mac is managed by an organization.')} {t('Some settings are managed by your organization and cannot be changed here.')}</Banner>}
     <Sec title={t('App')}>
       <UpdateRows version={version} />
-      <SettingRow setting="about.links" label={t('Welcome and privacy')} desc={t('Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this computer from Connections.')}>
-        <Button type="button" onClick={() => setPage('general')}>{t('Get started')}</Button>
-        <Button type="button" onClick={() => setPage('connections')}>{t('Pair a phone')}</Button>
-      </SettingRow>
-      <SettingRow label={t('Welcome page')} desc={t('Agents, look, browser, projects, apps and phone on one page.')}>
-        <Button type="button" aria-label={t('Open the welcome page')} onClick={() => emit('open-onboarding', { step: 'welcome' })}>{t('Open')}</Button>
-      </SettingRow>
-    </Sec>
-    <Sec title={t('Tools')}>
+      <SettingRow setting="about.links" label={t('Privacy')} desc={t('Your chats, files and keys are kept on your computer.')} />
       <CliRow />
-      <DatabaseRow />
     </Sec>
     <Sec title={t('Legal')}>
       <SettingRow setting="about.licenses" label={t('Open source licenses')} desc={t('Third-party code and design Tabs builds on.')} block>
+        <div className="stack grow">
         <input type="search" className="notices-search" aria-label={t('Search licenses')} placeholder={t('Search by package or license')} value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="notices">
           {shown.length === 0 && <span className="hint">{t('No license matches.')}</span>}
@@ -129,6 +116,7 @@ export function AboutPage() {
               <pre>{n.body}</pre>
             </details>
           ))}
+        </div>
         </div>
       </SettingRow>
     </Sec>

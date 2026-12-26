@@ -30,7 +30,7 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const img = s.image
   const ready = rt.ok
   const off = s.enabled === false // Bot computers are off by default: one gray row, no runtime or image nagging
-  const rows: RowT[] = off ? [{ title: t('Bot computers'), line: 'Off. Turn them on in Connections to give a Bot its own computer.', ok: false, action: { label: t('Open'), run: async () => navigate('settings:connections') } }] : [
+  const rows: RowT[] = off ? [{ title: t('Bot computers'), line: 'Off. Turn on Bot computers for a Bot to give it one.', ok: false }] : [
     { ...rt, ...(rtAct ? { action: { label: rtAct === 'start' ? 'Start' : s.install.label, run: act(rtAct) } } : {}) },
     img.state === 'building'
       ? { title: t('Bot computer setup'), line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }
@@ -39,8 +39,8 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
       : { title: t('Bot computer setup'), line: ready ? 'Not set up yet' : 'Waiting for the step above', ok: false, action: ready ? { label: t('Build'), run: act('image') } : undefined },
   ]
   if (!compact) {
-    // Pairing lives in one place, Connections > Devices; this row only reports it and links there.
-    const go = { label: t('Set up'), run: async () => navigate('settings:connections') }
+    // Pairing lives in one place, Settings > Serving; this row only reports it and links there.
+    const go = { label: t('Set up'), run: async () => navigate('settings:backends') }
     rows.push(!ts ? (tsErr ? { title: t('Phone access'), line: "Couldn't check", ok: false, bad: true, action: { label: t('Retry'), run: async () => loadTs() } } : { title: t('Phone access'), line: 'Checking…', ok: false, busy: true })
       : ts.serveUrl ? { title: t('Phone access'), line: 'On', ok: true }
       : !ts.installed ? { title: t('Phone access'), line: 'Tailscale is not installed', ok: false, action: go }

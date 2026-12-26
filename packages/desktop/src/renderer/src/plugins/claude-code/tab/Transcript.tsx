@@ -1,4 +1,5 @@
 import { showToast } from '../../../lib/toast'
+import { toolCalls } from '../../../lib/visibility'
 import { promptLink } from '../../../lib/osLink'
 import { engineLabel, type CodeEvent, type CodeLineageItem, type CodeSession } from '@boathouse/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
@@ -125,7 +126,7 @@ export function turnEnds(items: readonly Item[], live: boolean): ReadonlySet<num
 export function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
   const { settings, devMode } = useApp()
-  const showTools = settings.showCodeToolCalls !== false
+  const showTools = toolCalls(settings, 'code') !== 'hidden'
   const open = sessionId ? (w: Work) => openSubagentTab(session, w) : undefined // a subagent opens as its own tab (Settings > Chat decides which click)
   const target = useContext(FindTarget)
   const ends = p.inner ? NO_ENDS : turnEnds(p.items, !!p.live)
@@ -173,7 +174,7 @@ export function Rows(p: RowsProps) {
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
 export function Transcript({ onQueued, events, botName, session, waitingPlan, onPlanDone, onFork, onDiff, sessionId, partial, sendNow }: { /** Opens the Diff view from a turn's Changes card, an edit row or a commit sha; absent = no button. */ onDiff?(nav?: DiffNav): void; /** Edit or Remove under a waiting message (by its log position). */ onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
   const { devMode, settings } = useApp()
-  const showTools = settings.showCodeToolCalls !== false
+  const showTools = toolCalls(settings, 'code') !== 'hidden'
   const side = useMemo(() => sideStart(devMode ? events : events.filter((e) => !isEngineNote(e)), session), [events, devMode, session.sideOf, session.prompt]) // eslint-disable-line react-hooks/exhaustive-deps -- engine plumbing notes are Dev mode only
   const shown = side.events
   const rows = useMemo(() => buildRows(shown, { engine: session.engine, paused: session.queuePaused }), [shown, session.engine, session.queuePaused])
@@ -216,11 +217,11 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const t = setTimeout(() => void detailsApi.lineage(sessionId).then((l) => { if (live) setHelpers(l.filter((x) => x.relation === 'Helper')) }).catch(() => undefined), 1500)
     return () => { live = false; clearTimeout(t) }
   }, [sessionId, session.delegatedBy, events.length])
-  const filter = settings.toolCallFilter // Settings > Chat > Tool calls: Hide successful keeps failures, Zen drops work rows and the narration between turns' first and last replies
+  const zen = settings.toolCallFilter === 'zen', failuresOnly = toolCalls(settings, 'code') === 'failures' // Settings > Chat: Failures only keeps failures; Zen drops work rows and the narration between turns' first and last replies
   const [finding, setFinding] = useState(false) // ⌘F: Zen is lifted meanwhile, so a match in a hidden reply can be shown
   const [target, setTarget] = useState<number | null>(null)
   const withHelpers = useMemo(() => withHelperRows(built, helpers), [built, helpers])
-  const all = useMemo(() => (filter === 'zen' && !finding ? zenItems(withoutWork(withHelpers)) : showTools ? (filter === 'failures' ? withoutWork(withHelpers, true) : withHelpers) : withoutWork(withHelpers)), [withHelpers, showTools, filter, finding])
+  const all = useMemo(() => (zen && !finding ? zenItems(withoutWork(withHelpers)) : showTools ? (failuresOnly ? withoutWork(withHelpers, true) : withHelpers) : withoutWork(withHelpers)), [withHelpers, showTools, zen, failuresOnly, finding])
   const list = useMemo(() => all.slice(-limit), [all, limit])
   useEffect(() => { // the find bar's current match is drawn: widen the window to reach it
     const at = target === null ? -1 : holder(all, target)

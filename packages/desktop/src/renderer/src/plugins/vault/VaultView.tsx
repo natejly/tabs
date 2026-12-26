@@ -8,6 +8,7 @@ import { ErrorBanner, Sec } from '../../pages/common'
 import { Banner, EmptyState, Field, Modal, Select, Switch, Button, Checkbox } from '../../ui'
 import { useSecretProviders } from '../secrets/SecretSourceInput'
 import { Icon } from '../../components/icons'
+import { isMac } from '../../components/ShortcutList'
 import { t, t as tl } from '../../../../shared/i18n'
 
 const KINDS = Object.keys(KIND_LABELS) as SecretKind[]
@@ -121,8 +122,8 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
         {(id) => <input id={id} className="input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
       </Field>
       <div className="row gap"><Switch label={t('Use without asking')} checked={needTouch ? false : free} disabled={needTouch} onChange={setFree} /><span>{t('Use without asking')}</span></div>
-      <div className="row gap"><Switch label={t('Require Touch ID')} checked={needTouch} disabled={card} onChange={setFp} /><span>{t('Require Touch ID')}</span></div>
-      {card && <p className="hint">{t('Cards always need Touch ID.')}</p>}
+      <div className="row gap"><Switch label={isMac() ? t('Require Touch ID') : t('Require a confirmation')} checked={needTouch} disabled={card} onChange={setFp} /><span>{isMac() ? t('Require Touch ID') : t('Require a confirmation')}</span></div>
+      {card && <p className="hint">{isMac() ? t('Cards always need Touch ID.') : t('Cards always need a confirmation.')}</p>}
     </Modal>
   )
 }
@@ -145,7 +146,7 @@ function Row({ s, canReveal, onEdit, onDeleted, onError }: { s: SecretRow; canRe
       <Icon name="lock" size={16} />
       <div className="grow stack">
         <span className="row gap wrap"><strong>{s.name}</strong><span className="badge">{KIND_LABELS[s.kind]}</span>{s.source === 'op' && <span className="badge">{t('1Password')}</span>}{s.hint && <span className="mono hint">{s.hint}</span>}
-          {badge === 'touchid' && <span className="badge warn"><Icon name="fingerprint" size={12} /> {t('Touch ID')}</span>}
+          {badge === 'touchid' && <span className="badge warn"><Icon name="fingerprint" size={12} /> {isMac() ? t('Touch ID') : t('Confirms')}</span>}
           {badge === 'free' && <span className="badge ok">{t('Use without asking')}</span>}
           {badge === 'ask' && <span className="badge">{t('Asks each time')}</span>}</span>
         <span className="chip-row">
@@ -203,7 +204,7 @@ export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
   useEffect(() => { window.desktop.touchid?.available().then(setTouch).catch(() => setTouch(false)) }, [])
   return (
     <Sec title={t('Secrets')} setting={setting} actions={<Button onClick={() => setDlg('new')} variant="primary"><Icon name="plus" size={14} /> {t('Add secret')}</Button>}>
-      <p className="hint">{t('The Bot can use these without ever seeing them. Turn Vault on for a Bot under "Used by".')}</p>
+      <p className="hint">{t('Bots use these without seeing them. Turn Vault on in a Bot\'s settings, under Apps.')}</p>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows && rows.length === 0 && <EmptyState title={t('No secrets yet')} />}
       {rows && rows.length > 0 && (

@@ -180,7 +180,7 @@ const codeMcp: PluginManifest = {
   collections: ['code_mcp_servers', 'code_mcp_threads'],
   // Off by default: servers run inside the agent's own process, so sharing is the owner's call (and only the home device's).
   settings: { fields: [
-    { key: 'share', kind: 'toggle', label: 'Share MCP servers with coding sessions', desc: 'Lets coding sessions use the MCP servers you approve in Settings > Tools. Each call still asks while a session is in Normal mode.', default: false },
+    { key: 'share', kind: 'toggle', label: 'Share MCP servers with coding sessions', desc: 'Lets coding sessions use the MCP servers you approve in Settings > Connections. Each call still asks while a session is in Normal mode.', default: false },
     { key: 'gateway', kind: 'toggle', label: 'MCP gateway (unverified)', desc: 'Labs. Coding sessions reach your URL servers through a loopback address on this Mac, so a server token never lands in an agent config. Needs sharing on.', default: false },
     { key: 'agentAdd', kind: 'toggle', label: 'Let agents propose MCP servers (unverified)', desc: 'Labs. A coding agent may propose adding, replacing or removing a server; every change asks you on a card first.', default: false },
   ] },

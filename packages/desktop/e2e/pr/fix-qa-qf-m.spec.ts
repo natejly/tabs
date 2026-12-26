@@ -67,8 +67,7 @@ async function run(page: Page, env: { url: string; token: string }, tag: string)
     expect(bad).toEqual([])
   }
   const open = async () => {
-    await openSettingsPage(page, 'Connections')
-    await page.getByRole('button', { name: /Claude Code/ }).first().click()
+    await openSettingsPage(page, 'Coding')
   }
   await open()
   await expect(field()).toBeVisible({ timeout: 20_000 })

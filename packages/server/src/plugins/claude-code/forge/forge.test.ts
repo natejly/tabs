@@ -6,7 +6,7 @@ import { classify, type PolicyInput } from '../policy.js'
 import { claimedPr as factsClaim, gather } from '../facts.js'
 import { contractFor, resolveShip, shipAllowed } from '../ship.js'
 import { az } from './azure.js'
-import { env as cliEnv } from './cli.js'
+import { env as cliEnv, notInstalled } from './cli.js'
 import { glab, glabRef } from './gitlab.js'
 import { tea } from './forgejo.js'
 import { claimedPr, detectForge, FORGES, forgeOf, forgeProblem, ForgeRefused, parseRemote, viewPr } from './index.js'
@@ -100,9 +100,9 @@ const withFake = async (fn: (f: ReturnType<typeof fakeForge>) => Promise<void>, 
 
 test('problems: a missing CLI and a missing login are plain words with the command to run', async () => {
   await withFake(async () => {
-    assert.equal(await forgeProblem('https://gitlab.com/g/r'), 'glab is not installed. Install it with: brew install glab')
-    assert.equal(await forgeProblem('git@ssh.dev.azure.com:v3/o/p/r'), 'az is not installed. Install it with: brew install azure-cli')
-    assert.equal(await forgeProblem('https://codeberg.org/o/r'), 'tea is not installed. Install it with: brew install tea')
+    assert.equal(await forgeProblem('https://gitlab.com/g/r'), notInstalled('glab'))
+    assert.equal(await forgeProblem('git@ssh.dev.azure.com:v3/o/p/r'), notInstalled('az'))
+    assert.equal(await forgeProblem('https://codeberg.org/o/r'), notInstalled('tea'))
     assert.equal(await forgeProblem('https://github.com/o/r'), 'gh is not installed') // GitHub's words are exactly what they were
     assert.match((await forgeProblem('https://bitbucket.org/w/r'))!, /needs a token/) // C1: Bitbucket opens and reads pull requests with a saved token now
   }, 'none')
@@ -302,7 +302,7 @@ test('resolveShip: the origin host picks the forge; missing CLI or login ends on
     })
     await withFake(async () => {
       gitIn(fx, 'remote', 'set-url', 'origin', 'https://gitlab.com/g/r.git')
-      assert.equal((await resolveShip(o)).why, 'glab is not installed. Install it with: brew install glab')
+      assert.equal((await resolveShip(o)).why, notInstalled('glab'))
     }, 'none')
     // an existing checkout and a repo with no origin never reach a forge
     assert.equal((await resolveShip({ freshBranch: false, hasOrigin: false })).why, 'This is an existing checkout, not a task branch Tabs made')
@@ -344,4 +344,9 @@ test('gather: a GitLab task is measured from git and checked with glab, never cr
 
 test('forgeOf: unknown or missing kinds are GitHub, so older records behave as before', () => {
   assert.equal(forgeOf(undefined).kind, 'github'); assert.equal(forgeOf('nope' as CodeForge).kind, 'github'); assert.equal(forgeOf('azure').kind, 'azure')
+})
+
+test('a missing host tool names Homebrew on a Mac only', () => {
+  assert.equal(notInstalled('az', 'darwin'), 'az is not installed. Install it with: brew install azure-cli')
+  assert.equal(notInstalled('glab', 'linux'), 'glab is not installed. Install it from https://gitlab.com/gitlab-org/cli')
 })

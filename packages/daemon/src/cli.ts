@@ -154,7 +154,7 @@ async function cmdJoin(f: Flags): Promise<number> {
     if (v.hint) out(`    ${v.hint}`)
     if (v.reason === 'timeout' && d.standalone) out(`    Daemon log: ${serviceInstalled(serviceSpec(f.dataRoot)) ? serviceSpec(f.dataRoot).logFile : join(f.dataRoot, 'logs', 'daemon.log')}`)
   }
-  if (allOk) out(`\nDone. On the server, this computer is listed in Settings > Connections > Paired devices and can run tools (host_shell and the rest) and coding sessions.`)
+  if (allOk) out(`\nDone. On the server, this computer is listed in Settings > Serving > Paired devices and can run tools (host_shell and the rest) and coding sessions.`)
   return allOk ? 0 : 1
 }
 
@@ -197,8 +197,8 @@ async function cmdRemove(f: Flags): Promise<number> {
   try {
     const r = await fetch(`${e.url}/api/devices/me`, { method: 'DELETE', headers: { authorization: `Bearer ${e.deviceToken}` }, signal: AbortSignal.timeout(10_000) })
     await r.body?.cancel().catch(() => {})
-    out(r.ok ? 'The server forgot this computer.' : r.status === 401 ? 'The server had already forgotten this computer.' : `The server said HTTP ${r.status}; remove this computer there in Settings > Connections > Paired devices.`)
-  } catch { out(`Could not reach ${e.url} to tell it; remove this computer there in Settings > Connections > Paired devices.`) }
+    out(r.ok ? 'The server forgot this computer.' : r.status === 401 ? 'The server had already forgotten this computer.' : `The server said HTTP ${r.status}; remove this computer there in Settings > Serving > Paired devices.`)
+  } catch { out(`Could not reach ${e.url} to tell it; remove this computer there in Settings > Serving > Paired devices.`) }
   return 0
 }
 

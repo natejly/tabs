@@ -23,7 +23,7 @@ const withForm = (l: RowLayout, v: string, form: string): RowLayout => {
   return Object.fromEntries(ROW_LINES.map((k) => [k, l[k].map((x) => (x === v ? `${id}:${form}` : x))])) as RowLayout
 }
 
-/** Settings > Coding > Session rows: what each row in the Sessions list shows and on which line. Stored as the plugin's `rowLayout`. */
+/** Session row layout: what each row in the Sessions list shows and on which line. Stored as the plugin's `rowLayout`. */
 export function RowLayoutSettings() {
   const [layout, setLayout] = useState<RowLayout>(DEFAULT_ROW_LAYOUT)
   const [err, setErr] = useState<string | null>(null)
@@ -35,11 +35,10 @@ export function RowLayoutSettings() {
     try { await api.patchSettings(schemaPatch('claude-code', 'rowLayout', JSON.stringify(next))) } catch (e) { setLayout(was); setErr(errText(e)) }
   }
   return (
-    <section className="stack gap-3" aria-label={t('Session rows')} data-testid="row-layout">
-      <h3 className="code-group">{t('Session rows')}</h3>
-      <SettingRow setting="coding.row-layout" label={t('What a session row shows')} desc={t('Arrange the details on each coding-session row: pick the line, and move an item up or down within it. The title always shows.')}>
-        <Button variant="ghost" size="sm" onClick={() => void save(DEFAULT_ROW_LAYOUT)}>{t('Reset')}</Button>
-      </SettingRow>
+    <div data-testid="row-layout" style={{ display: 'contents' }}>
+      <SettingRow setting="coding.row-layout" label={t('Session row layout')} desc={t('What each row shows and on which line.')} block>
+      <div className="stack gap-2">
+      <div className="row"><Button variant="ghost" size="sm" onClick={() => void save(DEFAULT_ROW_LAYOUT)}>{t('Reset')}</Button></div>
       {ROW_LINES.map((line) => (
         <div key={line} className="stack gap-1" data-line={line}>
           <span className="hint">{LINE_LABELS[line]}</span>
@@ -59,7 +58,9 @@ export function RowLayoutSettings() {
           })}
         </div>
       ))}
+      </div>
+      </SettingRow>
       {err && <Banner kind="error">{err}</Banner>}
-    </section>
+    </div>
   )
 }

@@ -29,9 +29,9 @@ test('every page renders its own sections', async ({ page }) => {
   await openSettings(page)
   const expected: Record<string, string[]> = {
     General: ['Look and feel', 'Browser', 'Time and work', 'Dev mode'],
-    Models: ['Connect', 'Models', 'Coding agents', 'Spending'],
+    Models: ['Connect', 'Defaults', 'Local models'],
     Safety: ['Stop everything', 'What Bots can do', 'Your data'],
-    Connections: ['Apps', 'Skills', 'Phone alerts'],
+    Connections: ['Connected', 'Add a service', 'Skills'],
     Shortcuts: ['Shortcuts'],
     Advanced: ['Models', 'Work'],
   }
@@ -41,7 +41,7 @@ test('every page renders its own sections', async ({ page }) => {
     for (const s of sections) await expect(page.locator('.settings-page').getByRole('heading', { name: s, exact: true }).first(), `${name}: ${s}`).toBeVisible()
   }
   await devOn(page)
-  for (const [name, section] of [['Agent tuning', 'Agent loop'], ['Engines & plugins', 'Engines & plugins'], ['Server & logs', 'Errors by surface']] as const) {
+  for (const [name, section] of [['Agent tuning', 'Agent loop'], ['Engines & plugins', 'Engines & plugins'], ['Server & logs', 'Recent errors']] as const) {
     await page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
     await expect(page.locator('.settings-page').getByRole('heading', { name: section }).first(), name).toBeVisible()
   }
@@ -57,7 +57,7 @@ test('search finds a moved row and lands on it, and sends a Bot setting to the B
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Connections', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('[data-setting="general.notifications"]')).toHaveClass(/set-hit/)
   // an old name finds the row it merged into
-  await expect((await search(page, 'spend by model')).getByRole('option').first()).toContainText('Models')
+  await expect((await search(page, 'spend by model')).getByRole('option').first()).toContainText('Usage')
   // a row that moved onto the Bot opens that Bot's editor on the right tab
   await (await search(page, 'search memories')).getByRole('option').first().click()
   await expect(page.getByRole('tab', { name: 'Memory', exact: true })).toHaveAttribute('aria-selected', 'true')
@@ -85,21 +85,17 @@ test('a Bot setting that moved onto the Bot saves to the same place', async ({ p
     await page.getByRole('tab', { name: t, exact: true }).click()
     await expect(page.getByRole('tab', { name: t, exact: true })).toHaveAttribute('aria-selected', 'true')
   }
-  await expect(page.locator('[data-setting="usage.cap-per-bot"]')).toHaveCount(0) // shown read-only; the limit itself is in Models
+  await expect(page.locator('[data-setting="usage.cap-per-bot"]')).toHaveCount(0) // shown read-only; the limit itself is on Usage
 })
 
-test('the daily limit still saves the same budget fields, now from Models', async ({ page, env }) => {
+test('the daily limit still saves the same budget fields, now from Usage', async ({ page, env }) => {
   const budget = async () => ((await (await fetch(`${env.url}/api/settings`, { headers: headers(env) })).json()) as { budget: { dailyUsdTotal: number; dailyUsdPerBot: number; hardStop: boolean } }).budget
   await openSettings(page)
-  await openSettingsPage(page, 'Models')
+  await openSettingsPage(page, 'usage')
   await page.getByRole('combobox', { name: 'Daily limit, all Bots' }).selectOption('25')
   await expect.poll(async () => (await budget()).dailyUsdTotal).toBe(25)
   await page.getByRole('combobox', { name: 'Daily limit, all Bots' }).selectOption('0')
   await expect.poll(async () => (await budget()).dailyUsdTotal).toBe(0)
-  await page.getByRole('button', { name: 'Open usage' }).click()
-  await expect(page.locator('.settings-page').getByRole('heading', { name: 'Usage' })).toBeVisible()
-  await page.getByRole('button', { name: 'Models', exact: true }).click()
-  await expect(page.getByRole('combobox', { name: 'Daily limit, all Bots' })).toBeVisible()
 })
 
 test('at 900px the page list still works as the nav, and below 760px it is a select', async ({ page, env, size }) => {
@@ -112,7 +108,7 @@ test('at 900px the page list still works as the nav, and below 760px it is a sel
   await expect(page.locator('.settings-page').getByRole('heading', { name: 'Work' })).toBeVisible()
   await setMainSize(env.app, page, 700, 700)
   await expect(page.getByLabel('Settings page', { exact: true })).toBeVisible()
-  await page.getByLabel('Settings page', { exact: true }).selectOption({ label: 'Models' })
+  await page.getByLabel('Settings page', { exact: true }).selectOption({ label: 'Usage' })
   await expect(page.locator('.settings-page').getByRole('heading', { name: 'Spending' })).toBeVisible()
   await setMainSize(env.app, page, size.width, size.height)
 })

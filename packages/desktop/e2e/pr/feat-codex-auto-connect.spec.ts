@@ -16,7 +16,7 @@ test('composer controls stay inside the box, Codex connects automatically and in
   await expect(plan.getByRole('button', { name: 'Sign in with ChatGPT' })).toHaveCount(0)
   await openSettingsPage(page, 'Integrations')
   const grid = page.locator('[data-setting="integrations.list"]')
-  for (const name of ['Notion', 'Slack', 'Gmail']) await expect(grid.getByText(name, { exact: true }).first()).toBeVisible()
+  for (const name of ['Notion', 'Slack']) await expect(grid.getByText(name, { exact: true }).first()).toBeVisible()
   for (const [id, name] of [['connect-notion', 'Notion'], ['setup-slack', 'Slack']] as const) {
     await grid.getByTestId('integration-' + id).click()
     const dialog = page.getByRole('dialog', { name: 'Connect ' + name })
@@ -26,6 +26,4 @@ test('composer controls stay inside the box, Codex connects automatically and in
     else await expect(signIn).toBeEnabled()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
   }
-  await grid.getByText('Gmail', { exact: true }).click()
-  await expect(page.getByText('Google Workspace', { exact: true }).first()).toBeVisible()
 })

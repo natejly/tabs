@@ -204,6 +204,15 @@ test('settings migration: stored Bot tool calls are hidden once; turning them on
   } finally { cleanup() }
 })
 
+test('failures-only tool calls are stored per surface and stay unset until chosen', () => {
+  const { ctx, cleanup } = mk()
+  assert.equal(ctx.settings.get().botToolFailuresOnly, undefined)
+  ctx.settings.put({ botToolFailuresOnly: true, codeToolFailuresOnly: false }, 'owner')
+  assert.equal(ctx.settings.get().botToolFailuresOnly, true)
+  assert.equal(ctx.settings.get().codeToolFailuresOnly, false)
+  cleanup()
+})
+
 test('codeTheme: empty (follows the app) unless picked; a pair, a built-in or a custom id is kept; anything else is refused on write and dropped on read', () => {
   const { ctx, cleanup } = mk()
   try {

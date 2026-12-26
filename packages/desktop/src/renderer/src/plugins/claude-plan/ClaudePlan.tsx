@@ -1,7 +1,6 @@
 import type { ClaudePlanStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
-import { BackgroundModelFix } from '../../components/BackgroundModelFix'
 import { ExtLink } from '../../components/ExtLink'
 import { providersChanged } from '../../components/ModelSelect'
 import { useApp } from '../../context'
@@ -51,7 +50,6 @@ export function ClaudePlan() {
         </ul>
       )}
       {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
-      {s?.showLimits && <BackgroundModelFix lead="If your Claude plan runs out, routines and other background work fall back to your Background model." label={t('Background model for Claude plan Bots')} />}
       {s && (
         <div className="row gap">
           {s.steps.length > 0 && <Button disabled={busy} loading={busy} onClick={() => void run(api.claudePlan)} size="sm">{t('Check again')}</Button>}
@@ -63,7 +61,7 @@ export function ClaudePlan() {
         <>
           {st.version && <p className="hint">{t('Claude Code {version}', { version: st.version })}</p>}
           {st.enabled && (
-            <SettingRow label={t('Faster first reply')} desc={t('Starts the CLI ahead of time. It sits idle until you send a message.')}>
+            <SettingRow label={t('Faster first reply')} desc={t('Gets Claude ready before you send a message.')}>
               <Switch label={t('Keep a process ready')} checked={st.prewarm} disabled={busy} onChange={(v) => void run(() => api.setClaudePlan({ prewarm: v }))} />
             </SettingRow>
           )}

@@ -20,7 +20,7 @@ registerEngine({
   enforcesAsk: false,
   hint: HINT,
   admit(ctx) {
-    if (ctx.plugins.isOff('cursor-engine')) throw new HttpError(409, 'The Cursor SDK engine is off. Turn it on in Settings > Models > Coding agents, or change the coding engine.')
+    if (ctx.plugins.isOff('cursor-engine')) throw new HttpError(409, 'The Cursor SDK engine is off. Turn it on in Settings > Coding, or change the coding engine.')
     if (!resolveSdk()) throw new HttpError(409, NOT_INSTALLED)
   },
   status: async (ctx) => { const s = await cursorStatus(ctx); return { ready: s.state === 'ready' && s.enabled, ...(s.hint ? { hint: s.hint } : {}), models: s.models.map((m) => ({ id: m.id, label: m.label })) } },

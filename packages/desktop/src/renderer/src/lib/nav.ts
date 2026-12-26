@@ -9,14 +9,14 @@ export type View = (typeof VIEWS)[number] | 'site'
 /** The Settings nav groups and their order. `heading` false: the heading is left out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
   { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'browser', 'shortcuts', 'voice', 'snapshots'] },
-  { label: msg('Agents'), heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
-  { label: msg('Connections'), heading: true, pages: ['backends', 'connections', 'integrations'] },
+  { label: msg('Agents'), heading: true, pages: ['models', 'coding', 'usage', 'safety', 'archive'] },
+  { label: msg('Connections'), heading: true, pages: ['connections', 'backends'] },
   { label: msg('More'), heading: false, pages: ['advanced', 'labs', 'about'] },
   { label: msg('Dev mode'), heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
 ]
 
 /** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
-export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'tools', 'safety', 'connections', 'integrations', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
@@ -49,7 +49,7 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
 export const ALIASES: Record<string, SettingsPage> = {
   activity: 'safety', health: 'advanced/server', keybindings: 'shortcuts',
   // pages from before the five-page Settings; stored page ids and old links still land somewhere
-  privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server',
+  privacy: 'safety', tools: 'connections', integrations: 'connections', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server',
 }
 /** Bot editor tab a retired Settings page now lives on: bots and memory (and the routine and task links) belong to the Bot. */
 const BOT_TABS: Record<string, BotTab> = { bots: 'routines', routines: 'routines', tasks: 'routines', memory: 'memory' }
@@ -67,7 +67,7 @@ const isPage = (p: string): p is SettingsPage => (SETTINGS_PAGES as readonly str
 /** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>[#<row id>]' (bare 'settings' keeps the current page). */
 export const settingsPage = (target: string): SettingsPage | null => {
   const p = target === 'usage' || target === 'activity' ? target : target.startsWith('settings:') ? target.slice(9).split('#')[0]! : ''
-  return resolvePage(integrationTarget(target) ? 'integrations' : p)
+  return resolvePage(integrationTarget(target) ? 'connections' : p)
 }
 /** The catalog id (a slug) in `settings:integrations/<id>[#row]`, the target the server's connect card and lapse notice emit; null for any other target or an id that is not a plain slug. */
 export const integrationTarget = (target: string): string | null => {

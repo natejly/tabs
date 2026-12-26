@@ -31,7 +31,7 @@ export function Setup({ st, onState }: { st: CloudState; onState(s: CloudState):
   }
   return (
     <>
-      <p className="hint">{t('Sync coding sessions between your computers and keep a copy of your backups, free, on your own Cloudflare account.')}</p>
+      <p className="hint">{t('Sync coding sessions and backups through your own free Cloudflare account.')}</p>
       <div className="tc-step" data-testid="tc-step-1">
         <span className="tc-num" aria-hidden="true">1</span>
         <div className="stack gap">

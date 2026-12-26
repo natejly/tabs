@@ -5,7 +5,7 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { engineLabel, SURFACE_TITLES, type AuthorizedBy, type CodePage } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { auditView, dangerHit, EXPIRED_REASON, skipFloor, skipSource } from '../../gateapi.js'
+import { auditView, breaksOwnerRule, dangerHit, EXPIRED_REASON, skipFloor, skipSource } from '../../gateapi.js'
 import { buildPresentation, sanitizeText } from '../../present.js'
 import { toolSurface, type TurnState } from '../../tools/types.js'
 import { cap, errMsg, uid } from '../../util.js'
@@ -166,7 +166,7 @@ export function writeMcpConfig(ctx: Ctx, id: string, extra: Record<string, unkno
   if (!h && !Object.keys(extra).length) return undefined
   const f = mcpFile(ctx, id)
   fs.mkdirSync(path.dirname(f), { recursive: true })
-  fs.writeFileSync(f, JSON.stringify({ mcpServers: { ...extra, ...(h ? serversOf(h, h.host.token) : {}) } }), { mode: 0o600 }) // extra: the servers the owner approved in Settings > Tools (code-mcp)
+  fs.writeFileSync(f, JSON.stringify({ mcpServers: { ...extra, ...(h ? serversOf(h, h.host.token) : {}) } }), { mode: 0o600 }) // extra: the servers the owner approved in Settings > Connections (code-mcp)
   fs.chmodSync(f, 0o600)
   return f
 }
@@ -305,14 +305,17 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
     const url = typeof prepared._url === 'string' ? prepared._url : undefined
     const leak = (prepared.action === 'navigate' || prepared.action === 'tab_new' || prepared.action === 'preview_open') && !!url && webLeak(policyInput(ctx, rec, 'WebFetch', { url }), getSites(ctx))
     const strict = strictCard({ leak, tainted: !!rec.tainted, skipOn: !unskippable(ctx, rec) && skipSource(rec.source) && !!agent.skipPermissions, action: String(prepared.action), url, preview: prepared._preview === 'granted' && prepared.action !== 'preview_open' })
-    const decided = decide && !hit && !outbound && !tainted && !destructive && policy !== 'ask' && !floor // gateDecision 'decide'
+    // The owner's "Never allow" rules, as in the chat loop: a hit asks however the call would have run. Only Skip permissions passes them by.
+    const never = ctx.settings.get().autoReview.blockInstructions, skips = !unskippable(ctx, rec) && skipSource(rec.source) && !!agent.skipPermissions
+    const ruled = never.length > 0 && !skips && await breaksOwnerRule(ctx, { toolName: NAME, surface: gateSurface, input: browserTool.autoSeesInput ? prepared : auditView(browserTool.auditRedact, prepared) as Record<string, unknown>, agentId: agent.id, rules: never, unattended: rec.source !== 'user' })
+    const decided = !ruled && decide && !hit && !outbound && !tainted && !destructive && policy !== 'ask' && !floor // gateDecision 'decide'
     const force = tainted || policy === 'ask' || destructive || outbound || (decide && !!hit) || !!floor // gateDecision force
     const askAnyway = tainted || policy === 'ask' || destructive
     const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask'
-    const standing = grantable && rec.source === 'user' && !!ctx.agents.get(agent.id)?.allowTools?.includes(NAME)
+    const standing = !ruled && grantable && rec.source === 'user' && !!ctx.agents.get(agent.id)?.allowTools?.includes(NAME)
     const taskOk = ctx.gate.taskGrantOk({ t, owner: ID, names: [NAME], surface: gateSurface, input: prepared, source: rec.source, tainted })
-    const taskGranted = taskOk && !destructive && !force && !!browserTool.taskGrant?.(prepared)
-    const skip = !strict && (standing || taskGranted || (!askAnyway && rec.source === 'user' && !!browserTool.skipApproval?.(prepared, { ctx, t, tainted, turn })))
+    const taskGranted = !ruled && taskOk && !destructive && !force && !!browserTool.taskGrant?.(prepared)
+    const skip = !strict && (standing || taskGranted || (!ruled && !askAnyway && rec.source === 'user' && !!browserTool.skipApproval?.(prepared, { ctx, t, tainted, turn })))
     if (!strict && (decided || skip)) ctx.audit.log('approval_skipped', agent.id, { tool: NAME, session: rec.id, reason: standing ? 'standing' : taskGranted ? 'task-grant' : decided ? 'decide' : 'skip-approval', ...where(prepared) })
     else {
       let untrack: ((aborted: boolean) => void) | undefined
@@ -326,7 +329,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
           t, surface: gateSurface, toolName: NAME, toolUseId: uid(), toolEntryId: uid(), input: prepared, auditInput: auditView(browserTool.auditRedact, prepared), auditRedact: browserTool.auditRedact, autoSeesInput: browserTool.autoSeesInput,
           summary, detail, title: heading, presentation: { ...shown, ...(strict ? { warning: [shown.warning, leak ? 'This address could carry data out of the coding session.' : 'This session read a web page, so Skip permissions do not cover pages on the internet.'].filter(Boolean).join(' ') } : {}), fields: [{ label: 'Session', value: sanitizeText(rec.title, 120) }, ...(shown.fields ?? [])] },
           card: { folded: true, command: detail.slice(0, 1000) }, // the session card answers it (tab and chat): one place
-          signal, source: rec.source, skip: !unskippable(ctx, rec) && skipSource(rec.source) && !!agent.skipPermissions, floor: kFloor, pluginFloor: pFloor, taint: strict /* the 'taint' floor: Skip permissions do not waive it */, force: force || strict, run: rec.id,
+          signal, source: rec.source, skip: !unskippable(ctx, rec) && skipSource(rec.source) && !!agent.skipPermissions, floor: kFloor, pluginFloor: pFloor, taint: strict /* the 'taint' floor: Skip permissions do not waive it */, force: force || strict || ruled, ruleChecked: ruled ? 'hit' : 'clear', run: rec.id,
           remember: browserTool.rememberLabel?.(prepared), coalesce: browserTool.coalesceKey?.(prepared), tabKey: browserTool.tabKey?.(prepared),
           grant: false, chatRule: false, // a session's card never mints a standing rule for the Bot's own chat
           onAsk: (approvalId) => { untrack = trackSessionCard(ctx, rec, { approvalId, title: heading, toolName: NAME, detail }) },

@@ -23,7 +23,7 @@ const view = (ctx: Ctx) => {
   })
 }
 
-/** Settings > Connections > Recommended: what is worth connecting that is not yet, from `catalog.ts`; hiding one is stored here. */
+/** Settings > Connections: what is worth connecting that is not yet, from `catalog.ts`; hiding one is stored here. */
 const recommended: PluginManifest = {
   id: 'recommended',
   name: 'Recommended connections',

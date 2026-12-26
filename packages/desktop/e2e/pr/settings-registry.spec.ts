@@ -47,7 +47,7 @@ async function walk(page: Page): Promise<Record<string, string[]>> {
     await page.locator('.settings-page button.app-card:not(.app-add)').nth(i).click()
     await page.waitForTimeout(500)
     // A card either opens a detail page here (with a way back) or leaves for the app's own view or a dialog: only the first is walked.
-    const back = page.getByRole('button', { name: 'Apps', exact: true }).first()
+    const back = page.getByRole('button', { name: 'Connections', exact: true }).first()
     if (await back.isVisible()) { for (const id of await ids(page)) detail.add(id); await back.click() }
     else {
       await page.keyboard.press('Escape')

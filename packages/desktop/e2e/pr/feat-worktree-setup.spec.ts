@@ -110,8 +110,8 @@ test('the owner adds an action to a project and gives it a key; both are saved',
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Connections')
-    await page.getByRole('button', { name: /Claude Code/ }).first().click()
+    await openSettingsPage(page, 'Coding')
+    await page.locator('.settings-page .code-repo summary', { hasText: 'Project options' }).click()
     const box = page.getByTestId('repo-actions')
     await box.getByTestId('repo-action-add').click()
     await box.getByRole('textbox', { name: 'Action name' }).fill('Dev server')
@@ -121,7 +121,8 @@ test('the owner adds an action to a project and gives it a key; both are saved',
     await page.getByRole('option', { name: /1$/ }).filter({ visible: true }).first().click()
     await box.scrollIntoViewIfNeeded()
     await page.screenshot({ path: `${OUT}/4-actions-settings.png` })
-    await page.locator('.ui-btn.primary', { hasText: 'Save' }).click()
+    await box.getByRole('textbox', { name: 'Command' }).focus()
+    await box.getByRole('textbox', { name: 'Command' }).press('Enter') // the card saves itself
     await expect.poll(async () => (await read()).repos[0]?.actions?.[0]?.command).toBe('pnpm dev --port $TABS_PORT')
     const a = (await read()).repos[0]!.actions![0]!
     expect(a.runOnWorktreeCreate).toBe(true)

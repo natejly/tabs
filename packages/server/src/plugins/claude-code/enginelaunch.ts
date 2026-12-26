@@ -103,7 +103,7 @@ function resolveValue(ctx: Ctx, v: StoredVar): string {
     if (!LAUNCH_SECRET_REF.test(val)) return val
     const [name, field] = val.slice(8, -2).split('.')
     const sec = byName(ctx, name!)
-    if (!sec) throw new HttpError(409, `${v.key} uses the vault secret "${name}", which does not exist. Change it in Settings > Models.`)
+    if (!sec) throw new HttpError(409, `${v.key} uses the vault secret "${name}", which does not exist. Change it in Settings > Coding.`)
     if (sec.source === 'op') throw new HttpError(409, `${v.key} uses a 1Password entry. Save its value as a local vault secret to use it here.`)
     out = fieldsOf(ctx, sec)[fieldKey(sec, field)]!
   }

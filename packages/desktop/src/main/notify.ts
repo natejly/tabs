@@ -42,7 +42,7 @@ const bounces = new Map<string, number>()
 let n = 0
 
 const ok = (w: BrowserWindow | null, approval: boolean, agentId: string) =>
-  shouldNotify({ enabled: state.notify, approval, agentId, focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), visibleChat: state.visibleChat })
+  shouldNotify({ approval, agentId, focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), visibleChat: state.visibleChat })
 
 function flush(getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
   timer = undefined
@@ -116,8 +116,8 @@ export function notifyCode(note: CodeNote, getWindow: () => BrowserWindow | null
   if (note.approvalId) { coded.add(note.approvalId); if (coded.size > 200) coded.delete(coded.values().next().value as string) } // spoken for, even when the owner is looking at that tab and hears nothing
   const w = getWindow()
   const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId), toast: note.toast })
-  if (how === 'toast' && state.notify !== false) { w?.webContents.send('desktop:codeToast', { target: codeNoteTarget(note), text: note.text }); if (note.how !== 'banner') shell.beep(); return }
-  if (!codeBanner(state.notify, how === 'toast' ? 'none' : how) || !Notification.isSupported()) return
+  if (how === 'toast') { w?.webContents.send('desktop:codeToast', { target: codeNoteTarget(note), text: note.text }); if (note.how !== 'banner') shell.beep(); return }
+  if (!codeBanner(true, how) || !Notification.isSupported()) return // the phone alerts switch never silences the desktop
   if (note.how === 'sound') { shell.beep(); return } // sound only: no banner
   codeBannerAt.set(note.agentId, Date.now())
   const id = note.approvalId ?? `code:${note.sessionId}` // an approval's own banner (keyed by its id) is replaced by this one: one banner, and it opens the tab
