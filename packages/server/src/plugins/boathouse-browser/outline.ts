@@ -87,18 +87,36 @@ export function remember(s: B.Session, epoch: number, page: Page, shown: Item[])
   const prev = s.snap
   const snap: B.Snap = prev && prev.targetId === page.targetId && prev.epoch === epoch && prev.doc === page.doc ? prev
     : { id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, targetId: page.targetId, epoch, doc: page.doc, refs: new Map(), frames: new Map(), parents: new Map() }
-  for (const e of shown) snap.refs.set(e.ref, { backend: e.backend, role: e.role, name: e.name, doc: e.doc, url: e.url })
+  // `only`: nothing else on the page read the same, so a re-rendered copy of it can be told apart from a neighbour.
+  const same = new Map<string, number>()
+  for (const e of page.items) same.set(sameKey(e), (same.get(sameKey(e)) ?? 0) + 1)
+  for (const e of shown) snap.refs.set(e.ref, { backend: e.backend, role: e.role, name: e.name, doc: e.doc, url: e.url, ...(e.name && same.get(sameKey(e)) === 1 ? { only: true } : {}) })
   for (const [k, v] of page.frames) snap.frames!.set(k, v)
   for (const [k, v] of page.parents) snap.parents!.set(k, v)
   s.snap = snap
   return snap.id
 }
 
-type Held = { targetId: string; backend: number; role: string; name: string; doc?: string; url?: string }
-/** Refuses a ref whose element left the page or now reads differently. A ref with no document was not made by a snapshot here. */
+const sameKey = (e: { doc?: string; role: string; name: string; url?: string }): string => JSON.stringify([e.doc, e.role, e.name, e.url])
+type Held = { targetId: string; backend: number; role: string; name: string; doc?: string; url?: string; only?: boolean }
+/**
+ * Refuses a ref whose element left the page or now reads differently. A ref with no document was not made by a snapshot here.
+ * A page that redraws itself replaces the node: when the element was the only one reading like that and there is still exactly one
+ * in the same document, the ref follows it (`r` and the snapshot are updated). A new label or a second look-alike still refuses.
+ */
 export async function assertLive(s: B.Session, r: Held, ref: unknown, page?: Page): Promise<void> {
   if (r.doc === undefined) return
-  const now = (page ?? await readPage(s, r.targetId)).items.find((e) => e.backend === r.backend && e.doc === r.doc)
+  const items = (page ?? await readPage(s, r.targetId)).items
+  let now = items.find((e) => e.backend === r.backend && e.doc === r.doc)
+  if (!now && r.only) {
+    const alike = items.filter((e) => sameKey(e) === sameKey(r))
+    if (alike.length === 1) {
+      now = alike[0]!
+      r.backend = now.backend
+      const kept = typeof ref === 'string' ? s.snap?.refs.get(ref) : undefined
+      if (kept) kept.backend = now.backend
+    }
+  }
   if (!now) throw new Error(`Element ${String(ref)} is gone (removed, hidden or on a page that was replaced), so nothing was done. Call read_page again.`)
   if (now.role !== r.role || now.name !== r.name || now.url !== r.url) throw new Error(`Element ${String(ref)} changed: it was ${r.role} ${JSON.stringify(r.name)} and is now ${now.role} ${JSON.stringify(now.name)}, so nothing was done. Call read_page again.`)
 }
@@ -167,13 +185,14 @@ async function network(s: B.Session, targetId: string): Promise<{ /** Requests i
   }
 }
 
+export type Typed = { ref: string; text: string } | { ref: string; text: string }[]
 export interface Watch {
   /** The page before the action, for the diff and the ref check. Undefined when it could not be read (a dialog). */
   before?: Page
   /** Waits until the page is quiet. `dialog` when one stopped it. */
   settle(): Promise<{ dialog: boolean }>
   /** What the action changed, ready to wrap in guard(). `typed`: the field just typed into, whose text is not repeated back. */
-  report(epoch: number, typed?: { ref: string; text: string }): Promise<string>
+  report(epoch: number, typed?: Typed): Promise<string>
   stop(): void
 }
 
@@ -223,14 +242,15 @@ export async function watch(s: B.Session, targetId: string): Promise<Watch> {
 
 const DIFF_CHARS = 3000
 /** Compares two reads. `{id}` in the text is for the snapshotId. */
-export function diff(a: Page, b: Page, typed?: { ref: string; text: string }): { text: string; shown: Item[] } {
-  const line = (e: Item, url: string) => lineOf(typed && e.ref === typed.ref ? { ...e, value: undefined } : e, url)
+export function diff(a: Page, b: Page, typed?: Typed): { text: string; shown: Item[] } {
+  const all = typed ? [typed].flat() : []
+  const line = (e: Item, url: string) => lineOf(all.some((x) => x.ref === e.ref) ? { ...e, value: undefined } : e, url)
   const fresh = a.doc !== b.doc
   const was = new Map(fresh ? [] : a.items.map((e) => [e.ref, line(e, a.url)]))
   const now = new Set(b.items.map((e) => e.ref))
   // Text a field holds shows up as page text too: what was just typed is left out.
-  const sent = typed?.text.replace(/\s+/g, ' ').trim() ?? ''
-  const mine = (t: string) => !!sent && (t === sent || (t.length >= 4 && sent.includes(t)) || (sent.length >= 4 && t.includes(sent)))
+  const sent = all.map((x) => x.text.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const mine = (t: string) => sent.some((w) => t === w || (t.length >= 4 && w.includes(t)) || (w.length >= 4 && t.includes(w)))
   const old = new Map<string, number>()
   if (!fresh) for (const t of a.texts) old.set(t, (old.get(t) ?? 0) + 1)
   const added: string[] = []

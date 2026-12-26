@@ -1,0 +1,76 @@
+# Computer use and browser use, December 2026
+
+Read on 2026-12-25. "Vendor" means the number is the maker's own. "Aggregator" means a third-party board that was not checked against the original.
+
+## What the leaders do
+
+- **Claude** ([computer use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool), [browser use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/browser-use-tool), read 2026-12-25, vendor): `computer_toolset_20260801` and `browser_toolset_20260801`. Element references plus screenshots, several actions in one reply that stop at the first failure, `form_input` by reference, a stale reference is an error and the page is read again, screenshots must be resized by the app (2576 px long edge at most) and coordinates scaled back, a screenshot after an action saves a turn, classifiers scan page text and screenshots for injected instructions.
+- **Claude, injection** ([research, 2025-11-24](https://www.anthropic.com/research/prompt-injection-defenses), vendor): best-of-N attack success in browser use 1.4% for the best model then with safeguards; "1% still represents meaningful risk".
+- **Playwright MCP** ([forms](https://playwright.dev/mcp/tools/forms)): accessibility snapshot with refs, `browser_fill_form` fills many fields in one call.
+- One approach: cache what an action resolved to and replay it without a model call.
+- **Gemini computer use** ([docs](https://ai.google.dev/gemini-api/docs/computer-use)): screenshot and coordinates on a normalized grid, a per-action safety decision that can require the person's confirmation.
+- Other agent browsers have had disclosed injection attacks (secondary reports only).
+
+## Benchmarks (moving, treat as rough)
+
+| Benchmark | Best reported | Source |
+|---|---|---|
+| OSWorld-Verified | about 90% (an agent framework), about 86% (a single model) | [Yutori board](https://yutori.com/leaderboards/osworld-verified), aggregator |
+| Online-Mind2Web | 97% claimed | [Steel board](https://leaderboard.steel.dev/leaderboards/online-mind2web), aggregator of vendor runs, April 2026 |
+| BrowseComp | about 90% | same hub, aggregator |
+| WebArena | about 74% | same hub, aggregator |
+| WebVoyager | skewed to easy tasks; a plain search agent solves half of a sample | [Illusion of Progress](https://arxiv.org/abs/2504.01382) |
+
+
+**What they agree on:** structure (accessibility tree) first and pixels as the fallback; references that stay valid or fail loudly; fewer model turns (batched actions, results that show what changed); wait for the page; verify each action; drop old screenshots and snapshots from history; the person confirms consequential actions; injection is reduced, not solved.
+
+## Us, compared
+
+| | Leaders | Us before | After this change |
+|---|---|---|---|
+| Accessibility tree + screenshot, refs | yes | yes | yes |
+| Ref survives a re-render | Claude (error, re-read) | no | yes, only when the element was and is the only one reading like that |
+| Many fields in one call | Playwright MCP, Claude batches | no | `fill` |
+| Page listed with navigation | common | no | pages with a short list |
+| Scroll shows what loaded | varies | no | yes |
+| Screenshot size and coordinates | resize and scale back | 2x size on a 2x display, x and y off when scaled | at most 1280 wide, x and y are picture pixels |
+| Settle wait, result check, change diff | yes | yes | yes |
+| Iframes, shadow DOM | yes | iframes yes; a web component looked "covered" | both |
+| Dialogs, downloads, uploads, popups | yes | yes | yes |
+| Canvas | screenshot + x,y | yes | yes |
+| Sign-in, payment, CAPTCHA go to the person | yes | yes | yes |
+| Injection | trained model + classifiers | warning, site allowlist, taint, approvals | also leaves out invisible text that gives orders |
+| Memory of a site | Action cache | no | no |
+
+## Measured
+
+The Bot's browser in the running app against local pages, driven by a scripted model (so this measures the tool, not a model's choices). Tokens are characters / 4 of the result text; screenshots are not counted. 11 pages: long form (11 fields), infinite list, modal, iframe, shadow DOM, re-rendering button, upload, download, new window, slow page, hidden text.
+
+| | Before | After |
+|---|---|---|
+| Pages completed | 7 / 11 | 10 / 11 |
+| Tool calls (model turns) | 58 | 32 |
+| Result characters | 9,238 | 7,838 |
+| Seconds | 84 | 43 |
+| Approval cards | 38 | 29 |
+| Long form | failed, 14 calls, 13 cards | done, 3 calls, 3 cards |
+
+- Before, text sent to a tab nobody had clicked was dropped, so every field of the long form stayed empty. Fixed: if the field saw no input, it is clicked and the text is sent once more.
+- Before, a re-rendering button could never be clicked, and a web component was refused as covered.
+- The one "after" miss is the download: the file stayed "waiting for the owner" after the test allowed it. The old code does the same when that page runs alone, and both finished it in some runs. Not explained.
+- The hidden-text page: before, the model saw text at opacity 0, off screen, at size 0 and white on white. After, none of it.
+
+## Models
+
+The browser tool is the app's own tool, so it works with every engine; no model or tool version setting was changed. Adopting Anthropic's toolsets would be Claude-only and a larger change.
+
+## What is left, ranked
+
+1. Run a real benchmark subset (Online-Mind2Web) with a real model. Nothing here measures task success.
+2. A classifier over page text for injected instructions; the phrase list is easy to evade.
+3. Offer `browser_toolset_20260801` / `computer_toolset_20260801` to Claude models and compare on the same tasks.
+4. Per-site memory (what worked last time on this site).
+5. The download that stays "waiting" after Allow.
+6. `zoom` for the Bot browser, and a screenshot attached after a click on pages the tree cannot describe.
+7. `fill` for coding sessions' browser tools.
+8. Run the box computer tool on the same kind of pages; it was not exercised here.
