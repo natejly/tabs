@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { aimSettings, onAim, takeAim } from '../lib/botSettings'
 import { formatRelative } from '../lib/format'
 import { oldThreads, threadTitle, useThreads } from '../lib/threads'
-import { api } from '../api'
+import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
 import { askConfirm, Avatar, Button, EmptyState, Skeleton, useNow } from '../ui'
@@ -326,7 +326,7 @@ function Computer({ agent }: { agent: Agent }) {
   }
   const run = async (k: 'stop' | 'start') => {
     setBusy(k)
-    try { if (k === 'stop') await api.stopBox(agent.id); else await api.boxAct(agent.id, 'start'); await loadBox() } catch { setErr(new Error(k === 'stop' ? BOX_STOP_FAIL : BOX_START_FAIL)) } finally { setBusy(null) }
+    try { if (k === 'stop') await api.stopBox(agent.id); else await api.boxAct(agent.id, 'start'); await loadBox() } catch (e) { setErr(new Error(k === 'stop' ? BOX_STOP_FAIL : `${BOX_START_FAIL} ${errText(e)}`)) } finally { setBusy(null) }
   }
   const state = box?.state
   const showScreen = screenShown(devMode, agent.id, boxExists(state)) // any mode once the Bot has a computer; a handoff click grants it before that
@@ -342,9 +342,10 @@ function Computer({ agent }: { agent: Agent }) {
             {devMode && <div className="hint mono truncate">{box.label || box.provider}</div>}
           </>
         )}
+        {state && state !== 'running' && <div className="hint">{t('Off. Nothing starts it but you: it runs a Linux container on this computer (up to 2 processor cores, and the memory set in Settings). The first start downloads a few GB.')}</div>}
         <div className="row gap">
           {state === 'running' && <Button size="sm" disabled={busy !== null} loading={busy === 'stop'} onClick={() => void run('stop')}>{t('Stop')}</Button>}
-          {state === 'stopped' && <Button size="sm" variant="primary" disabled={busy !== null} loading={busy === 'start'} onClick={() => void run('start')}>{t('Start')}</Button>}
+          {state && state !== 'running' && <Button size="sm" variant="primary" disabled={busy !== null} loading={busy === 'start'} onClick={() => void run('start')}>{t('Start the computer')}</Button>}
           <Button size="sm" className="btn-danger-outline" disabled={busy !== null || !box || state === 'unavailable' || state === 'absent'} loading={busy === 'reset'} onClick={() => void reset()}>{t('Reset')}</Button>
         </div>
       </div>

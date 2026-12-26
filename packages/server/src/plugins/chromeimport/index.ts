@@ -15,6 +15,7 @@ import { persist, prune, restore, SealedUnreadable, wipe } from './sealed.js'
 import { dropAllWeb, dropWeb, forSite, liveWeb, loadWeb, openWeb, sealWeb } from './webshare.js'
 import { feed } from './scrub.js'
 import { sandboxFor } from '../computer/sandbox.js'
+import { ComputerOff } from '../computer/off.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** Chrome login import: the owner copies the logins of sites they pick from their Mac's Chrome into one Bot's browser. No tools: the Bot cannot start or read an import. */
@@ -87,6 +88,12 @@ const botOf = (ctx: Ctx, id: string) => {
 const logins = (ctx: Ctx) => {
   try { return ctx.slots.get('browser-logins') } catch { throw new Fail('unavailable') }
 }
+
+/** An import never starts a computer: one that is off is said plainly. */
+const ensureBrowser = (b: ReturnType<typeof browserFor>, id: string) => b.ensure(id).catch((e) => {
+  if (e instanceof ComputerOff) throw new Fail('no_browser', "The Bot's computer is off. Start it in the Computer tab, then try again.")
+  return 'unavailable' as const
+})
 
 /** Run `fn` with a CDP client to the Bot's browser; null when there is none (Chromium not running, or no browser provider). */
 async function withBrowser<T>(ctx: Ctx, agentId: string, fn: (cdp: NonNullable<Awaited<ReturnType<ReturnType<typeof browserFor>['cdp']>>>) => Promise<T>): Promise<T | null> {
@@ -225,7 +232,7 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
   if (unconfirmed.length) throw new Fail('bad_request', `${unconfirmed.join(', ')} can move money or reset other accounts. Type the site's name to confirm. ${NOT_IMPORTED}`)
   const b = browserFor(ctx, agent)
   // Start the Bot's browser and check it answers BEFORE the owner is asked for macOS permission.
-  if ((await b.ensure(agent.id).catch(() => 'unavailable' as const)) !== 'ready') throw new Fail('no_browser')
+  if ((await ensureBrowser(b, agent.id)) !== 'ready') throw new Fail('no_browser')
   const cdp = await b.cdp(agent.id).catch(() => null)
   if (!cdp) throw new Fail('no_browser')
   let got: Awaited<ReturnType<typeof source.cookies>> | undefined
@@ -269,7 +276,7 @@ async function signin(ctx: Ctx, input: z.infer<typeof signinBody>): Promise<{ op
   const agent = botOf(ctx, input.agentId)
   needTyped(input.site, input.allowSensitive)
   const b = browserFor(ctx, agent)
-  if ((await b.ensure(agent.id).catch(() => 'unavailable' as const)) !== 'ready') throw new Fail('no_browser')
+  if ((await ensureBrowser(b, agent.id)) !== 'ready') throw new Fail('no_browser')
   const cdp = await b.cdp(agent.id).catch(() => null)
   if (!cdp) throw new Fail('no_browser')
   try { await cdp.send('Target.createTarget', { url: `https://${input.site}` }) } catch { throw new Fail('failed', "The Bot's browser did not open the page.") } finally { cdp.close() }
@@ -311,7 +318,7 @@ async function webShare(ctx: Ctx, input: z.infer<typeof webBody>): Promise<{ sha
     if (isSensitiveSite(input.site)) throw new Fail('bad_request', `${input.site} can move money or reset other accounts, so its login is never shared with a Bot from a browser tab.`)
     if (!mine.length) throw new Fail('no_login', `No login found for ${input.site} in this tab.`)
     const b = browserFor(ctx, agent)
-    if ((await b.ensure(agent.id).catch(() => 'unavailable' as const)) !== 'ready') throw new Fail('no_browser')
+    if ((await ensureBrowser(b, agent.id)) !== 'ready') throw new Fail('no_browser')
     const cdp = await b.cdp(agent.id).catch(() => null)
     if (!cdp) throw new Fail('no_browser')
     let landed: Record<string, number>

@@ -52,7 +52,7 @@ export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): 
     },
     async cdp(id) {
       const sandbox = sandboxOf(id)
-      if (!sandbox.pipe) return null
+      if (!sandbox.pipe || (await sandbox.state(id)) !== 'running') return null // no computer up, no page: looking never starts one
       if (!sandbox.isolated || !(await sandbox.isolated(id)) || !(await up(id))) return null
       return openCdp(await sandbox.pipe(id, 'cdp'))
     },

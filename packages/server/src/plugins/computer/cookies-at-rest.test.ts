@@ -21,7 +21,7 @@ function fake() {
 
 test('provision puts the cookie store in RAM before any browser starts: stale stores deleted, Default/Cookies* and Network linked to /dev/shm, closed on failure', async () => {
   const f = fake()
-  const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: f.docker })
+  const box = createDockerBox(DISPLAY_BOX_IMAGE, { lazyStart: true, docker: f.docker })
   await box.exec('a1', 'true')
   const prov = f.calls.find((c) => c[0] === 'exec' && c.at(-1)!.includes('box-provision'))!.at(-1)!
   assert.ok(prov.includes('install -d -o chrome -g chrome -m 700') && prov.includes('R=/dev/shm/chrome-net'), 'private RAM dir for chrome only')
@@ -33,7 +33,7 @@ test('provision puts the cookie store in RAM before any browser starts: stale st
 
 test('snapshot: the -snap copy of the browser volume loses the sealed copy and every cookie store; the home volume is copied as is', async () => {
   const f = fake()
-  const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: f.docker })
+  const box = createDockerBox(DISPLAY_BOX_IMAGE, { lazyStart: true, docker: f.docker })
   await box.snapshot!('a1')
   const copies = f.calls.filter((c) => c[0] === 'run' && c.includes('--rm')).map((c) => c.at(-1)!)
   assert.equal(copies.length, 2)
@@ -45,7 +45,7 @@ test('snapshot: the -snap copy of the browser volume loses the sealed copy and e
 
 test('exec input goes to stdin (-i), never into the command', async () => {
   const f = fake()
-  const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: f.docker })
+  const box = createDockerBox(DISPLAY_BOX_IMAGE, { lazyStart: true, docker: f.docker })
   await box.exec('a1', 'cat > /x', { as: 'screen', input: 'PAYLOAD_SENTINEL' })
   const i = f.calls.findIndex((c) => c[0] === 'exec' && c.at(-1) === 'cat > /x')
   assert.equal(f.inputs[i], 'PAYLOAD_SENTINEL')
@@ -55,7 +55,7 @@ test('exec input goes to stdin (-i), never into the command', async () => {
 test('exfil guard: copyOut, readFile and list refuse the browser home, the sealed blob and the RAM store, and report each refusal (tool and path)', async () => {
   const f = fake()
   const blocked: string[][] = []
-  const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: f.docker, onBlocked: (a, tool, path) => void blocked.push([a, tool, path]) })
+  const box = createDockerBox(DISPLAY_BOX_IMAGE, { lazyStart: true, docker: f.docker, onBlocked: (a, tool, path) => void blocked.push([a, tool, path]) })
   await box.exec('a1', 'true')
   const before = f.calls.length
   const paths = ['/home/chrome/.boathouse/logins.sealed', '/dev/shm/chrome-net/Cookies', '/home/chrome/.chrome-profile/Default/Network/Cookies', '/home/box/../chrome/x', '~/.chrome-profile/Default/Cookies']

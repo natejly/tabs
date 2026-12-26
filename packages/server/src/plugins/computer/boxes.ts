@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import type { Sandbox } from '../../slots.js'
 import { errMsg, HttpError } from '../../util.js'
 import { closeViewers } from './display.js'
+import { startComputer } from './gate.js'
 
 export interface BoxPref { id: string; memoryGb?: number; dock?: boolean; snapshotAt?: number; /** Untrusted sources the box has been exposed to; cleared on reset (exposure.ts). */ exposed?: string[] }
 export const boxPrefs = (ctx: Ctx) => ctx.store<BoxPref>('computer_boxes')
@@ -58,7 +59,7 @@ export function boxRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/agents/:id/box/start', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const agent = bot(c.req.param('id')), box = ctx.slots.get('sandbox', { agent })
-    try { await box.exec(agent.id, ':') } catch (e) { fail(e) }
+    try { await startComputer(ctx, agent.id, 'button') } catch (e) { fail(e) }
     return c.json({ state: await box.state(agent.id) })
   })
   app.patch('/api/agents/:id/box/prefs', async (c) => {
