@@ -1,4 +1,4 @@
-/* The theme editor side panel and the custom theme list (Settings > Appearance). Tokens only; the panel surface is the shared g-surface. */
+/* The theme editor side panel and the theme source lists (Settings > Appearance). Tokens only; the panel surface is the shared g-surface. */
 .theme-editor { position: fixed; top: var(--s-4); right: var(--s-4); bottom: var(--s-4); width: 380px; z-index: 1200; display: flex; flex-direction: column; background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
 .te-head, .te-foot { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-4); }
 .te-head { justify-content: space-between; border-bottom: var(--hairline) solid var(--border); }
@@ -19,8 +19,6 @@
 .te-list { display: flex; flex-direction: column; gap: var(--s-1); width: 100%; }
 .te-item { display: flex; align-items: center; gap: var(--s-2); }
 .te-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.te-swatch { width: 20px; height: 20px; border-radius: var(--radius-sm); border: 2px solid; flex: none; }
-.te-actions { display: flex; gap: var(--s-2); margin-top: var(--s-1); }
 /* Inspect mode: everything outside the editor is a target. */
 body.theme-inspecting, body.theme-inspecting * { cursor: crosshair !important; }
 body.theme-inspecting .theme-editor, body.theme-inspecting .theme-editor * { cursor: default !important; }

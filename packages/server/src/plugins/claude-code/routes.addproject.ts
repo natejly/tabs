@@ -2,12 +2,13 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { HttpError } from '../../util.js'
+import { errMsg, HttpError } from '../../util.js'
 import { beginClone, createProject, githubRepos, initProject, publishProject } from './addproject.js'
 import { cancelClone, cloneParent, getClone, listClones } from './clonejobs.js'
 import { safeDir } from './routes.sessions.js'
-import { importRecent } from './importconv.js'
+import { emptyTally, importRecent } from './importconv.js'
 import { scanImport } from './importscan.js'
+import { isServerMachine } from './machines.js'
 import { addRepo } from './repos.js'
 import { config } from './store.js'
 
@@ -56,17 +57,28 @@ export function addProjectRoutes(app: Hono, ctx: Ctx): void {
   const known = () => config(ctx).repos.map((r) => r.path)
   app.get('/api/claude-code/repos/import-scan', async (c) => { const no = denyNonOwner(c); return no ?? c.json({ projects: await scanImport(known()) }) })
   // Adds the picked folders. A path must be one the scan itself offers (a git repository with conversations), so this cannot be used to add an arbitrary folder.
+  // With `conversations`, a folder that is already a project gets another pass at its history.
   app.post('/api/claude-code/repos/import', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const b = await body(c, z.object({ paths: z.array(z.string().min(1).max(1000)).min(1).max(50), /** Also adopt each added project's recent conversations (importconv.ts). */ conversations: z.boolean().optional() }))
+    const b = await body(c, z.object({ paths: z.array(z.string().min(1).max(1000)).min(1).max(50), /** Also adopt each project's recent conversations (importconv.ts). */ conversations: z.boolean().optional() }))
     const offered = new Set((await scanImport(known())).map((r) => r.path))
-    const added: string[] = [], refused: string[] = []
+    const mine = new Set(config(ctx).repos.filter((r) => isServerMachine(ctx, r.machineId)).map((r) => r.path))
+    const added: string[] = [], again: string[] = [], refused: string[] = []
+    const reasons: Record<string, string> = {}
+    const refuse = (p: string, why: string) => { refused.push(p); reasons[p] = why }
     for (const p of [...new Set(b.paths)]) {
-      if (!offered.has(p)) { refused.push(p); continue }
-      try { await addRepo(ctx, p); added.push(p) } catch { refused.push(p) }
+      if (b.conversations && mine.has(p)) { again.push(p); continue }
+      if (!offered.has(p)) { refuse(p, mine.has(p) ? 'It is already a project.' : 'It is not a repository with conversations.'); continue }
+      try { await addRepo(ctx, p); added.push(p) } catch (e) { refuse(p, errMsg(e)) }
     }
-    let imported = 0, skipped = 0
-    if (b.conversations) for (const p of added) { const r = await importRecent(ctx, p, ctx.agents.ensureMain().id).catch(() => ({ imported: 0, skipped: 0 })); imported += r.imported; skipped += r.skipped }
-    return c.json({ added, refused, cfg: config(ctx), ...(b.conversations ? { conversations: { imported, skipped } } : {}) })
+    const tally = emptyTally()
+    const more: string[] = [], failed: string[] = []
+    if (b.conversations) for (const p of [...added, ...again]) {
+      const r = await importRecent(ctx, p, ctx.agents.ensureMain().id).catch(() => undefined)
+      if (!r) { failed.push(p); continue }
+      for (const k of Object.keys(tally) as (keyof typeof tally)[]) tally[k] += r[k]
+      if (r.waiting) more.push(p)
+    }
+    return c.json({ added, refused, reasons, cfg: config(ctx), ...(b.conversations ? { conversations: { ...tally, more, failed } } : {}) })
   })
 }
