@@ -22,6 +22,6 @@ test('Routines: the list lines up with the page title', async ({ page, env, boot
     const l = await boxOf(list)
     expect(Math.abs(l.x - t.x), 'list left edge matches the title').toBeLessThanOrEqual(1)
     await sec.getByRole('button', { name: 'Add routine' }).click() // Details has an Add routine above the settings' one
-    await expect(page.getByRole('dialog', { name: 'Add routine' }).getByRole('form', { name: 'Add routine' })).toBeVisible() // Add routine is a dialog now (f87fc1721), so there is no page-flow form to line up
+    await expect(page.getByRole('dialog', { name: 'Add routine' }).getByRole('form', { name: 'Add routine' })).toBeVisible() // Add routine is a dialog now (ef30b9ce1), so there is no page-flow form to line up
   } finally { await fetch(`${env.url}/api/routines/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${env.token}` } }) } // the worker's server is shared: other specs expect the Bot to have no routines
 })

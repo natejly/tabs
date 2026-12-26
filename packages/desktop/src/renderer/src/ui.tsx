@@ -62,12 +62,11 @@ export function ChatIdentity({ agent, status, label, onOpen, onShow, open }: { a
   const title = name === agent.name ? name : `${agent.name}: ${name}`
   if (onOpen) {
     const menu = (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget.getBoundingClientRect())
-    const pill = <button type="button" className="chat-id" data-testid="chat-identity" aria-label={onShow ? `${name} — details` : name} aria-haspopup="menu" aria-expanded={!!open} title={onShow ? `${title} · Details (right-click for more)` : title}
-      onClick={onShow ?? menu}
+    const pill = <button type="button" className="chat-id" data-testid="chat-identity" aria-label={onShow ? `${name} — details` : name} aria-haspopup="menu" aria-expanded={!!open} onClick={onShow ?? menu}
       {...(onShow ? { onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); menu(e) }, onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === 'ArrowDown') { e.preventDefault(); menu(e) } } } : {})}>{body}</button>
-    return pill
+    return <Tooltip label={onShow ? `${title} · Details (right-click for more)` : title} whenCut={!onShow}>{pill}</Tooltip>
   }
-  return <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={title}>{body}</div>
+  return <Tooltip label={title} whenCut><div className="chat-id" data-testid="chat-identity" role="group" aria-label={name}>{body}</div></Tooltip>
 }
 
 /** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */

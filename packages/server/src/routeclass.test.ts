@@ -127,6 +127,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/apps/mcp/servers/:id/trust': 'owner',
   'DELETE /api/apps/notify': 'owner',
   'PUT /api/apps/notify': 'owner',
+  'PUT /api/apps/notify/quiet': 'owner',
   'PUT /api/bind': 'owner',
   'POST /api/boathouse-browser/:id/control': 'owner',
   'POST /api/boathouse-browser/:id/ask': 'owner', // "I'm done", Skip or a login share on a waiting handoff

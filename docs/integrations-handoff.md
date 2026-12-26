@@ -1,6 +1,6 @@
 # Integration handoff · 2026-12-21
 
-Build `49c6c2cfd` includes the registry, tool risk checks, catalog, connection flow and OAuth lifecycle work through INT-4. This branch incorporates `origin/feat/int-5a-ui`. Look under Settings → Integrations. The Google plugin supplies its own entry so Gmail uses the existing account and permission controls.
+Build `1767f629e` includes the registry, tool risk checks, catalog, connection flow and OAuth lifecycle work through INT-4. This branch incorporates `origin/feat/int-5a-ui`. Look under Settings → Integrations. The Google plugin supplies its own entry so Gmail uses the existing account and permission controls.
 
 | Service | Current path | Remaining live check |
 | --- | --- | --- |

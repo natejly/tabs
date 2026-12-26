@@ -18,7 +18,7 @@ import { Icon } from './icons'
 import { LinkIcon, noteVisit } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
-import { Button, ContextMenu, MenuTrigger, type MenuEntry, type MenuItem } from '../ui'
+import { Button, ContextMenu, MenuTrigger, Tip, type MenuEntry, type MenuItem } from '../ui'
 import { ALERTS, fragmentToMarkdown, gridCsv, gridHtml, gridMarkdown, gridPng, gridText, headingSlug, insightToAlert, parseAlert, parseCitation, parseThreadLink, splitTemplates, templatePrompt, TEMPLATE_KINDS, type ArtifactTemplate, type Grid } from '../lib/mdActions'
 import { parseFileLink, relativeTo } from '../../../shared/fileLink'
 import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
@@ -158,12 +158,14 @@ export function CodeBlock({ lang, code, saveTo, plain }: { lang: string; code: s
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
         {isMd && <Button type="button" aria-pressed={preview} onClick={() => setPreview((v) => !v)} variant="ghost" size="sm">{preview ? tl('Source') : tl('Preview')}</Button>}
-        {!(isMd && preview) && <Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm" aria-label={tl('Wrap')}><Icon name="wrap" size={13} /> <span className="cb-word">{tl('Wrap')}</span></Button>}
+        {!(isMd && preview) && <Tip whenCut label={tl('Wrap')}><Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm" aria-label={tl('Wrap')}><Icon name="wrap" size={13} /> <span className="cb-word">{tl('Wrap')}</span></Button></Tip>}
         {runIn && SHELL_LANGS.has(lang) && <Button type="button" onClick={() => runIn(code)} variant="ghost" size="sm" aria-label={tl('Run in terminal')}><Icon name="terminal" size={13} /> {tl('Run')}</Button>}
         {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label={tl('Save')} />}
-        <Button type="button" onClick={copy} aria-label={copied ? tl('Copied') : tl('Copy code')} variant="ghost" size="sm">
-          <Icon name={copied ? 'check' : 'copy'} size={13} /> <span className="cb-word">{copied ? tl('Copied') : tl('Copy')}</span>
-        </Button>
+        <Tip whenCut label={copied ? tl('Copied') : tl('Copy')}>
+          <Button type="button" onClick={copy} aria-label={copied ? tl('Copied') : tl('Copy code')} variant="ghost" size="sm">
+            <Icon name={copied ? 'check' : 'copy'} size={13} /> <span className="cb-word">{copied ? tl('Copied') : tl('Copy')}</span>
+          </Button>
+        </Tip>
       </div>
       {isMd && preview ? <div className="codeblock-preview"><Markdown text={code} /></div>
         : <pre tabIndex={0} className={wrap ? 'wrap' : undefined}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>}

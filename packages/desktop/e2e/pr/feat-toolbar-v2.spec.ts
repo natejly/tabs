@@ -44,7 +44,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   const f = body.getByRole('combobox'); await f.fill(`${base}/one`); await f.press('Enter')
   await expect(rail.locator('.bs-tab[data-kind="web"].on')).toBeVisible()
   await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
-  await expect(rail.getByTestId('new-tab-btn')).toHaveCount(1) // the one + new-tab control, in the strip after the last chip (f1349f449)
+  await expect(rail.getByTestId('new-tab-btn')).toHaveCount(1) // the one + new-tab control, in the strip after the last chip (f10f9d33a)
   await expect(rail.locator('.bs-new')).toHaveCount(0)
   await expect(rail.locator('.sw-btn')).toHaveCount(0)
   await expect(page.locator('.wtb').getByRole('button', { name: 'Back' })).toBeVisible()
@@ -66,7 +66,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await more.click() // close with the mouse: no focus rectangle drawn
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await more.evaluate((e) => e.matches(':focus-visible'))).toBe(false)
-  await page.mouse.move(400, 500) // off the field (not over the page: synthetic mouse events never reach a webview, so its hover would stick): the active chip's × stays shown (the strip's contrast rework, f1349f449)
+  await page.mouse.move(400, 500) // off the field (not over the page: synthetic mouse events never reach a webview, so its hover would stick): the active chip's × stays shown (the strip's contrast rework, f10f9d33a)
   expect(await rail.locator('.bs-tab[data-kind="web"].on .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
   await rail.locator('.bs-tab[data-kind="web"].on').hover()
   expect(await rail.locator('.bs-tab[data-kind="web"].on .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
@@ -158,7 +158,7 @@ test('populated New tab: Library items with Show all, the Bot\'s screen (Live), 
     await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the Coding tile
     await expect(body.getByRole('option', { name: /'s computer, Live$/ })).toBeVisible() // the Bot's screen is a tile with a green dot
     await expect(body.locator('.ntp-tile-live')).toBeVisible()
-    await expect(body.locator('section[aria-label="Recent"]')).toHaveCount(0) // no Recent group any more (bc9428ac3); the sessions are the Computer rows above
+    await expect(body.locator('section[aria-label="Recent"]')).toHaveCount(0) // no Recent group any more (8b4fa54cc); the sessions are the Computer rows above
     for (const r of await body.locator('.ntp-row').all()) { const b = (await r.boundingBox())!; expect(b.height).toBe(36); expect(await r.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px') }
     await page.mouse.move(1, 1)
     await shot('newtab-populated')

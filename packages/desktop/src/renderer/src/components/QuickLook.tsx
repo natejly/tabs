@@ -34,7 +34,7 @@ function Preview({ i }: { i: LibraryItem }) {
       api.bytes(`/api/files/${o.id}/blob`).then((b) => { obj = URL.createObjectURL(new Blob([b], { type: mediaType(i.title) })); if (dead) URL.revokeObjectURL(obj); else setS({ url: obj }) })
         .catch(() => (mode === 'image' ? thumb() : done({ failed: true })))
     } else if (mode === 'md' || mode === 'text') {
-      (o.type === 'doc' ? api.document(o.id).then((d) => d.content) : api.file(o.id).then((f) => f.text))
+      (o.type === 'doc' ? api.document(o.id).then((d) => d.content) : o.type === 'ui' ? api.genui(o.id).then((u) => u.fallback) : api.file(o.id).then((f) => f.text))
         .then((t) => (t ? done(excerpt(t)) : thumb())).catch(() => done({ failed: true }))
     } else thumb()
     return () => { dead = true; if (obj) URL.revokeObjectURL(obj) }
@@ -126,7 +126,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
           <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : t('Ask about this')}</Button>
           <span className="grow" />
           {err && <span className="error-text ql-err" role="alert">{err}</span>}
-          {o.type !== 'doc' && <Button type="button" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))} variant="ghost"><Icon name="arrowIn" size={14} />{t('Download')}</Button>}
+          {(isFile || o.type === 'canvas') && <Button type="button" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))} variant="ghost"><Icon name="arrowIn" size={14} />{t('Download')}</Button>}
           <Button type="button" onClick={() => setTrash(true)} variant="danger"><Icon name="trash" size={14} />{t('Delete')}</Button>
         </footer>
       </div>

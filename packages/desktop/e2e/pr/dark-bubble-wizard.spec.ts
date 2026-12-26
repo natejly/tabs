@@ -44,7 +44,7 @@ test('dark chat bubble is a dark surface; text, link, code and table stay readab
     await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
     const md = bub.locator('.md').first()
     const surface = await css(bub, 'backgroundColor')
-    if (theme === 'light') expect(surface).toBe('rgb(243, 241, 236)') // light raised bubble #F3F1EC (3285cde94), no longer white
+    if (theme === 'light') expect(surface).toBe('rgb(243, 241, 236)') // light raised bubble #F3F1EC (523d04d8e), no longer white
     else {
       expect(surface).not.toBe(WHITE)
       expect(lum(surface), 'bubble is dark').toBeLessThan(0.05)

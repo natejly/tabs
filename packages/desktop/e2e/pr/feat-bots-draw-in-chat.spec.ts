@@ -39,15 +39,15 @@ test('a Bot draws in chat, a button answers once, and its page reaches nothing',
   await expect(card.locator('tbody tr')).toHaveCount(40)
 
   await card.getByRole('button', { name: 'Evening' }).click()
-  await expect(card.getByRole('status')).toHaveText('Answered: Evening')
+  await expect(card.locator('.gu-answered')).toHaveText('Answered: Evening')
   await expect(card.getByRole('button', { name: 'Morning' })).toBeDisabled()
   const sent = page.locator(`${SHOWN_CHAT} .transcript`).getByText(/From the "Trip" app.*Button: "Evening"/)
   await expect(sent).toHaveCount(1)
-  await card.getByRole('status').scrollIntoViewIfNeeded()
+  await card.locator('.gu-answered').scrollIntoViewIfNeeded()
   await shot('answered')
 
   await open()
-  await expect(card.getByRole('status')).toHaveText('Answered: Evening', { timeout: 30_000 })
+  await expect(card.locator('.gu-answered')).toHaveText('Answered: Evening', { timeout: 30_000 })
   await expect(card.getByRole('button', { name: 'Evening' })).toBeDisabled()
   await card.getByRole('button', { name: 'Open in panel' }).click()
   const panel = page.locator('aside.stage')

@@ -42,7 +42,10 @@ import { ErrorBoundary } from '../lib/reportError'
 import { redact } from '@boathouse/protocol/redact'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
-import { ChatEntries, createChatEntriesStore, SelectionQuote } from './entries/reactions'
+import { ChatEntries, createChatEntriesStore } from './entries/reactions'
+import { SelectionQuote } from './entries/SelectionQuote'
+import { QuestionRail } from './QuestionRail'
+import { railQuestions } from '../lib/questionRail'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { useTextFlow } from '../lib/useTextFlow'
 import { Presence } from './Presence'
@@ -358,6 +361,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
   const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools, failuresOnly, paragraphs) || leaving.has(e.entryId)) && !announcedByDock(e, dock)).map((e) => e.body.kind === 'assistant_text' && e.body.streaming && paragraphs ? { ...e, body: { ...e.body, text: finishedBlocks(e.body.text) } } : e))), [ordered, devMode, showTools, failuresOnly, paragraphs, dock, leaving])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
+  const questions = useMemo(() => railQuestions(feed), [feed])
   const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
   const qAt = qStart < 0 ? items.length : qStart
   const [pending, setPending] = useState(false)
@@ -525,9 +529,10 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false, watch
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
         </div>
-        <SelectionQuote agentId={agentId} />
+        <SelectionQuote agentId={agentId} root={scroller} />
         </ChatEntries.Provider>
       </div>
+      {questions.length >= 4 && <QuestionRail items={questions} root={scroller} ready={!tail} onJump={() => { atBottom.current = false; setShowJump(true) }} />}
       {showJump && <JumpToLatest onClick={jump} className={glass ? 'chat-jump g-round lg' : 'chat-jump'} />}
       </div>
 

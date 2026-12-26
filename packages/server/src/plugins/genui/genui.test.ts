@@ -256,3 +256,18 @@ test('the preview\'s deny-all proxy refuses every host, public ones too', async 
     assert.equal(status, 403)
   } finally { proxy.close() }
 })
+
+test('a rendered widget is in the Library, opens as ui, and deleting it takes its saved values', withS(async (s) => {
+  const id = await s.render()
+  await s.req(`/api/genui/${id}/state`, 'PUT', { state: { $n: 3 } })
+  const lib = await (await s.req('/api/library')).json() as { items: { id: string; title: string; kind: string; version?: number; preview?: string; open: { type: string; id: string } }[] }
+  const row = lib.items.find((i) => i.id === id)!
+  assert.equal(row.title, 'Calc')
+  assert.equal(row.kind, 'canvas')
+  assert.deepEqual([row.open.type, row.open.id], ['ui', id])
+  assert.match(row.preview!, /Total/)
+  assert.equal((await s.req(`/api/genui/${id}`, 'DELETE')).status, 200)
+  assert.equal(s.ctx.store('genui_state').get(id), undefined)
+  const after = await (await s.req('/api/library')).json() as { items: { id: string }[] }
+  assert.equal(after.items.some((i) => i.id === id), false)
+}))

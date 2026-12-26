@@ -26,10 +26,12 @@
 .ntp-sec[data-id='shortcuts'] + .ntp-sec[data-id='computer'] { margin-top: var(--s-2); }
 .ntp-tilewrap { position: relative; width: 112px; height: 104px; border-radius: var(--radius-md); }
 .ntp-tile { width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-4) var(--s-2) 0; border: 0; border-radius: inherit; background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); }
-.ntp-tilewrap:hover, .ntp-tilewrap:focus-within, .ntp-tilewrap.sel { background: var(--glass-fill-hover); }
+.ntp-tilewrap:hover { background: var(--hv-card); }
+.ntp-tilewrap:focus-within, .ntp-tilewrap.sel { background: var(--hl-fill); }
 .ntp-tile:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
 .ntp-tile-ico { position: relative; flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text); }
-.ntp-tilewrap:hover .ntp-tile-ico, .ntp-tilewrap:focus-within .ntp-tile-ico, .ntp-tilewrap.sel .ntp-tile-ico { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.ntp-tilewrap:hover .ntp-tile-ico { background-image: linear-gradient(var(--hv-fill), var(--hv-fill)); } /* over its resting disc */
+.ntp-tilewrap:focus-within .ntp-tile-ico, .ntp-tilewrap.sel .ntp-tile-ico { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .ntp-tile-ico > :is(.favicon, .favicon-tile) { border-radius: 4px; }
 :root:not([data-theme='light']) .ntp-tile-ico:has(> img.favicon) { background: color-mix(in srgb, var(--white) 26%, var(--bg)); } /* sites draw their icon for a light tab: a black mark must still show in a dark theme */
 .ntp-tile-live { position: absolute; right: 1px; bottom: 1px; width: 10px; height: 10px; border: 2px solid var(--bg); border-radius: var(--radius-full); background: var(--ok); }
@@ -41,7 +43,8 @@
 
 .ntp-row { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--t-15); color: var(--text); }
 .ab-drop .ntp-row { padding: 0 18px; border-radius: 0; }
-.ntp-row.sel, .ntp-sections .ntp-row:hover { background: var(--glass-fill-hover); }
+.ntp-row.sel { background: var(--hl-fill); }
+.ntp-sections .ntp-row:hover { background: var(--hv-card); }
 .ntp-row:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
 .ntp-ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
 .ntp-text { flex: 1; min-width: 0; display: flex; font-size: var(--t-15); color: var(--text); }
@@ -60,7 +63,8 @@
 /* The Library: small picture, name, kind and age; two columns, one in a narrow pane. */
 .ntp-recent { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px var(--s-2); }
 .ntp-item { min-width: 0; height: 52px; display: flex; align-items: center; gap: var(--s-3); padding: 0 10px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); text-align: left; }
-.ntp-item.sel, .ntp-item:hover { background: var(--glass-fill-hover); }
+.ntp-item.sel { background: var(--hl-fill); }
+.ntp-item:hover { background: var(--hv-card); }
 .ntp-item:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
 .ntp-item .file-thumb { flex: none; width: 36px; height: 36px; border-radius: var(--radius-sm); overflow: hidden; display: grid; place-items: center; background: var(--surface-hover); color: var(--text-3); }
 .ntp-item .file-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }

@@ -32,7 +32,7 @@ test('Auto check unavailable note sits in the approval card and fits', async ({ 
     await page.getByText('Auto (review, then act)').click()
     const ta = page.getByRole('textbox', { name: 'Message' })
     await ta.fill('qus write'); await ta.press('Enter')
-    // The note lives inside the approval card (#1177, d068906ff); the separate notice card and its Models-settings button are gone.
+    // The note lives inside the approval card (#1177, d2762ae22); the separate notice card and its Models-settings button are gone.
     const note = page.locator(`${SHOWN_CHAT} .approval.pending .approval-hint`, { hasText: "Auto check couldn't run" })
     await expect(note).toBeVisible({ timeout: 20_000 })
     await expect(note).not.toContainText('...')

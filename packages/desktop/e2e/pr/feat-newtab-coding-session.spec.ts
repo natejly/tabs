@@ -106,7 +106,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   expect(sent).toEqual([{ repoId: ids['beta-api'], machineId: 'local', engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'current', prompt: 'Add a /health route\nand a test for it' }])
   const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.prompt?.startsWith('Add a /health route'))
   expect(made.source).toBe('user'); expect(made.origin).toBe('user'); expect(made.parent.agentId).toBe('owner')
-  expect(made.cwd).toBe(beta) // workspace 'current': the project folder; Claude makes its own worktree (0791361e3)
+  expect(made.cwd).toBe(beta) // workspace 'current': the project folder; Claude makes its own worktree (cacda671e)
 
   // back on the Sessions panel: the box was cleared by the send and the new session is in the list
   await openSessions(page)

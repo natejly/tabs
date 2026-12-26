@@ -15,7 +15,7 @@ export type BusEvent = 'bookmarks' | 'open-history' | 'open-downloads' | 'open-t
 /** 'dictate-toggle' / 'dictate-cancel' (⌘D / Esc in a message box, or its mic button) carry the composer's target id. */
 /** 'dictate-insert' carries { agentId, text }: the words a recording produced; the composer with that target id puts them at the caret. */
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
-/** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
+/** 'quote-text' carries { agentId, text, ask? } (the composer inserts it as a Markdown quote, then `ask`). */
 /** 'chat-error' carries { agentId, message } (Chat shows it in its error banner). */
 /** 'meeting:open' / 'meeting:seek' carry { id, t } (a transcript link: open the meeting, then scroll to t ms). */
 /** 'composer-send' carries { agentId }: send what is in that Bot's composer now (an annotation sent with Cmd/Ctrl+Enter). */

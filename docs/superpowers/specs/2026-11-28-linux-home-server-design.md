@@ -1,6 +1,6 @@
 # Linux home server, Mac client with local fallback
 
-Date: 2026-11-28. Status: draft for the owner's approval. Code references are to `origin/build` at `1a8fb38e3`.
+Date: 2026-11-28. Status: draft for the owner's approval. Code references are to `origin/build` at `98e4992bd`.
 
 ## Intent
 

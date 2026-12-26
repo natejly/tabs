@@ -48,7 +48,7 @@ test('files: a newer server version offers keep mine, take the bot\'s, and a dif
   await page.keyboard.type('Q')
   const cur = await call('GET', `/api/files/${file.id}`)
   await call('PUT', `/api/files/${file.id}`, { baseVersion: cur.version, text: `${cur.text}\nFROM-BOT` })
-  // The review editor (file review PRs, after the e96d913d baseline) words the merge choice "Take the Bot's" and names the diff "The Bot's version compared with yours".
+  // The review editor (file review PRs, after the 0186b561 baseline) words the merge choice "Take the Bot's" and names the diff "The Bot's version compared with yours".
   await expect(page.getByRole('button', { name: "Take the Bot's" })).toBeVisible({ timeout: 8_000 })
   await expect(page.getByRole('button', { name: 'Keep mine' })).toBeVisible()
   await expect(page.getByLabel("The Bot's version compared with yours")).toBeVisible()

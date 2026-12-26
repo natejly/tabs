@@ -4,7 +4,7 @@ import SwiftUI
 import WebKit
 
 struct ViewerItem: Identifiable, Hashable {
-    enum Kind: Hashable { case attachment(String), file(String), document(String), canvas(String) }
+    enum Kind: Hashable { case attachment(String), file(String), document(String), canvas(String), widget(String) }
     let id = UUID()
     var kind: Kind
     var title: String
@@ -21,7 +21,8 @@ struct ViewerSheet: View {
     /// true inside the full-screen cover opened by "Pop out": the same viewer with a text Close and no Pop out of its own.
     var popped: Bool = false
     @State private var showFull = false
-    enum Content { case loading, failed(String), preview(URL), text(String), markdown(String), html(String, live: Bool) }
+    enum Content { case loading, failed(String), preview(URL), text(String), markdown(String), html(String, live: Bool), picture(UIImage), note(String) }
+    @Environment(\.colorScheme) private var scheme
     @State private var content: Content = .loading
     @State private var draft = ""
     @State private var version: Int?
@@ -78,8 +79,16 @@ struct ViewerSheet: View {
             case .html(let h, let live):
                 VStack(spacing: 0) {
                     OfflineWebView(html: h)
-                    if live { Text("Open on your Mac for the live version").font(.caption).foregroundStyle(Theme.text3).padding(8) }
+                    if live { Text("Open on your computer for the live version").font(.caption).foregroundStyle(Theme.text3).padding(8) }
                 }
+            case .picture(let img):
+                ScrollView {
+                    Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: .infinity)
+                        .accessibilityLabel("Picture of \(item.title)")
+                    Text("Open on your computer for the live version").font(.caption).foregroundStyle(Theme.text3).padding(8)
+                }
+            case .note(let t):
+                ScrollView { Text(t).frame(maxWidth: .infinity, alignment: .leading).padding().textSelection(.enabled) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -138,7 +147,7 @@ struct ViewerSheet: View {
     }
 
     private var itemId: String {
-        switch item.kind { case .attachment(let i), .file(let i), .document(let i), .canvas(let i): return i }
+        switch item.kind { case .attachment(let i), .file(let i), .document(let i), .canvas(let i), .widget(let i): return i }
     }
 
     /// Same bar as desktop: "Updated by agent", Keep mine / Reload, and a diff ("-" is the Bot's version, "+" is yours).
@@ -253,7 +262,15 @@ struct ViewerSheet: View {
                 let d = try await api.document(id)
                 content = d.format == "html" ? .html(d.content, live: false) : .markdown(d.content)
             case .canvas(let id):
-                content = .html(try await api.canvas(id).html, live: true)
+                do {
+                    let data = try await api.canvasPicture(id, dark: scheme == .dark)
+                    if let img = UIImage(data: data) { content = .picture(img); return }
+                } catch APIError.notFound {}
+                let doc = try await api.canvas(id)
+                content = doc.offlinePage.map { Content.html($0, live: true) } ?? .note("Open on your computer to see \(item.title).")
+            case .widget(let id):
+                let w = try await api.widget(id)
+                content = .note(w.fallback + "\n\nOpen on your computer to use it.")
             }
         } catch { content = .failed(Visibility.errorText(error.localizedDescription)) }
     }

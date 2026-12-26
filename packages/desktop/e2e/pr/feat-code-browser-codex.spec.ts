@@ -62,7 +62,7 @@ test('a Codex session opens a page in its own browser tab: one card in the sessi
   await shot('approval-card')
   await ask.getByRole('button', { name: /^Approve/ }).click()
   const said = async (): Promise<string> => JSON.stringify(await call(env, 'GET', `/api/claude-code/sessions/${s.id}/events`))
-  await expect.poll(said, { timeout: 60_000 }).toContain('Session page') // navigate returns title + url + 'Loaded.' only (850b9e4e1 slimmed browser context), not the page body
+  await expect.poll(said, { timeout: 60_000 }).toContain('Session page') // navigate returns title + url + 'Loaded.' only (8ceaee08b slimmed browser context), not the page body
   expect(await said()).not.toContain('mcp failed')
   await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1'))), { timeout: 20_000 }).toBe(true)
   await expect(page.locator('.bs-tab', { hasText: 'Session page' })).toBeVisible({ timeout: 20_000 })

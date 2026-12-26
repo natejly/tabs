@@ -2,7 +2,7 @@
 
 Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host, the runner lifecycle, coding permissions, Bot tools and routes, engine adapters, the coding tab, the core loop, and the approval gate with the provider clients.
 
-**The passes read `1a8fb38e3`, 90 commits behind `origin/build`** (the local `build` had not been pulled). OpenCode, ACP and Cursor were cut in that gap, so their findings are dropped. Every fix below was made and tested on `95b0bca88`. The open items were not all re-read against it: check the line before acting on one.
+**The passes read `98e4992bd`, 90 commits behind `origin/build`** (the local `build` had not been pulled). OpenCode, ACP and Cursor were cut in that gap, so their findings are dropped. Every fix below was made and tested on `8ea520b67`. The open items were not all re-read against it: check the line before acting on one.
 
 "Run" means a test or probe reproduced it. "Read" means traced in code only.
 
@@ -66,7 +66,7 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - Stuck detector: the per-tool cap of 60 halts healthy turns once Max steps is raised above 60.
 - The crash marker `inflight:<agent>` is shared by every thread of a Bot.
 - Per-process growth: `chatTaint`, `planned`, `snapshots` are never cleared for ephemeral sessions.
-- Stop during triage starting a new turn (loop finding 3) did not reproduce on `95b0bca88`.
+- Stop during triage starting a new turn (loop finding 3) did not reproduce on `8ea520b67`.
 
 ### Looked at, not changed
 
