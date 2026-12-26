@@ -5,7 +5,8 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { setPictureRenderer } from './picture.js'
+import { drawPicture, setPictureRenderer } from './picture.js'
+import { findBrowser } from '../boathouse-browser/binary.js'
 import { canvases, writeVersion } from './tools.js'
 
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex')
@@ -56,4 +57,24 @@ test('canvas picture: PNG of the asked version through the renderer, cached; 404
     if (was === undefined) delete process.env.BOATHOUSE_CANVAS_KIT; else process.env.BOATHOUSE_CANVAS_KIT = was
     m.cleanup()
   }
+})
+
+test('canvas picture: at most two are drawn at a time, whatever sizes are asked for', async () => {
+  const m = makeCtx(new FakeClaude([]))
+  let now = 0, most = 0
+  try {
+    const { ctx } = m
+    const app = createApp(ctx, 'tok')
+    canvases(ctx).put({ id: 'p2', agentId: ctx.agents.ensureMain().id, title: 'T', version: 1, format: 'html', html: '<p>x</p>', createdAt: 1, updatedAt: 1 })
+    setPictureRenderer(async () => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 50)); now--; return PNG })
+    await Promise.all([300, 400, 500, 600, 700, 800].map((w) => app.request(`/api/canvases/p2/picture?width=${w}&theme=${w % 200 ? 'dark' : 'light'}`, { headers: { Authorization: 'Bearer tok' } })))
+    assert.equal(most, 2)
+  } finally { setPictureRenderer(); m.cleanup() }
+})
+
+const browser = (() => { try { return !!findBrowser() } catch { return false } })()
+test('a page that never lets go gives no picture and does not hold its slot', { skip: !browser, timeout: 60_000 }, async () => {
+  const from = Date.now()
+  assert.equal(await drawPicture('<p>x</p><script>setTimeout(() => { for (;;); }, 100)</script>', { width: 300, dark: false }, 3000), undefined)
+  assert.ok(Date.now() - from < 20_000)
 })

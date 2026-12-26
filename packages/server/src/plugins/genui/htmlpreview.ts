@@ -24,15 +24,27 @@ export function consoleLines(events: CdpEvent[]): string[] {
 
 export interface Rendered { png: string; height: number; lines: string[] }
 
+/** Asked to quit first, so its helper processes stop writing in the profile before that is removed. */
+async function quit(l: { cdp: { send(m: string): Promise<unknown> }; onExit(cb: () => void): void; close(): void }): Promise<void> {
+  const gone = new Promise<void>((r) => l.onExit(() => r()))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  l.cdp.send('Browser.close').catch(() => {})
+  await Promise.race([gone, new Promise<void>((r) => { timer = setTimeout(r, 2000) })])
+  clearTimeout(timer)
+  l.close()
+}
+
 /** Render the page in a throwaway headless Chromium (own temp profile, every request refused) and look at it. */
-export async function renderHtml(html: string, o: { width: number; dark: boolean; /** The window a page starts in: `height` is never less. */ viewport?: number; maxHeight?: number; scale?: number }): Promise<Rendered> {
+export async function renderHtml(html: string, o: { width: number; dark: boolean; /** The window a page starts in: `height` is never less. */ viewport?: number; maxHeight?: number; scale?: number; /** Give up (and close the browser) after this long. */ timeout?: number }): Promise<Rendered> {
   // Loaded here, not at the top: the browser plugin imports the tool registry, so a static import is circular.
   const [{ startGuardProxy }, { launcher }] = await Promise.all([import('../boathouse-browser/net.js'), import('../boathouse-browser/session.js')])
   const dir = mkdtempSync(join(tmpdir(), 'html-preview-'))
   const proxy = await startGuardProxy(true) // the published page reaches nothing, so its preview reaches nothing
   let l: Awaited<ReturnType<typeof launcher.launch>> | undefined
-  try {
-    l = await launcher.launch({ profile: dir, visible: false, proxyPort: proxy.port })
+  let over = false, timer: ReturnType<typeof setTimeout> | undefined
+  const work = async (): Promise<Rendered> => {
+    l = await launcher.launch({ profile: dir, visible: false, proxyPort: proxy.port, offline: true })
+    if (over) { l.close(); throw new Error('Timed out') } // launched after the caller gave up
     const events: CdpEvent[] = []
     const { targetId } = await l.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
     const sid = ((await l.cdp.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string }).sessionId
@@ -57,8 +69,16 @@ export async function renderHtml(html: string, o: { width: number; dark: boolean
     const height = Number(h.result?.value) || 0
     const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: o.width, height: Math.max(1, Math.min(height, o.maxHeight ?? MAX_SHOT_H)), scale: o.scale ?? 1 } }) as { data: string }
     return { png: shot.data, height, lines: consoleLines(events) }
+  }
+  try {
+    const done = work()
+    if (!o.timeout) return await done
+    done.catch(() => {}) // closing the browser fails it after the race is over
+    return await Promise.race([done, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('Timed out')), o.timeout) })])
   } finally {
-    l?.close()
+    over = true
+    clearTimeout(timer)
+    if (l) await quit(l)
     proxy.close()
     try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
   }

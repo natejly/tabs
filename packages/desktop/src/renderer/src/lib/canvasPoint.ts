@@ -73,9 +73,11 @@ export function placePopover(r: PointRect, area: { w: number; h: number }, pop: 
 }
 
 /** "the Flights card": what the pointed element is, for the chat line. */
-export const describePoint = (p: Pick<PointInfo, 'kind' | 'name' | 'tag'>): string => (p.name ? `the ${p.name} ${p.kind}` : `the ${p.kind || p.tag}`)
+// The frame names its own elements, and these go out as the owner's words: never more than one line.
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
+export const describePoint = (p: Pick<PointInfo, 'kind' | 'name' | 'tag'>): string => oneLine(p.name ? `the ${p.name} ${p.kind}` : `the ${p.kind || p.tag}`)
 /** The visible line the owner's message starts with. */
-export const pointLine = (p: Pick<PointInfo, 'kind' | 'name' | 'tag'>, title: string, ask: string): string => `About ${describePoint(p)} on ${title}: ${ask.trim()}`
+export const pointLine = (p: Pick<PointInfo, 'kind' | 'name' | 'tag'>, title: string, ask: string): string => `About ${describePoint(p)} on ${oneLine(title)}: ${ask.trim()}`
 
 /** One send: a line per note, in pin order. */
 export const pinsLine = (pins: readonly PointPin[], title: string): string => pins.map((p) => pointLine(p, title, p.note)).join('\n')
