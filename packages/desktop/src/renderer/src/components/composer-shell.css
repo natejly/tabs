@@ -29,6 +29,17 @@
 .cshell.cshell .cshell-send:disabled { color: var(--label-3); background-color: var(--fill-disabled); }
 @container (max-width: 420px) { .cshell .mp-effort, .cshell .ct-model-eff { display: none; } .cshell.cshell .cshell-txt, .cshell .ctx-btn.ui-btn { padding-inline: 4px; } }
 
+/* One line (the Bot chat's simple message box): +, the text, then any chip that needs a look and Send. Attachments and notices keep their own full-width rows above; the buttons stay at the bottom as the text grows. */
+.cshell.cshell.cshell-inline.cshell-inline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-flow: row dense; align-items: end; gap: 4px 6px; padding: 8px; border-radius: 24px; }
+.cshell-inline > * { grid-column: 1 / -1; }
+.cshell-inline > :is(textarea, .field-wrap, .rich-field) { grid-column: 2; }
+.cshell-inline > .cshell-bar { display: contents; }
+.cshell-inline .cshell-left { grid-column: 1; min-height: 32px; }
+.cshell-inline .cshell-right { grid-column: 3; min-height: 32px; margin-left: 0; flex-wrap: nowrap; }
+.cshell.cshell.cshell-inline.cshell-inline textarea { min-height: 32px; padding: 5px 4px; }
+.cshell.cshell.cshell-inline.cshell-inline .rich-field { min-height: 32px; }
+.mp-hidden { width: 0; }
+
 /* The context dial (ContextRing), the same in the Bot and coding composers. */
 .cshell .ctx { align-self: auto; margin: 0; flex: none; }
 .cshell .ctx-btn.ui-btn { height: 28px; padding: 0 8px; border-radius: 8px; }

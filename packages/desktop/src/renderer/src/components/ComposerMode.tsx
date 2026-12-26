@@ -5,20 +5,25 @@ import { Button } from '../ui/Button'
 import { Menu, type MenuEntry } from '../ui/Menu'
 import { t } from '../../../shared/i18n'
 
+/** The mode menu: the three levels, Plan first and Skip permissions. The chip and the simple message box's + menu show the same rows. */
+export function modeItems(mode: Mode, plan: boolean, mac: boolean, onMode: (m: Mode) => void, onPlan: (on: boolean) => void): MenuEntry[] {
+  return [
+    ...LEVEL_ITEMS.map((l): MenuEntry => ({ label: l.label, desc: l.desc, checked: mode === l.id, onSelect: () => onMode(l.id) })),
+    { label: t('Plan first'), desc: PLAN_DESC, shortcut: `${mac ? '⌘⇧' : 'Ctrl+Shift+'}P`, checked: plan, onSelect: () => onPlan(!plan) },
+    'sep',
+    { label: MODE_LABEL.skip, desc: SKIP_DESC, icon: 'warn', danger: true, checked: mode === 'skip', onSelect: () => onMode('skip') },
+    'sep',
+    { label: t('Default for all Bots… (Settings › Safety)'), onSelect: () => emit('navigate', 'settings:safety') },
+  ]
+}
+
 /** The one mode chip in the composer's meta row: the Bot's permission level (or Skip permissions) plus Plan first. Opens a menu; the level keys are in Composer. */
 export function ComposerMode({ mode, plan, mac, onMode, onPlan }: { mode: Mode; plan: boolean; mac: boolean; onMode(m: Mode): void; onPlan(on: boolean): void }) {
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   const skip = mode === 'skip'
   const mod = mac ? '⌘⇧' : 'Ctrl+Shift+'
-  const items: MenuEntry[] = [
-    ...LEVEL_ITEMS.map((l): MenuEntry => ({ label: l.label, desc: l.desc, checked: mode === l.id, onSelect: () => onMode(l.id) })),
-    { label: t('Plan first'), desc: PLAN_DESC, shortcut: `${mod}P`, checked: plan, onSelect: () => onPlan(!plan) },
-    'sep',
-    { label: MODE_LABEL.skip, desc: SKIP_DESC, icon: 'warn', danger: true, checked: skip, onSelect: () => onMode('skip') },
-    'sep',
-    { label: t('Default for all Bots… (Settings › Safety)'), onSelect: () => emit('navigate', 'settings:safety') },
-  ]
+  const items = modeItems(mode, plan, mac, onMode, onPlan)
   const label = modeLabel(mode, plan)
   return (
     <>
