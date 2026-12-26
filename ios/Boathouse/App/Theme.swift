@@ -5,7 +5,7 @@ import BoathouseKit
 
 /// Desktop tokens (ThemeTokens.swift, generated from protocol themes.ts). The chosen theme wins; Auto follows the system between `light` and `dark`.
 enum Theme {
-    static let radiusSm: CGFloat = 4, radiusLg: CGFloat = 8, radiusBubble: CGFloat = 20
+    static let radiusSm: CGFloat = 4, radiusLg: CGFloat = 8, radiusBubble = Metrics.bubbleRadius
     private static func hex(_ v: UInt32, _ a: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
     }
@@ -26,15 +26,13 @@ enum Theme {
     }
 
     static let bg = dyn(\.bg)
-    /// Home and Chat (iOS redesign mockups): the page sits behind cards. Dark #101010 under #1E1E1E; Light #F6F5F2 under #FFFFFF. 
-    static let page = Color(UIColor { let t = tokens($0); return hex(t.id == "dark" ? 0x101010 : 0xF6F5F2) })
     static let card = Color(UIColor { let t = tokens($0); return hex(t.id == "light" ? 0xFFFFFF : t.surface) })
     /// Text on a Bot-colored fill (the mockups' #0B0B10).
     static let onMate = Color(UIColor(red: 0x0B / 255, green: 0x0B / 255, blue: 0x10 / 255, alpha: 1))
     static let surface = dyn(\.surface)
     static let surface2 = dyn(\.surface2)
-    /// Desktop `.bubbles .bub-agent .assistant`: the raised surface (light: #F3F1EC).
-    static let agentBubble = Color(UIColor { let t = tokens($0); return hex(t.id == "light" ? t.surface2 : t.surface) })
+    /// A grey that reads against `bg` in every theme: dark themes need the lighter surface, light ones the darker.
+    static let agentBubble = Color(UIColor { let t = tokens($0); return hex(t.dark ? t.surface2 : t.surface) })
     static let surfaceHover = dyn(\.surfaceHover)
     static let border = dyn(\.border)
     static let borderStrong = dyn(\.borderStrong)
@@ -96,9 +94,21 @@ enum Appearance {
     }
 }
 
+/// One spacing and size scale for every screen. `tap` is Apple's smallest touch target.
+enum Metrics {
+    static let tight: CGFloat = 4, gap: CGFloat = 8, inner: CGFloat = 12, gutter: CGFloat = 16
+    static let cardRadius: CGFloat = 16, bubbleRadius: CGFloat = 20
+    static let tap: CGFloat = 44, rowAvatar: CGFloat = 44, headerAvatar: CGFloat = 28, heroAvatar: CGFloat = 96
+    /// A bubble's widest share of the message column.
+    static let bubbleWidth: CGFloat = 0.8
+}
+
 extension View {
+    /// A small control keeps its drawn size but takes touches over the full target.
+    func tapTarget() -> some View { frame(minWidth: Metrics.tap, minHeight: Metrics.tap).contentShape(Rectangle()) }
+
     /// Hairline-bordered surface.
-    func card(_ fill: Color = Theme.surface, radius: CGFloat = 12) -> some View {
+    func card(_ fill: Color = Theme.card, radius: CGFloat = Metrics.cardRadius) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.border, lineWidth: 0.5))
     }
@@ -209,8 +219,8 @@ struct AccentButtonStyle: ButtonStyle {
     var filled = true
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 16).padding(.vertical, 8)
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: Metrics.tap)
             .foregroundStyle(filled ? fg : tone)
             .background(filled ? tone : Color.clear, in: Capsule())
             .overlay(Capsule().strokeBorder(filled ? Color.clear : Theme.borderStrong, lineWidth: 0.5))
@@ -266,8 +276,6 @@ struct GlassGroup<Content: View>: View {
 extension View {
     /// A 44 pt (or `size`) glass circle: back, ⋯, +, avatar, grid.
     func glassCircle(_ size: CGFloat = 44) -> some View { frame(width: size, height: size).glassSurface(Circle(), interactive: true) }
-    /// A glass capsule: the Bot pill, the Search pill.
-    func glassPill(height: CGFloat = 44) -> some View { frame(minHeight: height).glassSurface(Capsule(), interactive: true) }
     /// Sheets get the system's glass on iOS 26 (no painted background); older systems get the themed page color.
     @ViewBuilder func glassSheet() -> some View {
         if #available(iOS 26, *) { scrollContentBackground(.hidden) } else { scrollContentBackground(.hidden).background(Theme.bg) }

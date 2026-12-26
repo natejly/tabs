@@ -99,6 +99,10 @@ final class TinyServer: @unchecked Sendable {
         while true {
             let c = accept(fd, nil, nil)
             if c < 0 { return }
+            #if canImport(Darwin)
+            var one: Int32 = 1 // a write to a client that already left must fail, not end the whole test run (SIGPIPE)
+            setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+            #endif
             Thread.detachNewThread { [weak self] in self?.serve(Conn(c)) }
         }
     }
@@ -111,6 +115,8 @@ final class TinyServer: @unchecked Sendable {
             data.append(contentsOf: buf[0..<n])
         }
         let line = String(decoding: data, as: UTF8.self).split(separator: "\r\n").first.map(String.init) ?? ""
+        // The desktop app asks any new local port for its favicon: only the stream under test may count.
+        guard line.hasPrefix("GET /events") else { c.close(); return }
         let since = line.range(of: "since=").flatMap { Int(line[$0.upperBound...].prefix { $0.isNumber }) } ?? 0
         lock.lock()
         let req = Request(index: log.count, since: since, at: Date())
