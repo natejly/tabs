@@ -98,14 +98,16 @@ test('Models: API keys come before the engine cards; Connections: the apps grid 
 })
 
 test('phone pairing: Turn on access reports progress and a plain error; no devices has a CTA; Remove names what it removes', async ({ page, env, theme }) => {
-  const CH = ['desktop:tailscaleStatus', 'desktop:tailscaleServe']
-  const stub = (status: object, serve: object) => env.app.evaluate(({ ipcMain }, [chs, st, sv]) => {
-    const [c1, c2] = chs as string[]
-    ipcMain.removeHandler(c1!); ipcMain.handle(c1!, () => st)
-    ipcMain.removeHandler(c2!); ipcMain.handle(c2!, async () => { await new Promise((r) => setTimeout(r, 400)); return sv })
-  }, [CH, status, serve] as const)
-  const base = { installed: true, connected: true, funnel: false }
-  await stub(base, base) // serving "succeeds" but no address appears: the plain error path
+  // Never the owner's tailnet: what Tailscale says and the server's listener are both stubbed.
+  await env.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('desktop:tailscaleStatus'); ipcMain.handle('desktop:tailscaleStatus', () => ({ installed: true, connected: true, funnel: false }))
+    ipcMain.removeHandler('desktop:tailscaleIp'); ipcMain.handle('desktop:tailscaleIp', () => ({ installed: true, ip: '100.64.0.9' }))
+  })
+  let bind: object = { hosts: ['127.0.0.1'] }, opened: object = bind // the listener "opens" but no address appears: the plain error path
+  await page.route(/\/api\/bind$/, async (r) => {
+    if (r.request().method() === 'PUT') { expect(r.request().postDataJSON()).toEqual({ host: '100.64.0.9' }); await new Promise((ok) => setTimeout(ok, 400)); bind = opened }
+    await r.fulfill({ json: bind })
+  })
   await api(env, 'PUT', '/api/apps/notify', {}) // makes a local topic; nothing is sent
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -134,10 +136,10 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
     await expect(page.getByText(/Access did not turn on/)).toBeVisible() // plain error
     await shot(page, 'pair-error', theme)
 
-    await stub(base, { ...base, serveUrl: 'https://stub.example.ts.net' })
+    opened = { hosts: ['127.0.0.1', '100.64.0.9'], tailnetIp: '100.64.0.9' }
     await page.getByRole('button', { name: 'Turn on access' }).click()
-    await expect(page.getByText('Access is on. Show a pairing code, then scan it with your phone.')).toBeVisible()
+    await expect(page.getByText('Access is on.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Show pairing code' })).toBeVisible()
     await shot(page, 'pair-success', theme)
-  } finally { await api(env, 'DELETE', '/api/apps/notify').catch(() => {}) }
+  } finally { await page.unroute(/\/api\/bind$/); await api(env, 'DELETE', '/api/apps/notify').catch(() => {}) }
 })

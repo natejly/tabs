@@ -49,7 +49,6 @@ const api: DesktopApi = {
   setBackendRoutes: (id, routes) => ipcRenderer.invoke('desktop:setBackendRoutes', id, routes),
   pinBackend: (id, pinned) => ipcRenderer.invoke('desktop:pinBackend', id, pinned),
   tailscaleStatus: () => ipcRenderer.invoke('desktop:tailscaleStatus'),
-  tailscaleServe: () => ipcRenderer.invoke('desktop:tailscaleServe'),
   tailscaleUnserve: () => ipcRenderer.invoke('desktop:tailscaleUnserve'),
   tailscaleIp: () => ipcRenderer.invoke('desktop:tailscaleIp'),
   localAutoPair: (on) => ipcRenderer.invoke('desktop:localAutoPair', on),

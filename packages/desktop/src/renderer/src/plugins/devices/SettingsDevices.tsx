@@ -1,9 +1,9 @@
-import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
+import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { backText, commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
+import { backText, commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
 import { formatRelative } from '../../lib/format'
 import { askConfirm, Banner, Dialog, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
@@ -103,7 +103,7 @@ export function DevicesPage() {
         </ul>}
       </Sec>
       {addPhone && (window.desktop.mintJoinBundle
-        ? <AddPhoneDialog onClose={() => { setAddPhone(false); load() }}><PairDevice title={t('Pairing code')} /></AddPhoneDialog>
+        ? <AddPhoneDialog onClose={() => { setAddPhone(false); load() }}>{(again) => <PairDevice typed onOpen={again} />}</AddPhoneDialog>
         : <Dialog title={t('Add a phone')} size="md" onClose={() => { setAddPhone(false); load() }}><PairDevice title={t('Pairing code')} /></Dialog>)}
     </>
   )
@@ -133,11 +133,12 @@ export function LoadBalancing() {
   )
 }
 
-/** Also used by the first-run wizard. */
-export function PairDevice({ setting, title }: { setting?: string; title?: string } = {}) {
+/** Also used by the first-run wizard. `onOpen`: a phone can reach this computer from now on. `typed`: inside a dialog that already shows a QR code, so only the code and address to type. */
+export function PairDevice({ setting, title, onOpen, typed }: { setting?: string; title?: string; onOpen?(): void; typed?: boolean } = {}) {
   const { devMode } = useApp()
   const [local, setLocal] = useState<boolean | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
+  const [bind, setBind] = useState<BindStatus | null>(null)
   const [pair, setPair] = useState<PairStartResponse | null>(null)
   const [qr, setQr] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -145,7 +146,9 @@ export function PairDevice({ setting, title }: { setting?: string; title?: strin
   const [ok, setOk] = useState<string | null>(null)
   const [port, setPort] = useState('')
   useEffect(() => { void getConnection().then((c) => setPort(portOf(c.url))).catch(() => {}) }, [])
-  const refresh = useCallback(() => { window.desktop.tailscaleStatus?.().then(setTs).catch((e) => setErr(errText(e))) }, [])
+  const refresh = useCallback(() => {
+    void api.bind().catch(() => null).then((b) => { setBind(b); return window.desktop.tailscaleStatus?.().then(setTs) }).catch((e) => setErr(errText(e)))
+  }, [])
   useEffect(() => {
     window.desktop.getRemoteServer().then((r) => setLocal(r === null)).catch((e) => setErr(errText(e)))
     refresh()
@@ -157,23 +160,34 @@ export function PairDevice({ setting, title }: { setting?: string; title?: strin
     QRCode.toDataURL(pairLink(pair.url, pair.code), { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''))
   }, [pair])
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); setOk(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
-  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, port })
+  const at = phoneReach(ts, bind, port)
+  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, at })
+  const openAccess = async () => {
+    const ip = (await window.desktop.tailscaleIp?.())?.ip
+    if (!ip) throw new Error('This computer has no private address yet. Open the private-network app and sign in, then try again.')
+    const b = await api.setBind(ip)
+    setBind(b)
+    window.dispatchEvent(new Event('boathouse:bind')) // the "Let other computers use this server" row shows the same switch
+    if (b.restartRequired) throw new Error('Almost there: quit Tabs and open it again to finish turning on access.')
+    if (!phoneReach(null, b, port)) throw new Error('Access did not turn on. Make sure the private-network app is running and signed in, then try again.')
+    setOk(t('Access is on.'))
+    onOpen?.()
+  }
   const body = () => {
-    if (gate.action === 'code' && ts?.serveUrl) {
-      const url = ts.serveUrl
+    if (gate.action === 'code' && at) {
       return (
         <div className="stack gap">
           {pair && left > 0 ? (
             <>
-              {qr && <img src={qr} width={200} height={200} alt={t('Pairing QR code')} />}
+              {qr && !typed && <img src={qr} width={200} height={200} alt={t('Pairing QR code')} />}
               <span className="mono" style={{ fontSize: 32, letterSpacing: 4 }}>{pair.code}</span>
-              {devMode && <span className="hint mono">{pair.url}</span>}
+              <span className="hint mono">{pair.url}</span>
               <span className="hint tnum">{t('Expires in {v0}:{v1}', { v0: Math.floor(left / 60), v1: String(left % 60).padStart(2, '0') })}</span>
             </>
           ) : (
-            <div><Button disabled={busy} loading={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>{t('Show pairing code')}</Button></div>
+            <div><Button disabled={busy} loading={busy} onClick={() => run(async () => setPair(await api.pairStart(at)))}>{t('Show pairing code')}</Button></div>
           )}
-          {window.desktop.tailscaleUnserve && (
+          {ts?.serveUrl && window.desktop.tailscaleUnserve && (
             <div><Button disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })} variant="ghost" size="sm">{t('Turn off access')}</Button></div>
           )}
         </div>
@@ -182,34 +196,24 @@ export function PairDevice({ setting, title }: { setting?: string; title?: strin
     return (
       <div className="stack gap">
         {gate.text && <p className="hint">{gate.text}</p>}
-        {gate.command && <code className="mono">{gate.command}</code>}
-        {gate.action === 'serve' && ts?.enableUrl && (
-          <p className="hint">{t('Tailscale needs Serve turned on for your tailnet.')}{' '}
-            <a href={ts.enableUrl} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(ts.enableUrl!).catch(() => {}) }}>{t('Turn it on')}</a>
-          </p>
-        )}
         {gate.recheck && <div className="row gap"><Button onClick={refresh} variant="ghost" size="sm">{t('Check again')}</Button></div>}
-        {gate.action === 'serve' && (
+        {gate.action === 'open' && (
           <div className="row gap">
-            <Button disabled={busy} loading={busy} onClick={() => run(async () => {
-              const next = await window.desktop.tailscaleServe!()
-              setTs(next)
-              if (!next.serveUrl) throw new Error('Access did not turn on. Make sure the private-network app is running and signed in, then try again.')
-              setOk('Access is on. Show a pairing code, then scan it with your phone.')
-            })} size="sm">{busy ? t('Turning on…') : t('Turn on access')}</Button>
+            <Button disabled={busy} loading={busy} onClick={() => run(openAccess)} size="sm">{busy ? t('Turning on…') : t('Turn on access')}</Button>
             <Button onClick={refresh} variant="ghost" size="sm">{t('Check again')}</Button>
           </div>
         )}
       </div>
     )
   }
-  return (
-    <Sec title={title ?? t('Pair a phone')} setting={setting}>
+  const all = (
+    <>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {ok && <p className="hint" role="status">{ok}</p>}
       {body()}
-    </Sec>
+    </>
   )
+  return typed ? <div className="stack gap">{all}</div> : <Sec title={title ?? t('Pair a phone')} setting={setting}>{all}</Sec>
 }
 
 /** Pairs with one server and says what came of it. No code: a computer on the owner's Tailscale that pairs without one. */

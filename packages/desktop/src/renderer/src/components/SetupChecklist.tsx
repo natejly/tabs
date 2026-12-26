@@ -1,9 +1,10 @@
-import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
+import type { BindStatus, SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { Banner, Spinner, Button } from '../ui'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
+import { phoneReach } from '../plugins/devices/devices'
 import { useViewActive } from './KeepAlive'
 import { t } from '../../../shared/i18n'
 
@@ -12,6 +13,7 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const { navigate } = useApp()
   const [s, setS] = useState<SetupBoxStatus | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
+  const [bind, setBind] = useState<BindStatus | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [tsErr, setTsErr] = useState(false)
@@ -21,7 +23,7 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const viewActive = useViewActive()
   useEffect(() => { load() }, [load])
   useEffect(() => { if (!viewActive) return; const t = setInterval(load, busy ? 1500 : 6000); return () => clearInterval(t) }, [load, busy, viewActive])
-  const loadTs = useCallback(() => { setTsErr(false); window.desktop.tailscaleStatus?.().then(setTs).catch(() => setTsErr(true)) }, [])
+  const loadTs = useCallback(() => { setTsErr(false); void api.bind().then(setBind).catch(() => {}); window.desktop.tailscaleStatus?.().then(setTs).catch(() => setTsErr(true)) }, [])
   useEffect(loadTs, [loadTs])
   if (!s) return err ? <Banner kind="error" onRetry={load} onDismiss={() => setErr(null)}>{err}</Banner> : null
 
@@ -42,7 +44,7 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
     // Pairing lives in one place, Settings > Serving; this row only reports it and links there.
     const go = { label: t('Set up'), run: async () => navigate('settings:backends') }
     rows.push(!ts ? (tsErr ? { title: t('Phone access'), line: "Couldn't check", ok: false, bad: true, action: { label: t('Retry'), run: async () => loadTs() } } : { title: t('Phone access'), line: 'Checking…', ok: false, busy: true })
-      : ts.serveUrl ? { title: t('Phone access'), line: 'On', ok: true }
+      : phoneReach(ts, bind, '') ? { title: t('Phone access'), line: 'On', ok: true }
       : !ts.installed ? { title: t('Phone access'), line: 'Tailscale is not installed', ok: false, action: go }
       : { title: t('Phone access'), line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, action: go })
   }
