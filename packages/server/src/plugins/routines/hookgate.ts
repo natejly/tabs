@@ -70,11 +70,11 @@ export type Admitted = { ok: true; r: Routine } | { ok: false; refusal: Refusal;
  * Everything before the body is read. Unknown ids and wrong secrets count only against their own source, never the global ceiling, so a flood without a key cannot starve the owner's real senders.
  * Unknown id, wrong secret, paused, done and non-webhook routines are all the same 404.
  */
-export function admit(ctx: Ctx, d: { id: string; k: string; src: string; /** A relay's buffer replayed by the owner: one batch from one source, so the per-source cap for keyed senders does not apply (the routine's and the global windows still do). */ replay?: boolean }, now: number): Admitted {
+export function admit(ctx: Ctx, d: { id: string; k: string; src: string; /** A relay's buffer replayed by the owner: one batch from one source, so the per-source cap for keyed senders does not apply (the routine's and the global windows still do). */ replay?: boolean; /** Another owner of hooks (workflow triggers) looks its own id up; routines read the scheduler. */ find?: (id: string) => Pick<Routine, 'id' | 'webhookDigest' | 'trigger'> | undefined }, now: number): Admitted {
   const no = (reason: string, status: Refusal['status'], error: string, retry?: number): Admitted => ({ ok: false, refusal: refuse(ctx, d.src, { reason, status, error, ...(retry ? { retry } : {}) }) })
   if (!ctx.settings.get().allowWebhooks) return no('disabled', 503, 'disabled')
   const st = state(ctx)
-  const r = ctx.scheduler.get(d.id)
+  const r = (d.find ?? ((id: string) => ctx.scheduler.get(id)))(d.id) as Routine | undefined
   // Requests without the right key are limited on their own count (30 a minute a source): sources that cannot be told apart (everything through one proxy, or a local process with no header) share a key, and a flood of wrong keys must not lock the keyed senders out.
   if (!r || !secretOk(r, d.k) || r.trigger.kind !== 'webhook') { const wb = st.bad.hit(d.src, 30, 60_000, now); return wb ? no('rate_limited', 429, 'rate limited', wb) : no('not_found', 404, 'not found') }
   const w1 = d.replay ? 0 : st.perSource.hit(d.src, 30, 60_000, now)

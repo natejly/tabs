@@ -9,6 +9,7 @@ import type { PluginManifest } from '../types.js'
 import { isProfile, subModels, profileView } from './profiles.js'
 import { bindCtx, findBinary, isRecordedProcess, findBinaryAsync, newId, pickAgent, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
 import { acpQuery } from './query.js'
+import { cachedModels } from './options.js'
 import { browse } from './registry.js'
 
 /** Any Agent Client Protocol agent as a coding engine ("Other agents", Settings > Models). The agent decides which actions it asks about (enforcesAsk false); the leak detector ends an Ask first session that skips a request. */
@@ -28,7 +29,7 @@ registerEngine({
   // The model word of an other-agent session is the agent's id, then `/` and a sub-choice for a vendor profile (a Kiro agent, an fx backend and model), listed under the sub-choice's heading.
   status: async (ctx) => {
     const on = readAgents(ctx).filter((a) => a.enabled && findBinary(a.command))
-    const models = (await Promise.all(on.map(async (a) => { const subs = await subModels(a.profile, findBinary(a.command)!); return subs.length ? subs.map((s) => ({ id: `${a.id}/${s.id}`, label: s.label, group: s.group })) : [{ id: a.id, label: a.label }] }))).flat()
+    const models = (await Promise.all(on.map(async (a) => { const subs = await subModels(a.profile, findBinary(a.command)!); return subs.length ? subs.map((s) => ({ id: `${a.id}/${s.id}`, label: s.label, group: s.group })) : [{ id: a.id, label: a.label }, ...(a.profile ? [] : cachedModels(ctx, a.id).map((m) => ({ id: `${a.id}/${m.id}`, label: m.label, group: a.label })))] }))).flat()
     return { ready: !ctx.plugins.isOff('acp-engine') && on.length > 0, ...(on.length ? {} : { hint: 'Set up an agent in Settings → Models → Other agents.' }), models }
   },
   query: acpQuery,

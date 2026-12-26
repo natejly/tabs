@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { WORKFLOW_TERMINAL, type WorkflowBufferedSignal, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowSignalAddress, type WorkflowSignalResult, type WorkflowWait } from '@boathouse/protocol'
+import { WORKFLOW_TERMINAL, type WorkflowBufferedSignal, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowSignalAddress, type WorkflowSignalResult, type WorkflowTriggerKind, type WorkflowWait } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
@@ -21,6 +21,14 @@ export const tuning = {
 export type StepType = 'string' | 'number' | 'boolean'
 export interface AgentSpec {
   brief: string
+  /** An approved project: the step runs as a coding session there instead of a Bot's thread (codestep.ts). It never gets Full access. */
+  repo?: string
+  /** Coding steps: the engine, or the Bot's usual one. */
+  engine?: string
+  /** Coding steps: its own git worktree (the default), or `none` for the project folder. */
+  isolation?: 'worktree' | 'none'
+  /** Coding steps: how long it must stay quiet, helpers and background work done, before its answer counts. */
+  quiet?: Dur
   /** A Bot's name or id; the main Bot when left out. */
   bot?: string
   /** Typed values the Bot must hand back: `{ count: 'number' }` or `['count:number']`. */
@@ -74,12 +82,13 @@ export interface WorkflowApi {
   Schema: typeof z
   Option: { some<T>(v: T): Opt<T>; none: Opt<never>; isSome(o: { _tag: string }): boolean; getOrElse<T>(o: Opt<T>, d: T): T }
 }
-export interface WorkflowDef { name: string; version: string; description?: string; /** At most this many runs of the workflow at once (all versions); later ones queue. */ concurrency?: number; run(w: WorkflowApi, input: unknown): unknown }
+export interface WorkflowTriggers { every?: Dur; daily?: string; webhook?: boolean; issues?: boolean; pulls?: boolean }
+export interface WorkflowDef { name: string; version: string; description?: string; /** What may start it by itself, once the owner switches it on (triggers.ts). */ triggers?: WorkflowTriggers; /** At most this many runs of the workflow at once (all versions); later ones queue. */ concurrency?: number; run(w: WorkflowApi, input: unknown): unknown }
 export interface Resolver { resolve(name: string, version?: string): WorkflowDef | undefined; latest(name: string): WorkflowDef | undefined }
 
 /** The Bot side of an agent step and the owner-facing card of an ask. */
 export interface Host {
-  runAgent(run: WorkflowRun, name: string, spec: AgentSpec, threadId: string | undefined, signal: AbortSignal, onThread: (id: string) => void): Promise<AgentResult>
+  runAgent(run: WorkflowRun, name: string, spec: AgentSpec, threadId: string | undefined, signal: AbortSignal, onThread: (id: string, agentId?: string) => void): Promise<AgentResult>
   /** Posts the question; returns the card id. */
   ask(run: WorkflowRun, name: string, q: { question: string; options: string[] }): string
   closeAsk(cardId: string | undefined, note: string): void
@@ -155,14 +164,17 @@ export class Engine {
   }
 
   // ---- starting and finishing ----
-  start(workflow: string, input: unknown, o: { version?: string; parentId?: string; defer?: boolean } = {}): WorkflowRun {
+  start(workflow: string, input: unknown, o: { version?: string; parentId?: string; defer?: boolean; key?: string; trigger?: WorkflowTriggerKind } = {}): WorkflowRun {
     if (!this.enabled()) throw new HttpError(409, 'Workflows are off. Turn them on in Settings > Labs.')
+    // The same key for the same workflow is the same start (a double click, a delivery sent twice).
+    const same = o.key ? this.list().find((r) => r.workflow === workflow && r.key === o.key) : undefined
+    if (same) return same
     const def = o.version ? this.defs.resolve(workflow, o.version) : this.defs.latest(workflow)
     if (!def) throw new HttpError(404, `No workflow "${workflow}"${o.version ? ` version ${o.version}` : ''} is loaded.`)
     const body = JSON.stringify(input ?? null)
     if (body.length > tuning.maxInputBytes) throw new HttpError(400, 'The input is too large.')
     const now = Date.now()
-    const run: WorkflowRun = { id: uid(), workflow: def.name, version: def.version, ...(input !== undefined ? { input: JSON.parse(body) } : {}), status: 'running', tags: [], ...(o.parentId ? { parentId: o.parentId } : {}), startedAt: now, updatedAt: now }
+    const run: WorkflowRun = { id: uid(), workflow: def.name, version: def.version, ...(input !== undefined ? { input: JSON.parse(body) } : {}), status: 'running', tags: [], ...(o.parentId ? { parentId: o.parentId } : {}), ...(o.key ? { key: o.key } : {}), ...(o.trigger ? { trigger: o.trigger } : {}), startedAt: now, updatedAt: now }
     this.runs().put(run)
     this.ctx.hub.publish('workflows', run)
     if (!o.defer) void this.execute(run.id)
@@ -451,9 +463,9 @@ export class Engine {
       if (cleanup) throw new Suspend()
       this.patch(id, (r) => { r.waiting = { kind: 'agent', name } })
       try {
-        const v = norm(await this.host.runAgent(this.get(id)!, name, spec, e?.data?.threadId, ac.signal, (threadId) => this.put(id, name, 'agent', 'started', { data: { threadId } })))
+        const v = norm(await this.host.runAgent(this.get(id)!, name, spec, e?.data?.threadId, ac.signal, (threadId, agentId) => this.put(id, name, 'agent', 'started', { data: { threadId, ...(agentId ? { agentId } : {}) } })))
         alive()
-        this.put(id, name, 'agent', 'ok', { value: v })
+        this.put(id, name, 'agent', 'ok', { value: v, data: this.entry(id, name)?.data }) // kept: the finished step still opens its thread
         this.patch(id, (r) => { if (r.waiting?.kind === 'agent' && r.waiting.name === name) delete r.waiting })
         return tryMode ? { ok: true, value: v } : v
       } catch (err) {
@@ -542,7 +554,7 @@ export class Engine {
         if (cleanup) throw new Suspend()
         let childId = e?.data?.childId
         if (!childId) {
-          const child = this.start(workflow, input, { parentId: id, defer: true })
+          const child = this.start(workflow, input, { parentId: id, defer: true, ...(run.trigger ? { trigger: run.trigger } : {}) }) // outside input stays outside input in a child
           childId = child.id
           this.put(id, name, 'invoke', 'started', { data: { childId } })
           void this.execute(childId)

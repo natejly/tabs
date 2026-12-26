@@ -216,3 +216,13 @@ test('durations and typed returns parse', () => {
   assert.deepEqual(returnsOf(['ok:boolean']), [{ name: 'ok', type: 'boolean' }])
   assert.throws(() => returnsOf({ 'bad name': 'string' }), /not allowed/)
 })
+
+test('an agent step keeps whose thread it ran in, after it finished too', async () => {
+  const t = setup(def('one', async (w) => w.agent('look', { brief: 'look' })))
+  try {
+    const engine = t.make({ ...t.h.host, async runAgent(_r, _n, _s, _t, _sig, onThread) { onThread('thread-1', 'bot-1'); return { summary: 'ok', files: [], values: {} } } })
+    const run = engine.start('one', {})
+    await waitFor(() => status(engine, run.id) === 'done')
+    assert.deepEqual(engine.journal(run.id).find((j) => j.name === 'look')!.data, { threadId: 'thread-1', agentId: 'bot-1' })
+  } finally { t.cleanup() }
+})

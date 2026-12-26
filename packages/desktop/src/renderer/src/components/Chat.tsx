@@ -69,7 +69,7 @@ const TAIL = 30 // first paint of a chat draws only this many newest rows; the r
 /**
  * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle).
  */
-export function Chat({ header: crewHeader, readOnly = false, bare = false }: { header?: (toggle: React.ReactNode) => React.ReactNode; readOnly?: boolean; /** The top rail carries the name pill, its menu and the panel control: no header here. */ bare?: boolean }) {
+export function Chat({ header: crewHeader, readOnly = false, bare = false, watch }: { header?: (toggle: React.ReactNode) => React.ReactNode; readOnly?: boolean; /** The top rail carries the name pill, its menu and the panel control: no header here. */ bare?: boolean; /** A read-only view of a thread that is still working: it keeps a live stream; the text is its banner. */ watch?: string }) {
   const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast, patchAgent } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
@@ -89,7 +89,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
   const glass = useGlass()
   const chatFocus = useChatFocus(readOnly)
-  const streamOk = useStreamActive() && !readOnly // a read-only old thread needs no stream, and a pane without a slot would take one of the browser's 6 connections
+  const streamOk = useStreamActive() && (!readOnly || !!watch) // a read-only old thread needs no stream, and a pane without a slot would take one of the browser's 6 connections
   const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
   const [storedKey, setStoredKey] = useState(() => chatKey(agentId, sessionId)) // which chat `stored` belongs to: a thread switch must not write the old rows under the new key
   const [loaded, setLoaded] = useState(!!cached)
@@ -497,7 +497,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const docRow = (key: string, kids: React.ReactNode[]) => <div key={key} className="doc-cards bot-item">{kids}</div>
   const body = (
     <>
-      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">{t('Old thread · read only')}</div>}
+      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">{watch ?? t('Old thread · read only')}</div>}
       <ThreadAnnouncer chatKey={`${agentId}:${sessionId}`} agentId={agentId} entries={entries} busy={busy || pending} waiting={waiting} level={settings.screenReaderAnnouncements ?? 'status'} active={vis && !readOnly} />
       {finding && <ThreadFind agentId={agentId} sessionId={sessionId} root={scroller} ensure={ensure} onClose={() => setFinding(false)} />}
       <div className="transcript-wrap">

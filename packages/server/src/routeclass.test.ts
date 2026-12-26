@@ -211,9 +211,10 @@ const CLASS: Record<string, Class> = {
   'PUT /api/sourcecontrol/tokens/:kind': 'owner', // gated with denyNonOwner
   'DELETE /api/sourcecontrol/tokens/:kind': 'owner',
   'POST /api/sourcecontrol/check/:kind': 'owner',
+  'PUT /api/workflows/triggers/:workflow': 'owner', // what may start runs unasked
   'PUT /api/workflows/modes/:workflow': 'owner', // what a workflow's agent steps may do without asking (C9): only the home device sets it
   'POST /api/workflows/reload': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
-  'POST /api/workflows/runs': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs': 'owner', // starting a run spends models and may use a step grant
   'POST /api/workflows/runs/:id/answer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/workflows/runs/:id/cancel': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/workflows/runs/:id/resume': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
@@ -419,6 +420,7 @@ const CLASS: Record<string, Class> = {
   'POST /capture': 'public',
   'POST /claude-code-hook/:id': 'public',
   'POST /hooks/:id': 'public',
+  'POST /hooks/workflows/:name': 'public', // secret-gated like /hooks/:id, off until the owner switches the trigger on
   'POST /mcp': 'public', // outside agents: own token, loopback peer, no Origin, Host checked (claude-code/outside.ts)
   'DELETE /mcp': 'public',
   'POST /mcp/pair': 'public', // an outside agent trades a one-time code for its token: loopback only, rate limited (claude-code/outside.ts)
