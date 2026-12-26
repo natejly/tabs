@@ -141,8 +141,9 @@ async function serveCanvas(url: string): Promise<Response> {
       return new Response(withRtcStub(tsxShell(js)) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
     }
     if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
+    // A Bot's html page reaches nothing (no CDN scripts either: a script address can carry data out), like its thumbnail and PDF.
     return new Response(withRtcStub(html) + HEIGHT_SCRIPT, {
-      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': SNIPPET_CSP, 'x-content-type-options': 'nosniff' },
     })
   } catch {
     return new Response('Unavailable', { status: 502 })

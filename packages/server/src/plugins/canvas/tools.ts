@@ -45,7 +45,7 @@ export function canvasStyle(ctx: Ctx): string {
   return `${custom}\n\n${kept.length ? kept.join('\n') : `# Baseline rules (owner's style above takes precedence)\n\n${base}`}`
 }
 
-export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand; canvas_export_pdf saves one as a PDF in Files). Dashboards, trackers, live views, "make me a page" and anything interactive or visual are canvases, never markdown files; use write_document for prose.
+export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand; canvas_export_pdf saves one as a PDF in Files). Dashboards, trackers, live views, pages, apps and games ("make me a page") are canvases, never markdown files; use write_document for prose. A small widget in the reply is ui_render.
 - One self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no network. Embed data inline.
 - Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`).
 - Compile errors come back with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
