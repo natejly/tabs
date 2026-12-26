@@ -20,7 +20,7 @@ test('cheat sheet: Shift Tab is not claimed, the coding keys are listed', async 
   await expect(sheet).toContainText('Coding session')
   await expect(sheet).toContainText('Stop the current turn')
   await expect(sheet).toContainText('Open the terminal')
-  await expect(sheet.getByText('Shift Tab only moves focus')).toBeVisible()
+  await expect(sheet.getByText('Shift Tab', { exact: true })).toHaveCount(0)
 })
 
 test('Cmd/Ctrl+L focuses the message box even with the side panel open on a non-page tab', async ({ page, env }) => {

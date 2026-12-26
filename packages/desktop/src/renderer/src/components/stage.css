@@ -32,6 +32,7 @@
 /* The Open box */
 .ob { width: min(560px, calc(100vw - 32px)); }
 .ob-list { max-height: min(420px, 60vh); }
+.palette.omni .ob-list { max-height: calc(round(down, min(420px, 60vh) - 28px, 40px) + 28px); } /* tab search: whole 40px rows and half of the next, so a longer list shows it goes on */
 .ob-row { display: flex; align-items: center; gap: var(--s-3); min-height: 40px; padding: var(--s-1) var(--s-3); border-radius: var(--radius-sm); }
 .ob-row.sel { background: var(--surface-hover); }
 .ob-ico { flex: none; width: 24px; display: grid; place-items: center; color: var(--text-2); }

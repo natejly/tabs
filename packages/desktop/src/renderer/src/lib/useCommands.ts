@@ -49,7 +49,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     const out: OCommand[] = []
     const add = (id: string, label: string, run: string, o: Partial<OCommand> = {}) => out.push({ id, label, run, ...o })
     if (resumeSetup) add('resume-setup', 'Resume setup', 'resume-setup')
-    add('new-bot', 'New bot', 'new-bot', { create: true, keywords: 'create bot agent' })
+    add('new-bot', 'New Bot', 'new-bot', { create: true, keywords: 'create bot agent' })
     add('new-crew', 'New crew', 'new-crew', { create: true, keywords: 'create team' })
     add('new-routine', 'New routine', 'new-routine', { create: true, keywords: 'create schedule job' })
     if (window.desktop.openFile) add('open-file', 'Open file…', 'open-file', { keywords: 'html page disk' })

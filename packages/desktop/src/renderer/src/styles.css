@@ -619,8 +619,8 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .rail-bot.active .pb[data-status="waiting"]::after { box-shadow: 0 0 0 2px var(--surface-hover); }
 .new-chat-confirm { display: flex; justify-content: center; align-items: center; gap: var(--s-2); padding: var(--s-2); font-size: var(--t-13); color: var(--text-2); }
 @keyframes tip-in { to { opacity: 1; } }
-/* Halted: an overlay on the chat (40px, r12, 8px inset, L3 surface, one shadow) that shifts nothing; Resume is a 32px primary, r8 (12 - 4). */
-.main > .halted-banner { position: absolute; z-index: 8; top: var(--s-2); left: 0; right: 0; margin: 0 auto; width: min(720px, calc(100% - var(--s-4))); min-height: 40px; padding: 4px 4px 4px var(--s-4); border: var(--hairline) solid var(--overlay-border); border-radius: var(--radius-md); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); -webkit-app-region: no-drag; }
+/* Halted: a row above the chat and the tabs, like the other banners, so nothing can cover Resume (a 32px primary, r8). */
+.main > .halted-banner { padding-block: 4px; }
 .halted-banner .banner-actions .btn, .halted-banner .banner-actions .ui-btn { height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-sm); background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-fill-fg); font-weight: 400; }
 
 /* command palette */
@@ -639,6 +639,7 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .palette-list li.palette-none { color: var(--text-3); cursor: default; justify-content: center; }
 .palette-list li.palette-label { height: 26px; cursor: default; color: var(--text-3); font-size: var(--t-12); font-weight: 500; pointer-events: none; }
 .palette-list li.palette-hit { height: auto; min-height: 38px; padding-block: 8px; }
+.palette-list :is(.kbd, .hint) { flex: none; }
 .palette-hit-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 /* ⌘K open-anything box: the palette's shell, with a target filter row, Bot-colored rows and a key footer */
 .omni .palette-list { flex: 1; min-height: 0; }
@@ -648,7 +649,6 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .omni-chip.on { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
 .omni-row { position: relative; }
 .omni-row.sel { background: var(--surface-hover); }
-.omni-row.sel::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; background: var(--bot, var(--text-2)); }
 .omni-mate { display: grid; place-content: center; width: 24px; flex: none; }
 .omni-by { color: var(--text-3); }
 /* the global input rule has five :not() clauses; the id-level :not(#x) out-ranks it so the box header is the only frame */
@@ -660,7 +660,7 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .palette-detail { color: var(--text-3); font-size: var(--t-12); line-height: 16px; }
 .starters { justify-content: center; margin-top: var(--s-3); }
 .starters .chip { height: 30px; text-transform: none; border-color: var(--border-strong); }
-.palette-icon { width: 24px; display: grid; place-content: center; color: var(--text-3); }
+.palette-icon { flex: none; width: 24px; display: grid; place-content: center; color: var(--text-3); }
 
 /* ===== chat (owned by shell agent) ===== */
 .chat-layout { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; }
@@ -1341,7 +1341,8 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 @keyframes mow-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(1.2deg); } }
 @keyframes mow-drift { from { transform: translateX(0); } to { transform: translateX(40px); } }
 @keyframes mow-ripple { 0% { opacity: .5; transform: scale(.35, .5); } 100% { opacity: 0; transform: scale(1.15, 1.2); } }
-.empty-icon:has(.mow) { width: auto; height: auto; background: none; border-radius: 0; font-size: inherit; }
+.empty-icon:has(.mow) { width: auto; height: auto; border: 0; background: none; border-radius: 0; font-size: inherit; }
+.empty-state:has(.mow) { flex: 1; border: 0; } /* the whole window is empty: its words stand in the middle, with no box */
 .empty-icon:has(.pb) { width: auto; height: auto; background: none; border-radius: 0; font-size: inherit; margin-bottom: var(--s-3); }
 .splash-over { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: var(--s-4); color: var(--text-3); animation: splash-in var(--dur-1) var(--ease-out); }
 .splash-over .bhm { color: var(--accent-text); }
@@ -1652,7 +1653,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 :root[data-theme="light"] { --sec-violet: #6a3fd1; }
 /* Crew tile: the grey avatar fills the tile (no tinted ring); selected = stronger border, not color. */
 .rail-folder, .rail-folder:hover, .rail-folder.active { background: none; color: var(--sec); }
-.rail-folder:hover .crew-ava { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.rail-folder:hover .crew-ava { background: color-mix(in srgb, var(--text) 18%, transparent); }
 .rail-folder .crew-ava { border-color: transparent; } /* the rail tile has no outline: selection is the tint */
 .rail-folder.active .crew-ava { background: var(--accent-soft); }
 .folder-grid { display: grid; grid-template-columns: 17px 17px; gap: 4px; }
@@ -1869,8 +1870,8 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .quick-card > * { -webkit-app-region: no-drag; }
 .quick-row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2); min-height: 52px; -webkit-app-region: drag; }
 .quick-row > * { -webkit-app-region: no-drag; }
-.quick-bot { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 170px; height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-2); font-size: var(--t-13); }
-.quick-bot:hover, .quick-bot:focus-within { background: var(--surface-hover); color: var(--text); }
+.quick-bot { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 170px; height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-full); background: var(--surface-2); color: var(--text); font-size: var(--t-13); }
+.quick-bot:hover, .quick-bot:focus-within { background: var(--surface-hover); }
 .quick-bot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-bot select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; appearance: none; }
 .quick textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; box-shadow: none; padding: var(--s-1) 0; min-height: 28px; max-height: 130px; field-sizing: content; font-size: var(--t-17); line-height: 26px; }
@@ -2532,9 +2533,9 @@ button.lp-empty:focus-visible { outline: 3px solid var(--focus-ring-color); outl
 [data-nav-item]:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .rail-tile[data-nav-item]:focus-visible { outline-offset: 0; }
 .cheat { display: grid; gap: var(--s-4); }
-.cheat-head { margin: 0 0 var(--s-2); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
+.cheat-head { margin: 0 0 var(--s-2); font-size: var(--t-15); font-weight: 600; color: var(--text); }
 .cheat dl { margin: 0; display: grid; gap: var(--s-1); }
-.cheat-row { display: flex; align-items: center; gap: var(--s-3); }
+.cheat-row { display: flex; align-items: baseline; gap: var(--s-3); }
 .cheat-row dt { display: flex; gap: var(--s-1); flex-wrap: wrap; min-width: 190px; }
 .cheat-row dd { margin: 0; color: var(--text-2); }
 

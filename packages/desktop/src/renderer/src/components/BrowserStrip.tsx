@@ -1,6 +1,6 @@
 import { fileSourceOf, fileTitle, isFileRef, newFileTab } from '../lib/htmlPage'
 import { isDropPageName } from '../../../shared/htmlPage'
-import type { DragEvent, ReactNode, WheelEvent } from 'react'
+import type { CSSProperties, DragEvent, ReactNode, WheelEvent } from 'react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { useApp } from '../context'
@@ -302,7 +302,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     const who = (x: StageItem) => drivenBy(x.id) ?? x.botId
     const next = labels && i > 0 && who(list[i - 1]!) !== who(t) ? agents.find((a) => a.id === who(t)) : undefined // several Bots: their runs are told apart by a plain divider
     return <Fragment key={t.id}>{next && <span className="bs-sep" role="separator" aria-orientation="vertical" aria-label={`${next.name}'s browser`} data-testid="bot-tabs-sep" />}{pair && t.id === first
-      ? <div className="bs-group" role="group" aria-label={tl('Split tabs')} data-testid="split-group" data-on={pair.includes(st.current ?? '') || undefined}>{pair.map((id) => chip(tabs.find((x) => x.id === id)!))}</div>
+      ? <div className="bs-group" role="group" aria-label={tl('Split tabs')} data-testid="split-group" data-on={pair.includes(st.current ?? '') || undefined} style={{ '--panes': pair.length } as CSSProperties}>{pair.map((id) => chip(tabs.find((x) => x.id === id)!))}</div>
       : chip(t)}</Fragment>
   }
   // Your own groups (lib/tabGroups.ts): drawn where the first member sits, with all members after its chip. A collapsed group shows only its chip (and the tab in front, so it never vanishes).
@@ -358,17 +358,17 @@ interface MenuEntry { label: string; run(): void; kbd?: string; off?: string }
 
 function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups, onNewGroup, onJoin, onLeave }: { tab?: StageItem; anchor: HTMLElement; bots: Agent[]; onClose(): void; onCloseTab(): void; /** A strip action on this tab (or the whole selection). */ onAct(a: string): void; /** How many tabs the menu acts on (1, or the selection). */ count: number; /** The owner's groups (undefined: this tab cannot be grouped). */ groups?: TabGroup[]; onNewGroup(): void; onJoin(gid: string): void; onLeave(): void }) {
   const ref = useRef<HTMLDivElement>(null)
+  const [sub, setSub] = useState<'move' | 'hand' | 'send' | 'group' | null>(null) // the menu shows the Bots a tab can move, be handed or be sent to
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('button')?.focus()
     const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key, true); window.addEventListener('blur', onClose)
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
-  }, [onClose])
+  }, [onClose, sub]) // a second page takes the focus too
   const st = useStage()
   const lv = useTabLive(tab?.id ?? '')
   const { toast } = useApp()
-  const [sub, setSub] = useState<'move' | 'send' | 'group' | null>(null) // the menu shows the Bots a tab can move or be sent to
   const [tunnel, setTunnel] = useState<TunnelMove[]>([]) // a localhost page: show it from a linked server (or back from one)
   const tabUrl = tab?.kind === 'web' ? webUrlOf(tab.ref) : ''
   useEffect(() => { if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+/.test(tabUrl)) api.remotePorts().then((r) => setTunnel(tunnelMoves(tabUrl, r.peers, r.forwards))).catch(() => {}) }, [tabUrl])
@@ -413,11 +413,12 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
   const siteMuted = siblings.length > 0 && siblings.every(([, l]) => l.muted)
   const myGroups = (groups ?? []).filter((g) => g.botId === tab.botId), inGroup = (groups ?? []).some((g) => g.tabs.includes(tab.id))
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
+  const subName = sub === 'move' ? t('Move to') : sub === 'hand' ? t('Hand to') : sub === 'group' ? t('Add to group') : t('Send to')
   return (
     <LayerPortal anchor={anchor} align="left">
-      {sub ? <div ref={ref} className="bs-menu" role="menu" aria-label={sub === 'move' ? t('Move to') : sub === 'group' ? t('Add to group') : t('Send to')}>
-        <div className="bs-menu-head">{sub === 'move' ? t('Move to') : sub === 'group' ? t('Add to group') : t('Send to')}</div>
-        {sub === 'group' ? myGroups.filter((g) => !g.tabs.includes(tab.id)).map((g) => <button key={g.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); onJoin(g.id) }}><span className="bs-gsw" data-c={g.color} aria-hidden="true" /><span className="truncate">{g.name || t('Untitled group')}</span></button>) : bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, sub === 'move' ? move : send))}
+      {sub ? <div ref={ref} className="bs-menu" role="menu" aria-label={subName}>
+        <div className="bs-menu-head">{subName}</div>
+        {sub === 'group' ? myGroups.filter((g) => !g.tabs.includes(tab.id)).map((g) => <button key={g.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); onJoin(g.id) }}><span className="bs-gsw" data-c={g.color} aria-hidden="true" /><span className="truncate">{g.name || t('Untitled group')}</span></button>) : bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, sub === 'move' ? move : sub === 'hand' ? hand : send))}
       </div> :
       <div ref={ref} className="bs-menu" role="menu" aria-label={t('Tab menu')}>
         {splitItems.map(entry)}
@@ -426,8 +427,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
           {bots.length > 1 && entry({ label: t('Move to…'), run: () => setSub('move') })}
           {tunnel.map((m) => entry({ label: m.label, run: () => moveTunnel(m) }))}
           {bots.some((b) => b.id !== tab.botId) && <>
-            <div className="bs-menu-head">{t('Hand to')}</div>
-            {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, hand))} {/* not the Bot that already holds the tab: handing it to itself does nothing */}
+            {entry({ label: t('Hand to…'), run: () => setSub('hand') })}
             <div className="bs-menu-sep" role="separator" />
           </>}
         </>}
