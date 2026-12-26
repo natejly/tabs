@@ -41,6 +41,16 @@ export function themeStyle(dark: boolean): string {
   return `<style>:root{color-scheme:${dark ? 'dark' : 'light'};${Object.entries(vars).map(([k, v]) => `--bh-${k}:${v}`).join(';')}}html{background:var(--bh-bg)}</style>`
 }
 
+/** Asked to quit first, so its helper processes stop writing in the profile before that is removed. */
+async function quit(l: { cdp: { send(m: string): Promise<unknown> }; onExit(cb: () => void): void; close(): void }): Promise<void> {
+  const gone = new Promise<void>((r) => l.onExit(() => r()))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  l.cdp.send('Browser.close').catch(() => {})
+  await Promise.race([gone, new Promise<void>((r) => { timer = setTimeout(r, 2000) })])
+  clearTimeout(timer)
+  l.close()
+}
+
 /** Render the page in a throwaway headless Chromium (own temp profile, every request refused) and look at it. */
 export async function renderHtml(html: string, o: { width: number; dark: boolean; /** A fixed window and shot height (a thumbnail). */ height?: number; /** The window a page starts in: the shot's height is never less. */ viewport?: number; maxHeight?: number; scale?: number; /** ms after load for scripts that draw late. */ settle?: number; /** Give up (and close the browser) after this long. */ timeout?: number }): Promise<Rendered> {
   // Loaded here, not at the top: the browser plugin imports the tool registry, so a static import is circular.
@@ -50,7 +60,7 @@ export async function renderHtml(html: string, o: { width: number; dark: boolean
   let l: Awaited<ReturnType<typeof launcher.launch>> | undefined
   let over = false, timer: ReturnType<typeof setTimeout> | undefined
   const work = async (): Promise<Rendered> => {
-    l = await launcher.launch({ profile: dir, visible: false, proxyPort: proxy.port })
+    l = await launcher.launch({ profile: dir, visible: false, proxyPort: proxy.port, offline: true })
     if (over) { l.close(); throw new Error('Timed out') } // launched after the caller gave up
     const events: CdpEvent[] = []
     const { targetId } = await l.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
@@ -85,7 +95,7 @@ export async function renderHtml(html: string, o: { width: number; dark: boolean
   } finally {
     over = true
     clearTimeout(timer)
-    l?.close()
+    if (l) await quit(l)
     proxy.close()
     try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
   }
