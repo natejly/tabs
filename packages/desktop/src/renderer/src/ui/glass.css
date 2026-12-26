@@ -104,8 +104,9 @@ html.glass[data-theme-id='midnight'] {
   --glass-rim: linear-gradient(180deg, var(--glass-rim-top) 0%, color-mix(in srgb, var(--glass-rim-top) 30%, transparent) 28%, transparent 50%, transparent 68%, var(--glass-rim-bottom) 100%);
 }
 
-/* Off macOS there is nothing behind the window: fills run about 10 points more opaque and the sidebar is the solid frame colour. */
+/* With no see-through window (an older Windows, or BOATHOUSE_OPAQUE_WINDOW): fills run about 10 points more opaque and the sidebar is the solid frame colour. */
 html.glass:not(.vibrant) { --glass-boost: .10; --material-sidebar: var(--glass-rail-bg); }
+html.glass.backdrop-clear[data-theme] { --material-sidebar: transparent; } /* the frame's own tint (glass.css) is the whole material: a second layer over it made the sidebar a different shade from the rest of the frame */
 
 /* ---------- the window and sidebar get their material ---------- */
 html.glass .rail { background: var(--material-sidebar); }
