@@ -29,6 +29,16 @@ export const idleSince = (id: string): number | undefined => loaded.get(id)
 /** Test hook. */
 export const resetWorkspaces = (): void => { active = null; loaded.clear(); bump() }
 
+/**
+ * A pinned site shows no toolbar: it reads as an app, not a browser tab. ⌘L brings the bar (the cursor goes to the address), and this says whether it stays:
+ * while the owner is in it (the address, one of its buttons, or one of its open menus). A page that went somewhere takes it away unless an address is being typed.
+ */
+export function barHeld(o: { on: boolean; focus: 'address' | 'control' | null; menuOpen: boolean; navigated?: boolean }): boolean {
+  if (!o.on) return false
+  if (o.navigated) return o.focus === 'address'
+  return o.focus !== null || o.menuOpen
+}
+
 /** The Bot workspace last in front: where a link out of a pinned site opens as a normal tab. */
 let lastBot: string | null = null
 export const noteBot = (id: string | null | undefined): void => { if (id) lastBot = id }
