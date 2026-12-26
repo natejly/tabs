@@ -20,7 +20,6 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.',
       color: BLADE_COLORS.coral,
       badge: 'mail',
-      plugins: ['memory', 'google', 'files', 'web', 'computer', 'mac', 'code'],
     },
   },
   {
@@ -34,7 +33,6 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       instructions: 'Looks things up on the web and writes a short summary.',
       color: BLADE_COLORS.lilac,
       badge: 'research',
-      plugins: ['memory', 'web', 'retrieval', 'files', 'docs', 'computer', 'mac', 'code'],
     },
   },
   // Last: new Bots start general, so the coding preset is the opt-in one.
@@ -49,7 +47,6 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       instructions: 'Writes and fixes code with Claude Code sessions, each in its own git worktree.',
       color: BLADE_COLORS.sky,
       badge: 'code',
-      plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code'],
     },
   },
 ]

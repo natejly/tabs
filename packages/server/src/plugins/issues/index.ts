@@ -9,6 +9,6 @@ const issues: PluginManifest = {
   id: 'issues', name: 'Issues', icon: 'branch', version: '1.0.0',
   description: 'Issues across GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira: browse, edit, comment',
   tools: issueTools, hot: [], outbound: ['create_issue', 'comment_on_issue', 'set_issue_state'], untrusted: ['list_issues', 'read_issue', 'list_thread_issues'],
-  defaultEnabled: false, guide: GUIDE, routes: issueRoutes,
+  everyBot: true, defaultEnabled: false, guide: GUIDE, routes: issueRoutes,
 }
 export default issues

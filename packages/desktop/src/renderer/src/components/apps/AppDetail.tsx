@@ -119,6 +119,10 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       {!row.enabledGlobally && <p className="hint" role="status">{t('Off for the whole app. Turn it on here before a Bot can use it.')}{' '}
         {(row.app || row.kind !== 'builtin') && <Button type="button" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))} size="sm">{t('Turn on')}</Button>}</p>}
       {confirming && <p className="hint" role="status">{what}</p>}
+      {row.everyBot && row.state === 'ready' && bots.length > 0 && (() => {
+        const without = bots.filter((b) => !row.usedBy.includes(b.id)).map((b) => b.name)
+        return <p className="hint" data-testid="app-bots">{without.length ? t('Off for {names}. Change it in that Bot\'s apps list.', { names: without.join(', ') }) : t('Every Bot can use it.')}</p>
+      })()}
       {row.state === 'needs_connection' && row.account && <p className="hint">{t('Google sign-in expired. Sign in again to keep using it.')}</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
 

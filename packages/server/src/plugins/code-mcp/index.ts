@@ -176,7 +176,6 @@ const codeMcp: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: true,
-  optIn: true,
   halt: () => 0, // start() only refreshes sign-ins in the background
   collections: ['code_mcp_servers', 'code_mcp_threads'],
   // Off by default: servers run inside the agent's own process, so sharing is the owner's call (and only the home device's).

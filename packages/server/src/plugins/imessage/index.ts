@@ -106,7 +106,7 @@ const imessage: PluginManifest = {
   hot: ['messages_threads'],
   outbound: ['messages_send'],
   untrusted: ['messages_threads', 'messages_read', 'messages_search'],
-  defaultEnabled: false,
+  everyBot: true, defaultEnabled: false,
   requires: 'mac',
   collections: ['imessage_recipients', 'imessage_outbox', 'imessage_cursor'],
   widgets: imessageWidgets,
