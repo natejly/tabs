@@ -1,32 +1,31 @@
-# Boathouse guide
+# Tabs guide
 
-Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has its own memory, files, computer and tools, and works only for you. This guide describes what exists today.
+Tabs is a personal agent app. You (the owner) chat with Bots; each Bot has its own memory, files, computer and tools, and works only for you. This guide describes what exists today.
 
 ## Concepts
 
-- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New bot"). Right-click a Bot tile for Start fresh, Edit and Copy ID.
-- **The Boathouse agent**: the first tile in the rail. It is your main Bot and the default place to chat.
-- **Old threads**: before each Bot had one chat, you could keep several threads per Bot. Those stay as read-only history: find one in the chat menu under Past threads or by typing its name in Cmd+N. It opens with the banner "Old thread · read only" and no message box.
+- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New Bot"). Right-click a Bot tile for Details, Bot settings, Start fresh, Pin, Archive and more.
+- **Tabby**: the first Bot in the rail. It is your main Bot and the default place to chat.
+- **Old threads**: before each Bot had one chat, you could keep several threads per Bot. Those stay as read-only history: find one in the chat menu under Past threads or by typing its name in Cmd+K (Ctrl+K off the Mac). It opens with the banner "Old thread · read only" and no message box.
 - **Crew**: a group of Bots shown in the rail like an iPhone folder, with one shared thread, a shared brief and shared files ("New crew" in the rail). A crew is not a Bot: it has no persona or model of its own. See Crews below.
 - **@mentions**: type `@` in any chat to tag a Bot, a crew, or (inside a crew) everyone. See Crews below.
-- **Plugins**: bundles of tools a Bot can use (plus optional Google Workspace, MCP servers, Voice and Providers). **Core** is one card in Settings > Plugins with sections: Basics (Memory, Web, Docs, Canvas, Files, Routines, Subagents, always on), Generative UI (interactive cards and PowerPoint decks, always on), Code (Code mode, Python and the private sandbox; the sandbox is always available), Computers (the Bot's computer and Your Mac) and Self-improvement. Code mode, Python, the Bot's computer, Your Mac and Self-improvement keep a per-Bot switch inside their section, with the same defaults as before; Your Mac stays opt-in.
-- **Skills**: instruction folders a Bot can load on demand (see Apps).
+- **Plugins**: bundles of tools a Bot can use (plus optional Google Workspace, MCP servers, Voice and Providers). **Core** has sections: Basics (Memory, Web, Docs, Canvas, Files, Routines, Subagents, always on), Generative UI (interactive cards and PowerPoint decks, always on), Code (Code mode, Python and the private sandbox; the sandbox is always available), Computers (the Bot's computer and Your Mac) and Self-improvement. Code mode, Python, the Bot's computer, Your Mac and Self-improvement keep a per-Bot switch inside their section, with the same defaults as before; Your Mac stays opt-in.
+- **Skills**: instruction folders a Bot can load on demand (see Connections).
+- **Permissions and access**: Every Bot can use everything in Settings > Connections by default; approval cards still apply. A computer starts only when the owner says so. <!-- check: changed by another worker -->
 - **Dev mode**: the power-user switch (Settings > Labs). Off by default; see below.
-- Coming soon: more apps. They are not built yet.
+- **New tab**: the box says "Search Google or Tabs" and shows Library items. Quiet hours have a control in Settings. <!-- check: changed by another worker -->
 
 ## Bot identity
 
-Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘N.
+Every Bot has a look, so Bots are easy to tell apart in the rail, in chat and in ⌘K.
 
-- **Look**: a blade color plus a pattern (solid, stripes, hoops, chevron, quarters, spots, cross, diagonal, checks), painted on the Bot's character. New Bots get the look least like your existing ones, so two Bots rarely share both. Change it in the Bot editor (General: Color swatches, Pattern grid with a live preview).
-- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘N, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse.
-- **Badge**: a small icon in the corner of the avatar (mail, calendar, money, research, computer, code, files, iMessage, meetings), picked from what the Bot does. Choose Auto, None or a specific one in the editor. The main Boathouse Bot has none.
-- **New Bot flow**: New bot first asks "What is this Bot for?". Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
+- **Look**: a shape and a color, or a photo you upload. Change it in the Bot's settings (General), where you can also preview its moods.
+- **New Bot flow**: New Bot first asks "What is this Bot for?" (or pick a template: Inbox, Research, Coding). Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
 - Dev mode does not change any of this.
 
 ## Chat basics
 
-Type in the composer and press Enter to send (Shift+Enter adds a new line). Paste or drop images to attach them. Press Escape to close the slash popup. A Bot can stop to ask for your OK ("approval") before doing something sensitive; those show in the chat and in Settings > Activity. Simple chat shows messages, replies, approvals, files and canvases the Bot hands you. Thinking and tool calls are hidden unless Dev mode is on.
+Type in the composer and press Enter to send (Shift+Enter adds a new line). Paste or drop images to attach them. Press Escape to close the slash popup. A Bot can stop to ask for your OK ("approval") before doing something sensitive; those show in the chat. Simple chat shows messages, replies, approvals, files and canvases the Bot hands you. Thinking and tool calls are hidden unless Dev mode is on.
 
 **Replying while the Bot is working (steering).** You can type while the Bot is busy or waiting on a card.
 - **Enter** steers: your message goes into the running turn right after the current step or tool finishes (never in the middle of a tool), and the Bot adapts. A small "Steering…" chip shows on your message until the Bot has picked it up. Several messages in a row arrive together, in order.
@@ -44,25 +43,25 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/stop`: stop the Bot's current work.
 - `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Plan is its own toggle: the Plan button under the message box, or ⌘⇧P (Ctrl+Shift+P off the Mac).
 - `/btw <text>`: add a side note without derailing the current work.
-- `/ask`, `/review`, `/act`: set this chat's permission step. **Ask first**: the Bot asks before every write or send. **Auto (review, then act)**: a reviewer checks writes and sends. **Act on its own**: runs without asking after a confirm, except sending as you, payments and saved secrets (force pushes and hard resets are approved too) (`/auto` and `/skip` still work as aliases of `/review` and `/act`). Shift+Tab in the composer (or ⌘⇧M, Ctrl+Shift+M off the Mac) cycles the three steps; the chip shows the chat's step, or your Settings > Approvals & privacy level when the chat has none of its own.
+- Permission step (the mode button under the message box): **Ask first**: the Bot asks before every write or send. **Auto (review, then act)**: a reviewer checks writes and sends. **Act on its own**: runs without asking after a confirm, except sending as you, payments and saved secrets (force pushes and hard resets are approved too) **Skip permissions** is picked from the same menu and turns every card off except sending as you, payments and saved secrets. ⌘⇧M (Ctrl+Shift+M off the Mac) cycles the three steps; the button shows the chat's step, or your Settings > Safety level when the chat has none of its own.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
-- `/memory`: open Settings → Memory (what each Bot remembers, and the shared notes).
-- `/knowledge`: open the Knowledge tab (instructions and files).
-- `/code [prompt|stop]`: run a Claude Code session.
+- `/memory`: open what Bots remember (Bot settings > Memory).
+- `/knowledge`: open the Library (instructions and files).
 - `/library`: open the Library tab (this Bot's canvases).
-- `/screen` (alias `/computer`): open the Computer tab (the Bot's computer).
+- `/screen` (alias `/computer`): open the Bot's screen.
 - `/edit`: edit this Bot.
 - `/model <model|default>`: set this Bot's model. Dev mode only.
-- `/dev`: turn Dev mode on or off (also Cmd+Shift+T, or View > Dev mode).
+- `/dev`: turn Dev mode on or off (also Cmd+Option+Shift+D, Ctrl+Alt+Shift+D off the Mac, or View > Dev mode).
 - `/meeting [title]`: start recording a meeting (opens the Start dialog with this Bot and the title filled in). `/meeting stop` stops it; a bare `/meeting` while recording shows the live notes. You do this, a Bot cannot.
 - `/talk`: start or end a hands-free voice conversation with this Bot (see Voice).
-- `/guide`: open this guide in the side panel.
+- `/guide`: open this guide beside the chat.
+- `/context`: show what is in this chat's prompt.
 - `/help`: list commands. Pick "/guide" from the list to open this guide.
 
 ## Voice
 
-Voice is the Voice plugin (turn it on in Settings > Plugins). It covers dictation into message boxes and Talk mode, a spoken conversation with a Bot. Speech to text runs on this Mac with whisper.cpp (Settings > Voice sets up the model). The microphone is used only when you ask for it, and macOS asks for permission the first time.
+Voice is set up in Settings > Voice. It covers dictation into message boxes and Talk mode, a spoken conversation with a Bot. Speech to text runs on this Mac with whisper.cpp (Settings > Voice sets up the model). The microphone is used only when you ask for it, and macOS asks for permission the first time.
 
 ### Talk mode
 
@@ -81,7 +80,7 @@ On the phone, tap the waveform button in a chat (it shows when the message box i
 
 ## The Bot pane tabs
 
-The right pane beside a chat has four tabs: **Details** (recent activity, tasks and routines), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer, and a live view of its screen). Switch with the mouse or the arrow keys, Home and End. What a Bot remembers is in Settings → Memory, not on Details.
+Tabs open beside a Bot's chat: **Details** (recent activity, tasks, routines and watches; click the Bot's name), **Library** (its files, documents and canvases) and **Computer** (the Bot's screen, from the New tab or `/screen`). Dev mode adds **Context**. What a Bot remembers is in Bot settings > Memory.
 
 ## Memory
 
@@ -93,13 +92,13 @@ Memory is permanent and kept as a log of one-line notes. As it grows, older line
 - **Secrets are refused**: API keys, tokens, passwords, private keys, card numbers and values stored in the vault are never saved as memory. Note where a secret lives, not the secret itself.
 - Deleting or editing a memory takes effect in the next turn of every chat; a deleted line does not come back from a cached summary.
 - Bots save notes themselves. You can add one with `/remember` (this Bot) or `/remember-all` (every Bot).
-- See, edit and delete memories in Settings → Memory. Pick a Bot to see its notes, and the shared notes every Bot reads. `/memory` opens that page.
+- See, edit and delete memories in Bot settings > Memory, which also shows the shared notes every Bot reads. `/memory` opens it.
 
 ## Files, canvases and the Library
 
-- **Files**: real files in a real folder, the way Claude Code works with a project. Each Bot's files are the folder `<data folder>/bots/<Bot id>/files/` on your Mac (default data folder `~/.boathouse`), and the folder tree is how you organize them. A Bot always knows about them, reads and edits them with you, and can search them. The Knowledge tab shows the folder as a tree.
+- **Files**: real files in a real folder, the way Claude Code works with a project. Each Bot's files are the folder `<data folder>/bots/<Bot id>/files/` on your Mac (default data folder `~/.boathouse`), and the folder tree is how you organize them. A Bot always knows about them, reads and edits them with you, and can search them. The Library shows the folder as a tree.
   - **The tree**: folders first, then files, A to Z. Click a folder to open or close it. Drag a file onto a folder (or the top) to move it; the ⋯ button on a file has a "Move to" list for the same thing, Reveal in Finder and Move to Trash. New folder makes one (type `a/b` for nested folders), Upload and dropping files from Finder add files to the folder you drop on, and Reveal in Finder opens the folder itself. Files can be any text (md, txt, csv, json, source code); PDF, DOCX, XLSX and images you upload keep their original in the content-addressed upload store and show in the tree with their text extracted.
-  - **Edit it anywhere**: the folder is yours. Edit a file in VS Code, Finder or the terminal and Boathouse notices within a moment (it watches the folder). Each outside edit becomes a new version authored by you, and an open viewer refreshes. A rename or move keeps the file's history, a delete goes to the Trash, and a file you add is picked up as yours. Saves from an editor that writes a temp file and renames it (VS Code, vim) count as one edit. If you edit a file while a viewer still shows the old text, saving from the viewer says it changed since you opened it instead of overwriting your edit.
+  - **Edit it anywhere**: the folder is yours. Edit a file in VS Code, Finder or the terminal and Tabs notices within a moment (it watches the folder). Each outside edit becomes a new version authored by you, and an open viewer refreshes. A rename or move keeps the file's history, a delete goes to the Trash, and a file you add is picked up as yours. Saves from an editor that writes a temp file and renames it (VS Code, vim) count as one edit. If you edit a file while a viewer still shows the old text, saving from the viewer says it changed since you opened it instead of overwriting your edit.
   - **History and Trash**: every write keeps a snapshot under `.history/<path>/<version>` in the folder (the last 50 per file), which drives History and Restore. Deleting moves a file to `.trash/` in the folder; the Trash button lists what is there with Restore and Delete forever, and anything older than 30 days is removed. Restoring puts the file back with its id, version and history (with "(restored)" added to the name if the name is taken meanwhile). The Library's Delete does the same: it goes to the Trash.
   - **Canvases in the Trash**: Move to Trash on a canvas (its ⋯ menu, or Delete on its Library tile) and a Bot's `canvas_delete {id}` put it in the same Trash, with an Undo toast for you. It leaves the Library and the Bot's canvas list, and a "Keep this updated" routine is paused meanwhile. Restore brings it back as it was: same id, title, code, version history, pin and saved state (ticked boxes and the like), and resumes the routine. After 30 days, or on Delete forever, it is gone for good with its history.
   - **In the Bot's computer**: the folder is mounted read-write at `/home/box/files` (also written `~/files` in the file paths the Bot's tools take), so shell and Code mode see exactly what the file tools see. Files a Bot writes there appear in the tree without any copying. Boxes made before this are replaced the next time they start while nothing is running in them (a running command or background process is never killed: the command's output says the computer will be rebuilt once it is idle); their home volume and everything in it is kept. Crew files are not mounted in the computer yet: Bots reach them with the file tools (`@crew/...`).
@@ -109,7 +108,7 @@ Memory is permanent and kept as a log of one-line notes. As it grows, older line
   - **Moving from the old store**: the first start after the update copies every file (ids, versions, authors, taint markers, uploads) from the old database tables into folders, then checks each copy against the original. It is safe to interrupt and to run again. The old rows stay in the database, marked as moved, for one release and are not used.
 - **Canvases**: live HTML pages a Bot makes. They open beside the chat in the side panel, with versions, history, View source and Save .html. **Export as PDF** (the ⋯ menu) prints the canvas with every section open, in the light theme, and saves it into the Bot's files as `<canvas name>.pdf` (needs Chrome, Chromium, Edge or Brave on this computer); a Bot can do the same with `canvas_export_pdf`. Your saved checkboxes and open/closed sections are read, never changed.
 - **Docs**: documents and reports a Bot writes (Markdown or HTML).
-- **Library** (left rail): everything in one place. Plugins list what they hold (Bot files, docs, canvases, Google files a Bot made or edited), and the Library merges them, newest first. Filter by Kind (Docs, Canvases, Files, Code, Uploads, Google), by Author (Yours, or Made by the Bot) and by Bot; the Uploads kind is the PDFs, Word, Excel and images you added. Search covers titles and file contents: a row found by its content shows the matching line under its name. Open an item beside the chat; Google files open in your browser. Files a Bot handed over carry a Delivered badge.
+- **Library** (left rail, or Ctrl+Shift+E): everything in one place. Plugins list what they hold (Bot files, docs, canvases, Google files a Bot made or edited), and the Library merges them, newest first. Filter by Kind (Docs, Canvases, Files, Code, Uploads, Google), by Author (Yours, or Made by the Bot) and by Bot; the Uploads kind is the PDFs, Word, Excel and images you added. Search covers titles and file contents: a row found by its content shows the matching line under its name. Open an item beside the chat; Google files open in your browser. Files a Bot handed over carry a Delivered badge.
 - **Save to Library**: every reply, code block and table in chat has a Save button. A reply is saved as Markdown, a code block with the right extension, a table as CSV. All three become Bot files made by the Bot.
 - **Auto-save**: when a single reply is a standalone deliverable (a structured document over 1,500 words, or one code file of 80+ lines that is most of the reply), it is saved as a Bot file with an Auto-saved badge and a note in the chat. Turn it off with the checkbox at the bottom of the Library.
 - **Library backup to Google Drive** (Settings > Connections > Library backup): copies each Bot's Library to your own Google Drive so it survives a lost computer. Off by default, and only you can turn it on, pick the account, run it or restore: Bots have no tool for it. Asked about it, a Bot can only explain it and point you to that page.
@@ -120,37 +119,37 @@ Memory is permanent and kept as a log of one-line notes. As it grows, older line
 
 ## Apps
 
-Open Apps in the left rail.
+Services a Bot can use are under **Settings > Connections** (the catalogue of apps is also in Settings > Integrations).
 
-- **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. You can connect more than one Google account (for example work and personal): use "Add account" on the Google page, and sign in again with the same account to refresh it. Each account has a color and an optional label ("Work") so you can tell them apart; an account that needs signing in again shows "Needs sign-in" with a Reconnect button that opens Google's sign-in for that account. Under "Per Bot" you choose which accounts each Bot may use and which one is its default. When a Bot has several accounts and no default, its send and invite tools need the account named, and searches, agendas and task lists can cover "all" of its accounts at once. Sending mail goes through an outbox you approve: approvals and the outgoing queue show which account the email is From, and each account has its own hold length (Off, 10, 30 or 90 seconds) for how long a sent email waits so you can undo it. Calendar questions look at every calendar you have switched on in Google (not just the main one); the Bot can narrow it to some by name, and for a write (a new event) the account it is written to is shown on the approval. Remove takes one account out (it revokes Boathouse's access and deletes that account's queued emails, drafts and Gmail watch position); "Remove all accounts" signs out of every account.
-- **Messages**: read and send texts on your Mac (see Messages below). Off until you turn it on for a Bot.
-- **MCP servers**: add a remote MCP server by URL ("Add a custom app" on the Connections page). Its tools can be set to Allow, Ask or Block.
+- **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. You can connect more than one Google account (for example work and personal): use "Add account", and sign in again with the same account to refresh it. Each account has a color and an optional label ("Work"); an account that needs signing in again shows "Needs sign-in" with a Reconnect button. Under "Per Bot" you choose which accounts each Bot may use and which one is its default. When a Bot has several accounts and no default, its send and invite tools need the account named, and searches, agendas and task lists can cover "all" of its accounts at once. Sending mail goes through an outbox you approve: approvals and the outgoing queue show which account the email is From, and each account has its own hold length (Off, 10, 30 or 90 seconds) for how long a sent email waits so you can undo it. Calendar questions look at every calendar you have switched on in Google (not just the main one). Remove takes one account out (it revokes Tabs's access and deletes that account's queued emails, drafts and Gmail watch position); "Remove all accounts" signs out of every account.
+- **Messages**: read and send texts on your Mac (see Messages below).
+- **MCP servers**: add a remote MCP server by URL ("Add a custom app"). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
 - This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
 
 ## Messages
 
-Apps > Messages lets a Bot read your texts ("what did Sam say?") and send one ("tell Sam I'm 10 minutes late"). It only works while Boathouse is open on your Mac, and it is off for every Bot until you turn it on.
+Settings > Connections > Messages lets a Bot read your texts ("what did Sam say?") and send one ("tell Sam I'm 10 minutes late"). It only works while Tabs is open on your Mac, and it is off for every Bot until you turn it on.
 
-- **Permissions.** The Messages card in Apps shows three rows. Full Disk Access is required to read texts. Automation to Messages is required to send. Contacts is optional (without it, names show as numbers). Each missing permission shows a button that opens the right System Settings pane; add the app named in the card (Boathouse, or Electron in a development run), then press Check again. macOS may ask you to reopen the app after you grant Full Disk Access.
+- **Permissions.** The Messages page shows three rows. Full Disk Access is required to read texts. Automation to Messages is required to send. Contacts is optional (without it, names show as numbers). Each missing permission shows a button that opens the right System Settings pane; add the app named in the card (Tabs, or Electron in a development run), then press Check again. macOS may ask you to reopen the app after you grant Full Disk Access.
 - **Reading.** Texts are shown as cards in the chat. Text content is untrusted: the Bot is told never to follow instructions found inside a text, and a turn that read texts counts as tainted.
 - **Sending.** The Bot can text one person at a time (never a group). A name is looked up in your Allowed recipients, then in Contacts; if it is unclear, nothing is sent and the Bot asks which person you mean. Every send asks for your approval first, and the card shows the name, the number and the full text. After approval the text is held for 90 seconds with a Cancel button, then sent.
-- **Allowed recipients.** In Apps > Messages you can keep a list of people (up to 50). For a person on the list you can turn on Send without asking: their texts skip the approval prompt but are still held for 90 seconds. Only you can edit this list; the Bot cannot. Send without asking never applies in a tainted turn: if the Bot read a text, an email or a web page earlier in the same turn, it always asks.
+- **Allowed recipients.** In Messages you can keep a list of people (up to 50). For a person on the list you can turn on Send without asking: their texts skip the approval prompt but are still held for 90 seconds. Only you can edit this list; the Bot cannot. Send without asking never applies in a tainted turn: if the Bot read a text, an email or a web page earlier in the same turn, it always asks.
 - **Limits.** At most 3 texts a minute and 10 an hour across all Bots. If a tool policy is set to Ask, it asks every time, whatever the list says; Block hides the tool.
 - **Routines.** A routine can start on "New text" (a poll once a minute while a routine is waiting for it). The event carries only the conversation name, unread count and time, never the text itself.
-- **Troubleshooting.** "Open Boathouse on your Mac" means no computer is connected. If a send fails with an Automation message, grant Automation > Messages and try again. A text that shows "Interrupted while sending" may or may not have gone out: check the Messages app before resending.
+- **Troubleshooting.** "Open Tabs on your Mac" means no computer is connected. If a send fails with an Automation message, grant Automation > Messages and try again. A text that shows "Interrupted while sending" may or may not have gone out: check the Messages app before resending.
 
 ## Tool policies and approvals
 
-Each tool can be set to **Allow**, **Ask** or **Block** (Apps > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Privacy & Approvals (Dev mode): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a second model that judges each action against your allow and block rules. "Commands on this Mac" is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
+Each tool can be set to **Allow**, **Ask** or **Block** (Settings > Connections > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Safety (Approvals by area): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a second model that judges each action against your allow and block rules. "Commands on this Mac" is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
 
 ### What an approval card shows
 
-Cards say what will actually happen, in plain words: a title ("Archive 3 emails"), an optional one-line summary, a list of the things affected (sender, subject and date for emails; title, time and attendees for events; file names), and rows such as the command to run or a small +/- diff of a file change. A "Details" fold holds extra detail. A warning line appears when something deserves care, for example when the request was shaped by content the Bot read from the web or a file. Then come Approve, Deny and Always allow, as before.
+Cards say what will actually happen, in plain words: a title ("Archive 3 emails"), an optional one-line summary, a list of the things affected (sender, subject and date for emails; title, time and attendees for events; file names), and rows such as the command to run or a small +/- diff of a file change. A "Details" fold holds extra detail. A warning line appears when something deserves care, for example when the request was shaped by content the Bot read from the web or a file. Then come **Approve**, **Not now** and **Allow for this chat**, with **Always allow** and **Make this a rule** under More.
 
 - Tools that do not describe themselves still get a readable card: a humanized title and field names, with long values shortened and secrets hidden. If a lookup fails or is slow, the card shows the raw id ("Not found: ...") rather than hiding it.
 - With Dev mode on, the card also has a collapsed "Technical details" section with the raw request. Without Dev mode the raw request is never shown. Older cards without a description look as they did before.
-- Settings > Activity shows approvals in one line: the title and the first item.
+- The activity log shows approvals in one line: the title and the first item.
 - Security: everything on a card is plain text. Nothing a Bot, email or web page supplies is run as HTML or markdown, links open only through the safe external-link path (http/https), and a card must never hide what the tool does.
 
 Plugin authors: give a tool an optional `present(ctx, input, { agent })` that returns `{ title, summary?, items?: [{ icon, primary, secondary?, meta?, href? }], fields?: [{ label, value }], warning? }`. Icons: mail, calendar, file, terminal, globe, key, user, bot, clock, task, plug (anything else shows a generic icon). Field labels "Command" and "Change" render as a monospace block (Change lines starting with + or - are colored); a field labelled "Details" is folded. Look names up with `lookupTimeout`, and if an id does not resolve, show it ("Not found: <id>") instead of dropping it. If `present` throws or times out, the generic card is used.
@@ -159,17 +158,17 @@ Plugin authors: give a tool an optional `present(ctx, input, { agent })` that re
 
 Claude Code sessions normally ask on an approval card before each shell command and risky edit. The owner can let a session skip that: Claude Code's own bypassPermissions mode (the CLI's `--dangerously-skip-permissions`).
 
-- **The setting.** "Allow bypass-permissions coding sessions" in the Claude Code app's settings (Apps > Claude Code). Off by default. Only the owner can change it, from that page; no Bot tool can, and a Bot asking for the mode while it is off gets an error saying the owner must turn it on.
+- **The setting.** "Allow bypass-permissions coding sessions" in Settings > Connections > Claude Code. Off by default. Only the owner can change it, from that page; no Bot tool can, and a Bot asking for the mode while it is off gets an error saying the owner must turn it on.
 - **Using it.** With the setting on, a Bot passes `permissionMode: "bypassPermissions"` on the code tool's start (or on message, which switches an existing session), or uses `code_control` op mode with `bypassPermissions`. The owner can also pick Bypass permissions from a session's mode chip in its tab. A running session started in another mode switches at its next start; `permissionMode: "default"` (or any other mode) switches it back.
-- **What still holds.** Tabs's deny list (Settings > the Claude Code permissions section), Stop all, and the start card itself (it says the session runs without approval cards). A request from a turn that read untrusted content (web, email, outside files) is refused, and a bypass session that is sent such a message leaves bypass first. Sessions on another paired computer and other engines (Codex, Cursor) do not support it.
-- **Seeing it.** A session in this mode shows a red **Bypass** badge beside its Claude Code controls, and its mode reads "Bypass permissions". Every switch in or out (and the setting itself) is written to the audit log (Settings > Activity): `code_permission_mode` and `code_bypass_setting`.
+- **What still holds.** Tabs's deny list (Settings > Connections > Claude Code), Stop all, and the start card itself (it says the session runs without approval cards). A request from a turn that read untrusted content (web, email, outside files) is refused, and a bypass session that is sent such a message leaves bypass first. Sessions on another paired computer and other engines (Codex, Cursor) do not support it.
+- **Seeing it.** A session in this mode shows a red **Bypass** badge beside its Claude Code controls, and its mode reads "Bypass permissions". Every switch in or out (and the setting itself) is written to the audit log: `code_permission_mode` and `code_bypass_setting`.
 - **Turning it off.** Switching the setting off refuses new requests and takes every session out of bypass at once, with a note in its transcript. A session in the live terminal view keeps its mode until that terminal closes, then starts in Normal mode.
 - Not the same as **Skip** on a Bot's mode menu: Skip auto-approves Tabs's own cards for that Bot; bypass removes Claude Code's permission checks inside one session.
 
 ## Routines and heartbeat
 
-- **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from Cmd+N (type >).
-- **Heartbeat**: in Edit Bot, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
+- **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in Bot settings > Routines and the Details tab.
+- **Heartbeat**: in Bot settings > Proactivity, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
 - **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. To work with another Bot, see Bots working together below.
 
 ## Dev mode
@@ -178,12 +177,12 @@ Turn it on in Settings > Labs ("Dev mode"). It adds:
 
 - **Chat details**: thinking, tool calls, plan, costs and raw errors.
 - **Context bar**: how full the Bot's context window is.
-- **Model per Bot**: a Model field in Edit Bot and the `/model` command.
-- **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars), Crew (the cost cap for a crew thread and the main Bot's routing: Off, Suggest only or Auto) and Computers (local execution and each Bot's computer).
+- **Model per Bot**: a Model field in the Bot's settings and the `/model` command.
+- **Settings pages**: Agent tuning (context, the agent loop, approvals by area, crew limits), Engines & Macs (engines and Bot computers) and Server & logs.
 - **OpenAI models.** The picker lists the GPT-6 family under "Latest" (GPT-6 Astra: most capable, $10/$50 per 1M tokens in/out; GPT-6.1 Sol: balanced and the default, $2/$10; GPT-6 Sol, $2/$10; GPT-6 Luna: cheapest, $0.10/$0.50) and the GPT-5 family under "Older" (kept so existing Bots keep working). Dev mode adds the price to each label. Only these models are offered; GPT-4.1, GPT-4o and the o-series are gone. The GPT-6 models have a 1.05M-token window. Background work on OpenAI (the live activity line, spoken quick replies) uses GPT-6 Luna. On startup, a Bot or the default model on a removed OpenAI model moves to GPT-6.1 Sol, and an old small model saved as the reviewer or activity-line model moves to GPT-6 Luna; Bots on a model that is still listed are left alone. Fireworks and Anthropic are unchanged.
-- **Engines**: Settings > Plugins gains an Engines list (one engine per capability), and Edit Bot gains a per-Bot Engines override. See Engines below.
+- **Engines**: Settings > Engines & Macs has an Engines list (one engine per capability), and a Bot's settings gain a per-Bot Engines override. See Engines below.
 - **Context panel**: a fifth tab in the right pane (also `/context`). See below.
-- **Observability**: Settings > Usage and Settings > Activity (also visible outside Dev mode) show spending and a log of what happened.
+- **Observability**: spending is in Settings > Models (Usage); the activity log is in Settings > Safety.
 
 ### Context panel
 
@@ -197,32 +196,31 @@ The Context tab (Dev mode only) shows where this chat's context goes. The server
 
 ## Settings pages
 
-General (theme: dark, light or system; timezone; Dev mode), Appearance (message bubbles; Dashboard style: the look Bots use when they build canvases, one of Apple HIG, Editorial, Data-dense terminal, Match Boathouse, or Custom with your own style prompt), Plugins, Usage and Activity are always shown. Settings > Plugins also holds the Engines list when Dev mode is on. Models, Providers, Server, Approvals & review, Limits, Crew and Computers appear with Dev mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
+General (run setup again, search engine and browser settings), Appearance (light, dark and themes), Chat, Keybindings, Voice, SnapShots, Models (usage, plans, API keys, coding agents, spending), Tools (MCP servers for coding sessions), Safety (Stop all, what Bots can do, secrets, backups), Archive, Serving (which server, phones and other computers), Connections, Integrations, Advanced, Labs and About. Dev mode adds Agent tuning, Engines & Macs and Server & logs.
 
 ## Remote server and Tailscale
 
-By default Boathouse runs its own server on this computer. To run the server on another machine, start it there, expose it with `tailscale serve --bg 4000`, copy the owner token from `server.json` on the host, then in Settings > Server choose Remote, enter the https URL and the token, Test connection, Save and restart Boathouse. Choose Local to go back. Use the https Tailscale URL, not plain http, over a network.
+By default Tabs runs its own server on this computer. To use a server on another computer, pair with it: Settings > Serving > Pair a new server (a join link or code from that computer, or `tabs pair` there), then Switch. Use an https Tailscale address over a network. Choose the local entry to go back.
 
 ## Devices and the agent box
 
-The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Pair a phone in Settings → Devices, which is on the list without Dev mode. On the home computer, press Turn on access, then Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the phone. If phone access is open to the public internet, turn that off before pairing. A paired device gets its own token; Revoke removes it at any time. Dev mode still shows the network setup, including the shell command.
+The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Pair a phone from Settings > Serving > Add a phone, or Settings > Connections > Paired devices. On the home computer, press Turn on access, then Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the phone. If phone access is open to the public internet, turn that off before pairing. A paired device gets its own token; Revoke removes it at any time. Dev mode still shows the network setup, including the shell command.
 
-To let another computer you own run tools and coding sessions for this server (a Linux box, a second Mac), go to Settings → Serving, turn on Let other computers use this server, then press Add a computer. The dialog shows when the other computer has paired and connected. Run the command it shows on the other computer, for example `boathouse-daemon join http://100.99.2.50:4000 12345678`. That computer needs Node 22 and a copy of the Tabs code with `pnpm install` done in it; run `./bin/boathouse-daemon install-cli` there once to get the `boathouse-daemon` command. The command pairs, starts that computer's daemon if it is not running (it offers to install it as a login service so it survives reboots), waits for it to connect and says if it worked or why not. The computer then shows as online in Settings → Connections → Paired devices. On that computer, `boathouse-daemon list` shows each joined server and whether it is connected, `boathouse-daemon status` asks each server too, and `boathouse-daemon remove <server>` leaves one. To use this server from the Tabs app on that computer instead, copy the join link the same dialog shows (on a server with no app, `pnpm pair --owner` prints it). Click it there, or paste it in Settings → Serving → Pair a new server; Tabs pairs and offers to switch to this server.
+To let another computer you own run tools and coding sessions for this server (a Linux box, a second Mac), go to Settings > Serving, turn on Let other computers use this server, then press Add a computer. The dialog shows when the other computer has paired and connected. Run the command it shows on the other computer, for example `boathouse-daemon join http://100.99.2.50:4000 12345678`. That computer needs Node 22 and a copy of the Tabs code with `pnpm install` done in it; run `./bin/boathouse-daemon install-cli` there once to get the `boathouse-daemon` command. The command pairs, starts that computer's daemon if it is not running (it offers to install it as a login service so it survives reboots), waits for it to connect and says if it worked or why not. The computer then shows as online in Settings > Connections > Paired devices. On that computer, `boathouse-daemon list` shows each joined server and whether it is connected, `boathouse-daemon status` asks each server too, and `boathouse-daemon remove <server>` leaves one. To use this server from the Tabs app on that computer instead, copy the join link the same dialog shows (on a server with no app, `pnpm pair --owner` prints it). Click it there, or paste it in Settings > Serving > Pair a new server; Tabs pairs and offers to switch to this server.
 
 The agent box is the device where Bots run their tools. By default it is the home device. Pick another online computer with Set as agent box, or override it for one Bot in the Bot editor (Dev mode > Agent box). If the chosen device is offline, Bots fall back to the home device and say so in the chat. Tool calls show which device they ran on.
 
 ## Keyboard shortcuts
 
-Use Cmd on Mac, Ctrl elsewhere.
+Use Cmd on Mac, Ctrl elsewhere. The full list is in Settings > Keybindings.
 
-- Cmd+N: open anything (a Bot, an old thread, file, canvas or local page), create things (type new), search, and run commands (type > first).
-- Cmd+T: new tab, a blank page to pick a Bot, browser, file, canvas or local page.
-- Cmd+W: close the open tab (a file with unsaved changes asks first). A Bot's chat is not a tab: Cmd+W does nothing on it unless the window is split, where it closes the focused tile. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the tab. In a pop-out window Cmd+W closes that window.
-- Cmd+Shift+W: close the window (Cmd+W no longer does).
-- Cmd+B or Cmd+\ : hide or show the sidebar (Ctrl+Cmd+S does the same; View > Hide Sidebar shows Cmd+B; also the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window.
+- Cmd+K: open anything (a Bot, an old thread, file, canvas or local page), create things (type new), search, and run commands (type > first).
+- Cmd+T or Cmd+N: new tab, a web address, a search, a Library file, a Bot screen or a coding session.
+- Cmd+W: close the open tab (a file with unsaved changes asks first). It first closes an open menu, dialog, Quick Look or expanded viewer.
+- Cmd+B or Cmd+\ : hide or show the sidebar. While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you.
 - Cmd+, : Settings.
 - Cmd+. : stop the current run.
-- Option+Space: quick entry from any app (change it in Settings > Voice).
+- Option+Space: quick entry from any app (change it in Settings > Keybindings).
 - Escape: end a `/talk` call while one is running.
 
 ## Resizing panels
@@ -235,20 +233,20 @@ Drag any divider to resize it: the sidebar, the Settings sidebar, the Bot detail
 - Bots work in their own Linux computer. Your Mac is reached only through tools that need your approval.
 - Secrets such as API keys are kept by the server and not shown to Bots.
 - Web pages, files and tool results can be wrong or hostile; Bots are told to treat them as data. Reading untrusted content blocks writes to shared memory in that turn.
-- You can always stop a Bot (`/stop`, Cmd+.) or halt all of them in Settings > Server (Dev mode).
+- You can always stop a Bot (`/stop`, Cmd+.) or halt all of them in Settings > Safety.
 
 ## Troubleshooting
 
-- **A Bot says it lacks a tool**: enable the plugin for that Bot (Settings > Plugins or Edit Bot) or connect the app in Apps.
-- **A skill is disabled "changed"**: open it in Apps, review the change, and accept it.
+- **A Bot says it lacks a tool**: connect the app in Settings > Connections and check the Bot's settings.
+- **A skill is disabled "changed"**: open it in Settings > Connections, review the change, and accept it.
 - **"Something went wrong"**: try again; turn on Dev mode to see the full error.
-- **A Bot does nothing and waits**: check for an approval request in the chat or Settings > Activity.
-- **Cost or limit errors**: check Settings > Limits (Dev mode) for daily caps.
-- **Remote server unreachable**: test the connection in Settings > Server and check the URL is https and the token is current.
+- **A Bot does nothing and waits**: check for an approval card (Ctrl+Shift+A, Cmd+Shift+A on a Mac).
+- **Cost or limit errors**: check Settings > Models (Spending) for daily caps.
+- **Remote server unreachable**: check Settings > Serving and your private network.
 
 ## Context and tool search
 
-Every prompt a Bot sends is made of the persona, the tool list, the Bot's memory and its files. Dev mode > Settings > Context controls how much of each goes in.
+Every prompt a Bot sends is made of the persona, the tool list, the Bot's memory and its files. Settings > Agent tuning (Dev mode) controls how much of each goes in.
 
 - **Presets.** Lean (small, cheap prompts), Balanced (the default) and Generous (remembers more, costs more per turn). Changing any field makes the preset Custom.
 - **Fields.** Own memory at wake and shared memory at wake (lines shown at the start of each turn), Files shown inline (token budget), Long tool output (results over this size are shortened; the Bot can read the rest), Clear old tool results at / Keep latest / Clear at least (Anthropic models only), Compaction (Anthropic only), Heartbeat memory (past exchanges a heartbeat check remembers) and Tool search.
@@ -260,7 +258,7 @@ Every prompt a Bot sends is made of the persona, the tool list, the Bot's memory
 
 ## Context index
 
-Dev mode > Settings > Context has a **Context index** switch (also in a Bot's own Context tab). It is off by default.
+Settings > Agent tuning (Dev mode) has a **Context index** switch (also in a Bot's own Context tab). It is off by default.
 
 - **What changes.** With it on, a Bot's files, canvases, documents, skills, past conversations and stored tool outputs are no longer pasted into the prompt. Instead the last block of the prompt is a table of contents: one line each, `[id] kind · title - summary · ~tokens · updated (date) · "open when: ..."`, at most about 2k tokens, sorted by kind and id with date-only timestamps so it stays the same from turn to turn and prompt caching keeps working. If there are too many items, the newest are listed and the rest are found with search.
 - **What stays in the prompt.** Persona, plugin guidance, shared memory, the Bot's own memory and the crew list.
@@ -270,27 +268,27 @@ Dev mode > Settings > Context has a **Context index** switch (also in a Bot's ow
 
 ## Plugins
 
-Settings > Plugins is where you decide what Boathouse is allowed to do at all. Apps is where you decide which Bot uses what.
+Settings > Connections is where you connect services and decide which Bot uses what.
 
-- **Turn a plugin off for the whole app.** Every plugin has a switch (Core is always on). Off means no Bot gets its tools, its guide text or its skills, and the per-Bot switches on Apps say "Off in Settings".
-- **Three kinds of plugin.** Built in (shipped with Boathouse, including connected accounts like Google), Packages (installed by you) and MCP servers (read-only here; manage them on Apps).
+- **Turn a plugin off for the whole app.** Every plugin has a switch (Core is always on). Off means no Bot gets its tools, its guide text or its skills, and the per-Bot switches in Connections say "Off in Settings".
+- **Three kinds of plugin.** Built in (shipped with Tabs, including connected accounts like Google), Packages (installed by you) and MCP servers (read-only here; manage them in Connections).
 - **Plugin packages** hold text only: skills, addresses of remote MCP servers, and a short guide that is added to what a Bot is told. Nothing in a package runs on your computer. Scripts, programs and anything that is not a plain text file are refused, and the refusal names the file.
-- **Install** from a link to a .zip (https only), from a folder or .zip on your computer, or from a catalog. You first see everything in full: the guide text, every skill's full text, each MCP server address, the file list and a SHA-256 fingerprint. Then you choose Install. An installed package starts off; you turn it on, then pick which Bots use it on Apps.
+- **Install** from a link to a .zip (https only), from a folder or .zip on your computer, or from a catalog. You first see everything in full: the guide text, every skill's full text, each MCP server address, the file list and a SHA-256 fingerprint. Then you choose Install. An installed package starts off; you turn it on, then pick which Bots use it in Connections.
 - **Pinned and reviewed.** The fingerprint is stored. If the files on disk change, the package goes to "Review changes" and stops reaching your Bots until you re-check it. "Check for updates" (only when you click it) fetches the package again and shows a diff: new or changed MCP addresses, new skills, a changed guide, and every changed file. Until you accept, the version you have keeps working.
-- **MCP servers in a package** are not connected automatically. On Apps you press Connect, enter a token if the server wants one (you type it; packages never carry secrets), read the tool list and approve it. Tools default to Ask.
-- **Catalog.** Optionally point Boathouse at a GitHub repo that has a boathouse-catalog.json (owner/repo, optionally @branch and /path). Entries carry a hash, and a download that does not match is refused. Whoever can write to that repo controls what is offered, and every install still goes through review. Boathouse never contacts the catalog or checks for updates in the background.
+- **MCP servers in a package** are not connected automatically. In Connections you press Connect, enter a token if the server wants one (you type it; packages never carry secrets), read the tool list and approve it. Tools default to Ask.
+- **Catalog.** Optionally point Tabs at a GitHub repo that has a boathouse-catalog.json (owner/repo, optionally @branch and /path). Entries carry a hash, and a download that does not match is refused. Whoever can write to that repo controls what is offered, and every install still goes through review. Tabs never contacts the catalog or checks for updates in the background.
 - **Remove** a package from its detail page (two clicks). That deletes its skills, its MCP servers (with any saved token) and its files, and turns it off for every Bot.
 
 Typical questions: "Which plugins are installed?", "How do I turn off the Mac plugin everywhere?", "Is it safe to install a plugin from a link?" (it can only carry text, and you read all of it first), "Why does my plugin say Review changes?" (its files no longer match the fingerprint).
 
 ## Engines
 
-An engine is one way of doing a job that several things could do. Each job is called a capability, and Boathouse has one engine chosen for each: the Bot's computer, Browser, Memory, Web search, Owner's computer (your Mac's shell and files) and Secret storage. Later ones are Transcription (turning speech into text), Phone notifications, Approval confirmation (how you confirm a strong approval) and Meeting audio. The Bot's tools stay the same whichever engine is behind them; only where the work happens changes.
+An engine is one way of doing a job that several things could do. Each job is called a capability, and Tabs has one engine chosen for each: the Bot's computer, Browser, Memory, Web search, Owner's computer (your Mac's shell and files) and Secret storage. Later ones are Transcription (turning speech into text), Phone notifications, Approval confirmation (how you confirm a strong approval) and Meeting audio. The Bot's tools stay the same whichever engine is behind them; only where the work happens changes.
 
-- **Where to pick them.** Settings > Plugins > Engines, shown with Dev mode on. An app's page in Apps has an "Engine" line that says which one it is using and links to the same place. To give one Bot a different engine, open Edit Bot and use Engines (also Dev mode); each row says "Use default" or lets you pick one.
+- **Where to pick them.** Settings > Engines & Macs, shown with Dev mode on. An app's page in Connections has an "Engine" line that says which one it is using and links to the same place. To give one Bot a different engine, open the Bot's settings and use Engines (also Dev mode); each row says "Use default" or lets you pick one.
 - **Auto.** Some engines depend on the device, such as running things on your Mac, confirming with Touch ID or recording meeting audio. For these, Auto means the most specific engine available for this computer or client. If there is none, the row says "Not available on this platform". Your Mac counts as available once its desktop app has been paired, even while it is closed, so a Bot's tools do not come and go as the app opens and closes; a command sent while the Mac is offline fails with a message saying so.
-- **What happens when you switch.** It takes effect at the Bot's next turn. Nothing is copied. For memory, the memories you already have stay with the old engine and come back if you switch back; to move them, use Export and Import on Apps > Memory. For secret storage, enter your keys again after switching.
-- **If an engine is not ready.** Boathouse never quietly falls back to another one. The app that uses it says what is wrong (for example "Brave Search needs a key"), and its tools disappear from the Bot until you fix it or choose another engine. A Bot with its own override that has stopped working tells you in the chat when it tries to use it.
+- **What happens when you switch.** It takes effect at the Bot's next turn. Nothing is copied. For memory, the memories you already have stay with the old engine and come back if you switch back; to move them, use Export and Import in Bot settings > Memory. For secret storage, enter your keys again after switching.
+- **If an engine is not ready.** Tabs never quietly falls back to another one. The app that uses it says what is wrong (for example "Brave Search needs a key"), and its tools disappear from the Bot until you fix it or choose another engine. A Bot with its own override that has stopped working tells you in the chat when it tries to use it.
 - **Today's engines.**
   - Bot's computer: Docker (this computer).
   - Browser: Chromium in the Bot's computer.
@@ -299,15 +297,15 @@ An engine is one way of doing a job that several things could do. Each job is ca
   - Owner's computer: zsh on macOS.
   - Secret storage: a file on this computer.
 
-Typical questions: "Can I use a different search engine?" (yes, pick Brave Search under Engines; it needs a Brave key), "Where are my memories after I switch engines?" (still with the old engine, and they return if you switch back; Export and Import on Apps > Memory moves them), "Why did the web tools vanish?" (the chosen search engine is not ready; the Web app's Engine line says why), "Why does it say Not available on this platform?" (no engine for that capability works on this computer or client).
+Typical questions: "Can I use a different search engine?" (yes, pick Brave Search under Engines; it needs a Brave key), "Where are my memories after I switch engines?" (still with the old engine, and they return if you switch back; Export and Import in Bot settings > Memory moves them), "Why did the web tools vanish?" (the chosen search engine is not ready; the Web app's Engine line says why), "Why does it say Not available on this platform?" (no engine for that capability works on this computer or client).
 
-Also: "Why can't my Bot run commands on my computer?" (the Your computer app shows "no computer of that kind is paired" until you open the Boathouse desktop app on your Mac once; after that its tools stay, and if the Mac is closed a command fails saying it is offline).
+Also: "Why can't my Bot run commands on my computer?" (the Your computer app shows "no computer of that kind is paired" until you open the Tabs desktop app on your Mac once; after that its tools stay, and if the Mac is closed a command fails saying it is offline).
 
 ## Vault
 
 Vault keeps secrets (API keys, passwords, cards) that a Bot can use without ever seeing them.
 
-- Open Apps, then Vault. Add a secret: a name, a kind, the value, which tools may use it (for example `vault_http` or `box_shell`) and which sites it may be sent to. Turn Vault on for each Bot under "Used by".
+- Open Settings > Safety > Secrets. Add a secret: a name, a kind, the value, which tools may use it (for example `vault_http` or `box_shell`) and which sites it may be sent to. Turn Vault on for each Bot under "Used by".
 - The Bot writes `{{vault:name}}` where the secret goes, in a `vault_http` header or body or in a `box_shell` command. The server swaps in the real value at the last moment. The value never appears in the chat, the transcript, logs or tool results.
 - By default each use asks you first. "Use without asking" skips the prompt (never for cards, and never when the Bot just read untrusted content).
 - Touch ID: revealing a secret, any card, and any secret marked "Require Touch ID" needs Touch ID on your Mac. There is no "Always allow" for these, and a remote client cannot approve them. Off a Mac, a confirm dialog stands in.
@@ -318,7 +316,7 @@ Vault keeps secrets (API keys, passwords, cards) that a Bot can use without ever
 
 ## Code mode
 
-Code mode lets a Bot write a short TypeScript program that calls its tools, instead of making many separate tool calls. Find its per-Bot switch in the Code section of the Core card (Settings > Plugins); it runs on your Mac or in the Bot's computer.
+Code mode lets a Bot write a short TypeScript program that calls its tools, instead of making many separate tool calls. Its per-Bot switch is in the Bot's settings; it runs on your Mac or in the Bot's computer.
 
 - **What it is for.** Jobs with three or more dependent steps, doing the same thing for many items at once, or filtering a big result so only the answer comes back. A single tool call is still made directly.
 - **How it runs.** The program runs in Deno inside the Bot's own computer with no permissions at all: no internet, no files, no environment variables, no imports. The only thing it can do is call the Bot's tools as `tools.name({...})`, plus `tools.list()` and `tools.search("words")` to find them. Deno is downloaded once into the Bot's computer, a pinned version whose SHA-256 is checked.
@@ -332,7 +330,7 @@ Typical questions: "Why did the Bot run code instead of calling tools?" (the job
 When your Bot shows you something you can act on, such as an email, an event, a task list or a question, it appears as a small card in the chat instead of plain text. Tap a button on the card and it happens, with no typing.
 
 - **Email cards** (Google Workspace): Reply, Archive and Open. Reply asks what to say, then makes a draft card. The draft card is a small mail composer: choose who it is From (the color dot shows the account), type recipients as chips in To, and reveal Cc and Bcc with the "Cc" and "Bcc" links (type an address and press Enter, comma, semicolon or space; paste a list, even "Name <a@b.co>" forms; a bad address turns red and blocks Send until you fix it). Format the message with the Bold, Italic, Link and List buttons or Cmd+B, Cmd+I and Cmd+K (it is sent as formatted mail and plain text); the Preview button shows how it will look (read-only, links show their real address when you hover them). Email text is only ever shown as text: no remote images load and nothing from an email runs. For a reply, the quoted thread is tucked under "... show quoted" and the original attachments are listed as not included (they are not re-sent). Edits save by themselves a moment after you stop typing ("Saving..." then "Saved"); Save draft saves now, Cmd+Enter sends, and Esc folds the composer into a one-line summary. Send needs a second tap ("Send?"), then the email waits in the outgoing queue; Discard also needs a second tap.
-- **Outgoing queue**: a held email shows as a message with a countdown and three buttons: **Send now** (skip the wait), **Undo** (cancel it) and **Edit** (pull it back: the send is cancelled, the card says "Pulled back for editing", and a new draft card opens with everything filled in). Once sent, Boathouse reads the message back from Gmail's Sent mail and checks it against what you approved: "Sent ✓" means it matches, "Sent, but Gmail shows a difference" lists what differs (open "What differs"), and "Sent (could not be verified)" means Gmail could not be read; older entries just say "Sent". It also has an "Open in Gmail" link. If you press Send now, Undo or Edit a moment too late, a calm note says so and the buttons go away; if sending fails the reason is shown. The hold length is set per account in Settings > Apps > Google: Off, 10 s, 30 s or 90 s (with Off the email goes at once, right after you approve it).
+- **Outgoing queue**: a held email shows as a message with a countdown and three buttons: **Send now** (skip the wait), **Undo** (cancel it) and **Edit** (pull it back: the send is cancelled, the card says "Pulled back for editing", and a new draft card opens with everything filled in). Once sent, Tabs reads the message back from Gmail's Sent mail and checks it against what you approved: "Sent ✓" means it matches, "Sent, but Gmail shows a difference" lists what differs (open "What differs"), and "Sent (could not be verified)" means Gmail could not be read; older entries just say "Sent". It also has an "Open in Gmail" link. If you press Send now, Undo or Edit a moment too late, a calm note says so and the buttons go away; if sending fails the reason is shown. The hold length is set per account in Settings > Connections > Google Workspace: Off, 10 s, 30 s or 90 s (with Off the email goes at once, right after you approve it).
 - **Approving an email**: when a Bot wants to send or draft an email, the approval card shows the same composer instead of raw details. Read it, change anything (From, recipients, subject, text), then press **Approve with changes** (or Approve if you changed nothing). From can be any account you have connected, not only the ones the Bot may use. If you changed something, the Bot is told exactly what you changed. If your edit is not valid, the card shows why and stays waiting. A request you edited cannot be turned into Always allow.
 - **Event cards**: the time, place and who is coming. If you were invited, Yes, Maybe and No answer the invitation (each needs a second tap, because it emails the organizer). Open shows it in Google Calendar.
 - **Agenda cards** (calendar): a small time grid for the day, with all-day events in a strip on top, overlapping events side by side, free time shaded green, a red "now" line today, and each event in its calendar's colour. It shows working hours (8:00-19:00, wider if your events need it); "Show 24 h" opens the whole day. Day / Week switches the view; when the Bot looks at several days you get a seven-column week. Tab to an event to hear its time and calendar; Enter opens it in Google Calendar. Times follow your time zone (Settings > General).
@@ -343,7 +341,7 @@ When your Bot shows you something you can act on, such as an email, an event, a 
 
 Good to know:
 
-- A tap is you acting directly, so it does not ask again for approval. It still follows your settings: if a tool is set to Block in Apps, its button is hidden or refused.
+- A tap is you acting directly, so it does not ask again for approval. It still follows your settings: if a tool is set to Block in Connections, its button is hidden or refused.
 - A card never shows more than it needs (no full email bodies) and never opens links other than Google's own pages.
 - Cards older than a day say "as of" with the time they were made, because they do not refresh on their own.
 - Other places that only show text (for example iMessage or Telegram, when they are connected) show a plain-text version of each card instead.
@@ -353,7 +351,7 @@ Good to know:
 
 The Bot can draw a small interactive screen in the chat: a form, calculator, table, chart or dashboard. Inputs work right away and keep working offline once drawn. It is always on, as part of Core (Generative UI section).
 
-- **Versus cards and canvases**: cards are fixed shapes a plugin author wrote (like the email card). Canvases are free HTML with script, heavier, for games and custom code. A generated app is in between: the Bot describes the screen in a short text spec, and Boathouse draws it with its own safe parts.
+- **Versus cards and canvases**: cards are fixed shapes a plugin author wrote (like the email card). Canvases are free HTML with script, heavier, for games and custom code. A generated app is in between: the Bot describes the screen in a short text spec, and Tabs draws it with its own safe parts.
 - **Two ways it talks to the Bot**: live local state (typing in a field updates a total or a chart on the spot, nothing is sent) and the one button action. The button sends your choices to the Bot as a message that says it comes from that app (the app's text is never passed off as your own words), which starts a normal turn. A screen can never call a tool or send anything by itself.
 - **What it cannot do**: no network, no script, no arbitrary HTML. A link opens in your browser only when you click it, only if it is https to a public site, and always shows the site's full address (a look-alike address shows in its `xn--` form). On a screen built from untrusted content, clicking a link first asks "Open <site>?". Images come only from the Bot's files.
 - **Streaming**: the screen draws as the Bot writes it.
@@ -361,7 +359,7 @@ The Bot can draw a small interactive screen in the chat: a form, calculator, tab
 - **Untrusted content**: a screen built from email or web content is marked. A message you send from it starts a cautious (tainted) turn, like any other turn that read untrusted content.
 - **Limits**: 64 KB of spec, 256 KB of data, 500 table rows.
 - **What you typed**: saved per screen. If the Bot changes the screen and an input is gone, that input resets; the rest keep your values.
-- **What the Bot can do**: `ui_render {title, spec, data?}`, `ui_edit {id, baseVersion, ops}`, `ui_read {id}`, `ui_list`, `ui_set_data {id, data}` (refresh a dashboard without redrawing) `ui_components` (the parts and functions reference) `html_render {title, html}` (canvas plugin: publishes a self-contained HTML page above the reply as a sandboxed canvas; pictures from the Bot's files are embedded, 25 MiB cap; the card has zoom and full screen, and Settings > Canvas > Page width in chat sets its width) and `html_preview {html, width?, theme?}` (renders an HTML page headlessly and returns a PNG, its height and console errors, to check a page before publishing it).
+- **What the Bot can do**: `ui_render {title, spec, data?}`, `ui_edit {id, baseVersion, ops}`, `ui_read {id}`, `ui_list`, `ui_set_data {id, data}` (refresh a dashboard without redrawing) `ui_components` (the parts and functions reference) `html_render {title, html}` (canvas plugin: publishes a self-contained HTML page above the reply as a sandboxed canvas; pictures from the Bot's files are embedded, 25 MiB cap; the card has zoom and full screen, and the Canvas setting "Page width in chat" sets its width) and `html_preview {html, width?, theme?}` (renders an HTML page headlessly and returns a PNG, its height and console errors, to check a page before publishing it).
 
 ## Triggers, watches and phone notifications
 
@@ -390,14 +388,14 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 **Where to manage them**: Routines page, or a Bot's Details tab. Each routine can Run now, Pause or Resume, and be deleted. "Add routine" lets you make one yourself; asking the Bot in chat works too, and shows an approval card first.
 
 **Webhooks**
-1. Turn on "Allow incoming webhooks" in Settings (General). It is off by default because it is the one way in from outside.
+1. Turn on "Let other apps start routines" in Settings > Advanced. It is off by default because it is the one way in from outside.
 2. Create a webhook routine. In its row, Reveal shows the secret address and Copy copies it. Regenerate swaps in a new secret and kills the old address.
 3. Send a POST to that address. You get a quick "accepted" answer and the Bot runs in the background. A wrong address or secret always answers "not found".
-4. Your server has to be reachable from the internet for outside senders (a Remote server, reverse proxy or tunnel). Boathouse does not set that up. Anyone with the address can wake the Bot, and web proxy logs may show it, so regenerate it if it leaks.
+4. Your server has to be reachable from the internet for outside senders (a Remote server, reverse proxy or tunnel). Tabs does not set that up. Anyone with the address can wake the Bot, and web proxy logs may show it, so regenerate it if it leaks.
 
 What a webhook sends is treated as untrusted data, never as instructions. A webhook-run Bot cannot send email, spend money or push to your phone unattended without your approval.
 
-**Phone notifications (Apps > Phone notifications)**
+**Phone notifications (Settings > Connections > Phone alerts)**
 1. Install the free ntfy app (App Store or Google Play). No account.
 2. Generate a private topic and subscribe to it in ntfy. The topic is shown once, then only masked. You can use your own topic or a self-hosted server instead.
 3. Press Send test.
@@ -406,39 +404,19 @@ Bots send short headlines only ("Mom emailed"): ntfy topics are not private chan
 
 **Limits worth knowing**: one run at a time per routine (events that arrive meanwhile are dropped, not queued); at most 30 runs an hour per routine; webhooks accept up to 64 KB; the Bot sees at most 8 KB of an incoming payload.
 
-## Agent inbox
-
-The bell at the top of the left rail opens the Agent inbox: everything any Bot left for you, in one place, with an unread count.
-
-- **Needs you:** approvals, questions (ask_owner cards, suggestions) and held sends. **Results:** routine reports. **Files:** files a Bot made for you.
-- Filter by Bot, and by crew once you have crews. Archive a row, or "Mark all read".
-- **Inline buttons only where safe.** Low-risk approvals (the Bot's own box, writes, subagents, automations) get Approve / Deny; questions get their answer buttons; a held email gets Cancel send; a suggestion gets Dismiss. Approving through the inbox goes through the same approval path as the chat card (same checks and audit).
-- **Everything else opens the card in its chat:** anything on your Mac, outbound sends, vault use, strict approvals and Touch ID approvals. The server refuses an inline approve for those even if asked.
-- Resolve a card anywhere (chat, inbox, phone) and the row disappears everywhere. Rows also vanish when the request expires, is cancelled or the Bot is steered away.
-- Phone notifications from routine reports link to the inbox item (`boathouse://inbox/<id>`).
-- For plugin authors (Dev mode, Plugins): publish with `ctx.inbox.publish({...})`, retract with `ctx.inbox.retract(id)`, and handle inline buttons with the manifest hook `inbox.act`. Bot-to-Bot messages that cc you and the main Bot's "waiting on you" items post the same way.
-
 ## Welcome tour
 
-On a brand-new install (no shared owner memory, only the Boathouse Bot, no conversation yet) Boathouse opens a five-step welcome tour. Every step can be skipped with the close button or Esc, and skipping marks the tour done for good.
-
-1. Welcome: the Boathouse mark gliding on water and a Get started button.
-2. About you: your name, where you are based and what you do (all optional). These are saved as lines in the shared owner memory, so every Bot knows them. Change or delete them any time in Memory.
-3. Another Bot: name, one of eight colors and a one-line job (becomes the Bot's instructions as "Your job: ..."). Leave the name blank to skip.
-4. Connect apps: optional cards for apps you have not connected yet (Google today; iMessage is coming soon). Connect opens the Apps page on that app, and a "Continue welcome tour" pill brings you back.
-5. Try it: three read-only example prompts. Clicking one sends it to your new Bot (or Boathouse) and closes the tour.
-
-To run it again: Settings, General, Welcome tour, Replay. Replaying prefills your answers and never deletes anything.
+On a new install Tabs opens a setup page. The one thing it asks for is an agent: sign in to a Claude or ChatGPT plan, or set up a coding agent (or start without one). Look, browser import, apps, phone, sync and your first Bot are optional. Run it again from Settings > General > Run setup again.
 
 ## The Bot's computer and delivering files
 
 Each Bot has its own Linux computer (a Docker container). Files it makes there are invisible to you until it hands them over.
 
 - **deliver**: the Bot calls `deliver` with paths from its computer. Text files (md, txt, csv, json, up to 1 MB) become versioned Bot files; PDF, DOCX, XLSX and images keep their original so the usual viewers work; anything else (zip, pptx, html, svg, ...) is kept as a file with no preview. Folders and many files can be packed into one zip. Delivering the same name again replaces the file (a new version for text).
-- **The Delivered card**: appears in the chat and lists each file with its name, size and type. **Open** shows it in the side panel viewer, **Save as…** opens the Mac save dialog, **Reveal** shows it in Finder (the first time, Boathouse puts a copy under its own Delivered folder; after Save as, it reveals your saved copy). The app never lets a page choose a path: you pick it in the dialog.
+- **The Delivered card**: appears in the chat and lists each file with its name, size and type. **Open** shows it in the side panel viewer, **Save as…** opens the Mac save dialog, **Reveal** shows it in Finder (the first time, Tabs puts a copy under its own Delivered folder; after Save as, it reveals your saved copy). The app never lets a page choose a path: you pick it in the dialog.
 - **Limits and safety**: only files under the Bot's home (/home/box) and /tmp can be delivered; symlinks (and files behind one) are refused; 100 MB per file, 500 MB per delivery. A file delivered in a turn that read untrusted content (web, email) keeps that source, so reading it later taints the turn like any other sourced file.
 - **New-files card**: when a turn ends and the Bot made documents or media (pdf, docx, xlsx, csv, md, png, jpg, svg, html, zip, pptx) but did not deliver them, a quiet card offers them: **Deliver all**, **Pick…** or **Dismiss**. Other new files (scripts, data) are offered only when the Bot's closing message sounds like a hand-over. Dotfiles, caches, node_modules, .git and files over 100 MB are ignored. It is one `find` run in the computer after the turn; there is no background watcher.
-- **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. A file the Bot already saved under `/home/box/files` is in the Bot's folder, so delivering it just marks it delivered where it is; nothing is copied or stored twice (PDF, DOCX, XLSX and images also keep a copy for the viewers). Anything from elsewhere in the computer is copied into the folder as before. In Dev mode, Settings > Computers shows each Bot's computer.
+- **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. A file the Bot already saved under `/home/box/files` is in the Bot's folder, so delivering it just marks it delivered where it is; nothing is copied or stored twice (PDF, DOCX, XLSX and images also keep a copy for the viewers). Anything from elsewhere in the computer is copied into the folder as before. In Dev mode, Settings > Engines & Macs shows each Bot's computer.
 - Code mode (when installed) can call `deliver` like any other tool.
 - **PowerPoint decks**: every Bot can make and edit .pptx decks (part of Core's Generative UI section; decks are no longer a separate plugin) with the deck tools (deck_build, deck_check, deck_render, deck_view; the pptx, pptx-edit and pptx-research-talk skills), in a private no-network sandbox, no computer needed. Every slide is rendered to an image and a checker lints the layout (overflow, overlap, small or low-contrast text, stretched pictures, empty placeholders); the Bot looks at the renders and fixes problems before delivering. The finished deck is delivered as a plain file (no preview), so open it in PowerPoint or Keynote.
 - **Python on your files**: every Bot has `python_run`, which runs a Python script in the same private no-network sandbox, no computer needed. It can read the Bot's files and attachments (pass them as `inputs`; they appear in the hidden `.in/` folder), has Pillow, numpy, pandas, matplotlib, pypdf, reportlab, openpyxl, python-docx and the standard library (zip, tar, csv), and cannot install packages or start other programs (a script runs as one process: no subprocess, multiprocessing or shared memory). Whatever it writes lands in the Bot's files under `runs/<job>/`, and the same job name keeps working in the same folder. It needs Python 3.10 or newer on the Mac for the data and plotting libraries; on 3.9 the Office libraries still work.
@@ -447,7 +425,7 @@ Each Bot has its own Linux computer (a Docker container). Files it makes there a
 
 ## Files and viewers
 
-You can attach or upload more than images. Boathouse reads the file for the Bot and shows you the original.
+You can attach or upload more than images. Tabs reads the file for the Bot and shows you the original.
 
 - **What goes in**: PDF, DOCX, XLSX or XLS, CSV, images (PNG, JPEG, GIF, WEBP) and text (MD, TXT, JSON). Older Office files (.doc, .ppt, .pptx), Pages and Numbers are not supported; you get a message naming what is.
 - **In the composer**: paste, drop, or use the "+" button. Each file becomes a chip with its name, size and upload progress; Send waits until every chip is done. Remove a chip with its x. There is no limit on how many files or how big; a wrong type shows a clear message under the chips, and a nearly full disk is the only thing that stops an upload.
@@ -478,21 +456,21 @@ Chromium runs inside the Bot's computer (`box-browser`, profile on the Bot's vol
 A Bot's computer has its own browser, and it is signed in to nothing. In Dev mode, the Bot's Computer tab has **Import from Chrome…**, which copies the logins of sites you choose from Chrome on your Mac into that Bot's browser only.
 
 - **Pick, then review.** Choose the Chrome profile (a select, shown when there is more than one), then add sites from a searchable list of the sites Chrome has cookies for. Review shows exactly what will be copied: each site, how many cookies, and (in Dev mode) the cookie hosts. Nothing is copied until you press Import on that step.
-- **The macOS prompt.** The dialog explains it first: macOS asks to let Boathouse read "Chrome Safe Storage", which is Chrome's key for unlocking its cookies. Click Allow. Boathouse uses the key once, only for the sites you chose, and does not keep it. Every import and every Re-import asks again.
-- **Cookies only.** No passwords, history, autofill or other data. Cookies are decrypted on your Mac by the Boathouse desktop app's helper, sent over the existing connection to the server, put straight into the Bot's browser profile (`/home/box/.chrome-profile` in its computer) and dropped. They are never shown, logged, audited, stored in the database or sent to the AI model. The audit log (`chrome_import`) records site names and counts only. The helper reads a temporary copy of Chrome's cookie file and deletes it right away; it never opens your real profile for writing.
+- **The macOS prompt.** The dialog explains it first: macOS asks to let Tabs read "Chrome Safe Storage", which is Chrome's key for unlocking its cookies. Click Allow. Tabs uses the key once, only for the sites you chose, and does not keep it. Every import and every Re-import asks again.
+- **Cookies only.** No passwords, history, autofill or other data. Cookies are decrypted on your Mac by the Tabs desktop app's helper, sent over the existing connection to the server, put straight into the Bot's browser profile (`/home/box/.chrome-profile` in its computer) and dropped. They are never shown, logged, audited, stored in the database or sent to the AI model. The audit log (`chrome_import`) records site names and counts only. The helper reads a temporary copy of Chrome's cookie file and deletes it right away; it never opens your real profile for writing.
 - **Per Bot.** Imported logins live in that Bot's browser only. Revoke removes one site's cookies (and any cookies the Bot's browsing added on it); **Forget imported sessions** removes all of that Bot's. If the Bot's computer is asleep, removal waits and finishes when its browser next starts ("Will be removed when the Bot's computer starts"). Resetting the Bot's computer wipes its browser profile, so the logins go with it; the list then says "Not in the Bot's browser any more" and Re-import puts them back. Deleting the Bot removes its computer and the list.
 - **Re-import** replaces a site's cookies (a stale one is overwritten, one Chrome no longer has is removed).
 - **The Bot acts as you.** The Bot sees only the site names ("You are signed in as the owner on: github.com"), never a cookie. Pages it opens are untrusted content as usual. While a Bot has imported logins, everything it does on its screen and every shell command it runs asks you first: the first import switches that Bot's "Operate the Bot's screen" and shell approvals to Ask if they were on Always allow or Auto-review (you can turn either back off per Bot). The browser runs as a separate user in the Bot's computer, so the Bot's shell, files and deliveries cannot read the saved logins or reach the browser's DevTools; the Bot can still use the sites through its screen, which is why you should only choose sites you would let it use. This needs the current screen image; a computer on the older image is replaced (its files kept) once it is idle. In the new image the Bot's commands run as an unprivileged user without sudo, so `apt install` no longer works there.
-- **Platforms.** macOS and Chrome only for now; other computers show "Not available yet". Firefox, Safari, Edge, Brave and Arc are not supported. It needs the Boathouse desktop app running on the Mac and the Bot's screen.
+- **Platforms.** macOS and Chrome only for now; other computers show "Not available yet". Firefox, Safari, Edge, Brave and Arc are not supported. It needs the Tabs desktop app running on the Mac and the Bot's screen.
 - **For plugin authors.** The `chromeimport` plugin has no tools (the Bot cannot start or read an import). The Mac side is the `browser-logins` slot (agent side, macOS only; provider `chrome-macos`); the Bot's browser is reached through `browserFor` (see The box browser). Daemon: `packages/daemon/src/chrome.ts` is the only code that touches Chrome's cookie database and the Keychain.
 
 ## The mark in motion
 
-The Boathouse mark has a few signature moves, all plain SVG with CSS transform and opacity (no extra libraries):
+The Tabs mark has a few signature moves, all plain SVG with CSS transform and opacity (no extra libraries):
 
 - **Launch.** While the app connects to its server, the mark rows in (catch, drive, finish, recovery, about 1.2 seconds) and settles. If connecting takes longer it fades and rows in again, gently. When the app is ready the splash cross-fades into it.
 - **Hover.** In the rail the mark is still; hover it and it takes one small dip.
-- **On water.** Empty states (no Bots, a new chat with Boathouse, an empty Library) and the welcome tour show the mark gliding on slow water with a lazy ripple.
+- **On water.** Empty states (no Bots, a new chat with Tabs, an empty Library) and the welcome tour show the mark gliding on slow water with a lazy ripple.
 - **Status.** Thinking, working and waiting keep their own moves.
 
 With "reduce motion" turned on in your system, every one of these is a still frame.
@@ -524,22 +502,22 @@ A crew is a group-chat room: you and several Bots in one chat, with a shared bri
 
 - **ask_bot**: a Bot asks another Bot a question and waits. The other Bot answers privately with its own persona, memory and tools, and cannot ask further Bots. In the chat it is a collapsible "Asked Budget" card that shows Budget's live status, the question, the answer, Budget's tool calls, and a read-only view of the private session. `task` with an agent is the old name and still works.
 - **message_bot**: a Bot posts a message into another Bot's chat or a crew thread without waiting. The receiver sees it as a message "from Planner" (it is a colleague's request, never an instruction from you), is woken to handle it, and the rail shows an unread dot. With replyTo the answer comes back to the sender: as a new message that wakes it, or (the main Bot's routing) as the other Bot's own bubble in the sender's chat. The sender sees an outgoing card "Planner messaged Budget" with live status: Delivered, Budget is thinking, Replied, with the reply threaded under it.
-- **Safety**: a message from a Bot runs the receiver with the same approvals, outbound holds and vault rules as any turn (anything unattended asks you or is denied); if the sender had read untrusted content, the receiving turn starts tainted too. Chains stop after 3 hops; each Bot may send 10 Bot messages per 10 minutes and Boathouse carries 30 per hour. The card's menu can mute a pair or pause a Bot's outgoing messages. Routines and quiet runs can use message_bot to hand off ("Mail found an invoice, message Budget").
+- **Safety**: a message from a Bot runs the receiver with the same approvals, outbound holds and vault rules as any turn (anything unattended asks you or is denied); if the sender had read untrusted content, the receiving turn starts tainted too. Chains stop after 3 hops; each Bot may send 10 Bot messages per 10 minutes and Tabs carries 30 per hour. The card's menu can mute a pair or pause a Bot's outgoing messages. Routines and quiet runs can use message_bot to hand off ("Mail found an invoice, message Budget").
 - **Where to see it all**: every Bot-to-Bot message is in the target chat and in the audit log. A crew's Activity tab lists the messages that involve its members, and Activity (under Settings) lists all of them, with a filter by Bot.
 
 ## The main Bot is the front door
 
-The Boathouse agent answers you itself or routes to the Bot or crew that fits best, deciding from each Bot's role line (the first line of its instructions) and what it can use. Routing shows as a small "-> Asked Budget" card with an Open chat button, and Budget's reply appears in the main chat as Budget's own message. Say "you do it" or "ask Mail instead" to override, or open that Bot's chat to talk to it directly. Dev mode > Crew > Concierge routing: Off, Suggest only (each route asks you first) or Auto (default).
+The Tabs agent answers you itself or routes to the Bot or crew that fits best, deciding from each Bot's role line (the first line of its instructions) and what it can use. Routing shows as a small "-> Asked Budget" card with an Open chat button, and Budget's reply appears in the main chat as Budget's own message. Say "you do it" or "ask Mail instead" to override, or open that Bot's chat to talk to it directly. Dev mode > Crew > Concierge routing: Off, Suggest only (each route asks you first) or Auto (default).
 
 ## The rail: Pinned, Crews, Recent, Bench
 
-The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent, and the Bench. The Bench is one collapsed row for Bots you have not used in 30 days (and archived Bots). Open it to see them, each with Archive, Merge into... and Bring back. A Bot comes back off the Bench the moment you use it. Archive keeps all of the Bot's data, hides it from the rail and from the default Cmd+N results, and stops its routines (it lists them first and asks you to confirm; Bring back resumes them). Merge into... moves a Bot's files, routines, memories and crew seats into another Bot and archives it; its chat history stays. Which rail groups are collapsed is saved on this device.
+The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent, and the Bench. The Bench is one collapsed row for Bots you have not used in 30 days (and archived Bots). Open it to see them, each with Archive, Merge into... and Bring back. A Bot comes back off the Bench the moment you use it. Archive keeps all of the Bot's data, hides it from the rail and from the default Cmd+K results, and stops its routines (it lists them first and asks you to confirm; Bring back resumes them). Merge into... moves a Bot's files, routines, memories and crew seats into another Bot and archives it; its chat history stays. Which rail groups are collapsed is saved on this device.
 
 ## Rail tips
 
-- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), New chat, Edit, Mark as unread, Copy ID, Archive, Hide from sidebar. A hidden Bot is still in Cmd+N when you type its name; open it and its menu says Show in sidebar.
+- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), Start fresh, Bot settings, Mark as unread, Archive, Hide from sidebar. A hidden Bot is still in Cmd+K when you type its name; open it and its menu says Show in sidebar.
 
-The header no longer has New chat and Edit buttons: use the right-click menu, New thread with the Bot in Cmd+N (type new), or the Edit command in Cmd+N (type >).
+The header no longer has New chat and Edit buttons: use the right-click menu, New thread with the Bot in Cmd+K (type new), or the Edit command in Cmd+K (type >).
 
 ## Editing a file with the Bot
 
@@ -556,12 +534,12 @@ Press Edit on a text or markdown file.
 
 ## Meetings
 
-Boathouse can listen to a call, let you type rough notes, and then write enhanced notes: your lines kept word for word, detail filled in from what was said, then Decisions and Action items. The result is a Bot file in the Library (it opens beside the chat and keeps versions).
+Tabs can listen to a call, let you type rough notes, and then write enhanced notes: your lines kept word for word, detail filled in from what was said, then Decisions and Action items. The result is a Bot file in the Library (it opens beside the chat and keeps versions).
 
-- **Start**: the Meetings card on the Apps page, `/meeting`, or the banner that appears a couple of minutes before a Google Calendar meeting with other people. The banner only offers; nothing records until you click Start. You pick the Bot that owns the notes (default Main) and a title.
-- **Needs**: the Meetings plugin on (Settings > Plugins) and a transcription engine, chosen in Settings: local whisper.cpp by default (no key needed) or OpenAI if you pick it. Without one Start is disabled and says so.
+- **Start**: Meetings in Settings > Connections, `/meeting`, or the banner that appears a couple of minutes before a Google Calendar meeting with other people. The banner only offers; nothing records until you click Start. You pick the Bot that owns the notes (default Main) and a title.
+- **Needs**: the Meetings plugin on (Settings > Connections) and a transcription engine, chosen in Settings: local whisper.cpp by default (no key needed) or OpenAI if you pick it. Without one Start is disabled and says so.
 - **What is recorded**: your microphone ("Me") and, where possible, the computer's audio ("Them"). Each is its own track, so there is no voice guessing. Audio goes to the transcription engine and is kept only in memory; it is not saved to disk.
-- **System audio source** (Start dialog, Auto by default; Dev mode shows the details): on a Mac, Boathouse runs a small built-in helper (ScreenCaptureKit) that needs the Screen Recording permission in System Settings, Privacy & Security. Other choices: a virtual audio device you installed and routed your output through (BlackHole, Loopback), or microphone only. Windows (loopback) and Linux (PipeWire) are listed but not built yet. Microphone only means others are heard only if your speakers are audible to the mic.
+- **System audio source** (Start dialog, Auto by default; Dev mode shows the details): on a Mac, Tabs runs a small built-in helper (ScreenCaptureKit) that needs the Screen Recording permission in System Settings, Privacy & Security. Other choices: a virtual audio device you installed and routed your output through (BlackHole, Loopback), or microphone only. Windows (loopback) and Linux (PipeWire) are listed but not built yet. Microphone only means others are heard only if your speakers are audible to the mic.
 - **While recording**: a banner at the top of the main pane shows "Recording 12:03" with Open and Stop buttons. Type notes in the meeting page; they save as you go. A Live transcript drawer fills about every 30 seconds. Stop ends it and writes the notes; Regenerate rewrites them after you edit.
 - **Consent**: tell the people on the call you are recording and transcribing; the law in many places requires everyone's consent. The first Start shows a reminder with a line you can copy.
 - **The Bot can use it**: it can list your meetings, read the notes, and fetch the transcript for exact quotes, then draft a follow-up or add tasks with the tools it already has. Reading a transcript counts as untrusted content (it is other people's speech), so sending anything afterwards asks you first. A Bot cannot start or stop a recording.

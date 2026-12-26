@@ -1,0 +1,22 @@
+# Automations and workflows
+
+[Guide](README.md) · Previous: [the Bot's computer](computer.md) · Next: [Library](library.md)
+
+## Routines
+
+Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > Advanced > Let other apps start routines**) or on an app event such as new mail. A **reminder** just sends your text at the time.
+
+A routine only speaks up when there is something to say. A read-only run that fails is retried after 1, 5 and 15 minutes; a run skipped because your plan ran out runs when it resets. Each routine shows what it used.
+
+## Watches, check-ins and heartbeat
+
+A **watch** wakes a Bot only when something really changes. **Check-ins** (off by default) read your mail, calendar and tasks every few hours and tell you what needs you. **Heartbeat** lets one Bot look in on its own, within active hours. All are in Bot settings.
+
+<!-- check: quiet hours have a control in Settings (changed by another worker) -->
+**Quiet hours** have a control in Settings. They hold back phone alerts until they end, except the ones that wait on you.
+
+## Workflows
+
+For longer jobs with saved steps. Turn on **Settings > Labs > Workflows**, then run a definition with JSON input. Triggers for a schedule, webhook, issues and pull requests are each off until you turn them on. Runs pause while workflows are off. A workflow file runs on your computer with the same reach as the app, so only use ones you wrote or read.
+
+`tabs workflow` lists, shows and signals runs; starting one is done in the app.
