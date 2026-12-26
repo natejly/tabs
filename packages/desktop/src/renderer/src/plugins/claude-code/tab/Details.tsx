@@ -306,7 +306,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
                 <li key={x.id ?? x.title} className="dp-split" data-testid="dp-helper">
                   <Button variant="ghost" className="dp-row" disabled={!x.id} title={t('Open in new tab')} onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) }}>
                     <span className={`cs-dot ${x.live ? 'running' : 'ended'}`} data-testid="dp-helper-dot" aria-label={x.live ? t('Working') : t('Not running')} />
-                    <span className="dp-label truncate">{x.title}</span><span className="dp-count">{[x.engine && engineLabel({ engine: x.engine }), x.phase].filter(Boolean).join(' · ')}</span>
+                    <span className="dp-label truncate">{x.title}</span><span className="dp-count">{[x.engine && engineLabel({ engine: x.engine }), x.phase === 'needs_you' ? t('Needs you') : x.phase].filter(Boolean).join(' · ')}</span>
                   </Button>
                   {x.live && x.id && <Button variant="ghost" className="dp-chev" icon="stop" aria-label={`Stop ${x.title}`} title={t('Stop')} disabled={busy === `stop-${x.id}`} onClick={() => void stopHelper(x.id!)} />}
                 </li>

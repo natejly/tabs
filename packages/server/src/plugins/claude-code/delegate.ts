@@ -294,6 +294,22 @@ async function attempt(ctx: Ctx, c: Rec): Promise<{ outcome: string; agent?: str
   } catch (e) { return done(errMsg(e).slice(0, 120), true) }
 }
 
+const asked = new Set<string>()
+/** A helper stopped on a question: its parent hears once, so it does not sit waiting for a result that cannot come yet. Only the owner answers (the card is in the parent's tab). */
+function askedParent(ctx: Ctx, c: Rec, entryId: string): void {
+  const key = `${c.id}:${entryId}`
+  if (asked.has(key)) return
+  asked.add(key)
+  const question = redactSecrets(c.waiting?.title ?? '').slice(0, 300)
+  queueMicrotask(() => void (async () => {
+    const p = liveRec(ctx, c.delegatedBy!) ?? sessions(ctx).get(c.delegatedBy!)
+    if (!p || p.discardedAt || p.continuedOn || p.state === 'stopped') return
+    const text = [`Delegated task ${c.id} "${flat(c.title, 120)}" is waiting on a question only the owner can answer. They see it in this conversation. Do not answer or choose for them: carry on with other work or end your turn, and the result comes back when the helper finishes.`, UNTRUSTED_NOTE, untrusted(c.id, question)].join('\n')
+    if (liveRec(ctx, p.id)) await steer(ctx, p.id, text, 'next', undefined, undefined, { from: 'system' })
+    else if (p.state === 'idle') await resume(ctx, p.id, text, undefined, undefined, { from: 'system' })
+  })().catch(() => {}))
+}
+
 const delivering = new Set<string>()
 const retrying = new Map<string, NodeJS.Timeout>()
 /** Settle a wake the child owes its parent: try now; on a refusal keep it owed (`wakeOwed` on the child's record, so a restart keeps it too) and try again in WAKE.retryMs. Settled (taskWoke) only once delivered or the parent is gone, so it goes out once. */
@@ -338,6 +354,7 @@ export async function stopHelpers(ctx: Ctx, id: string, seen = new Set([id])): P
 /** Called on every save (save.ts): arms a child while it runs, and once its run is over owes its parent a wake (deliver). A helper whose turn ended in an error stays open and idle: it is over too, so it is closed here (frees its live slot) and the save of that close owes the wake. */
 export function noteChild(ctx: Ctx, s: Rec): void {
   if (!s.delegatedBy || quiet.has(s.id)) return
+  if (s.waiting?.kind === 'question' && s.waiting.entryId) askedParent(ctx, s, s.waiting.entryId)
   const a = armed.get(ctx) ?? (armed.set(ctx, new Set()), armed.get(ctx)!)
   if (s.phase === 'running' || s.live) {
     a.add(s.id); delete s.taskWoke; delete s.wakeOwed

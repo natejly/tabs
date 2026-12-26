@@ -8,7 +8,7 @@ import { engineFor } from './engines.js'
 import { liveRec, note, create } from './runner.js'
 import { usage } from './scratch.js'
 import { deleteScratch, scratchSession, turnIntoProject } from './scratchops.js'
-import { sessions } from './store.js'
+import { sessions, config } from './store.js'
 
 const Start = z.object({ prompt: z.string().trim().min(1).max(50_000), engine: z.enum(CODE_ENGINES).optional(), model: z.string().max(120).optional(), title: z.string().trim().max(200).optional() })
 const Project = z.object({ path: z.string().min(1).max(1000), label: z.string().trim().min(1).max(80).optional() })
@@ -31,7 +31,7 @@ export function scratchRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Start)
     if (b.engine && b.engine !== 'claude-code') { const e = engineFor({ engine: b.engine }); if (!e) throw new HttpError(409, `The ${b.engine} engine is not available.`); e.admit(ctx) }
     const host = ctx.agents.ensureMain() // approval cards need an owning Bot chat, as for any owner start
-    const r = await create(ctx, { agentId: host.id, ...(b.engine ? { engine: b.engine } : {}), source: 'user', origin: 'user', repoId: SCRATCH_REPO, scratch: true, prompt: b.prompt, ...(b.title ? { title: b.title } : {}), ...(b.model && b.model !== 'default' ? { model: b.model } : {}) })
+    const r = await create(ctx, { agentId: host.id, ...(b.engine ? { engine: b.engine } : {}), source: 'user', origin: 'user', repoId: SCRATCH_REPO, scratch: true, prompt: b.prompt, ...(config(ctx).defaultMode && engineFor({ engine: b.engine })?.enforcesAsk !== false ? { startMode: config(ctx).defaultMode } : {}), ...(b.title ? { title: b.title } : {}), ...(b.model && b.model !== 'default' ? { model: b.model } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions and try again.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     note(ctx, rec, `Owner: ${b.prompt}`, { from: 'owner' })

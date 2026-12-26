@@ -1,6 +1,6 @@
 import { treeMentions } from './filesTree'
 import { askSide } from './SideChat'
-import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE, decidesSentence, permissionLabel, permissionOf, engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -10,7 +10,9 @@ import { primeStartBox } from '../../../components/NewTabCoding'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
-import { codeModeEntries, MODE_LABEL, modeOf, modePatch, updateAgentOptimistic, type ComposerMode } from '../../../lib/composerMode'
+import { codeModeEntries, modeOf } from '../../../lib/composerMode'
+import { ccModeOf } from './claude'
+import { useCodeConfig } from '../../coding/hooks'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { DictateStatus, useDictateInsert, useDictationOn } from '../../../components/DictateButton'
@@ -44,39 +46,44 @@ import { ComposerContext, useEngineFast, useSessionContext, useWidth } from './C
 import { compactComposer, contextStripShows, workspaceLabel } from './composerLayout'
 import { t } from '../../../../../shared/i18n'
 
-/** The permission step of a session: its own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). The chip stays visible at narrow widths. */
+/** The session's own permission mode, as the Permissions menu shows it: what the session really runs at, whatever set it (its pick, its Bot, Claude Code's own mode). */
 function usePermission(s: CodeSession) {
-  const { agents, settings, refreshAgents, patchAgent } = useApp()
+  const { agents, settings } = useApp()
+  const { config } = useCodeConfig()
   const [err, setErr] = useState<string | null>(null)
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   const me = agents.find((a) => a.id === s.agentId)
-  const own = picked ?? s.startMode // an owner-started session carries the mode picked on the New tab: the chip is about this session, not the home Bot
-  const mode: ComposerMode = own ?? modeOf(me, settings.autonomy)
-  const label = MODE_LABEL[mode] // the chat composer's words (Ask first / Auto / Act on its own), on both chips
-  const pick = async (m: ComposerMode) => {
-    if (m === mode) return
-    if (!(await confirmCodeMode(mode, m))) return
+  const botSkip = !!me?.skipPermissions
+  const own = picked ?? s.startMode
+  const base: CodeMode = own ?? modeOf(me, settings.autonomy)
+  const cc = picked ? 'default' : ccModeOf(s) // Claude Code's own mode, set by an older session or a start option
+  const edits = base === 'ask' && (cc === 'acceptEdits' || (!own && !!s.branch && (config?.permissions?.mode ?? 'auto') === 'auto'))
+  const mode: CodeMode = botSkip || cc === CODE_BYPASS_MODE ? 'skip' : edits ? 'edits' : base
+  const pick = async (m: CodeMode) => {
+    if (m === permissionOf(mode)) return
+    if (!(await confirmCodeMode(mode, m, config?.defaultMode === 'skip'))) return
     try {
-      if (own) setPicked((await tabApi.setMode(s.id, m)).startMode)
-      else await updateAgentOptimistic(me, s.agentId, modePatch(m), { patchAgent, update: api.updateAgent, refresh: refreshAgents })
+      setPicked((await tabApi.setMode(s.id, m)).startMode)
+      emit('code:update', { sessionId: s.id })
       setErr(null)
     } catch (e) { setErr(errText(e)) }
   }
-  const items = codeModeEntries(mode, (m) => void pick(m), !!own) // a session that follows its Bot has no Skip of its own: that switch is the Bot's
-  return { mode, label, err, items }
+  const items = codeModeEntries(mode, (m) => void pick(m), { botSkip, botStarted: s.origin !== 'user' })
+  return { mode, label: permissionLabel(mode), err, items }
 }
 
 /** Permission chip. An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
 function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
   const btn = useRef<HTMLButtonElement>(null)
   const { mode, label, err, items } = usePermission(s)
-  if (!enforcesAsk(s)) return <Tip label={t('This agent decides what to ask. Tabs cannot make it ask first.')}><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label={t('Agent decides what to ask')}>{t('Agent decides')}</Button></Tip>
+  if (!enforcesAsk(s)) return <Tip label={decidesSentence(engineLabel(s))}><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label={t('Agent decides what to ask')}>{t('Agent decides')}</Button></Tip>
+  const full = mode === 'skip'
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm cshell-txt cshell-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{mode === 'skip' && <span className="ct-perm-short">{t('Skip')}</span>}</Button>
+      <Button ref={btn} variant="ghost" size="sm" icon={full ? 'warn' : undefined} className={`ct-perm cshell-txt cshell-perm${full ? ' full' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{full && <span className="ct-perm-short">{t('Full')}</span>}</Button>
       {err && <span className="error-text ct-err truncate">{err}</span>}
-      {open && <Menu anchor={btn} side="top" align="start" label={t('Permission')} items={items} onClose={() => setOpen(false)} />}
+      {open && <Menu anchor={btn} side="top" align="start" label={t('Permissions')} items={items} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -355,7 +362,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     >
       <ComposerField
         ref={area} rich={useApp().settings.richComposer === true} surface="coding-composer" pickerOpen={open} dictating={() => dictOn && getDictation().target === dictId} agentId={s.agentId} ariaLabel="Message to the session" editing={editing !== null} value={text} maxLength={50_000}
-        placeholder={limit ? t('Queue a message for when the limit lifts') : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
+        placeholder={s.waiting?.kind === 'approval' && s.waiting.toolName !== 'ExitPlanMode' ? t('Enter declines and replies') : limit ? t('Queue a message for when the limit lifts') : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
         onCaret={setCaret}
         onPaste={(e) => { const chat = chatLinkId(e.clipboardData.getData('text/plain')); if (chat) { e.preventDefault(); void tabApi.files(s.id, '', chat).then((r) => { const o = r.sessions?.[0]; if (o) mentionSession(o.id, o.title); else att.setNotice('No session of this repo for that chat link.') }).catch((er) => att.setNotice(errText(er))); return } const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
