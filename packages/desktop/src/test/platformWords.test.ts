@@ -9,3 +9,8 @@ test('words and keys that only fit a Mac are reworded elsewhere; a Mac that is r
   assert.equal(otherWords('Press ⌘⇧J or ⌘↵'), 'Press Ctrl+Shift+J or Ctrl+Enter')
   assert.equal(otherWords('Needs another Mac, a Mac mini, or the Mac app.'), 'Needs another Mac, a Mac mini, or the Mac app.')
 })
+
+test('the Finder is named only on a Mac', () => {
+  const pairs = [['Reveal in Finder', 'Show in folder', 'Show in Explorer'], ['Show in Finder', 'Show in folder', 'Show in Explorer'], ['Show the folder in Finder', 'Show the folder', 'Show the folder in Explorer'], ['Show {name} in Finder', 'Show {name} in its folder', 'Show {name} in Explorer']] as const
+  for (const [mac, linux, windows] of pairs) { assert.equal(otherWords(mac, false), linux); assert.equal(otherWords(mac, true), windows) }
+})

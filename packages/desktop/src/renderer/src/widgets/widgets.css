@@ -106,7 +106,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 var(--hairline) var(--border-strong); }
 .cr-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; padding: 4px; border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
 .cr-chip { display: inline-flex; align-items: center; gap: 4px; }
 .cr-chip button { background: none; border: 0; padding: 0 2px; color: var(--text-2); font: inherit; line-height: 1; }
-.cr-add { flex: 1; min-width: 120px; border: 0; background: none; color: var(--text); font: inherit; outline: none; padding: 2px 4px; }
+.cr-chips .cr-add { flex: 1; min-width: 120px; border: 0; background: none; color: var(--text); font: inherit; outline: none; padding: 2px 4px; }
 .cr-chips:focus-within { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .approval-more summary { color: var(--text-3); font-size: var(--t-13); }
 @media (prefers-reduced-motion: reduce) { .cg-ev, .cg-ev * { transition: none; } .cg-scroll { scroll-behavior: auto; } }

@@ -31,9 +31,9 @@
 .bm-bubble-f { display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--t-13); color: var(--text-2); }
 .bm-bubble-act { display: flex; justify-content: flex-end; gap: var(--s-2); }
 
-/* The manager (BookmarkManager.tsx). */
-.bm-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; max-height: 50vh; overflow: auto; }
-.bm-row { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-1); border-radius: var(--radius-sm); }
+/* The manager (BookmarkManager.tsx). Not .plain: Bot messages (styles.css) uses the same two names. */
+.bm-list:not(.plain) { list-style: none; margin: var(--s-3) 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.bm-list:not(.plain) > .bm-row { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-1); border-radius: var(--radius-sm); }
 .bm-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bm-row-sub { font-size: var(--t-13); color: var(--text-3); }
 .bm-tools { display: flex; gap: var(--s-2); align-items: center; }

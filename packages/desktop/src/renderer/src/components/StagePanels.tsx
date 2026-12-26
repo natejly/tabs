@@ -198,7 +198,7 @@ function Fold({ id, title, count, force, children }: { id: string; title: string
   const toggle = () => { const next = !open; setOpen(next); try { localStorage.setItem(FOLDS, JSON.stringify([...openFolds().filter((x) => x !== id), ...(next ? [id] : [])])) } catch { /* private mode */ } }
   return (
     <section className="bd-fold" aria-label={title} data-fold={id}>
-      <button type="button" className="bd-fold-head" aria-expanded={open} onClick={toggle}><span className="grow">{title}</span>{count !== undefined && <span className="hint tnum">{count}</span>}<Icon name="chevron" size={14} /></button>
+      <Button variant="ghost" className="bd-fold-head" aria-expanded={open} onClick={toggle}><span className="grow">{title}</span>{count !== undefined && <span className="hint tnum">{count}</span>}<Icon name="chevron" size={14} /></Button>
       {open && <div className="bd-fold-body">{children}</div>}
     </section>
   )

@@ -170,7 +170,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 
 /* Full: the Stage fills the window. The chat opens from the Bot name in the rail (its pill) as a window that grows from the name, anchored at the Stage's bottom-right, resizable from its left edge (ChatResize). cs-chat is static so the window positions against .cs-body (the Stage's width). */
 .cs-chat.strip { flex: none; width: 0; overflow: visible; position: static; }
-.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; right: calc(var(--s-4) + 48px); bottom: var(--s-4); height: 560px; max-height: calc(100% - 2 * var(--s-4)); width: 380px; max-width: calc(100% - 2 * var(--s-4) - 48px); overflow: hidden; background: var(--bg); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 100% 0; visibility: hidden; } /* hidden at once (entering Full must not flash the docked chat as a window); data-closing keeps it up while the close morph runs (Stage.tsx) */
+.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; right: var(--s-8); bottom: var(--s-4); height: 560px; max-height: calc(100% - 2 * var(--s-4)); width: 380px; max-width: calc(100% - var(--s-4) - var(--s-8)); overflow: hidden; background: var(--bg); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 100% 0; visibility: hidden; } /* hidden at once (entering Full must not flash the docked chat as a window); data-closing keeps it up while the close morph runs (Stage.tsx) */
 .cs-chat.strip .cs-chat-in[data-closing] { visibility: visible; }
 .cs-chat.strip.drawer .cs-chat-in { visibility: visible; transition: none; }
 .cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
@@ -194,8 +194,8 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .stage-toast-face { position: relative; flex: none; display: inline-flex; }
 .stage-toast-dot { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--amber-pin); border: 2px solid var(--surface); box-sizing: content-box; }
 .stage-toast-text { min-width: 0; color: var(--text); font-weight: 600; font-size: var(--t-15); }
-.stage-toast .stage-toast-open { flex: none; height: 36px; padding: 0 18px; border: 0; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-fg); font-weight: 500; }
-.stage-toast .stage-toast-open:hover { background: var(--accent-hover); }
+.stage-toast .stage-toast-open { flex: none; height: 36px; padding: 0 18px; border: 0; border-radius: var(--radius-full); background: var(--accent-fill); color: var(--accent-fill-fg); font-weight: 500; }
+.stage-toast .stage-toast-open:hover { background: var(--accent-fill-hover); }
 
 .chat-stage[data-full] .stage-toast { left: auto; right: var(--s-3); }
 .chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
@@ -249,11 +249,19 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .cs-chat.strip .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }
 
 
-/* Full: a glass tab on the chat's edge (right, or left with the chat there), low in the window: hover brings the chat out, a click toggles the window. Avatar only. */
-.chat-edge { position: absolute; bottom: 96px; right: 0; z-index: 5; width: 40px; height: 72px; padding: 0; display: flex; align-items: center; justify-content: center; border: var(--hairline) solid var(--border-strong); border-right: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); box-shadow: var(--shadow-2); color: var(--text); transition: opacity var(--dur-hover) var(--ease-out), width var(--dur-hover) var(--ease-out); } /* width is fine here: absolutely placed, so only the tab itself lays out */
-.chat-edge:hover, .chat-edge:focus-visible { opacity: 1; width: 46px; }
-.chat-edge[data-open] { opacity: 1; width: 46px; } /* a toggle: it stays while the window is up */
-.chat-stage[data-side='left'] .chat-edge { right: auto; left: 0; border-right: var(--hairline) solid var(--border-strong); border-left: 0; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
+/* Full and a narrow window: the way back to the chat, on the chat's side, low in the window. At rest it is a slim mark in the frame's own margin, which is a little wider while it is there, so it never lies on the page. The pointer or the keyboard brings out the Bot's face; a click toggles the window. */
+.app:not([data-site]) .main:has(.chat-edge) { margin-right: var(--s-4); }
+.app:not([data-site]) .main:has([data-side='left'] > .cs-body > .chat-edge) { margin-right: var(--s-2); margin-left: var(--s-4); }
+.app:not([data-site]):has([data-side='left'] > .cs-body > .chat-edge) .window-row { padding-left: calc(var(--rail-live-w) + var(--s-4)); }
+.chat-edge { position: fixed; bottom: 96px; right: 0; z-index: 5; width: var(--s-4); height: 72px; padding: 0; display: grid; place-items: center; overflow: hidden; border: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); background: none; color: var(--text); -webkit-app-region: no-drag; transition: width var(--dur-hover) var(--ease-out); } /* width is fine here: fixed, so only the tab itself lays out */
+.chat-edge::before { content: ''; position: absolute; width: 5px; height: 48px; border-radius: var(--radius-full); background: var(--bot-strong); }
+.chat-edge > * { opacity: 0; }
+.chat-edge:hover, .chat-edge:focus-visible { width: 46px; border: var(--hairline) solid var(--border-strong); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); box-shadow: var(--shadow-2); }
+.chat-edge:focus-visible { outline-offset: -3px; }
+.chat-edge:hover::before, .chat-edge:focus-visible::before { opacity: 0; }
+.chat-edge:hover > *, .chat-edge:focus-visible > * { opacity: 1; }
+.chat-stage[data-side='left'] .chat-edge { right: auto; left: calc(var(--rail-live-w) + 3px); width: 13px; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; } /* clear of the sidebar's resize line */
+.chat-stage[data-side='left'] .chat-edge:is(:hover, :focus-visible) { width: 46px; }
 /* View source on a file page: the file's text over the page (the page stays loaded underneath, so View page returns to it as it was). */
 .web-source { position: absolute; inset: 0; overflow: auto; background: var(--bg); color: var(--text); z-index: 1; }
 
