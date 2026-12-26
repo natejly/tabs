@@ -46,6 +46,7 @@ import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
 import { sdkCwd } from './runner.js'
+import { answerAside } from './asides.js'
 import { removeTaskRepos } from './taskfolder.js'
 import { dropImages } from './toolimages.js'
 import { dropMedia } from './sendmedia.js'
@@ -259,7 +260,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (!b) return c.json(null)
     return c.json(b)
   })
-  // Stop the current turn, keep the session (queued messages go out next). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
+  // Stop the current turn, keep the session (queued messages wait, paused). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
   app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
@@ -271,10 +272,18 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     resumeNow(ctx, get(c.req.param('id')).id)
     return c.json({ ok: true })
   })
-  // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut).
+  // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut). Also Resume for a paused queue.
   app.post('/api/claude-code/sessions/:id/send-held', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     return c.json({ ok: true, ...(await sendHeldNow(ctx, get(c.req.param('id')).id)) })
+  })
+  // Answer or dismiss a question the agent asked without stopping (asides.ts).
+  app.post('/api/claude-code/sessions/:id/aside', async (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    const b = await c.req.json<{ askId?: unknown; answers?: unknown }>().catch(() => ({ askId: undefined, answers: undefined }))
+    if (typeof b.askId !== 'string') throw new HttpError(400, 'Which question?')
+    await answerAside(ctx, get(c.req.param('id')).id, b.askId, Array.isArray(b.answers) ? b.answers.map(String) : undefined)
+    return c.json({ ok: true })
   })
   // Edit or Remove one waiting message (named by the log position of its "(queued)" row). 409 "Already sent" when the session read it meanwhile.
   app.post('/api/claude-code/sessions/:id/queued/:seq', async (c) => {

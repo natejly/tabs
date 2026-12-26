@@ -59,7 +59,7 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
   if (named) extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${named}` }
   const say = b.text.trim() || SEEN
   const cur = liveRec(ctx, s.id) ?? s
-  if (compactOnReturn({ mode: ctx.settings.get().codeIdleCompaction, engine: cur.engine, tokens: cur.context?.tokens, idleSince: cur.state === 'idle' ? idleSinceOf(ctx, s.id) : undefined, now: Date.now() })) { const since = idleSinceOf(ctx, s.id); note(ctx, s, `Compacting the context after ${since ? `${Math.max(1, Math.round((Date.now() - since) / 60_000))} min` : 'a while'} idle`); await steer(ctx, s.id, '/compact', 'next').catch(() => undefined) }
+  if (compactOnReturn({ mode: ctx.settings.get().codeIdleCompaction, engine: cur.engine, tokens: cur.context?.tokens, idleSince: cur.state === 'idle' ? idleSinceOf(ctx, s.id) : undefined, now: Date.now(), ttl: cur.cacheTtlMs })) { const since = idleSinceOf(ctx, s.id); note(ctx, s, `Compacting the context after ${since ? `${Math.max(1, Math.round((Date.now() - since) / 60_000))} min` : 'a while'} idle`); await steer(ctx, s.id, '/compact', 'next').catch(() => undefined) }
   const r = await ownerSend(ctx, s.id, (liveRec(ctx, s.id) ?? s).ultrathink && say !== SEEN && !say.startsWith('/') ? `Ultrathink: ${say}` : say, b.steer === true, extra) // the Ultrathink option: Claude Code reads the word as a request to think harder
   markSent(ctx, items)
   return r

@@ -29,6 +29,7 @@ import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from 
 import { codexSandboxNote } from '../claude-code/sandboxfix.js'
 import { KNOWN_NOTICES } from './notices.js'
 import { capsOf } from '../../providers/caps.js'
+import { addAside, imageRow, isCompact } from './extras.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
 /** Codex's MCP tool approval arrives as a question with this id prefix. */
@@ -109,6 +110,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const meter = new TokenMeter(!!options.resume, () => tid) // a resumed thread's first total holds earlier spend: baseline only
   const turnCfg = new TurnConfig(rec.effort)
   const spawned = new Set<string>() // spawn calls already drawn as a row
+  let streaming = '' // the reply item whose deltas are on the tab's live stream
+  const aside = new Set<string>() // async messages: said beside the turn, never its answer
+  let compacting = false // the owner's /compact is waiting for Codex
+  let compacted = '' // the turn whose compaction already has its row
   let offered: Listed[] = [] // what `model/list` returned, for a mid-session switch
   let billing: 'subscription' | 'api_key' = 'api_key'
   let curModel = rec.model ?? 'codex'
@@ -116,6 +121,14 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>, parent: string | null = null): void => msg({ type: 'assistant', parent_tool_use_id: parent, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
+  const row = (event: object): void => msg({ type: 'tabs_event', event })
+  const stream = (event: Record<string, unknown>): void => msg({ type: 'stream_event', parent_tool_use_id: null, event })
+  const note = (t: string): void => row({ kind: 'note', text: t })
+  function didCompact(turn: unknown): void {
+    if (compacted !== String(turn ?? '')) { compacted = String(turn ?? ''); note('Conversation compacted') }
+    if (compacting && !turnId) { compacting = false; result({ subtype: 'success', empty: true }) } // a Codex that compacts outside a turn: nothing else ends the wait
+  }
+  function offer(id: string, list: Parameters<typeof addAside>[3]): void { const q = addAside(ctx, rec, id, list); if (q) note(`Codex asked, and kept working: ${q}`) }
   const toolResult = (id: string, content: string, isError: boolean): void => msg({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } })
   const result = (o: { subtype: string; error?: string; empty?: boolean }): void => {
     msg({ type: 'result', subtype: o.subtype, is_error: false, ...(o.error ? { errors: [o.error] } : {}), result: lastText, num_turns: o.empty ? 0 : 1, total_cost_usd: 0, duration_ms: Date.now() - turnAt, modelUsage: {}, usage: {} }) // Codex reports tokens, not dollars
@@ -166,7 +179,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       return { answers: ok ? { [String(mcp.id)]: { answers: ['Allow'] } } : {} }
     }
     if (qs.some((q) => q.isSecret)) return { answers: {} }
-    if (p.isBlocking === false) { options.stderr?.('Codex asked a question that does not wait for an answer; it was not shown\n'); return { answers: {} } }
+    if (p.isBlocking === false) { offer(`ask-${String(p.itemId ?? r.id)}`, qs); return { answers: {} } } // answered later as a message
     const seen = new Set<string>()
     const questions = qs.map((q, i) => {
       const options = (q.options ?? []).map((o) => ({ label: String(o.label ?? '').slice(0, 80) })).filter((o) => o.label).slice(0, 4)
@@ -203,6 +216,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   /** Rows for an item. `parent` = the spawn call whose sub-agent made it (null: the session's own). */
   function itemStarted(it: Record<string, any>, parent: string | null): void {
     items.set(it.id, it)
+    if (it.type === 'agentMessage' && it.delivery === 'async') aside.add(it.id)
     if (it.type === 'collabAgentToolCall') return spawnedRow(it, parent)
     if (it.type === 'subAgentActivity') { if (it.kind === 'started') replay(subs.link(String(it.agentThreadId))); return }
     for (const t of toolUse(cwd, it)) assistant({ type: 'tool_use', ...t }, parent)
@@ -220,9 +234,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       const r = spawnResult(it)
       if (it.status !== 'inProgress') toolResult(it.id, r.text, r.isError)
     }
+    else if (it.type === 'agentMessage' && it.delivery === 'async' && it.questions?.length && !parent) offer(it.id, it.questions.map((q: { title?: unknown; options?: unknown }) => ({ question: q.title, options: q.options })))
     else if (it.type === 'agentMessage' && typeof it.text === 'string' && it.text.trim()) {
       if (parent) assistant({ type: 'thinking', thinking: it.text }, parent) // a sub-agent's words: its group's detail, never the session's answer
-      else { lastText = it.text; assistant({ type: 'text', text: it.text }) }
+      else { if (it.delivery !== 'async') lastText = it.text; assistant({ type: 'text', text: it.text }) }
     }
     else if (it.type === 'plan' && !parent && typeof it.text === 'string' && it.text.trim()) { // a proposed plan: the turn ends after it, so the tab's plan card answers with a message
       const id = `plan-${it.id ?? randomUUID()}`
@@ -236,6 +251,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       if (fix && !told) { told = true; assistant({ type: 'text', text: fix }) } // once, in the open: a tool row stays folded
     }
     else if (it.type === 'fileChange') toolUse(cwd, it).forEach((t) => toolResult(t.id, it.status === 'completed' ? 'Applied' : `Not applied (${it.status})`, it.status !== 'completed'))
+    else if (it.type === 'imageGeneration') { const media = imageRow(ctx, rec, it); if (media) row(media); else if (it.failure) note('Codex could not make the image') }
+    else if (it.type === 'contextCompaction' && !parent) didCompact(turnId)
     else if (it.type === 'mcpToolCall' || it.type === 'webSearch') toolResult(it.id, JSON.stringify(it.result ?? it.error ?? ''), !!it.error)
   }
   /** Notifications held for a thread that just got linked to its spawn call. */
@@ -316,12 +333,20 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
       case 'item/commandExecution/outputDelta': if (typeof d.delta === 'string') options.stderr?.(d.delta); break // streams into the session's terminal
       case 'item/completed': itemDone(d.item, null); break
+      case 'item/agentMessage/delta': { // the reply as it is written; the finished item replaces it
+        if (typeof d.delta !== 'string' || aside.has(d.itemId)) break
+        if (d.itemId !== streaming) { streaming = d.itemId; stream({ type: 'message_start' }) }
+        stream({ type: 'content_block_delta', delta: { type: 'text_delta', text: d.delta } })
+        break
+      }
+      case 'thread/compacted': didCompact(d.turnId ?? turnId); break
       case 'error': if (d.willRetry) options.stderr?.(`Codex: ${d.error?.message ?? 'error'}; retrying\n`); break
       case 'turn/completed': {
         const t = d.turn ?? {}
         if (d.turn?.id) finished.add(d.turn.id)
         rec.codexTurns = (rec.codexTurns ?? 0) + 1 // a rewind point remembers this count: rolling back to it drops the turns after
         turnId = ''
+        compacting = false
         ledger()
         // Codex never completes a command the profile blocked: its row would run forever.
         for (const it of items.values()) if (it.type === 'commandExecution' && it.status === 'inProgress') { it.status = 'blocked'; toolResult(it.id, 'Blocked by the sandbox', true) }
@@ -447,6 +472,12 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       if (closed) return
       const g = goalOf(m) // marked by the owner's goal route, never read from the words
       if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
+      if (isCompact(m.message.content)) { // the runner sends it between turns (slashroute.ts isCodexCompact); "Send now" cuts the running one first
+        if (turnId) { const cut = turnId; await interrupt(); for (let n = 0; turnId === cut && n < 50; n++) await new Promise((r) => setTimeout(r, 100)) }
+        compacting = true
+        await rpc.request('thread/compact/start', { threadId: tid }).catch((e) => { compacting = false; note(`Codex could not compact the conversation: ${errMsg(e).slice(0, 200)}`); result({ subtype: 'success', empty: true }) })
+        continue
+      }
       const body = toCodexInput(m.message.content)
       // Plain Enter (priority 'next') while a turn runs folds the words into it with Codex's `turn/steer`: no interrupt, delivered at once (the runner does not hold them). A steer ('now') cuts the running turn,
       // as the Claude CLI does, and its words start the next one: the runner labels the cut turn and waits for that answer. If the interrupt is not confirmed in 5 s, fall back to folding in.
