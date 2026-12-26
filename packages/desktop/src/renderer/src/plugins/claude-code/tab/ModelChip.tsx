@@ -8,6 +8,7 @@ import { tabApi } from './api'
 import { modelLabel } from './labels'
 import { useApp } from '../../../context'
 import { arrangeModels, effortChoices, hasMillion, modelChoices, moveId, useCaps, withContext } from './claude'
+import { modelName } from '../modelNames'
 import { ModelPicker } from './ModelPicker'
 import { providerLocked, type PickerEngine } from './modelPickerModel'
 import { openItem } from '../../../lib/stage'
@@ -54,7 +55,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const own = eng === 'acp' ? s.agentOptions ?? [] : [] // what an ACP agent listed for this session
   const switchable = (CAN_SWITCH.has(eng) || own.length > 0) && !!s.live
   const ownText = own.map((o) => o.values.find((v) => v.id === o.current)?.label).filter(Boolean).join(' · ')
-  const modelText = ownText || modelLabel(model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
+  const modelText = ownText || modelName({ id: eng, label: engineLabel(s) }, model && model !== 'default' ? { id: model, label: modelLabel(model, list) } : undefined)
   const bars = settings.codeEffortDisplay === 'bars'
   const effortText = bars && effort ? effortBars(effort) : EFFORTS.find((e) => e.value === effort)?.label
   const text = [modelText, effortText].filter(Boolean).join(' · ')

@@ -40,6 +40,9 @@
 .ntp-tilewrap:hover .ntp-tile-more, .ntp-tilewrap:focus-within .ntp-tile-more, .ntp-tile-more[aria-expanded='true'] { opacity: 1; }
 @container (max-width: 591px) { .ntp-tilewrap { width: 25%; min-width: 80px; } }
 @container (max-width: 379px) { .ntp-tilewrap { width: 33.33%; } .ntp-box { font-size: var(--t-13); } }
+/* Shortcuts are one row at every width: the tiles narrow instead of wrapping. */
+.ntp-sec[data-id='shortcuts'] .ntp-tiles { flex-wrap: nowrap; }
+.ntp-sec[data-id='shortcuts'] .ntp-tilewrap { flex: 0 1 112px; width: auto; min-width: 0; }
 
 .ntp-row { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--t-15); color: var(--text); }
 .ab-drop .ntp-row { padding: 0 18px; border-radius: 0; }
@@ -55,6 +58,11 @@
 .ntp-alias { flex: none; margin-left: auto; font-size: var(--t-13); color: var(--text-3); white-space: nowrap; }
 .ntp-alias + .ntp-age { margin-left: var(--s-3); }
 .ntp-age { flex: none; margin-left: auto; font-size: var(--t-13); color: var(--text-3); white-space: nowrap; display: inline-flex; align-items: center; }
+/* a session's state, in the colour the sessions list gives it */
+.ntp-age[data-tone='ok'] { color: var(--ok); }
+.ntp-age[data-tone='warn'] { color: var(--warn); }
+.ntp-age[data-tone='bad'] { color: var(--bad, var(--warn)); }
+.ntp-age[data-tone='info'] { color: var(--info, var(--ok)); }
 .ntp-live { width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--ok); }
 .ntp-ent { flex: none; font: inherit; font-size: var(--t-13); color: var(--text-3); background: none; border: 0; padding: 0; }
 .ntp-none { margin: 0; padding: var(--s-2) 18px; color: var(--text-3); font-size: var(--t-13); }

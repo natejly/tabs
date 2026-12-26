@@ -2,12 +2,13 @@ import type { OwnerSite } from '@boathouse/protocol'
 import { sameKey } from '../../../shared/bookmarks'
 import { webTarget } from '../../../shared/webUrl'
 
-/** The New tab's shortcuts (Chrome's): the owner's own first, then the most visited sites, ten at most. Kept per computer, like the rest of the page's choices. */
+/** The New tab's shortcuts (Chrome's): the owner's own first, then the most visited sites, one row of them. Kept per computer, like the rest of the page's choices. */
 export interface Shortcut { title: string; url: string }
 export interface NtpPrefs { mine: Shortcut[]; /** Most visited sites the owner removed (sameKey). */ hidden: string[]; /** Parts of the page that are switched off. */ off: NtpPart[] }
-export type NtpPart = 'sites' | 'running' | 'library' | 'servers'
-export const NTP_PARTS: readonly NtpPart[] = ['sites', 'running', 'library', 'servers']
-export const NTP_MAX = 10 // two rows of five
+export type NtpPart = 'sites' | 'coding' | 'running' | 'library' | 'servers'
+export const NTP_PARTS: readonly NtpPart[] = ['sites', 'coding', 'running', 'library', 'servers']
+export const NTP_SHOW = 5 // one row
+export const NTP_MAX = 10 // kept in storage: shortcuts saved when the page had two rows come back as the first ones are removed
 export const EMPTY_NTP: NtpPrefs = { mine: [], hidden: [], off: [] }
 
 const web = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\//i.test(u)
@@ -26,7 +27,7 @@ export function shortcutSites(p: NtpPrefs, top: OwnerSite[]): (OwnerSite & { min
   const mine = p.mine.map((s) => ({ kind: 'bookmark' as const, title: s.title, url: s.url, at: 0, mine: true as const }))
   const seen = new Set([...mine.map((s) => sameKey(s.url)), ...p.hidden])
   const visited = p.off.includes('sites') ? [] : top.filter((s) => !seen.has(sameKey(s.url)))
-  return [...mine, ...visited].slice(0, NTP_MAX)
+  return [...mine, ...visited].slice(0, NTP_SHOW)
 }
 
 /** What the Add / Edit dialog saves: an address as typed ("github.com") becomes a page address; null when it is not one. */

@@ -137,7 +137,7 @@ test('Coding session: the side panel starts closed, task tools show as the check
     // its own theme: the frame carries that theme's tokens while the app keeps its own
     const frame = page.locator('.ct-frame')
     const appTheme = await page.evaluate(() => document.documentElement.dataset.themeId)
-    await expect(frame).toHaveAttribute('data-theme-id', /^onyx(-dark)?$/) // the Onyx pair until the owner picks
+    await expect(frame).not.toHaveAttribute('data-theme-id', /.+/) // the app's theme until the owner picks
     const other = appTheme === 'solarized-light' ? 'nord' : 'solarized-light'
     await put({ codeTheme: other })
     await expect(frame).toHaveAttribute('data-theme-id', other, { timeout: 15_000 })
@@ -147,5 +147,5 @@ test('Coding session: the side panel starts closed, task tools show as the check
     if (process.env.B3E4_SHOTS) await page.screenshot({ path: `/tmp/b3e4-code-${test.info().project.name}.png` })
     await put({ codeTheme: '' })
     await expect(frame).not.toHaveAttribute('data-theme-id', /.+/, { timeout: 15_000 })
-  } finally { await put({ codeTheme: 'pair:onyx' }) }
+  } finally { await put({ codeTheme: '' }) }
 })

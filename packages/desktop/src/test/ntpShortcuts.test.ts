@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
-import { cleanNtp, dropShortcut, EMPTY_NTP, gridStep, hasShortcut, NTP_MAX, undropShortcut, putShortcut, shortcutOf, shortcutSites, togglePart } from '../renderer/src/lib/ntpShortcuts'
+import { cleanNtp, dropShortcut, EMPTY_NTP, gridStep, hasShortcut, NTP_SHOW, undropShortcut, putShortcut, shortcutOf, shortcutSites, togglePart } from '../renderer/src/lib/ntpShortcuts'
 
 const site = (url: string, title = url): OwnerSite => ({ kind: 'visited', url, title, at: 1 })
 const urls = (p: Parameters<typeof shortcutSites>[0], top: OwnerSite[]) => shortcutSites(p, top).map((s) => s.url)
@@ -9,7 +9,7 @@ const urls = (p: Parameters<typeof shortcutSites>[0], top: OwnerSite[]) => short
 test('own shortcuts lead, then most visited, no site twice, ten at most', () => {
   const p = { ...EMPTY_NTP, mine: [{ title: 'Mail', url: 'https://mail.test/' }] }
   assert.deepEqual(urls(p, [site('https://mail.test/'), site('https://news.test/')]), ['https://mail.test/', 'https://news.test/'])
-  assert.equal(shortcutSites(p, Array.from({ length: 20 }, (_, i) => site(`https://s${i}.test/`))).length, NTP_MAX)
+  assert.equal(shortcutSites(p, Array.from({ length: 20 }, (_, i) => site(`https://s${i}.test/`))).length, NTP_SHOW)
   assert.deepEqual(urls(togglePart(p, 'sites'), [site('https://news.test/')]), ['https://mail.test/'], 'switched off: only the owner\'s own')
 })
 

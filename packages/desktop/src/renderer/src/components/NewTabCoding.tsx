@@ -37,6 +37,8 @@ import { linkRepo, linkText, takeStartLink, type StartLink } from '../lib/startL
 import type { OpenItem } from '../lib/stage'
 import { t } from '../../../shared/i18n'
 import '../plugins/claude-code/tab/tab.css'
+import { modelName, modelRows, type ModelRow } from '../plugins/claude-code/modelNames'
+import { ProviderLogo } from './ProviderLogo'
 import './modelpicker.css'
 import './newtabcoding.css'
 import './ccstartoptions.css'
@@ -98,24 +100,26 @@ function PlusMenu({ items }: { items: MenuEntry[] }) {
   )
 }
 
-/** Engine rail + model list in the chat composer's picker card (modelpicker.css); Claude Code adds a thinking-effort row. The trigger reads `<model> <effort> ⌄`. */
+/** One list of models in the chat composer's picker card (modelpicker.css), whichever engine runs them; an engine with efforts adds that row. The trigger reads `<model> <effort> ⌄`. */
 function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup, extras, onExtra }: { extras: readonly Pick[]; onExtra(engine: CodeEngineId, model: string): void; engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
-  const [rail, setRail] = useState(engine.id)
   const [q, setQ] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const uid = useId()
-  const shown = engines.find((e) => e.id === rail) ?? engine
   const needle = q.trim().toLowerCase()
-  const rows = shown.models.filter((m) => !needle || m.label.toLowerCase().includes(needle))
+  const every = useMemo(() => modelRows(engines, engine.id), [engines, engine.id])
+  const rows = every.filter((m) => !needle || m.name.toLowerCase().includes(needle))
+  const more = engines.some((e) => !e.ready)
   const cur = engine.models.find((m) => m.id === model)
-  const toggle = () => { setRail(engine.id); setQ(''); setOpen(!open) }
-  const pick = (e: CodeEngineView, id: string) => { onPick(e.id, id); setOpen(false) }
-  const name = cur && cur.label !== 'Default' ? cur.label : engine.label // "Default" alone says nothing: the engine's name does
-  const label = `${engine.label}${engine.preview ? ' (Preview)' : ''} · ${cur?.label ?? 'Default'}${effort ? ` · ${cap(effort)}` : ''}${extras.length ? ` and ${extras.length} more` : ''}`
+  const toggle = () => { setQ(''); setOpen(!open) }
+  const pick = (m: ModelRow) => { onPick(m.engine, m.id); setOpen(false) }
+  const isOn = (m: ModelRow) => (m.engine === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: m.engine as CodeEngineId, model: m.id }))
+  const act = (m: ModelRow, also: boolean) => (also ? onExtra(m.engine as CodeEngineId, m.id) : pick(m))
+  const name = modelName(engine, cur)
+  const label = `${name}${effort ? ` · ${cap(effort)}` : ''}${extras.length ? ` and ${extras.length} more` : ''}`
   return (
     <span className="mp">
       <Tip label={label} side="top">
-        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip ncs-engine${open ? ' on' : ''}`} aria-label={`Engine and model: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip ncs-engine${open ? ' on' : ''}`} aria-label={`Model: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <span className="mp-name truncate">{name}</span>
           {effort && <span className="ncs-effort-v">{cap(effort)}</span>}
           {!!extras.length && <span className="ncs-effort-v" data-testid="ncs-extras">+{extras.length}</span>}
@@ -123,41 +127,27 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
         </Button>
       </Tip>
       {open && (
-        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="end" role="dialog" label={t('Choose an engine and model')} className="mp-card ncs-sheet">
-          <div className="mp-rail" role="group" aria-label={t('Coding engine')}>
-            {engines.map((e) => (
-              <Tip key={e.id} label={e.ready ? e.label : `${e.hint ?? 'Not set up'} Set up in Settings.`} side="right">
-                <Button variant="ghost" className={`mp-route${e.id === shown.id ? ' on' : ''}`} aria-label={e.ready ? e.label : `${e.label}, set up in Settings`} aria-pressed={e.id === shown.id} aria-disabled={!e.ready || undefined} data-ready={String(e.ready)}
-                  onClick={() => { setRail(e.id); setQ('') }}>
-                  <span className="mp-route-name">{e.label}</span>
-                </Button>
-              </Tip>
-            ))}
-          </div>
+        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="end" role="dialog" label={t('Choose the model')} className="mp-card ncs-sheet">
           <div className="mp-main">
-            <div className="mp-head"><strong>{shown.label}{shown.preview ? t(' (Preview)') : ''}</strong><span className="mp-sub">{shown.ready ? (shown.decides ? decidesSentence(shown.label) : t('Models')) : `${shown.hint ?? 'Not set up.'} Set up in Settings.`}</span></div>
-            {!shown.ready && <div className="ncs-setup"><Button size="sm" onClick={() => { setOpen(false); onSetup() }}>{t('Set up in Settings')}</Button></div>}
-            {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder={t('Search models')} aria-label={t('Search models')} value={q} onChange={(e) => setQ(e.target.value)} />}
+            {every.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder={t('Search models')} aria-label={t('Search models')} value={q} onChange={(e) => setQ(e.target.value)} />}
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label={t('Models')}>
-              {rows.map((m, i) => (
-                <Fragment key={m.id}>
-                {m.group && m.group !== rows[i - 1]?.group && <div className="mp-group" role="presentation">{m.group}</div>}
-                <div role="option" aria-selected={(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))} className="mp-opt" tabIndex={0} title={t('Shift-click to also send the same prompt to this model')} onClick={(e) => (e.shiftKey && shown.ready ? onExtra(shown.id, m.id) : pick(shown, m.id))} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey && shown.ready) onExtra(shown.id, m.id); else pick(shown, m.id) } }}>
-                  <span className={`mp-radio${(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id })) ? ' on' : ''}`} aria-hidden="true">{((shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))) && <Icon name="check" size={12} />}</span>
-                  <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">{t('Default')}</span>}
+              {rows.map((m) => (
+                <div key={`${m.engine}:${m.id}`} role="option" aria-selected={isOn(m)} data-engine={m.engine} className="mp-opt" tabIndex={0} title={t('Shift-click to also send the same prompt to this model')} onClick={(e) => act(m, e.shiftKey)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(m, e.shiftKey) } }}>
+                  <ProviderLogo model={m.id} engine={m.engine} size={16} fallback={<Icon name="code" size={16} />} />
+                  <span className="mp-opt-name">{m.name}</span>{m.via && <span className="mp-def">{t('via {engine}', { engine: m.via })}</span>}
+                  {isOn(m) && <Icon name="check" size={14} />}
                 </div>
-                </Fragment>
               ))}
-              {!rows.length && shown.ready && <p className="mp-none">{t('No models match.')}</p>}
+              {!rows.length && <p className="mp-none">{t('No models match.')}</p>}
             </div>
-            {shown.id === engine.id && !!engine.efforts?.length && (
+            {!!engine.efforts?.length && (
               <div className="ncs-effort" role="group" aria-label={t('Thinking effort')}>
                 <span className="ncs-effort-k">{t('Effort')}</span>
                 {[undefined, ...engine.efforts].map((e) => <Button key={e ?? 'default'} size="sm" variant="ghost" className={`ncs-effort-b${effort === e ? ' on' : ''}`} aria-pressed={effort === e} onClick={() => onEffort(e)}>{e ? cap(e) : t('Default')}</Button>)}
               </div>
             )}
           </div>
-          <div className="mp-foot"><span>{t('Set for this session')}</span></div>
+          <div className="mp-foot"><span>{t('Set for this session')}</span>{more && <Button size="sm" variant="ghost" onClick={() => { setOpen(false); onSetup() }}>{t('Set up more models')}</Button>}</div>
         </Popover>
       )}
     </span>

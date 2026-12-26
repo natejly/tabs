@@ -2,7 +2,7 @@ import type { CodeSession } from '@boathouse/protocol'
 
 /** One coding engine as the picker's provider list shows it: its sign-in state comes from the New tab's engine check (`ready` = installed, on and signed in; `hint` says what is missing). */
 export interface PickerEngine { id: string; label: string; ready: boolean; hint?: string; models: { id: string; label: string }[] }
-export interface PickerModel { id: string; label: string; fav: boolean }
+export interface PickerModel { id: string; label: string; fav: boolean; /** The engine that runs it, and its name when two engines list the same model. */ engine?: string; via?: string }
 
 /** Older model families sit in a collapsed "Legacy" fold. By id, so a new family is never hidden by accident. */
 const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4(-\d{8})?$|claude-(opus|sonnet)-4-[01]\b|gpt-4|gpt-3|gpt-5(\.[0-3])?(-codex|-mini)?$|o1|o3|o4-mini|codex-mini)/i

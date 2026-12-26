@@ -786,7 +786,7 @@ export const DEFAULT_SETTINGS: Settings = {
   messageBubbles: 'on',
   showBotToolCalls: false,
   showCodeToolCalls: true,
-  codeTheme: 'pair:onyx',
+  codeTheme: '',
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',

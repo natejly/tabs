@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { on } from '../lib/bus'
 import { newestAsk, suffixOf } from '../lib/addrSuggest'
-import { dropShortcut, gridStep, hasShortcut, NTP_MAX, onNtp, putShortcut, readNtp, shortcutSites, undropShortcut, writeNtp, type NtpPrefs } from '../lib/ntpShortcuts'
+import { dropShortcut, gridStep, hasShortcut, NTP_SHOW, onNtp, putShortcut, readNtp, shortcutSites, undropShortcut, writeNtp, type NtpPrefs } from '../lib/ntpShortcuts'
 import { groupJump, modeOf, slashMatch, pagesOf, tabModel, typedRemote, type BoxAct, type BoxChat, type BoxComputer, type LocalServer, type RemoteServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type OTab, type SessionStatus, type TabSection, libFileOf, NTP_RECENT } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
@@ -14,6 +14,7 @@ import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { tabSite } from '../../../shared/siteName'
 import { codeApi } from '../plugins/claude-code/api'
+import { newTabSessions } from '../plugins/claude-code/sessions/newTab'
 import { terminalsApi } from '../plugins/coding/api'
 import { AddressBar, tabsPlaceholder } from './AddressBar'
 import { Favicon } from './Favicon'
@@ -105,7 +106,10 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     const o = window.desktop.chromeOwner
     void o?.top?.(own ? undefined : botId).then((r) => { if (!dead) setTop(r) }).catch(() => {})
     if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
-    codeApi.sessions().then((l) => { if (!dead) setCodeSessions([...l].sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt)).map((x) => ({ id: x.id, botId: x.agentId, title: x.title || x.prompt.slice(0, 60), status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt }))) }).catch(() => {})
+    // Kept current while the page is open: a session that starts to need you moves up without a reload.
+    const loadCode = () => void codeApi.sessions().then((l) => { if (!dead) { const next = newTabSessions(l); setCodeSessions((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next)) } }).catch(() => {})
+    loadCode()
+    const codePoll = setInterval(loadCode, 4000), offCode = on('code:update', loadCode)
     // The scan runs while the page is open (polled): lsof is cheap and the route answers [] when discovery is off.
     const scan = () => {
       api.localServers().then((r) => { if (!dead) setServers((l) => (JSON.stringify(l) === JSON.stringify(r.servers) ? l : r.servers)) }).catch(() => {})
@@ -114,7 +118,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     scan()
     const poll = setInterval(scan, 3000)
     terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
-    return () => { dead = true; clearInterval(poll) }
+    return () => { dead = true; clearInterval(poll); clearInterval(codePoll); offCode() }
   }, [botId, own]) // eslint-disable-line react-hooks/exhaustive-deps
   // What the server finds for the typed text: Library contents and chat messages. It lands after the instant matches and never holds up a keystroke.
   const textQ = /^[>/]|^(forward|fwd) /i.test(text.trim()) ? '' : text.trim()
@@ -238,8 +242,8 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   /** `live`: the rows the keys act on. Behind an open list the page is only a picture (inert), so its rows carry no ids or roles. */
   const common = (r: BoxRow, live: boolean) => (live ? { id: `${listId}-${at(r)}`, role: 'option' as const, tabIndex: typed ? -1 : 0, 'aria-selected': at(r) === idx, 'data-kind': r.kind, ...(typed ? { onMouseMove: () => setIdx(at(r)) } : {}), onClick: (e: React.MouseEvent) => pick(r, modeOf(e), e.metaKey || e.ctrlKey) } : { tabIndex: -1 })
   const testId = (r: BoxRow, live: boolean) => (!live ? undefined : r.id === 'startcode' ? 'ntp-start-coding' : r.id === 'library' ? 'ntp-more-library' : undefined)
-  // Chrome's place for it: after the last shortcut. A full row leaves it beside the tools, and ten of your own leave none.
-  const addIn = prefs.mine.length >= NTP_MAX ? undefined : shortcuts.length && shortcuts.length < NTP_MAX ? 'shortcuts' : 'computer'
+  // Chrome's place for it: after the last shortcut. A full row leaves it beside the tools, and a row of your own leaves none.
+  const addIn = prefs.mine.length >= NTP_SHOW ? undefined : shortcuts.length && shortcuts.length < NTP_SHOW ? 'shortcuts' : 'computer'
   const draw = (list: TabSection[], live: boolean) => list.map((s) => (
     <section key={s.id} className="ntp-sec" data-id={s.id} aria-label={s.title}>
       {!s.noHead && <header className="ntp-head"><h3>{s.title}</h3>{s.more && <Button size="sm" variant="ghost" className="ntp-all" data-testid="ntp-show-all" tabIndex={live ? 0 : -1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}</header>}
@@ -258,7 +262,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
           <span className="ntp-text inline"><span className="truncate">{r.label}</span>{(typed || r.group === 'Servers') && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
           {r.alias && <span className="ntp-alias">{r.alias}</span>}
           {live && at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
-          {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />{t('Live')}</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
+          {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />{t('Live')}</span> : r.age ? <span className="ntp-age" data-tone={r.tone}>{r.age}</span> : null}
           {r.group === 'Servers' && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = servers.find((x) => r.id === `server-${x.pid}-${x.port}`); if (v) api.stopLocalServer(v.pid, v.port).then(() => setServers((l) => l.filter((x) => x !== v))).catch(() => {}) }}>{t('Stop')}</Button>}
           {r.id.startsWith('remote-') && r.url && <>
             <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(r.url!).then(() => toast(t('Address copied'))).catch(() => {}) }}>{t('Copy address')}</Button>
