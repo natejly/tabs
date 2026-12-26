@@ -211,7 +211,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:pinBackend', (id, pinned) => ({ ok: setBackendPinned(String(id), pinned === true) }))
   handle('desktop:tailscaleStatus', () => tailscale.status())
-  handle('desktop:tailscaleServe', () => tailscale.serve())
   handle('desktop:tailscaleUnserve', () => tailscale.unserve())
   handle('desktop:tailscaleIp', () => tailscale.tailscaleIp())
   handle('desktop:tailscaleReachable', (ip) => {

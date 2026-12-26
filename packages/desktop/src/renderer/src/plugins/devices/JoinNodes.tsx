@@ -7,8 +7,8 @@ import { hostOf } from '../../lib/backends'
 import { t } from '../../../../shared/i18n'
 import { rich } from '../../lib/i18nRich'
 
-/** "Add a phone": one QR with a one-time code for every reachable node. Codes are minted in main; the renderer only draws the link. `children`: turning access on and the 6-digit code. */
-export function AddPhoneDialog({ onClose, children }: { onClose(): void; children?: ReactNode }) {
+/** "Add a phone": one QR with a one-time code for every reachable node. Codes are minted in main; the renderer only draws the link. `children`: turning access on and the 6-digit code; it calls `again` once a phone can reach this computer. */
+export function AddPhoneDialog({ onClose, children }: { onClose(): void; children?(again: () => void): ReactNode }) {
   const [bundle, setBundle] = useState<JoinBundle | null>(null)
   const [qr, setQr] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -25,30 +25,26 @@ export function AddPhoneDialog({ onClose, children }: { onClose(): void; childre
   const now = useNow(1000, !!bundle?.link)
   const left = bundle?.link ? Math.max(0, Math.ceil((bundle.expiresAt - now) / 1000)) : 0
   return (
-    <Dialog title={t('Add a phone')} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Done')}</Button><Button variant="primary" disabled={busy} loading={busy} onClick={mint}>{t('Refresh codes')}</Button></>}>
+    <Dialog title={t('Add a phone')} size="md" onClose={onClose} footer={bundle?.link ? <><Button disabled={busy} loading={busy} onClick={mint}>{t('New code')}</Button><Button variant="primary" onClick={onClose}>{t('Done')}</Button></> : <Button onClick={onClose}>{t('Close')}</Button>}>
       <div className="stack gap">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {!bundle && busy && <Spinner />}
-        {bundle && !bundle.link && <Banner kind="warn">{t('No server can be reached from a phone yet. Turn on Tailscale access for a server, then try again.')}</Banner>}
         {bundle?.link && (left > 0 ? (
           <>
-            <p className="hint">{t('Scan this with the Tabs app on your phone. It joins every server below in one go.')}</p>
+            <p className="hint">{t('Scan this with the Tabs app on your phone. Tailscale has to be on there too.')}</p>
             {qr && <img src={qr} width={240} height={240} alt={t('Join QR code')} />}
             <span className="hint tnum">{t('Expires in {v0}:{v1}', { v0: Math.floor(left / 60), v1: String(left % 60).padStart(2, '0') })}</span>
           </>
-        ) : <p className="hint">{t('These codes expired. Refresh to get new ones.')}</p>)}
-        {bundle && (
-          <ul className="stack gap-2">
+        ) : <p className="hint">{t('This code expired. Press New code.')}</p>)}
+        {bundle?.link && (
+          <ul className="plain">
             {bundle.included.map((n) => <li key={n.url}><span className="badge ok">{t('Included')}</span> {n.name} <span className="hint mono">{hostOf(n.url)}</span></li>)}
             {bundle.skipped.map((n) => <li key={n.name}><span className="badge">{t('Skipped')}</span> {n.name} <span className="hint">{n.reason}</span></li>)}
           </ul>
         )}
-        {children && (
-          <details open={!!err || (!!bundle && !bundle.link)}>
-            <summary className="hint">{t('Turn access on or off, or use a code')}</summary>
-            {children}
-          </details>
-        )}
+        {children && (bundle?.link
+          ? <details className="pres-details"><summary>{t('Enter a code instead')}</summary>{children(mint)}</details>
+          : (bundle || err) && children(mint))}
       </div>
     </Dialog>
   )

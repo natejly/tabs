@@ -21,6 +21,7 @@ export function ServeComputers({ again = 0 }: { again?: number }) {
   const [adding, setAdding] = useState(false)
   const load = useCallback(() => { window.desktop.localServing!().then(setS).catch((e) => setErr(errText(e))) }, [])
   useEffect(load, [load, again])
+  useEffect(() => { window.addEventListener('boathouse:bind', load); return () => window.removeEventListener('boathouse:bind', load) }, [load])
   const turnOn = () => { setBusy(true); setErr(null); window.desktop.localServe!().then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
   const autoPair = (on: boolean) => { setBusy(true); setErr(null); window.desktop.localAutoPair!(on).then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
   const on = s?.state === 'on'

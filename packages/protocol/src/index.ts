@@ -1432,9 +1432,7 @@ export type MeshJoinResult = MeshServer & { deviceId?: string; deviceToken?: str
 export interface MeshJoinResponse { serverId: string; servers: MeshJoinResult[] }
 /** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
-export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
-  /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
-  enableUrl?: string }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
 /** Another of the owner's computers on the tailnet. `url`: where its Tabs answered; without one it is offline, or its Tabs is not open to other computers. */
 export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean; /** The paired server's id in this computer's list. */ backendId?: string; /** It is paired with this computer's server too, so each can use the other. */ both?: boolean }
 /** A paired computer offering its own server, so the pairing works both ways. `ask`: the owner answers in the app first. */
@@ -2519,8 +2517,6 @@ export interface DesktopApi {
   workLocally?(): Promise<void>
   /** Is Tailscale installed and connected on this computer? */
   tailscaleStatus?(): Promise<TailscaleStatus>
-  /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
-  tailscaleServe?(): Promise<TailscaleStatus>
   /** Stop publishing the server on the tailnet (`tailscale serve --https=443 off`) and return the new status. */
   tailscaleUnserve?(): Promise<TailscaleStatus>
   /** Tailscale installed, and its tailnet IPv4 from `tailscale ip -4` when there is one. */
