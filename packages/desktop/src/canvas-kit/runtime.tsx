@@ -6,14 +6,17 @@ import * as kit from './kit'
 
 declare const __KATEX_CSS__: string
 
+const report = (e: unknown) => parent.postMessage({ t: 'canvas-error', message: (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, 2000) }, '*')
+
 class Boundary extends Component<{ children: ReactNode }, { err?: Error }> {
   state: { err?: Error } = {}
   static getDerivedStateFromError = (err: Error) => ({ err })
+  componentDidCatch(err: Error) { report(err) }
   render() { return this.state.err ? h('pre', { className: 'bh-err' }, String(this.state.err.stack || this.state.err.message)) : this.props.children }
 }
 
 const root = document.getElementById('root')!
-const fail = (e: unknown) => { root.textContent = ''; const p = document.createElement('pre'); p.className = 'bh-err'; p.textContent = e instanceof Error ? e.stack || e.message : String(e); root.append(p) }
+const fail = (e: unknown) => { report(e); root.textContent = ''; const p = document.createElement('pre'); p.className = 'bh-err'; p.textContent = e instanceof Error ? e.stack || e.message : String(e); root.append(p) }
 
 const style = document.createElement('style')
 style.textContent = __KATEX_CSS__ + kit.CSS
@@ -29,7 +32,7 @@ const mount = () => {
     const App = module.exports.default
     if (typeof App !== 'function') throw new Error('The canvas must `export default function Canvas()`')
     createRoot(root).render(h(Boundary, null, h(App)))
-  } catch (e) { fail(e) }
+  } catch (e) { console.error(e); fail(e) }
 }
 
 // PDF export (server-side headless print): state is embedded in the page, rendering starts at once, and window.__canvasReady / __canvasError tell the printer when to go.

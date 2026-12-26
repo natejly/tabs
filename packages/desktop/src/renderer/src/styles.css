@@ -2234,6 +2234,11 @@ body:has(.ov) { background: transparent; }
   .card-acts { pointer-events: none; }
   :is(.canvas-card, .gu-card-chat):is(:hover, :focus-within, :fullscreen, :has([aria-expanded='true'])) .card-acts { pointer-events: auto; }
 }
+/* A canvas page that reported an error: its first line and Ask Bot to fix, above the frame. */
+.canvas-error { display: flex; align-items: center; gap: var(--s-2); flex: none; min-width: 0; padding: 4px 8px; font-size: var(--t-13); color: var(--text); border-bottom: var(--hairline) solid var(--border); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.canvas-error-text { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.canvas-error > svg { flex: none; color: var(--bad); }
+.canvas-error > button { flex: none; }
 .resizable-embed { position: relative; max-width: 100%; min-width: 0; }
 .resizable-embed-body iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 0; background: var(--surface); }
 .resizable-embed.dragging iframe { pointer-events: none; }
