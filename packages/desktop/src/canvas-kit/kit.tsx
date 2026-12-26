@@ -1,6 +1,7 @@
 // The `boathouse/canvas` module: small neutral components for agent-written canvases. State persists per canvas through the host (see runtime.tsx).
 import katex from 'katex'
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { PickChart } from './chartPick'
 
 type Listener = () => void
 const state: Record<string, unknown> = {}
@@ -71,47 +72,64 @@ const W = 480, PAD = { l: 40, r: 12, t: 12, b: 28 }
 const COLORS = ['var(--bh-accent)', '#e0833a', '#3aa57a', '#a463d1', '#d1486b']
 const fmt = (n: number) => (Math.abs(n) >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(+n.toFixed(2)))
 
+const full = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 6 })
+
 export function BarChart({ data, height = 220 }: { data: Pt[]; height?: number }) {
   const max = Math.max(0, ...data.map((d) => d.value)), min = Math.min(0, ...data.map((d) => d.value)), span = max - min || 1
   const y = (v: number) => PAD.t + ((max - v) / span) * (height - PAD.t - PAD.b)
   const bw = (W - PAD.l - PAD.r) / Math.max(1, data.length)
+  const x = (i: number) => PAD.l + i * bw + bw / 2
   return (
-    <svg className="bh-chart" viewBox={`0 0 ${W} ${height}`} role="img">
-      <line x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} className="bh-axis" />
-      <text x={PAD.l - 4} y={y(max) + 4} textAnchor="end" className="bh-tick">{fmt(max)}</text>
-      {min < 0 && <text x={PAD.l - 4} y={y(min)} textAnchor="end" className="bh-tick">{fmt(min)}</text>}
-      {data.map((d, i) => (
-        <g key={i}>
-          <rect x={PAD.l + i * bw + bw * 0.15} width={bw * 0.7} y={Math.min(y(d.value), y(0))} height={Math.abs(y(d.value) - y(0))} fill={COLORS[0]}><title>{`${d.label}: ${d.value}`}</title></rect>
-          <text x={PAD.l + i * bw + bw / 2} y={height - 10} textAnchor="middle" className="bh-tick">{d.label}</text>
-        </g>
-      ))}
-    </svg>
+    <PickChart cls="bh" label={`Bar chart: ${data.map((d) => `${d.label} ${full(d.value)}`).join(', ')}`} width={W} height={height} count={data.length} bandX={x} legend={[]}
+      tip={(i) => ({ title: data[i]!.label, rows: [{ color: COLORS[0]!, name: '', value: full(data[i]!.value) }] })}>
+      {({ dim }) => (
+        <>
+          <line x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} className="bh-axis" />
+          <text x={PAD.l - 4} y={y(max) + 4} textAnchor="end" className="bh-tick">{fmt(max)}</text>
+          {min < 0 && <text x={PAD.l - 4} y={y(min)} textAnchor="end" className="bh-tick">{fmt(min)}</text>}
+          {data.map((d, i) => (
+            <g key={i}>
+              <rect className={dim(0, i) ? 'bh-mark bh-dim' : 'bh-mark'} x={PAD.l + i * bw + bw * 0.15} width={bw * 0.7} y={Math.min(y(d.value), y(0))} height={Math.abs(y(d.value) - y(0))} fill={COLORS[0]} />
+              <text x={x(i)} y={height - 10} textAnchor="middle" className="bh-tick">{d.label}</text>
+            </g>
+          ))}
+        </>
+      )}
+    </PickChart>
   )
 }
 
 /** One series via `data`, several via `series` (shared x labels from the first). */
 export function LineChart({ data, series, height = 220 }: { data?: Pt[]; series?: { name: string; data: Pt[] }[]; height?: number }) {
   const all = series ?? [{ name: '', data: data ?? [] }]
-  const vals = all.flatMap((s) => s.data.map((d) => d.value))
-  const max = Math.max(0, ...vals), min = Math.min(0, ...vals), span = max - min || 1
   const labels = all[0]?.data.map((d) => d.label) ?? []
   const x = (i: number) => PAD.l + (labels.length < 2 ? (W - PAD.l - PAD.r) / 2 : (i / (labels.length - 1)) * (W - PAD.l - PAD.r))
-  const y = (v: number) => PAD.t + ((max - v) / span) * (height - PAD.t - PAD.b)
+  const colorOf = (k: number) => COLORS[k % COLORS.length]!
   return (
-    <svg className="bh-chart" viewBox={`0 0 ${W} ${height}`} role="img">
-      <line x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} className="bh-axis" />
-      <text x={PAD.l - 4} y={y(max) + 4} textAnchor="end" className="bh-tick">{fmt(max)}</text>
-      {min < 0 && <text x={PAD.l - 4} y={y(min)} textAnchor="end" className="bh-tick">{fmt(min)}</text>}
-      {labels.map((l, i) => <text key={i} x={x(i)} y={height - 10} textAnchor="middle" className="bh-tick">{l}</text>)}
-      {all.map((s, k) => (
-        <g key={k} stroke={COLORS[k % COLORS.length]} fill={COLORS[k % COLORS.length]}>
-          <polyline fill="none" strokeWidth={2} points={s.data.map((d, i) => `${x(i)},${y(d.value)}`).join(' ')} />
-          {s.data.map((d, i) => <circle key={i} cx={x(i)} cy={y(d.value)} r={3}><title>{`${s.name ? s.name + ' ' : ''}${d.label}: ${d.value}`}</title></circle>)}
-        </g>
-      ))}
-      {series && <g className="bh-tick">{series.map((s, k) => <text key={k} x={PAD.l + 4 + k * 90} y={PAD.t + 8} fill={COLORS[k % COLORS.length]}>{s.name}</text>)}</g>}
-    </svg>
+    <PickChart cls="bh" label={`Line chart${series ? `: ${series.map((s) => s.name).join(', ')}` : ''}`} width={W} height={height} count={labels.length} bandX={x}
+      legend={series ? series.map((s, k) => ({ name: s.name, color: colorOf(k) })) : []}
+      tip={(i, off) => ({ title: labels[i]!, rows: all.flatMap((s, k) => (off.has(k) || !s.data[i] ? [] : [{ color: colorOf(k), name: s.name, value: full(s.data[i]!.value) }])) })}>
+      {({ pick, off, dim, dimSeries }) => {
+        const vals = all.flatMap((s, k) => (off.has(k) ? [] : s.data.map((d) => d.value)))
+        const max = Math.max(0, ...vals), min = Math.min(0, ...vals), span = max - min || 1
+        const y = (v: number) => PAD.t + ((max - v) / span) * (height - PAD.t - PAD.b)
+        return (
+          <>
+            <line x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} className="bh-axis" />
+            <text x={PAD.l - 4} y={y(max) + 4} textAnchor="end" className="bh-tick">{fmt(max)}</text>
+            {min < 0 && <text x={PAD.l - 4} y={y(min)} textAnchor="end" className="bh-tick">{fmt(min)}</text>}
+            {labels.map((l, i) => <text key={i} x={x(i)} y={height - 10} textAnchor="middle" className="bh-tick">{l}</text>)}
+            {pick !== null && <line className="bh-cross" x1={x(pick)} x2={x(pick)} y1={PAD.t} y2={height - PAD.b} />}
+            {all.map((s, k) => !off.has(k) && (
+              <g key={k} stroke={colorOf(k)} fill={colorOf(k)}>
+                <polyline className={dimSeries(k) ? 'bh-mark bh-dim' : 'bh-mark'} fill="none" strokeWidth={2} points={s.data.map((d, i) => `${x(i)},${y(d.value)}`).join(' ')} />
+                {s.data.map((d, i) => <circle key={i} className={dim(k, i) ? 'bh-mark bh-dim' : 'bh-mark'} cx={x(i)} cy={y(d.value)} r={i === pick ? 5 : 3} />)}
+              </g>
+            ))}
+          </>
+        )
+      }}
+    </PickChart>
   )
 }
 
@@ -133,7 +151,14 @@ button,input,select,textarea{font:inherit;color:inherit}button{background:var(--
 .bh-check{display:block;padding:2px 0;cursor:pointer}.bh-done{text-decoration:line-through;color:var(--bh-mute)}
 .bh-table{border-collapse:collapse;width:100%}.bh-table th,.bh-table td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--bh-line)}
 .bh-table th{background:var(--bh-soft)}.bh-sort{cursor:pointer;user-select:none}.bh-num{text-align:right!important;font-variant-numeric:tabular-nums}
-.bh-chart{width:100%;max-width:640px;height:auto}.bh-axis{stroke:var(--bh-line)}.bh-tick{fill:var(--bh-mute);font-size:11px}
+.bh-chart{margin:0 0 8px;width:100%;max-width:640px}.bh-chart:focus-visible{outline:2px solid var(--bh-accent);outline-offset:4px}.bh-plot{position:relative}.bh-plot svg{display:block;width:100%;height:auto}
+.bh-mark{transition:fill-opacity .2s,stroke-opacity .2s,r .2s}.bh-dim{fill-opacity:.3;stroke-opacity:.3}.bh-cross{stroke:var(--bh-mute);stroke-width:1px;pointer-events:none}
+.bh-tip{position:absolute;top:0;left:0;min-width:140px;padding:6px 10px;background:var(--bh-bg);border:1px solid var(--bh-line);border-radius:8px;box-shadow:0 6px 20px color-mix(in srgb,#000 24%,transparent);font-size:12px;white-space:nowrap;pointer-events:none;opacity:0}
+.bh-tip.on{opacity:1;transition:opacity .12s,transform .14s}.bh-tip-title{color:var(--bh-mute)}
+.bh-tip-row{display:flex;align-items:center;gap:6px}.bh-tip-row i{flex:none;width:8px;height:8px;border-radius:2px}.bh-tip-row b{margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums}
+.bh-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}.bh-legend button,.bh-legend button:hover{display:inline-flex;align-items:center;gap:4px;padding:0;background:none;border:0}
+.bh-legend button[aria-pressed=false]{color:var(--bh-mute)}.bh-legend i{box-sizing:border-box;width:10px;height:10px;border:2px solid;border-radius:2px}
+@media (prefers-reduced-motion:reduce){.bh-mark,.bh-tip.on{transition:none}}.bh-axis{stroke:var(--bh-line)}.bh-tick{fill:var(--bh-mute);font-size:11px}
 .bh-err{white-space:pre-wrap;color:#c0392b;font:12px/1.4 ui-monospace,monospace}
 `
 export { MathTex as Math }

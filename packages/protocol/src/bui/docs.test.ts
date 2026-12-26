@@ -57,3 +57,8 @@ test('parser validates against the registry by default', () => {
   assert.deepEqual(codes('root = Slider("a", $x, 1)'), ['missing-prop'])
   assert.deepEqual(codes('root = Image("blob1", "alt")'), [])
 })
+
+test('Stat, Chart and Table take their new last arguments, and old specs still parse', () => {
+  for (const s of ['root = Stat("a", 5, "USD")', 'root = Stat("a", 5, "USD", null, 4, "up")', 'root = Chart("bar", ["a"], [])', 'root = Chart("bar", ["a"], [], "Bank export, as of May")', 'root = Table([], [], "Ledger")']) assert.deepEqual(parseBui(s, { complete: true }).warnings, [], s)
+  assert.match(doc, /set source on Chart and Table/)
+})
