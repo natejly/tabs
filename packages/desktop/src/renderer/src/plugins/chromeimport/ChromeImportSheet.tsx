@@ -1,6 +1,6 @@
 import { SEARCH_ENGINES, SETTINGS_PATHS } from '@boathouse/protocol'
 import type { BrowserSourceId, OwnerCounts, OwnerPeek, OwnerProfile, OwnerRunResult, OwnerSource, OwnerWant } from '@boathouse/protocol'
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../../components/icons'
 import { notifyError, useApp } from '../../context'
 import { copyImported } from '../../lib/bookmarks'
@@ -28,7 +28,8 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   const { settings, patchSettings } = useApp()
   const [err, setErr] = useState('')
   const [weak, setWeak] = useState(false) // Linux with no keyring: warn, and leave passwords unticked
-  useEffect(() => { void api?.weakStorage?.().then((w) => { setWeak(w); if (w) setWant((x) => ({ ...x, passwords: false })) }).catch(() => {}) }, [api])
+  const picked = useRef(false) // the owner's own tick is never undone by the keyring answer arriving after it
+  useEffect(() => { void api?.weakStorage?.().then((w) => { setWeak(w); if (w && !picked.current) setWant((x) => ({ ...x, passwords: false })) }).catch(() => {}) }, [api])
   const web = useWebProfiles()
   const [into, setInto] = useState('default') // the Browser profile the cookies go to; a named profile gets cookies only
   useEffect(() => {
@@ -67,7 +68,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   /** A part that could not be read gets no tile: its count would be the old one. */
   const shown = (r: NonNullable<typeof res>): OwnerWant => Object.fromEntries(Object.entries(r.want).map(([k, v]) => [k, v && !r.failed?.includes(k as keyof OwnerWant)])) as unknown as OwnerWant
   const row = (w: (typeof WANTS)[number]) => (
-    <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => setWant({ ...want, [w.key]: v })} label={<><span><strong>{w.title}</strong>{peek?.[w.key] !== undefined && <span className="cis-n">{fmt(peek[w.key]!)}</span>}<span className="cis-s">{w.sub}</span></span></>} />
+    <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => { if (w.key === 'passwords') picked.current = true; setWant((x) => ({ ...x, [w.key]: v })) }} label={<><span><strong>{w.title}</strong>{peek?.[w.key] !== undefined && <span className="cis-n">{fmt(peek[w.key]!)}</span>}<span className="cis-s">{w.sub}</span></span></>} />
   )
   const title = phase === 'run' ? `Importing from ${name}` : phase === 'done' ? (failed.length ? `Partly imported from ${name}` : `Imported from ${name}`) : inline ? 'Bring your browser' : `Bring your ${name} into Tabs`
   const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (res?.want.cookies && !failed.includes('sign-ins (cookies)') ? `You are signed in where you were in ${name}.` : 'Tabs is ready to use as your browser.') : inline ? 'Optional. Bring over your sign-ins, bookmarks and history, so Tabs is your browser too.' : 'Pick a profile and what to bring over.'
