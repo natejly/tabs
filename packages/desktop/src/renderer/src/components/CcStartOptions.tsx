@@ -75,7 +75,7 @@ const TOGGLES: { key: Toggle; label: string; note?: string }[] = [
   { key: 'strictMcp', get label() { return t('Only listed MCP servers') }, note: 'from the MCP config file' },
   { key: 'continueLatest', get label() { return t('Continue the most recent conversation') }, note: 'runs in the current checkout' },
 ]
-const MODES: SelectOption[] = CODE_CC_MODES.map((m) => ({ value: m, label: CODE_CC_MODE_LABELS[m] }))
+const MODES: SelectOption[] = CODE_CC_MODES.filter((m) => m !== 'acceptEdits').map((m) => ({ value: m, label: CODE_CC_MODE_LABELS[m] }))
 const SYS_MODES: SelectOption[] = [{ value: 'append', get label() { return t('Append') } }, { value: 'replace', get label() { return t('Replace') } }]
 const AUTOCOMPACT: SelectOption[] = [{ value: '', get label() { return t('Default') } }, { value: 'auto', get label() { return t('Auto') } }]
 const SOURCE_LABEL: Record<CodeSettingSource, string> = { user: 'User', project: 'Project', local: 'Local' }

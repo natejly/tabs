@@ -20,7 +20,8 @@
 .ncs-bar .composer-chip svg { color: var(--text-3); }
 .ncs-bar .composer-chip:hover:not(:disabled), .ncs-bar .composer-chip.on { background: var(--surface-hover); color: var(--text); }
 .ncs-bar .composer-chip:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
-.ncs-bar .composer-chip.skip, .ncs-bar .composer-chip.skip:hover, .ncs-bar .composer-chip.skip svg { color: var(--bad); }
+.ncs-bar .composer-chip.full, .ncs-bar .composer-chip.full:hover, .ncs-bar .composer-chip.full svg { color: var(--warn); }
+.ncs-bar .composer-chip.full { background: var(--warn-soft); }
 .ncs-bar .mp { display: inline-flex; min-width: 0; flex: 0 1 auto; }
 .ncs-bar .ui-btn.mp-trigger .ui-btn-label { min-width: 0; }
 .ncs-bar .mp-name, .ncs-bar .mode-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

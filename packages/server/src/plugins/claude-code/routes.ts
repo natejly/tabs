@@ -34,6 +34,7 @@ import { prRoutes } from './routes.prs.js'
 import { issueLinkRoutes } from './routes.issues.js'
 import { layoutRoutes } from './wtlayout.js'
 import { projectDefaultsRoutes } from './routes.projectdefaults.js'
+import { permissionDefaultRoutes } from './routes.permdefault.js'
 import { codeAppRoutes } from './routes.mcpapps.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
@@ -46,6 +47,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   prRoutes(app, ctx)
   issueLinkRoutes(app, ctx)
   projectDefaultsRoutes(app, ctx)
+  permissionDefaultRoutes(app, ctx)
   layoutRoutes(app, ctx)
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
