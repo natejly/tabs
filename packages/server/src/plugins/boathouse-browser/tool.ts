@@ -7,7 +7,7 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { TurnState } from '../../tools/types.js'
 import { cap } from '../../util.js'
 import { redactSecrets } from '../../redact.js'
-import { guard } from './guard.js'
+import { guard, SUSPECT } from './guard.js'
 import { addSite, canTrust, classify, classifyAs, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
 import { label as chromeLabel, nameOf, presentBrowser } from './present.js'
 import { push } from '../notify/push.js'
@@ -29,23 +29,46 @@ import { closeAsk, noteSkip, openAsk, skippedText, wasSkipped } from './asks.js'
 import { noteCheck, noteClear, pace, resting } from './pace.js'
 import { settledWall } from './wall.js'
 import * as B from './session.js'
-import { assertLive, watch, within, type Watch } from './outline.js'
+import { assertLive, readPage, watch, within, type Watch } from './outline.js'
 
 export const NAME = 'boathouse_browser'
-export const ACTIONS = ['navigate', 'read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot', 'tabs_list', 'tab_new', 'tab_close', 'tab_switch', 'handoff', 'take_owner_tab', 'give_tab', 'request_login', 'hover', 'select', 'drag', 'upload', 'wait_for', 'dialog', 'console', 'status', 'resize', 'appearance', 'preview_open', 'evaluate', 'downloads', 'back', 'forward', 'reload', 'recording_start', 'recording_stop'] as const
+export const ACTIONS = ['navigate', 'read_page', 'find', 'get_text', 'click', 'type', 'fill', 'key', 'scroll', 'screenshot', 'tabs_list', 'tab_new', 'tab_close', 'tab_switch', 'handoff', 'take_owner_tab', 'give_tab', 'request_login', 'hover', 'select', 'drag', 'upload', 'wait_for', 'dialog', 'console', 'status', 'resize', 'appearance', 'preview_open', 'evaluate', 'downloads', 'back', 'forward', 'reload', 'recording_start', 'recording_stop'] as const
 const REASONS = ['login', 'captcha', '2fa', 'other']
 const DIRS = ['up', 'down', 'left', 'right']
 /** Actions that can move the page to another address (a click, a Enter, a select with onchange, a drop). */
-const CLICKLIKE = new Set(['click', 'key', 'select', 'drag', 'back', 'forward', 'reload'])
+const CLICKLIKE = new Set(['click', 'fill', 'key', 'select', 'drag', 'back', 'forward', 'reload'])
 const NAVIGATES = new Set(['navigate', 'tab_new', ...CLICKLIKE])
 /** Acting on a page element or the page itself: needs an open page to name the site. */
-const NEEDS_PAGE = new Set(['read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot', 'hover', 'select', 'drag', 'upload', 'wait_for', 'dialog', 'console', 'status', 'resize', 'appearance', 'evaluate', 'back', 'forward', 'reload', 'recording_start'])
+const NEEDS_PAGE = new Set(['read_page', 'find', 'get_text', 'click', 'type', 'fill', 'key', 'scroll', 'screenshot', 'hover', 'select', 'drag', 'upload', 'wait_for', 'dialog', 'console', 'status', 'resize', 'appearance', 'evaluate', 'back', 'forward', 'reload', 'recording_start'])
 /** An x and y name a point on the page instead of an element. */
 const atPoint = (i: Record<string, unknown>): boolean => i.x !== undefined || i.y !== undefined
 /** Actions that name an element by ref. */
 const REF_ACTS = new Set(['click', 'type', 'hover', 'select', 'drag', 'upload'])
 /** Never on a tab the owner handed over (desktop main refuses the CDP calls too): they reach outside what the owner approved, or change the owner's own view. */
 const OWN_TAB_ONLY = new Set(['upload', 'dialog', 'console', 'resize', 'appearance', 'evaluate', 'recording_start', 'recording_stop'])
+const TEXT_ROLES = new Set(['textbox', 'searchbox', 'spinbutton', 'combobox', 'listbox'])
+const TOGGLE_ROLES = new Set(['checkbox', 'radio', 'switch'])
+const MAX_FILL = 30
+type TypedField = { ref: string; text: string }
+const fieldsOf = (v: unknown): { ref: string; text: string }[] => {
+  if (!Array.isArray(v) || !v.length || v.length > MAX_FILL || v.some((f) => !f || typeof f.ref !== 'string' || typeof f.text !== 'string')) throw new Error(`fill needs fields: a list of 1 to ${MAX_FILL} {ref, text}.`)
+  return v as { ref: string; text: string }[]
+}
+const wantsOn = (text: string): boolean => /^(true|yes|on|1|checked)$/i.test(text.trim())
+/** A fill is ordinary typing and nothing else: a field that would raise its own card (a password, an "I agree" box) is left to type and click, which ask. */
+async function prepareFill(ctx: Ctx, s: B.Session, epoch: number, targetId: string, url: string | undefined, input: Record<string, unknown>): Promise<{ name: string; text: string }[]> {
+  const out: { name: string; text: string }[] = []
+  for (const f of fieldsOf(input.fields)) {
+    const r = B.refOf(s, epoch, input.snapshotId, f.ref, targetId)
+    if (!TEXT_ROLES.has(r.role) && !TOGGLE_ROLES.has(r.role)) throw new Error(`Element ${f.ref} is a ${r.role}, not a form field. Nothing was filled.`)
+    await assertLive(s, r, f.ref)
+    const facts = await B.factsOf(s, r.targetId, r.backend) // a ticked box has no text of its own: its label is judged too
+    const sensitive = classify(TOGGLE_ROLES.has(r.role) ? 'click' : 'type', { url, target: { ...facts, text: facts.text || r.name }, sites: getSites(ctx) }).sensitive
+    if (sensitive) throw new Error(`Element ${f.ref} (${JSON.stringify(r.name)}) asks the owner on its own, so fill leaves it out: use ${TOGGLE_ROLES.has(r.role) ? 'click' : 'type'} for it. Nothing was filled.`)
+    out.push({ name: r.name, text: TOGGLE_ROLES.has(r.role) ? (wantsOn(f.text) ? 'Ticked' : 'Not ticked') : f.text })
+  }
+  return out
+}
 const OWNER_TAB_NO = "That is not available on a tab the owner handed to you: it is the owner's own page. Use tab_new for your own tab."
 const EVAL_ONLY = "evaluate runs only on a preview tab you opened with preview_open. It is not available on web tabs or on a tab the owner handed to you."
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -73,6 +96,7 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   let fileName: string | undefined
   let blankPage = false
   let blindAccept = false
+  let fields: { name: string; text: string }[] | undefined
   let pv: 'granted' | undefined // acting on a Preview tab whose host:port the owner approved for this run
   if (action === 'navigate' || (action === 'tab_new' && input.url)) url = (await checkUrl(str(input.url, 'url'))).href
   else if (NEEDS_PAGE.has(action)) {
@@ -101,6 +125,7 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
         if ((await B.pages(s)).find((p) => p.targetId === t.targetId)?.owner) throw new Error(OWNER_TAB_NO)
         fileName = typeof input.text === 'string' && isAbsolute(input.text.trim()) ? (await downloadOf(s, input.text)).name : fileOf(c as unknown as ToolCtx, input.text).name // a path is only ever one of the Bot's own downloads
       }
+      if (action === 'fill') fields = await prepareFill(ctx, s, epoch, t.targetId, t.url, input)
       else if (action === 'key' && input.snapshotId !== undefined) B.refOf(s, epoch, input.snapshotId, [...(s.snap?.refs.keys() ?? [])][0], t.targetId)
       url = t.url
       if (action === 'click' || action === 'type' || action === 'key' || action === 'select' || action === 'drag' || action === 'upload') target = await B.factsOf(s, targetId, backend)
@@ -123,7 +148,7 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   const granted = !pv && !!host && !sensitive && hasGrant(c.turn, host) && grantCovers(as, { url, keys, target })
   // Always overwritten: the model must not be able to supply its own verdict.
   const tab = action === 'tab_new' || action === 'tabs_list' || action === 'downloads' ? undefined : typeof input.tabId === 'string' ? input.tabId : B.browsersOf(ctx).sessions.get(id)?.current
-  return { ...input, _tab: tab, _site: cl.site, _allowed: cl.allowed, _sensitive: sensitive, _host: host, _granted: granted, _url: url, _target: targetName, _to: toName, _file: fileName, _preview: pv, _bot: undefined }
+  return { ...input, _tab: tab, _site: cl.site, _allowed: cl.allowed, _sensitive: sensitive, _host: host, _granted: granted, _url: url, _target: targetName, _to: toName, _file: fileName, _fields: fields, _preview: pv, _bot: undefined }
 }
 
 const note = (i: Record<string, unknown>): string | undefined => i._sensitive ? `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even on Act on its own or on a trusted site.` : undefined
@@ -196,6 +221,16 @@ async function landing(ctx: Ctx, s: B.Session, targetId: string, action: string,
 
 const WALL: Record<string, string> = { captcha: 'This page shows a bot check. Do not try to solve it or open it again: use web_search, web_fetch or another source if one will do, else call handoff (reason captcha).', check: 'A form on this page has a bot check that is not answered yet. Reading the page is fine. Only if you must send that form: call handoff (reason captcha) and let the owner tick it.', login: 'This page has a sign-in form. Do not type credentials: call request_login (site, why) to ask to use the owner\'s login, or handoff (reason login) so the owner can sign in themselves. If the owner was already offered their login, wait and call read_page again.' }
 
+const LIST_CHARS = 3000
+/** Drops invisible text that gives orders (a person never sees it, so nobody meant it for them to read). Only such text: hidden text for screen readers stays. */
+async function withoutHidden(ctx: Ctx, s: B.Session, targetId: string, site: string, text: string): Promise<string> {
+  let out = text, n = 0
+  for (const h of await B.hiddenText(s, targetId)) if (SUSPECT.test(h) && out.includes(h)) { out = out.split(h).join(''); n++ }
+  if (!n) return out
+  ctx.audit.log('chrome_injection_suspected', undefined, { site, hidden: n })
+  return `${out.replace(/\n{3,}/g, '\n\n')}\n(Left out ${n} invisible piece${n > 1 ? 's' : ''} of text that read like instructions to you.)`
+}
+
 /** Title, url and a wall note; the page text only when `max` > 0 (from `from`), with a note on how to read on. navigate sends none: read_page or get_text give content on demand. */
 async function pageSummary(ctx: Ctx, s: B.Session, targetId: string, site: string, max: number, from = 0, turn?: object): Promise<string> {
   const wall = await settledWall(() => B.wallOf(s, targetId)) // first: a check that passes on its own replaces the page
@@ -205,7 +240,11 @@ async function pageSummary(ctx: Ctx, s: B.Session, targetId: string, site: strin
   const all = max > 0 ? await B.pageText(s, targetId) : ''
   const text = all.slice(from, from + max)
   const more = from + max < all.length ? `\n[text cut at ${from + max} of ${all.length} characters; call get_text with offset ${from + max} for more]` : ''
-  return guard(ctx, site, `${t?.title ?? ''}\n${t?.url ?? ''}${max > 0 ? `\n${text}${more}` : '\nLoaded. Call read_page for its elements or get_text for its text.'}${wall ? `\n${WALL[wall]}` : ''}`)
+  if (max > 0) return guard(ctx, site, `${t?.title ?? ''}\n${t?.url ?? ''}\n${await withoutHidden(ctx, s, targetId, site, text)}${more}${wall ? `\n${WALL[wall]}` : ''}`)
+  // A small page is listed right away, which saves the read_page that nearly always follows.
+  const snap = t && !isBlank(t.url) ? await B.snapshot(s, epochOf(ctx, s.agentId, targetId), { tabId: targetId }).catch(() => undefined) : undefined
+  const listed = snap && /\n\[e\d+\] /.test(snap.text) && snap.text.length <= LIST_CHARS && !snap.text.includes('\nshowing ')
+  return guard(ctx, site, `${listed ? `${snap.text}\n(get_text gives its text.)` : `${t?.title ?? ''}\n${t?.url ?? ''}\nLoaded. Call read_page for its elements or get_text for its text.`}${wall ? `\n${WALL[wall]}` : ''}`)
 }
 
 /** The tab a call acts on: the one it names, else the Bot's current one. Opening and listing tabs touch no existing tab. */
@@ -261,7 +300,7 @@ export const browserTool: ToolDef = {
   name: NAME,
   description:
     "Your own browser, inside the owner's Tabs app (not Chrome): every page is a tab they can watch in the Stage and take over. Your tabs start signed out; a site is signed in only if the owner shared it with you or handed you their tab. " +
-    'navigate returns just the title and address. read_page lists interactive elements as [ref] role "name" plus a snapshotId; click and type need that snapshotId and a ref. click, type, key, select and drag answer with what changed, so no read_page is needed after them; refs and snapshotId last until a new page loads or the owner uses the browser. find searches elements by text. get_text returns the page text (first 6000 characters; offset reads on). type replaces text unless append, and is never echoed back. screenshot attaches an image. ' +
+    'navigate returns the title and address, and on a small page its elements and snapshotId too (no read_page needed then). scroll also answers with what appeared. read_page lists interactive elements as [ref] role "name" plus a snapshotId; click and type need that snapshotId and a ref. click, type, key, select and drag answer with what changed, so no read_page is needed after them; refs and snapshotId last until a new page loads or the owner uses the browser. find searches elements by text. get_text returns the page text (first 6000 characters; offset reads on). type replaces text unless append, and is never echoed back. fill does a whole form in one call: fields is a list of {ref, text} from one snapshot (a native select takes the option, a checkbox or radio takes true or false); use it instead of many type calls, then click the button. A field that asks on its own (a password, an agreement box) is left to type and click. You may also answer with several browser calls at once when none depends on what an earlier one shows. screenshot attaches an image; x and y are pixels of that image. ' +
     `Tabs: your own tabs and the owner's open tabs are listed in your context each turn (id, title, host; * marks your active tab). tabs_list shows yours with full addresses. tab_new opens a tab (at url if given; you keep at most ${B.MAX_TABS}, the least recently used closes), tab_switch makes one active, tab_close closes one; name a tab with tabId, default is the active tab. ` +
     "Hand-off: when the owner says 'take over my <site> tab', call take_owner_tab with that tab's id (like o12) from the owner's tabs in your context; the owner approves once, then it is their real tab, with their sign-in and what they typed, and you work in it like your own, but only on that site (use tab_new for any other site). When you are done, or the owner says take it back, call give_tab (tabId = that tab): you stop driving it and it stays theirs. give_tab on one of your own tabs opens that page as a new tab for the owner (it loads fresh; nothing is copied) and closes yours, after the owner approves. A bank or money site is never handed over. " +
     'More: back, forward and reload move through the tab history like the buttons do (they are judged like navigate); click, hover and scroll take x and y instead of a ref (a canvas or an unnamed widget; button, clickCount 2 or 3 and modifiers on click); scroll with a ref or x and y scrolls that list or panel and reports where it is. hover (ref), select (ref; text = option value or label of a native select; for a multiple select, one per line), drag (ref onto toRef; mouse events only), upload (ref of a file input; text = one of your library files; always asks, only in your own tabs), wait_for (text, query for an element, or url fragment; amount = seconds, max 15), status (url, title, loading, open dialog, open file chooser, size, who holds the tab), dialog (accept true or false; text answers a prompt; a leave-page prompt is the owner\'s), console (messages and failed loads since your last call), downloads (files the owner let a page save for you, with their paths, and ones still waiting or saving; text = a file name cancels it; a page that offers a file asks the owner first; upload accepts one of these paths too), resize (text: fill, phone, tablet, desktop or WIDTHxHEIGHT) and appearance (text: light, dark or system); recording_start and recording_stop record the tab to an MP4 or WebM file (max 50 MiB) with a cursor drawn over what you click, and stop gives its local path; those and the last four are not for a tab handed to you. A page dialog blocks every other call until dialog clears it. ' +
@@ -279,6 +318,7 @@ export const browserTool: ToolDef = {
     accept: { type: 'boolean', description: 'For dialog: true accepts, false dismisses' },
     append: { type: 'boolean', description: 'For type: add instead of replace' },
     offset: { type: 'integer', minimum: 0, description: 'For read_page and find: skip this many elements. For get_text: start at this character' },
+    fields: { type: 'array', description: 'For fill', items: { type: 'object', properties: { ref: { type: 'string' }, text: { type: 'string' } }, required: ['ref', 'text'], additionalProperties: false } },
     keys: S('For key: a key such as "Enter", "Tab", "F5", "ctrl+a" or "ctrl++"'),
     direction: { type: 'string', enum: DIRS, description: 'For scroll' },
     x: { type: 'number', description: 'For click, hover and scroll: a point in CSS pixels from the left of the visible page (as in a screenshot), instead of a ref' },
@@ -304,7 +344,7 @@ export const browserTool: ToolDef = {
   destructive: (i) => !READ_ONLY.has(i.action as string) && (!!i._sensitive || (i._allowed === false && i._granted !== true)), // a read on an untrusted site is not a destructive act
   taskGrant: (i) => i._granted === true,
   skipApproval: (i) => i._allowed === true && !i._sensitive,
-  auditRedact: ['text'],
+  auditRedact: ['text', 'fields', '_fields'],
   autoSeesInput: true, // typing is where an injected page dictates content
   summary: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   detail: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
@@ -410,7 +450,7 @@ export async function withRelayRecovery(ctx: Ctx, id: string, once: () => Promis
 
 async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['run']>[1]): Promise<string> {
   {
-    const { action, _tab, _site, _allowed, _sensitive, _granted, _host, _url, _target, _to, _file, _preview, _bot, ...args } = input
+    const { action, _tab, _site, _allowed, _sensitive, _granted, _host, _url, _target, _to, _file, _fields, _preview, _bot, ...args } = input
     const act = action as string
     const { ctx } = c, id = c.t.agent.id
     const ctl = controlFor(ctx)
@@ -421,7 +461,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
     const s = await b.get(ctx, id)
     s.busy++
     let seen: Watch | undefined // set by the actions that answer with what changed
-    let said = '', typed: { ref: string; text: string } | undefined, secret = false
+    let said = '', typed: TypedField | undefined, filledIn: TypedField[] | undefined, secret = false
     try {
       const tabId = typeof args.tabId === 'string' ? args.tabId : undefined
       const on = targetOf(ctx, id, act, input) // the tab this call acts on (none for tab_new and tabs_list)
@@ -569,9 +609,9 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
         case 'get_text': return await pageSummary(ctx, s, t.targetId, site, B.GET_TEXT, typeof args.offset === 'number' ? args.offset : 0, c.turn)
         case 'screenshot': {
-          const data = await B.screenshot(s, t.targetId)
+          const { data, size } = await B.screenshot(s, t.targetId)
           c.attach?.([{ mediaType: 'image/jpeg', dataBase64: data }])
-          return 'Screenshot attached.'
+          return size ? `Screenshot attached (${size[0]}x${size[1]}). x and y for click, hover and scroll are pixels of this picture.` : 'Screenshot attached.'
         }
         case 'recording_start': case 'recording_stop': {
           if (!s.l.desktop) return 'Screen recording is done by tabs in the app; this browser is the hidden one.'
@@ -583,8 +623,14 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const held = !atPoint(args) && typeof args.ref === 'string' ? B.refOf(s, epoch, args.snapshotId, args.ref, t.targetId) : undefined
           if (held) await assertLive(s, held, args.ref)
           const at = atPoint(args) ? { x: args.x, y: args.y } : held ? { backend: held.backend } : undefined
+          seen = await watch(s, t.targetId)
           { const w = again(); if (w) return w }
-          return await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1, at)
+          const moved = await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1, at)
+          if ((await seen.settle()).dialog) return moved
+          const loaded = await seen.report(epoch)
+          const origin = (u?: string) => { try { return new URL(u ?? '').origin } catch { return u } }
+          const stayed = origin((await B.pages(s)).find((p) => p.targetId === t.targetId)?.url) === origin(seen.before?.url)
+          return stayed && /^(The page changed|Navigated to)/.test(loaded) ? guard(ctx, site, `${moved}\n${loaded}`) : moved
         }
         case 'back': case 'forward': case 'reload': {
           if (t.preview) return 'A preview tab only opens its own server; reload or go back from the owner\'s view instead.'
@@ -666,7 +712,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           await assertLive(s, r, args.ref, seen.before)
           { const w = again(); if (w) return w }
           if (act === 'type') {
-            await B.typeInto(s, r.targetId, r.backend, text, args.append === true)
+            await B.typeInto(s, r.targetId, r.backend, text, args.append === true, () => !blocks(ctx, id, held) && !again())
             said = `Typed ${text.length} characters into [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}).` // count only: the text is never repeated
             typed = { ref: String(args.ref), text }
             secret = _sensitive === 'password'
@@ -675,13 +721,40 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           await B.click(s, r.targetId, r.backend, B.pointerOf(args))
           break
         }
+        case 'fill': {
+          const list = fieldsOf(args.fields), done: TypedField[] = [], off: string[] = []
+          seen = await watch(s, t.targetId)
+          let failed = ''
+          for (const f of list) {
+            try {
+              const w = blocks(ctx, id, held) ? HELD : again()
+              if (w) throw new Error(w)
+              const r = B.refOf(s, epoch, args.snapshotId, f.ref, t.targetId)
+              const page = await readPage(s, r.targetId) // each field: an earlier one may have redrawn the form
+              await assertLive(s, r, f.ref, page)
+              if (TOGGLE_ROLES.has(r.role)) {
+                if (!!page.items.find((e) => e.backend === r.backend)?.checked !== wantsOn(f.text)) await B.click(s, r.targetId, r.backend)
+              } else if (await B.isSelect(s, r.targetId, r.backend)) await B.selectOption(s, r.targetId, r.backend, f.text)
+              else {
+                if ((await B.factsOf(s, r.targetId, r.backend)).isPassword) throw new Error('that is a password field now; use type')
+                await B.typeInto(s, r.targetId, r.backend, f.text, false, () => !blocks(ctx, id, held) && !again())
+                const back = await B.readBack(s, r.targetId, r.backend, f.text, false)
+                if (back && !back.ok) off.push(`[${f.ref}] ${JSON.stringify(r.name)} holds ${back.have} characters${back.max ? ` (limit ${back.max})` : ''}`)
+              }
+              done.push(f)
+            } catch (e) { failed = `Stopped at [${f.ref}]: ${(e as Error).message}`; break }
+          }
+          said = [`Filled ${done.length} of ${list.length} fields.`, ...(off.length ? [`Not as sent: ${off.join('; ')}.`] : []), ...(failed ? [failed] : [])].join(' ')
+          filledIn = done
+          break
+        }
         case 'key': { const keys = str(args.keys, 'keys'); B.keyEvent(keys); seen = await watch(s, t.targetId); { const w = again(); if (w) return w } await B.pressKey(s, t.targetId, keys); break }
       }
       // Every break above went through watch(): wait for the page, then say what changed. A new document voids the old refs by itself.
       const stopped = (await seen?.settle())?.dialog
       // A preview stays on approved localhost in desktop main; landing's site list is for the web. Typing is judged only when it took the page elsewhere, and then like a click.
-      const stayed = act === 'type' && (await B.pages(s)).find((p) => p.targetId === t.targetId)?.url === t.url
-      const blocked = t.preview || stayed ? undefined : await landing(ctx, s, t.targetId, act === 'type' ? 'click' : act, meta)
+      const stayed = (act === 'type' || act === 'fill') && (await B.pages(s)).find((p) => p.targetId === t.targetId)?.url === t.url
+      const blocked = t.preview || stayed ? undefined : await landing(ctx, s, t.targetId, act === 'type' || act === 'fill' ? 'click' : act, meta)
       if (blocked) { s.snap = undefined; return blocked }
       if (typed && !stopped) {
         const back = await B.readBack(s, t.targetId, s.snap?.refs.get(typed.ref)?.backend ?? -1, typed.text, args.append === true)
@@ -690,7 +763,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
       }
       const head = said || `Done: ${label(input)}.`
       if (blocks(ctx, id, held)) return `${head} The owner is using the browser now: call read_page before you act again.`
-      const changed = await seen?.report(epoch, typed)
+      const changed = await seen?.report(epoch, typed ?? filledIn)
       const wall = stopped ? null : await within(B.wallOf(s, t.targetId), 1500)
       const out = guard(ctx, site, `${head}${changed ? `\n${changed}` : ''}${wall ? `\n${WALL[wall]}` : ''}`)
       // A page that mirrors a password must not hand it back, as it is or quoted.
