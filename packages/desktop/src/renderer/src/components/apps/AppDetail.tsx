@@ -26,8 +26,9 @@ const SECTION_NOTES: Record<string, string> = {
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', get label() { return t('Allow') } }, { value: 'ask', get label() { return t('Ask') } }, { value: 'block', get label() { return t('Block') } }]
 
-export function Back({ onBack }: { onBack(): void }) {
-  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {t('Connections')}</Button>
+/** `from`: the page it goes back to, when that is not Connections. */
+export function Back({ onBack, from }: { onBack(): void; from?: string }) {
+  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {from ?? t('Connections')}</Button>
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
@@ -57,7 +58,7 @@ export function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen, catalog }: { /** A catalog service's own buttons; they replace Remove. */ catalog?: ReactNode; row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen, catalog, from }: { from?: string; /** A catalog service's own buttons; they replace Remove. */ catalog?: ReactNode; row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
   const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -87,9 +88,11 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
   const moved = MOVED_APP_VIEWS[row.id]
   const hasView = !moved && appViews[row.id] && (row.state === 'ready' || appViews[row.id]!.showWhenNotReady || viewsWhenNotReady.has(row.id))
 
+  const setupHere = hasView && row.connect?.kind === 'open' && row.connect.target === 'app' // it is set up below on this page: its hint would send the owner to where they already are
+
   return (
     <div className="page app-detail" data-setting={hasView ? `apps.view.${row.id}` : undefined}>
-      <Back onBack={onBack} />
+      <Back onBack={onBack} from={from} />
       <div className="page-head">
         <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
         <div className="grow">
@@ -103,7 +106,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           ))}
         </div>
         <div className="page-actions">
-          {!catalog && row.connect && row.state === 'needs_connection' && <>{row.hint && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
+          {!catalog && row.connect && row.state === 'needs_connection' && <>{row.hint && !setupHere && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
           {row.kind === 'account' && (connected || !!row.account) && (confirming
             ? <><Button disabled={busy} onClick={disconnect} variant="danger">{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : t('Confirm disconnect')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
             : <Button disabled={busy} onClick={disconnect} variant="danger">{lbl?.disconnect ?? t('Disconnect')}</Button>)}

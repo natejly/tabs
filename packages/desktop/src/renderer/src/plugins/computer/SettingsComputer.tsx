@@ -122,7 +122,7 @@ function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: 
             const on = b.state === 'running', mine = armed?.id === b.agentId ? armed.kind : null, off = busy !== null || b.state === 'unavailable'
             const reset = resetCopy(b.snapshotAt)
             return (
-              <li key={b.agentId} className="stack" data-testid={`box-${b.agentId}`}>
+              <li key={b.agentId} className="stack gap-4" data-testid={`box-${b.agentId}`}>
                 <div className="row gap-3">
                   {on && <Preview agentId={b.agentId} />}
                   <div className="grow stack">

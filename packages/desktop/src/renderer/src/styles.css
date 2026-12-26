@@ -764,7 +764,6 @@ html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not
 .webhook-url { background: var(--surface-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); padding: 2px var(--s-2); min-width: 0; }
 .webhook-row { padding: var(--s-1) 0; }
 .add-routine { margin: 0; }
-.add-routine-btn { margin-bottom: var(--s-3); }
 .notify-setup .steps { list-style: none; margin: 0; padding: 0; gap: var(--s-4); }
 .byo-steps { margin: 0; padding-left: var(--s-5); display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--t-12); color: var(--text-2); }
 .byo-guide { display: flex; flex-direction: column; gap: var(--s-3); }
@@ -1611,7 +1610,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .app-detail .page-head { align-items: center; }
 .app-detail .page-head > .app-tile { flex: none; }
 .app-detail .page-actions { flex: 0 1 280px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; } /* a long hint (e.g. add the OAuth client) wraps instead of squeezing the title */
-.back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
+.back { width: auto; align-self: flex-start; margin-left: calc(var(--s-2) * -1); } /* width: .page > * is full width, which put the label in the middle */
 .app-tool { gap: var(--s-4); }
 .app-review { box-shadow: inset 3px 0 0 var(--warn); }
 .diff { font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); }
@@ -2391,6 +2390,7 @@ body:has(.ov) { background: transparent; }
 .routine-item { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-4); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); background: var(--surface); text-align: left; min-width: 0; }
 .routine-top { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .routine-title { flex: 1; min-width: 0; }
+.routine-item > form { margin-top: var(--s-3); }
 .routine-item .ui-btn.routine-link { flex: 1; min-width: 0; justify-content: flex-start; padding: 0; height: auto; font: inherit; font-weight: 400; text-align: left; }
 .routine-item .ui-btn.routine-link:hover:not(:disabled) { text-decoration: underline; background: none; }
 .routine-running { color: var(--text); font-size: var(--t-13); font-weight: 500; }
@@ -2427,6 +2427,8 @@ body:has(.ov) { background: transparent; }
 .new-crew-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-2) var(--s-3); min-width: 0; }
 .new-crew-row:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .new-crew-row[aria-checked='true'] { background: var(--surface-2); }
+.new-crew-row > .grow { flex: 0 1 auto; max-width: 60%; } /* the name keeps its width; the job takes what is left */
+.new-crew-row > .hint { flex: 1; text-align: right; }
 .new-crew-check { width: 14px; flex: none; color: var(--accent-text); display: flex; }
 
 /* ===== appearance picker ===== */
