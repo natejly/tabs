@@ -75,14 +75,18 @@ import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
 import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './checkpoint.js'
 import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, MAX_RESTARTS, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
-import { BEFORE_EXPIRY_MS, compactBeforeExpiry } from './idlecompact.js'
+import { beforeExpiryMs, compactBeforeExpiry } from './idlecompact.js'
+import { forgetProvider, resumeGone } from './resumefresh.js'
+import { movable, moveAside } from './steermove.js'
+import { cacheTtlOf } from './cachettl.js'
+import { intoHeld, mirrorCli, pullFromCli, type CliEntry } from './queuepause.js'
 import { clearLimited, markLimited, refusedDelay, startModel } from './limitpolicy.js'
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { cachedPct, ctxOf, partsOf, usageTokens, windowFor } from './ctxcalc.js'
 import { applyProjectMcp, effective, engineProblem, skillDenyRules } from './projectdefaults.js'
 import { agentOff, codeMcpRefsCold, forSession, warmCodeMcpRefs } from '../code-mcp/model.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
-import { routeSlash, knownCommands } from './slashroute.js'
+import { routeSlash, knownCommands, isCodexCompact } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
 import { noteUse, onResult, takeContext } from './mcpapps.js'
 import { otherMessage, runningTasks, settleTasks, taskOf, type Loose } from './sdkmsgs.js'
@@ -200,14 +204,19 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
+  /** `apiKeySource` from this process's init: who pays says how long the prompt cache lives (cachettl.ts). */
+  keySource?: string
+  launchEnv?: Record<string, string | undefined>
   /** WebFetch/WebSearch calls in flight: their results are a stranger's words, so the session is tainted when one answers. */
   webTools?: Set<string>
+  /** Main-thread commands and subagents in flight: an owner steer moves them to the background (steermove.ts). */
+  movable?: Set<string>
   /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
   mainDone?: Set<string>
   /** Task ids of the latest `background_tasks_changed` of THIS process (REPLACE list): what the CLI itself holds in the background. Undefined until one arrives (older CLI); a restart is a new Live, so it starts empty. */
   bgLevel?: Set<string>
   /** Owner `next` messages already handed to the CLI (its own command queue) and not yet consumed: the uuid each carries, in order sent. The CLI echoes one back (replay-user-messages) when it takes it into a turn; that echo clears the tab's queued bubble. */
-  inCli?: { uuid: string; text: string; seq?: number }[]
+  inCli?: CliEntry[]
   /** The owner pressed Stop: `finish` keeps today's rule for what was still held. */
   ownerStop?: true
   /** Step text without the " · 12s" progress suffix. */
@@ -426,6 +435,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   const s = l.rec
   l.activeAt = clock.now()
   if (m.type === 'stream_event') return partialOf(l, m as unknown as Loose) // per token: no save, no job beat
+  if ((m as { type: string }).type === 'tabs_event') return void addEvent(ctx, s.id, (m as unknown as { event: Parameters<typeof addEvent>[2] }).event) // an engine's own row (a picture, a compaction), in order with its messages
   if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
   if (m.type === 'system' && m.subtype === 'init') {
     l.ready = true
@@ -433,6 +443,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     delete l.start
     if (s.notice?.kind === 'offline') clearNotice(s) // the computer is back and the process answered
     s.sdkSessionId = m.session_id
+    if (!s.engine) l.keySource = (m as { apiKeySource?: string }).apiKeySource
     delete s.cleared
     delete s.forkOnResume // the fork has its own id now
     delete s.resumeAt // the truncated resume took
@@ -456,6 +467,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
       const u = (m.message as unknown as { usage?: Record<string, number> }).usage
       const n = usageTokens(u)
       if (n > 0) { l.ctxTokens = n; l.ctxCached = cachedPct(u); l.ctxModel = (m.message as { model?: string }).model || l.ctxModel }
+      if (!s.engine && n > 0) s.cacheTtlMs = cacheTtlOf(u, { keySource: l.keySource, plan: !!l.plan, env: l.launchEnv ?? {} }, s.cacheTtlMs)
     }
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'thinking' && b.thinking?.trim()) {
@@ -472,6 +484,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         const input = b.input ?? {}
         noteUse(l.query, b.id, b.name, input)
         if (b.name === 'WebFetch' || b.name === 'WebSearch') (l.webTools ??= new Set()).add(b.id)
+        if (!parent && !s.engine && movable(b.name, input)) (l.movable ??= new Set()).add(b.id)
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) })
@@ -483,7 +496,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     save(ctx, s)
   } else if (m.type === 'user') {
     const echo = (m as { isReplay?: boolean; uuid?: string }).isReplay ? l.inCli?.findIndex((x) => x.uuid === (m as { uuid?: string }).uuid) ?? -1 : -1
-    if (echo >= 0) { l.inCli!.splice(echo, 1); addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: 1 }) } // the CLI took the owner's `next` message into a turn: its bubble stops saying queued
+    if (echo >= 0) { l.inCli!.splice(echo, 1); mirrorCli(s, l.inCli); save(ctx, s); addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: 1 }) } // the CLI took the owner's `next` message into a turn: its bubble stops saying queued
     const content = m.message.content
     let between = false // the last main-thread tool call just answered: only the model's next step is in flight
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
@@ -493,6 +506,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         const images = s.engine ? [] : keepImages(ctx, s.id, b.content) // a screenshot or an image Read: shown on its row
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error, ...(images.length ? { images } : {}) })
         if (!m.parent_tool_use_id) { const d = (l.mainDone ??= new Set()); d.add(b.tool_use_id); if (d.size > 200) d.delete(d.values().next().value!) }
+        l.movable?.delete(b.tool_use_id)
         if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) { between = true; delete l.toolSince }
       }
     }
@@ -722,7 +736,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
 
 function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
   const s = l.rec
-  l.mainTools?.clear(); delete l.toolSince // a cut call never answers
+  l.mainTools?.clear(); l.movable?.clear(); delete l.toolSince // a cut call never answers
   const mu = r.modelUsage ?? {}
   const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
   if (!empty) {
@@ -742,6 +756,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype, ...(cut ? { stopped: true as const } : err && !cutBySteer ? { failed: true as const } : cutBySteer ? { steered: true as const } : {}) }) // the divider says stopped or failed, never finished
   const byOwner = !!l.interrupted
   l.interrupted = false
+  if (err && !byOwner && freshOnLost(ctx, l, err)) return
   if (err && !byOwner && isTransient(err) && retryInPlace(ctx, l, err)) { clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false; return }
   if ((l.steered || (l.inCli?.length && !err)) && !byOwner && (r.subtype === 'success' || r.subtype === 'error_during_execution')) { // the CLI's abort of the tool or approval our steer interrupted, or the turn ended with an owner `next` message still in its queue (no tool result came for it to ride): wait for the CLI to answer it as the next turn
     l.steered = false
@@ -793,7 +808,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
 function flushQueued(ctx: Ctx, l: Live): boolean {
   const s = l.rec
   if (l.pty && s.held?.length && ownerTyping(s)) return false // the owner is mid-line in the terminal: keep holding (tick tries again)
-  if (l.done || s.state !== 'idle') return false
+  if (l.done || s.state !== 'idle' || s.queuePaused) return false
   let p = takeHeld(ctx, s)
   while (p?.q[0]?.goal && !claimGoal(s, p.q[0].goal.id)) { save(ctx, s); p = takeHeld(ctx, s) } // this goal change already reached the engine (before a restart, resume or move): never again
   if (!p) return false
@@ -816,7 +831,7 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
 }
 
 /** What is held, as one message: pieces joined in the order sent, a sender label on each once both sides spoke, files with it. `only` limits the take; a Bot's text waits while the owner's plan is open. Undefined = nothing to send. */
-function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean, auto = false): { q: HeldMsg[]; joined: string; tails: string; blocks: MsgBlock[] } | undefined {
+function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean, auto = false, peek = false): { q: HeldMsg[]; joined: string; tails: string; blocks: MsgBlock[] } | undefined {
   const all = s.held ?? []
   let q = only ? all.filter(only) : [...all]
   if (q.some((m) => m.from === 'bot') && planOpen(ctx, s)) q = q.filter((m) => m.from !== 'bot') // a Bot's or outside agent's text must not answer the owner's plan: it waits, with its own files, until the owner has
@@ -825,12 +840,12 @@ function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean, auto = false
   else if (c > 0) q = q.slice(0, c)
   if (!q.length) return undefined
   const rest = all.filter((m) => !q.includes(m))
-  if (rest.length) s.held = rest
-  else delete s.held
+  if (!peek) { if (rest.length) s.held = rest
+    else (delete s.held, delete s.queuePaused) }
   const mixed = new Set(q.map((m) => (m.from === 'bot' ? `bot:${m.botId}` : m.from))).size > 1 // both sides spoke: say who said each piece
   const joined = q.map((m) => (m.from === 'bot' ? fromLine(ctx, m, m.text) : mixed ? `[${senderOf(ctx, m)}] ${m.text}` : m.text)).join('\n\n') // non-owner text always carries its sender
   const owners = q.filter((m) => m.from === 'owner').length
-  if (owners) addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: owners }) // the tab clears its queue from this, not from guessing at turn ends
+  if (owners && !peek) addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: owners }) // the tab clears its queue from this, not from guessing at turn ends
   return { q, joined, tails: q.map((m) => m.tail ?? '').join(''), blocks: q.flatMap((m) => blocksOf(ctx, s, m)) }
 }
 
@@ -841,7 +856,7 @@ function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean, auto = false
  */
 function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
   const s = l.rec
-  if (l.done || l.pty || !l.ready || l.steered || l.steerEnd || l.interrupted || l.respawn || l.retryTimer || l.limitTimer) return false
+  if (l.done || l.pty || s.queuePaused || !l.ready || l.steered || l.steerEnd || l.interrupted || l.respawn || l.retryTimer || l.limitTimer) return false
   const asks = pendingAsks.get(s) ?? []
   if (s.state !== 'running' && !(force && s.state === 'waiting')) return false
   if (asks.length && !force) return false
@@ -856,16 +871,19 @@ function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
   return true
 }
 
+const canMove = (l: Live): boolean => !l.rec.engine && !l.pty && l.ready === true && l.rec.state === 'running' && !!l.movable?.size
+
 /**
  * "Send now" for words the CLI already holds in its own queue (Claude Code's `sendQueuedNow`): abort the step in flight and let the CLI run its queue, in order, as the next turn. The CLI keeps queued commands across an
  * interrupt (live check, 2.1.334: the interrupt receipt, an abort result, a new init, then the queued message echoed and answered). `text` joins the queue last so the order sent holds; the abort result is not the end of the work.
  */
-async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, tail = ''): Promise<void> {
+async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, tail = '', moved = false): Promise<void> {
   const s = l.rec
   const held = takeHeld(ctx, s, (m) => m.from === 'owner') // owner words the server still holds go after the ones the CLI has
   const add = (t: string, blocks?: readonly MsgBlock[]): void => void l.input.push(userMsg(t, 'next', blocks, randomUUID())) // untracked: the held ones' bubbles were unmuted by takeHeld, and the typed one is a plain row
   if (held) { add(held.joined + held.tails, held.blocks.length ? held.blocks : undefined); s.lastBrief = held.joined } // takeHeld already said `sent`: the bubble is not queued any more, so this uuid is not tracked
   if (text) add(text + tail, extra?.blocks)
+  if (moved) return void (l.seq = (l.seq ?? 0) + 1) // nothing to abort: the next tool result carries them
   for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered')
   l.seq = (l.seq ?? 0) + 1
   l.steered = true // the abort answers with a result that is not the end of the work (result())
@@ -881,7 +899,7 @@ export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise
   const s = need(ctx, id)
   const gone = (text: string): { text: string } => { addEvent(ctx, id, { kind: 'queue', state: 'withdrawn', count: 1, of: seq }); return { text } }
   const held = s.held?.findIndex((m) => m.seq === seq && m.from === 'owner') ?? -1
-  if (held >= 0) { const m = s.held!.splice(held, 1)[0]!; if (!s.held!.length) delete s.held; save(ctx, s); return gone(m.text) }
+  if (held >= 0) { const m = s.held!.splice(held, 1)[0]!; if (!s.held!.length) (delete s.held, delete s.queuePaused); save(ctx, s); return gone(m.text) }
   const buf = startBuf.get(id)
   const b = buf?.findIndex((m) => m.seq === seq && m.from === 'owner') ?? -1
   if (b >= 0) return gone(buf!.splice(b, 1)[0]!.text)
@@ -895,6 +913,7 @@ export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise
   const at = l.inCli!.indexOf(entry) // the CLI's echo may have taken it while we waited
   if (!cancelled || at < 0) throw new HttpError(409, 'Already sent: the session read that message')
   l.inCli!.splice(at, 1)
+  mirrorCli(s, l.inCli); save(ctx, s)
   return gone(entry.text)
 }
 
@@ -902,13 +921,37 @@ export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise
 export async function sendHeldNow(ctx: Ctx, id: string): Promise<{ sent: boolean }> {
   assertRunning(ctx)
   const s = need(ctx, id)
+  if (s.queuePaused) return resumeQueue(ctx, id)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running. Held messages go in when it resumes.')
   const withCli = ((!!l.inCli?.length && !s.engine) || !!s.held?.some((m) => m.cmd && m.from === 'owner')) && (s.state === 'running' || s.state === 'waiting') // a held command goes the same way: the step is cut and the CLI runs it as the next turn
   if (!withCli && !s.held?.some((m) => m.from === 'owner')) return { sent: false }
   s.ownerInputAt = clock.now()
-  if (withCli) { await sendNowQueued(ctx, l); return { sent: true } }
+  const moved = !s.held?.some((m) => m.cmd) && canMove(l) && await moveAside(l.query, l.movable!)
+  if (withCli || moved) { await sendNowQueued(ctx, l, undefined, undefined, '', moved); return { sent: true } }
   return { sent: s.state === 'idle' ? flushQueued(ctx, l) : deliverOwnerNow(ctx, l, true) }
+}
+
+/** Sessions whose closed process is being reopened to send the paused queue. */
+const queueAsked = new Set<string>()
+/** The owner's Resume on a paused queue: it goes out now when the session is idle, after the running turn otherwise. A closed session is reopened with the queue as its first message. */
+export async function resumeQueue(ctx: Ctx, id: string): Promise<{ sent: boolean }> {
+  assertRunning(ctx)
+  const s = need(ctx, id)
+  if (!s.queuePaused || startBuf.has(id)) return { sent: false }
+  s.ownerInputAt = clock.now()
+  const l = livesOf(ctx).get(id)
+  if (l) {
+    delete s.queuePaused
+    save(ctx, s, true)
+    if (s.state === 'idle') flushQueued(ctx, l)
+    return { sent: true }
+  }
+  save(ctx, s, true)
+  queueAsked.add(id)
+  const r = await resume(ctx, id, undefined, undefined, undefined, { from: 'owner' })
+  if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Resume again once memory is free.`)
+  return { sent: true }
 }
 
 /**
@@ -970,7 +1013,7 @@ function armIdleCompact(ctx: Ctx, l: Live): void {
     sayLog(ctx, s, 'Compacting the long context before its cache expires')
     note(ctx, s, 'Compacting the context before its cache expires')
     void steer(ctx, s.id, '/compact', 'next').catch(() => undefined)
-  }, Math.round(BEFORE_EXPIRY_MS * timing.retryScale))
+  }, Math.round(beforeExpiryMs(s.cacheTtlMs) * timing.retryScale))
   l.compactTimer.unref?.()
 }
 
@@ -1008,8 +1051,26 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
   if (ex && !err.includes(ex)) err = `${err}\n${ex}`
   err = redactSecrets(ctx.vault?.scrubAll?.(err) ?? err)
   if (!l.done && pinLost(ctx, l, `${err}\n${l.rec.stderrTail ?? ''}`)) return
+  if (!l.done && freshOnLost(ctx, l, `${err}\n${l.rec.stderrTail ?? ''}`)) return
   if (!l.done && !fatal && recoverLive(ctx, l, err)) return
   finish(ctx, l, 'failed', err)
+}
+
+/** The engine cannot resume the conversation: the same Tabs session starts a new one, opened with the words that were on their way and this session's history. */
+function freshOnLost(ctx: Ctx, l: Live, err: string): boolean {
+  const s = l.rec
+  if (!l.resumed || l.ready || l.pty || !resumeGone(err) || ctx.settings.get().halted) return false
+  const start = l.start, words = s.lastBrief || start?.first || CONTINUE_AFTER_CRASH
+  const { digest, note: said } = forgetProvider(ctx, s)
+  l.done = true
+  if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+  dropInCli(ctx, l, false)
+  shut(l)
+  delete s.error
+  note(ctx, s, said)
+  const extra: Extra = { blocks: [], refs: [], ...start?.extra, tail: `${start?.extra?.tail ?? ''}\n\n${digest}` }
+  try { spawn(ctx, s, words, start?.addDirs, null, extra, (l.carried ?? 0) + (l.procCost ?? 0)) } catch (e) { l.done = false; finish(ctx, l, 'failed', errMsg(e)) }
+  return true
 }
 
 /**
@@ -1243,12 +1304,14 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
 /** The session ended with messages still held. They are not lost silently: a note names them and the tab marks each owner message "not delivered" with a way to send it again (after the owner's own Stop it does not offer that: Stop is the owner's choice). */
 function dropInCli(ctx: Ctx, l: Live, stopped: boolean): void {
   const left = l.inCli?.splice(0) ?? [] // handed to the CLI and never taken into a turn: the bubble offers to send it again
+  mirrorCli(l.rec, l.inCli)
   const n = left.length
   if (n) sayLog(ctx, l.rec, droppedNote(left)) // the bubbles say "not delivered" themselves
   if (n) addEvent(ctx, l.rec.id, { kind: 'queue', state: 'dropped', count: n, ...(stopped ? { stopped: true as const } : {}) })
 }
 function dropHeld(ctx: Ctx, s: Rec, stopped: boolean, l?: Live): void {
   if (l) dropInCli(ctx, l, stopped)
+  if (s.queuePaused) return // the owner has not decided yet: kept for Resume
   const left = s.held?.splice(0) ?? []
   delete s.held
   if (!left.length) return
@@ -1343,8 +1406,11 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)
-  const slashFirst = !!goal || by?.from === 'owner' && !eng && !extra && !taken && routeSlash(first, knownCommands(s), false) === 'run' // an owner's command wakes the session whole: no note, goal line, hint or contract in front of it
-  let text = taken ? '' : beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first, slashFirst) // a taken-over process is mid-work already: no turn begins; a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
+  const slashFirst = !!goal || by?.from === 'owner' && !extra && !taken && (isCodexCompact(s, first) || !eng && routeSlash(first, knownCommands(s), false) === 'run') // an owner's command wakes the session whole: no note, goal line, hint or contract in front of it
+  let ahead = by?.from === 'owner' && !taken && !goal && !slashFirst && s.queuePaused ? takeHeld(ctx, s, undefined, false, true) : undefined // peeked: taken only once the process has it
+  if (ahead?.q[0]?.goal || (ahead?.q[0]?.cmd && first)) ahead = undefined
+  const said = [ahead?.joined, by?.from === 'bot' ? fromLine(ctx, by, first) : first].filter(Boolean).join('\n\n')
+  let text = taken ? '' : beginTurn(ctx, s, said, slashFirst || !!(ahead?.q[0]?.cmd && !eng)) // a taken-over process is mid-work already: no turn begins; a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
   const brief = taken ? undefined : briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
   const withContract = !!brief?.contract
   if (brief?.contract && !slashFirst) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
@@ -1364,7 +1430,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    if (!taken) { const m = userMsg((s.sdkSessionId || !brief || slashFirst ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks); input.push(goal ? markGoal(m, goal.text) : m) } // new session only: no systemPrompt option, so the hint rides the first message
+    if (!taken) { const m = userMsg((s.sdkSessionId || !brief || slashFirst ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (ahead?.tails ?? '') + (extra?.tail ?? ''), undefined, ahead?.blocks.length ? [...ahead.blocks, ...(extra?.blocks ?? [])] : extra?.blocks); input.push(goal ? markGoal(m, goal.text) : m) } // new session only: no systemPrompt option, so the hint rides the first message
     const off = agentOff(ctx)
     const owned = !eng && !remote && originOf(s) === 'user' ? applyProjectMcp(ctx, s, Object.fromEntries(Object.entries({ ...plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) }).filter(([n]) => !off.has(n)))) : undefined // the session's own MCP config (owner-only option) rides the same 0600 file; an agent server the owner switched off stays out
     const shared0 = remote || (eng && s.engine !== 'codex') ? { servers: {}, deny: [] } : forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t))
@@ -1391,7 +1457,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(taken ? { ready: true as const } : {}), ...(remote ? { remoteOf: () => holder.p } : {}), ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
-  if ((!eng || s.engine === 'codex') && sender && !taken && !goal && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, slashFirst ? { ...sender, cmd: true } : sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
+  if ((!eng || s.engine === 'codex') && sender && first && !taken && !goal && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, slashFirst ? { ...sender, cmd: true } : sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   if (live.pty) s.pty = true
@@ -1399,7 +1465,9 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   live.activeAt = clock.now()
   if (s.sleepingAt) { delete s.sleepingAt; if (s.notice?.kind === 'info' && s.notice.text.startsWith('Sleeping')) clearNotice(s) } // woken by a message: one process again
   livesOf(ctx).set(s.id, live)
+  live.launchEnv = launch.env
   if (rides) { delete s.nextCtx; delete s.bashCtx } // only once the start has taken it
+  if (by?.from === 'owner' && !taken && !goal) { if (ahead) takeHeld(ctx, s, (m) => ahead.q.includes(m)); delete s.queuePaused }
   termRegister(ctx, {
     id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
     seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
@@ -1944,6 +2012,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
+  const moved = priority === 'now' && by.from === 'owner' && canMove(l) && await moveAside(l.query, l.movable!) // what is running keeps running, and the words go in at the next step
   const shown = text, tail = (extra?.tail ?? '') + (by.from === 'owner' && !text.startsWith('/') ? takeContext(id) : '') // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
   if (l.pty) {
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
@@ -1959,11 +2028,23 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     l.pty.write('\r')
     return senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by)
   }
+  if (by.from === 'owner' && s.queuePaused && !extra?.goal) { // a new message resumes a paused queue and goes out behind it
+    delete s.queuePaused
+    if (s.held?.length) {
+      const cmd = !extra && (isCodexCompact(s, shown) || !s.engine && routeSlash(shown, knownCommands(s), true) === 'hold')
+      hold(ctx, s, cmd ? { ...by, cmd: true } : by, shown, tail ? { blocks: [], refs: [], ...extra, tail } : extra)
+      const h = s.held![s.held!.length - 1]!
+      h.seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, cmd ? { ...by, cmd: true } : by, undefined, extra?.refs)
+      save(ctx, s)
+      if (s.state === 'idle' && !l.respawn) flushQueued(ctx, l)
+      return
+    }
+  }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const held2 = !!(l.retryTimer || l.limitTimer) // a held turn (provider backoff, usage-limit wait): the owner's message ends the wait and starts the work now
   if (held2) { clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined }
   const wake = s.state === 'idle' || held2
-  const slash = by.from === 'owner' && !s.engine && !extra ? routeSlash(shown, knownCommands(s), !wake) : 'chat' // a known command: held behind a running turn, sent whole and plain at idle
+  const slash = by.from === 'owner' && !extra && isCodexCompact(s, shown) ? (wake ? 'run' : 'hold') : by.from === 'owner' && !s.engine && !extra ? routeSlash(shown, knownCommands(s), !wake) : 'chat' // a known command: held behind a running turn, sent whole and plain at idle
   if (slash === 'hold') { // never filed into the running turn as the owner's words: it runs when the turn ends, like the CLI's own queue of commands
     hold(ctx, s, { ...by, cmd: true }, shown)
     return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, { ...by, cmd: true })
@@ -1971,15 +2052,17 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if ((!l.ready || extra?.goal) && !wake) priority = 'next' // a goal change never rides a running turn (the CLI would read `/goal` as words): it waits for the turn's end. // no turn exists to interrupt before the engine's init: queue it behind the first
   const codex = s.engine === 'codex' || s.engine === 'cursor' // Codex's app-server (and Cursor's Run.steer) fold the words in natively; Cursor's worker echoes the uuid too. // its app-server folds the words in with `turn/steer` (query.ts) and echoes the uuid like the CLI; priority 'now' keeps the interrupt path there, so it never goes through sendNowQueued
   const direct = !wake && by.from === 'owner' && (!s.engine || codex) && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
-  if (priority === 'now' && direct && !codex && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
+  if (priority === 'now' && direct && !codex && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail, moved) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {
     const uuid = randomUUID()
     const bash = by.from === 'owner' ? takeRiders(s) : ''
-    ;(l.inCli ??= []).push({ uuid, text: shown })
+    const entry: CliEntry = { uuid, text: shown, msg: { text: shown, from: 'owner', ...(tail + bash ? { tail: tail + bash } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }, ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) }
+    ;(l.inCli ??= []).push(entry)
     l.seq = (l.seq ?? 0) + 1 // a turn end that is sealing now must not publish idle: the CLI starts this message's turn next if no tool result takes it first
     l.input.push(userMsg(shown + tail + bash, 'next', extra?.blocks, uuid))
     s.lastBrief = shown; save(ctx, s)
-    l.inCli[l.inCli.length - 1]!.seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
+    entry.seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
+    mirrorCli(s, l.inCli); save(ctx, s, true)
     return
   }
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
@@ -1990,14 +2073,14 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return
   }
   l.seq = (l.seq ?? 0) + 1
-  if (priority === 'now' && !wake) { // the CLI aborts what is in flight and answers with a result: not an end of turn
+  if (priority === 'now' && !wake && !moved) { // the CLI aborts what is in flight and answers with a result: not an end of turn
     l.steered = true
     if (by.from === 'owner') for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut. Only the owner's steer: a Bot never settles an ask (RT2), and gate.skip is recorded as the owner's act
   }
   const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
   const bash = slash === 'run' || by.from !== 'owner' ? '' : takeRiders(s) // commands the owner ran in bash mode ride their next message, as in Claude Code (never a slash command's: it must reach the CLI whole)
   if (extra?.goal) { claimGoal(s, extra.goal.id); save(ctx, s) }
-  const msg = userMsg((wake ? beginTurn(ctx, s, said, slash === 'run' || !!extra?.goal) : said) + tail + bash, slash === 'run' ? undefined : priority, extra?.blocks)
+  const msg = userMsg((wake ? beginTurn(ctx, s, said, slash === 'run' || !!extra?.goal) : said) + tail + bash, slash === 'run' ? undefined : moved ? 'next' : priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
   if (!extra?.goal) senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, slash === 'run' ? { ...by, cmd: true } : by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
@@ -2033,14 +2116,20 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running')
+  if (s.held?.length || l.inCli?.length) s.queuePaused = true // Stop holds what waits, until Resume or a new message
   if (l.pty) return void l.pty.write('\x1b') // Esc: the TUI's own interrupt
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
   clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false // the owner's stop wins over a pending steer
   clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined // and over a held turn
   if (l.respawn) { delete s.step; return finish(ctx, l, 'idle') } // a crash restart was waiting out its backoff: the process is already gone, so end the session here (Resume continues it) rather than leave a live record nothing runs behind
+  const q = l.query as unknown as { cancelAsyncMessage?: (uuid: string) => Promise<boolean> }
+  const pulled = pullFromCli(s, l.inCli, q.cancelAsyncMessage?.bind(q), (e, msg) => { s.queuePaused = true; if (e.blocks) heldBlocks.set(msg, e.blocks); save(ctx, s, true) })
   let t: NodeJS.Timeout | undefined
   const answered = await Promise.race([l.query.interrupt().then(() => true, () => true), new Promise<boolean>((r) => { t = setTimeout(() => r(false), timing.interruptMs) })]) // the process may already be gone; the timer is cleared on the next line, so it is not unref'd (an unref'd one lets a process with nothing else pending exit mid-wait)
   clearTimeout(t)
+  if (answered) await Promise.race([pulled, new Promise<void>((r) => { t = setTimeout(r, timing.interruptMs) })]) // one that answers late still comes back (above)
+  clearTimeout(t)
+  if (!s.held?.length) delete s.queuePaused // the engine kept everything: nothing here to hold
   if (!answered) { // Stop (the same route) closes the query and the SDK kills the process; the owner is told it is the way out
     s.step = 'Not responding. Force stop to kill it'
     setNotice(ctx, s, { kind: 'info', text: `The session did not confirm the interrupt in ${Math.round(timing.interruptMs / 1000)}s. Force stop kills it.` })
@@ -2050,7 +2139,8 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   delete s.step
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
-  await new Promise<void>((done) => sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!ctx.settings.get().halted) flushQueued(ctx, l); done() }, done)) // messages the owner queued still go out as the next turn (not after Stop all)
+  await new Promise<void>((done) => sealThen(ctx, l, () => { setState(ctx, s, 'idle'); done() }, done))
+  save(ctx, s, true)
 }
 
 /** When the live session last went idle, if it is idle. */
@@ -2141,6 +2231,7 @@ export const livePty = (ctx: Ctx, id: string): PtyProc | undefined => livesOf(ct
 export async function resume(ctx: Ctx, id: string, prompt?: undefined, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined>
 export async function resume(ctx: Ctx, id: string, prompt: string | undefined, confirm: boolean | undefined, addDirs: string[] | undefined, by: By, extra?: Extra): Promise<CodeNeedsConfirm | undefined>
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[], by?: By, extra?: Extra): Promise<CodeNeedsConfirm | undefined> {
+  const queue = queueAsked.delete(id) // read before any await: it is this call's
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
@@ -2161,7 +2252,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
     if (bad) return void failNow(ctx, s, bad)
     await ensureBrowserMcp(ctx, s)
     if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
-    spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null, extra)
+    spawn(ctx, s, prompt?.trim() || (queue ? '' : s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() || queue ? by : null, extra)
   } finally { drainStart(ctx, id) }
 }
 
@@ -2217,7 +2308,9 @@ function settleCutOff(ctx: Ctx, s: Rec, remoteDone = false): { rec: Rec; cut: bo
   restoreWaiting(ctx, s)
   delete s.step
   sayLog(ctx, s, 'Server restarted; Resume continues it')
-  if (s.held?.length) sayLog(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept and go${s.held.length === 1 ? 'es' : ''} in when the session resumes`)
+  intoHeld(s, s.cliQueue ?? []) // handed to the CLI and never taken: its queue died with it
+  delete s.cliQueue
+  if (s.held?.length) { s.queuePaused = true; sayLog(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept, paused until you resume`) }
   save(ctx, s, true)
   return { rec: s, cut }
 }

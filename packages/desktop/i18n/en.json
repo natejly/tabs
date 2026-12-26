@@ -4144,6 +4144,7 @@
   "The Trash is empty.": "The Trash is empty.",
   "The active gh login": "The active gh login",
   "The address Home opens in the same tab. Leave empty for the New tab page.": "The address Home opens in the same tab. Leave empty for the New tab page.",
+  "The agent asks, and keeps working": "The agent asks, and keeps working",
   "The agent changed {v0} since this session started. These files decide what runs, so read the script before you run it.": "The agent changed {v0} since this session started. These files decide what runs, so read the script before you run it.",
   "The agent trades it for its own token:": "The agent trades it for its own token:",
   "The agent waits for it": "The agent waits for it",

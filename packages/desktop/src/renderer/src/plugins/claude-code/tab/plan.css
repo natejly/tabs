@@ -1,6 +1,8 @@
 /* Plan, todo and question surfaces of the coding tab (PlanCard, Todos, QuestionCard). ProposedPlanCard: rounded card, collapsed body with a flat fade, quiet actions. Tokens only. */
 .ct-plan, .ct-question { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; box-sizing: border-box; padding: var(--s-3) var(--s-4); border: var(--hairline) solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .ct-plan.pending, .ct-plan.proposed, .ct-question { border-color: var(--warn); }
+.ct-question.ct-aside { border-color: var(--border); } /* nothing waits on it */
+.ct-aside-opts { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .ct-plan-head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: var(--t-13); }
 .ct-plan-head > strong { flex: 1; min-width: 0; font-weight: 500; }
 .ct-plan-body { position: relative; min-width: 0; max-height: 416px; overflow: hidden; font-size: var(--t-13); line-height: var(--lh-2); overflow-wrap: anywhere; }
