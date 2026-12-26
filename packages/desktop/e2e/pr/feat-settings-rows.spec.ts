@@ -116,7 +116,7 @@ test('no page nests a bordered card or dashed empty box inside a group', async (
     await openSettingsPage(page, id)
     await page.locator('.settings-page').first().waitFor()
     await page.waitForTimeout(id === 'advanced/tuning' ? 3000 : 300) // the prompt parts load after the page
-    const bad = await page.evaluate(() => [...document.querySelectorAll('.settings-page > .sec .card, .settings-page > .sec .empty-state')]
+    const bad = await page.evaluate(() => [...document.querySelectorAll('.settings-page > .sec:not(.app-group) .card, .settings-page > .sec .empty-state')] // .app-group is a grid of cards with no box around it
       .filter((e) => (e as HTMLElement).offsetParent && !e.closest('.u-card, .u-head') && !e.parentElement!.matches('.sec') && // a row that also carries .card is the group's own row
          parseFloat(getComputedStyle(e).borderTopWidth) > 0 && getComputedStyle(e).borderTopStyle !== 'none').map((e) => `${e.tagName}.${e.className}`))
     expect(bad, `${id}: nested bordered boxes`).toEqual([])

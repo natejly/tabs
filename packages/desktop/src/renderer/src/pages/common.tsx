@@ -17,7 +17,7 @@ export function Sec({ title, children, actions, setting }: { title: string; chil
   return (
     <section className="sec" aria-label={title} data-setting={setting}>
       {actions
-        ? <div className="sec-head row" style={{ justifyContent: 'space-between' }}><h2 className="sec-title">{title}</h2><div className="row">{actions}</div></div>
+        ? <div className="sec-head row" style={{ justifyContent: 'space-between' }}><h2 className="sec-title">{title}</h2><div className="row gap">{actions}</div></div>
         : <h2 className="sec-title">{title}</h2>}
       {children}
     </section>

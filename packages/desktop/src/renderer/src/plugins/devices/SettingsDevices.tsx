@@ -50,53 +50,60 @@ export function DevicesPage() {
         {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
         {devices && devices.length === 0 && <EmptyState title={t('No devices yet')} desc={t('Add your phone to get Bots in your pocket.')} />}
         {!devices && !err && <Spinner label={t('Loading…')} />}
-        {!!devices?.length && <ul className="plain">
+        {!!devices?.length && <ul className="plain device-list">
           {devices.map((d) => {
             const choices = d.commands ? commandsChoices(d) : []
             return (
-              <li key={d.id} className="row gap-3">
-                <span className={`dot ${d.online ? 'ok' : 'idle'}`} role="img" aria-label={d.online ? t('Online') : t('Offline')} title={d.online ? t('Online') : t('Offline')} />
-                <div className="grow stack">
-                  {renaming?.id === d.id
-                    ? <input autoFocus aria-label={`Name for ${d.label}`} value={renaming.text} maxLength={60} onChange={(e) => setRenaming({ id: d.id, text: e.target.value })}
-                      onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); if (e.key === 'Enter') { const text = renaming.text; setRenaming(null); void act(() => api.renameDevice(d.id, text.trim() || null)) } }}
-                      onBlur={() => setRenaming(null)} />
-                    : <span className="item-title">{d.label}</span>}
-                  <span className="hint">{d.online ? t('Online') : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${dayText(d.expiresAt, { month: 'short', day: 'numeric' })}` : ''}{d.addedBy ? ` · Added by ${d.addedBy}` : ''}</span>
-                  {d.commands && (
-                    <label className="row gap-2 hint">{t('Commands on {name}', { name: d.label })}
-                      <select aria-label={`Commands on ${d.label}`} value={d.commands.setting} onChange={(e) => void act(() => api.setDeviceCommands(d.id, e.target.value as CommandsSetting))}>
-                        {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  {d.commands && <span className="hint">{commandsNote(d)}</span>}
+              <li key={d.id} className="stack gap-3">
+                <div className="row gap-3 wrap">
+                  <span className={`dot ${d.online ? 'ok' : 'idle'}`} role="img" aria-label={d.online ? t('Online') : t('Offline')} title={d.online ? t('Online') : t('Offline')} />
+                  <div className="grow stack">
+                    {renaming?.id === d.id
+                      ? <input autoFocus aria-label={`Name for ${d.label}`} value={renaming.text} maxLength={60} onChange={(e) => setRenaming({ id: d.id, text: e.target.value })}
+                        onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); if (e.key === 'Enter') { const text = renaming.text; setRenaming(null); void act(() => api.renameDevice(d.id, text.trim() || null)) } }}
+                        onBlur={() => setRenaming(null)} />
+                      : <span className="item-title">{d.label}</span>}
+                    <span className="hint">{d.online ? t('Online') : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${dayText(d.expiresAt, { month: 'short', day: 'numeric' })}` : ''}{d.addedBy ? ` · Added by ${d.addedBy}` : ''}</span>
+                  </div>
+                  <div className="row gap wrap">
+                    {d.cloud && <span className="badge ok" title={t('The computer the server runs on: where Bots run work by default')}>{t('Cloud')}</span>}
+                    {d.local && <span className="badge" title={t('Where you are using Tabs now')}>{t('Local')}</span>}
+                    <span className="badge">{deviceKindLabel(d.kind)}</span>
+                    {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? t('Acts as you: can change settings, secrets and skills') : t('Chat and reading; settings, secrets and installs stay on the home computer')}>{grantLabel(d.grant)}</span>}
+                    {d.scope && <span className="badge" title={t('This connection reaches only this area of the server')}>{t('Reaches: {v0}', { v0: PAIR_SCOPE_LABELS[d.scope] })}</span>}
+                  </div>
+                  <div className="row gap">
+                    <Button onClick={() => setRenaming({ id: d.id, text: d.label })} size="sm" variant="ghost">{t('Rename')}</Button>
+                    {removeMachineState(d).show && (
+                      <span title={removeMachineState(d).title}>
+                        <Button size="sm" disabled={removeMachineState(d).disabled} aria-label={`Remove ${d.label}`} onClick={() => void act(async () => {
+                          if (await askConfirm({ title: `Remove ${d.label}?`, body: 'It is offline. This forgets it from the list; it can connect again later if it is still set up.', confirmLabel: t('Remove'), danger: true })) await api.removeMachine(d.id)
+                        })}>{t('Remove')}</Button>
+                      </span>
+                    )}
+                    {d.revocable && (revoking === d.id
+                      ? <Button onClick={() => { setRevoking(null); void act(async () => {
+                        const r = await api.revokeDevice(d.id)
+                        // The old notification topic is dead now; the phones still paired must subscribe to the new one.
+                        if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Tabs app.')
+                      }) }} onBlur={() => setRevoking(null)} autoFocus variant="danger" size="sm">{t('Really revoke?')}</Button>
+                      : <Button onClick={() => setRevoking(d.id)} size="sm">{t('Revoke')}</Button>)}
+                  </div>
                 </div>
+                {d.commands && (
+                  <SettingRow label={t('Commands')} desc={commandsNote(d)}>
+                    <select aria-label={`Commands on ${d.label}`} value={d.commands.setting} onChange={(e) => void act(() => api.setDeviceCommands(d.id, e.target.value as CommandsSetting))}>
+                      {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                    </select>
+                  </SettingRow>
+                )}
                 {d.kind !== 'phone' && (
-                  <span title={t('Lets tasks that run on this computer use secrets you saved')}>
-                    <Switch checked={d.secrets === true} disabled={d.kind === 'home'} label={t('Can use saved secrets')} showLabel onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
-                  </span>
+                  <SettingRow label={t('Can use saved secrets')}>
+                    <span title={t('Lets tasks that run on this computer use secrets you saved')}>
+                      <Switch checked={d.secrets === true} disabled={d.kind === 'home'} label={t('Can use saved secrets')} onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
+                    </span>
+                  </SettingRow>
                 )}
-                <Button onClick={() => setRenaming({ id: d.id, text: d.label })} size="sm" variant="ghost">{t('Rename')}</Button>
-                {d.cloud && <span className="badge ok" title={t('The computer the server runs on: where Bots run work by default')}>{t('Cloud')}</span>}
-                {d.local && <span className="badge" title={t('Where you are using Tabs now')}>{t('Local')}</span>}
-                <span className="badge">{deviceKindLabel(d.kind)}</span>
-                {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? t('Acts as you: can change settings, secrets and skills') : t('Chat and reading; settings, secrets and installs stay on the home computer')}>{grantLabel(d.grant)}</span>}
-                {d.scope && <span className="badge" title={t('This connection reaches only this area of the server')}>{t('Reaches: {v0}', { v0: PAIR_SCOPE_LABELS[d.scope] })}</span>}
-                {removeMachineState(d).show && (
-                  <span title={removeMachineState(d).title}>
-                    <Button size="sm" disabled={removeMachineState(d).disabled} aria-label={`Remove ${d.label}`} onClick={() => void act(async () => {
-                      if (await askConfirm({ title: `Remove ${d.label}?`, body: 'It is offline. This forgets it from the list; it can connect again later if it is still set up.', confirmLabel: t('Remove'), danger: true })) await api.removeMachine(d.id)
-                    })}>{t('Remove')}</Button>
-                  </span>
-                )}
-                {d.revocable && (revoking === d.id
-                  ? <Button onClick={() => { setRevoking(null); void act(async () => {
-                    const r = await api.revokeDevice(d.id)
-                    // The old notification topic is dead now; the phones still paired must subscribe to the new one.
-                    if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Tabs app.')
-                  }) }} onBlur={() => setRevoking(null)} autoFocus variant="danger" size="sm">{t('Really revoke?')}</Button>
-                  : <Button onClick={() => setRevoking(d.id)} size="sm">{t('Revoke')}</Button>)}
               </li>
             )
           })}
@@ -249,13 +256,13 @@ export function PairWithHome({ at = '' }: { at?: string }) {
     <div className="stack gap">
       <p className="hint">{t('Use a Tabs that runs on another computer.')}</p>
       <Field label={t('Its address')}>{(id) => <input id={id} value={url} placeholder={t('https://my-server.example.com')} onChange={(e) => setUrl(e.target.value)} />}</Field>
-      <Field label={t('Pairing code')}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
+      <Field label={t('Pairing code')} error={msg?.kind === 'error' ? msg.text : undefined}>{(id) => <input id={id} ref={codeRef} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <p className="hint">{t('Get the code on that computer: Settings > Serving > Add a computer.')}</p>
-      <div className="row gap">
-        <Button disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={() => void go()}>{t('Pair')}</Button>
+      {msg?.kind === 'ok' && <span className="hint" role="status">{msg.text}</span>}
+      <div className="row gap end">
+        <Button variant="primary" disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={() => void go()}>{t('Pair')}</Button>
       </div>
-      {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
-      {window.desktop.joinNodes && <JoinWithLink onDone={() => {}} />}
+      {window.desktop.joinNodes && <details className="pres-details"><summary>{t('Or use a join link')}</summary><JoinWithLink onDone={() => {}} /></details>}
     </div>
   )
 }

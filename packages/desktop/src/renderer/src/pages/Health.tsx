@@ -2,7 +2,7 @@ import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { formatUptime, groupBySurface, levelBadge, type HealthSummary } from '../lib/health'
+import { formatUptime, groupBySurface, LEVEL_LABEL, levelBadge, type HealthSummary } from '../lib/health'
 import { errorsText } from './RecentErrors'
 import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec, type Save } from './common'
@@ -18,12 +18,12 @@ function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
   return (
     <>
       {groupBySurface(recent).map((g) => (
-          <div key={g.surface}>
-            <p><span className={`badge ${levelBadge(g.worst)}`}>{g.worst}</span> {g.surface} ({g.rows.length})</p>
+          <div key={g.surface} className="stack gap">
+            <p><span className={`badge ${levelBadge(g.worst)}`}>{t(LEVEL_LABEL[g.worst])}</span> {g.surface} ({g.rows.length})</p>
             <ul className="list">
               {g.rows.map((r, i) => (
                 <li key={`${r.ts}${i}`} className="list-item">
-                  <span className={`badge ${levelBadge(r.level)}`}>{r.level}</span> <span className="hint">{clock(r.ts, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} {r.scope}</span> {r.msg}
+                  {r.level !== g.worst && <><span className={`badge ${levelBadge(r.level)}`}>{t(LEVEL_LABEL[r.level])}</span>{' '}</>}<span className="hint" style={{ flex: 'none' }}>{clock(r.ts, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} {r.scope}</span> {r.msg}
                 </li>
               ))}
             </ul>

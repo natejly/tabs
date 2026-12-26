@@ -6,8 +6,9 @@ import { useApp } from '../../context'
 import { defaultBadge, pillOf } from '../../lib/apps'
 import { connectLabels } from '../../plugins/google/accountsLib'
 import { formatRelative } from '../../lib/format'
+import { skillBlurb } from '../../lib/skillText'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Avatar, Segmented, Switch, Button } from '../../ui'
+import { Avatar, Segmented, Switch, Button, Tooltip } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
 import { ConnectButton } from './ConnectButton'
@@ -28,6 +29,21 @@ const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', get 
 
 export function Back({ onBack }: { onBack(): void }) {
   return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {t('Connections')}</Button>
+}
+
+/** The top of an opened connection or skill: what it is, how it is, and its buttons on the right. */
+export function DetailHead({ icon, name, homepage, desc, children, actions }: { icon: string; name: string; homepage?: string; desc?: ReactNode; /** Badges and the account. */ children?: ReactNode; actions: ReactNode }) {
+  return (
+    <div className="page-head">
+      <AppIcon icon={icon} name={name} size={52} homepage={homepage} />
+      <div className="grow">
+        <h1 className="page-title">{name}</h1>
+        {children}
+        {desc}
+      </div>
+      <div className="page-actions">{actions}</div>
+    </div>
+  )
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
@@ -57,7 +73,7 @@ export function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen, catalog }: { /** A catalog service's own buttons; they replace Remove. */ catalog?: ReactNode; row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen, catalog, pill }: { /** A catalog service's own buttons; they replace Remove. */ catalog?: ReactNode; /** Its state as its card says it. */ pill?: { label: string; tone: string }; row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
   const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -65,7 +81,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
   const [mcp, setMcp] = useState<McpServerInfo | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const bots = agents.filter((a) => a.kind === 'bot')
-  const p = pillOf(row)
+  const p = pill ?? pillOf(row)
   const badge = defaultBadge(row)
 
   useEffect(() => { if (row.kind === 'mcp') api.mcpServer(row.id).then(setMcp).catch(() => setMcp(null)) }, [row.id, row.kind, row.state])
@@ -90,30 +106,28 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
   return (
     <div className="page app-detail" data-setting={hasView ? `apps.view.${row.id}` : undefined}>
       <Back onBack={onBack} />
-      <div className="page-head">
-        <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
-        <div className="grow">
-          <h1 className="page-title">{row.name}</h1>
-          <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{badge && <span className="badge">{badge}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
+      <DetailHead icon={row.icon} name={row.name} homepage={row.homepage}
+        desc={<>
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">{t('Engine: {label}', { label: e.label })}</span>
               {devMode && <Button type="button" onClick={() => navigate('settings:advanced/engines')} variant="ghost" size="sm">{t('Change in {v0}', { v0: SETTINGS_PAGE_LABELS['advanced/engines'] })}</Button>}
             </div>
           ))}
-        </div>
-        <div className="page-actions">
+        </>}
+        actions={<>
           {!catalog && row.connect && row.state === 'needs_connection' && <>{row.hint && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
           {row.kind === 'account' && (connected || !!row.account) && (confirming
             ? <><Button disabled={busy} onClick={disconnect} variant="danger">{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : t('Confirm disconnect')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
-            : <Button disabled={busy} onClick={disconnect} variant="danger">{lbl?.disconnect ?? t('Disconnect')}</Button>)}
+            : <Button disabled={busy} onClick={disconnect}>{lbl?.disconnect ?? t('Disconnect')}</Button>)}
           {catalog}
           {!catalog && row.kind === 'mcp' && !managed && (confirming
             ? <><Button disabled={busy} onClick={disconnect} variant="danger">{t('Confirm remove')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
-            : <Button disabled={busy} onClick={disconnect} variant="danger">{t('Remove')}</Button>)}
-          {!catalog && row.kind === 'mcp' && managed && <Button disabled tip="Remove the package in Settings" variant="danger">{t('Remove')}</Button>}
-        </div>
-      </div>
+            : <Button disabled={busy} onClick={disconnect}>{t('Remove')}</Button>)}
+          {!catalog && row.kind === 'mcp' && managed && <Button disabled tip="Remove the package in Settings">{t('Remove')}</Button>}
+        </>}>
+        {(p.label || badge || row.account) && <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{badge && <span className="badge">{badge}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>}
+      </DetailHead>
       {managed && (
         <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in ${SETTINGS_PATHS.builtIn}.` : t('Installed as a plugin package.')}</p>
       )}
@@ -124,7 +138,6 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         const without = bots.filter((b) => !row.usedBy.includes(b.id)).map((b) => b.name)
         return <p className="hint" data-testid="app-bots">{without.length ? t('Off for {names}. Change it in that Bot\'s apps list.', { names: without.join(', ') }) : t('Every Bot can use it.')}</p>
       })()}
-      {row.state === 'needs_connection' && row.account && <p className="hint">{t('Google sign-in expired. Sign in again to keep using it.')}</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
 
       {row.kind === 'mcp' && mcp && (
@@ -138,7 +151,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
               {mcp.diff.added.map((n) => <div key={`a${n}`} className="diff add">+ {n}</div>)}
               {mcp.diff.removed.map((n) => <div key={`r${n}`} className="diff del">- {n}</div>)}
               {mcp.diff.changed.map((n) => <div key={`c${n}`} className="diff chg">{t('~ {n} (description or inputs changed)', { n })}</div>)}
-              <div className="row gap"><Button disabled={busy} onClick={() => act(() => api.connectApp(row.id, { step: 'accept', hash: mcp.pendingHash }))} variant="primary">{t('Accept')}</Button><Button disabled={busy} onClick={disconnect} variant="danger">{confirming ? t('Confirm remove') : t('Remove')}</Button></div>
+              <div className="row gap"><Button disabled={busy} onClick={() => act(() => api.connectApp(row.id, { step: 'accept', hash: mcp.pendingHash }))} variant="primary">{t('Accept')}</Button><Button disabled={busy} onClick={disconnect} variant={confirming ? 'danger' : 'secondary'}>{confirming ? t('Confirm remove') : t('Remove')}</Button></div>
             </div>
           )}
         </Sec>
@@ -180,7 +193,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           <ul className="list">
             {row.tools.map((t) => (
               <li key={t.name} className="app-tool">
-                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">{tr('sends outside')}</span>}{t.engine && <span className="badge">{tr('from {engine}', { engine: t.engine })}</span>}</span>{t.description && <span className="hint app-desc">{t.description}</span>}</div>
+                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">{tr('sends outside')}</span>}{t.engine && <span className="badge">{tr('from {engine}', { engine: t.engine })}</span>}</span>{t.description && <Tooltip label={t.description} whenCut><span className="hint truncate">{skillBlurb(t.description)}</span></Tooltip>}</div>
                 <Segmented label={`${t.name} policy`} value={t.policy} options={POLICIES} onChange={(v) => act(() => api.setToolPolicy(row.id, t.name, v))} />
               </li>
             ))}

@@ -1,6 +1,7 @@
 import { SETTINGS_PATHS, type AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText, req } from '../../api'
+import { NeedGoogle } from '../../components/apps/NeedGoogle'
 import { formatRelative } from '../../lib/format'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
@@ -115,7 +116,8 @@ export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): 
     <Sec title={t('Library backup')} setting={setting}>
       <p className="hint desc">{t('Copies each Bot\'s Library to a "Tabs Backup" folder in your Google Drive.')}</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {!usable.length && <Banner kind="info">{t('Connect a Google account in {google} first.', { google: SETTINGS_PATHS.google })}</Banner>}
+      {!usable.length && <NeedGoogle />}
+      {(usable.length > 0 || cfg.enabled) && <>
       <div className="stack gap-3">
         <SettingRow label={t('Back up Library to Google Drive')}><Switch label={t('Back up Library to Google Drive')} checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
         <Field label={t('Google account')}>
@@ -145,6 +147,7 @@ export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): 
         {st.lastRestore && <span className="hint">{t('Last restore {v0}: {v1}', { v0: formatRelative(st.lastRestore.at, Date.now()), v1: st.lastRestore.error ?? `${st.lastRestore.restored} restored, ${st.lastRestore.copies} copies, ${st.lastRestore.failed} failed` })}</span>}
       </div>
       <RestorePanel bots={st.bots} enabled={st.config.enabled && !!st.config.accountId} />
+      </>}
     </Sec>
   )
 }

@@ -40,6 +40,7 @@ test('Pair another computer takes a join link and refuses a bad one', async ({ p
   await page.getByRole('button', { name: 'Pair another computer' }).click()
   const dlg = page.getByRole('dialog', { name: 'Pair another computer' })
   const field = dlg.getByLabel('Join link')
+  await dlg.getByText('Or use a join link').click()
   await expect(field).toBeVisible()
   await expect(dlg.getByLabel('Join link')).toHaveCount(1) // once, though the form is shared with Advanced
   await field.fill('boathouse://join?v=1&n=nope')

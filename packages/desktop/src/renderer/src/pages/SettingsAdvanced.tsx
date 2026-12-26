@@ -263,7 +263,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
               {b.active && <span className="badge ok">{t('Active')}</span>}
               {b.active && !b.running && <span className="badge warn">{t('Not reachable')}</span>}
               <span className={`badge ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : ''}`} aria-label={`${b.name}: ${statusLabel(st)}`}>{statusLabel(st)}</span>
-              {!(b.active && b.running) && <Button size="sm" variant="primary" onClick={() => void run(() => switchTo(b, st))}>{t('Switch')}</Button>}
+              {!(b.active && b.running) && (() => { const down = st === 'offline' && b.kind !== 'local'; return <Button size="sm" disabled={down} tip={down ? t('Not answering. Re-check when it is back.') : undefined} onClick={() => void run(() => switchTo(b, st))}>{t('Switch')}</Button> })() /* the local server starts on its own when switched to */}
               <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>{t('Rename')}</Button>
               {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>{t('Remove')}</Button>}
             </SettingRow>
