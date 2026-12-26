@@ -64,6 +64,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 @keyframes ui-card-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .ui-tip-card { animation: none; } }
 .ui-tip { position: fixed; z-index: 140; pointer-events: none; display: inline-flex; align-items: center; gap: var(--s-2); max-width: 260px; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-12); line-height: 16px; font-weight: 500; animation: fade var(--dur-1) var(--ease); }
+.ui-tip.warm { animation: none; }
 
 /* Popover and Menu: one surface, radius 16, padding 8, one shadow */
 .ui-pop { position: fixed; z-index: 130; box-sizing: border-box; min-width: 208px; max-width: calc(100vw - 16px); overflow-y: auto; padding: var(--s-2); border-radius: var(--radius-lg); background: var(--overlay-bg); border: var(--hairline) solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-13); line-height: 20px; }

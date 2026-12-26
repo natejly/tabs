@@ -185,7 +185,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
         {hasWorkspace && (
           <Section label={t('workspace')}>
             <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
-              {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
+              {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} tip={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
             <SessionRepos s={s} />
             {actionMenu.length > 0 && (
@@ -203,7 +203,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
                   </MenuTrigger>
                 </div>
               )
-              : scripts.data && <Button variant="ghost" className="dp-row" data-testid="dp-add-script" title={t('Scripts come from package.json: open it in Files')} onClick={() => onView('files')}><Icon name="plus" /><span className="dp-label">{t('Add project script')}</span></Button>)}
+              : scripts.data && <Button variant="ghost" className="dp-row" data-testid="dp-add-script" tip={t('Scripts come from package.json: open it in Files')} onClick={() => onView('files')}><Icon name="plus" /><span className="dp-label">{t('Add project script')}</span></Button>)}
           </Section>
         )}
 
@@ -220,7 +220,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
                 onKeyDown={(e) => { if (e.key === 'Escape') setPrRef(null); if (e.key === 'Enter' && prRef.trim()) { const n = prRef.trim(); setPrRef(null); void act('branch', async () => (await detailsApi.checkoutPr(id, n)).line) } }} />
             )}
             <div className="dp-split" data-testid="dp-commit">
-              <Button variant="ghost" className="dp-row" disabled={busy === 'git' || nothingToDo} title={nothingToDo ? t('Nothing to commit') : undefined} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
+              <Button variant="ghost" className="dp-row" disabled={busy === 'git' || nothingToDo} tip={nothingToDo ? t('Nothing to commit') : undefined} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
                 {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">{nothingToDo ? t('Nothing to commit') : gv && final(gv.can.push) ? t('Commit') : t('Commit, push & PR')}</span>
               </Button>
               <MenuTrigger label={t('Git actions')} align="end" items={gitItems}>
@@ -242,7 +242,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
             <ul className="dp-servers" data-testid="dp-servers">
               {shown.map((v) => (
                 <li key={`${v.pid}:${v.port}`} className="dp-srv-row">
-                  <Button variant="ghost" className="dp-srv" data-testid="dp-server" aria-label={`Open preview: localhost:${v.port}`} title={t('Open preview')} onClick={() => openPreview(`http://localhost:${v.port}`)}>
+                  <Button variant="ghost" className="dp-srv" data-testid="dp-server" aria-label={`Open preview: localhost:${v.port}`} tip={t('Open preview')} onClick={() => openPreview(`http://localhost:${v.port}`)}>
                     <Icon name="globe" />
                     <span className="dp-srv-text"><span className="dp-srv-title truncate">{t('localhost:{port}', { port: v.port })}</span><span className="dp-srv-sub truncate">{t('Agent · {process}', { process: v.process })}</span></span>
                   </Button>
@@ -261,7 +261,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
         {hasWorkspace && (
           <div className="dp-sec">
             <MachineLoad sessionId={id} machineId={s.machineId} />
-            {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title={t('A new worktree from where this session is now. This one keeps running.')} onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">{t('Fork session')}</span></Button>}
+            {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} tip={t('A new worktree from where this session is now. This one keeps running.')} onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">{t('Fork session')}</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
             <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
           </div>
@@ -293,7 +293,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
             {shared.map((b) => (
               <li key={b} className="dp-chip" data-testid="dp-bot">
                 <span className="truncate">{nameOf(b)}</span>{b === s.agentId && <span className="dp-count" data-testid="dp-home">{t('home')}</span>}
-                <Button variant="ghost" size="sm" icon="x" className="dp-chip-x" aria-label={`Remove ${nameOf(b)}`} title={b === s.agentId && shared.length > 1 ? t('Remove. Another Bot becomes the home.') : t('Remove')} disabled={busy === `bot-${b}`} onClick={() => void shareWith('remove', b)} />
+                <Button variant="ghost" size="sm" icon="x" className="dp-chip-x" aria-label={`Remove ${nameOf(b)}`} tip={b === s.agentId && shared.length > 1 ? t('Remove. Another Bot becomes the home.') : t('Remove')} disabled={busy === `bot-${b}`} onClick={() => void shareWith('remove', b)} />
               </li>
             ))}
             {!shared.length && <li className="dp-empty">{t('No Bot has joined.')}</li>}
@@ -307,11 +307,11 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
             <ul className="dp-helpers" data-testid="dp-helpers">
               {helpers.map((x) => (
                 <li key={x.id ?? x.title} className="dp-split" data-testid="dp-helper">
-                  <Button variant="ghost" className="dp-row" disabled={!x.id} title={t('Open in new tab')} onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) }}>
+                  <Button variant="ghost" className="dp-row" disabled={!x.id} tip={t('Open in new tab')} onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) }}>
                     <span className={`cs-dot ${x.live ? 'running' : 'ended'}`} data-testid="dp-helper-dot" aria-label={x.live ? t('Working') : t('Not running')} />
                     <span className="dp-label truncate">{x.title}</span><span className="dp-count">{[x.engine && engineLabel({ engine: x.engine }), x.phase === 'needs_you' ? t('Needs you') : x.phase].filter(Boolean).join(' · ')}</span>
                   </Button>
-                  {x.live && x.id && <Button variant="ghost" className="dp-chev" icon="stop" aria-label={`Stop ${x.title}`} title={t('Stop')} disabled={busy === `stop-${x.id}`} onClick={() => void stopHelper(x.id!)} />}
+                  {x.live && x.id && <Button variant="ghost" className="dp-chev" icon="stop" aria-label={`Stop ${x.title}`} tip={t('Stop')} disabled={busy === `stop-${x.id}`} onClick={() => void stopHelper(x.id!)} />}
                 </li>
               ))}
             </ul>
@@ -327,7 +327,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
         )}
         {isActive(s) && (
           <Section label={t('end')}>
-            <Button variant="ghost" size="sm" className="dp-end" data-testid="dp-end" title={t('Stops its process. History stays.')} onClick={() => void ender.end([s])}>{t('End session')}</Button>
+            <Button variant="ghost" size="sm" className="dp-end" data-testid="dp-end" tip={t('Stops its process. History stays.')} onClick={() => void ender.end([s])}>{t('End session')}</Button>
             {ender.dialog}
           </Section>
         )}

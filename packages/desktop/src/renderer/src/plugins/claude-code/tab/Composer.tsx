@@ -91,7 +91,7 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const full = mode === 'skip'
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" icon={full ? 'warn' : undefined} className={`ct-perm cshell-txt cshell-perm${full ? ' full' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{full && <span className="ct-perm-short">{t('Full')}</span>}</Button>
+      <Tip whenCut label={label}><Button ref={btn} variant="ghost" size="sm" icon={full ? 'warn' : undefined} className={`ct-perm cshell-txt cshell-perm${full ? ' full' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{full && <span className="ct-perm-short">{t('Full')}</span>}</Button></Tip>
       {err && <span className="error-text ct-err truncate">{err}</span>}
       {open && <Menu anchor={btn} side="top" align="start" label={t('Permissions')} items={items} onClose={() => setOpen(false)} />}
     </>
@@ -378,7 +378,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
         {stash.button}
         {!narrow && compactChip && <Tip label={t('The prompt cache has lapsed, so this send re-reads the whole conversation. Compact first to shrink it.')}><Button size="sm" variant={compactFirst ? 'secondary' : 'ghost'} className="ct-chip" aria-pressed={compactFirst} data-testid="ct-compact" onClick={() => setCompactFirst((v) => !v)}>{compactLabel(s.context?.tokens ?? 0)}</Button></Tip>}
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
-        {s.scratch && <span className="ct-chip" title={t('A fresh folder with no remote. Turn it into a project to keep it or push it.')}>{t('Scratch folder')}</span>}
+        {s.scratch && <Tip label={t('A fresh folder with no remote. Turn it into a project to keep it or push it.')}><span className="ct-chip">{t('Scratch folder')}</span></Tip>}
       </>}
       right={<>
         <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />

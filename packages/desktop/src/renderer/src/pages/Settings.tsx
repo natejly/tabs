@@ -132,7 +132,7 @@ export function Settings() {
           <nav aria-label={t('Breadcrumb')} className="set-crumb"><span>{t('Settings')}</span><Icon name="chevron" size={11} /><span aria-current="page">{t(CORE_PAGES[cur].label)}</span></nav>
           <span className="grow" />
           <RestoreDefaults />
-          <Button variant="ghost" size="sm" icon="x" aria-label={t('Close settings')} onClick={() => setView('chat')} />
+          <Button variant="ghost" size="sm" icon="x" aria-label={t('Close settings')} tip={t('Close settings')} onClick={() => setView('chat')} />
         </header>
       <div className="settings-body">
         <div className="settings-page" id="set-panel" role="tabpanel" aria-labelledby={`set-tab-${cur}`}>
