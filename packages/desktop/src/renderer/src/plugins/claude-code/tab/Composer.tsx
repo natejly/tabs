@@ -1,6 +1,6 @@
 import { treeMentions } from './filesTree'
 import { askSide } from './SideChat'
-import { CODE_BYPASS_MODE, decidesSentence, permissionLabel, permissionOf, engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE, decidesSentence, permissionLabel, permissionOf, engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeWithdrawn, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -123,9 +123,10 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const draftKey = sessionDraftKey(s.id)
   const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
+  const restoreFiles = useRef<(refs: CodeAttachmentRef[]) => void>(() => {})
   // An edited waiting message comes back here (the server has withdrawn it); saving sends it again at the end of the queue, Esc sends the original back.
-  const [editing, setEditing] = useState<string | null>(null)
-  useEffect(() => on('code-edit-queued', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setEditing(r.text); setText(r.text); area.current?.focus() }), [s.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [editing, setEditing] = useState<CodeWithdrawn | null>(null)
+  useEffect(() => on('code-edit-queued', (d) => { const r = d as { sessionId: string } & CodeWithdrawn; if (r.sessionId !== s.id) return; setEditing({ text: r.text, hold: r.hold, attachments: r.attachments }); setText(r.text); if (r.attachments) restoreFiles.current(r.attachments); area.current?.focus() }), [s.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => on('code-insert', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setText((t) => (t ? `${t}\n\n${r.text}` : r.text)); area.current?.focus() }), [s.id]) // a pick on a file page of this session: its file, selector and element (WebTab)
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
@@ -160,6 +161,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
+  restoreFiles.current = att.restore
   const pasteInline = useRef(false) // ⌘/Ctrl+Shift+V pastes without the key check
   const pasted = usePastedSecrets({ enabled: useApp().settings.secretPasteGuard !== false, addToText: (t) => setText((x) => (x && !/\s$/.test(x) ? `${x} ${t}` : x + t)), onError: (m) => att.setNotice(m) })
   const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
@@ -287,7 +289,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const go = async (opposite = false, next = false) => {
     setEditing(null)
     recall.current = NOT_RECALLING
-    const hold = running && !limit && followUp(settings.followUpDefault, opposite) === 'queue' // a usage-limit wait has no turn: it queues by itself
+    const hold = running && !limit && ((!!editing?.hold && !opposite) || followUp(settings.followUpDefault, opposite) === 'queue') // a usage-limit wait has no turn: it queues by itself
     const send = (text: string, extras?: CodeSendExtras) => onSend(text, false, hold ? { ...extras, hold } : extras)
     const t = text.trim()
     if (promptLengthError(withReviews(t, reviews))) return // the line under the box says why
@@ -416,7 +418,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
             const r = recallKey(e.key, text, caret, history(), recall.current)
             if (r) { e.preventDefault(); recall.current = r; setText(r.text); setHush(true); const m = mentionsOf(s.id, r.text); setRefs(m.refs); setPicked(m.picked); setPickedMachs(m.pickedMachs); setPickedModels(m.pickedModels); setPickedPrs(m.pickedPrs); requestAnimationFrame(() => { area.current?.setSelectionRange(r.text.length, r.text.length); setCaret(r.text.length) }); return }
           }
-          if (e.key === 'Escape' && editing !== null && !e.nativeEvent.isComposing) { e.preventDefault(); const orig = editing; setEditing(null); setText(''); void onSend(orig, false); return } // cancel the edit: the original goes back in line
+          if (e.key === 'Escape' && editing !== null && !e.nativeEvent.isComposing) { e.preventDefault(); const orig = editing; setEditing(null); setText(''); att.clear(); void onSend(orig.text, false, { ...(orig.hold ? { hold: true } : {}), ...(orig.attachments ? { attachments: orig.attachments.map((a) => a.id) } : {}) }); return } // cancel the edit: the original goes back in line
           if (e.key === 'Escape' && running && !e.nativeEvent.isComposing && !stopping) { e.preventDefault(); onStop?.(); return } // Claude Code's Esc: interrupt the turn (the text stays)
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             const mod = e.metaKey || e.ctrlKey

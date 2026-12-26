@@ -149,7 +149,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     const set = () => {
       const comp = root.current?.querySelector<HTMLElement>('.ct-composer')
       frame.style.setProperty('--ct-head-h', `${head.offsetHeight}px`)
-      frame.style.setProperty('--ct-foot-h', `${comp ? comp.offsetHeight + 24 : 0}px`)
+      frame.style.setProperty('--ct-foot-h', `${comp ? Math.max(0, Math.round(frame.getBoundingClientRect().bottom - comp.getBoundingClientRect().top + 12)) : 0}px`) // a terminal docked under the box counts too
       const n = frame.clientWidth < DETAILS_MIN
       setNarrow(n)
       if (n && !wasNarrow.current) setDetails(false) // crossing into narrow closes it once (the saved preference is untouched)
@@ -161,6 +161,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     ro.observe(head); ro.observe(frame)
     const comp = root.current?.querySelector<HTMLElement>('.ct-composer')
     if (comp) ro.observe(comp)
+    const lane = root.current?.querySelector('.ct-scroll-wrap') // it gives way when the terminal opens, which moves the box without resizing it
+    if (lane) ro.observe(lane)
     return () => ro.disconnect()
   }, [!!s])
   useEffect(() => { // the overlay is dismissible: Escape closes it
@@ -386,7 +388,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   // Sends never hold the shared `busy` flag (it disabled the composer between rapid messages) and go out one at a time in the order typed.
   // Take a waiting message back: the server withdraws it (or says it was already sent), and its words go into the composer.
   const queuedAct = (seq: number, action: 'edit' | 'remove') => {
-    tabApi.withdraw(id, seq).then((r) => { if (action === 'edit') emit('code-edit-queued', { sessionId: id, text: r.text }) }).catch((e) => setErr(errText(e))).finally(() => { void run.reload(); emit('code:update', { sessionId: id }) })
+    tabApi.withdraw(id, seq).then((r) => { if (action === 'edit') emit('code-edit-queued', { sessionId: id, text: r.text, hold: r.hold, attachments: r.attachments }) }).catch((e) => setErr(errText(e))).finally(() => { void run.reload(); emit('code:update', { sessionId: id }) })
   }
   const lastQueuedSeq = (() => { if (!s?.live && !s?.queuePaused) return undefined; const rows = buildRows(events, { engine: s.engine, paused: s.queuePaused }); for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'owner' && r.queued && !r.undelivered) return r.seq } return undefined })() // Up arrow in an empty box edits this one
   const send = (text: string, steer: boolean, extras?: CodeSendExtras, cid: string = crypto.randomUUID()) => { // `cid` rides every try of this message, so a Retry after a slow accept is not a second send (server sendonce.ts)

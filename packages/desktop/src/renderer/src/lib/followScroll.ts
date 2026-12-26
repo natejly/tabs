@@ -4,6 +4,7 @@ export function nextFollow(o: { following: boolean; prevTop: number; top: number
   if (o.upIntent) return false
   if (o.distance <= 1) return true
   if (o.top < o.prevTop) return false
+  if (o.following && o.top > o.prevTop) return true // the reader cannot leave the bottom by going down: it is scroll anchoring, in a frame where the text also grew
   if (o.top === o.prevTop) return o.following && o.distance < (o.slack ?? 80)
   return o.distance < (o.slack ?? 80)
 }
