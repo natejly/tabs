@@ -7,7 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { changeTotals, installedEditors, machineName, untrackedLines } from './details.js'
 import { BRANCH_NAME, git, mergeBase } from './git.js'
-import { notOwn, sessionPorts } from './ports.js'
+import { notOwn, sessionPorts, stopServer } from './ports.js'
 import { machineLabel, remoteExec, shq } from './machines.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
 import { liveRec } from './runner.js'
@@ -97,6 +97,16 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     rec(c.req.param('id'))
     return c.json({ ports: notOwn(await sessionPorts(c.req.param('id')), ctx.cfg.port) })
+  })
+
+  app.post(`${B}/ports/stop`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ pid: z.number().int().min(2), port: z.number().int().min(1).max(65535) }).safeParse(await c.req.json().catch(() => ({})))
+    if (!p.success) throw new HttpError(400, 'Bad request')
+    const s = rec(c.req.param('id'))
+    if (p.data.port === ctx.cfg.port || !(await stopServer(s.id, p.data.pid, p.data.port))) throw new HttpError(409, 'That server is no longer one of this session\'s.')
+    void ctx.audit.log('code_server_stop', s.agentId, { session: s.id, port: p.data.port, by: 'owner' })
+    return c.json({ ok: true })
   })
 
   /** Previous and related sessions: the one it came from (started by, continued from, forked from), the ones that came from it, and the native session it was imported from (not openable). */

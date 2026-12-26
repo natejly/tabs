@@ -5,7 +5,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { CodeRepo } from '@boathouse/protocol'
-import { fastAdd, fastEligible, seedCache } from './fastcheckout.js'
+import os from 'node:os'
+import { fastAdd, fastEligible, fastIo, seedCache } from './fastcheckout.js'
 import { addWorktree, git, removeWorktree } from './git.js'
 import { fixture } from './gitfix.js'
 import { parseLayout } from './projectfile.js'
@@ -56,7 +57,7 @@ test('create builds the workspace in a root folder, a failed create rolls back, 
 })
 
 test('fast checkout copies the cached files, adopts them, and ends clean; an ineligible repo is left to the ordinary checkout', async (t) => {
-  if (process.platform !== 'darwin') { t.skip('APFS only'); return }
+  if (process.platform !== 'darwin' && !fastIo.reflinks(os.tmpdir())) { t.skip('this disk cannot clone files'); return }
   const f = fixture({ remote: false })
   fs.writeFileSync(path.join(f.repo, 'run.sh'), '#!/bin/sh\n', { mode: 0o755 })
   f.g(f.repo, 'add', '.'); f.g(f.repo, 'commit', '-q', '-m', 'exe')

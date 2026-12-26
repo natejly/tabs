@@ -35,9 +35,8 @@ test("attribution keeps one session's listeners, by port", () => {
 
 test('sessionPorts scans once for several reads, and asks ps once for the pids it has not seen', async () => {
   const calls: string[] = []
-  const real = io.run
-  const platform = io.platform
-  io.platform = 'darwin'
+  const real = io.run, platform = io.platform
+  io.platform = 'darwin' // the fake answers ps
   io.run = async (f, a) => { calls.push(`${f} ${a.includes('-p') ? a[a.indexOf('-p') + 1] : a.includes('-axo') ? 'tree' : ''}`.trim()); return f === 'lsof' ? LSOF : a.includes('-axo') ? PPID : PS }
   try {
     assert.equal((await sessionPorts('sess-a', 50)).length, 1)

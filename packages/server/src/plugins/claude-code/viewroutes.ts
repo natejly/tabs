@@ -17,7 +17,7 @@ import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
 import { onOtherComputer, remoteListDir, remoteReadFile, remoteReadRange } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
-import { readProjectFile } from './projectfile.js'
+import { actionsOf } from './projectfile.js'
 import { liveActions, runProjectAction, stopAction } from './projectactions.js'
 import { ensureFolder } from './wtsafe.js'
 import { claudeUnder, foregroundCommand, procEnv, type Proc } from './procs.js'
@@ -87,7 +87,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'))
     const repo = repoOf(ctx, s.repoId)
-    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts, live: liveActions(s.id) })
+    return c.json({ actions: repo ? actionsOf(repo) : [], auto: !!repo?.projectScripts, live: liveActions(s.id) })
   })
   app.post(`${base}/actions/:aid/run`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -97,7 +97,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const s = wt(c.req.param('id'))
     if (s.remote) throw new HttpError(409, 'Project actions run on the server, not on another computer')
     const repo = repoOf(ctx, s.repoId)
-    const hit = repo ? readProjectFile(repo.path).find((x) => x.id === c.req.param('aid')) : undefined
+    const hit = repo ? actionsOf(repo).find((x) => x.id === c.req.param('aid')) : undefined
     if (!hit) throw new HttpError(404, 'No such action in the project file')
     if (p.data.command !== hit.command) throw new HttpError(409, 'The action changed since you looked at it. Review it again.')
     ctx.audit.log('code_project_action', s.agentId, { session: s.id, action: hit.id, by: 'owner' })

@@ -1,4 +1,5 @@
 import { canMergeBack, codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
+import { ACTION_ICON } from './runAction'
 import { MachineLoad } from '../../../components/HostPressure'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
@@ -156,7 +157,8 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
   const liveIds = new Set((actions.data?.live ?? []).map((l) => l.id))
   const actionMenu: MenuEntry[] = (actions.data?.actions ?? []).map((x) => liveIds.has(x.id)
     ? { label: `Stop ${x.name}`, icon: 'stop', desc: t('Running'), onSelect: () => { void viewApi.stopAction(id, x.id).then(() => actions.reload()).catch((e) => setNote({ ok: false, text: errText(e) })) } }
-    : { label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => setRunAct(x) })
+    : { label: x.name, icon: ACTION_ICON[x.icon ?? 'play'], desc: x.command.slice(0, 60), onSelect: () => setRunAct(x) })
+  const openPreview = (url: string) => openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId))
   const runAction = async () => {
     const a = runAct
     if (!a) return
@@ -239,11 +241,12 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
           <Section label={t('servers')} title={t('Servers')}>
             <ul className="dp-servers" data-testid="dp-servers">
               {shown.map((v) => (
-                <li key={`${v.pid}:${v.port}`}>
-                  <Button variant="ghost" className="dp-srv" data-testid="dp-server" aria-label={`Open preview: localhost:${v.port}`} title={t('Open preview')} onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
+                <li key={`${v.pid}:${v.port}`} className="dp-srv-row">
+                  <Button variant="ghost" className="dp-srv" data-testid="dp-server" aria-label={`Open preview: localhost:${v.port}`} title={t('Open preview')} onClick={() => openPreview(`http://localhost:${v.port}`)}>
                     <Icon name="globe" />
                     <span className="dp-srv-text"><span className="dp-srv-title truncate">{t('localhost:{port}', { port: v.port })}</span><span className="dp-srv-sub truncate">{t('Agent · {process}', { process: v.process })}</span></span>
                   </Button>
+                  <Button variant="ghost" className="dp-icon-btn" data-testid="dp-server-stop" icon="stop" aria-label={t('Stop localhost:{port}', { port: v.port })} tip={t('Stop')} onClick={() => { void detailsApi.stopServer(id, v.pid, v.port).then(() => ports.reload(), (e) => { setNote({ ok: false, text: errText(e) }); void ports.reload() }) }} />
                 </li>
               ))}
             </ul>
