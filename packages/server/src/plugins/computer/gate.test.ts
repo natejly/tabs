@@ -128,7 +128,7 @@ test('a computer already running is used, and never rebuilt, without asking', as
 test('the owner asking in chat starts it once; a Bot, a routine or a pasted wall of text cannot', async () => {
   const r = rig()
   try {
-    for (const t of ['start the VM', 'Please start your computer and run the tests', 'ok, turn on the computer', 'boot up the vm now', 'Turn your computer on']) assert.ok(asksToStart(t), t)
+    for (const t of ['start the VM', 'start vm', 'launch the vm', 'Please start your computer and run the tests', 'ok, turn on the computer', 'boot up the vm now', 'Turn your computer on']) assert.ok(asksToStart(t), t)
     for (const t of ["don't start the VM", 'do not start your computer', 'why did you start the computer?', 'start my computer science homework', 'can this work without starting the VM', 'run ls', `${'x'.repeat(400)} start the vm`]) assert.ok(!asksToStart(t), t)
     r.say('start the computer', { from: { botId: 'b', name: 'B' } })
     assert.equal(ownerAsked(r.toolCtx({ turn: r.turn({ messageId: 'm' }) })), false)

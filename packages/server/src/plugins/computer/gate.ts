@@ -26,7 +26,7 @@ export async function startComputer(ctx: Ctx, agentId: string, how: 'button' | '
   ctx.audit.log('box_start', agentId, { agentId, how })
 }
 
-const ASK = /\b(?:start(?:\s+up)?|turn\s+on|switch\s+on|power\s+on|boot(?:\s+up)?|fire\s+up|spin\s+up)\s+(?:(?:the|your|a|its|this|that|bot'?s)\s+)?(?:bot\s+)?(?:vm|virtual\s+machine|computer|container)\b(?=\s*(?:$|[.!,;?)]|(?:and|then|please|so|now|for|up|to)\b))|\bturn\s+(?:the|your|its)\s+(?:vm|computer)\s+on\b/i
+const ASK = /\b(?:start(?:\s+up)?|turn\s+on|switch\s+on|power\s+on|boot(?:\s+up)?|fire\s+up|spin\s+up|launch|run)\s+(?:(?:the|your|a|its|this|that|bot'?s)\s+)?(?:bot\s+)?(?:vm|virtual\s+machine|computer|container)\b(?=\s*(?:$|[.!,;?)]|(?:and|then|please|so|now|for|up|to)\b))|\bturn\s+(?:the|your|its)\s+(?:vm|computer)\s+on\b/i
 const NO = /\b(?:don'?t|do\s+not|never|not|no|without|stop|didn'?t|did\s+you|why|before|if|unless|how)\b/i
 
 /** Does this message of the owner's ask for the computer to be started? Short messages only, so pasted text cannot. */
@@ -62,15 +62,17 @@ export function offerStart(c: Pick<ToolCtx, 'ctx' | 't' | 'turn'>): boolean {
 }
 
 /** A tool that needs the computer: started if the owner just asked for it, else the card and a plain "it is off". */
-export const offAware = (t: ToolDef): ToolDef => ({
-  ...t,
-  async run(i, c) {
-    try {
-      return await t.run(i, c)
-    } catch (e) {
-      if (!(e instanceof ComputerOff) || e.message !== OFF) throw e
-      if (ownerAsked(c)) { await startComputer(c.ctx, c.t.agent.id, 'chat'); return t.run(i, c) }
-      throw new ComputerOff(`${OFF} ${offerStart(c) ? 'The owner now has a "Start the computer" card.' : 'Nobody is watching this run, so say in your answer that this step needs the computer.'}`)
-    }
-  },
-})
+export function offAware(t: ToolDef): ToolDef { // a declaration: plugins wrap their tools while this module may still be loading (it imports them in a circle)
+  return {
+    ...t,
+    async run(i, c) {
+      try {
+        return await t.run(i, c)
+      } catch (e) {
+        if (!(e instanceof ComputerOff) || e.message !== OFF) throw e
+        if (ownerAsked(c)) { await startComputer(c.ctx, c.t.agent.id, 'chat'); return t.run(i, c) }
+        throw new ComputerOff(`${OFF} ${offerStart(c) ? 'The owner now has a "Start the computer" card.' : 'Nobody is watching this run, so say in your answer that this step needs the computer.'}`)
+      }
+    },
+  }
+}
