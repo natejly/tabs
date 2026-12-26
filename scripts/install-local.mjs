@@ -122,7 +122,8 @@ try {
   } finally {
     kids.reverse().forEach(killTree)
     await sleep(1000)
-    rmSync(tmp, { recursive: true, force: true })
+    // The app's helper processes can still be writing (a graphics shader cache). A leftover temp folder is no reason to stop an install.
+    try { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch (e) { console.warn(`could not remove ${tmp}: ${e.message}`) }
   }
   console.log('smoke test passed')
   if (noInstall) ok = true
