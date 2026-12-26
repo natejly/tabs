@@ -35,6 +35,9 @@ export const THEMES: readonly ThemeDef[] = [
   T('catppuccin-mocha', 'Catppuccin Mocha', 'dark', '#1e1e2e #252537 #2c2c40 #2f2f42 #313244 #45475a #cdd6f4 #bac2de #a1a6bc #cba6f7 #d9bdfa #1e1e2e #a6e3a1 #f9e2af #f38ba8 #89b4fa #181825 #cba6f7 #a6e3a1 #9399b2 #fab387'),
   T('catppuccin-latte', 'Catppuccin Latte', 'light', '#eff1f5 #e6e9ef #dce0e8 #d4d8e1 #ccd0da #acb0be #4c4f69 #4f5266 #52556a #6834c2 #6a30c8 #ffffff #25631a #784e00 #a71235 #174fbd #e6e9ef #713bd0 #276a1a #5a5d75 #9a430c'),
   T('high-contrast', 'High Contrast', 'dark', '#000000 #0a0a0a #141414 #1a1a1a #4d4d4d #8c8c8c #ffffff #ffffff #e0e0e0 #ffd60a #ffe45c #000000 #3dff8a #ffd60a #ff6b6b #5cc8ff #0a0a0a #ff9eff #3dff8a #cfcfcf #ffb454'),
+  // A true black canvas with neutral cards in dark, zinc on white in light; zinc greys and the blues nudged until the AA tests pass.
+  T('t3-code', 'Onyx Light', 'light', '#ffffff #f4f4f5 #fafafa #ececee #e4e4e7 #cdcdd3 #18181b #3f3f46 #5b5b63 #2350d0 #1d43b0 #ffffff #13693f #7d5200 #b0242a #4750c4 #f4f4f5 #7b3fd0 #146b41 #5b5b63 #9c4a1a'),
+  T('t3-code-dark', 'Onyx Dark', 'dark', '#000000 #111111 #1e1e1e #1a1a1a #242424 #3a3a3a #f5f5f5 #d4d4d4 #a3a3a3 #7391ff #8aa4ff #0a0a0a #34d399 #fbbf24 #f87171 #7ab0ff #0d0d0d #b794ff #8fd9a8 #a3a3a3 #7cc7ff'),
   // Five themes (Orchid, Grove, Ocean, Ember, Iris), each a light and a dark variant: palettes converted oklch -> sRGB, then nudged until the AA tests pass.
   T('t3-chat', 'Orchid Light', 'light', '#fdf7fd #f5eef6 #fdfafd #f9f6f9 #ede0ec #e2bcd7 #501854 #ac1668 #ac1668 #bf0361 #af0859 #ffffff #13693f #7d5200 #b0242a #4750c4 #f5ecf9 #7b3fd0 #146b41 #5c5c6e #9c4a1a'),
   T('t3-chat-dark', 'Orchid Dark', 'dark', '#1f1a24 #29232d #2c2631 #2f2934 #2f2c34 #4a3a43 #f9f8fb #e7d0dd #e7d0dd #fa70a3 #fb83ad #0b0d18 #4cc38a #e5a93d #f57a75 #8d97ff #1f1a24 #c4a1ff #8fd9a8 #a8a8a8 #f0b27a'),
@@ -48,7 +51,7 @@ export const THEMES: readonly ThemeDef[] = [
   T('iris-dark', 'Iris Dark', 'dark', '#1d1929 #242030 #383443 #3b3746 #4d4366 #5d527b #fffaff #bbb7c2 #bbb7c2 #bca6fd #c5b2fe #0b0d18 #50c78e #e5a93d #fe948e #a3aefc #2a2736 #c4a1ff #8fd9a8 #a8a8a8 #f0b27a'),
 ]
 /** The frame behind the inset panel (--glass-rail-bg): darkest surface in dark, a step off the panel in light. */
-export const FRAME: Readonly<Record<string, string>> = { dark: '#101010', light: '#f6f6f6', midnight: '#000000' }
+export const FRAME: Readonly<Record<string, string>> = { dark: '#101010', light: '#f6f6f6', midnight: '#000000', 't3-code-dark': '#000000' }
 /** The Stage (⌘I panel) is one step lighter than the chat panel in a dark theme: [--stage-bg, --stage-surface, --stage-surface-2, --stage-surface-hover]. Light uses the panel's own tokens. */
 export const STAGE: Readonly<Record<string, readonly [string, string, string, string]>> = { dark: ['#202020', '#282828', '#2e2e2e', '#323232'], midnight: ['#0f0f0f', '#181818', '#1e1e1e', '#242424'] }
 /** Label color on a filled --bad button (danger confirm). Kept outside THEME_TOKENS so the generated iOS/extension tables stay unchanged; themes.test + theme-contrast.test check >= 4.5:1 on bad. */
@@ -77,6 +80,7 @@ export interface ThemeFamily { id: string; label: string; light?: string; dark?:
 export const THEME_FAMILIES: readonly ThemeFamily[] = [
   { id: 'default', label: 'Tabs', light: 'light', dark: 'dark' },
   { id: 'midnight', label: 'Midnight', dark: 'midnight' },
+  { id: 't3-code', label: 'Onyx', light: 't3-code', dark: 't3-code-dark' },
   { id: 't3-chat', label: 'Orchid', light: 't3-chat', dark: 't3-chat-dark' },
   { id: 'grove', label: 'Grove', light: 'grove', dark: 'grove-dark' },
   { id: 'ocean', label: 'Ocean', light: 'ocean', dark: 'ocean-dark' },
@@ -89,6 +93,11 @@ export const THEME_FAMILIES: readonly ThemeFamily[] = [
   { id: 'catppuccin', label: 'Catppuccin', light: 'catppuccin-latte', dark: 'catppuccin-mocha' },
   { id: 'high-contrast', label: 'High Contrast', dark: 'high-contrast' },
 ]
+/** Families with both halves, as a scoped setting (`codeTheme`) stores them: `pair:<family>` follows the app's light or dark. */
+export const THEME_PAIRS: readonly { value: string; label: string }[] = THEME_FAMILIES.filter((f) => f.light && f.dark).map((f) => ({ value: `pair:${f.id}`, label: f.label }))
+export const isThemePair = (v: unknown): v is string => typeof v === 'string' && THEME_PAIRS.some((p) => p.value === v)
+/** A scoped theme setting -> the theme id to paint: a pair gives the half for `base`, anything else is itself. */
+export const scopedThemeId = (v: string, base: 'light' | 'dark'): string => (isThemePair(v) ? THEME_FAMILIES.find((f) => `pair:${f.id}` === v)![base]! : v)
 export type ThemeMode = 'system' | 'light' | 'dark'
 interface PairSettings { theme: string; themeLight?: string; themeDark?: string }
 /** The mode a stored theme is in: 'system' follows the OS; an exact theme is its own base. */

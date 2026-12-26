@@ -23,7 +23,10 @@ import { canPurge, deleteSession, hasWorktree } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
 import { isUnread } from './pills'
-import { RowCard, RowLines } from './RowLines'
+import { RailLines, RowCard, RowLines } from './RowLines'
+import { RAIL_MIN, setRail, useRail } from './rail'
+import { useWidth } from '../tab/ComposerContext'
+import { useCodeTheme } from '../useCodeTheme'
 import { byDate, byProject, inScope, moveBefore, moveFolder, rangeIds, recent, scopeOptions, snippetParts, stateLabel, stateOf, sweepRange, type RepoInfo, type SortBy } from './model'
 import { copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
 import { Capped, groupMark, ProjectMark, SectionHead } from './Folders'
@@ -45,7 +48,13 @@ export { openCode }
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
 
 /** The Stage's Sessions list (the thread list): the coding composer on top (a start opens that session's tab), then every coding session by date or in project folders, optionally in named groups. Right-click a row for its menu (the selection's, after Shift- or ⌘-click), drag pinned rows to reorder, ⌘Z undoes a pin, settle or group change. */
-export function SessionsPanel({ agent }: { agent: Agent }) {
+export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the sidebar of an open session: the list alone. A row swaps the thread in that tab, New session turns the tab back into this page. */ rail?: { current: string; open(s: CodeSession): void; fresh(): void } }) {
+  const box = useRef<HTMLDivElement>(null)
+  const width = useWidth(box)
+  const railOn = useRail()
+  const wide = !rail && (width ?? 0) >= RAIL_MIN // the page itself has room for both: the list at the left, the start box beside it
+  const railed = !!rail || (wide && railOn)
+  const themed = useCodeTheme()
   const { navigate } = useApp()
   const now = useNow(30_000)
   const [list, setList] = useState<CodeSession[] | null>(null)
@@ -87,11 +96,12 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const repoInfo = useMemo(() => new Map<string, RepoInfo>(repos.map((r) => [r.id, { id: r.id, path: r.path, label: r.label, machineId: r.machineId, grouping: r.grouping }])), [repos])
   const repoById = useMemo(() => new Map(repos.map((r) => [r.id, r])), [repos])
   const [layout, setLayout] = useState(() => parseRowLayout(''))
+  const [ownRows, setOwnRows] = useState(false) // the owner arranged the rows: the sidebar follows that instead of the default ones
   useEffect(() => {
     if (!viewActive) return
     void api.settings().then((st) => {
       const c = st.plugins?.['claude-code']
-      setLayout(parseRowLayout(c?.rowLayout)); setPresets(parseSnoozePresets(c?.snoozePresets)); setSort(c?.sessionSort === 'created' || c?.sessionSort === 'manual' ? c.sessionSort : 'updated')
+      setLayout(parseRowLayout(c?.rowLayout)); setOwnRows(typeof c?.rowLayout === 'string' && !!c.rowLayout.trim()); setPresets(parseSnoozePresets(c?.snoozePresets)); setSort(c?.sessionSort === 'created' || c?.sessionSort === 'manual' ? c.sessionSort : 'updated')
     }).catch(() => undefined)
   }, [viewActive])
   useEffect(() => { void loadSettled() }, [sort, loadSettled]) // a new order is a new first page
@@ -134,7 +144,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const byId = useMemo(() => new Map([...shown, ...settledShown].map((s) => [s.id, s])), [shown, settledShown]) // drafts and search hits follow the project and computer filter too
   // Groups take their members out of the date / project list; a session whose group is gone or the setting is off is a plain row.
   const groupIds = useMemo(() => new Set(prefs.threadGroups ? groups.map((x) => x.id) : []), [groups, prefs.threadGroups])
-  const history = useMemo(() => g.rows.filter((s) => !isActive(s) && !(s.groupId && groupIds.has(s.groupId))), [g.rows, groupIds])
+  const history = useMemo(() => g.rows.filter((s) => (railed || !isActive(s)) && !(s.groupId && groupIds.has(s.groupId))), [g.rows, groupIds, railed]) // the sidebar is one list, working ones included
   const sortedGroups = useMemo(() => [...groups].sort((a, b) => Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || a.createdAt - b.createdAt), [groups])
 
   // Selection (⌘-click toggles, Shift-click takes a range), the row menu, and the dialogs it opens.
@@ -219,7 +229,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     if (e.metaKey || e.ctrlKey) { setSel((c) => flip(c, s.id)); anchor.current = s.id; return }
     setSel(new Set()); anchor.current = s.id
     if (isUnread(s)) void codeApi.unread(s.id, false).then(load).catch(() => undefined)
-    openCode(s, agent.id, e.altKey) // Alt-click opens it beside
+    open(s, e.altKey) // Alt-click opens it beside
+  }
+  /** In the coding-tab layout a row swaps the thread in place, unless it already has a tab or is asked for beside; otherwise it opens its own tab. */
+  const open = (s: CodeSession, beside = false) => {
+    if (beside || !(rail || wide) || stageGet().items.some((i) => i.kind === 'code' && i.ref === s.id)) return openCode(s, agent.id, beside)
+    if (rail) return rail.open(s)
+    replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: s.id, title: s.title }, agent.id))
   }
 
   // Dragging: pinned rows reorder (a drop on a pinned row puts the dragged one before it, pinning it first if needed); a pinned row dropped on an unpinned one is unpinned.
@@ -295,7 +311,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const asleep = isSnoozed(s, now)
     const ctx = { project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }
     return (
-      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined} data-selected={sel.has(s.id) ? '' : undefined} data-sweep={sweepIds.includes(s.id) ? '' : undefined} data-dragging={drag === s.id ? '' : undefined} data-drop={dropAt === s.id ? '' : undefined}
+      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-current={rail?.current === s.id ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined} data-selected={sel.has(s.id) ? '' : undefined} data-sweep={sweepIds.includes(s.id) ? '' : undefined} data-dragging={drag === s.id ? '' : undefined} data-drop={dropAt === s.id ? '' : undefined}
         draggable={!s.peer} onDragStart={(e) => { e.dataTransfer.setData('text/x-session', s.id); e.dataTransfer.setData('text/x-session-title', s.title); e.dataTransfer.effectAllowed = 'move'; setDrag(s.id) }} onDragEnd={() => { setDrag(null); setDropAt(null) }}
         onDragOver={(e) => { if (drag && drag !== s.id && (s.pinnedAt || byId.get(drag)?.pinnedAt || manualDrag(byId.get(drag), s))) { e.preventDefault(); setDropAt(s.id) } }} onDragLeave={() => setDropAt((d) => (d === s.id ? null : d))} onDrop={(e) => { e.preventDefault(); void dropOnRow(s) }}
         onPointerEnter={() => { const sw = sweep.current; if (sw) { sw.ids = sweepRange(drawn(), sw.from, s.id, sw.on); setSweepIds(sw.ids) } }}
@@ -303,7 +319,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         <Tooltip card side="right" label={<RowCard s={s} ctx={ctx} />}>
           <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} aria-pressed={sel.size ? sel.has(s.id) : undefined} onClick={(e) => click(e, s)}>
             <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
-            <span className="ss-main"><RowLines layout={layout} s={s} ctx={ctx} /></span>
+            <span className="ss-main">{railed && !ownRows ? <RailLines s={s} ctx={ctx} repo={repoById.get(s.repoId)} /> : <RowLines layout={layout} s={s} ctx={ctx} />}</span>
             <SessionPageMark sessionId={s.id} />
             {s.pinnedAt && <span className="ss-pinned" aria-label={t('Pinned')}><Icon name="pin" size={13} /></span>}
           </Button>
@@ -366,27 +382,44 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   }
 
   const quiet = list !== null && !list.length && !settled.total && !q.trim() // nothing to list: the page is just the composer
-  if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s, agent.id) }} />
+  if (importing) return <div className="ss" {...themed}><ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s, agent.id) }} /></div>
   const lead = history.filter((s) => s.pinnedAt)
+  const pages = (
+    <div className="ss-pages" data-testid="sessions-pages">
+      {railed && <Button size="sm" variant="ghost" icon="settings" aria-label={t('Coding settings')} tip={t('Coding settings')} onClick={() => navigate('settings:connections')} />}
+      <Button size="sm" variant="ghost" icon="branch" data-testid="sessions-open-pulls" aria-label={t('Pull requests')} tip={railed ? t('Pull requests') : undefined} onClick={() => openItem({ kind: 'pulls', ref: 'all', botId: agent.id, title: t('Pull requests') }, { beside: true })}>{railed ? null : t('Pull requests')}</Button>
+      <Button size="sm" variant="ghost" icon="file" data-testid="sessions-open-issues" aria-label={t('Issues')} tip={railed ? t('Issues') : undefined} onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agent.id, title: t('Issues') }, { beside: true })}>{railed ? null : t('Issues')}</Button>
+    </div>
+  )
+  const options: MenuEntry[] = [
+    { label: t('Last activity'), checked: sort === 'updated', onSelect: () => setSortBy('updated') }, { label: t('Created'), checked: sort === 'created', onSelect: () => setSortBy('created') }, { label: t('Custom order'), checked: sort === 'manual', onSelect: () => setSortBy('manual') },
+    'sep', ...(prefs.threadGroups ? [{ label: t('New group'), icon: 'plus' as const, onSelect: () => setGroupDlg({}) }] : []), { label: t('Import'), icon: 'download', onSelect: () => setImporting(true) },
+  ]
+  const search = <input className="ss-search" type="search" placeholder={t('Search')} aria-label={t('Search sessions')} value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
   return (
-    <div className="ss" data-testid="sessions-panel" data-empty={quiet ? '' : undefined} onKeyDown={(e) => { if (e.key === 'Escape' && sel.size) { setSel(new Set()); e.stopPropagation() } }}>
-      <div className="ss-pages" data-testid="sessions-pages">
-        <Button size="sm" variant="ghost" icon="branch" data-testid="sessions-open-pulls" onClick={() => openItem({ kind: 'pulls', ref: 'all', botId: agent.id, title: t('Pull requests') }, { beside: true })}>{t('Pull requests')}</Button>
-        <Button size="sm" variant="ghost" icon="file" data-testid="sessions-open-issues" onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agent.id, title: t('Issues') }, { beside: true })}>{t('Issues')}</Button>
-      </div>
-      <div className="ss-hero">
-        <CodingComposer agent={agent} onStarted={(item) => { const gid = pendingGroup?.id; setPendingGroup(null); if (gid) void codeApi.setGroup(item.ref, gid).catch(() => undefined); replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
-      </div>
+    <div className="ss" ref={box} {...themed} data-testid={rail ? 'sessions-rail' : 'sessions-panel'} data-rail={rail ? 'tab' : railed ? 'page' : undefined} data-wide={wide ? '' : undefined} data-empty={quiet ? '' : undefined} onKeyDown={(e) => { if (e.key === 'Escape' && sel.size) { setSel(new Set()); e.stopPropagation() } }}>
+      {!railed && pages}
+      {wide && <Button className="ss-railtoggle" size="sm" variant="ghost" icon="panelLeft" aria-label={t('Thread list')} aria-pressed={railOn} tip={t('Thread list')} data-testid="ct-rail-toggle" onClick={() => setRail(!railOn)} />}
+      {!rail && <div className="ss-hero">
+        <CodingComposer agent={agent} headline={wide || quiet} onStarted={(item) => { const gid = pendingGroup?.id; setPendingGroup(null); if (gid) void codeApi.setGroup(item.ref, gid).catch(() => undefined); replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
+      </div>}
+      <div className="ss-list">
       {pendingGroup && <div className="ss-pending" data-testid="sessions-pending-group"><span className="grow">{t('The next session joins "{name}"', { name: pendingGroup.name })}</span><Button variant="ghost" size="sm" onClick={() => setPendingGroup(null)}>{t('Cancel')}</Button></div>}
       {sel.size > 0 && <div className="ss-pending" data-testid="sessions-selection"><span className="grow">{t('{size} selected · right-click for actions', { size: sel.size })}</span><Button variant="ghost" size="sm" onClick={() => setSel(new Set())}>{t('Clear')}</Button></div>}
-      {!hits && <UnsentDrafts byId={byId} onOpen={(s) => openCode(s, agent.id)} />}
-      {!hits && prefs.workingSection && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
-      {!quiet && (
+      {!hits && <UnsentDrafts byId={byId} onOpen={(s) => open(s)} />}
+      {!hits && !railed && prefs.workingSection && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
+      {railed ? (
+        <div className="ss-railhead">
+          <Icon name="search" size={14} />{search}
+          <MenuTrigger label={t('List options')} items={options} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" icon="tune" aria-label={t('List options')} tip={t('List options')} />}</MenuTrigger>
+          <Button variant="ghost" size="sm" icon="newchat" aria-label={t('New session')} tip={t('New session')} data-testid="sessions-rail-new" onClick={() => (rail ? rail.fresh() : emit('code-compose'))} />
+        </div>
+      ) : !quiet && (
         <div className="ss-recent">
           <h3 className="ss-recent-h">{t('Recent')}</h3>
           <Select className="ss-sort" label={t('Sort sessions by')} value={sort} options={[{ value: 'updated', label: t('Last activity') }, { value: 'created', label: t('Created') }, { value: 'manual', label: t('Custom order') }]} onChange={setSortBy} />
           {(scopes.projects.length > 2 || scopes.machines.length > 2) && <ScopeMenu projects={scopes.projects} machines={scopes.machines} proj={projNow} mach={machNow} onProj={(v) => { setProj(v); writeScope('ss-project', v) }} onMach={(v) => { setMach(v); writeScope('ss-machine', v) }} onSettings={() => navigate('settings:connections')} onAdd={canAdd ? () => void addProject() : undefined} />}
-          <input className="ss-search" type="search" placeholder={t('Search')} aria-label={t('Search sessions')} value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
+          {search}
           {prefs.threadGroups && <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-new-group" tip="Group sessions that share a goal" onClick={() => setGroupDlg({})}>{t('New group')}</Button>}
           <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>{t('Import')}</Button>
         </div>
@@ -428,7 +461,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <ul className="list compact">
             {hits.filter((h) => byId.has(h.sessionId)).map((h) => (
               <li key={h.sessionId} className="item-col pane-tile">
-                <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) openCode(s, agent.id, e.metaKey || e.ctrlKey || e.altKey) }}>
+                <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) open(s, e.metaKey || e.ctrlKey || e.altKey) }}>
                   <span className="ss-main">
                     <span className="truncate item-title" title={h.title}>{h.title}</span>
                     <span className="hint truncate">{[label(h.repoId), h.branch, formatRelative(h.at, now)].filter(Boolean).join(' · ')}</span>
@@ -441,7 +474,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         </section>
       )}
       {!hits && list !== null && !g.rows.length && !g.snoozed.length && !settledRows.length && q.trim() && <EmptyState title={t('No sessions match')} />}
-      {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>{t('Import sessions')}</Button>}
+      {quiet && !railed && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>{t('Import sessions')}</Button>}
       {!hits && prefs.threadGroups && sortedGroups.map(groupSection)}
       {!hits && prefs.sessionsLayout === 'project' && (
         <>
@@ -453,7 +486,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         <section className="pane-section ss-group" aria-label={t('Sessions')} data-testid="sessions-group">
           {byDate(history, now, sort).map((b) => (
             <Fragment key={b.label ?? 'lead'}>
-              {b.label && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
+              {b.label && !railed && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
               <ul className="list compact">{b.rows.map(row)}</ul>
             </Fragment>
           ))}
@@ -477,6 +510,8 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {!hits && <PluginPanels slot="sessions-foot" agentId={agent.id} />}
       {custom && <CustomSnooze title={custom.length === 1 ? custom[0]!.title : `${custom.length} sessions`} onClose={() => setCustom(null)} onPick={(until) => { const c = custom; setCustom(null); void snooze(c, until) }} />}
+      </div>
+      {railed && pages}
     </div>
   )
 }
