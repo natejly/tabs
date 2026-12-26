@@ -5,11 +5,12 @@
  * Changes: React 18, no native <dialog>/top-layer presentation (Electron's renderer has no need for it, and `inert` on <body> siblings gives the same isolation),
  * no touch sheet or imperative hook, widths are 400/520/720 (sm/md/lg) per the component sheet. See THIRD_PARTY_NOTICES.md.
  */
-import { useId, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from './Button'
 import { useDismiss, useFocusTrap, useInertOutside, useScrollLock } from './hooks'
 import { cx } from './util'
+import { fadeAway } from '../lib/motion'
 import { t } from '../../../shared/i18n'
 
 export type DialogProps = {
@@ -51,6 +52,7 @@ export function Dialog({ title, label, size = 'md', onClose, dismissable = true,
   useInertOutside(scrim, true) // declared before the trap: effect cleanups run in order, so on close the page is un-inerted before the trap returns focus to the opener
   useFocusTrap(panel, { active: true })
   useScrollLock(true)
+  useLayoutEffect(() => { const s = scrim.current, p = panel.current; return () => { if (s && p) fadeAway(s, p) } }, [])
   return createPortal(
     <div ref={scrim} className={cx('ui-scrim', scrimClassName)} onPointerDown={(e) => { if (dismissable && e.target === e.currentTarget) onClose() }}>
       <div ref={panel} className={bare ? cx('ui-dialog-bare', className) : cx('ui-dialog', 'g-surface', 'xl', size, className)} role={role} aria-modal="true" tabIndex={-1} aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} onKeyDown={onKeyDown}>
