@@ -8,6 +8,8 @@ html.glass .rail {
   margin-top: -41px; padding-top: 41px; position: relative; z-index: 7; box-sizing: border-box;
   border-right: 0; background: var(--material-sidebar);
 }
+/* With no traffic lights the sidebar toggle sits in the rail's own top corner, so the window row has to be above the rail or the toggle is painted over and cannot be clicked. */
+html.glass:not([data-mac]):not([data-rail-sheet]) .rail, html.glass[data-fs]:not([data-rail-sheet]) .rail { z-index: 5; }
 
 /* ---------- glass round buttons: Library, Search, Settings, footer links, Hidden, Bench and the + (rim is ::after, as .g-round) ---------- */
 html.glass .rail-tile {
