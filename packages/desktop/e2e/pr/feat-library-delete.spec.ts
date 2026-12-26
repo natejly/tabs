@@ -1,7 +1,8 @@
 import { expect, test } from '../fixtures'
+import { shotPath } from '../shot'
 import { openLibraryTab } from '../library'
 
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/details-after/library-delete'
+const SHOTS = shotPath('library-delete')
 const BOT = 'Bot 01'
 
 async function api(env: { url: string; token: string }, method: string, path: string, body?: unknown) {

@@ -1,8 +1,9 @@
 import { mkdirSync } from 'node:fs'
 import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
+import { shotPath } from '../shot'
 
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/r5-verify-fix-shots'
+const SHOTS = shotPath('r5-verify')
 mkdirSync(SHOTS, { recursive: true })
 const BOT = 'Bot 01'
 type Env = { url: string; token: string }

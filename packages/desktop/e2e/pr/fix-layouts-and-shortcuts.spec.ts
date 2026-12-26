@@ -3,11 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { shotPath } from '../shot'
 import { currentLayout, gotoUrl } from '../stage'
 
 // One window layout (Chat only, Split, Full) for every Bot, set by ⌘⌥1/2/3 (also from a focused web page); the Bot name opens the chat in Full; ⌘W on the last tab goes to Chat only and never switches
 // Bots; ⌘⇧T reopens a closed tab; Ctrl+Tab steps through the tabs in strip order; a narrow window stays narrow when it enters Full. Local fixture pages only.
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/layouts-after'
+const SHOTS = shotPath('layouts-and-shortcuts')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const PAGES: Record<string, string> = { '/': 'Page One', '/two': 'Page Two', '/three': 'Page Three' }
 let srv: Server, base = ''
