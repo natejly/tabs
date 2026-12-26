@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
 import { ghAllowed, PREVIEW_FIELDS } from './ghrun.js'
 import { actionCalls, breakdownOf, detailOf, kindOf, rowOf } from './pulls.js'
 
@@ -85,4 +87,13 @@ test('sameHead compares the reviewed commit with the current one, a short sha in
   assert.ok(sameHead('abc1234', 'abc1234def'))
   assert.ok(sameHead('abc1234def', 'abc1234def'))
   for (const [a, b] of [[undefined, 'abc1234'], ['abc1234', ''], ['abc123', 'abc1234def'], ['abc1235', 'abc1234def'], ['', 'abc']] as const) assert.ok(!sameHead(a, b), `${a} vs ${b}`)
+})
+
+test('the settings route answers: it lists the computers gh can run on', async () => {
+  const m = makeCtx(new FakeClaude([]))
+  try {
+    const r = await createApp(m.ctx, 'tok').request('/api/pulls/config', { headers: { authorization: 'Bearer tok' } })
+    assert.equal(r.status, 200)
+    assert.deepEqual(((await r.json()) as { machines: unknown[] }).machines, [])
+  } finally { m.cleanup() }
 })

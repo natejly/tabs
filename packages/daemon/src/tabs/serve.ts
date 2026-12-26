@@ -1,7 +1,7 @@
 // tabs serve | up | status | pair | app: run a server without the desktop app, make it reachable, and open folders in the running app.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs'
-import { hostname } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { dataRootId, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { encodeJoin } from '@boathouse/protocol/joinlink'
@@ -170,21 +170,37 @@ export async function pair(argv: readonly string[], g: Global, c: () => Promise<
 /** boathouse://code/<bot>/<session>: the app opens that coding session. */
 export const sessionLink = (r: Pick<CodeStartRes, 'agentId' | 'id'>): string => `boathouse://code/${encodeURIComponent(r.agentId)}/${encodeURIComponent(r.id)}`
 
-/** `tabs .`: approve the folder, start an idle session in it and bring the app to it. Starts the app first when it is not running (macOS). */
+/** How a terminal reaches the desktop app, to start it or hand it a link: macOS `open`; Linux the installed app itself (a second launch passes its arguments to the running one). undefined: no app, or no screen here. */
+export function appCommand(link: string | undefined, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home: string = homedir(), exists: (p: string) => boolean = existsSync): { cmd: string; args: string[] } | undefined {
+  if (platform === 'darwin') return { cmd: 'open', args: link ? [link] : ['-a', env.TABS_APP || 'Tabs'] }
+  if (platform !== 'linux' || !(env.DISPLAY || env.WAYLAND_DISPLAY)) return undefined
+  const exe = env.TABS_APP || join(home, '.local/opt/Tabs/tabs') // where `pnpm install-local` puts it
+  if (exists(exe)) return { cmd: exe, args: link ? [link] : [] }
+  return link ? { cmd: 'xdg-open', args: [link] } : undefined
+}
+const launch = (c: { cmd: string; args: string[] }): void => {
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE // the launcher may run this command on the app's own binary; the app must not start as node
+  spawn(c.cmd, c.args, { stdio: 'ignore', detached: true, env }).on('error', () => {}).unref()
+}
+
+/** `tabs .`: approve the folder, start an idle session in it and bring the app to it. Starts the app first when it is not running. */
 export async function openFolder(dir: string, g: Global): Promise<number> {
   let path: string
   try { path = realpathSync(resolve(dir)) } catch { throw new CliError(`${dir} is not a folder.`) }
   const url = (g.url ?? defaultUrl()).replace(/\/+$/, '')
   if (!(await healthy(url))) {
-    if (process.platform !== 'darwin') throw new CliError('Tabs is not running. Open it, or run `tabs serve`.')
-    spawn('open', ['-a', process.env.TABS_APP || 'Tabs'], { stdio: 'ignore' }).unref()
+    const start = appCommand(undefined)
+    if (!start) throw new CliError('Tabs is not running. Open it, or run `tabs serve`.')
+    launch(start)
     out('Opening Tabs…')
     if (!(await waitUp(url, 60))) throw new CliError('Tabs did not start in time. Open it by hand and run this again.', 3)
   }
   const c = await connect({ ...g, url })
   const { engine } = await api<{ engine: string }>(c, 'GET', '/api/claude-code/default-engine')
   const r = await api<CodeStartRes>(c, 'POST', '/api/claude-code/sessions', { path, engine, prompt: '' }, { ms: 120_000 })
-  if (process.platform === 'darwin') spawn('open', [sessionLink(r)], { stdio: 'ignore' }).unref()
-  out(`${r.title || path}  (${r.id})${process.platform === 'darwin' ? '' : '\nOpen Tabs to see it.'}`)
+  const show = appCommand(sessionLink(r))
+  if (show) launch(show)
+  out(`${r.title || path}  (${r.id})${show && show.cmd !== 'xdg-open' ? '' : '\nOpen Tabs to see it.'}`)
   return 0
 }

@@ -168,6 +168,7 @@ const api: DesktopApi = {
     run: (profile, want, source, into) => ipcRenderer.invoke('chromeOwner:run', profile, want, source, into),
     onProgress: (cb) => sub('chromeOwner:progress', cb),
     status: () => ipcRenderer.invoke('chromeOwner:status'),
+    weakStorage: () => ipcRenderer.invoke('chromeOwner:weakStorage'),
     removeAll: () => ipcRenderer.invoke('chromeOwner:removeAll'),
     passwords: { list: () => ipcRenderer.invoke('chromeOwner:pwList'), remove: (id) => ipcRenderer.invoke('chromeOwner:pwRemove', id), removeAll: () => ipcRenderer.invoke('chromeOwner:pwRemoveAll') },
     autofill: { list: (g) => ipcRenderer.invoke('chromeOwner:afList', g), fill: (g, id) => ipcRenderer.invoke('chromeOwner:afFill', g, id), enabled: () => ipcRenderer.invoke('chromeOwner:afEnabled'), setEnabled: (on) => ipcRenderer.invoke('chromeOwner:afSetEnabled', on), onFocus: (cb) => sub('chromeOwner:afFocus', cb), e2eSeed: (l) => ipcRenderer.invoke('chromeOwner:e2eSeed', l) },

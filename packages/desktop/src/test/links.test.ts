@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { externalAllowed, externalDetail, externalRemembers, isOpenableExternally, isPromptableExternally, promptableScheme, withExternalAllowed } from '../main/external'
-import { osHtmlFile, osLinkTarget, parseDraftLink, parseSigninLink } from '../main/links'
+import { argvTargets, osHtmlFile, osLinkTarget, parseDraftLink, parseSigninLink } from '../main/links'
 import { osTarget, promptLink } from '../renderer/src/lib/osLink'
 
 describe('external app links', () => {
@@ -74,5 +74,11 @@ describe('links from the OS', () => {
     assert.equal(osHtmlFile('/Users/a/x.html'), '/Users/a/x.html')
     assert.equal(osHtmlFile('x.html'), null)
     assert.equal(osHtmlFile('/a/b.txt'), null)
+  })
+})
+
+describe('links on the command line (Linux)', () => {
+  it('takes Tabs links and local HTML files, never switches, scripts or web addresses', () => {
+    assert.deepEqual(argvTargets(['--no-sandbox', '.', '/x/main.js', 'boathouse://code/a/b', 'file:///tmp/a%20b.html', '/tmp/c.htm', 'https://x.example/p.html', 'file://otherhost/p.html', '--url=boathouse://join?v=1']), { links: ['boathouse://code/a/b'], files: ['/tmp/a b.html', '/tmp/c.htm'] })
   })
 })

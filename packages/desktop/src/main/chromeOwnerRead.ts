@@ -1,7 +1,8 @@
 // Reads the owner's Chrome profile (cookies, Login Data, Bookmarks, History) for the owner's own Browser tab. Electron-free; the sqlite runner and the
-// Keychain are injectable so tests use fixture files and a fake key. Same technique as the daemon's Bot import (daemon/src/chrome.ts), same shared decryptor.
+// Keychain (Linux: the system keyring) are injectable so tests use fixture files and a fake key. Same technique as the daemon's Bot import (daemon/src/chrome.ts), same shared decryptor.
 import { execFile } from 'node:child_process'
-import { deriveKey, PROFILE_RE } from '@boathouse/protocol/chromecrypto'
+import { deriveKey, linuxCookieKeys, PROFILE_RE, type CookieKey } from '@boathouse/protocol/chromecrypto'
+import { keyringNote, lookupSecret, needsKeyring, sqliteRows, type SecretLookup } from '@boathouse/protocol/linuxbrowser'
 import { browserSource, type BrowserSource, type BrowserSourceId, type ChromeCookie, type OwnerProfile, type OwnerSite } from '@boathouse/protocol'
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -16,12 +17,15 @@ export interface ReadOpts {
   root?: string
   /** The "Chrome Safe Storage" password. Asking for it is what makes macOS show its Keychain prompt. */
   keychain?: () => Promise<string>
+  /** Linux: the system keyring's secret for one browser. */
+  secret?: (application: string) => Promise<SecretLookup>
+  platform?: NodeJS.Platform
   sqlite?: (db: string, sql: string) => Promise<Row[]>
   tmp?: string
   now?: () => number
 }
 export interface Want { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
-export interface Read { /** Parts whose database could not be read (corrupt, locked, unreadable): the rest of the import still stands. */ failed: (keyof Want)[]; cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's favicons for the bookmarked and recent sites (origin to data: URL). */ icons: Record<string, string> }
+export interface Read { /** Parts whose database could not be read (corrupt, locked, unreadable): the rest of the import still stands. */ failed: (keyof Want)[]; cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Linux: why keyring-protected values were left behind. */ note?: string; /** Chrome's favicons for the bookmarked and recent sites (origin to data: URL). */ icons: Record<string, string> }
 export const KEYCHAIN_DENIED = 'Keychain access was denied.'
 
 export const chromeRoot = (): string => join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome')
@@ -60,12 +64,28 @@ async function withCopy<T>(srcs: string[], tmp: string, fn: (db: string) => Prom
 export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, onStep: (s: keyof Want) => void = () => {}): Promise<Read> {
   const src = browserSource(o.source ?? 'chrome')
   if (!src) throw new Error('That browser cannot be imported from.')
-  const root = o.root ?? rootOf(src), sqlite = o.sqlite ?? defaultSqlite, tmp = o.tmp ?? tmpdir(), nowMs = (o.now ?? Date.now)()
+  const platform = o.platform ?? process.platform
+  const root = o.root ?? rootOf(src, homedir(), existsSync, platform), sqlite = o.sqlite ?? (platform === 'linux' ? sqliteRows : defaultSqlite), tmp = o.tmp ?? tmpdir(), nowMs = (o.now ?? Date.now)()
   if (src.engine !== 'chromium') return readOther(src, profile, want, root, sqlite, tmp, nowMs, onStep)
   if (!PROFILE_RE.test(profile)) throw new Error(`That is not a ${src.name} profile folder.`)
   const dir = src.flat ? root : join(root, profile)
   if (!existsSync(dir)) throw new Error(`${src.name} has no data for that profile.`)
-  const key = want.cookies || want.passwords ? deriveKey(await (o.keychain ?? keychainFor(src.keychain))()) : undefined
+  let key: CookieKey | undefined
+  let ring: SecretLookup | undefined
+  let locked = 0
+  if (want.cookies || want.passwords) {
+    if (platform !== 'linux') key = deriveKey(await (o.keychain ?? keychainFor(src.keychain))())
+    else {
+      ring = await (o.secret ?? lookupSecret)(src.linux?.secret ?? 'chrome')
+      key = linuxCookieKeys(ring.state === 'found' ? ring.secret : undefined)
+    }
+  }
+  /** Counts what only the keyring opens; a part it left empty is reported failed, so an earlier import is not replaced by nothing. */
+  const shut = (rows: Row[], got: number, part: keyof Want) => {
+    const n = ring && ring.state !== 'found' ? rows.filter((r) => needsKeyring(r.enc)).length : 0
+    locked += n
+    if (n && !got) out.failed.push(part)
+  }
   const out: Read = { failed: [], cookies: [], skippedCookies: 0, logins: [], bookmarks: [], history: [], icons: {} }
   if (want.cookies && key) {
     onStep('cookies')
@@ -73,12 +93,12 @@ export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, 
       rows: await sqlite(db, 'SELECT host_key, name, value, hex(encrypted_value) AS enc, path, expires_utc, is_secure, is_httponly, samesite FROM cookies'),
       version: Number((await sqlite(db, "SELECT value FROM meta WHERE key = 'version'").catch(() => []))[0]?.value) || 0,
     })).catch(() => { out.failed.push('cookies'); return undefined })
-    if (r) { const c = cookiesFromRows(r.rows, key, r.version, nowMs / 1000); out.cookies = c.cookies; out.skippedCookies = c.skipped }
+    if (r) { const c = cookiesFromRows(r.rows, key, r.version, nowMs / 1000); out.cookies = c.cookies; out.skippedCookies = c.skipped; shut(r.rows, c.cookies.length, 'cookies') }
   }
   if (want.passwords && key) {
     onStep('passwords')
     const rows = await withCopy([join(dir, 'Login Data')], tmp, (db) => sqlite(db, 'SELECT origin_url, username_value, hex(password_value) AS enc, blacklisted_by_user FROM logins')).catch(() => { out.failed.push('passwords'); return undefined })
-    if (rows) out.logins = loginsFromRows(rows, key)
+    if (rows) { out.logins = loginsFromRows(rows, key); shut(rows, out.logins.length, 'passwords') }
   }
   if (want.bookmarks) {
     onStep('bookmarks')
@@ -96,6 +116,7 @@ export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, 
     const rows = await withCopy([join(dir, 'Favicons')], tmp, (db) => sqlite(db, 'SELECT m.page_url AS page_url, b.width AS width, hex(b.image_data) AS img FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id')).catch(() => undefined)
     if (rows) out.icons = iconsOf(rows, origins)
   }
+  if (ring && locked) out.note = keyringNote(ring.state, locked, src.name)
   return out
 }
 
