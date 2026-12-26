@@ -4,7 +4,7 @@ An inventory of every model call Boathouse can make. It covers generation, quick
 
 Terms used below:
 
-- **Bot model**: `settings.modelFor(agent)`. That is `agent.model`, else the global model. The default is `anthropic:claude-opus-5-5` (`DEFAULT_MODEL`; `LEGACY_DEFAULT_MODEL` is sonnet-5-5 and is treated as the untouched default).
+- **Bot model**: `settings.modelFor(agent)`. That is `agent.model`, else the global model. The default is `claude-cli:claude-opus-5-6` (`DEFAULT_MODEL`; `LEGACY_DEFAULT_MODEL` is sonnet-5-5 and is treated as the untouched default).
 - **lowModel / the Background model**: `settings.lowModel(agent?)` in `settings.ts`. THE one setting for every cheap or secondary call (Settings > Models > Background model, stored as `reviewerModel`). The order is:
   - the owner's `reviewerModel`, when it differs from `anthropic:claude-haiku-5-5` (that value is only the "Automatic" sentinel) and its provider is known, even when that is a different provider from the Bot;
   - a local Bot keeps its own model;
@@ -21,7 +21,7 @@ Terms used below:
 
 | # | Feature | Where | Provider | Default model | API | Billing | Stream |
 |---|---|---|---|---|---|---|---|
-| 1 | Main chat turn (also routines, task results, wake) | `loop.ts:1406` `converse` | Bot's provider | Bot model (`claude-opus-5-5`) | Anthropic Messages / OpenAI Responses / chat completions (Fireworks, local, custom) / Claude plan CLI | Anthropic key; OpenAI via payFor; Fireworks key; local free; Claude plan and OpenCode through the owner's login | yes |
+| 1 | Main chat turn (also routines, task results, wake) | `loop.ts:1406` `converse` | Bot's provider | Bot model (`claude-opus-5-6`) | Anthropic Messages / OpenAI Responses / chat completions (Fireworks, local, custom) / Claude plan CLI | Anthropic key; OpenAI via payFor; Fireworks key; local free; Claude plan and OpenCode through the owner's login | yes |
 | 2 | Sub-agents, `task`, `ask_bot`, `run_in_background` workers | `tools/task.ts:145` to `runConversation`; tiers in `routing.ts` | Bot's provider, except a plain `task` worker (`lowModel`'s) | plain `task`: `lowModel(persona)`; `ask_bot`: persona model; routed jobs: a tier from `routeJob` | same as #1 | same as #1 | yes |
 | 3 | Heartbeat turn | `heartbeat.ts:146` | Bot's provider | Bot model (full, effort low); a Claude plan Bot runs it on the Background model | same as #1 | same as #1 | yes |
 | 4 | Prompt-cache prewarm | `loop.ts:969` `prewarm`, `plugins/voice/thread.ts:198` `prewarmVoice` | Anthropic; Claude plan (process pre-spawn only) | Bot model (+ `lowModel` on voice, same provider only) | Messages, `max_tokens:0` (Anthropic) | Anthropic key; none for the Claude plan | no |
@@ -115,7 +115,7 @@ Known cache breaks. OpenAI reuses only an exact prefix. Two things rewrite it by
 
 Model ids come from `packages/protocol/src/index.ts` and `providers/models.ts`:
 
-- `DEFAULT_MODEL = anthropic:claude-opus-5-5` (`LEGACY_DEFAULT_MODEL = anthropic:claude-sonnet-5-5`)
+- `DEFAULT_MODEL = claude-cli:claude-opus-5-6` (`LEGACY_DEFAULT_MODEL = anthropic:claude-sonnet-5-5`)
 - `REVIEWER_MODEL = anthropic:claude-haiku-5-5`, only the "Automatic" sentinel for the Background model
 - `OPENAI_DEFAULT = openai:gpt-6.1-terra`
 - `OPENAI_CHEAP = openai:gpt-6.1-terra`
@@ -124,11 +124,11 @@ Model ids come from `packages/protocol/src/index.ts` and `providers/models.ts`:
 
 | Provider | medium (main chat) | low (background) |
 |---|---|---|
-| anthropic | claude-opus-5-5 | claude-sonnet-5-5 |
+| anthropic | claude-opus-5-6 | claude-sonnet-5-5 |
 | openai | gpt-6.1-terra | gpt-6.1-terra |
 | fireworks | glm-5p3 | models/glm-5p3-flash |
 | local | local:default | local:default |
-| claude-cli | claude-opus-5-5 | claude-sonnet-5-5 |
+| claude-cli | claude-opus-5-6 | claude-sonnet-5-5 |
 
 The Claude models a picker offers are not listed in code: `plugins/claude-plan/models.ts` asks the `claude` CLI (its `initialize` answer, no model call), keeps the last good list, and falls back to `CLAUDE_FALLBACK` in `providers/models.ts` only when the CLI has never answered. The newest version of each family comes first and the rest are marked `older`. Coding sessions run the newer of the installed `claude` and the one bundled with the SDK (`claude-code/cli.ts`), because a new model needs a CLI that knows it.
 
