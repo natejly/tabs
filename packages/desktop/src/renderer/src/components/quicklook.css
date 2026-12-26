@@ -32,13 +32,12 @@
 .ql-err { font-size: var(--t-13); }
 @media (max-width: 700px) { .ql { padding: var(--s-2); } .ql-body { padding: var(--s-3) 44px; } .ql-panel { height: 92vh; } }
 
-@keyframes ql-scrim-in { from { opacity: 0; } }
-@keyframes ql-grow { from { opacity: 0; transform: scale(0.94); } }
-@keyframes ql-fade { from { opacity: 0; } }
+@keyframes ql-scrim-in { from { opacity: var(--view-from, 0); } } /* --view-from/--view-scale: motion.css, keyboard changes start already there */
+@keyframes ql-grow { from { opacity: var(--view-from, 0); scale: var(--view-scale, 0.94); } }
+@keyframes ql-fade { from { opacity: var(--view-from, 0); } }
 .ql-scrim { animation: ql-scrim-in var(--dur-snap) var(--ease-out); }
 .ql-panel[data-at] { animation: ql-grow var(--dur-reveal) var(--ease-out); }
 .ql-stage > * { animation: ql-fade var(--dur-1) var(--ease-out); }
-html[data-input='key'] :is(.ql-scrim, .ql-panel, .ql-stage > *) { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .ql-panel[data-at] { animation-name: ql-fade; animation-duration: 120ms; } .ql-scrim { animation-duration: 120ms; } }
 .ql-paper .md { background: transparent; padding: 0; border-radius: 0; }
 .ql-office { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border-radius: var(--radius-sm); }

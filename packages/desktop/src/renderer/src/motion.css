@@ -3,12 +3,14 @@
 :root {
   --dur-press: 90ms;
   --dur-btn-press: 50ms;
-  --dur-btn-release: 220ms;
+  --dur-btn-release: 200ms;
   --dur-btn-launch: 200ms;
   --dur-hover: 140ms;
   --dur-snap: 160ms;
   --dur-spring: 280ms;
   --dur-window: 200ms;
+  --dur-enter: 200ms; /* anything used often arrives within this: a sent message, a card, a row, a view. Big rare surfaces may use --dur-spring. */
+  --dur-close: 120ms; /* a dialog's dim lifting: faster than it came */
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* strong ease-out; the one UI curve */
   /* damped springs sampled as linear(): bouncy zeta 0.7 (4.6% overshoot), snappy 0.85 (0.6%) */
@@ -40,27 +42,33 @@
   :root {
     --dur-press: 0.01ms; --dur-hover: 0.01ms; --dur-snap: 0.01ms; --dur-spring: 0.01ms; --dur-window: 0.01ms;
     --dur-panel: 0.01ms; --dur-exit: 0.01ms; --shift-panel: 0px; /* styles.css also kills every transition: panels and tabs just appear */
-    --dur-btn-press: 0.01ms; --dur-btn-release: 0.01ms; --dur-btn-launch: 0.01ms;
+    --dur-enter: 0.01ms; --dur-close: 0.01ms; --dur-btn-press: 0.01ms; --dur-btn-release: 0.01ms; --dur-btn-launch: 0.01ms;
     --press-sink: 0px;
-    --dur-pop: 120ms; --dur-reveal: 120ms; --dur-tile: 120ms; /* gentler, not zero: the fades stay */
+    --dur-pop: 0.01ms; --dur-reveal: 0.01ms; --dur-tile: 0.01ms;
   }
 }
 
-@keyframes msg-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes msg-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes dialog-in { from { opacity: var(--view-from, 0); scale: var(--view-scale, 0.98); } }
+/* A view's or an overlay's fade. It starts already there on first paint (html[data-still], lib/inputMode.ts) and for keyboard changes.
+   Variables, never `animation: none`: taking an animation away and back replays it, so the whole chat blinked on the first click after typing. */
+@keyframes view-in { from { opacity: var(--view-from, 0); } }
+html[data-still], html[data-input='key'] { --view-from: 1; --view-scale: 1; --view-rise: 0px; }
 @keyframes card-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes send-launch { 0% { translate: 0 0; } 35% { translate: 0 -5px; } 100% { translate: 0 0; } }
 
 /* View change: fade the surface, not the chrome. */
-.chat, .page { animation: fade var(--dur-window) var(--ease-out); }
+.chat, .page, .setup-shell { animation: view-in var(--dur-window) var(--ease-out); }
 
 /* Overlays. Scale stays on the container. */
-.modal-backdrop { animation: fade var(--dur-snap) var(--ease-out); }
-.palette { animation: pop-in var(--dur-spring) var(--spring-snappy); }
+.modal-backdrop, .ui-scrim { animation: view-in var(--dur-snap) var(--ease-out); }
+.palette { animation: dialog-in var(--dur-pop) var(--ease-out); }
 
 /* Messages that arrived with this view. History is not .enter, so opening a chat does not replay it. */
-.transcript-col > .enter > * { animation: msg-rise var(--dur-spring) var(--spring-snappy) backwards; }
-.approval.pending { animation: card-rise var(--dur-spring) var(--spring-snappy); }
+.transcript-col > .enter > * { animation: msg-rise var(--dur-enter) var(--ease-out) backwards; }
+.approval.pending { animation: card-rise var(--dur-enter) var(--ease-out); }
+.approval.resolved { animation: fade var(--dur-enter) var(--ease-out); }
 
 /* No hover lift, no press movement. */
 .btn, .chip, .card.interactive {
@@ -84,8 +92,7 @@
  * transform/opacity only, via the individual `scale`/`translate` properties so they compose with the presses above.
  * html[data-input] (lib/inputMode.ts) is how the owner last acted: keyboard-opened surfaces never animate. */
 
-/* 1. Keyboard-opened surfaces and keyboard navigation (⌘K, ⌘, shortcuts, Enter on a button): instant. */
-html[data-input='key'] :is(.chat, .page, .modal-backdrop, .palette) { animation: none !important; }
+/* 1. Keyboard-opened surfaces and keyboard navigation (⌘K, ⌘, shortcuts, Enter on a button) are instant: see --view-from above. */
 
 /* 2. Pointer-opened popovers scale out of their trigger. Entry only (they unmount on close); a transition, so a quick re-open retargets. */
 .thread-menu { transform-origin: top left; }
@@ -111,7 +118,7 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 
 /* 6. A Bot's first greeting in an empty thread: a rare, first-time moment, so it gets the delight budget. The character leads (spring), the words follow, the suggestions wave in with shrinking steps. */
 @keyframes pop-spring { from { opacity: 0; scale: 0.88; } }
-@keyframes rise-in { from { opacity: 0; translate: 0 6px; } }
+@keyframes rise-in { from { opacity: var(--view-from, 0); translate: 0 var(--view-rise, 6px); } }
 .greet-ava { animation: pop-spring var(--dur-spring) var(--spring-bouncy) backwards; }
 .greet-body > .assistant, .greet-role { animation: rise-in var(--dur-reveal) var(--ease-out) 60ms backwards; }
 .greet-opt { animation: rise-in var(--dur-reveal) var(--ease-out) 100ms backwards; }
@@ -120,15 +127,15 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 .greet-list > li:nth-child(4) .greet-opt { animation-delay: 178ms; }
 .greet-list > li:nth-child(n + 5) .greet-opt { animation-delay: 196ms; }
 
-@media (prefers-reduced-motion: reduce) {
-  @starting-style { html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { scale: none; } }
-  /* styles.css stops every animation under reduce; these fades come back (gentler, not zero) */
-  .approval.settled .approval-line, .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation: fade var(--dur-reveal) var(--ease-out) backwards !important; }
-}
+/* Reduce Motion (the system's, or Settings > Appearance > Panel animations at 0, which sets data-motion-off) is a full stop: nothing moves or fades.
+   styles.css does it for the system setting; this is the app's own switch. Spinners keep turning: a frozen ring reads as broken. */
+html[data-motion-off] *, html[data-motion-off] *::before, html[data-motion-off] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+html[data-motion-off]::view-transition-group(*), html[data-motion-off]::view-transition-old(*), html[data-motion-off]::view-transition-new(*) { animation: none !important; }
+html[data-motion-off] .spinner { animation: spin 1.4s linear infinite !important; }
 
 /* Viewer shell: pointer-opened surfaces ease in; keyboard-opened ones never animate (html[data-input]). */
-html[data-input='pointer'] .fullview { animation: fade var(--dur-window) var(--ease-out); }
-html[data-input='pointer'] .sel-bar { animation: pop-in var(--dur-pop) var(--ease-out); }
+.fullview { animation: view-in var(--dur-window) var(--ease-out); }
+.sel-bar { animation: dialog-in var(--dur-pop) var(--ease-out); }
 .viewer-state { animation: fade var(--dur-reveal) var(--ease-out); }
 
 /* ---------- Panels, tabs, list rows ----------
@@ -147,7 +154,7 @@ html[data-rail-hidden] .rail { translate: calc(-1 * var(--rail-w)) 0; opacity: 0
 .chat-stage[data-side='left'] .stage.off { translate: calc(-1 * var(--shift-panel)) 0; }
 
 /* Tab content: the page that becomes visible fades in (a parked tab is .kept; leaving .kept starts the animation, a re-render does not). */
-@keyframes tab-in { from { opacity: 0; } }
+@keyframes tab-in { from { opacity: var(--view-from, 0); } }
 .stage-item:not(.kept, .pane-empty) { animation: tab-in var(--dur-snap) var(--ease-out); }
 
 /* Tab chips: a new chip rises out of the strip (its scroller clips it) while fading in. A transition from @starting-style, so only a mount plays it. */
@@ -163,7 +170,7 @@ html[data-rail-hidden] .rail { translate: calc(-1 * var(--rail-w)) 0; opacity: 0
 /* Unfocused window: keep one-shot entrance animations running (styles.css pauses every animation under html.blurred, for idle CPU).
    The selectors are the ones whose keyframes start at opacity 0; a paused entrance left new chats, new messages and newly shown tabs blank until the window got focus. */
 html.blurred :is(
-  .chat, .page, .fullview, .viewer-state,
+  .chat, .page, .fullview, .viewer-state, .setup-shell, .settings-modal,
   .stage-item:not(.kept, .pane-empty),
   .transcript-col > .enter > *, .rail-tile.enter,
   .lib-grid[data-intro] > .lib-card,
@@ -179,3 +186,7 @@ html.blurred :is(.chat, .page, .stage-item:not(.kept, .pane-empty))::before,
 html.blurred :is(.chat, .page, .stage-item:not(.kept, .pane-empty))::after {
   animation-play-state: running !important;
 }
+
+/* New tab tiles: the page fades in as one (no stagger); hover colour and the "more" button ease like every other row. */
+.ntp-tile-ico { transition: background var(--dur-hover) var(--ease-out); }
+.ntp-tile-more.ui-btn { transition: opacity var(--dur-hover) var(--ease-out); }

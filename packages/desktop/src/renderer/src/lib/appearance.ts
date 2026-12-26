@@ -151,6 +151,7 @@ function paint(attrs: { theme: string; id: string }, vars: Record<string, string
   root.dataset.themeId = attrs.id
   for (const k of applied) if (!(k in vars)) root.style.removeProperty(k)
   for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val)
+  root.toggleAttribute('data-motion-off', vars['--panel-ms'] === '0ms')
   applied = Object.keys(vars)
 }
 
