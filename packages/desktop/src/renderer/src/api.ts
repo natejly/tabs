@@ -4,6 +4,7 @@ import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
 import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
+import type { RoutineUsed } from './plugins/routines/used'
 import type { HealthSummary } from './lib/health'
 import type {
   ProviderUpdateState, Agent, AgentInput, PairScope, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
@@ -369,6 +370,7 @@ export const api = {
   restoreRoutine: (token: string) => req<Routine>('POST', '/api/routines/restore', { token }),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
   routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${id}/runs`),
+  routineUsed: (id: string) => req<RoutineUsed>('GET', `/api/routines/${id}/usage`),
   createRoutine: (b: { code?: Routine['code']; gate?: string; agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
   updateRoutine: (id: string, b: { /** null clears. */ code?: Routine['code'] | null; gate?: string | null; name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
   /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
