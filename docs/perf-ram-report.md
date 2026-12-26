@@ -15,7 +15,7 @@ The 11:27 crash was a kernel **watchdog panic** (`no checkins from watchdogd in 
 | Xcode + lldb | 1.5 GB | 2 |
 | Cursor | 1.4 GB | 12 |
 | Claude.app | 1.3 GB | 15 |
-| Grok Bot.app (old copy of this app, still running) | 1.1 GB | 8 |
+| Boathouse.app (old copy of this app, still running) | 1.1 GB | 8 |
 | **Boathouse** (all Electron processes) | **0.46 GB** | 6 |
 
 Memory state at the panic: about 14 MB free, 3.3 GB wired, and the compressor holding about 11 GB.
@@ -45,7 +45,7 @@ Contributing factor: **the disk is 97% full, with 14 GB free.** macOS creates sw
 
 - **No growth over the window.** The drop from first to last sample comes from macOS compressing pages as the system came under pressure from other processes. It is not the app freeing memory.
 - **No box VMs, whisper, or llama processes were running** during the sample.
-- **Grok Bot.app** (the pre-rename build) was running alongside: about 700 MB and 3–11% CPU.
+- **Boathouse.app** (the pre-rename build) was running alongside: about 700 MB and 3–11% CPU.
 
 **Heap snapshot of the server: not taken.**
 - The packaged server runs as an Electron utility process and exposes no inspector or heap endpoint.
@@ -77,7 +77,7 @@ These are ordered by RAM freed on this machine.
 2. **Claude Code sessions outside the app** (about 19 GB at the panic): every session spawns `npx rea-agents mcp` and `npx task-master-ai`, roughly 400–600 MB each. Disable those MCP servers globally, or limit them to the projects that use them, and cap the number of parallel background jobs. *Owner action.*
 3. **Colima's 8 GB profile** (7.1 GB): if Apple containers are the backend, run `colima stop`, or reduce the profile with `colima start --memory 4`. Boathouse should not start Colima unless Docker is the selected backend. *Owner action; worth a follow-up so `startRuntime` passes `--memory`.*
 4. **Disk space** (makes swap possible again): prune merged worktrees with `pnpm wt:prune` (a dry run; it keeps locked worktrees, which are the app's session folders, and branches that never had a commit). Never `git worktree remove --force` or unlock a locked one: it holds a session's uncommitted work and delete the stopped Apple box containers that are no longer needed (`container rm`). *Owner action.*
-5. **Quit Grok Bot.app** (0.7–1.1 GB): it is the old build, still running in parallel. *Owner action.*
+5. **Quit Boathouse.app** (0.7–1.1 GB): it is the old build, still running in parallel. *Owner action.*
 6. **Model servers idle stop** (0.3–1.5 GB when voice or RAG were used). *Done.*
 7. **Renderer idle CPU** (8% renderer, 7% GPU): pause animations when the window is unfocused. *Done.*
 8. **Long-transcript rendering** (`content-visibility`) and **term buffer pruning**: small wins. *Done.*

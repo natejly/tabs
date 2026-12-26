@@ -115,7 +115,7 @@ test('conversation totals sum the last stamped reply of each owner turn; unprice
   assert.equal(thinkingView('abc', true).label, 'Thinking')
   assert.equal(thinkingView('abc', true, 9000).label, 'Thinking') // still streaming: no duration yet
   assert.equal(thinkingView('abc', true).expandable, true)
-  // finished: "Thought for Ns" (AffectUI's Thinking Loader done label)
+  // finished: "Thought for Ns" (the done label)
   assert.equal(thinkingView('abc', false, 12_400).label, 'Thought for 12s')
   assert.equal(thinkingView('', false, 65_000).label, 'Thought for 1m 5s')
   assert.equal(thinkingView('abc', false, 120_000).label, 'Thought for 2m')

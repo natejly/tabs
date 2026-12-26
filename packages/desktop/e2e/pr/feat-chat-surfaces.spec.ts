@@ -2,7 +2,7 @@ import { deleteBotsItCreates, expect, openBotChat, test, shownChat, SHOWN_CHAT }
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
-// Surfaces reworked after AffectUI's agent components, in our own look: "Thought for Ns", Copy that turns into a check,
+// Reworked agent surfaces: "Thought for Ns", Copy that turns into a check,
 // tool rows with copyable input/output, numbered choice cards answered with 1-9.
 
 const gallery = async (page: Page) => {

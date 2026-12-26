@@ -1,5 +1,5 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/Tooltip/useTooltip.tsx, Tooltip.tsx   hover delay, keyboard focus shows at once, Escape dismisses without closing the layer under it (WCAG 1.4.13), aria-describedby
  * Changes: React 18 (`cloneElement` ref via forwardRef composition, no `use()`), the hover delay is 300 ms not 200, a tip opened within 300 ms of the pointer leaving another shows at once with no fade ("warm"), no hover bridge or touch path,
  * placement is JS (position.ts), skin is ui/primitives.css. See THIRD_PARTY_NOTICES.md.
@@ -63,7 +63,7 @@ export function Tooltip({ label, side = 'bottom', shortcut, delay = 300, card, w
     timer.current = setTimeout(() => { setWarm(hot); setOpen(true) }, wait)
   }, [delay, card, whenCut, label])
   useEffect(() => () => clearTimeout(timer.current), [])
-  // Escape dismisses the tooltip and is consumed, so a dialog under it stays open until the next press (Astryx useTooltip).
+  // Escape dismisses the tooltip and is consumed, so a dialog under it stays open until the next press.
   useEffect(() => {
     if (!open) return
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); hide() } }

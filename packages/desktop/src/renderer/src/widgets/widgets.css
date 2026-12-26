@@ -187,7 +187,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 var(--hairline) var(--border-strong); }
 .wg-srow-body { white-space: pre-wrap; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1) 0 0 var(--s-4); }
 .wg-srow > .wg-card { margin-top: var(--s-1); }
 
-/* Numbered choice (single pick, 2-9 options): full-width rows with the key that answers them, like AffectUI's Decision Card, in our flat card style. */
+/* Numbered choice (single pick, 2-9 options): full-width rows with the key that answers them, in our flat card style. */
 .wg-options { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-1); }
 .wg-options .wg-option { justify-content: flex-start; width: 100%; height: auto; min-height: 32px; padding: var(--s-1) var(--s-2); gap: var(--s-2); text-align: left; font-weight: 400; }
 .wg-option .kbd { flex: none; color: var(--text-2); }

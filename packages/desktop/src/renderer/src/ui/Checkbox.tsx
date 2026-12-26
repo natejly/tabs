@@ -1,5 +1,5 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/CheckboxInput/CheckboxInput.tsx   native input[type=checkbox], `indeterminate` set on the DOM node (no aria-checked="mixed"), whole row is the label
  *   packages/core/src/Switch/Switch.tsx                 native input[type=checkbox] with role="switch"
  *   packages/core/src/RadioList/RadioList.tsx, RadioListItem.tsx   role="radiogroup" over native radios sharing a name: the browser supplies roving Tab stop and arrow keys

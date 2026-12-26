@@ -519,7 +519,7 @@ Alias of `useNow`.
 useTimer(alias of useNow)
 ```
 
-## Primitives (`packages/desktop/src/renderer/src/ui/`, ported from Astryx, MIT: see THIRD_PARTY_NOTICES.md)
+## Primitives (`packages/desktop/src/renderer/src/ui/`, notices: THIRD_PARTY_NOTICES.md)
 
 The design-review primitives. Prefer these for new UI; the legacy components above are migrating onto them. Import from `ui/index`.
 

@@ -1,8 +1,8 @@
 /*
  * Overlay placement: put a floating box on one side of an anchor, flip to the opposite side when it does not fit, then shift it back inside the viewport.
  *
- * Behaviour modelled on Astryx's Popover (MIT, Copyright (c) 2026 Meta Platforms, Inc., commit 484f7afb,
- * packages/core/src/Popover/usePopover.tsx and Layer/layerInset.ts). Astryx positions with CSS anchor positioning and never in script
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
+ * packages/core/src/Popover/usePopover.tsx and Layer/layerInset.ts. Those position with CSS anchor positioning and never in script
  * (its AGENTS.md rule); Electron 33 ships Chromium 130, which has no anchor positioning, so this is a small JS computation instead. See THIRD_PARTY_NOTICES.md.
  */
 import { useLayoutEffect, useState, type RefObject } from 'react'

@@ -1,5 +1,5 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/DropdownMenu/DropdownMenu.tsx, DropdownMenuItem.tsx, DropdownMenuSubMenu.tsx, menuItemRoles.ts   roles (menu, menuitem, menuitemcheckbox), roving focus, Home/End, typeahead over item labels, submenu opens on Right and closes on Left or Escape
  *   packages/core/src/ContextMenu/ContextMenu.tsx   the same list opened at a point
  *   packages/core/src/hooks/useListFocus.ts, useTypeahead.ts   see focus.ts and typeahead.ts

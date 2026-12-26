@@ -1,7 +1,7 @@
 /*
  * Type-to-select: buffers printable keys, matches labels by folded prefix, cycles on a repeated letter.
  *
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/utils/typeaheadMatch.ts   foldForTypeahead, nextTypeaheadBuffer, typeaheadPrefixMatch, findTypeaheadMatch (verbatim logic)
  *   packages/core/src/hooks/useTypeahead.ts     the hook (as a pure `createTypeahead` plus a thin React wrapper)
  * Changes: the React hook is split into a clock-injectable core so it is testable without a DOM. See THIRD_PARTY_NOTICES.md.

@@ -1,6 +1,6 @@
 // Unit tests for the shared primitives (renderer/src/ui). No DOM library is installed, so: pure logic (focus, typeahead, placement) runs directly,
 // ARIA/markup runs through react-dom/server, and everything that needs a live document (focus trap, inert, Escape layering, tooltip timing) is in e2e/pr/feat-ui-primitives.spec.ts.
-// Cases marked "Astryx" are adapted from Astryx tests (MIT, Meta Platforms, Inc., commit 484f7afb): utils/typeaheadMatch.test.ts, hooks/useListFocus.test.tsx, SegmentedControl.test.tsx.
+// Some cases are adapted from MIT-licensed tests (THIRD_PARTY_NOTICES.md): utils/typeaheadMatch.test.ts, hooks/useListFocus.test.tsx, SegmentedControl.test.tsx.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -14,13 +14,13 @@ import { Button, Tabs, Checkbox, Combobox, RadioGroup, SegmentedControl, Select,
 
 const first = (labels: string[], typed: string) => { const i = findTypeaheadMatch(labels.map((_, k) => k), (k) => labels[k], typed); return i >= 0 ? labels[i] : null }
 
-test('typeahead folds accents, stroked letters and Turkish i (Astryx)', () => {
+test('typeahead folds accents, stroked letters and Turkish i', () => {
   assert.ok(typeaheadPrefixMatch('Ánh', 'a') && typeaheadPrefixMatch('Ánh', 'a') && typeaheadPrefixMatch('Ñandú', 'n'))
   for (const [label, typed] of [['Đào', 'd'], ['Łódź', 'l'], ['Øystein', 'o'], ['Ħamrun', 'h']]) assert.ok(typeaheadPrefixMatch(label!, typed!), label)
   assert.ok(typeaheadPrefixMatch('İzmir', 'i') && typeaheadPrefixMatch('Isparta', 'ı'))
   assert.equal(foldForTypeahead('ÅSA'), 'asa')
 })
-test('typeahead prefers an exact match when the typed letters carry a mark (Astryx)', () => {
+test('typeahead prefers an exact match when the typed letters carry a mark', () => {
   assert.equal(first(['Dung', 'Đào'], 'đ'), 'Đào')
   assert.equal(first(['Ana', 'Ánh'], 'á'), 'Ánh')
   assert.equal(first(['Dung', 'Đào'], 'd'), 'Dung')
@@ -47,7 +47,7 @@ test('createTypeahead jumps to the next label, cycles on a repeated letter, refi
   assert.equal(ta.onKeyDown({ key: ' ', ctrlKey: false, metaKey: false }) , false) // bare space activates
 })
 
-test('rovingTarget: arrows by orientation, Home and End never wrap, disabled skipped (Astryx useListFocus)', () => {
+test('rovingTarget: arrows by orientation, Home and End never wrap, disabled skipped', () => {
   const v = { orientation: 'vertical' as const, wrap: true }
   assert.equal(rovingTarget('ArrowDown', 2, 3, v), 0)
   assert.equal(rovingTarget('ArrowUp', 0, 3, v), 2)

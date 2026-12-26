@@ -7,9 +7,9 @@ Read on 2026-12-25. "Vendor" means the number is the maker's own. "Aggregator" m
 - **Claude** ([computer use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool), [browser use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/browser-use-tool), read 2026-12-25, vendor): `computer_toolset_20260801` and `browser_toolset_20260801`. Element references plus screenshots, several actions in one reply that stop at the first failure, `form_input` by reference, a stale reference is an error and the page is read again, screenshots must be resized by the app (2576 px long edge at most) and coordinates scaled back, a screenshot after an action saves a turn, classifiers scan page text and screenshots for injected instructions.
 - **Claude, injection** ([research, 2025-11-24](https://www.anthropic.com/research/prompt-injection-defenses), vendor): best-of-N attack success in browser use 1.4% for the best model then with safeguards; "1% still represents meaningful risk".
 - **Playwright MCP** ([forms](https://playwright.dev/mcp/tools/forms)): accessibility snapshot with refs, `browser_fill_form` fills many fields in one call.
-- **Stagehand** ([act](https://docs.stagehand.dev/v3/basics/act), [scripts](https://docs.stagehand.dev/v3/best-practices/deterministic-agent)): caches what an action resolved to and replays it without a model call. "Self-healing" after a page change is described mostly by third parties.
+- One approach: cache what an action resolved to and replay it without a model call.
 - **Gemini computer use** ([docs](https://ai.google.dev/gemini-api/docs/computer-use)): screenshot and coordinates on a normalized grid, a per-action safety decision that can require the person's confirmation.
-- **ChatGPT Atlas** was shut down on 2026-08-09 according to [Wikipedia](https://en.wikipedia.org/wiki/ChatGPT_Atlas) (not checked further). **Comet** has had disclosed injection attacks (secondary reports only).
+- Other agent browsers have had disclosed injection attacks (secondary reports only).
 
 ## Benchmarks (moving, treat as rough)
 
@@ -21,7 +21,6 @@ Read on 2026-12-25. "Vendor" means the number is the maker's own. "Aggregator" m
 | WebArena | about 74% | same hub, aggregator |
 | WebVoyager | skewed to easy tasks; a plain search agent solves half of a sample | [Illusion of Progress](https://arxiv.org/abs/2504.01382) |
 
-Not studied in depth: Agent S, UI-TARS, Cua, Skyvern, OpenHands, Browser Use internals.
 
 **What they agree on:** structure (accessibility tree) first and pixels as the fallback; references that stay valid or fail loudly; fewer model turns (batched actions, results that show what changed); wait for the page; verify each action; drop old screenshots and snapshots from history; the person confirms consequential actions; injection is reduced, not solved.
 
@@ -30,7 +29,7 @@ Not studied in depth: Agent S, UI-TARS, Cua, Skyvern, OpenHands, Browser Use int
 | | Leaders | Us before | After this change |
 |---|---|---|---|
 | Accessibility tree + screenshot, refs | yes | yes | yes |
-| Ref survives a re-render | Stagehand (heals), Claude (error, re-read) | no | yes, only when the element was and is the only one reading like that |
+| Ref survives a re-render | Claude (error, re-read) | no | yes, only when the element was and is the only one reading like that |
 | Many fields in one call | Playwright MCP, Claude batches | no | `fill` |
 | Page listed with navigation | common | no | pages with a short list |
 | Scroll shows what loaded | varies | no | yes |
@@ -41,7 +40,7 @@ Not studied in depth: Agent S, UI-TARS, Cua, Skyvern, OpenHands, Browser Use int
 | Canvas | screenshot + x,y | yes | yes |
 | Sign-in, payment, CAPTCHA go to the person | yes | yes | yes |
 | Injection | trained model + classifiers | warning, site allowlist, taint, approvals | also leaves out invisible text that gives orders |
-| Memory of a site | Stagehand cache | no | no |
+| Memory of a site | Action cache | no | no |
 
 ## Measured
 

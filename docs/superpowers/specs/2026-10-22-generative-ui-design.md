@@ -20,11 +20,10 @@ Success: the UI streams in as the Bot writes it, works offline once drawn, resty
 **Adopt the OpenUI Lang 1.0 syntax as a strict subset ("Boathouse UI", BUI). Reimplement the parser and renderer in-tree. Do not depend on `@openuidev/*` at runtime.** Keep their parser as a dev-only conformance oracle in tests.
 
 ### What OpenUI is (sources)
-- Monorepo [thesysdev/openui](https://github.com/thesysdev/openui): MIT, ~12.9k stars, 16 packages (`lang-core`, `react-lang`, `react-ui`, Vue/Svelte/Angular runtimes, `a2ui`, `server`, `cli`). [thesysdev/open-intelligent-ui](https://github.com/thesysdev/open-intelligent-ui) is a Next.js demo app (MIT, 755 stars, 13 commits) that clones ChatGPT's "Intelligent UI": `src/lib/library.ts` (components defined with Zod), ~59 `@functions`, `src/generated/spec.json` and a system prompt produced by `generateSystemPrompt`, MapLibre/KaTeX/SVG/sandboxed-HTML components, and `scripts/bench` (16 example + 8 dashboard prompts, parser check for unknown `@names`/components, light/dark screenshots at 390 and 1280 px).
+- Monorepo [thesysdev/openui](https://github.com/thesysdev/openui): MIT, ~12.9k stars, 16 packages (`lang-core`, `react-lang`, `react-ui`, Vue/Svelte/Angular runtimes, `a2ui`, `server`, `cli`).
 - Language ([spec page](https://www.openui.com/docs/openui-lang/specification)): one `name = Expression` per line, forward references allowed, entry is `root`; components are `Name(args...)` with positional args; `$var` reactive state; `@Fn(...)` built-ins; actions `@ToAssistant`, `@OpenUrl`, `@Set`, `@Reset`, `@Run`, `Action([...])`; `Query`/`Mutation` for data; line-oriented so a streamed prefix parses to a partial tree; unknown components/functions are dropped with error codes, never executed. 1.0 output that never reaches `root` renders blank.
 - Packages (npm, checked 2026-10-21): `@openuidev/lang-core` and `react-lang` 1.0.1, MIT, published 2026-10-15 (1.0.0 on 2026-10-12, per [ibl.ai](https://ibl.ai/blog/openui-lang-1-0-what-shipped-version-coupling.md)). `react-lang` peers: `react *`, `zod ^3.25||^4`, `@modelcontextprotocol/sdk`; depends on `devtools`, `observability`, `lang-core`; 370 KB unpacked (lang-core 1.4 MB, depends on `ci-info`). The other 15 packages are pre-1.0 (`react-ui` 0.18.1, `server` 0.3.0) and must move in lockstep with the prompt: a 1.0 prompt breaks a 0.x client.
-- Efficiency: self-reported 4,800 tokens vs 10,180 (Vercel json-render) and 9,948 (Thesys C1 JSON) over 7 screens, "up to 67%" best case; an [independent write-up](https://capitalandcompute.net/blog/what-is-openui/) measured about 2.1x, not 3x. Treat as ~2x vs JSON.
-- Thesys C1: Thesys's hosted API that returns generative UI (a JSON UI schema) through their gateway. OpenUI is the open, self-hostable successor to that idea. Not usable for us: it is a hosted model proxy, which breaks the Claude/OpenAI/Fireworks key model and the vault rules. I could not find an official statement of the relationship; the OpenUI spec page does not mention C1.
+- Efficiency: self-reported 4,800 tokens vs about 10,000 for two JSON formats over 7 screens, "up to 67%" best case; an [independent write-up](https://capitalandcompute.net/blog/what-is-openui/) measured about 2.1x, not 3x. Treat as ~2x vs JSON.
 
 ### Alternatives compared
 
@@ -33,7 +32,6 @@ Success: the UI streams in as the Bot writes it, works offline once drawn, resty
 | **OpenUI Lang** | Declarative; unknown names dropped; no code runs | Native, line-wise partial trees | `$vars`, `@fns`, actions, Query/Mutation | Generated prompt from Zod library; ~2x fewer tokens than JSON | Yes (plain text output, benchmarked on GPT) | 1.0 of 2 packages, 9 days old |
 | **Google [A2UI](https://github.com/google/A2UI)** | Declarative JSON, client-owned catalog | Flat component list with id refs, streams | Data-model binding, events | JSON catalog schema (heavier) | Yes | v0.9.1, "early-stage preview", Apache-2.0, 1.0 is RC |
 | **MCP Apps `ui://`** ([SEP-1865](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp)) | Arbitrary HTML in sandboxed iframe + CSP, JSON-RPC bridge | Whole resource, not incremental | Full (it is a web app); UI can call tools via host, optional consent | Not taught: server ships the UI | N/A (server-side) | Optional extension; shipped in Claude, ChatGPT, VS Code per secondary sources |
-| **Vercel AI SDK `streamUI`/RSC** ([migration note](https://ai-sdk.dev/docs/ai-sdk-rsc/migrating-to-ui)) | Server components; needs a Next/RSC server | Yes, but quadratic data issues | Tied to React server actions | Tool-per-component schemas | Via AI SDK providers | Marked experimental, Vercel says migrate to AI SDK UI. Wrong shape for Electron |
 | **CopilotKit** ([docs](https://docs.copilotkit.ai/a2a/generative-ui/a2ui)) | Static (your components), declarative (A2UI), or open-ended (MCP Apps/iframe) | Via AG-UI | Rich | Per-hook | Yes | Framework, adds an agent runtime we do not want |
 | **Claude artifacts / our canvas** | Arbitrary JS in sandbox | Whole file | Full | "write HTML" (free) | Yes | Already shipped here |
 
@@ -108,7 +106,7 @@ The 15k budget (`packages/server/src/promptbudget.test.ts`, chars/4, all plugins
 ## 6. Model support and eval
 
 - **Format choice helps weaker models:** plain text output, no tool-call JSON nesting, tolerant parser (drops errors, keeps the rest). Claude and OpenAI models should handle it from the doc; Fireworks-hosted open models are the risk (longer-tail syntax errors, forgetting `root`). Mitigations: `ui_render` returns specific warnings and the Bot retries; the parser accepts common slips (trailing commas, `$` omitted on first assignment of a state var is not accepted, but unknown component names are closest-matched in the warning); and `forProvider` can ship a shorter doc with more examples for a provider that scores low.
-- **Eval harness** (`scripts/genui-bench/`, modeled on `open-intelligent-ui/scripts/bench`): ~24 golden prompts (the 4 in section 1 plus 20 variations: forms, comparison tables, charts, math, multi-tab dashboards, bad-data cases, prompt-injection-in-data cases). For each provider (anthropic, openai, fireworks) run the real `ui_render` tool path with a stubbed data set, then:
+- **Eval harness** (`scripts/genui-bench/`): ~24 golden prompts (the 4 in section 1 plus 20 variations: forms, comparison tables, charts, math, multi-tab dashboards, bad-data cases, prompt-injection-in-data cases). For each provider (anthropic, openai, fireworks) run the real `ui_render` tool path with a stubbed data set, then:
   1. Parse with our parser: fail on unknown component/function, missing `root`, limit hits; record warnings.
   2. Render in the desktop renderer with Playwright (already a desktop devDependency, `@playwright/test`): screenshots in light and dark, at 390 and 1280 px width; assert no console errors, no horizontal overflow, no element outside the frame.
   3. Interaction smoke: for 4 prompts, fill an input and assert the computed total changes; click a `@ToAssistant` button and assert the `/send` payload.
@@ -144,9 +142,9 @@ Map component; owner editing of the spec; UI-triggered tool calls (`@Run`, `Muta
 ### Decided by Claude (owner may override)
 Subset-and-reimplement over importing `@openuidev/*`; plugin default off; `@ToAssistant` is the only outbound path; no chart library; no Map in v1.
 
-## Owner decision (2026-10-21): OpenUI-style over Vercel AI SDK
+## Owner decision (2026-10-21): OpenUI-style
 
-Vercel's AI SDK generative UI maps each tool to one fixed React component (`tool-<name>` message parts). That is what Boathouse widgets already do, so we keep widgets for known shapes (email, calendar, choices) and add `genui` for composed layouts. Borrowed from Vercel: render a component as soon as its input streams in (the `input-available` state), so cards appear before the tool finishes.
+Boathouse widgets map each tool to one fixed React component, so we keep widgets for known shapes (email, calendar, choices) and add `genui` for composed layouts. A component renders as soon as its input streams in (the `input-available` state), so cards appear before the tool finishes.
 
 ## Security review (pre-merge)
 

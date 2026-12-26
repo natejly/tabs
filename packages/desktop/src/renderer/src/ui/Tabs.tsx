@@ -1,7 +1,7 @@
 /*
  * Tabs: the WAI-ARIA tabs pattern for a strip that swaps one panel (Bot editor sections, spreadsheet sheets, GenUi tabs).
  * Roving tab stop on the selected tab, arrows and Home/End move focus and select (automatic activation), disabled tabs are skipped.
- * Behaviour follows the same list-focus logic as the other primitives (ui/hooks.ts useRovingFocus, ported from Astryx's useListFocus; see THIRD_PARTY_NOTICES.md).
+ * Behaviour follows the same list-focus logic as the other primitives (ui/hooks.ts useRovingFocus; see THIRD_PARTY_NOTICES.md).
  */
 import { useId, useRef, type ReactNode } from 'react'
 import { useRovingFocus } from './hooks'

@@ -262,7 +262,7 @@ export function useNow(intervalMs = 1000, enabled = true): number {
  */
 export const useTimer = useNow
 
-// The shared primitives (ui/, ported from Astryx: see THIRD_PARTY_NOTICES.md). Switch, Combobox, Modal, ContextMenu, Tip and Segmented are the legacy APIs on top of them (ui/legacy.tsx).
+// The shared primitives (ui/, see THIRD_PARTY_NOTICES.md). Switch, Combobox, Modal, ContextMenu, Tip and Segmented are the legacy APIs on top of them (ui/legacy.tsx).
 export { Button, Tooltip, Popover, PopoverTrigger, Menu, MenuTrigger, Dialog, SegmentedControl, Tabs, Checkbox, RadioGroup, Select, Switch } from './ui/index'
 export { ComboboxAdapter as Combobox, ContextMenuAdapter as ContextMenu, ModalAdapter as Modal, SegmentedAdapter as Segmented, TipAdapter as Tip, type MenuItem, type MenuLeaf } from './ui/legacy'
 export type { ButtonProps, TooltipProps, PopoverProps, MenuProps, MenuEntry, MenuGroup, DialogProps, SegmentOption, SelectOption } from './ui/index'

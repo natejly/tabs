@@ -1,9 +1,9 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/SegmentedControl/SegmentedControl.tsx, SegmentedControlItem.tsx   radiogroup + radio roles, one roving tab stop on the selected segment,
  *   arrows/Home/End move focus and selection follows focus (APG radio group), disabled segments are skipped
  * Changes: React 18, no touch tracking or selection-slide motion, an icon mode (labels become icons with tooltips) that can switch on by itself when the labels do not fit,
- * skin is ui/primitives.css. Keyboard wraps at the ends as in Astryx and the APG radio group; the layout never wraps. See THIRD_PARTY_NOTICES.md.
+ * skin is ui/primitives.css. Keyboard wraps at the ends as in the APG radio group; the layout never wraps. See THIRD_PARTY_NOTICES.md.
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../components/icons'

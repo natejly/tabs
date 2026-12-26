@@ -1077,7 +1077,7 @@ Researched 2026-11-01/02 from official documentation where it exists; items the 
 
 ### 1. Comparison table (terse)
 
-| Dimension | Claude Code | Codex CLI | Cursor | Devin | OpenHands | Aider | Gemini CLI |
+| Dimension | Claude Code | Codex CLI | Cursor | Other A | Other B | Other C | Gemini CLI |
 |---|---|---|---|---|---|---|---|
 | 1 Modes | default/Manual, acceptEdits, plan, auto (classifier), dontAsk, bypassPermissions; `--permission-mode` | approval_policy: on-request, never, granular table (untrusted retired, on-failure dropped); sandbox_mode: read-only, workspace-write, danger-full-access; `--yolo`; `--approve-for-me` | Run Modes: Auto-review (default since 3.6), Allowlist, Run Everything; Ask Every Time deprecated | Cloud: autonomous, no per-action prompt. CLI: Normal, Accept Edits, Smart, Bypass, Autonomous | Interactive: confirm-all (default), `--always-approve`, `--llm-approve`. Headless: always-approve, fixed. SDK: AlwaysConfirm/NeverConfirm/ConfirmRisky | No modes. Confirmation prompts, `--yes-always`; chat modes code/ask/architect/help | default, auto_edit, yolo, plan (`--approval-mode`); `--yolo` deprecated; trusted folders |
 | 2 Rules | `Tool(specifier)`; Bash prefix/wildcard, Read/Edit gitignore globs, `WebFetch(domain:)`, MCP; order deny > ask > allow; user/project/local/managed scopes | `.rules` Starlark `prefix_rule()`; allow/prompt/forbidden; strictest wins; per config layer | Allowlist (syntax not on fetched page); `permissions.json` allow_instructions / block_instructions in plain English; `.cursorignore` | CLI: `Read()/Write()/Exec()/Fetch()`, MCP; deny > ask > allow; org > session > local > project > user | Not rule-based. Risk level (LOW/MED/HIGH/UNKNOWN) vs threshold | None | TOML policy engine: toolName, commandPrefix, commandRegex, argsPattern, mcpName, priority 0-999; first match by priority; 5 tiers incl. admin |
@@ -1155,7 +1155,7 @@ Researched 2026-11-01/02 from official documentation where it exists; items the 
 ### 3. Codex CLI
 
 #### 3.1 Modes
-- Approval policy values now `on-request` and `never`, plus a granular table (`sandbox_approval`, `rules`, `mcp_elicitations`, `request_permissions`, `skill_approval`). Docs: "Codex and ChatGPT Work no longer support `approval_policy = "untrusted"`." https://learn.chatgpt.com/docs/agent-approvals-security
+- Approval policy values now `on-request` and `never`, plus a granular table (`sandbox_approval`, `rules`, `mcp_elicitations`, `request_permissions`, `skill_approval`). Docs: Codex no longer supports `approval_policy = "untrusted"`. https://learn.chatgpt.com/docs/agent-approvals-security
 - `on-failure`: dropped in early 2026 per a third-party changelog summary (unverified from official docs); current `-a` page lists only `on-request | never`. https://learn.chatgpt.com/docs/developer-commands?surface=cli
 - Sandbox modes `read-only`, `workspace-write`, `danger-full-access` via `--sandbox/-s` or `sandbox_mode`. https://learn.chatgpt.com/docs/agent-approvals-security
 - `--yolo` (alias `--dangerously-bypass-approvals-and-sandbox`): "Run every command without approvals or sandboxing... Only use inside an externally hardened environment." `--approve-for-me` (alias `--not-so-yolo`): automatic review plus `on-request` plus `workspace-write`. https://learn.chatgpt.com/docs/developer-commands?surface=cli
@@ -1242,101 +1242,101 @@ Researched 2026-11-01/02 from official documentation where it exists; items the 
 #### 4.7 Delegated agents
 - Subagents "inherit all tools from the parent, including MCP tools"; `readonly: true` removes file edits and state-changing shell; `is_background` runs without blocking; a subagent cannot launch further subagents. Inheritance of run mode and allowlist: not addressed. `subagentStart` hook can deny. https://cursor.com/docs/subagents and https://cursor.com/docs/hooks
 
-### 5. Devin
+### 5. Other A
 
 #### 5.1 Modes
-- Cloud agent: runs autonomously in a cloud workspace (Shell, IDE, Browser). No per-action approval mode is documented. Controls are Security Profiles, secrets scoping, git/branch protection and ACU limits. https://docs.devin.ai/ and https://docs.devin.ai/product-guides/security-profiles.md
-- Devin CLI modes: Normal (default), Accept Edits, Smart (fast model judges; "Package installs, mutating git operations, rm, sudo, and similar high-risk commands always prompt"), Bypass, Autonomous (only with the OS sandbox). https://docs.devin.ai/cli/reference/permissions.md
+- Cloud agent: runs autonomously in a cloud workspace (Shell, IDE, Browser). No per-action approval mode. Controls are security profiles, secrets scoping, git/branch protection and usage limits.
+- CLI modes: Normal (default), Accept Edits, Smart (fast model judges; installs, mutating git, rm, sudo and similar always prompt), Bypass, Autonomous (only with the OS sandbox).
 - `--sandbox` selects Autonomous as the only mode (Plan stays available). Same URL.
 
 #### 5.2 Rules
-- CLI rules: `Read(glob)`, `Write(glob)`, `Exec(prefix)` (whole-word match, so `Exec(git)` does not match `gitk`), `Fetch(pattern)` (WHATWG URL Pattern, `domain:` shorthand), tool names, `mcp__server__tool`. https://docs.devin.ai/cli/reference/permissions.md
+- CLI rules: `Read(glob)`, `Write(glob)`, `Exec(prefix)` (whole-word match, so `Exec(git)` does not match `gitk`), `Fetch(pattern)` (WHATWG URL Pattern, `domain:` shorthand), tool names, `mcp__server__tool`.
 - Order: deny always wins; ask next (unless an equal or more specific allow matches); allow; otherwise prompt. Allow can carve an exception from a broader ask only at the same config level and not for Read/Write globs. Same URL.
-- Files: `.devin/config.json`, `.devin/config.local.json`, `~/.config/devin/config.json`, plus Team Settings. Precedence: org/team, then session grants, project-local, project, user. Approvals can be saved once, session, project or always. Same URL.
+- Config files: project, project-local and user, plus team settings. Precedence: org/team, then session grants, project-local, project, user. Approvals can be saved once, session, project or always.
 - Org rules: "Admin-enforced deny and ask rules from Team Settings stay active regardless of the user's mode"; Smart, Bypass and Autonomous do not override them. Same URL.
-- Security Profiles (cloud): allowlist for network (hostnames with `*`, CIDRs), MCP servers, git read-only vs full, GitHub CLI token removal. Enforcement "Mandatory" is "a floor that lower levels cannot escape"; "Recommended" is a default. Bound at five levels (enterprise, org, automations default, automation, session). https://docs.devin.ai/product-guides/security-profiles.md
+- Security profiles (cloud): allowlist for network (hostnames with `*`, CIDRs), MCP servers, git read-only vs full, GitHub CLI token removal. A mandatory profile is a floor lower levels cannot escape.
 
 #### 5.3 Hooks
-- CLI hooks: PreToolUse, PostToolUse, PermissionRequest, UserPromptSubmit, Stop, PostCompaction, SessionStart/End. Exit 2 or `{"decision":"block"}` denies; other codes "logged but does not block". Reads `.claude/settings.json` hooks by default. https://docs.devin.ai/cli/extensibility/hooks/overview.md
-- Cloud: Enterprise AI Guardrails screen incoming messages and PR comments for prompt injection and exfiltration with Off / Log only / Warn / Block message. They gate inputs, not tool calls. https://docs.devin.ai/enterprise/features/ai-guardrails.md
+- CLI hooks: PreToolUse, PostToolUse, PermissionRequest, UserPromptSubmit, Stop, PostCompaction, SessionStart/End. Exit 2 or `{"decision":"block"}` denies; other codes are logged but do not block.
+- Cloud: guardrails screen incoming messages and PR comments for prompt injection and exfiltration with Off / Log only / Warn / Block message. They gate inputs, not tool calls.
 
 #### 5.4 Sandboxing
-- Cloud: each session runs in Devin's cloud workspace; a per-session VM is stated only by a third party and by the "own isolated VM" line for child sessions in https://docs.devin.ai/work-with-devin/advanced-capabilities.md (VM-per-session itself is unverified from a dedicated security page).
-- CLI sandbox: Linux needs `bubblewrap` and `socat`; Windows unsupported. If the sandbox cannot be set up the CLI "will refuse to start rather than running unsandboxed." Domain filtering via managed proxy: `allowed_domains`, `denied_domains` (deny wins), `network_mode` full or limited (GET/HEAD/OPTIONS). Enterprise enforcement Optional or Required. https://docs.devin.ai/cli/sandbox.md
+- Cloud: each session runs in a cloud workspace; a per-session VM is unverified from a dedicated security page.
+- CLI sandbox: if it cannot be set up the CLI refuses to start rather than running unsandboxed. Domain filtering via managed proxy: allow and deny lists (deny wins), full or limited (GET/HEAD/OPTIONS) network.
 
 #### 5.5 Floors
-- Org-level deny/ask rules and mandatory Security Profiles beat every user mode. https://docs.devin.ai/cli/reference/permissions.md and https://docs.devin.ai/product-guides/security-profiles.md
-- Docs recommend branch protections "so that checks are enforced before Devin can merge any changes". Specific handling of force-push or `rm -rf`: not documented (unverified). https://docs.devin.ai/admin/security.md
-- Secrets are bound to shell commands as env vars and not exported into every shell; scoped org, personal, repo or session. https://docs.devin.ai/product-guides/secrets.md
+- Org-level deny/ask rules and mandatory security profiles beat every user mode.
+- Branch protections are advised so checks are enforced before the agent can merge. Specific handling of force-push or `rm -rf`: not documented (unverified).
+- Secrets are bound to shell commands as env vars and not exported into every shell; scoped org, personal, repo or session.
 
 #### 5.6 Autonomous work
-- Automations triggers: Slack, GitHub, GitLab, Linear, Jira, Pylon, PagerDuty, Schedule, Webhook. Optional per-session ACU max: "If Devin hits the limit, the session stops"; new automations start with no limit. Invocation limit default 50 runs/hour; optional queue with dropped events when full; Preflight LLM/script filter; email notification always/failure/success. https://docs.devin.ai/product-guides/automations.md
+- Automations: event, schedule and webhook triggers. Optional per-session spend max that stops the session; invocation limit per hour; optional queue that drops events when full; preflight filter; email notification.
 - GitHub automations fire only on private repos by default. Same URL.
-- Scheduled Sessions is legacy; failures lead to an Error status after consecutive failures; email default is failure-only. https://docs.devin.ai/product-guides/scheduled-sessions.md
-- Per-user monthly ACU caps: "new work is blocked on all surfaces once the limit is reached"; "a session is blocked if either limit is reached" (org or user). Handling of already-running sessions not stated. https://docs.devin.ai/enterprise/features/usage-policies.md
-- The API session-create request has a `max_acu_limit` style field (name from a search snippet of the OpenAPI spec; confirm against https://docs.devin.ai/openapi.yaml before quoting) (unverified).
+- Legacy scheduled sessions: an Error status after consecutive failures; email default is failure-only.
+- Per-user monthly usage caps: new work is blocked once the org or user limit is reached. Handling of already-running sessions not stated.
+- The API session-create request has a per-session spend limit field (unverified).
 - What happens when blocked or needing input in an automation: not described. Stop/crash resumption: not documented (unverified).
-- Devin Review: auto-review rules per PR with a per-PR spend limit; can merge on GitHub from the review page; chat commits go as the Devin bot; Auto-fix can take over PRs. https://docs.devin.ai/work-with-devin/devin-review.md
+- Auto-review: rules per PR with a per-PR spend limit; can merge on GitHub from the review page; auto-fix can take over PRs.
 
 #### 5.7 Delegated agents
-- Managed Devins: each child gets its own VM; coordinator sets prompts, skills, tags and ACU limits and can sleep or terminate children; "By default it starts child sessions without asking first" (setting "Auto-approve child sessions"). Permission inheritance and escalation: "does not describe". Spawning needs the "Use Devin Sessions" permission. https://docs.devin.ai/work-with-devin/advanced-capabilities.md
+- Child agents: each gets its own VM; a coordinator sets prompts, tags and spend limits and can stop children; by default it starts them without asking. Permission inheritance is not described.
 
-### 6. OpenHands
+### 6. Other B
 
 #### 6.1 Modes
-- CLI: default asks for every action; `--always-approve` auto-approves ("use with caution"); `--llm-approve` uses an LLM security analyzer. https://docs.openhands.dev/openhands/usage/cli/terminal.md
-- Headless: "Headless mode always runs in `always-approve` mode... The agent will execute all actions without any confirmation", and `--llm-approve` is not available. https://docs.openhands.dev/openhands/usage/cli/headless.md (also surfaced via search; the page body fetched at https://docs.openhands.dev/openhands/usage/run-openhands/headless-mode)
-- SDK policies: `AlwaysConfirm`, `NeverConfirm`, `ConfirmRisky` (default; `threshold` defaults to HIGH, `confirm_unknown` defaults to True). Risk levels LOW / MEDIUM / HIGH / UNKNOWN. https://docs.openhands.dev/sdk/arch/security.md
-- Legacy V0 config: `[security] confirmation_mode` (default false), `security_analyzer`. https://docs.openhands.dev/openhands/usage/v0/advanced/V0_configuration-options.md
+- CLI: default asks for every action; `--always-approve` auto-approves; `--llm-approve` uses an LLM security analyzer.
+- Headless: always runs in always-approve mode, executing all actions without confirmation; `--llm-approve` is not available.
+- SDK policies: always confirm, never confirm, or confirm risky (default; threshold HIGH, unknown risk confirmed). Risk levels LOW / MEDIUM / HIGH / UNKNOWN.
+- Legacy config: `[security] confirmation_mode` (default false), `security_analyzer`.
 
 #### 6.2 Rules
-- No allow/deny rule language. Gate is risk level versus threshold. `LLMSecurityAnalyzer` adds a required `security_risk` argument to non-read-only tool schemas, so the model rates its own action and no extra LLM call is made. https://docs.openhands.dev/sdk/arch/security.md
-- Custom analyzer: subclass `SecurityAnalyzerBase.security_risk(action)`; doc example marks `rm -rf`, `sudo` HIGH and `curl`/`wget` MEDIUM. `EnsembleSecurityAnalyzer` with `PolicyRailSecurityAnalyzer` and `PatternSecurityAnalyzer` is shown for defense in depth. https://docs.openhands.dev/sdk/guides/security.md
+- No allow/deny rule language. Gate is risk level versus threshold. The model rates its own action through a required `security_risk` argument on non-read-only tools, so no extra LLM call is made.
+- Custom analyzers are possible; the doc example marks `rm -rf`, `sudo` HIGH and `curl`/`wget` MEDIUM. Analyzers can be combined for defense in depth.
 - Warning: `conversation.execute_tool()` bypasses both analyzer and policy. Same URL.
 
 #### 6.3 Hooks
-- No hook system documented on the security pages. The analyzer interface is the programmatic gate. On confirmation the conversation enters `WAITING_FOR_CONFIRMATION`; `conversation.reject_pending_actions("reason")` returns feedback to the agent. https://docs.openhands.dev/sdk/guides/security.md
+- No hook system on the security pages. The analyzer interface is the programmatic gate. A rejected confirmation returns the reason to the agent.
 
 #### 6.4 Sandboxing
-- Docker sandbox is the default runtime ("The Docker sandbox runs the agent server inside a Docker container"). Anything mounted read-write into `/workspace` "can be modified by the agent". `AGENT_SERVER_USE_HOST_NETWORK=true` is available. https://docs.openhands.dev/usage/runtimes/docker
+- Docker sandbox is the default runtime. Anything mounted read-write into the workspace can be modified by the agent. Host networking is available.
 - No egress allowlist documented (unverified).
 
 #### 6.5 Floors
-- None: NeverConfirm and headless mode skip all checks; the analyzer is advisory risk rating. HIGH risk needs confirmation only in modes that confirm. https://docs.openhands.dev/sdk/arch/security.md
+- None: never-confirm and headless mode skip all checks; the analyzer is advisory risk rating. HIGH risk needs confirmation only in modes that confirm.
 
 #### 6.6 Autonomous work
-- V0 config: `max_iterations` default 100; `max_budget_per_task` default `0.0` ("0.0 means no limit"). https://docs.openhands.dev/openhands/usage/v0/advanced/V0_configuration-options.md (legacy docs; current-version equivalents unverified)
-- GitHub resolver: `fix-me` label triggers a workflow that opens a draft PR on success or pushes a branch on failure; needs read/write workflow permissions and a PAT; workflow `max_iterations` default 50. Source is PyPI pages for older versions, so treat as dated (unverified for current). https://pypi.org/project/openhands-resolver/0.3.1 and https://qiita.com/kotauchisunsun/items/f273da34ee9e40407af8
-- Resume: `openhands --resume`, `--resume --last`, `--resume <id>`. `--json` gives JSONL events in headless. https://docs.openhands.dev/openhands/usage/cli/terminal.md and headless page above
+- Legacy config: max iterations default 100; per-task budget default `0.0` (no limit). Current-version equivalents unverified.
+- GitHub resolver: a label triggers a workflow that opens a draft PR on success or pushes a branch on failure; needs read/write workflow permissions and a PAT; iteration default 50 (unverified for current).
+- Resume: `--resume`, `--resume --last`, `--resume <id>`. `--json` gives JSONL events in headless.
 - Approvals with nobody watching: not applicable in headless (everything approved). In SDK, the conversation pauses at WAITING_FOR_CONFIRMATION until the host answers (queue-like, no timeout documented).
 
 #### 6.7 Delegated agents
-- `DelegateTool` spawns sub-agents in parallel; `max_children` is set by subclassing. Permission inheritance not documented (unverified). https://docs.openhands.dev/sdk/guides/agent-delegation
+- Sub-agents spawn in parallel with a configurable child limit. Permission inheritance not documented (unverified).
 
-### 7. Aider
+### 7. Other C
 
 #### 7.1 Modes
-- No permission modes. Chat modes: `code`, `ask` ("never make changes"), `architect`, `help`. https://aider.chat/docs/usage/modes.html
-- `--yes-always`: "Always say yes to every confirmation" (env `AIDER_YES_ALWAYS`) on the options reference. The scripting page names the flag `--yes` (env `AIDER_YES`) and `InputOutput(yes=True)` in Python; the two official pages disagree on the spelling. https://aider.chat/docs/config/options.html and https://aider.chat/docs/scripting.html
-- `--auto-commits` (default True), `--dirty-commits` (default True), `--suggest-shell-commands` (default True), `--auto-lint` (True), `--auto-test` (False). https://aider.chat/docs/config/options.html
+- No permission modes. Chat modes: `code`, `ask` (never makes changes), `architect`, `help`.
+- A flag answers yes to every confirmation (also settable by env var and in Python); the official pages disagree on its spelling.
+- `--auto-commits` (default True), `--dirty-commits` (default True), `--suggest-shell-commands` (default True), `--auto-lint` (True), `--auto-test` (False).
 
 #### 7.2 Rules
-- None. `.aiderignore` and `--read FILE` (read-only files) are the only scoping. `/read-only` marks files reference-only. https://aider.chat/docs/config/options.html and https://aider.chat/docs/usage/commands.html
+- None. An ignore file and `--read FILE` (read-only files) are the only scoping. `/read-only` marks files reference-only.
 
 #### 7.3 Hooks and gates
-- None documented. `--test-cmd` and lint commands run after edits. `/run`, `/test`, `/git` execute shell commands; the docs do not say whether confirmation is required (unverified; a blog says one confirmation per suggested command, https://theservitor.com/aider-chat-ai-terminal-coding-assistant/).
+- None documented. `--test-cmd` and lint commands run after edits. `/run`, `/test`, `/git` execute shell commands; the docs do not say whether confirmation is required (unverified).
 
 #### 7.4 Sandboxing
-- None. The scripting page makes no mention of sandboxing or unattended-safety warnings. https://aider.chat/docs/scripting.html
+- None. No mention of sandboxing or unattended-safety warnings.
 
 #### 7.5 Floors
-- Safety net is git: each edit is a commit, `/undo` reverts the last aider commit, dirty files are committed first. "By default, aider skips pre-commit hooks by using the `--no-verify` flag." Pushing to remotes: not stated (unverified). https://aider.chat/docs/git.html and https://aider.chat/docs/usage/commands.html
+- Safety net is git: each edit is a commit, `/undo` reverts the last one, dirty files are committed first. Pre-commit hooks are skipped by default (`--no-verify`). Pushing to remotes: not stated (unverified).
 
 #### 7.6 Autonomous work
-- `--message/-m` and `--message-file/-f` run one instruction and exit; scripts loop over files. No turn, budget or iteration caps documented. `--restore-chat-history` (default False) restores prior chat; history file `.aider.chat.history.md`. https://aider.chat/docs/scripting.html and https://aider.chat/docs/config/options.html
+- `--message/-m` and `--message-file/-f` run one instruction and exit; scripts loop over files. No turn, budget or iteration caps documented. `--restore-chat-history` (default False) restores prior chat.
 
 #### 7.7 Delegated agents
-- None (architect mode uses two models, not delegated permissions). https://aider.chat/docs/usage/commands.html
+- None (architect mode uses two models, not delegated permissions).
 
 ### 8. Gemini CLI
 
@@ -1378,7 +1378,7 @@ Researched 2026-11-01/02 from official documentation where it exists; items the 
 
 ### What Boathouse should borrow
 
-1. **Deny-wins composition across every scope, with managed-policy override (Claude Code, Codex, Devin).** Boathouse already has per-Bot grants, per-chat rules and Apps-tab policy; the audit question is whether a `block` anywhere beats an `allow` anywhere. Adopt the Claude Code rule that a deny from any scope cannot be undone by another, and that a PreToolUse-style hook `allow` never beats a deny or ask. Codex states it as "forbidden > prompt > allow" and Devin as "A deny always wins, even over a more specific allow". Add an optional managed-policy file (owner-pinned, outside the Bot's writable tree) that user, Bot and chat layers can only narrow, as in Claude Code's `allowManagedPermissionRulesOnly` and Devin's "Mandatory" security profile. Sources: https://code.claude.com/docs/en/permissions, https://learn.chatgpt.com/docs/agent-configuration/rules, https://docs.devin.ai/cli/reference/permissions.md.
+1. **Deny-wins composition across every scope, with managed-policy override (Claude Code, Codex).** Boathouse already has per-Bot grants, per-chat rules and Apps-tab policy; the audit question is whether a `block` anywhere beats an `allow` anywhere. Adopt the Claude Code rule that a deny from any scope cannot be undone by another, and that a PreToolUse-style hook `allow` never beats a deny or ask. Codex states it as "forbidden > prompt > allow". Add an optional managed-policy file (owner-pinned, outside the Bot's writable tree) that user, Bot and chat layers can only narrow, as in Claude Code's `allowManagedPermissionRulesOnly`. Sources: https://code.claude.com/docs/en/permissions, https://learn.chatgpt.com/docs/agent-configuration/rules.
 
 2. **Command-prefix and argument-shaped rules for tools, not just per-tool ask/allow/block (Claude Code, Codex, Gemini).** Replace "Bash: ask" with rules such as `Bash(git push *)` = ask, `Bash(git status *)` = allow, with the compound-command splitting rule that every subcommand must pass and a deny matches any subcommand (including `$(...)`). Claude Code's `Bash(ls:*)` equals `Bash(ls *)` and `Tool(param:value)` for built-ins is a template for Boathouse tools that are not shell. Codex's `prefix_rule` with `match`/`not_match` inline tests is worth copying so rules are testable on load. Caveat from Claude Code docs: command-text rules are "not a security boundary", so keep the taint flag and floors as the backstop. Sources: https://code.claude.com/docs/en/permissions, https://learn.chatgpt.com/docs/agent-configuration/rules, https://geminicli.com/docs/reference/policy-engine/.
 
@@ -1386,25 +1386,25 @@ Researched 2026-11-01/02 from official documentation where it exists; items the 
 
 4. **Make auto-mode block counts a circuit breaker with documented, non-configurable thresholds (Claude Code, Codex).** Your classifier is allow >= 0.7 / deny >= 0.9 / else ask. Both Claude Code ("3 times in a row or 20 times total") and Codex auto-review ("3 consecutive denials, or 10 denials within the last 50 reviews") interrupt autonomous operation after repeated denials, because a stubborn agent is probing. Boathouse should count classifier denies per run, pause auto and fall back to cards (interactive) or halt (unattended), and surface a Recently-denied list with a one-shot "approve this exact action for one retry" action as Codex's `/approve` does. Also copy Codex's rule that a denial returns a rationale and tells the agent not to pursue the same outcome by workaround. Sources: https://code.claude.com/docs/en/permission-modes, https://learn.chatgpt.com/docs/sandboxing/auto-review.md.
 
-5. **Sandbox-first defaults for unattended runs, and refuse to start if the sandbox cannot be established (Devin CLI, Codex, Cursor).** Today Boathouse's unattended runs lean on cards and a taint flag. Devin CLI "will refuse to start rather than running unsandboxed", while Claude Code defaults `failIfUnavailable` to false and Codex `exec` defaults to a read-only sandbox. For delegated Claude Code and Codex sessions started by routines, pass `--permission-mode dontAsk` or a read-only/`workspace-write` sandbox with network off by default, and only then widen with a standing grant. Use a domain allowlist for egress (Claude Code `sandbox.network.allowedDomains`, Codex `[features.network_proxy]`, Cursor `sandbox.json`) as the unattended network policy, because it holds even when command-text rules miss. Sources: https://docs.devin.ai/cli/sandbox.md, https://learn.chatgpt.com/docs/non-interactive-mode, https://code.claude.com/docs/en/sandboxing.
+5. **Sandbox-first defaults for unattended runs, and refuse to start if the sandbox cannot be established (Codex, Cursor).** Today Boathouse's unattended runs lean on cards and a taint flag. One approach is to refuse to start rather than run unsandboxed, while Claude Code defaults `failIfUnavailable` to false and Codex `exec` defaults to a read-only sandbox. For delegated Claude Code and Codex sessions started by routines, pass `--permission-mode dontAsk` or a read-only/`workspace-write` sandbox with network off by default, and only then widen with a standing grant. Use a domain allowlist for egress (Claude Code `sandbox.network.allowedDomains`, Codex `[features.network_proxy]`, Cursor `sandbox.json`) as the unattended network policy, because it holds even when command-text rules miss. Sources: https://learn.chatgpt.com/docs/non-interactive-mode, https://code.claude.com/docs/en/sandboxing.
 
-6. **Per-run budget and turn caps as first-class run parameters (Claude Code, Devin, Gemini, OpenHands).** Add `maxTurns` and `maxBudgetUsd` to routines, tasks and heartbeat runs, including delegated sessions. Claude Code has `--max-turns` (exits with an error) and `--max-budget-usd` (counts subagent spend, can overshoot, so leave headroom); Devin automations take an optional per-session ACU max where "the session stops" plus an invocation limit of 50 runs/hour by default; Gemini exits with code 53 on turn limit; OpenHands defaults `max_iterations` to 100 but `max_budget_per_task` to 0.0 (unlimited), which is the default to avoid. Boathouse should default unattended budgets to a finite number, not none, and add a per-routine invocation rate limit with a drop-when-full queue as Devin does. Sources: https://code.claude.com/docs/en/cli-reference, https://docs.devin.ai/product-guides/automations.md, https://geminicli.com/docs/cli/headless/.
+6. **Per-run budget and turn caps as first-class run parameters (Claude Code, Gemini).** Add `maxTurns` and `maxBudgetUsd` to routines, tasks and heartbeat runs, including delegated sessions. Claude Code has `--max-turns` (exits with an error) and `--max-budget-usd` (counts subagent spend, can overshoot, so leave headroom); Gemini exits with code 53 on turn limit; an unlimited budget is the default to avoid. Boathouse should default unattended budgets to a finite number, not none, and add a per-routine invocation rate limit with a drop-when-full queue. Sources: https://code.claude.com/docs/en/cli-reference, https://geminicli.com/docs/cli/headless/.
 
 7. **Treat the scheduled prompt as authorization of the task, never as approval of risky actions, and label fire payloads untrusted (Claude Code routines).** Claude Code states that a fired prompt "is therefore not live user input and can't act as approval or consent for actions during the run", and wraps API-fired text in a `<routine-fire-payload>` block labeled untrusted. Boathouse routines and heartbeat should do the same: inbound text from webhooks, Slack, email or Linear arrives wrapped and tainted, which should set the existing taint flag immediately so outbound tools need cards. This maps one-to-one to your taint concept and closes the trigger-payload injection path. Source: https://code.claude.com/docs/en/routines.
 
-8. **Hook ordering and fail-closed semantics for the delegated Claude Code/Codex/Cursor sessions you gate via hooks.** Three facts to build on. Claude Code: only exit 2 blocks, other non-zero codes and timeouts let the action proceed, so a Boathouse gate script must exit 2 on every internal error (wrap it so any exception becomes exit 2). Cursor: `failClosed` defaults to false, so crashes and timeouts fail open unless set; set `failClosed: true` in the hook config Boathouse writes. Codex: hooks are trusted by hash, and changed hooks are skipped until trusted, so Boathouse should install its hook as a managed hook (requirements.toml) or pass trust so a silent skip does not remove the gate, and should verify the hook is active at session start. Gemini and Devin follow the same exit-2 convention. Also note Codex PreToolUse does not cover hosted tools like WebSearch. Sources: https://code.claude.com/docs/en/hooks, https://cursor.com/docs/hooks, https://learn.chatgpt.com/docs/hooks.md, https://geminicli.com/docs/hooks/.
+8. **Hook ordering and fail-closed semantics for the delegated Claude Code/Codex/Cursor sessions you gate via hooks.** Three facts to build on. Claude Code: only exit 2 blocks, other non-zero codes and timeouts let the action proceed, so a Boathouse gate script must exit 2 on every internal error (wrap it so any exception becomes exit 2). Cursor: `failClosed` defaults to false, so crashes and timeouts fail open unless set; set `failClosed: true` in the hook config Boathouse writes. Codex: hooks are trusted by hash, and changed hooks are skipped until trusted, so Boathouse should install its hook as a managed hook (requirements.toml) or pass trust so a silent skip does not remove the gate, and should verify the hook is active at session start. Gemini follows the same exit-2 convention. Also note Codex PreToolUse does not cover hosted tools like WebSearch. Sources: https://code.claude.com/docs/en/hooks, https://cursor.com/docs/hooks, https://learn.chatgpt.com/docs/hooks.md, https://geminicli.com/docs/hooks/.
 
 9. **Keep the four Skip floors, and add the Claude Code-style floors that no mode disables: critical-path deletion, protected paths, and "tools that require a human".** Claude Code keeps prompting in bypass for `rm`/`rmdir` of root, home or the working dir ("no allow rule or PreToolUse hook allow approves"), for explicit ask rules, and for tools that need a human (`AskUserQuestion`). It also protects `.git`, `.claude`, shell rc files and `.mcp.json` from writes outside bypass, because editing them lets the agent grant itself permissions. Codex makes `.git`, `.codex`, `.agents`, `.aws` read-only inside writable roots. Boathouse's floor list (send, payment, force-push/reset --hard, vault secrets) is outward-facing; add self-modification floors: Bot policy files, standing grants, hook config and the managed-policy file must not be writable by the Bot under any mode. Cursor's equivalents are File-Deletion and External-File Protection. Sources: https://code.claude.com/docs/en/permission-modes, https://learn.chatgpt.com/docs/agent-approvals-security, https://cursor.com/docs/agent/run-modes.
 
 10. **Block-signal from user-stated boundaries and specific approvals in the auto classifier (Claude Code).** Claude Code's classifier treats "don't push" stated in conversation as a block even if default rules allow it, and counts an approval only if it "name[s] the action and its specifics"; "Naming the verb alone clears nothing". For Boathouse's allow >= 0.7 / deny >= 0.9 classifier, feed per-chat rules and recent owner refusals as hard negative context, and make hash-bound approvals carry the exact arguments so a generic "yes, do it" cannot be reused for a different payload. Source: https://code.claude.com/docs/en/permission-modes.
 
-11. **Sub-agent permission inheritance: child can never exceed parent, and only the parent's mode or a narrower one applies (Claude Code, Codex, Gemini).** Claude Code ignores a child's `permissionMode` under parent bypass/acceptEdits/auto and never applies a child's `bypassPermissions`; Codex subagents "inherit the parent turn's current sandbox and approval settings" and an agent file "can't replace those settings"; Gemini subagents cannot call other subagents. For Boathouse worker Bots and delegated sessions: inherit the spawning run's policy, make standing grants non-transferable, forbid nested spawning, and route all child approval cards through the parent's owner thread with a source label (Codex shows the source thread; Claude Code names the subagent). Note Devin documents none of this for managed Devins ("does not describe"), which is a gap to avoid. Sources: https://code.claude.com/docs/en/sub-agents, https://learn.chatgpt.com/docs/agent-configuration/subagents, https://geminicli.com/docs/core/subagents/.
+11. **Sub-agent permission inheritance: child can never exceed parent, and only the parent's mode or a narrower one applies (Claude Code, Codex, Gemini).** Claude Code ignores a child's `permissionMode` under parent bypass/acceptEdits/auto and never applies a child's `bypassPermissions`; Codex subagents "inherit the parent turn's current sandbox and approval settings" and an agent file "can't replace those settings"; Gemini subagents cannot call other subagents. For Boathouse worker Bots and delegated sessions: inherit the spawning run's policy, make standing grants non-transferable, forbid nested spawning, and route all child approval cards through the parent's owner thread with a source label (Codex shows the source thread; Claude Code names the subagent). Sources: https://code.claude.com/docs/en/sub-agents, https://learn.chatgpt.com/docs/agent-configuration/subagents, https://geminicli.com/docs/core/subagents/.
 
-12. **Make "always allow" persistence narrow by default and visible (Claude Code, Codex, Devin).** Claude Code persists Bash allows per repository and command, file-edit allows only until session end, and compound approvals as one rule per subcommand (max 5). Codex advises "the narrowest scope that lets the task continue". Devin offers once, session, project or always. Boathouse standing per-Bot grants should require a scope (command prefix, path glob or domain), carry an expiry, and be listed with a one-click revoke; a general "always allow this tool" should be a deliberate second step. Also adopt Claude Code's rule that project-supplied allow rules take effect only after a trust dialog, which for Boathouse means allow rules arriving from a shared Bot template or imported project need owner acceptance. Sources: https://code.claude.com/docs/en/permissions, https://learn.chatgpt.com/docs/sandboxing, https://docs.devin.ai/cli/reference/permissions.md.
+12. **Make "always allow" persistence narrow by default and visible (Claude Code, Codex).** Claude Code persists Bash allows per repository and command, file-edit allows only until session end, and compound approvals as one rule per subcommand (max 5). Codex advises "the narrowest scope that lets the task continue". Boathouse standing per-Bot grants should require a scope (command prefix, path glob or domain), carry an expiry, and be listed with a one-click revoke; a general "always allow this tool" should be a deliberate second step. Also adopt Claude Code's rule that project-supplied allow rules take effect only after a trust dialog, which for Boathouse means allow rules arriving from a shared Bot template or imported project need owner acceptance. Sources: https://code.claude.com/docs/en/permissions, https://learn.chatgpt.com/docs/sandboxing.
 
 ### Gaps and cautions for the audit
 
-- Cursor allowlist syntax, Devin cloud per-action controls, OpenHands current-version iteration/budget keys, Codex `notify`, Codex turn caps, and Aider shell-confirmation behavior could not be confirmed from official pages (marked unverified above).
+- Cursor allowlist syntax, Codex `notify` and Codex turn caps could not be confirmed from official pages (marked unverified above).
 - OpenAI, Cursor and Cognition moved or renamed several features recently (Codex `untrusted` retired, `--full-auto` removed; Cursor Ask Every Time deprecated; Gemini CLI superseded by Antigravity CLI for some users). Re-check flag names before quoting in the audit.
 - Claude Code's own docs repeatedly state that Bash deny rules are not a hard boundary and that `bypassPermissions` "offers no protection against prompt injection"; Cursor says Auto-review "is not a security boundary". Treat all classifier and command-text layers as defense in depth.
 
@@ -1444,38 +1444,8 @@ Cursor
 - https://cursor.com/docs/cloud-agent/security-network
 - https://cursor.com/docs/subagents
 
-Devin
-- https://docs.devin.ai/
-- https://docs.devin.ai/cli/reference/permissions.md
-- https://docs.devin.ai/cli/sandbox.md
-- https://docs.devin.ai/cli/extensibility/hooks/overview.md
-- https://docs.devin.ai/product-guides/security-profiles.md
-- https://docs.devin.ai/product-guides/secrets.md
-- https://docs.devin.ai/product-guides/automations.md
-- https://docs.devin.ai/product-guides/scheduled-sessions.md
-- https://docs.devin.ai/enterprise/features/ai-guardrails.md
-- https://docs.devin.ai/enterprise/features/usage-policies.md
-- https://docs.devin.ai/work-with-devin/devin-review.md
-- https://docs.devin.ai/work-with-devin/advanced-capabilities.md
-- https://docs.devin.ai/admin/security.md
 
-OpenHands
-- https://docs.openhands.dev/sdk/arch/security.md
-- https://docs.openhands.dev/sdk/guides/security.md
-- https://docs.openhands.dev/sdk/guides/agent-delegation
-- https://docs.openhands.dev/openhands/usage/cli/terminal.md
-- https://docs.openhands.dev/openhands/usage/cli/headless.md
-- https://docs.openhands.dev/openhands/usage/v0/advanced/V0_configuration-options.md
-- https://docs.openhands.dev/usage/runtimes/docker
-- Secondary (older resolver docs): https://pypi.org/project/openhands-resolver/0.3.1
 
-Aider
-- https://aider.chat/docs/config/options.html
-- https://aider.chat/docs/usage/commands.html
-- https://aider.chat/docs/usage/modes.html
-- https://aider.chat/docs/git.html
-- https://aider.chat/docs/scripting.html
-- Secondary: https://theservitor.com/aider-chat-ai-terminal-coding-assistant/
 
 Gemini CLI
 - https://geminicli.com/docs/cli/cli-reference/

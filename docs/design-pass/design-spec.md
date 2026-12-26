@@ -1,6 +1,6 @@
 # Boathouse design spec: tool, not toy
 
-Reference points: Linear, Things, Raycast. Boathouse is a tool people keep open all day.
+Boathouse is a tool people keep open all day.
 It should look calm and dense, and every visual element should have a job.
 Source of truth: tokens in `packages/desktop/src/renderer/src/styles.css` (`:root`).
 Anything not expressible with these tokens is a bug in the component, not a reason for a new token.

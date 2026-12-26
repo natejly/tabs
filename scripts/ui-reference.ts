@@ -337,7 +337,7 @@ ${dos}
 ## Components (\`${UI}\`)
 
 ${comps.join('\n')}
-## Primitives (\`${PRIM}/\`, ported from Astryx, MIT: see THIRD_PARTY_NOTICES.md)
+## Primitives (\`${PRIM}/\`, notices: THIRD_PARTY_NOTICES.md)
 
 The design-review primitives. Prefer these for new UI; the legacy components above are migrating onto them. Import from \`ui/index\`.
 

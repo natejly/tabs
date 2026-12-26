@@ -88,4 +88,4 @@ Layout changes to tiles go through `withMotion` (`lib/motion.ts`), which calls t
 | [NumberFlow](https://www.npmjs.com/package/@number-flow/react) | MIT | Rolling digits; our counters change too often to want it. |
 | [View Transitions](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API), `@starting-style`, `linear()` | platform | What we use. See [clicks during a view transition](https://www.bram.us/2025/01/29/view-transitions-page-interactivity/). |
 
-Guidance followed: Apple's [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) page (brief and precise; no added motion on frequent interactions; never make people wait for an animation; changes listed up to 2025-09-09), and [You Don't Need Animations](https://emilkowal.ski/ui/you-dont-need-animations) (keyboard actions should not animate).
+Guidance followed: Apple's [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) page (brief and precise; no added motion on frequent interactions; never make people wait for an animation; changes listed up to 2025-09-09). Keyboard actions do not animate.

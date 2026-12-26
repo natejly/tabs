@@ -1,5 +1,5 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/Dialog/Dialog.tsx, DialogHeader.tsx   modal semantics (role, aria-modal, labelledby), focus trap with initial focus and return, Escape, scrim press, scroll lock, inert background
  *   packages/core/src/hooks/useFocusTrap.ts, hooks/rootScrollStyles.ts   see hooks.ts
  * Changes: React 18, no native <dialog>/top-layer presentation (Electron's renderer has no need for it, and `inert` on <body> siblings gives the same isolation),

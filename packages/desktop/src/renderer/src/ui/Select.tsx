@@ -1,5 +1,5 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/Selector/Selector.tsx, useCombobox (Selector/hooks.ts)   select-only combobox: trigger role=combobox with aria-haspopup=listbox, aria-activedescendant on the trigger,
  *   focus stays on the trigger while the listbox is open, arrows/Home/End/Enter/Escape, typeahead jumps; the editable variant filters as you type
  *   packages/core/src/Typeahead/BaseTypeahead.tsx   filtering input + listbox wiring (aria-autocomplete=list, aria-controls, active option follows the query)

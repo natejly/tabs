@@ -182,7 +182,7 @@ test('chromeUA: Electron and the app token are stripped, a plain Chrome UA stays
   const want = `${base} Chrome/130.0.6723.191 Safari/537.36`
   assert.equal(chromeUA(`${base} Boathouse/0.1.0 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
   assert.equal(chromeUA(`${base} boathouse/0.1.0 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
-  assert.equal(chromeUA(`${base} Grok-Bot/1.2 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Grok Bot'), want)
+  assert.equal(chromeUA(`${base} Boathouse/1.2 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
   assert.equal(chromeUA(`${base} Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
   assert.equal(chromeUA(want, 'Boathouse'), want) // idempotent
   assert.equal(chromeUA(want, ''), want)

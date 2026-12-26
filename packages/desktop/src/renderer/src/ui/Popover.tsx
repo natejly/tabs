@@ -1,5 +1,5 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/Popover/Popover.tsx, usePopover.tsx   anchored layer, focus moves in and returns, Escape and outside press dismiss the top-most layer only
  * Changes: React 18, JS placement with flip and shift (position.ts) instead of CSS anchor positioning, no bottom-sheet or touch presentation,
  * one surface (radius 16, padding 8, one shadow) in ui/primitives.css. See THIRD_PARTY_NOTICES.md.

@@ -1,7 +1,7 @@
 /*
  * Focus helpers shared by every primitive. Pure functions first (tested in node), DOM helpers second.
  *
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/hooks/focusableSelector.ts   FOCUSABLE_SELECTOR
  *   packages/core/src/hooks/useFocusTrap.ts        isVisiblyFocusable, getFocusableElements, collapseRadioGroups, Tab wrap and "refused focus" rule
  *   packages/core/src/hooks/useListFocus.ts        findItemIndex (skip disabled, optional wrap)

@@ -36,7 +36,7 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
   const root = useRef<HTMLDivElement>(null)
   const numbered = !multi && options.length > 1 && options.length <= 9
   const viewActive = useViewActive() // a hidden (kept-alive) chat's card takes no digits
-  // 1-9 answer the newest open choice card at once (AffectUI's Decision Card); a field with focus keeps its digits.
+  // 1-9 answer the newest open choice card at once; a field with focus keeps its digits.
   useEffect(() => {
     if (state !== 'active' || !numbered || !viewActive) return
     const onKey = (e: KeyboardEvent) => {

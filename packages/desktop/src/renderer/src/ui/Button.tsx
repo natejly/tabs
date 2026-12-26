@@ -1,5 +1,5 @@
 /*
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/Button/Button.tsx   loading = aria-busy + click ignored + stays focusable, disabled swallows Enter/Space, icon-only needs an accessible name
  * Changes: React 18 (`forwardRef`, no `use()` contexts or `startTransition` click actions), no link/`as` rendering, no group or touch hit-area contexts
  * (the 28 px compact size already clears the 24 px target), `tip` wraps the button in Tooltip, skin is ui/primitives.css. See THIRD_PARTY_NOTICES.md.

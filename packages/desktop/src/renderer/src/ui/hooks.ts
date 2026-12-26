@@ -1,12 +1,12 @@
 /*
  * Behaviour hooks shared by the primitives: layer stack with dismissal (Escape and outside press), focus trap, scroll lock, inert background, roving focus.
  *
- * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
  *   packages/core/src/hooks/useFocusTrap.ts          initial focus, Tab wrap, return focus, "only the innermost trap answers"
  *   packages/core/src/Layer/useLayerDismissal.ts     one stack: Escape and outside press go to the top-most layer only
  *   packages/core/src/hooks/rootScrollStyles.ts      ref-counted scroll lock with scrollbar-gutter compensation
  *   packages/core/src/hooks/useListFocus.ts          roving focus keys (see focus.ts)
- * Changes: no Layer provider or shadow-DOM support; the stack is a module array; `useId` is React 18's own (Astryx's shim is not needed). See THIRD_PARTY_NOTICES.md.
+ * Changes: no Layer provider or shadow-DOM support; the stack is a module array; `useId` is React 18's own. See THIRD_PARTY_NOTICES.md.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { getFocusable, rovingTarget, tabTarget, tryFocus } from './focus'
