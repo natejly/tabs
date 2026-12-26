@@ -14,7 +14,7 @@ export default function Canvas() {
 `
 const tag = (size: { width: number }, theme: string) => `${size.width < 1000 ? '900' : '1600'}-${theme}`
 
-test('New tab: no Bookmarks, Favorites only with items, Start coding session last, and it opens the Coding tab; a pinned canvas has no floating card', async ({ page, env, boot, theme, size }, info) => {
+test('New tab: no Bookmarks, Favorites only with items, Start coding session a tile above the cards, and it opens the Coding tab; a pinned canvas has no floating card', async ({ page, env, boot, theme, size }, info) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const call = async (method: string, path: string, body?: unknown) => {
@@ -36,7 +36,7 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session las
   const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
 
-  // ⌘T before anything is starred: no Favorites group at all, no Bookmarks, Library, then Start coding session at the bottom
+  // ⌘T before anything is starred: no Favorites group at all, no Bookmarks; Start coding session is a tile above the Library card
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await openNewTab(page)
   const root = page.getByTestId('newtab')
@@ -46,8 +46,8 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session las
   await expect(root.getByText(/Nothing starred yet/)).toHaveCount(0)
   const start = root.getByTestId('ntp-start-coding')
   await expect(start).toBeVisible()
-  const lastSec = (await root.locator('.ntp-sec').last().boundingBox())!, startBox = (await start.boundingBox())!
-  expect(startBox.y, 'Start coding session is below every group').toBeGreaterThanOrEqual(lastSec.y + lastSec.height - 1)
+  const libCard = (await root.locator('.ntp-sec[data-id="library"]').boundingBox())!, startBox = (await start.boundingBox())!
+  expect(startBox.y + startBox.height, 'Start coding session is above the cards').toBeLessThanOrEqual(libCard.y + 1)
   await page.screenshot({ path: `${SHOTS}/newtab-${tag(size, theme)}.png` })
 
   // pin the canvas: it is a Favorite on ⌘T, and the canvas itself shows no floating Pinned card (Unpin stays in the More menu)

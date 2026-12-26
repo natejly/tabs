@@ -2,48 +2,29 @@
    Tokens only, no blur of its own. No -webkit-app-region, no container-type, no position or size change on .bs-tab (drag regions and @container sizing live in toprail.css).
    The keyline is an inset 1px outline (native-mac-guards G-19 allows box-shadow on floating surfaces only); the rim is the g-rim mask ring. Weights stay 500 (G-09). */
 
-/* ---------- browser and stage tabs: the strip sits on the window's glass, the active tab is a raised glass pill ---------- */
+/* ---------- browser and stage tabs, Chrome's shape: the tab in front is the page's own surface and joins the toolbar under it (toprail.css draws it); the rest are text on the window's glass ---------- */
 html.glass .top-rail .bs-tab { color: var(--text-2); }
+html.glass .top-rail .bs-tab.on { color: var(--text); }
 html.glass .top-rail .bs-tab .bs-body { font-family: var(--font); font-size: var(--t-13); font-weight: 500; letter-spacing: 0; }
-/* inactive: text on glass, no separators, a glass wash on hover */
-html.glass .top-rail .bs-tab:not(.on)::after, html.glass .top-rail .bs[data-many] .bs-tab::after { content: none; }
-html.glass .top-rail .bs-list > .bs-tab:not(.on):hover::before, html.glass .top-rail .bs-bot-list > .bs-tab:not(.on):hover::before { border-radius: var(--gr-3); background: var(--material-control-hover); }
+html.glass .top-rail .bs-list > .bs-tab:not(.on):hover::before, html.glass .top-rail .bs-bot-list > .bs-tab:not(.on):hover::before { background: var(--material-control-hover); }
 html.glass .top-rail .bs-tab:not(.on):hover { background: transparent; }
+/* a split pair at rest is a faint glass lane; in front it joins the page as one tab, its focused half a raised chip */
 html.glass .top-rail .bs-group .bs-tab + .bs-tab::before { content: none; }
-/* every glass tab sits 8px off the strip's bottom (4px grid), so the pill and its neighbours share one baseline */
-html.glass .top-rail .bs-tab, html.glass .top-rail .bs-group, html.glass .top-rail .bs-sep { margin-bottom: 8px; }
-/* active: raised glass, same 28px box as its neighbours (the Chrome flare and the panel-joining tail are gone) */
-html.glass .top-rail .bs-list > .bs-tab.on, html.glass .top-rail .bs-bot-list > .bs-tab.on, html.glass .top-rail .bs-ug > .bs-tab.on, html.glass .top-rail .bs-group[data-on] {
-  height: 28px; margin-bottom: 8px; padding-bottom: 0; border-radius: var(--gr-3); color: var(--text);
-  background-color: var(--material-control); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px;
-}
-html.glass .top-rail .bs-list > .bs-tab.on:hover, html.glass .top-rail .bs-bot-list > .bs-tab.on:hover, html.glass .top-rail .bs-ug > .bs-tab.on:hover { background-color: var(--material-control-hover); background-image: var(--glass-sheen); }
-html.glass .top-rail .bs-list > .bs-tab.on::before, html.glass .top-rail .bs-bot-list > .bs-tab.on::before, html.glass .top-rail .bs-ug > .bs-tab.on::before, html.glass .top-rail .bs-group[data-on]::before { content: none; }
-html.glass .top-rail .bs-list > .bs-tab.on::after, html.glass .top-rail .bs-bot-list > .bs-tab.on::after, html.glass .top-rail .bs-ug > .bs-tab.on::after, html.glass .top-rail .bs-group .bs-tab.on::after {
-  content: ''; display: block; position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; padding: 1px; background: var(--glass-rim);
-  -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1; opacity: 1;
-}
-html.glass .top-rail .bs-group[data-on]::after { content: none; }
-html.glass .top-rail .bs-tab.on .bs-under { bottom: 0; }
-/* tab groups: the group is a faint glass lane, its active tab is the raised pill */
-html.glass .top-rail .bs-group { border-radius: var(--gr-3); background: var(--material-control); outline: 1px solid var(--glass-keyline); outline-offset: -1px; }
-html.glass .top-rail .bs-group[data-on] { padding: 2px; background: var(--material-control); }
-html.glass .top-rail .bs-group .bs-tab { border-radius: var(--gr-2); }
-html.glass .top-rail .bs-group .bs-tab.on { background-color: var(--material-control-hover); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px; }
+html.glass .top-rail .bs-group:not([data-on]) { background: var(--material-control); }
+html.glass .top-rail .bs-group .bs-tab.on { background-color: var(--material-control-hover); }
 html.glass .top-rail .bs-group .bs-tab:not(.on):hover { background: var(--material-control-hover); }
 /* status dot: ring it with the surface it sits on, not a solid disc */
 html.glass .bs-dot { border-color: var(--material-chrome); }
-html.glass .bs-tab.on .bs-dot, html.glass .top-rail .bs-tab.on .bs-dot { border-color: var(--material-control); }
+html.glass .bs-tab.on .bs-dot { border-color: var(--material-control); }
+html.glass .top-rail .bs-tab.on .bs-dot { border-color: var(--bs-bg); }
 /* focus: the system ring, drawn inside the tab so the strip's overflow clip cannot cut it */
 html.glass .top-rail .bs-tab:focus-within:has(:focus-visible) { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
-/* close and audio buttons: circles that turn to glass on hover, and rest as glass on the active tab */
+/* close and audio buttons: circles that turn to glass on hover */
 html.glass .bs-x, html.glass .bs-aud { border-radius: var(--gr-full); }
-html.glass .top-rail .bs-tab.on .bs-x { background-color: var(--material-control); }
 html.glass .bs-x:hover, html.glass .top-rail .bs-x:hover, html.glass .bs-aud:hover { background-color: var(--material-control-hover); }
 html.glass .bs-x:focus-visible, html.glass .bs-aud:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
-/* new tab: a glass circle at Chrome's 28px */
-html.glass .stage-open { position: relative; isolation: isolate; border: 0; border-radius: var(--gr-full); color: var(--text); background-color: var(--material-control); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px; transition: background-color var(--dur-hover) var(--ease-out); }
-html.glass .stage-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1; }
+/* new tab and Search tabs: plain at rest, a glass circle under the pointer, as Chrome's */
+html.glass .stage-open { border: 0; border-radius: var(--gr-full); color: var(--text); transition: background-color var(--dur-hover) var(--ease-out); }
 html.glass .stage-open:hover:not(:disabled) { background-color: var(--material-control-hover); }
 html.glass .stage-open:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 
@@ -62,14 +43,14 @@ html.glass .xl-tab.on::after { content: ''; position: absolute; inset: 0; border
 html.glass .xl-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 
 /* ---------- fallbacks: Reduce Transparency is opaque with no sheen; Increase Contrast shows the selected tab by an outline, not by fill alone ---------- */
-html.glass.glass-solid .top-rail .bs-tab.on, html.glass.glass-solid .top-rail .bs-group, html.glass.glass-solid .stage-open { background-color: var(--surface-2); background-image: none; }
-/* Reduce Transparency: the opaque fill is close to the strip, so the selected tab gets a visible keyline */
+html.glass.glass-solid .top-rail .bs-group:not([data-on]) { background-color: var(--surface-2); }
+/* Reduce Transparency: the page's colour is close to the strip's, so the selected tab gets a visible keyline */
 html.glass.glass-solid .top-rail .bs-tab.on, html.glass.glass-solid .ui-tab[aria-selected='true'], html.glass.glass-solid .xl-tab.on { outline: 1px solid var(--border-strong); outline-offset: -1px; }
 /* the focus ring wins over the Reduce Transparency keyline (same specificity, so it must come after it) */
 html.glass.glass-solid .top-rail .bs-tab.on:focus-within:has(:focus-visible), html.glass.glass-solid .ui-tab[aria-selected='true']:focus-visible, html.glass.glass-solid .xl-tab.on:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 html.glass.hi-contrast .top-rail .bs-tab.on, html.glass.hi-contrast .ui-tab[aria-selected='true'],html.glass.hi-contrast .xl-tab.on { outline: 3px solid var(--text); outline-offset: -2px; }
 @media (prefers-reduced-transparency: reduce) {
-  html.glass .top-rail .bs-tab.on, html.glass .top-rail .bs-group, html.glass .stage-open { background-color: var(--surface-2); background-image: none; }
+  html.glass .top-rail .bs-group:not([data-on]) { background-color: var(--surface-2); }
   html.glass .top-rail .bs-tab.on, html.glass .ui-tab[aria-selected='true'], html.glass .xl-tab.on { outline: 1px solid var(--border-strong); outline-offset: -1px; }
 }
 @media (prefers-contrast: more) {
@@ -80,6 +61,4 @@ html.glass.hi-contrast .top-rail .bs-tab.on:focus-within:has(:focus-visible), ht
 @media (prefers-contrast: more) {
   html.glass .top-rail .bs-tab.on:focus-within:has(:focus-visible), html.glass .ui-tab[aria-selected='true']:focus-visible, html.glass .xl-tab.on:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 }
-/* + and Search tabs share the tabs' line: a glass tab is lifted 8px off the foot, the round buttons sat 7px off it. */
-html.glass .top-rail .bs .stage-open { margin-bottom: 8px; }
 html.glass .top-rail .tr-stage > .stage-open { width: 28px; height: 28px; padding: 0; margin-bottom: 3px; } /* Chat only: + stands with the layout buttons, not in the strip */
