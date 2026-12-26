@@ -242,7 +242,7 @@ struct SidebarView: View {
             Divider()
             Menu {
                 Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
-                Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
+                Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }.needsFullControl(state.limited)
                 Button { state.open(.coding(nil)) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
             } label: { Label("Work", systemImage: "hammer") }
         } label: {

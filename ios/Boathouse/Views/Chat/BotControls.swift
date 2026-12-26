@@ -68,11 +68,12 @@ struct PermissionsSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                LimitedNote()
                 Section {
                     ForEach(PermissionSteps.steps, id: \.id) { l in
                         Button { set(l.id) } label: { row(l.label, l.desc, Self.icon(l.id), selected: step == l.id) }
                     }
-                }
+                }.needsFullControl(state.limited)
                 Section {
                     Toggle(isOn: Binding(get: { plan }, set: { v in Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: v)); return nil } } })) {
                         VStack(alignment: .leading, spacing: 2) { Label("Plan first", systemImage: "list.clipboard"); Text(PermissionSteps.planDesc).font(.caption).foregroundStyle(Theme.text3) }
@@ -80,7 +81,7 @@ struct PermissionsSheet: View {
                 }
                 Section {
                     Button(role: .destructive) { set("skip") } label: { row(PermissionSteps.skipLabel, PermissionSteps.skipDesc, "exclamationmark.triangle", selected: step == "skip", danger: true) }
-                }
+                }.needsFullControl(state.limited)
             }
             .glassSheet()
             .navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
@@ -139,23 +140,24 @@ struct ModelPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                LimitedNote()
                 if let loadError {
                     Section { Text("Couldn't load the models. \(loadError)").font(.footnote).foregroundStyle(Theme.warn) }
                 } else if groups.isEmpty {
                     Section { Text("No models are available yet. Sign in to a plan or add a key in Settings > Models on the desktop app.").font(.footnote).foregroundStyle(Theme.text3) }
                 }
                 Section {
-                    row("Use the Bot's model", sub: ModelPick.name(ModelPick.full(prefs?.botModel ?? state.agent(agentId)?.model ?? ""), groups: groups), selected: own == nil) { pick(nil) }
+                    row("Use the Bot's model", sub: ModelPick.name(ModelPick.full(prefs?.botModel ?? state.agent(agentId)?.model ?? ""), groups: groups), selected: own == nil) { pick(nil) }.needsFullControl(state.limited)
                 } footer: { Text("A pick here applies to this chat only. The Bot keeps its own model.") }
                 Section {
                     Picker("Thinking effort", selection: Binding(get: { prefs?.effort ?? prefs?.botEffort ?? "medium" }, set: { pickEffort($0) })) {
                         ForEach(EffortLevel.all, id: \.id) { Text($0.label).tag($0.id) }
-                    }.pickerStyle(.segmented)
+                    }.pickerStyle(.segmented).needsFullControl(state.limited)
                 } header: { Text("Thinking effort") } footer: { Text("Higher thinks longer and costs more. This chat only.") }
                 ForEach(groups) { g in
                     Section(g.label) {
                         ForEach(g.options) { o in row(o.label, sub: nil, selected: own == o.id) { pick(o.id) } }
-                    }
+                    }.needsFullControl(state.limited)
                 }
                 if prefs?.usable == false { Section { Text("This chat's model is on a provider that is no longer connected, so the Bot's own model is used.").font(.footnote).foregroundStyle(Theme.warn) } }
             }

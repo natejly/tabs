@@ -247,8 +247,8 @@ struct GeneralSettingsView: View {
             Section {
                 Picker("Run work on", selection: $runOn) { ForEach(RunOnChoice.allCases) { Text($0.label(server: state.serverName)).tag($0) } }
             } footer: { Text("Where Bots run commands and files by default. A Bot can choose its own in its editor.") }
-            .disabled(!loaded || !state.canWrite)
-            .disabled(!loaded || !state.canWrite)
+            .disabled(!loaded || !state.canWrite).needsFullControl(state.limited)
+            LimitedNote()
             if !state.canWrite { Text("Changes are off while you are offline.").font(.footnote).foregroundStyle(Theme.warn) }
         }
         .parityChrome("General")
@@ -289,6 +289,7 @@ struct PluginsSettingsView: View {
     var body: some View {
         List {
             if rows.isEmpty { LoadNote(error: error, empty: loaded ? "No plugins" : nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            LimitedNote()
             ForEach(rows.filter(\.plainPlugin)) { r in
                 HStack {
                     Text(r.name).font(.subheadline.weight(.medium))
@@ -296,7 +297,7 @@ struct PluginsSettingsView: View {
                     if r.alwaysOn == true { Text("Always on").font(.caption).foregroundStyle(Theme.text3) }
                     else {
                         if let d = r.defaultOn { Text(d ? "Default on" : "Off by default").font(.caption).foregroundStyle(Theme.text3) }
-                        Toggle(r.name, isOn: Binding(get: { r.enabledGlobally ?? true }, set: { v in set(r, v) })).labelsHidden().disabled(!state.canWrite)
+                        Toggle(r.name, isOn: Binding(get: { r.enabledGlobally ?? true }, set: { v in set(r, v) })).labelsHidden().disabled(!state.canWrite).needsFullControl(state.limited)
                     }
                 }
             }
@@ -334,6 +335,7 @@ struct AutonomySettingsView: View {
     var body: some View {
         Form {
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            LimitedNote()
             Section {
                 Picker("Autonomy level", selection: Binding(get: { level }, set: setLevel)) {
                     if level == "custom" { Text("Custom").tag("custom") }
@@ -341,7 +343,7 @@ struct AutonomySettingsView: View {
                 }
             } header: { Text("Autonomy") } footer: {
                 Text(level == "custom" ? "Some switches are set by hand on your Mac. Pick a level to reset them." : AutonomyModel.levels.first { $0.id == level }?.desc ?? "")
-            }
+            }.needsFullControl(state.limited)
 
             Section {
                 if waiting.isEmpty { Text("Nothing is waiting.").foregroundStyle(Theme.text3) }
@@ -375,7 +377,7 @@ struct AutonomySettingsView: View {
                         }.buttonStyle(.borderless)
                     }
                 }
-            } header: { Text("Standing permissions") } footer: { Text("Tools a Bot may use without asking. Sends and other forced requests still ask.") }
+            } header: { Text("Standing permissions") } footer: { Text("Tools a Bot may use without asking. Sends and other forced requests still ask.") }.needsFullControl(state.limited)
 
             Section {
                 ForEach(domains, id: \.self) { d in
@@ -389,10 +391,10 @@ struct AutonomySettingsView: View {
                     TextField("github.com or *.example.org", text: $draft).textInputAutocapitalization(.never).autocorrectionDisabled().onSubmit(add)
                     Button("Add", action: add).disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-            } header: { Text("Trusted domains") } footer: { Text("Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content.") }
+            } header: { Text("Trusted domains") } footer: { Text("Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content.") }.needsFullControl(state.limited)
         }
         .disabled(!loaded && error == nil || !state.canWrite)
-        .parityChrome("Permissions")
+        .parityChrome("Safety")
         .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
             Button("Turn on", role: .destructive) { applyLevel("high") }
         } message: { Text(PermissionSteps.actConfirmationCopy) }

@@ -22,6 +22,7 @@ struct ModelsSettingsView: View {
     var body: some View {
         Form {
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            LimitedNote()
             Section {
                 Picker("Main model", selection: Binding(get: { main }, set: { v in settings = merged("model", .string(v)); writeSetting(state, ["model": .string(v)]) })) {
                     if !main.isEmpty, !options.contains(where: { $0.id == main }) { Text(ModelPick.name(main, groups: groups)).tag(main) }
@@ -30,7 +31,7 @@ struct ModelsSettingsView: View {
                 Picker("Background model", selection: Binding(get: { background }, set: { v in settings = merged("reviewerModel", .string(v)); writeSetting(state, ["reviewerModel": .string(v)]) })) {
                     if !background.isEmpty, !options.contains(where: { $0.id == background }) { Text(ModelPick.name(background, groups: groups)).tag(background) }
                     ForEach(groups) { g in Section(g.label) { ForEach(g.options) { Text($0.label).tag($0.id) } } }
-                }
+                }.needsFullControl(state.limited)
             } header: { Text("Defaults") } footer: { Text("The main model is used by every Bot without its own. The background model does small jobs: titles, safety checks and the status line.") }
             .disabled(!state.canWrite || settings == nil)
 
@@ -139,15 +140,10 @@ struct TuningSettingsView: View {
     var body: some View {
         Form {
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
-            Section {
-                Stepper("Max steps per turn: \(rounds)", value: $rounds, in: 1...200)
-                Picker("Persistence", selection: $persistence) { ForEach(SettingChoices.persistence, id: \.self) { Text($0.capitalized).tag($0) } }
-                Stepper("Max steps per subagent: \(sub)", value: $sub, in: 1...100)
-                Stepper("Parallel subagents: \(parallel)", value: $parallel, in: 1...10)
-                Stepper("Job stall: \(stall) min", value: $stall, in: 1...240)
-            } header: { Text("Agent loop") } footer: { Text("Steps are model rounds, each of which may call tools. Persistence is how hard a Bot keeps trying other routes before it gives up. A job stall wakes the Bot when a background job's log stops growing.") }
+            LimitedNote()
+            limits
         }
-        .disabled(!loaded || !state.canWrite)
+        .disabled(!loaded || !state.canWrite).needsFullControl(state.limited)
         .parityChrome("Tuning")
         .task { await load() }
         .onChange(of: rounds) { _, v in save("maxRounds", .number(Double(v))) }
@@ -155,6 +151,19 @@ struct TuningSettingsView: View {
         .onChange(of: parallel) { _, v in save("subagentMaxConcurrent", .number(Double(v))) }
         .onChange(of: stall) { _, v in save("jobStallMin", .number(Double(v))) }
         .onChange(of: persistence) { _, v in save("persistence", .string(v)) }
+    }
+
+    /// In parts: as one expression CI's Swift gives up type-checking the page.
+    private var limits: some View {
+        Section { steppers } header: { Text("Agent loop") } footer: { Text("Steps are model rounds, each of which may call tools. Persistence is how hard a Bot keeps trying other routes before it gives up. A job stall wakes the Bot when a background job's log stops growing.") }
+    }
+
+    @ViewBuilder private var steppers: some View {
+        Stepper("Max steps per turn: \(rounds)", value: $rounds, in: 1...200)
+        Picker("Persistence", selection: $persistence) { ForEach(SettingChoices.persistence, id: \.self) { Text($0.capitalized).tag($0) } }
+        Stepper("Max steps per subagent: \(sub)", value: $sub, in: 1...100)
+        Stepper("Parallel subagents: \(parallel)", value: $parallel, in: 1...10)
+        Stepper("Job stall: \(stall) min", value: $stall, in: 1...240)
     }
 
     private func save(_ key: String, _ v: JSONValue) { if loaded { writeSetting(state, ["loop": .object([key: v])]) } }

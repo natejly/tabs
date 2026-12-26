@@ -63,7 +63,7 @@ struct ApprovalSheet: View {
     /// The same states as the card: no buttons where the rules give none (expired, needs the Mac), no Approve on a cut card.
     @ViewBuilder private func answers(_ a: ApprovalBody) -> some View {
         let ui = ApprovalRules.ui(a, nowMs: Date().timeIntervalSince1970 * 1000)
-        let more = ui.buttons.filter { $0 != .approve && $0 != .deny }
+        let more = state.limited ? [] : ui.buttons.filter { $0 != .approve && $0 != .deny }
         if ui.buttons.isEmpty {
             Text(ui.note ?? ApprovalRules.badge(a, status: ui.status)).font(.footnote).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
         } else {

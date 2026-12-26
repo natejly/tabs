@@ -41,6 +41,8 @@ final class DelegationTests: XCTestCase {
     func testOwnerOnlyMessage() {
         XCTAssertNotNil(OwnerOnly.message(APIError.server(status: 403, message: "Only the home device can do that")))
         XCTAssertNil(OwnerOnly.message(APIError.server(status: 500, message: "x")))
+        XCTAssertTrue(OwnerOnly.command.contains("--phone")) // the server refuses to pair a phone with a code minted without it
+        XCTAssertTrue(OwnerOnly.note.contains(OwnerOnly.command))
     }
 
     func testSessionAndMissionRows() throws {

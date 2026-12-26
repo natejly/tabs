@@ -58,7 +58,7 @@ Built against the current server (#1289-#1294). Compile-checked and Kit-tested o
 | Approvals | A "N need you" badge on every screen but Home opens the whole queue (`PendingQueueSheet`); Approve and Not now answer in place. App icon badge and ntfy push are unchanged. |
 | Where things run | Server and machine names come from `GET /api/instance`, `/api/devices` and `/api/claude-code/machines`, not "Mac". Bot editor and Settings > General have "Run work on" Auto/Cloud/Local (`runOn`). |
 | Backends | Settings > Backends (`ServersView`): pair to add, switch, rename (phone-only alias), remove. Tokens stay in the Keychain. Each backend has its own cache and unsent-message folder, so switching keeps both. Reconnect backoff is 2 s doubling to 30 s with jitter. Banner: "Reconnecting to <name>…" (non-blocking) and "Can't reach <name>. Retrying in Ns" with Retry now and Switch backend. |
-| Owner grant | `GET /api/devices/me` `grant` is read; with `pnpm pair --owner` the owner-only routes work. On a 403 the phone says it has limited access and to pair again with an owner code. |
+| Owner grant | `GET /api/devices/me` `grant` is read; with `pnpm pair --owner --phone` the owner-only routes work (without `--phone` the server refuses the code). On a limited phone those controls are off, with a note saying how to turn them on. On a 403 the phone says it has limited access and to pair again with an owner code. |
 
 Also fixed: the Settings list test now includes the Backends page (#1294).
 

@@ -191,7 +191,7 @@ public enum RoutineText {
         case "cron": return humanCron(r.trigger?["cron"]?.stringValue ?? r.cron ?? "") ?? "Custom schedule"
         case "once": return "Once"
         case "webhook": return "Webhook"
-        case "event": return r.trigger?["event"]?.stringValue ?? "On event"
+        case "plugin": return r.trigger?["event"]?.stringValue ?? "On event"
         default: return r.cron.flatMap(humanCron) ?? "Scheduled"
         }
     }
@@ -203,12 +203,13 @@ public enum RoutineText {
     public static func canTogglePause(_ r: Routine) -> Bool { r.state != "done" }
     public static func isActive(_ r: Routine) -> Bool { r.state == "active" }
 
+    /// `now` is epoch milliseconds, like the server's times.
     public static func nextText(_ r: Routine, now: Double) -> String {
         if r.state == "done" { return "Done" }
+        if let n = r.needs, !n.isEmpty { return n }
         if r.state != "active" { return "Paused" }
-        if r.trigger?["kind"]?.stringValue == "event" { return "On event" }
-        guard let next = r.nextRunAt else { return "Not scheduled" }
-        let diff = next - now
+        guard let next = r.nextRunAt else { return "On event" }
+        let diff = (next - now) / 1000
         if diff < 0 { return "Overdue" }
         if diff < 60 { return "< 1 min" }
         if diff < 3600 { return "in \(Int(diff / 60)) min" }
@@ -216,9 +217,15 @@ public enum RoutineText {
         return "in \(Int(diff / 86400)) d"
     }
 
+    /// Why the last run failed, in the server's words.
+    public static func failure(_ r: Routine) -> String? {
+        guard let l = r.lastResult, l.outcome == "error", let t = l.text, !t.isEmpty else { return nil }
+        return t
+    }
+
     public static func lastText(_ r: Routine, now: Double) -> String {
         guard let last = r.lastRunAt else { return "Never run" }
-        let diff = now - last
+        let diff = (now - last) / 1000
         let ago = diff < 60 ? "< 1 min ago" : diff < 3600 ? "\(Int(diff / 60)) min ago" : diff < 86400 ? "\(Int(diff / 3600)) hr ago" : "\(Int(diff / 86400)) d ago"
         if let outcome = r.lastResult?.outcome, !outcome.isEmpty, outcome != "ok" { return "\(ago) · \(outcome)" }
         return ago
