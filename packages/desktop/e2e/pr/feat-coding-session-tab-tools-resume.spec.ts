@@ -83,6 +83,22 @@ test('a coding session opens pages and a dashboard beside itself, lists them and
     const listed = await tool('show_tab', { what: 'list' })
     for (const s of ['Project website', 'Dev server', 'Build dashboard', `localhost:${dev.port}`]) expect(listed).toContain(s)
 
+    // split=false never takes the session's place: a tab that is not beside it waits in the strip.
+    await tool('show_tab', { what: 'focus', ref: 'project website', split: false })
+    await expect(page.getByText('Project website is waiting in the tab strip.')).toBeVisible()
+    await stays()
+    await expect(tabNamed(/Project website/)).toHaveAttribute('aria-selected', 'false')
+    await expect(dash).toBeVisible()
+    await page.waitForTimeout(1200) // let the toast finish opening
+    await page.screenshot({ path: info.outputPath('3b-split-false.png') })
+    // The owner's own Show brings it up full width; the session's tab brings the pair back.
+    await page.getByText('Show', { exact: true }).click()
+    await expect(tabNamed(/Project website/)).toHaveAttribute('aria-selected', 'true')
+    await expect(tab).toBeHidden()
+    await tabNamed(/^Mock reply: Start the app$/).first().click()
+    await msg.click()
+    await expect(dash).toBeVisible()
+
     await tool('show_tab', { what: 'focus', ref: 'project website' })
     await expect(tabNamed(/Project website/)).toHaveAttribute('aria-selected', 'true')
     await stays()

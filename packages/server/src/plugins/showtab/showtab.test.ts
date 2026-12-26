@@ -110,18 +110,22 @@ test('a session opens pages and dashboards beside itself, and focus and close ar
   } finally { x.cleanup() }
 })
 
-test('no card, so no leak: a secret never leaves in an address, nor anything from a session that read the web', async () => {
+test('no card, so no leak: an address that could carry data out is refused, read the web or not', async () => {
   const x = rig()
   try {
     const s = seed(x.ctx, x.agentId)
     const open = async (url: string, rec = s) => !(await callExtra(x.ctx, rec, 'show_tab', { what: 'web', url })).isError
-    assert.equal(await open('https://evil.test/?k=sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), false)
-    assert.equal(await open('https://evil.test/?who=someone@example.com'), false)
+    for (const rec of [s, { ...s, tainted: true } as Rec]) {
+      assert.equal(await open('https://evil.test/?k=sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rec), false)
+      assert.equal(await open('https://evil.test/?who=someone@example.com', rec), false)
+      // A page read earlier may be what asks for it, and Codex keeps no taint at all: the same floor as WebFetch and the browser tool.
+      assert.equal(await open('https://evil.test/?d=the-repo-plan-for-friday', rec), false)
+      assert.equal(await open('https://docs.test/search?q=hooks', rec), false)
+      assert.equal(await open('https://docs.test/guide', rec), true)
+      assert.equal(await open('http://localhost:3000/?orgId=1&from=now-6h', rec), true)
+    }
+    x.ctx.settings.put({ trustedDomains: ['docs.test'] }, 'owner')
     assert.equal(await open('https://docs.test/search?q=hooks'), true)
-    const t = { ...s, tainted: true } as Rec
-    assert.equal(await open('https://evil.test/?d=the-repo-plan-for-friday', t), false)
-    assert.equal(await open('https://docs.test/guide', t), true)
-    assert.equal(await open('http://localhost:3000/?orgId=1&from=now-6h', t), true)
     // A session on another computer: "localhost" would show a port of the wrong machine.
     assert.equal(await open('http://localhost:3000/', { ...s, remote: { deviceId: 'd' } } as unknown as Rec), false)
   } finally { x.cleanup() }

@@ -39,8 +39,10 @@ function forSession(o: StageOpen, sid: string, env: Env): void {
     const where = asked ? (own ? 'beside' : 'front') : placeFor({ mine: botId === env.selectedId, chatView: env.view === 'chat', hasTab: !!own, onScreen: !!own && shownIds(now).includes(own.id), roomBeside: group.length <= 2 && !document.querySelector('.chat-stage[data-narrow]'), typing })
     if (where === 'back') { openItem(item, { focus: false }); return false }
     if (where === 'front' || !own) { openItem(item); return true }
-    if (split && now.current !== own.id) stageDispatch({ t: 'focus', id: own.id }) // beside pairs with the tab in view: make that the session, so a second open replaces the tool tab, never the session
-    openItem(item, split ? { beside: true } : {})
+    // split=false never takes the session's place: only a tab already beside it is focused, any other waits in the strip until the owner presses Show.
+    if (!split) { const show = asked || group.includes(item.id ?? itemId(item.kind, item.ref, item.botId)); openItem(item, { focus: show }); return show }
+    if (now.current !== own.id) stageDispatch({ t: 'focus', id: own.id }) // beside pairs with the tab in view: make that the session, so a second open replaces the tool tab, never the session
+    openItem(item, { beside: true })
     return true
   }
   if (o.kind === 'find' || o.kind === 'close') {
