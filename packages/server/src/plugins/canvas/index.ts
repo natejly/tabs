@@ -6,6 +6,7 @@ import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
 import { clearRefresh, decorate, routineRemoved, setPinned, setRefresh, transferCanvas, LINKS } from './live.js'
 import { exportCanvasPdf } from './pdf.js'
+import { pictureRoutes } from './picture.js'
 import { plain } from './htmlrender.js'
 import { canvases, canvasRoutes, writeVersion, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 import { canvasTrashItems, purgeTrashedCanvas, restoreCanvas, sweepCanvasTrash, TRASH, trashedCanvases } from './trash.js'
@@ -136,6 +137,7 @@ const canvas: PluginManifest = {
         return c.json({ id: f.id, name: f.name, version: f.version, agentId: f.agentId, ...(f.pages ? { pages: f.pages } : {}) })
       } catch (e) { throw new HttpError(500, e instanceof Error ? e.message : 'Could not export the PDF') }
     })
+    pictureRoutes(app, ctx)
     canvasRoutes(app, ctx, '/api/canvases')
   },
 }

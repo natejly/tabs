@@ -271,6 +271,12 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func commitFile(_ id: String) async throws -> StoredFile { try await call("POST", "/api/files/\(id)/commit") }
     /// GET /api/canvases/:id -> Canvas {title, html, version}.
     public func canvas(_ id: String) async throws -> CanvasDoc { try await call("GET", "/api/canvases/\(id)") }
+    /// GET /api/canvases/:id/picture: a PNG the server drew of that version. 404 -> `.notFound` (nothing there can draw it).
+    public func canvasPicture(_ id: String, version: Int? = nil, width: Int = 390, dark: Bool = false) async throws -> Data {
+        try await perform(request("GET", "/api/canvases/\(id)/picture", query: ["v": version.map { String($0) }, "width": String(width), "theme": dark ? "dark" : "light"], timeout: 45))
+    }
+    /// GET /api/genui/:id -> a chat widget; the phone shows its `fallback` text, which the server computes.
+    public func widget(_ id: String) async throws -> WidgetDoc { try await call("GET", "/api/genui/\(id)") }
     public func react(_ entryId: String, emoji: String, on: Bool) async throws {
         let _: JSONValue = try await call("POST", "/api/entries/\(entryId)/reactions", body: ReactionRequest(emoji: emoji, on: on))
     }
@@ -375,7 +381,21 @@ public struct StoredFile: Codable, Equatable, Sendable {
     public var version: Int?
 }
 public struct DocumentDoc: Codable, Equatable, Sendable { public var id: String?; public var title: String; public var format: String?; public var content: String }
-public struct CanvasDoc: Codable, Equatable, Sendable { public var id: String?; public var title: String?; public var html: String; public var version: Int? }
+public struct CanvasDoc: Codable, Equatable, Sendable {
+    public var id: String?; public var title: String?; public var html: String; public var version: Int?
+    /// "tsx" = `html` holds source code, which is never shown as a page.
+    public var format: String?
+    /// What can stand in for a picture: the stored page, or nothing for code.
+    public var offlinePage: String? { format == "tsx" ? nil : html }
+}
+public struct WidgetDoc: Codable, Equatable, Sendable { public var id: String; public var title: String; public var version: Int?; public var fallback: String }
+public enum CanvasPicture {
+    /// The embed is as tall as the picture at that width, up to `cap` (the rest is one tap away).
+    public static func height(width: Double, pictureWidth: Double, pictureHeight: Double, cap: Double = 360) -> Double {
+        guard width > 0, pictureWidth > 0, pictureHeight > 0 else { return 0 }
+        return min(cap, width * pictureHeight / pictureWidth)
+    }
+}
 
 struct AnyEncodable: Encodable {
     let value: any Encodable

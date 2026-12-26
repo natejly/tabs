@@ -25,7 +25,7 @@ export function consoleLines(events: CdpEvent[]): string[] {
 export interface Rendered { png: string; height: number; lines: string[] }
 
 /** Render the page in a throwaway headless Chromium (own temp profile, every request refused) and look at it. */
-export async function renderHtml(html: string, o: { width: number; dark: boolean }): Promise<Rendered> {
+export async function renderHtml(html: string, o: { width: number; dark: boolean; /** The window a page starts in: `height` is never less. */ viewport?: number; maxHeight?: number; scale?: number }): Promise<Rendered> {
   // Loaded here, not at the top: the browser plugin imports the tool registry, so a static import is circular.
   const [{ startGuardProxy }, { launcher }] = await Promise.all([import('../boathouse-browser/net.js'), import('../boathouse-browser/session.js')])
   const dir = mkdtempSync(join(tmpdir(), 'html-preview-'))
@@ -39,7 +39,7 @@ export async function renderHtml(html: string, o: { width: number; dark: boolean
     l.onEvent?.((e) => { if (e.sessionId === sid) events.push(e) })
     const send = (m: string, p?: object) => l!.cdp.send(m, p, sid)
     await Promise.all([send('Runtime.enable'), send('Log.enable'), send('Page.enable')])
-    await send('Emulation.setDeviceMetricsOverride', { width: o.width, height: 800, deviceScaleFactor: 1, mobile: false })
+    await send('Emulation.setDeviceMetricsOverride', { width: o.width, height: o.viewport ?? 800, deviceScaleFactor: 1, mobile: false })
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: o.dark ? 'dark' : 'light' }] })
     const { frameTree } = await send('Page.getFrameTree') as { frameTree: { frame: { id: string } } }
     await Promise.race([
@@ -55,7 +55,7 @@ export async function renderHtml(html: string, o: { width: number; dark: boolean
     await new Promise((r) => setTimeout(r, 400))
     const h = await send('Runtime.evaluate', { expression: 'Math.ceil(Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0))', returnByValue: true }) as { result?: { value?: number } }
     const height = Number(h.result?.value) || 0
-    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: o.width, height: Math.max(1, Math.min(height, MAX_SHOT_H)), scale: 1 } }) as { data: string }
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: o.width, height: Math.max(1, Math.min(height, o.maxHeight ?? MAX_SHOT_H)), scale: o.scale ?? 1 } }) as { data: string }
     return { png: shot.data, height, lines: consoleLines(events) }
   } finally {
     l?.close()
