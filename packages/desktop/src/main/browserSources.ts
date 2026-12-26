@@ -10,11 +10,23 @@ const num = (v: unknown): number => Number(v) || 0
 const text = (v: unknown, max = 500): string => String(v ?? '').slice(0, max)
 export const NEEDS_FDA = 'Safari is protected by macOS. Give Tabs Full Disk Access in System Settings > Privacy & Security, then try again.'
 
+/** Where one browser's profiles can be: one folder on macOS; on Linux the package's, snap's and flatpak's. */
+export function rootsOf(s: BrowserSource, home = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform !== 'linux') return [join(home, 'Library', ...s.lib)]
+  const config = env.XDG_CONFIG_HOME?.startsWith('/') ? env.XDG_CONFIG_HOME : join(home, '.config')
+  return (s.linux?.roots ?? []).map((r) => (r.startsWith('.config/') ? join(config, r.slice(8)) : join(home, r)))
+}
+/** The one that holds profiles (on Linux an empty leftover folder must not hide a snap or flatpak install). ponytail: the first such install only. */
+function liveRoot(s: BrowserSource, home: string, exists: (p: string) => boolean, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | undefined {
+  const marker = platform !== 'linux' ? '' : s.engine === 'firefox' ? 'profiles.ini' : 'Local State'
+  return rootsOf(s, home, platform, env).find((r) => exists(marker ? join(r, marker) : r))
+}
 /** The folder holding a browser's profiles, or a test's override. */
-export const rootOf = (s: BrowserSource, home = homedir()): string => join(home, 'Library', ...s.lib)
-/** Browsers found on this Mac (their data folder exists). */
-export const installedSources = (home = homedir(), exists: (p: string) => boolean = existsSync): OwnerSource[] =>
-  BROWSER_SOURCES.filter((s) => exists(rootOf(s, home))).map(({ id, name, engine }) => ({ id, name, engine }))
+export const rootOf = (s: BrowserSource, home = homedir(), exists: (p: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string =>
+  liveRoot(s, home, exists, platform, env) ?? rootsOf(s, home, platform, env)[0] ?? join(home, 'Library', ...s.lib)
+/** Browsers found on this computer (their data folder exists). */
+export const installedSources = (home = homedir(), exists: (p: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): OwnerSource[] =>
+  BROWSER_SOURCES.filter((s) => liveRoot(s, home, exists, platform, env)).map(({ id, name, engine }) => ({ id, name, engine }))
 
 /** Firefox-style profiles.ini: only [ProfileN] blocks are profiles (Install* blocks only pick a default). `dir` is the path under the root; absolute paths are refused. */
 export function parseFirefoxProfiles(ini: string): OwnerProfile[] {

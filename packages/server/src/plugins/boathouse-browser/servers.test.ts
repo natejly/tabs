@@ -22,3 +22,7 @@ test('stop kills the group, but refuses one shared with the server', () => {
   assert.equal(stopServer(15, 9999, { servers, table, self: 2, kill }).ok, false)
   assert.equal(stopServer(10, 1234, { servers, table, self: 2, kill }).ok, false)
 })
+test('Linux background apps are not dev servers: no Stop button on the owner\'s remote desktop', () => {
+  const out = 'p20\ncrustdesk\nn127.0.0.1:21118\np21\ncgnome-rem\nn*:3389\np22\ncnode\nn*:4321\n'
+  assert.deepEqual(listServers({ lsof: () => out, table: [proc(22, 1, 22, 'node dev')], self: 2 }).map((s) => s.port), [4321])
+})

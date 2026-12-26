@@ -28,7 +28,10 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, 
       </Field>}
       {local && !local.binary && (
         <div className="field" data-setting={setting}>
-          {local.brew
+          {local.direct
+            ? <div className="row gap"><Button disabled={local.installing} loading={local.installing} onClick={() => void act(installWhisper)} size="sm">{local.installing ? t('Installing…') : t('Install')}</Button><span className="hint">{t('Downloads whisper.cpp (about 10 MB) and the speech model, then dictation works on this computer.')}</span>
+                {local.download && <progress className="grow" max={local.download.total ?? undefined} value={local.download.total ? local.download.received : undefined} />}</div>
+            : local.brew
             ? <div className="row gap"><Button disabled={local.installing} loading={local.installing} onClick={() => void act(installWhisper)} size="sm">{local.installing ? t('Installing…') : t('Install with Homebrew')}</Button><span className="hint">{t('Installs whisper.cpp for local transcription.')}</span></div>
             : <span className="hint">{t('Local transcription needs whisper.cpp: run')} <code>brew install whisper-cpp</code> {t('in Terminal.')}</span>}
           {local.error && <div className="error-text" role="alert">{errText(local.error)}</div>}

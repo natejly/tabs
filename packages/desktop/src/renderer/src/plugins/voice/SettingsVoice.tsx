@@ -72,7 +72,7 @@ export function VoicePage({ save }: { save: Save }) {
         <SettingRow setting="voice.language" label={t('Language')} desc={t('English-only models always use English. Pick a multilingual model for anything else.')}>
           <Select label={t('Language')} value={settings.voiceLanguage} onChange={(v) => void save({ voiceLanguage: v })} options={VOICE_LANGUAGES.map(([value, label]) => ({ value, label }))} />
         </SettingRow>
-        <SettingRow setting="voice.streaming" label={t('Streaming transcription')} desc={t('Shows the words while you speak, so they are ready sooner. Local models only. Turn it off if your Mac falls behind.')}>
+        <SettingRow setting="voice.streaming" label={t('Streaming transcription')} desc={mac ? t('Shows the words while you speak, so they are ready sooner. Local models only. Turn it off if your Mac falls behind.') : t('Shows the words while you speak, so they are ready sooner. Local models only. Turn it off if your computer falls behind.')}>
           <Switch checked={settings.voiceStreaming} label={t('Streaming transcription')} onChange={(v) => void save({ voiceStreaming: v })} />
         </SettingRow>
         <SettingRow setting="voice.live" label={t('Live call transcription (unverified)')} desc={t('Streams a call to OpenAI over a socket for faster transcripts. Needs an OpenAI key, which Tabs does not store yet, so it is untested here. Off keeps Apple on-device speech on the phone.')}>
@@ -100,7 +100,7 @@ export function VoicePage({ save }: { save: Save }) {
         </Sec>
       )}
       <Sec title={t('Speech models')}>
-        <SettingRow setting="voice.models" label={t('Speech models')} desc={t('Models that run on this Mac. Download one, or link a file you already have.')}>
+        <SettingRow setting="voice.models" label={t('Speech models')} desc={mac ? t('Models that run on this Mac. Download one, or link a file you already have.') : t('Models that run on this computer. Download one, or link a file you already have.')}>
           <Select label={t('Show models for')} value={filter} onChange={(v) => setFilter(v as Filter)} options={[{ value: 'all', label: t('All languages') }, { value: 'en', label: t('English only') }, { value: 'multi', label: t('Multilingual') }]} />
         </SettingRow>
         {local && !local.binary && <span className="hint">{t('Install whisper.cpp above to use these.')}</span>}
@@ -114,7 +114,7 @@ export function VoicePage({ save }: { save: Save }) {
           )
         })}
         {existing.map((f) => (
-          <SettingRow key={f.path} label={`${f.id} on this Mac`} desc={`${f.source} · ${f.mb} MB · ${f.path}`}>
+          <SettingRow key={f.path} label={`${f.id} on this ${mac ? 'Mac' : 'computer'}`} desc={`${f.source} · ${f.mb} MB · ${f.path}`}>
             <Button size="sm" onClick={() => void act(() => linkWhisperModel(f.id, f.path))}>{t('Use existing')}</Button>
           </SettingRow>
         ))}

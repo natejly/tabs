@@ -4,12 +4,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { HttpError } from '../../util.js'
+import * as linux from './service.linux.js'
 
 // P28: the server as a launchd user agent, so quitting the app keeps runs going and a login or reboot brings the server (and auto-resume) back.
-// Off by default. Only a server started by node can be installed: the packaged app runs it as an Electron utilityProcess, which has no free-standing binary yet (unverified path).
+// Linux is the same switch over a systemd user unit (service.linux.ts).
+// Off by default. On macOS only a server started by node can be installed: the packaged app runs it as an Electron utilityProcess, which has no free-standing binary yet (unverified path).
 
 export interface ServiceSpec { label: string; node: string; args: string[]; cwd: string; dataRoot: string; port: number; logFile: string }
-export interface ServiceStatus { supported: boolean; why?: string; installed: boolean; running: boolean; label?: string; file?: string }
+export interface ServiceStatus { supported: boolean; why?: string; installed: boolean; running: boolean; label?: string; file?: string; /** Linux: what still stands between the owner and a service that survives a reboot. */ note?: string }
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 export const MARKER = 'Written by the Tabs server service install'
@@ -43,9 +45,9 @@ ${Object.entries(env).map(([k, v]) => `    <key>${xml(k)}</key><string>${xml(v)}
 `
 }
 
-export interface Deps { platform: NodeJS.Platform; home: string; uid: number; electron: boolean; run: (cmd: string, args: string[]) => string }
+export interface Deps { platform: NodeJS.Platform; home: string; uid: number; user: string; electron: boolean; run: (cmd: string, args: string[]) => string }
 export const deps: Deps = {
-  platform: process.platform, home: os.homedir(), uid: os.userInfo().uid, electron: !!process.versions.electron,
+  platform: process.platform, home: os.homedir(), uid: os.userInfo().uid, user: os.userInfo().username, electron: !!process.versions.electron,
   run: (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000 }),
 }
 
@@ -57,10 +59,11 @@ export function specOf(dataRoot: string, port: number): ServiceSpec {
   return { label: labelOf(dataRoot), node: process.execPath, args: [...process.execArgv, process.argv[1] ?? ''], cwd: process.cwd(), dataRoot, port, logFile: path.join(dataRoot, 'logs', 'server.log') }
 }
 
-export function status(dataRoot: string): ServiceStatus {
+export function status(dataRoot: string, port = 4000): ServiceStatus {
+  if (deps.platform === 'linux') return linux.status(dataRoot, port)
   const label = labelOf(dataRoot), file = fileOf(label)
   const base = { label, file, installed: fs.existsSync(file), running: false }
-  if (deps.platform !== 'darwin') return { ...base, supported: false, why: 'The background service is macOS only for now.', installed: false }
+  if (deps.platform !== 'darwin') return { ...base, supported: false, why: 'The background service needs macOS or Linux.', installed: false }
   if (deps.electron) return { ...base, supported: false, why: 'This copy of Tabs runs its server inside the app. A standalone server is not packaged yet.' }
   let running = false
   if (base.installed) { try { running = /\bpid = \d+/.test(deps.run('launchctl', ['print', `gui/${deps.uid}/${label}`])) } catch { /* not loaded */ } }
@@ -68,6 +71,7 @@ export function status(dataRoot: string): ServiceStatus {
 }
 
 export function install(dataRoot: string, port: number): ServiceStatus {
+  if (deps.platform === 'linux') return linux.install(dataRoot, port)
   const st = status(dataRoot)
   if (!st.supported) throw new HttpError(409, st.why ?? 'Not supported here')
   if (st.installed && !fs.readFileSync(st.file!, 'utf8').includes(MARKER)) throw new HttpError(409, `${st.file} was not written by Tabs, so it is left alone.`)
@@ -81,7 +85,8 @@ export function install(dataRoot: string, port: number): ServiceStatus {
   return status(dataRoot)
 }
 
-export function uninstall(dataRoot: string): ServiceStatus {
+export function uninstall(dataRoot: string, port = 4000): ServiceStatus {
+  if (deps.platform === 'linux') return linux.uninstall(dataRoot, port)
   const st = status(dataRoot)
   if (st.installed && fs.readFileSync(st.file!, 'utf8').includes(MARKER)) {
     try { deps.run('launchctl', ['bootout', `gui/${deps.uid}/${st.label}`]) } catch { /* not loaded */ }
@@ -91,7 +96,8 @@ export function uninstall(dataRoot: string): ServiceStatus {
 }
 
 /** Restart the service's server (kickstart -k): runs stop and recover from the journal, as after any server restart. */
-export function restart(dataRoot: string): ServiceStatus {
+export function restart(dataRoot: string, port = 4000): ServiceStatus {
+  if (deps.platform === 'linux') return linux.restart(dataRoot, port)
   const st = status(dataRoot)
   if (!st.installed) throw new HttpError(409, 'The background service is not installed.')
   try { deps.run('launchctl', ['kickstart', '-k', `gui/${deps.uid}/${st.label}`]) } catch (e) { throw new HttpError(500, `launchctl kickstart failed: ${(e as { stderr?: string }).stderr?.trim() || (e as Error).message}`) }

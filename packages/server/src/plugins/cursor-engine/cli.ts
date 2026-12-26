@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { deprioritize } from '@boathouse/protocol/priority'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -8,6 +9,7 @@ import { offline } from '../../offline.js'
 import { resourcePath } from '../../resources.js'
 import { childEnv } from '../claude-code/term.js'
 import { killGroup } from '../codex-cli/cli.js'
+import { PLAIN_BASH } from './hooks.js'
 
 export { killGroup }
 
@@ -29,6 +31,7 @@ export const realHome = (): string => (process.env[TEST_HOME] ? path.join(proces
 /** A sealed server (BOATHOUSE_FAKE_PROVIDER) never loads the real SDK; only a test that names its own SDK and home gets one. */
 const sealed = (): boolean => offline() && !process.env[TEST_HOME]
 
+export const ZSH = '/bin/zsh'
 const nodeOk = (p: string): boolean => {
   try { fs.accessSync(p, fs.constants.X_OK); const [a, b] = execFileSync(p, ['-v'], { encoding: 'utf8', timeout: 3000, killSignal: 'SIGKILL' }).trim().replace(/^v/, '').split('.').map(Number); return a! > 22 || (a === 22 && b! >= 13) } catch { return false }
 }
@@ -40,7 +43,7 @@ export function resolveNode(): string | undefined {
   const home = os.homedir()
   const known = ['/opt/homebrew/bin/node', '/usr/local/bin/node', path.join(home, '.volta/bin/node')].find(nodeOk)
   let found = known
-  if (!found) try { const p = execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', 'command -v node'], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], killSignal: 'SIGKILL' }).trim().split('\n').pop(); if (p && path.isAbsolute(p) && nodeOk(p)) found = p } catch { /* none */ }
+  if (!found) try { const p = execFileSync(process.env.SHELL || (fs.existsSync(ZSH) ? ZSH : '/bin/sh'), ['-ilc', 'command -v node'], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], killSignal: 'SIGKILL' }).trim().split('\n').pop(); if (p && path.isAbsolute(p) && nodeOk(p)) found = p } catch { /* none */ }
   nodeBin = found ?? null
   return found
 }
@@ -54,6 +57,15 @@ export function resolveSdk(): { worker: string; sdk?: string } | undefined {
   try { createRequire(WORKER).resolve('@cursor/sdk'); return { worker: WORKER } } catch { return undefined }
 }
 
+/** Linux: the SDK's own sandbox program, for the preflight (claude-code/sandboxfix.ts). Undefined under a test's stand-in SDK. */
+export function sandboxHelper(): string | undefined {
+  if (process.platform !== 'linux' || process.env[TEST_SDK] || sealed()) return undefined
+  try {
+    const sdk = createRequire(WORKER).resolve('@cursor/sdk')
+    return createRequire(sdk).resolve(`@cursor/sdk-linux-${process.arch}/bin/cursorsandbox`)
+  } catch { return undefined }
+}
+
 /**
  * The worker's environment: the session's scrubbed env (childEnv drops every key, token and BOATHOUSE_ variable, so no Boathouse credential reaches Cursor or the shell it runs,
  * and a CURSOR_API_KEY in the server's env is not used: the SDK's own sign-in is the only credential). Under the test seam HOME is a temp dir.
@@ -64,7 +76,8 @@ export function cursorEnv(base: Record<string, string | undefined>, home?: strin
   const e: Record<string, string | undefined> = { ...childEnv(base), NO_OPEN_BROWSER: '1' }
   for (const k of Object.keys(e)) if (DROP.test(k) && !k.startsWith('FAKE_CURSOR_')) delete e[k]
   // The SDK runs each hook as `$SHELL -lc '...'`: a startup file the agent writes in HOME must not be able to answer for the hook. zsh with ZDOTDIR on an empty folder reads none of HOME's, and BASH_ENV/ENV are dropped above.
-  e.SHELL = '/bin/zsh'
+  // Most Linux systems have no zsh: there it is bash through a watched, read-only wrapper that is never a login shell (hooks.ts prepareHome).
+  e.SHELL = fs.existsSync(ZSH) ? ZSH : home ? path.join(home, PLAIN_BASH) : '/bin/sh'
   e.ZDOTDIR = fs.existsSync('/var/empty') ? '/var/empty' : '/nonexistent'
   if (home) Object.assign(e, { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_STATE_HOME: path.join(home, '.local', 'state'), XDG_CACHE_HOME: path.join(home, '.cache') })
   const h = process.env[TEST_HOME]
@@ -90,6 +103,7 @@ export function startWorker(mode: 'status' | 'login' | 'logout' | 'session', cwd
   const proc = spawn(resolveNode()!, [r.worker, mode, ...(mode === 'session' ? [o.sessionId ?? 'none'] : []), ...(r.sdk ? [r.sdk] : [])], { cwd, env: cursorEnv(env, o.home), detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const pid = proc.pid
   if (!pid) throw new Error('Cursor did not start')
+  deprioritize(pid)
   const exited = new Promise<number | null>((res) => proc.once('exit', (code) => res(code)))
   const listeners: ((l: string) => void)[] = []
   let buf = ''

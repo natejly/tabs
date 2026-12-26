@@ -1,3 +1,4 @@
+import { deprioritize } from '@boathouse/protocol/priority'
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -126,6 +127,7 @@ export function startServer(bin: string, cwd: string, env: Record<string, string
   proc.on('error', (e) => o.onStderr?.(`Codex: ${e.message}\n`)) // a spawn failure (missing binary or folder, out of file handles) is an `error` event, not a throw: unhandled, it takes the whole server down
   const pid = proc.pid
   if (!pid) throw new Error(`Codex could not be started. Check that ${bin} runs and that the folder ${cwd} exists.`)
+  deprioritize(pid)
   const exited = new Promise<number | null>((r) => proc.once('exit', (code) => r(code)))
   const listeners: ((l: string) => void)[] = []
   let buf = ''
