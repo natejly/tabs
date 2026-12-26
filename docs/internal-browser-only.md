@@ -64,9 +64,9 @@ Unchanged consent path, now aimed at the Bot tab:
 
 ## The owner's import
 
-- Choices: bookmarks and history (on), sign-ins (cookies) and passwords (off until ticked). Open tabs and extensions are not imported. The default search engine is offered, never switched by itself.
+- Choices: bookmarks, history, sign-ins (cookies) and passwords, all ticked to start with; passwords start unticked when the computer has no system keyring. Open tabs and extensions are not imported. The default search engine is offered, never switched by itself.
 - Where it goes: bookmarks into the bookmarks plugin (marked `imported`), the rest stays in desktop main. "Remove imported data" takes out both.
 - macOS: everything for Chromium browsers; Firefox, Zen and Safari give cookies only.
-- Linux: package, snap and flatpak folders. `v10` cookies need no keyring; `v11` need `secret-tool` and the system keyring, asked only when sign-ins or passwords are ticked.
+- Linux: package, snap and flatpak folders. `v10` cookies need no keyring; `v11` need `secret-tool` and the system keyring, asked only when sign-ins or passwords are left ticked.
 - Windows: Chromium browsers give bookmarks and history only, because they lock sign-ins and passwords to the browser itself (we do not work around that). Firefox and Zen give cookies.
 - A part that cannot be read keeps what was imported before and is named in the result. Cancel works until saving starts.

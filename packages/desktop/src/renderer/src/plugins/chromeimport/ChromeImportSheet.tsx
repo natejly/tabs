@@ -28,7 +28,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   const { settings, patchSettings } = useApp()
   const [err, setErr] = useState('')
   const [weak, setWeak] = useState(false) // Linux with no keyring: warn, and leave passwords unticked
-  useEffect(() => { void api?.weakStorage?.().then(setWeak).catch(() => {}) }, [api])
+  useEffect(() => { void api?.weakStorage?.().then((w) => { setWeak(w); if (w) setWant((x) => ({ ...x, passwords: false })) }).catch(() => {}) }, [api])
   const web = useWebProfiles()
   const [into, setInto] = useState('default') // the Browser profile the cookies go to; a named profile gets cookies only
   useEffect(() => {
@@ -70,7 +70,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
     <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => setWant({ ...want, [w.key]: v })} label={<><span><strong>{w.title}</strong>{peek?.[w.key] !== undefined && <span className="cis-n">{fmt(peek[w.key]!)}</span>}<span className="cis-s">{w.sub}</span></span></>} />
   )
   const title = phase === 'run' ? `Importing from ${name}` : phase === 'done' ? (failed.length ? `Partly imported from ${name}` : `Imported from ${name}`) : inline ? 'Bring your browser' : `Bring your ${name} into Tabs`
-  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (res?.want.cookies && !failed.includes('sign-ins (cookies)') ? `You are signed in where you were in ${name}.` : 'Tabs is ready to use as your browser.') : inline ? 'Optional. Bring over your bookmarks and history, and your sign-ins if you choose.' : 'Pick a profile and what to bring over.'
+  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (res?.want.cookies && !failed.includes('sign-ins (cookies)') ? `You are signed in where you were in ${name}.` : 'Tabs is ready to use as your browser.') : inline ? 'Optional. Bring over your sign-ins, bookmarks and history, so Tabs is your browser too.' : 'Pick a profile and what to bring over.'
   const now = at === 'save' ? steps.length : Math.max(0, steps.findIndex((s) => s.key === at))
   const body = (
       <div className="cis">
@@ -103,7 +103,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             {offered.some((w) => SECRET_WANTS.includes(w.key)) && (
               <div className="cis-wants" role="group" aria-label={t('Sign-ins and passwords')}>
                 <p className="cis-group">{t('Sign-ins and passwords')}</p>
-                <p className="cis-note">{t('Off until you tick them. Never in sync or backups.')}</p>
+                <p className="cis-note">{t('They stay on this computer, never in sync or backups. Untick what you do not want.')}</p>
                 {offered.filter((w) => SECRET_WANTS.includes(w.key)).map(row)}
               </div>
             )}

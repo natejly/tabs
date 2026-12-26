@@ -26,7 +26,7 @@ function profile() {
 }
 const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const p = join(dir, n); try { return statSync(p).isDirectory() ? files(p) : [p] } catch { return [] } })
 
-test('import: sign-ins off until ticked, counts, no duplicates, honest about what was left, and removable', async ({ page, env, theme, size: vp }) => {
+test('import: only what is ticked, counts, no duplicates, honest about what was left, and removable', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(240_000)
   const shot = (n: string) => page.screenshot({ path: shotPath('fix-chrome-import', `${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png`) })
   const call = async (m: string, p: string, body?: unknown) => (await fetch(env.url + p, { method: m, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
@@ -43,11 +43,11 @@ test('import: sign-ins off until ticked, counts, no duplicates, honest about wha
     const sec = page.getByRole('region', { name: 'Browser', exact: true })
     const open = async (name: string) => { await sec.getByRole('button', { name }).click(); return page.getByRole('dialog', { name: /Chrome/ }) }
     let sheet = await open('Import from Chrome…')
-    for (const n of [/Sign-ins \(cookies\)/, /Passwords/]) await expect(sheet.getByRole('checkbox', { name: n })).not.toBeChecked()
-    for (const n of [/Bookmarks/, /History/]) await expect(sheet.getByRole('checkbox', { name: n })).toBeChecked()
+    for (const n of [/Sign-ins \(cookies\)/, /Bookmarks/, /History/]) await expect(sheet.getByRole('checkbox', { name: n })).toBeChecked()
     await sheet.getByRole('button', { name: 'Count what is there' }).click()
     await expect(sheet.locator('.cis-n')).toHaveText(['2', '1', '2', '1']) // bookmarks, history, sign-ins, passwords
     await shot('pick')
+    for (const n of [/Sign-ins \(cookies\)/, /Passwords/]) await sheet.getByRole('checkbox', { name: n }).uncheck() // left out: nothing of them is read
     await sheet.getByRole('button', { name: 'Import', exact: true }).click()
     await expect(sheet.getByRole('status')).toHaveText('2 bookmarks · 1 pages of history')
     expect(await status()).toMatchObject({ cookies: 0, passwords: 0, bookmarks: 2, history: 1 })

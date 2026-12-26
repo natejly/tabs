@@ -17,7 +17,7 @@ export const browser: SetupSection = {
   id: 'browser',
   order: 20,
   title: () => t('Browser'),
-  desc: () => t('Bring your bookmarks and history, and your sign-ins if you choose.'),
+  desc: () => t('Bring your sign-ins, bookmarks and history from Chrome.'),
   action: () => t('Import'),
   useStatus: () => {
     const { data } = chrome.use()
