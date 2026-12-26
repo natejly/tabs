@@ -188,6 +188,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/coding/terminals/:id/resize': 'owner',
   'POST /api/computer/cleanup-orphans': 'owner',
   'POST /api/devices/pair/start': 'owner',
+  'GET /api/devices/pair/tailnet': 'owner',
+  'PUT /api/devices/pair/tailnet': 'owner',
   'POST /api/mesh/peers': 'owner', // link flow; owner token, no scope (devices/mesh.ts)
   'DELETE /api/mesh/peers/:id': 'owner',
   'PUT /api/mesh/self': 'owner',
@@ -426,6 +428,8 @@ const CLASS: Record<string, Class> = {
   'DELETE /mcp': 'public',
   'POST /mcp/pair': 'public', // an outside agent trades a one-time code for its token: loopback only, rate limited (claude-code/outside.ts)
   'POST /pair/complete': 'public',
+  'GET /pair/tailnet': 'public', // says only whether pairing without a code is on, and only to a tailnet address
+  'POST /pair/tailnet': 'public', // off until the owner opts in; the caller must be the owner's own computer per tailscaled (devices/tailnetid.ts)
   'POST /uc/hello': 'public',
   'POST /uc/poll': 'public',
   'POST /uc/submit': 'public',

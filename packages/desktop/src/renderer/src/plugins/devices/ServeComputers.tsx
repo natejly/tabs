@@ -1,7 +1,7 @@
 import type { ComputerCode, LocalComputer, LocalServing } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
-import { Banner, Button, Dialog, Spinner, useNow } from '../../ui'
+import { Banner, Button, Dialog, Spinner, Switch, useNow } from '../../ui'
 import { t } from '../../../../shared/i18n'
 import { rich } from '../../lib/i18nRich'
 
@@ -22,6 +22,7 @@ export function ServeComputers() {
   const load = useCallback(() => { window.desktop.localServing!().then(setS).catch((e) => setErr(errText(e))) }, [])
   useEffect(load, [load])
   const turnOn = () => { setBusy(true); setErr(null); window.desktop.localServe!().then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
+  const autoPair = (on: boolean) => { setBusy(true); setErr(null); window.desktop.localAutoPair!(on).then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
   return (
     <div className="stack gap-2">
       <div className="row gap-3">
@@ -36,6 +37,15 @@ export function ServeComputers() {
           ? <>{rich('On at <c>{address}</c>', { c: (x) => <span className="mono">{x}</span> }, { address: s.address })}{s.reachable ? '' : ` ${t('(not reachable from here)')}`}. {t('Computers you add can run Bots, tools and coding sessions for this server.')}</>
           : WHY[s.state]}
       </p>
+      {s?.state === 'on' && s.autoPair !== undefined && window.desktop.localAutoPair && (
+        <>
+          <div className="row gap-3">
+            <strong>{t('Pair my Tailscale computers without a code')}</strong>
+            <Switch label={t('Pair my Tailscale computers without a code')} checked={s.autoPair} disabled={busy} onChange={autoPair} />
+          </div>
+          <p className="hint">{t('Any computer signed in to your Tailscale account, and any program on it, can then get full control of this server. Phones, shared and tagged machines still need a code.')}</p>
+        </>
+      )}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {adding && <AddComputerDialog onClose={() => setAdding(false)} />}
     </div>
@@ -93,7 +103,7 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
         {!c && busy && <div className="pair-status"><Spinner /> {t('Getting a code…')}</div>}
         {c && !expired && (
           <>
-            <CopyBox key={`l${c.code}`} label={t('Tabs app on the other computer')} text={c.link} hint={t('Click the link there, or paste it in Settings > Serving > Pair a new server.')} />
+            <CopyBox key={`l${c.code}`} label={t('Tabs app on the other computer')} text={c.link} hint={t('Click the link there, or paste it in Settings > Serving > Pair another computer.')} />
             <CopyBox key={`c${c.code}`} label={t('Or a terminal there, no app needed')} text={c.command} />
             {!joined && <span className="hint tnum">{t('Works once · expires in {v0}', { v0: mmss(left) })}</span>}
             {watch && <JoinStatus joined={joined} now={now} />}

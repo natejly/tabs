@@ -22,7 +22,7 @@ export async function confirmServerSwitch(url: string): Promise<boolean> {
 }
 
 /** Redeems a pairing code; on success the server is added to the backends list with this desktop's own device token (the same URL updates its token), then the owner is asked whether to switch to it now. */
-export async function pairWithHome(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }> {
+export async function pairWithHome(s: { url: string; code?: string }): Promise<{ ok: boolean; error?: string; grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }> {
   const n = normalizeServerUrl(String(s?.url))
   if ('error' in n) return { ok: false, error: n.error } // warning (http to non-local) is ignored: Tailscale serve is https
   if (!isPairableUrl(n.url)) return { ok: false, error: 'Pairing needs https (or http to a Tailscale address)' }
@@ -32,10 +32,10 @@ export async function pairWithHome(s: { url: string; code: string }): Promise<{ 
     let j: { deviceToken?: string; error?: string; message?: string; grant?: PairGrant; secrets?: boolean } | null
     if (reuse) j = { deviceToken: reuse.token, grant: reuse.grant, secrets: false } // the code stays unspent
     else {
-      const r = await fetch(`${n.url}/pair/complete`, {
+      const r = await fetch(`${n.url}/pair/${s.code === undefined ? 'tailnet' : 'complete'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code: String(s.code).trim(), label: hostname(), platform: process.platform, machineId: machineId() }),
+        body: JSON.stringify({ ...(s.code === undefined ? {} : { code: String(s.code).trim() }), label: hostname(), platform: process.platform, machineId: machineId() }),
         signal: AbortSignal.timeout(15_000),
       })
       j = (await r.json().catch(() => null)) as typeof j

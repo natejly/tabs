@@ -15,6 +15,7 @@ import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
+import { isOwnComputer } from './tailnetid.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
 export interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
@@ -68,7 +69,7 @@ function newPhoneTopic(): string {
   for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]
   return out
 }
-const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string }>('device_settings')
+const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string; on?: boolean }>('device_settings')
 export function serveOrigin(ctx: Ctx): string | undefined {
   return settings(ctx).get('serve')?.origin
 }
@@ -132,6 +133,38 @@ export function mintPairCode(ctx: Ctx, url: string, label: string): string {
 
 const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]), machineId: z.string().min(1).max(200).optional() })
 
+/** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled). */
+export const tailnetSeam = { isOwnComputer }
+const autoPairOn = (ctx: Ctx): boolean => settings(ctx).get('tailnet-pair')?.on === true
+
+type Enrolling = Omit<z.infer<typeof completeBody>, 'code'>
+/** Why this machine id cannot be paired now, if so. */
+function refusePaired(ctx: Ctx, b: Enrolling): string | undefined {
+  // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
+  const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
+  const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
+  if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return 'That computer is already paired.'
+  if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.'
+  return undefined
+}
+
+/** Makes the device row and its token. The caller has checked the code (or the tailnet identity) and `refusePaired`. */
+function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean; label?: string; by?: string; scope?: PairScope }, login?: string, via?: 'tailnet'): PairCompleteResponse {
+  const { grant, secrets, label: named, by, scope } = m
+  const deviceToken = crypto.randomBytes(32).toString('hex')
+  const deviceId = b.machineId ?? uid()
+  const now = Date.now()
+  const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
+  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) })
+  // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
+  if (b.machineId) ctx.bridge.revokeCredential(deviceId)
+  const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
+  if (secretsGranted) ctx.bridge.setSecrets(deviceId, true) // audits machine_secrets itself
+  ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, ...(via ? { via } : {}), grant, canUseSaved: secretsGranted, ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) }) // never the token or code
+  if (grant === 'owner') ctx.audit.log('device_owner_granted', undefined, { deviceId, label })
+  return { deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS, grant, secrets: secretsGranted, ...(scope ? { scope } : {}) } satisfies PairCompleteResponse
+}
+
 function publicRoutes(app: Hono, ctx: Ctx): void {
   // Link target for the phone ping: bounces to the app. No auth and nothing to read; ids are validated, and the charset has no HTML-special characters.
   app.get('/open', (c) => {
@@ -172,29 +205,34 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const done = p.check(b.code, ip)
     if (done === 'expired') return c.json({ error: 'That code expired. Get a new code on the computer that runs the server.', reason: 'expired' }, 400)
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Get a new code on the computer that runs the server.', reason: 'wrong' }, 400)
-    // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
-    const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
-    const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
-    if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return c.json({ error: 'That computer is already paired.' }, 409)
-    if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return c.json({ error: 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.' }, 409)
-    const { grant, secrets, label: named, by, scope, phone } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
+    // A machine id the server already knows is refused before the code is spent.
+    const taken = refusePaired(ctx, b)
+    if (taken) return c.json({ error: taken }, 409)
+    const minted = p.minted()! // read before complete() burns the code; the redeemer never chooses it
     // `ios` is what grants phone powers (ownerOrPhone), and the redeemer says what it is: only a code minted as a phone code (the Settings > Devices code, `pnpm pair --phone`) may make one.
-    if (b.platform === 'ios' && !phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Devices, on the computer that runs the server.' }, 403)
+    if (b.platform === 'ios' && !minted.phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Devices, on the computer that runs the server.' }, 403)
     p.complete(b.code, ip)
-    const deviceToken = crypto.randomBytes(32).toString('hex')
-    const deviceId = b.machineId ?? uid()
-    const now = Date.now()
-    const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
-    rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) })
-    // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
-    if (b.machineId) ctx.bridge.revokeCredential(deviceId)
-    const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
-    if (secretsGranted) ctx.bridge.setSecrets(deviceId, true) // audits machine_secrets itself
-    ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, grant, canUseSaved: secretsGranted, ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) }) // never the token or code
-    if (grant === 'owner') ctx.audit.log('device_owner_granted', undefined, { deviceId, label })
-    const out = { deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS, grant, secrets: secretsGranted, ...(scope ? { scope } : {}) } satisfies PairCompleteResponse
+    const out = enroll(ctx, b, minted, login)
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
     return c.json(out)
+  })
+  // Opt-in, off by default: the owner's other computers on the same Tailscale account pair without a code. Only a direct tailnet socket counts (no proxy, no header), and tailscaled here says whose machine it is.
+  app.get('/pair/tailnet', (c) => c.json({ on: isTailnet(c) && autoPairOn(ctx) }))
+  app.post('/pair/tailnet', async (c) => {
+    const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
+    if (!isTailnet(c) || !autoPairOn(ctx)) return c.json(no, 403)
+    const ip = clientKey(c)
+    if (!pairing(ctx).allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
+    // A web page open on one of those computers must not be able to ask: no Origin, JSON only, and the Host is a tailnet address, not a name (DNS rebinding).
+    if (c.req.header('origin') !== undefined || !isTailnetBindHost((c.req.header('host') ?? '').replace(/:\d+$/, ''))) return c.json(no, 403)
+    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415)
+    const b = completeBody.omit({ code: true }).required({ machineId: true }).parse(await c.req.json())
+    if (b.platform === 'ios') return c.json(no, 403)
+    if (!(await tailnetSeam.isOwnComputer(ip.replace(/^::ffff:/i, '')))) { ctx.audit.log('tailnet_pair_refused', undefined, { ip }); return c.json(no, 403) }
+    if (!autoPairOn(ctx)) return c.json(no, 403) // turned off while Tailscale was asked
+    const taken = rows(ctx).get(b.machineId)?.revokedAt ? 'That computer was removed from this server. Pair it with a code.' : refusePaired(ctx, b)
+    if (taken) return c.json({ error: taken }, 409)
+    return c.json(enroll(ctx, b, { grant: 'owner', secrets: false }, undefined, 'tailnet')) // the same power as an Add a computer code
   })
 }
 
@@ -386,6 +424,16 @@ function routes(app: Hono, ctx: Ctx): void {
     const wait = pr.awaiting()
     if (wait) ctx.hub.publish('pairrequest', wait)
     return c.json({ ...out, ...(needsApproval ? { pendingApproval: true } : {}) } satisfies PairStartResponse)
+  })
+  // Pairing without a code for the owner's own Tailscale computers. Only the app on the home device may change it, as with approving a code.
+  app.get('/api/devices/pair/tailnet', (c) => c.json({ on: autoPairOn(ctx) }))
+  app.put('/api/devices/pair/tailnet', async (c) => {
+    const p = c.get('principal' as never) as Principal | undefined
+    if (!appOwner(p) || p?.kind !== 'owner' || p.via) return c.json({ error: 'Only the home device, in the app, can change this' }, 403)
+    const { on } = z.object({ on: z.boolean() }).parse(await c.req.json())
+    settings(ctx).put({ id: 'tailnet-pair', on })
+    ctx.audit.log('tailnet_pair_set', undefined, { on })
+    return c.json({ on })
   })
   // The owner's answer to a code the `tabs` command asked for. Only the app's own owner token: the command's token, a Bot's shell and a paired device are refused.
   app.get('/api/devices/pair/requests', (c) => { const w = pairing(ctx).awaiting(); return c.json(w ? [w] : []) })
