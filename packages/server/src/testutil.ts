@@ -12,6 +12,7 @@ import { BUILTIN } from './plugins/builtin.js'
 import { autoInstalled } from './plugins/registry.js'
 import { createCtx, type Ctx } from './ctx.js'
 import { TOKEN_TTL_MS } from './plugins/devices/index.js'
+import { quiet } from './plugins/notify/quiet.js'
 
 /** The six coding plugins the suite's Bots get on top of SUITE_DEFAULTS. */
 export const CODING_FAMILY = ['claude-code', 'codex-cli', 'grok-cli', 'cursor-cli', 'acp-engine', 'code-mcp']
@@ -104,6 +105,7 @@ process.once('exit', () => { for (const r of roots) fs.rmSync(r, { recursive: tr
  */
 const SUITE_DEFAULTS = (m: PluginManifest): boolean => !m.optIn && m.id !== 'botcomputer' && (!!m.defaultEnabled || autoInstalled(m))
 
+quiet.enabled = false // phone pushes in tests must not depend on the time of day
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void; /** Inbox wakes the Bot would have received (no turn runs). */ wakes: { botId: string; text: string }[] } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-test-'))
   roots.add(root)

@@ -49,13 +49,15 @@ import { balanced } from './balance.js'
 import { mem } from './memory.js'
 import { claudeExtraArgs, launchOf, RefsNeeded, warmLaunch, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
+import { bypassHooks } from './bypassfloor.js'
 import { remoteServers } from './remotebrowser.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
 import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { resumeAtOptions } from './rewind.js'
+import { PIN_LOST, forgetConversation, keptHistory, resumeAtOptions } from './rewind.js'
+import { snapshotContext } from './handoff.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
 import { branchPlan } from './branchname.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
@@ -171,6 +173,8 @@ interface Live {
   healthyTimer?: NodeJS.Timeout
   /** What a start was asked to do, until the process answered: a computer that was offline never saw it, so the respawn sends it again (not a bare "continue"). */
   start?: { first: string; addDirs?: string[]; extra?: Extra; by: By | null }
+  /** The start that resumed at a rewind point, to send again if that point turns out to be gone. */
+  pinned?: Live['start']
   idleAt?: number
   /** Last hook or SDK message (watchdog). */
   activeAt?: number
@@ -729,6 +733,8 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   else if (r.is_error) err = r.result
   const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
   if (cut) err = undefined // the result of our own interrupt
+  if (err && pinLost(ctx, l, err)) return
+  if (!err) delete l.pinned
   const cutBySteer = l.steered && !l.interrupted && !cut && (r.subtype === 'success' || r.subtype === 'error_during_execution') // our steer aborted the turn: the message it carries is still to be worked on
   addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype, ...(cut ? { stopped: true as const } : err && !cutBySteer ? { failed: true as const } : cutBySteer ? { steered: true as const } : {}) }) // the divider says stopped or failed, never finished
   const byOwner = !!l.interrupted
@@ -998,6 +1004,7 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
   const ex = errorExcerpt(l.rec.stderrTail) // the last error-like line, not the raw dump
   if (ex && !err.includes(ex)) err = `${err}\n${ex}`
   err = redactSecrets(ctx.vault?.scrubAll?.(err) ?? err)
+  if (!l.done && pinLost(ctx, l, `${err}\n${l.rec.stderrTail ?? ''}`)) return
   if (!l.done && !fatal && recoverLive(ctx, l, err)) return
   finish(ctx, l, 'failed', err)
 }
@@ -1034,6 +1041,27 @@ function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
     l.retryTimer = setTimeout(go, Math.round(delay * timing.retryScale))
     l.retryTimer.unref?.()
   }
+  return true
+}
+
+/** The rewind point is gone: drop it and start a fresh conversation that carries the written history up to that point, then the same message. */
+function pinLost(ctx: Ctx, l: Live, err: string): boolean {
+  const s = l.rec, p = l.pinned
+  if (!p || l.done || !PIN_LOST.test(err)) return false
+  const history = snapshotContext(s.title, s.prompt, keptHistory(events(ctx, s.id, 0, 5000)), 'the written history of this session up to the point it was rewound to')
+  dropInCli(ctx, l, false)
+  denyWaiting(ctx, s)
+  clearTimeout(l.steerEnd); clearTimeout(l.healthyTimer)
+  shut(l)
+  l.done = true
+  if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+  const bash = s.bashCtx
+  forgetConversation(s)
+  if (bash) s.bashCtx = bash
+  note(ctx, s, 'Claude Code no longer has the point you rewound to, so this continues from the written history.')
+  try {
+    spawn(ctx, s, p.first, p.addDirs, p.by, { blocks: [], refs: [], ...p.extra, tail: `${p.extra?.tail ?? ''}\n\n${history}` }, (l.carried ?? 0) + (l.procCost ?? 0))
+  } catch (e) { l.done = false; finish(ctx, l, 'failed', errMsg(e)) }
   return true
 }
 
@@ -1350,7 +1378,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))
     if (!eng && shared.deny.length) options.disallowedTools = [...(options.disallowedTools ?? []), ...shared.deny] // this thread's skill switches
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
-    if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
+    if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true, hooks: { ...options.hooks, ...bypassHooks(ctx, s) } }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
     assertSafe(options, !!s.bypassPermissions)
     if (!eng && !remote && launch.args.length) options.extraArgs = { ...options.extraArgs, ...claudeExtraArgs(launch.args) } // after assertSafe: the owner's own flags, already screened for bypass and permission flags (cleanArgs)
     let q: Query
@@ -1383,6 +1411,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   for (const k of (taken ? ['error', 'endedAt'] : ['waiting', 'error', 'endedAt']) as ('waiting' | 'error' | 'endedAt')[]) delete s[k]
   if (s.notice && s.notice.kind !== 'offline' && s.notice.kind !== 'restarting') delete s.notice // a new start answers an old failure; an outage or a restart goes on until it is over
   if (!live.pty && !taken) live.start = { first, ...(addDirs ? { addDirs } : {}), ...(extra ? { extra } : {}), by: sender ? { ...sender, quiet: true } : null }
+  if (s.resumeAt && !eng) live.pinned = live.start
   if (!taken) setState(ctx, s, 'running')
   else save(ctx, s, true)
   try {

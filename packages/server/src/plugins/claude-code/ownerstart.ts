@@ -1,6 +1,7 @@
 import { CODE_BYPASS_MODE, CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, decidesSentence, engineLabel, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { ownerSeen } from '../../ownerseen.js'
 import { denyCli, denyNonOwner, isCli } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -123,6 +124,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const b = p.data
     const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0])
+    if (!cli) ownerSeen(ctx)
     if (cli && (b.mode === 'skip' || b.mode === 'act' || b.mode === 'edits')) return c.json({ error: 'The tabs command can only start a session in Supervised or Auto. Pick the mode in the app.' }, 403)
     // The chosen computer runs its own Tabs server: that server creates and owns the session (it keeps running when this computer closes), with its own Claude login.
     // A computer with a daemon here and a Tabs server of its own is linked on the spot (its daemon offers a code): the session is then created and owned there.

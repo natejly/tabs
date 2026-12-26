@@ -136,7 +136,7 @@ test('a new card closes the older live one instead of stacking live cards', asyn
 })
 
 test('the outcome reaches the trace turn_end event and the turnDone hook; plain chat has none', async () => {
-  const claude = new FakeClaude([[toolUse('t1', 'box_write_file', { path: '/home/box/a.txt', content: 'x' })], [text('Saved.')], [text('Hi.')]])
+  const claude = new FakeClaude([[toolUse('t1', 'box_write_file', { path: '/home/box/a.txt', content: 'x' })], [text('Saved.')], [text('Saved, not checked.')], [text('Hi.')]]) // the third is its answer to the one "check your work" note
   const seen: { outcome?: string; reasons?: string[]; text: string }[] = []
   const spy = { id: 'spy', name: 'Spy', icon: 'check', version: '1.0.0', description: 'test', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, alwaysOn: true, turnDone: (_c: unknown, e: { outcome?: string; outcomeReasons?: string[]; text: string }) => void seen.push({ outcome: e.outcome, reasons: e.outcomeReasons, text: e.text }) }
   const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [spy as never])
@@ -146,7 +146,7 @@ test('the outcome reaches the trace turn_end event and the turnDone hook; plain 
     const main = ctx.agents.ensureMain()
     for (const [id, t] of [['m1', 'save a file'], ['m2', 'hi']] as const) { await ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: t }); await ctx.loop.idle(main.id) }
     assert.deepEqual(events.filter((e) => e.type === 'turn_end').map((e) => [e.outcome, e.outcomeReasons]), [['unverified', ['unverified_write']], [undefined, undefined]])
-    assert.deepEqual(seen.map((s) => [s.outcome, s.text]), [['unverified', 'Saved.'], [undefined, 'Hi.']])
+    assert.deepEqual(seen.map((s) => [s.outcome, s.text]), [['unverified', 'Saved, not checked.'], [undefined, 'Hi.']])
   } finally { cleanup() }
 })
 

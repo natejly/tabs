@@ -304,7 +304,7 @@ export class Approvals {
   private boxChats = new Set<string>()
   /** The owner's "always approve in this chat" choices. */
   chatRules = new ChatRules()
-  chatRuleHit = (chat: string, botId: string, toolName: string, input: Record<string, unknown>, surface: Surface): ChatRule | undefined => { const s = scopeFor(toolName, input, surface); return s && this.chatRules.match(chat, botId, toolName, s) }
+  chatRuleHit = (chat: string, botId: string, toolName: string, input: Record<string, unknown>, surface: Surface, folder?: string): ChatRule | undefined => { const s = scopeFor(toolName, input, surface, folder); return s && this.chatRules.match(chat, botId, toolName, s) }
   chatRulesFor = (agentId: string): ChatRule[] => { const a = this.ctx.agents.get(agentId); return a ? this.chatRules.list(`${agentId}:${a.currentSessionId}`) : [] }
   revokeChatRule = (agentId: string, id: string): boolean => { const a = this.ctx.agents.get(agentId); return !!a && this.chatRules.revoke(`${agentId}:${a.currentSessionId}`, id) }
   macAllowed = (sid: string): boolean => this.macChats.has(sid)
@@ -407,6 +407,8 @@ export class Approvals {
     turnTainted?: boolean
     /** The caller asserts nothing forces the owner for this call: the owner may "always approve" its scope in this chat. */
     chatRule?: boolean
+    /** Where the call runs, when its input does not say (a coding session's folder): an "always in this chat" rule holds only there. */
+    folder?: string
   }): Promise<GateResult> {
     const { ctx } = this
     const { t } = p
@@ -430,7 +432,7 @@ export class Approvals {
     const strict = p.strict || !!floor // a floor card is never waived by an always-allow surface or a chat rule
     if (mode === 'auto-review' && !ctx.settings.reviewFor(ctx.agents.get(t.agent.id) ?? t.agent)) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
-    const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && !floor && mode !== 'blocked' && p.strength !== 'touchid' && !p.secret ? scopeFor(p.toolName, p.input, p.surface) : undefined
+    const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && !floor && mode !== 'blocked' && p.strength !== 'touchid' && !p.secret ? scopeFor(p.toolName, p.input, p.surface, p.folder) : undefined
     const chat = `${t.tAgentId}:${t.tSessionId}`
     const hashOf = (input: Record<string, unknown>) => actionHash({ tool: p.toolName, surface: p.surface, bot: t.agent.id, chat, input })
     const hash = hashOf(p.input)
@@ -558,7 +560,7 @@ export class Approvals {
       open.add(approvalId)
       if (!this.pushed.has(p.run)) {
         this.pushed.set(p.run, open)
-        void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${t.agent.id}`, id: `approvals:${p.run}` })).catch(() => {})
+        void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${t.agent.id}`, id: `approvals:${p.run}`, evenQuiet: true })).catch(() => {})
       }
     }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })

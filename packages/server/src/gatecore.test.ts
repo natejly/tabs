@@ -181,7 +181,7 @@ test('E23: an unattended expiry returns a not-run result and continues; the fift
     assert.match(JSON.stringify(ctx.tx.page(main.id).map((e) => e.body)), /finished/) // two expired cards: the run went on
     assert.equal(pushes.length, 2, 'each expiry emptied the run, so the next approval buzzes again')
     const firstId = cards(ctx, main.id)[0]!.approvalId
-    assert.deepEqual(pushes[0], { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${main.id}`, id: pushes[0]!.id })
+    assert.deepEqual(pushes[0], { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${main.id}`, id: pushes[0]!.id, evenQuiet: true })
     assert.match(pushes[0]!.id!, /^approvals:/)
     assert.ok(removed.includes(pushes[0]!.id!), 'the last settle publishes the remove the push id names, which the notify plugin clears')
     await two.ctx.loop.sendPrompt({ agentId: two.main.id, messageId: 'm', text: 'go', initiator: 'task' })

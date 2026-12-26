@@ -6,6 +6,7 @@ import { Coll, kvGet, kvSet } from './db.js'
 import type { Loop } from './loop.js'
 import { jobBlocks } from './jobs.js'
 import { contextLine } from './prompt.js'
+import { inActiveHours, localMinutes, toMinutes } from './hours.js'
 import { errMsg } from './util.js'
 import { recordError } from './errors.js'
 import { afterFresh } from './transcript.js'
@@ -14,29 +15,8 @@ import { presentationText } from './present.js'
 /** P3: idle-time proactivity is read-only. */
 export const HEARTBEAT_TOOLS = ['memory_recall', 'routine_list', 'box_read_file', 'box_list_directory', 'web_search', 'web_fetch']
 
-// ---- time windows (pure) ----
-
-/** Minutes since local midnight in an IANA zone (falls back to the server's zone for an unknown name). */
-export function localMinutes(now: Date, tz: string): number {
-  try {
-    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now)
-    const n = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0)
-    return n('hour') * 60 + n('minute')
-  } catch {
-    return now.getHours() * 60 + now.getMinutes()
-  }
-}
-export const toMinutes = (hm: string): number => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
-
-/** Is `now` inside [start, end) in `tz`? Handles overnight windows (22:00–06:00). null = always. */
-export function inActiveHours(now: Date, tz: string, win: { start: string; end: string } | null): boolean {
-  if (!win) return true
-  const m = localMinutes(now, tz)
-  const s = toMinutes(win.start)
-  const e = toMinutes(win.end)
-  if (s === e) return true
-  return s < e ? m >= s && m < e : m >= s || m < e
-}
+// ---- time windows (pure, hours.ts) ----
+export { inActiveHours, localMinutes, toMinutes } from './hours.js'
 
 // ---- P5 proactive marking ----
 
