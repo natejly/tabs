@@ -15,6 +15,15 @@ test('waiting list: oldest first, names the Bot, prefers the plain-English inten
   assert.ok(items[0]!.age.length > 0)
 })
 
+test('waiting list: a row carries what will run, once, and an ask that was cut is only opened', () => {
+  const row = (o: Partial<PendingApproval>) => { const { what, detail, inline } = waitingItems([ask('a', 'bot1', NOW, { inline: true, ...o })], [{ id: 'bot1', name: 'Bot 01' }], NOW)[0]!; return { what, detail, inline } }
+  assert.deepEqual(row({ title: 'Run a command', summary: '$ python reconcile.py', command: 'python reconcile.py' }), { what: 'Run a command', detail: 'python reconcile.py', inline: true })
+  assert.equal(row({ intent: 'Run 2 commands: a, b', summary: '$ a', detail: 'a\nb' }).detail, 'a\nb', 'a "$" summary holds only the first line')
+  assert.equal(row({ intent: 'Reply to Sam', summary: 'Email sam@example.com: Dates', detail: 'To: sam@example.com' }).detail, 'Email sam@example.com: Dates')
+  assert.equal(row({ intent: 'Write notes.md', summary: 'Write notes.md' }).detail, undefined, 'nothing is said twice')
+  assert.equal(row({ title: 'Run a command', command: 'python', detailCut: true }).inline, false)
+})
+
 test('Details empty state never says "Nothing running" while a Bot waits', () => {
   assert.equal(emptyCopy(true).title, 'Waiting for you')
   assert.equal(emptyCopy(false).title, 'Nothing running')

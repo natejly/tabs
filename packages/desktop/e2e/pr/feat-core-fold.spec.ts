@@ -66,7 +66,7 @@ test('a blank new Bot starts with computer, mac, code, python and self-improveme
   const api = async (path: string) => (await fetch(env.url + path, { headers: h })).json() as Promise<any>
   const create = async (name: string, uncheck?: string) => {
     await page.getByRole('button', { name: 'Search', exact: true }).click()
-    await page.getByRole('option', { name: 'New bot', exact: true }).click()
+    await page.getByRole('option', { name: 'New Bot', exact: true }).click()
     const dlg = page.getByRole('dialog')
     await dlg.getByRole('button', { name: /^Skip/ }).click()
     const tools = dlg.getByRole('group', { name: 'Tools' })

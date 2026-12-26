@@ -93,6 +93,8 @@ test('a missing agent is installed, signed in with a pasted code and ready, and 
   await expect(dlg(page).getByRole('button', { name: 'Start without an agent' })).toBeVisible()
   const claude = agent(page, 'claude')
   await expect(claude).toContainText('Not installed')
+  await expect(dlg(page).locator('.ui-btn.primary:enabled'), 'one blue button: the first agent').toHaveCount(1)
+  await expect(claude.getByRole('button', { name: 'Set up Claude Code' })).toHaveClass(/primary/)
   await page.waitForTimeout(500)
   expect(w.installs, 'nothing installs until a click').toEqual([])
 

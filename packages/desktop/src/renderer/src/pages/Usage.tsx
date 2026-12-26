@@ -73,6 +73,7 @@ export function Usage() {
   const [rep, setRep] = useState<UsageRangeResponse | null>(null)
   const [data, setData] = useState<UsageResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [again, setAgain] = useState(0) // presses of Refresh, for the Limits view
   const ids = agents.map((a) => a.id)
 
   const load = useCallback(async () => {
@@ -104,23 +105,23 @@ export function Usage() {
   }, [])
 
   const name = (id: string) => (id ? agents.find((a) => a.id === id)?.name ?? 'Removed Bot' : 'No Bot')
+  const nameOf = (m: string) => (list ? modelName(list)(m) : undefined) ?? m.slice(m.indexOf(':') + 1) // a model that is no longer connected keeps its id
   const colorOf = (id: string) => { const a = agents.find((x) => x.id === id); return a ? botColorOf(a) : OTHER }
   const unavailable = error != null && !rep
 
   return (
     <>
       <div className="page-head">
-        <span className="grow" />
         <div className="page-actions">
           <Segmented label={t('View')} value={metric} options={METRIC_OPTIONS} onChange={setMetric} />
           <Segmented label={t('Period')} value={range} options={RANGE_OPTIONS} onChange={setRange} />
           {range !== '90d' && range !== 'today' && metric !== 'limits' && <Segmented label={t('Bars')} value={hourly ? 'hour' : 'day'} options={[{ value: 'day', label: t('Daily') }, { value: 'hour', label: t('Hourly') }]} onChange={(v) => setHourly(v === 'hour')} />}
-          <Button onClick={() => { setRep(null); void load() }}>{t('Refresh')}</Button>
+          <Button onClick={() => { setRep(null); void load(); setAgain((n) => n + 1) }}>{t('Refresh')}</Button>
         </div>
       </div>
 
       <ErrorBanner error={error} onRetry={load} />
-      {metric === 'limits' && <UsageLimits />}
+      {metric === 'limits' && <UsageLimits again={again} />}
       {metric !== 'limits' && !unavailable && (!rep ? <SkeletonList rows={4} /> : <Headline rep={rep} agents={agents} colorOf={colorOf} name={name} metric={metric} />)}
       {metric !== 'limits' && !unavailable && rep && (
         <>
@@ -136,7 +137,7 @@ export function Usage() {
                     <span className="u-num tnum">{formatUsd(b.usd)}</span>
                     <span className="u-track" aria-hidden="true"><span style={{ width: `${(b.usd / (rep.bots[0]!.usd || 1)) * 100}%`, background: colorOf(b.id) }} /></span>
                     <span className="u-share muted">{share(b.usd, rep.total)}</span>
-                    <span className="u-aside muted truncate">{b.topModel && list ? modelName(list)(b.topModel) : b.topModel?.slice(b.topModel.indexOf(':') + 1)}</span>
+                    <span className="u-aside muted truncate">{b.topModel && nameOf(b.topModel)}</span>
                   </div>
                 )
               })}
@@ -150,7 +151,7 @@ export function Usage() {
                   <div key={m.model} className="u-row model">
                     <ProviderLogo model={m.model} size={16} fallback={<span className="u-dot" aria-hidden="true" />} />
                     <span className="grow u-model">
-                      <span className="u-name truncate">{list ? modelName(list)(m.model) : m.model.slice(m.model.indexOf(':') + 1)}</span>
+                      <span className="u-name truncate">{nameOf(m.model)}</span>
                       <span className="muted">{plan ? `${m.calls} calls · not priced` : `Main ${formatUsd(m.mainUsd)} · Background ${formatUsd(m.backgroundUsd)}`}</span>
                     </span>
                     <span className="u-track short" aria-hidden="true"><span className="fore" style={{ width: `${(m.mainUsd / max) * 100}%` }} /><span className="bg" style={{ width: `${(m.backgroundUsd / max) * 100}%` }} /></span>

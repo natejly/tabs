@@ -1,5 +1,4 @@
 import type { LibraryItem } from '@boathouse/protocol'
-import { MATE_COLORS, mateFor } from '@boathouse/protocol'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { badgeOf, baseName } from '../lib/library'
@@ -14,6 +13,8 @@ import './quicklook.css'
 
 const OfficeQuick = lazy(() => import('../plugins/office/QuickPreview').then((m) => ({ default: m.OfficeQuick })))
 const LegacyQuick = lazy(() => import('../plugins/office/QuickPreview').then((m) => ({ default: m.LegacyQuick })))
+const PdfQuick = lazy(() => import('../plugins/office/QuickPreview').then((m) => ({ default: m.PdfQuick })))
+const VIEWERS = { office: OfficeQuick, legacy: LegacyQuick, pdf: PdfQuick }
 
 type Bot = Parameters<typeof Avatar>[0]['agent'] & { name?: string }
 type Shown = { url?: string; text?: string; cut?: boolean; failed?: boolean }
@@ -22,9 +23,10 @@ type Shown = { url?: string; text?: string; cut?: boolean; failed?: boolean }
 function Preview({ i }: { i: LibraryItem }) {
   const o = i.open!
   const mode = previewMode(i)
+  const Viewer = mode === 'office' || mode === 'legacy' || mode === 'pdf' ? VIEWERS[mode] : undefined
   const [s, setS] = useState<Shown | null>(null)
   useEffect(() => {
-    if (mode === 'office' || mode === 'legacy') return
+    if (Viewer) return
     let dead = false
     let obj: string | undefined
     const done = (v: Shown) => { if (!dead) setS(v) }
@@ -38,8 +40,8 @@ function Preview({ i }: { i: LibraryItem }) {
         .then((t) => (t ? done(excerpt(t)) : thumb())).catch(() => done({ failed: true }))
     } else thumb()
     return () => { dead = true; if (obj) URL.revokeObjectURL(obj) }
-  }, [mode, o.type, o.id, o.version, i.title])
-  if (mode === 'office' || mode === 'legacy') { const V = mode === 'office' ? OfficeQuick : LegacyQuick; return <Suspense fallback={<span className="skeleton ql-wait" aria-label={t('Loading preview')} />}><V id={o.id} name={baseName(i.title)} /></Suspense> }
+  }, [Viewer, mode, o.type, o.id, o.version, i.title])
+  if (Viewer) return <Suspense fallback={<span className="skeleton ql-wait" aria-label={t('Loading preview')} />}><Viewer id={o.id} name={baseName(i.title)} /></Suspense>
   if (!s) return <span className="skeleton ql-wait" aria-label={t('Loading preview')} />
   if (s.failed) { const b = badgeOf(i); return <span className="ql-none"><span className={`lib-badge t-${b.tint}`}>{b.label}</span>{t('No preview. Open it in a new tab to read it.')}</span> }
   if (s.text !== undefined) return (
@@ -97,11 +99,10 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
   const o = i.open
   const bot = bots.find((b) => b.id === i.agentId)
   const name = baseName(i.title)
-  const color = bot ? MATE_COLORS[mateFor(bot.id, (bot as { avatar?: unknown }).avatar, (bot as { isMain?: boolean }).isMain).color] : undefined
   const isFile = o.type === 'file'
   const ref = { type: o.type, id: o.id, name: i.title }
   return (
-    <div className="ql" onClickCapture={(e) => {
+    <div className="ql" onMouseDown={(e) => { if (e.detail > 1 && at && performance.now() - born.current < 600) e.preventDefault() }} /* that same second press must not select the text it lands on */ onClickCapture={(e) => {
       if (e.detail >= 2 && at && performance.now() - born.current < 600) { e.stopPropagation(); onBeside(i) } // the second click of a double-click landed on the overlay or a button in the panel (a short preview puts Download under the pointer): it opens in a new tab, nothing else fires
     }} onClick={(e) => {
       if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('ql-scrim')) onClose()
@@ -123,11 +124,11 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
         </div>
         <footer className="ql-actions">
           <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />{previewMode(i) === 'office' ? t('Open to edit') : t('Open in new tab')}</Button>
-          <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : t('Ask about this')}</Button>
+          <Button type="button" disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)}><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : t('Ask about this')}</Button>
           <span className="grow" />
           {err && <span className="error-text ql-err" role="alert">{err}</span>}
           {(isFile || o.type === 'canvas') && <Button type="button" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))} variant="ghost"><Icon name="arrowIn" size={14} />{t('Download')}</Button>}
-          <Button type="button" onClick={() => setTrash(true)} variant="danger"><Icon name="trash" size={14} />{t('Delete')}</Button>
+          <Button type="button" onClick={() => setTrash(true)} variant="ghost"><Icon name="trash" size={14} />{o.type === 'ui' ? t('Delete') : t('Move to Trash')}</Button>
         </footer>
       </div>
       {trash && <TrashDialog f={ref} onClose={() => setTrash(false)} done={(p) => void p.then(onChanged).catch((e) => setErr(errText(e)))} />}

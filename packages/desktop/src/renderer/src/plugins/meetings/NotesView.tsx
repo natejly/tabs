@@ -5,7 +5,6 @@ import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { actionPrompt } from './lib/liveSay'
-import { clock } from './lib/text'
 import { Button } from '../../ui'
 import { t, localeTag } from '../../../../shared/i18n'
 import { dayText } from '../../lib/timeFormat'
@@ -35,7 +34,7 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
     <div className="mt-page lm-notes-view bot-scope" style={botStyleOf(bot)}>
       <header className="lm-head">
         <BotCrewmate agent={bot ?? { id: m.agentId }} mood="celebrating" size={40} label={`${name}, done`} />
-        <div className="lm-title"><h2 className="truncate">{t('{title} notes', { title: m.title })}</h2><span className="hint">{when} · {clock((m.endedAt ?? m.startedAt) - m.startedAt)}</span></div>
+        <div className="lm-title"><h2 className="truncate">{t('{title} notes', { title: m.title })}</h2><span className="hint">{when}{m.endedAt ? ` · ${t('{n} min', { n: Math.max(1, Math.round((m.endedAt - m.startedAt) / 60_000)) })}` : ''}</span></div>
       </header>
       {err && <p className="error-text" role="alert">{err}</p>}
       {empty(view) && <p className="hint">{t('These notes have no summary sections. Open the notes file for the full text.')}</p>}

@@ -1,6 +1,7 @@
-import { SETTINGS_PATHS, type AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
+import { NeedGoogle } from '../../components/apps/NeedGoogle'
 import { useViewActive } from '../../components/KeepAlive'
 import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
@@ -14,7 +15,7 @@ import './cloudsync.css'
 
 type Act = (fn: () => Promise<CloudState>) => Promise<void>
 
-export function Setup({ st, onState }: { st: CloudState; onState(s: CloudState): void }) {
+export function Setup({ st, onState, onLeave }: { st: CloudState; onState(s: CloudState): void; onLeave?(): void }) {
   const [url, setUrl] = useState('')
   const [picked, setPicked] = useState('')
   const [pass, setPass] = useState('')
@@ -29,17 +30,19 @@ export function Setup({ st, onState }: { st: CloudState; onState(s: CloudState):
     setBusy(true); setErr(null)
     try { onState(await cloudApi.connect({ url: url.trim(), accountId: account, passphrase: pass })) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
+  const intro = <p className="hint">{t('Sync coding sessions and backups through your own free Cloudflare account.')}</p>
+  if (!usable.length) return <>{intro}<NeedGoogle onLeave={onLeave} /></>
   return (
     <>
-      <p className="hint">{t('Sync coding sessions and backups through your own free Cloudflare account.')}</p>
+      {intro}
       <div className="tc-step" data-testid="tc-step-1">
         <span className="tc-num" aria-hidden="true">1</span>
         <div className="stack gap">
           <span>{t('Make a free Cloudflare account, then run this in a terminal.')}</span>
-          <span className="row gap">
-            <input className="input mono grow" readOnly value={st.setupCommand} aria-label={t('Setup command')} onFocus={(e) => e.currentTarget.select()} />
+          <div className="cmd-box" role="group" aria-label={t('Setup command')}>
+            <code className="cmd-text">{st.setupCommand}</code>
             <Button size="sm" icon="copy" onClick={copy}>{t('Copy')}</Button>
-          </span>
+          </div>
         </div>
       </div>
       <div className="tc-step" data-testid="tc-step-2">
@@ -49,9 +52,7 @@ export function Setup({ st, onState }: { st: CloudState; onState(s: CloudState):
       <div className="tc-step" data-testid="tc-step-3">
         <span className="tc-num" aria-hidden="true">3</span>
         <div className="stack gap-3">
-          {usable.length
-            ? <Field label={t('Google account')}>{(id) => <Select id={id} label={t('Google account')} value={account} placeholder={t('Choose an account')} options={st.accounts.map((a) => ({ value: a.id, label: a.email, disabled: a.invalid }))} onChange={setPicked} />}</Field>
-            : <span className="hint">{t('Connect a Google account in {google} first.', { google: SETTINGS_PATHS.google })}</span>}
+          <Field label={t('Google account')}>{(id) => <Select id={id} label={t('Google account')} value={account} placeholder={t('Choose an account')} options={st.accounts.map((a) => ({ value: a.id, label: a.email, disabled: a.invalid }))} onChange={setPicked} />}</Field>
           <Field label={t('Passphrase (8+ characters)')}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
           <Field label={t('Passphrase again')} error={again && pass !== again ? t('Does not match') : undefined}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />}</Field>
           <span className="hint">{t('Use the same passphrase on every computer. If you lose it, it cannot be recovered.')}</span>
@@ -97,7 +98,7 @@ function OtherBackups() {
   )
 }
 
-function Connected({ st, act, busy, err }: { st: CloudState; act: Act; busy: string | null; err: string | null }) {
+function Connected({ st, setting, act, busy, err }: { st: CloudState; setting?: string; act: Act; busy: string | null; err: string | null }) {
   const { navigate } = useApp()
   const now = useNow(30_000)
   const [doing, setDoing] = useState<'sync' | 'erase' | null>(null)
@@ -115,19 +116,20 @@ function Connected({ st, act, busy, err }: { st: CloudState; act: Act; busy: str
   }
   return (
     <>
-      <Sec title={t('Tabs Cloud')}>
+      <Sec title={t('Tabs Cloud')} setting={setting}>
         <SettingRow label={t('Connected')} desc={[st.email, st.url?.replace(/^https?:\/\//, '')].filter(Boolean).join(' · ')}>
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect()}>{t('Disconnect')}</Button>
         </SettingRow>
         <SettingRow label={t('Sync coding sessions')} desc={status(st.sessions)}>
+          <Button size="sm" disabled={st.running || !!busy} loading={doing === 'sync' || st.running} onClick={() => void run('sync', cloudApi.sync)}>{t('Sync now')}</Button>
           <Switch label={t('Sync coding sessions')} checked={st.sessions.on} onChange={(v) => void act(() => cloudApi.save({ sessions: v }))} />
         </SettingRow>
         <SettingRow label={t('Copy backups')} desc={st.backup.ready ? status(st.backup) : t('Backups must be on, with a passphrase.')}>
           {!st.backup.ready && <Button size="sm" variant="ghost" onClick={() => navigate('settings:safety')}>{t('Open Backups')}</Button>}
           <Switch label={t('Copy backups')} checked={st.backup.on} disabled={!st.backup.ready && !st.backup.on} onChange={(v) => void act(() => cloudApi.save({ backup: v }))} />
         </SettingRow>
-        <SettingRow label={t('Space used')} desc={st.usage ? t('{used} of {max}', { used: sizeText(st.usage.bytes), max: sizeText(st.usage.max) }) : t('Not known yet')}>
-          <Button size="sm" disabled={st.running || !!busy} loading={doing === 'sync' || st.running} onClick={() => void run('sync', cloudApi.sync)}>{t('Sync now')}</Button>
+        <SettingRow label={t('Space used')}>
+          <span className="set-value">{st.usage ? t('{used} of {max}', { used: sizeText(st.usage.bytes), max: sizeText(st.usage.max) }) : t('Not known yet')}</span>
         </SettingRow>
         {err && <Banner kind="error">{err}</Banner>}
       </Sec>
@@ -178,5 +180,5 @@ export function CloudSyncView({ setting }: { plugin?: AppRow; onChanged?(): void
   }
   if (!st) return <Sec title={t('Tabs Cloud')} setting={setting}>{loadErr ? <Banner kind="error" onRetry={() => void load()}>{loadErr}</Banner> : <Spinner label={t('Loading…')} />}</Sec>
   if (!st.connected) return <Sec title={t('Tabs Cloud')} setting={setting}><Setup st={st} onState={onState} /></Sec>
-  return <Connected st={st} act={act} busy={busy} err={err} />
+  return <Connected st={st} setting={setting} act={act} busy={busy} err={err} />
 }

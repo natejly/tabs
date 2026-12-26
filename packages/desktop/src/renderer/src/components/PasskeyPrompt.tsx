@@ -1,5 +1,5 @@
 import type { PasskeyAsk, PasskeyReply } from '@boathouse/protocol'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { Banner, Button, Dialog, RadioGroup } from '../ui'
 import { notifyError } from '../context'
@@ -29,6 +29,7 @@ function Prompt({ ask, onDone }: { ask: PasskeyAsk; onDone(): void }) {
   const [account, setAccount] = useState(ask.accounts[0]?.id ?? '')
   const [pin, setPin] = useState('')
   const [again, setAgain] = useState('')
+  const pinField = useRef<HTMLInputElement>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   // As the site-permission bar: nothing can be pressed for the first half second, so a click aimed at the page cannot land here.
@@ -39,7 +40,7 @@ function Prompt({ ask, onDone }: { ask: PasskeyAsk; onDone(): void }) {
     setBusy(true); setErr('')
     const wrong = await window.desktop.passkeys!.answer(ask.id, reply).catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
     setBusy(false)
-    if (wrong) { setErr(t(wrong)); setPin(''); setAgain('') } else onDone()
+    if (wrong) { setErr(t(wrong)); setPin(''); setAgain(''); pinField.current?.focus() } else onDone()
   }
   const fresh = ask.verify === 'new-pin'
   const needsPin = ask.verify === 'pin' || fresh
@@ -65,7 +66,7 @@ function Prompt({ ask, onDone }: { ask: PasskeyAsk; onDone(): void }) {
           ? <RadioGroup label={t('Account')} value={account} onChange={setAccount} options={ask.accounts.map((a) => ({ value: a.id, label: a.name }))} />
           : <p>{t('As {account}.', { account: ask.accounts[0]?.name ?? '' })}</p>)}
         {fresh && <p className="hint">{t('Choose a PIN for your passkeys. Tabs asks for it each time a site uses one.')}</p>}
-        {needsPin && <label className="field"><span>{fresh ? t('New PIN') : t('PIN')}</span><input type="password" autoFocus autoComplete="off" value={pin} onChange={(e) => { setPin(e.target.value); setErr('') }} /></label>}
+        {needsPin && <label className="field"><span>{fresh ? t('New PIN') : t('PIN')}</span><input ref={pinField} type="password" autoFocus autoComplete="off" value={pin} onChange={(e) => { setPin(e.target.value); setErr('') }} /></label>}
         {fresh && <label className="field"><span>{t('PIN again')}</span><input type="password" autoComplete="off" value={again} onChange={(e) => setAgain(e.target.value)} /></label>}
         {ask.verify === 'touchid' && useful && <p className="hint">{t('Touch ID confirms it is you.')}</p>}
         {ask.weak && ask.kind === 'create' && <Banner kind="warn">{t('This computer has no keyring, so saved passkeys are only lightly protected.')}</Banner>}

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button, Checkbox, PopoverTrigger } from '../../../ui'
+import { Icon } from '../../../components/icons'
 import { scoped } from '../../../lib/workspace'
 import { t } from '../../../../../shared/i18n'
 
@@ -49,7 +50,7 @@ export function ScopeMenu({ projects, machines, proj, mach, onProj, onMach, onSe
         </div>
       </div>
     )}>
-      {(p) => <Button {...p} variant="ghost" size="sm" className="ss-scope" aria-label={`Filter sessions: ${text}`} data-testid="sessions-scope" icon="folder">{text}</Button>}
+      {(p) => <Button {...p} variant="ghost" size="sm" className="ss-scope" aria-label={`Filter sessions: ${text}`} data-testid="sessions-scope" icon="folder"><span className="truncate">{text}</span><Icon name="chevronDown" size={11} /></Button>}
     </PopoverTrigger>
   )
 }

@@ -41,14 +41,16 @@ function Value({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** Plain-text rendering of a Presentation (React text only: never HTML or markdown). The title lives in the card head. */
-export function PresentationView({ p, agents = [] }: { p: Presentation; agents?: Agent[] }) {
+export const PresWarning = ({ text }: { text: string }) => <div className="pres-warning" role="note"><Icon name="info" size={14} /><span>{text}</span></div>
+
+/** Plain-text rendering of a Presentation (React text only: never HTML or markdown). The title lives in the card head. `inDetails`: already behind the card's own Details, so its details fields are not folded a second time. */
+export function PresentationView({ p, agents = [], inDetails }: { p: Presentation; agents?: Agent[]; inDetails?: boolean }) {
   const [allItems, setAllItems] = useState(false)
   const items = p.items ?? []
   const shown = allItems ? items : items.slice(0, ITEM_LIMIT)
   const fields = p.fields ?? []
-  const main = fields.filter((f) => !isDetailsField(f.label))
-  const details = fields.filter((f) => isDetailsField(f.label))
+  const main = fields.filter((f) => inDetails || !isDetailsField(f.label))
+  const details = inDetails ? [] : fields.filter((f) => isDetailsField(f.label))
   return (
     <div className="pres">
       {p.summary && <div className="approval-sub pres-summary">{p.summary}</div>}
@@ -67,14 +69,14 @@ export function PresentationView({ p, agents = [] }: { p: Presentation; agents?:
         </ul>
       )}
       {items.length > ITEM_LIMIT && <button type="button" className="pres-more" onClick={() => setAllItems(!allItems)}>{allItems ? t('Show fewer') : `Show all ${items.length}`}</button>}
-      {main.map((f, i) => isBlockField(f.label) ? <Block key={i} label={f.label} value={f.value} /> : <Value key={i} label={f.label} value={f.value} />)}
+      {main.map((f, i) => isBlockField(f.label) ? <Block key={i} label={f.label} value={f.value} /> : <Value key={i} label={isDetailsField(f.label) ? '' : f.label} value={f.value} />)}
       {details.length > 0 && (
         <details className="pres-details">
           <summary>{t('Details')}</summary>
           {details.map((f, i) => <Value key={i} label="" value={f.value} />)}
         </details>
       )}
-      {p.warning && <div className="pres-warning" role="note"><Icon name="info" size={14} /><span>{p.warning}</span></div>}
+      {p.warning && <PresWarning text={p.warning} />}
     </div>
   )
 }

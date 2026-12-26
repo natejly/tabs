@@ -14,6 +14,7 @@ export function ShortcutHints() {
     const show = () => setHints([...document.querySelectorAll<HTMLElement>('[data-shortcut]')].flatMap((el, i) => {
       const r = el.getBoundingClientRect()
       const label = shortcutLabel(el.dataset.shortcut ?? '')
+      if (!el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 4))) return [] // its foot is scrolled away or covered: the badge there would land on another button
       return label && !(document.documentElement.hasAttribute('data-session-jump') && el.dataset.shortcut?.startsWith('agent:')) && r.width > 0 && r.height > 0 ? [{ id: `${i}`, label, x: r.right - 4, y: r.bottom - 4 }] : []
     }))
     const down = (e: KeyboardEvent) => {

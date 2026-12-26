@@ -8,7 +8,7 @@ import { cookiesForSite } from '../main/webGuard'
 import { handedSiteOf, isIdentitySite, markHanded } from '../renderer/src/lib/webTab'
 import { handOffWith, takeBackWith, taskOf, type HandOffDeps } from '../renderer/src/lib/handOff'
 import { pageUpload } from '../renderer/src/lib/pageContext'
-import { DEFAULT_WANT, doneLine, tiles } from '../renderer/src/plugins/chromeimport/ownerLib'
+import { DEFAULT_WANT, tiles } from '../renderer/src/plugins/chromeimport/ownerLib'
 
 const SRC = path.join(import.meta.dirname, '..')
 const read = (...p: string[]) => fs.readFileSync(path.join(SRC, ...p), 'utf8')
@@ -128,7 +128,7 @@ test('the import sheet opens with every part on, passwords included', () => {
 test('import copy: counts in words', () => {
   const c = { cookies: 1860, sites: 214, passwords: 388, bookmarks: 97, history: 12400 }
   const all = { cookies: true, passwords: true, bookmarks: true, history: true }
-  assert.equal(doneLine(c, all), 'Signed in on 214 sites · 388 passwords · 97 bookmarks · 12,400 pages of history')
+  assert.deepEqual(tiles(c, all), [{ n: '214', l: 'sites signed in' }, { n: '388', l: 'passwords' }, { n: '97', l: 'bookmarks' }, { n: '12,400', l: 'pages of history' }])
   assert.deepEqual(tiles(c, { ...all, passwords: false, history: false }).map((t) => t.l), ['sites signed in', 'bookmarks'])
 })
 

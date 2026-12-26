@@ -51,7 +51,7 @@ test('journey 1: new bot opens a chat where the Bot greets you, with no starter 
   const shot = shooter(page, 'new-bot', info)
   await shot('start')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New Bot', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
   await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
@@ -93,7 +93,7 @@ test('journey 2: sidebar, search, new bot, new crew', async ({ page }, info) => 
   await page.keyboard.press('Escape')
   await expect(page.locator('.palette')).toHaveCount(0)
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New Bot', exact: true }).click()
   await expect(page.getByRole('dialog').locator('textarea')).toBeFocused()
   await shot('newbot-collapsed')
   await page.keyboard.press('Escape')

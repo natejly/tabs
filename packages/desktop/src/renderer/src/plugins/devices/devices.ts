@@ -73,9 +73,12 @@ export function commandsChoices(d: Pick<Device, 'label' | 'commands'>): { value:
   ]
 }
 export const levelLabel = (l: PermissionLevel): string => (l === 'ask' ? 'Ask every time' : l === 'always' ? 'Always allow' : 'Never')
-/** One line under the choice: what applies now, and when the computer's own ceiling lowered it. */
-export const commandsNote = (d: Pick<Device, 'label' | 'commands'>): string =>
-  d.commands ? `Commands on ${d.label} apply as: ${levelLabel(d.commands.level)}${d.commands.capped ? `, because ${d.label} has its own lower limit` : ''}.` : ''
+/** One line under the choice, when the choice does not already say it: what applies now, and when the computer's own ceiling lowered it. */
+export const commandsNote = (d: Pick<Device, 'label' | 'commands'>): string => {
+  const c = d.commands
+  if (!c || (c.setting === c.level && !c.capped)) return ''
+  return `Now: ${levelLabel(c.level)}${c.capped ? `, because ${d.label} has its own lower limit` : ''}.`
+}
 
 /** The "Run work on" select as one value: a machine id, or Cloud / Local / Auto. */
 export type RunOnValue = 'default' | 'auto' | 'cloud' | 'local' | `machine:${string}`

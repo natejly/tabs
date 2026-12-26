@@ -8,7 +8,7 @@ import { codeApi } from './api'
 import { PermissionDefaultField } from './PermissionDefaultField'
 import { useSavedConfig } from './codeConfig'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
-import { askConfirm, Banner, Field, Spinner, Button, Select } from '../../ui'
+import { askConfirm, Banner, Field, Spinner, Button, Select, Switch } from '../../ui'
 import { deleteSession } from './sessions/deleteSession'
 import { SavedText, withText } from './WorktreeSettings'
 import { ForgeStatus, useForges } from './ForgeStatus'
@@ -90,12 +90,12 @@ export function PermissionList({ config, save, error }: { config: CodeConfig; sa
   const [entry, setEntry] = useState('')
   const set = (x: Partial<CodePermissions>) => save((c) => ({ ...c, permissions: { ...(c.permissions ?? DEFAULT_CODE_PERMISSIONS), ...x } }))
   const add = () => { void set({ allowedTools: addTool(p.allowedTools, entry) }); setEntry('') }
-  const setMode = (mode: CodePermissions['mode']) => (MODE_REACH[mode] > MODE_REACH[p.mode] ? void loosen(t('Let sessions do more without asking?'), MODES.find((m) => m.value === mode)!.hint, () => set({ mode })) : void set({ mode }))
+  const setMode = (mode: CodePermissions['mode']) => (MODE_REACH[mode] > MODE_REACH[p.mode] ? void loosen(t('Let sessions do more without asking?'), t(MODES.find((m) => m.value === mode)!.hint), () => set({ mode })) : void set({ mode }))
   return (
     <>
       <PermissionDefaultField initial={config.defaultMode} />
-      <SettingRow label={t('When a session wants to act')} desc={t('Force-push and hard reset always ask.')}>
-        {(id) => <select id={id} value={p.mode} onChange={(e) => setMode(e.target.value as CodePermissions['mode'])}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label} ({m.hint})</option>)}</select>}
+      <SettingRow label={t('When a session wants to act')} desc={`${t(MODES.find((m) => m.value === p.mode)!.hint)}. ${t('Force-push and hard reset always ask.')}`}>
+        {(id) => <select id={id} value={p.mode} onChange={(e) => setMode(e.target.value as CodePermissions['mode'])}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>}
       </SettingRow>
       {p.mode === 'allowed' && (
         <SettingRow label={t('Allowed tools')} desc={t('Run without asking.')} block>
@@ -117,13 +117,13 @@ export function PermissionList({ config, save, error }: { config: CodeConfig; sa
       <SettingRow label={t('Extra deny rules')} desc={t('One Claude Code rule per line, up to {DENY_RULES_MAX}. Always refused.', { DENY_RULES_MAX })} block>
         {(id) => <SavedText area id={id} className="mono" rows={3} spellCheck={false} placeholder={t('Bash(rm -rf *)\nRead(./secrets/**)')} value={(config.denyRules ?? []).join('\n')} onSave={(text) => void save((c) => ({ ...c, denyRules: parseDenyRules(text) }))} />}
       </SettingRow>
-      <SettingRow label={t('Terminal approvals')} desc={t('Live terminal sessions. Automatic decisions are logged.')}>
-        {(id) => <select id={id} value={p.agentDecides ? 'agent' : 'ask'} onChange={(e) => (e.target.value === 'agent' ? void loosen(t('Let the agent decide?'), t('Terminal sessions stop asking you for routine approvals.'), () => set({ agentDecides: true })) : void set({ agentDecides: false }))}><option value="agent">{t('Agent decides, asks you only for real decisions')}</option><option value="ask">{t('Ask me for every approval')}</option></select>}
+      <SettingRow label={t('Terminal approvals')} desc={p.agentDecides ? t('Live terminal sessions. You are asked only for real decisions; the rest is logged.') : t('Live terminal sessions. You are asked for every approval.')}>
+        {(id) => <select id={id} value={p.agentDecides ? 'agent' : 'ask'} onChange={(e) => (e.target.value === 'agent' ? void loosen(t('Let the agent decide?'), t('Terminal sessions stop asking you for routine approvals.'), () => set({ agentDecides: true })) : void set({ agentDecides: false }))}><option value="agent">{t('Agent decides')}</option><option value="ask">{t('Ask me')}</option></select>}
       </SettingRow>
       <SettingRow label={t('Allow bypass-permissions coding sessions')} desc={t('Lets a Bot ask for a session that runs without approval cards.')}>
-        {(id) => <select id={id} data-testid="cc-allow-bypass" value={config.allowBypass ? 'on' : 'off'} onChange={(e) => (e.target.value === 'on'
+        <Switch label={t('Allow bypass-permissions coding sessions')} checked={config.allowBypass === true} onChange={(on) => (on
           ? void loosen(t('Allow bypass-permissions sessions?'), t('A Bot may ask for a session that runs commands and edits without approval cards. The deny list still applies. A turn that read outside content can never ask.'), () => save((c) => ({ ...c, allowBypass: true })))
-          : void save((c) => ({ ...c, allowBypass: false })))}><option value="off">{t('Off (default)')}</option><option value="on">{t('On')}</option></select>}
+          : void save((c) => ({ ...c, allowBypass: false })))} />
       </SettingRow>
       {error && <Banner kind="error">{error}</Banner>}
     </>
@@ -146,10 +146,10 @@ export function EngineSetupList({ config, save, error }: { config: CodeConfig; s
       <SettingRow label={t('Session terminal')} desc={terminal.hint}>
         {(id) => <select id={id} value={terminal.value} onChange={(e) => void save((c) => ({ ...c, interactive: e.target.value === 'live' }))}>{SESSION_TERMINALS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
       </SettingRow>
-      <SettingRow label={t('Codex tools')} desc={t('Your own Codex plugins are not covered by approval cards.')}>
+      <SettingRow label={t('Codex tools')} desc={config.codexGlobalSetup ? t('Your own Codex plugins are not covered by approval cards.') : t('No plugins, apps or MCP servers: approval cards do not cover them.')}>
         {(id) => <select id={id} value={config.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => (e.target.value === 'global'
           ? void loosen(t('Use your own Codex setup?'), t('Your Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards.'), () => save((c) => ({ ...c, codexGlobalSetup: true })))
-          : void save((c) => ({ ...c, codexGlobalSetup: false })))}><option value="own">{t('Tabs only (no plugins, apps or MCP servers)')}</option><option value="global">{t('Use my global Codex setup')}</option></select>}
+          : void save((c) => ({ ...c, codexGlobalSetup: false })))}><option value="own">{t('Tabs only')}</option><option value="global">{t('Use my global Codex setup')}</option></select>}
       </SettingRow>
       <SettingRow label={t('Claude CLI path')} desc={t('Set only if Tabs cannot find Claude Code.')}>
         {(id) => <SavedText id={id} className="mono" value={config.cliPath ?? ''} placeholder={t('Auto-detect')} onSave={(v) => void save(withText('cliPath', v))} />}

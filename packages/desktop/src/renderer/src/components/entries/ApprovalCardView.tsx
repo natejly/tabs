@@ -16,7 +16,7 @@ import type { ReviewProps } from '../../widgets/kit'
 import { openItem, type OpenItem } from '../../lib/stage'
 import { Icon } from '../icons'
 import { Collapse } from './Collapse'
-import { PresentationView, TechnicalDetails } from './PresentationView'
+import { PresentationView, PresWarning, TechnicalDetails } from './PresentationView'
 import { elideUrls } from '../../lib/elideUrl'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { botStyleOf } from '../../lib/botColor'
@@ -67,7 +67,7 @@ function ApprovalDetails({ children, startOpen = false }: { children: ReactNode;
   const id = useId()
   return (
     <div className={`approval-details${open ? ' open' : ''}`}>
-      <button type="button" className="approval-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{t('Details')}</button>
+      <button type="button" className="approval-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{t('Details')}<span className={`chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={12} /></span></button>
       <Collapse open={open} lazy id={id}><div className="approval-details-body">{children}</div></Collapse>
     </div>
   )
@@ -297,7 +297,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   // The Details disclosure opens only onto something the card does not already show above it.
   const previewField = pres?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
   const detailText = (approval.detail ?? '').trim()
-  const presExtra = !!pres && !!(pres.items?.length || pres.warning || pres.fields?.some((f) => f !== previewField))
+  const presExtra = !!pres && !!(pres.items?.length || pres.fields?.some((f) => f !== previewField))
   const detailExtra = !!detailText && !(preview ? preview.text.includes(detailText) || detailText.includes(preview.text.trim()) : oneLine.includes(detailText))
   const showDetails = hasDetails || !!approval.intent || presExtra || (pres ? dev && detailExtra : detailExtra)
 
@@ -441,6 +441,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       {compact ? (
         <>
           {oneLine && !toolOnly && !repeatsTitle(oneLine, title) && !(preview && repeatsPreview(oneLine, preview.text)) && <div className="approval-sub approval-one" title={oneLine}>{elideUrls(oneLine, 72)}</div>}
+          {pres?.warning && <PresWarning text={pres.warning} />}
           {(approval.context || approval.open || engineWho) && (
             <div className="approval-context">
               {(approval.context || engineWho) && <span className="approval-context-text truncate" title={context}>{context}</span>}
@@ -451,7 +452,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           {showDetails && (
             <ApprovalDetails startOpen={detailsOpen}>
               {approval.intent && <div className="approval-intent">{approval.intent}</div>}
-              {pres ? <PresentationView p={pres} agents={agents} /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
+              {pres ? <PresentationView p={{ ...pres, warning: undefined }} agents={agents} inDetails /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
               {pres && dev && approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
               {approval.history?.length ? <div className="approval-hint">{t('{length} earlier, each approved by you: {v1}', { length: approval.history.length, v1: approval.history.join(', ') })}</div> : null}
               {approval.autoReason && <div className="approval-hint">{t('Auto: {autoReason}', { autoReason: approval.autoReason })}</div>}
@@ -463,6 +464,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       ) : Review && approval.review ? (
         <>
           <div className="approval-sub">{plainAct(pres?.summary || approval.summary, approval.command ?? approval.detail)}</div>
+          {pres?.warning && <PresWarning text={pres.warning} />}
           <Review data={approval.review.data} pending={pending} onEdits={onEdits} />
         </>
       ) : pres ? <PresentationView p={pres} agents={agents} /> : (
@@ -483,7 +485,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       )}
       {/* One quiet line, not tucked in the disclosure: why this card asked (outside content, Auto check down, ...). */}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
-      {pending && !request && <div className="approval-hint">{rich('From the message box: Tab or <k>{keys}</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> }, { keys: isMac() ? '⇧⌘A' : 'Ctrl+Shift+A' })}</div>}
+      {pending && !request && <div className="sr-only">{rich('From the message box: Tab or <k>{keys}</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> }, { keys: isMac() ? '⇧⌘A' : 'Ctrl+Shift+A' })}</div>}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">{t('Expires in {v0}', { v0: formatCountdown(Math.max(0, remaining)) })}</div>

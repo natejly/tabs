@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { CodeSession } from '@boathouse/protocol'
 import { errText } from '../../../api'
@@ -13,6 +13,7 @@ import { t } from '../../../../../shared/i18n'
 type Target = Omit<ReviewItem, 'id' | 'kind' | 'comment'> & { /** `reply` mode: the rest of the reply from the selection's start, what Read from here speaks. */ rest?: string }
 /** `diff`: lines of a changed file (rows carry data-no, their section data-path). `file`: the open file's text, which `path` names. `reply`: any text in the transcript. */
 export type ReviewMode = 'diff' | 'file' | 'reply'
+const EDGE = 12, GAP = 8 // the same room SelectionQuote keeps
 
 const stripRest = ({ rest: _r, ...t }: Target): Omit<Target, 'rest'> => t
 const within = (root: Element, r: Range) => root.contains(r.commonAncestorContainer)
@@ -50,7 +51,7 @@ function resolve(root: HTMLElement, mode: ReviewMode, path: string | undefined, 
 export function ReviewSelection({ root, sid, mode, path, session }: { root: RefObject<HTMLElement | null>; sid: string; mode: ReviewMode; path?: string; /** `reply` mode: the session, for Ask in side chat. */ session?: CodeSession }) {
   const { toast } = useApp()
   const reading = useReadState()
-  const [bar, setBar] = useState<{ x: number; y: number; t: Target } | null>(null)
+  const [bar, setBar] = useState<{ x: number; top: number; bottom: number; t: Target } | null>(null)
   const [note, setNote] = useState<string | null>(null) // null = not writing one
   const writing = useRef(false)
   useEffect(() => () => { if (mode === 'reply' && readState().id === 'selection') stopRead() }, [mode]) // leaving the tab ends the reading
@@ -66,19 +67,28 @@ export function ReviewSelection({ root, sid, mode, path, session }: { root: RefO
       const t = resolve(el, mode, path, s)
       if (!t) return setBar(null)
       const b = s.getRangeAt(0).getBoundingClientRect()
-      setBar((cur) => (cur && cur.t.excerpt === t.excerpt && cur.t.start === t.start && cur.t.path === t.path ? cur : { x: b.left + b.width / 2, y: b.top, t }))
+      setBar((cur) => (cur && cur.t.excerpt === t.excerpt && cur.t.start === t.start && cur.t.path === t.path ? cur : { x: b.left + b.width / 2, top: b.top, bottom: b.bottom, t }))
     }
     const unCite = mode === 'reply' ? on('cite-selection', (d) => { const g = d as { done?: boolean } | undefined; const b = barRef.current; if (!g || g.done || !b || writing.current) return; addReview(sid, { kind: 'quote', ...stripRest(b.t) }); window.getSelection()?.removeAllRanges(); setBar(null); g.done = true }) : undefined // the chat.citeSelection key
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     document.addEventListener('selectionchange', change); document.addEventListener('keydown', key)
     return () => { unCite?.(); document.removeEventListener('selectionchange', change); document.removeEventListener('keydown', key) }
   }, [root, mode, path, sid])
+  const box = useRef<HTMLDivElement>(null)
+  // Above the lines, below them when there is no room, never out of the window; measured again when Comment makes it larger.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || !bar) return
+    const w = el.offsetWidth, h = el.offsetHeight, above = bar.top - h - GAP
+    el.style.left = `${Math.max(EDGE, Math.min(bar.x - w / 2, window.innerWidth - w - EDGE))}px`
+    el.style.top = `${Math.max(EDGE, Math.min(above >= EDGE ? above : bar.bottom + GAP, window.innerHeight - h - EDGE))}px`
+  }, [bar, note === null])
   if (!bar) return null
   const done = () => { window.getSelection()?.removeAllRanges(); setBar(null); setNote(null) }
   const add = (kind: ReviewItem['kind'], comment?: string) => { addReview(sid, { kind, ...stripRest(bar.t), ...(comment ? { comment } : {}) }); done() }
   const sendable = note !== null && note.trim().length > 0
   return createPortal(
-    <div className="selection-quote rc-bar" role="toolbar" aria-label={t('Review selection')} style={{ left: bar.x, top: Math.max(8, bar.y - (note === null ? 38 : 130)) }} onMouseDown={(e) => { if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault() }}>
+    <div ref={box} className="selection-quote rc-bar" role="toolbar" aria-label={t('Review selection')} onMouseDown={(e) => { if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault() }}>
       {note === null ? <>
         <Button size="sm" variant="ghost" onClick={() => add('quote')}>{mode === 'reply' ? t('Cite') : t('Quote')}</Button>
         {mode !== 'reply' && <Button size="sm" variant="ghost" onClick={() => setNote('')}>{t('Comment')}</Button>}

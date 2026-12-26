@@ -3,11 +3,11 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
-import { Field, Segmented, Switch, Button } from '../ui'
+import { Field, Segmented, Select, Switch, Button } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
-import { t, localeTag } from '../../../shared/i18n'
+import { t, tn, localeTag } from '../../../shared/i18n'
 
 /** The global values as one object (the server keeps three of them under `loop`). */
 export const resolvedGlobal = (s: Settings): ResolvedContext => ({ ...s.context, toolSearch: s.loop.toolSearch, spillChars: s.loop.spillChars, compaction: s.loop.compaction })
@@ -101,8 +101,9 @@ export function ContextPreview({ agentId, value, tagged }: { agentId: string; va
 
 /** Dev mode › Context: how much memory, files and tools go into every prompt, with a live size preview. */
 export function ContextPage({ save }: { save: Save }) {
-  const { settings, agents, refreshAgents } = useApp()
+  const { settings, agents, refreshAgents, setEditor } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
+  const own = bots.filter((a) => Object.keys(a.context ?? {}).length > 0), rest = bots.filter((a) => !own.includes(a))
   const [botId, setBotId] = useState(bots.find((a) => a.isMain)?.id ?? bots[0]?.id ?? '')
   const [err, setErr] = useState<string | null>(null)
   const global = resolvedGlobal(settings)
@@ -122,24 +123,14 @@ export function ContextPage({ save }: { save: Save }) {
         </>
       )}
       {err && <div className="error-text" role="alert">{err}</div>}
-      <div className="stack gap" data-setting="context.overrides">
-        <span className="item-title">{t('Per-Bot overrides')}</span>
-        <table className="table">
-          <thead><tr><th>{t('Bot')}</th><th>{t('Context')}</th><th /></tr></thead>
-          <tbody>
-            {bots.map((a) => {
-              const n = Object.keys(a.context ?? {}).length
-              return (
-                <tr key={a.id}>
-                  <td>{a.name}</td>
-                  <td>{n ? `${n} custom setting${n === 1 ? '' : 's'}` : t('Uses the settings above')}</td>
-                  <td>{n > 0 && <Button onClick={() => reset(a.id)} variant="ghost" size="sm">{t('Reset')}</Button>}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+      <SettingRow setting="context.overrides" label={t('Per-Bot overrides')} desc={own.length ? t('Every other Bot uses the settings above.') : t('Every Bot uses the settings above.')}>
+        {rest.length > 0 && <Select label={t('Add a Bot')} placeholder={t('Add a Bot')} value="" options={rest.map((a) => ({ value: a.id, label: a.name }))} onChange={(id) => setEditor({ agent: rest.find((a) => a.id === id)!, tab: 'context' })} />}
+      </SettingRow>
+      {own.map((a) => (
+        <SettingRow key={a.id} label={a.name} desc={tn(Object.keys(a.context!).length, '{n} custom setting', '{n} custom settings')}>
+          <Button onClick={() => reset(a.id)} variant="ghost" size="sm" aria-label={t('Reset {name}', { name: a.name })}>{t('Reset')}</Button>
+        </SettingRow>
+      ))}
     </Sec>
   )
 }

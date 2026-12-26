@@ -13,7 +13,7 @@ export function CodingPage({ children }: { children?: ReactNode }) {
       <CodingSettings />
       <CliUpdates />
       <MoreBlocks>
-        <CodingMore engines={<div className="stack provider-routes"><PluginSettings place="coding-more" /></div>} linked={<div className="stack provider-routes"><PluginSettings place="coding-linked" /></div>}>{children}</CodingMore>
+        <CodingMore engines={<div className="stack provider-routes"><PluginSettings place="coding-more" /></div>} linked={<PluginSettings place="coding-linked" />}>{children}</CodingMore>
       </MoreBlocks>
     </>
   )

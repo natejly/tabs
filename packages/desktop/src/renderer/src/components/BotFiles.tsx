@@ -174,13 +174,13 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
     <div className={`stack gap${over === '' ? ' drop-over' : ''}`}
       onDragOver={(e) => dragOver(e, '')} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
       {!viewOnly && <span className="hint">{t('Always available to {forWhom}.', { forWhom })}</span>}
-      <div className="row gap ftree-bar">
+      {!(viewOnly && !showTrash && !files?.length && !trash?.length) && <div className="row gap ftree-bar">
         {!viewOnly && canReveal() && !showTrash && <Tip label={t('Show the folder in Finder')}><Button type="button" onClick={() => void reveal()} size="sm">{t('Reveal in Finder')}</Button></Tip>}
         {!viewOnly && !showTrash && <Button type="button" onClick={() => setNaming('')} size="sm">{t('New folder')}</Button>}
         {!viewOnly && !showTrash && <Button type="button" onClick={() => pick.current?.click()} size="sm">{t('Upload')}</Button>}
         {!hideTrash && <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? t('Files') : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>}
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
-      </div>
+      </div>}
       {dirMenu && <ContextMenu x={dirMenu.x} y={dirMenu.y} items={[{ label: t('Move to Trash'), icon: 'trash', danger: true, onSelect: () => wantTrashDir(dirMenu.n) }]} onClose={() => setDirMenu(null)} />}
       {askDir && (
         <Modal size="sm" title={`Move '${askDir.name}' and its ${askDir.count} item${askDir.count === 1 ? '' : 's'} to Trash?`} onClose={() => setAskDir(null)} footer={<>
@@ -198,7 +198,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            viewOnly ? <p className="hint">{t('No files yet. Drop one here or press Upload.')}</p> : <EmptyState title={t('No files yet')} desc={t('Upload or drop a file here.')} />
+            viewOnly ? <p className="hint">{t('No files yet. Drop one here.')}</p> : <EmptyState title={t('No files yet')} desc={t('Upload or drop a file here.')} />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}

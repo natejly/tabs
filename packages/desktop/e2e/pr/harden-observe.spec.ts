@@ -24,7 +24,7 @@ test('Dev mode shows a Raw health page with stats and recent errors; plain mode 
     await expect(page.getByText('Failed background wakes')).toBeVisible()
     await expect(page.getByText('Crashes', { exact: true })).toBeVisible()
     await expect(page.getByText('Reconnects since start')).toBeVisible()
-    await expect(page.locator('.list-item').filter({ hasText: msg })).toContainText('loud', { timeout: 15_000 }) // a renderer crash is loud on the renderer surface
+    await expect(page.getByRole('region', { name: 'Recent errors' }).locator('.stack').filter({ hasText: msg })).toContainText('Shown to you', { timeout: 15_000 }) // a renderer crash is shown on the renderer surface
     await expect(page.getByRole('region', { name: 'Health, last 24 hours' }).getByRole('button', { name: 'Refresh' })).toBeVisible() // Processes has a Refresh too
   } finally { await page.evaluate(() => window.desktop.setDevMode(false)) }
 })

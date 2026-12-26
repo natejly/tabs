@@ -1,4 +1,5 @@
 import type { DisplayResponse } from '@boathouse/protocol'
+import { t } from '../../../../shared/i18n'
 
 /** The Screen card's logic, kept free of React and noVNC so it can be tested. */
 
@@ -47,9 +48,9 @@ const takeover = new Set<string>()
 /** The handoff card asked this Bot's screen to be taken. The Screen card consumes it when it mounts. */
 export function requestTakeover(id: string): void { if (id) takeover.add(id) }
 const granted = new Set<string>()
-/** The owner clicked Open screen / Take control on a handoff card: show this Bot's Screen view even without a computer yet (a handoff can start one). */
+/** The owner clicked Open screen / Take over on a handoff card: show this Bot's Screen view even without a computer yet (a handoff can start one). */
 export function grantScreen(id: string): void { if (id) granted.add(id) }
-/** The Screen card shows (watch, take control) whenever the Bot has a computer, in any mode; a handoff click or Dev mode shows it regardless. */
+/** The Screen card shows (watch, take over) whenever the Bot has a computer, in any mode; a handoff click or Dev mode shows it regardless. */
 export const screenShown = (devMode: boolean, id: string, hasComputer = false): boolean => devMode || hasComputer || granted.has(id)
 export function consumeTakeover(id: string): boolean { return takeover.delete(id) }
 
@@ -78,10 +79,10 @@ export const displayWsUrl = (serverUrl: string, agentId: string): string => wsUr
 export const bearerProtocol = (token: string): string => `bearer.${token}`
 
 // ---- what to show ----
-export interface ScreenView { badge: { text: string; tone: 'ok' | 'warn' | '' }; placeholder?: string; canWake: boolean; live: boolean }
-export function screenView(d: DisplayResponse | null, conn: Conn): ScreenView {
+export interface ScreenView { /** Missing when the frame's own words say it all. */ badge?: { text: string; tone: 'ok' | 'warn' | '' }; placeholder?: string; canWake: boolean; live: boolean }
+export function screenView(d: DisplayResponse | null, conn: Conn, botName = 'The Bot'): ScreenView {
   if (!d) return { badge: { text: 'Starting', tone: '' }, placeholder: 'Checking the screen…', canWake: false, live: false }
-  if (d.display === 'unavailable') return { badge: { text: 'No display image', tone: 'warn' }, placeholder: d.imageHint ?? 'Build the display image: pnpm box:build', canWake: false, live: false }
+  if (d.display === 'unavailable') return { placeholder: d.state === 'unavailable' && d.imageHint ? d.imageHint : t('The screen is not set up yet. {name} can still use the computer without it.', { name: botName }), canWake: false, live: false }
   if (conn === 'live') return { badge: { text: 'Live', tone: 'ok' }, canWake: false, live: true }
   if (conn === 'connecting') return { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
   if (conn === 'retrying') return { badge: { text: 'Starting', tone: 'warn' }, placeholder: 'Reconnecting…', canWake: false, live: false }

@@ -92,7 +92,7 @@ export function Select({ value, options, onChange, label, disabled, invalid, id,
         <span className="ui-field-chev" aria-hidden="true"><Icon name="chevron" size={16} /></span>
       </button>
       {open && (
-        <Popover anchor={btn} onClose={() => setOpen(false)} role="listbox" label={label} id={`${lid}-list`} sameWidth takeFocus={false} className="ui-menu ui-listbox">
+        <Popover anchor={btn} onClose={() => setOpen(false)} role="listbox" label={label} id={`${lid}-list`} sameWidth maxHeight={280} takeFocus={false} className="ui-menu ui-listbox">
           <Options id={`${lid}-list`} opts={opts} active={active} value={value} onPick={pick} onHover={setActive} />
         </Popover>
       )}
@@ -101,7 +101,7 @@ export function Select({ value, options, onChange, label, disabled, invalid, id,
 }
 
 /**
- * Searchable pick-one for 9 or more options or a long list: a 32px input that filters as you type. Up and Down move, Enter picks, Escape closes. The value can only ever be one of `options`, never free text;
+ * Searchable pick-one for 9 or more options or a long list: a 32px input that filters as you type. It opens on a click, Down or typing, never on focus alone; Up and Down move, Enter picks, Escape closes. The value can only ever be one of `options`, never free text;
  * a stored value outside them shows as "Unknown (value)".
  * @example
  * <Combobox label="Timezone" value={tz} options={zones} onChange={setTz} />
@@ -114,6 +114,7 @@ export function Combobox({ value, options, onChange, label, disabled, invalid, i
   const [active, setActive] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const known = opts.find((o) => o.value === value)
+  const text = known ? known.label : value ? unknownLabel(value) : ''
   const needle = q.trim()
   const shownOpts = needle ? opts.filter((o) => typeaheadPrefixMatch(o.label, needle) || o.label.toLowerCase().includes(needle.toLowerCase())) : opts
   const skip = (i: number) => !!shownOpts[i]?.disabled
@@ -134,13 +135,13 @@ export function Combobox({ value, options, onChange, label, disabled, invalid, i
       <input
         ref={input} id={lid} role="combobox" className="ui-field ui-input" aria-label={label} aria-expanded={open} aria-controls={open ? `${lid}-list` : undefined} aria-autocomplete="list" aria-haspopup="listbox"
         aria-activedescendant={open && shownOpts.length ? `${lid}-list-o${active}` : undefined} aria-invalid={invalid || (!known && !!value) || undefined} disabled={disabled} autoComplete="off" spellCheck={false} data-setting={setting}
-        value={open ? q : known ? known.label : value ? unknownLabel(value) : ''} placeholder={open ? (known ? known.label : t('Search…')) : placeholder}
-        onFocus={() => { setQ(''); start(); setOpen(true) }} onBlur={close}
-        onChange={(e) => { setQ(e.target.value); setActive(0); setOpen(true) }} onKeyDown={key}
+        value={open ? q : text} placeholder={open ? (known ? known.label : t('Search…')) : placeholder}
+        onClick={() => { if (!open) { start(); setOpen(true) } }} onBlur={close}
+        onChange={(e) => { setQ(open ? e.target.value : e.target.value.replace(text, '')); setActive(0); setOpen(true) }} onKeyDown={key} // typed next to the value it showed while closed: search for the new letters alone
       />
       <span className="ui-field-chev" aria-hidden="true"><Icon name="chevron" size={16} /></span>
       {open && (
-        <Popover anchor={input} onClose={close} role="listbox" label={label} id={`${lid}-list`} sameWidth takeFocus={false} className="ui-menu ui-listbox">
+        <Popover anchor={input} onClose={close} role="listbox" label={label} id={`${lid}-list`} sameWidth maxHeight={280} takeFocus={false} className="ui-menu ui-listbox">
           <Options id={`${lid}-list`} opts={shownOpts} active={active} value={value} onPick={pick} onHover={setActive} />
         </Popover>
       )}

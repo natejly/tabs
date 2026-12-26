@@ -20,6 +20,9 @@ import { t } from '../../../shared/i18n'
 const MODE_LABEL = Object.fromEntries(AUTONOMY.map((m) => [m.id, m.label])) as Record<Mode, string>
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
+/** Room kept for Secrets (none saved yet) and Backups (off) while they load, so what is below does not jump. */
+const VAULT_H = 177, BACKUP_H = 105
+
 function LocalExecution() {
   const [local, setLocal] = useState<PermissionLevel | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -34,7 +37,7 @@ function LocalExecution() {
   }
   return (
     <>
-      <SettingRow setting="health.local-exec" label={t('Commands on this computer')} desc={t('Whether Bots may run commands on this computer.')}>
+      <SettingRow setting="health.local-exec" label={t('Commands on this computer')} desc={t('The most this computer allows, whatever the levels below say.')}>
         {(id) => (
           <>
             <select
@@ -133,8 +136,8 @@ export function SafetyPage({ save }: { save: Save }) {
         <TrustedDomains save={save} />
       </Sec>
       <Sec title={t('Your data')}>
-        <AppViewBlock id="vault" />
-        <AppViewBlock id="backup" />
+        <AppViewBlock id="vault" height={VAULT_H} />
+        <AppViewBlock id="backup" height={BACKUP_H} />
       </Sec>
       <MoreBlocks key={custom ? 'custom' : 'level'} defaultOpen={custom}>
         <SecretProviders />
@@ -151,13 +154,13 @@ export function ApprovalTuning({ save }: { save: Save }) {
   return (
     <>
       <Sec title={t('Approvals by area')}>
+        <LocalExecution />
         <ApprovalSection save={save} />
         {settings.autonomyOverride && (
           <SettingRow setting="autonomy.override" label={t('Custom settings')} desc={t('Turn off to return to the level.')}>
             <Switch checked label={t('Custom settings')} onChange={(v) => save({ autonomyOverride: v })} />
           </SettingRow>
         )}
-        <LocalExecution />
       </Sec>
       <Sec title={t('Your rules')}>
         <p className="hint">{t('Checked whenever Tabs decides whether to ask you. A Bot set to run everything without asking skips them.')}</p>
@@ -192,11 +195,13 @@ function TrustedDomains({ save }: { save: Save }) {
 
 function ApprovalSection({ save }: { save: Save }) {
   const { settings } = useApp()
+  // An area is changed when it differs from the chosen level; with no custom areas there is nothing to reset.
+  const level = settings.autonomyOverride ? { approvalModes: autonomyPatch(settings.autonomy).approvalModes } : settings
   return (
     <>
       <p className="hint">{t('How each kind of action is handled. Changing one by hand makes the level Custom.')}</p>
       {SURFACES.map((s: Surface) => (
-        <SettingRow key={s} setting={`autonomy.mode.${s}`} label={s === 'box_shell' ? t('Run a command on the Bot\'s computer') : SURFACE_TITLES[s]}>
+        <SettingRow key={s} setting={`autonomy.mode.${s}`} defaults={level} label={s === 'box_shell' ? t('Run a command on the Bot\'s computer') : SURFACE_TITLES[s]}>
           {(id) => (
             <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ autonomyOverride: true, approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
               {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>{t('Unknown ({v0})', { v0: settings.approvalModes[s] })}</option>}

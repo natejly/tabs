@@ -4,6 +4,7 @@ import { errText } from '../../api'
 import { formatRelative } from '../../lib/format'
 import { askConfirm, Banner, Button, Field } from '../../ui'
 import { startMachines } from '../../lib/startCoding'
+import { Sec } from '../../pages/common'
 import { peersApi } from './api'
 import { rich } from '../../lib/i18nRich'
 import { t } from '../../../../shared/i18n'
@@ -31,8 +32,7 @@ export function PeersSettings() {
     try { await peersApi.unlink(p.id); await load(); void startMachines.revalidate() } catch (e) { setErr(errText(e)) }
   }
   return (
-    <div className="card" role="group" aria-label={t('Linked servers')} data-testid="peers-settings">
-      <h3>{t('Linked servers')}</h3>
+    <Sec title={t('Linked servers')}>
       <p className="hint">{rich('Sessions on a linked computer keep running while this one is closed. On it, run <c>pnpm pair --owner --code-only</c> and enter the code here. Revoke it there under {serving}.', { c: (x) => <code className="mono">{x}</code> }, { serving: SETTINGS_PATHS.devices })}</p>
       {peers?.map((p) => (
         <div key={p.id} className="row gap" data-testid="peer-row">
@@ -45,6 +45,6 @@ export function PeersSettings() {
       <Field label={t('Pairing code')}>{(id) => <input id={id} className="mono" inputMode="numeric" value={code} maxLength={8} onChange={(e) => setCode(e.target.value)} />}</Field>
       <div><Button disabled={busy || !url.trim() || code.trim().length < 6} loading={busy} onClick={() => void link()}>{t('Link server')}</Button></div>
       {err && <Banner kind="error">{err}</Banner>}
-    </div>
+    </Sec>
   )
 }

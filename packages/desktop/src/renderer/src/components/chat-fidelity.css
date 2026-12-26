@@ -81,6 +81,11 @@
 
 /* ---- jump-to-latest sits on the column's right edge (F20), not the pane edge ---- */
 
+/* ---- loading: the shape of a talk, and only when the wait is long enough to notice ---- */
+.chat-loading { display: flex; flex-direction: column; gap: var(--chat-gap); animation: fade var(--dur-enter) var(--ease-out) 300ms backwards; }
+.chat-loading > span { width: 60%; height: 38px; border-radius: var(--gr-bubble, 16px); background: var(--surface); }
+.chat-loading > span + span { align-self: flex-end; width: 35%; }
+
 /* ---- slash menu (F22): 32px rows, 360px wide ---- */
 .slash-opts > [role='option'] { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }
 

@@ -59,6 +59,7 @@ export function mdPlainLines(text: string): { text: string; heading: boolean }[]
   return out
 }
 
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 /** A mini first page on a paper card, always 4:3 like the Library cards (so nothing is left empty or split by a rule): a table for CSV, light markdown for .md, monospace for everything else. Faded only when clipped. The name is the tile caption's job. */
 export function textSvg(title: string, text: string, ext = extOf(title)): string {
   const W = 256, H = 192
@@ -70,9 +71,9 @@ export function textSvg(title: string, text: string, ext = extOf(title)): string
   const rows = all.slice(0, max), clipped = all.length > max
   let body = ''
   if (csv) {
-    const cells = rows.map((r) => r.split(ext === 'tsv' ? '  ' : ',').slice(0, 4))
+    const cells = rows.map((r) => r.split(ext === 'tsv' ? '  ' : ',').slice(0, 3)) // three columns: a fourth leaves too little to read in each
     const w = (W - 24) / Math.max(1, ...cells.map((c) => c.length))
-    body = cells.map((r, y) => `<rect x="12" y="${12 + y * lh}" width="${W - 24}" height="${lh}" fill="${y === 0 ? '#efebe0' : 'none'}" stroke="#e2ded4"/>` + r.map((c, x) => `<text x="${17 + x * w}" y="${27 + y * lh}" font-size="10.5" fill="#444"${y === 0 ? ' font-weight="700"' : ''} xml:space="preserve">${esc(c.trim().slice(0, Math.floor(w / 6)))}</text>`).join('')).join('')
+    body = cells.map((r, y) => `<rect x="12" y="${12 + y * lh}" width="${W - 24}" height="${lh}" fill="${y === 0 ? '#efebe0' : 'none'}" stroke="#e2ded4"/>` + r.map((c, x) => `<text x="${17 + x * w}" y="${27 + y * lh}" font-size="10.5" fill="#444"${y === 0 ? ' font-weight="700"' : ''} xml:space="preserve">${esc(cut(c.trim(), Math.floor((w - 8) / 6.3)))}</text>`).join('')).join('')
   } else if (md) {
     body = md.slice(0, max).map((l, i) => `<text x="14" y="${28 + i * lh}" font-family="-apple-system,Helvetica,sans-serif" font-size="${l.heading ? 13 : 10.5}" fill="${l.heading ? '#222' : '#555'}"${l.heading ? ' font-weight="700"' : ''} xml:space="preserve">${esc(l.text.slice(0, 38))}</text>`).join('')
   } else body = rows.map((l, i) => `<text x="14" y="${28 + i * lh}" font-size="10" fill="#555" xml:space="preserve">${esc(l.slice(0, 34))}</text>`).join('')
@@ -177,8 +178,8 @@ export function createThumbs(o: { dir: string; cap: number; render: Render; limi
 const cache = new CtxWeakMap<ReturnType<typeof createThumbs>>()
 export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: (s) => renderThumb(s) })); return t }
 
-/** The cache key of a file's thumbnail. HTML files have their own prefix: PNGs Quick Look drew for them before it was taken off that path are never served. */
-export const fileThumbKey = (f: { id: string; name: string; version: number; blobId?: string }): string => `${/\.html?$/i.test(f.name) ? 'file4' : 'file3'}-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`
+/** The cache key of a file's thumbnail. HTML and table files have their own prefix: pictures cached before their drawing changed are never served. */
+export const fileThumbKey = (f: { id: string; name: string; version: number; blobId?: string }): string => `${/\.(html?|csv|tsv)$/i.test(f.name) ? 'file4' : 'file3'}-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`
 
 type Item = { key: string; src: () => Src | undefined }
 /** The thing to render for a file, canvas or doc id; undefined when it is gone or cannot be drawn. */

@@ -5,7 +5,7 @@ export function Card({ icon, title, desc, pill, tone, sub, badge, tag, onClick, 
   const card = (
     <button type="button" className="card interactive app-card" onClick={onClick}>
       <span className="row gap">{icon}<span className="grow stack app-card-text"><strong className="truncate">{title}</strong><span className="hint app-desc">{desc}</span></span></span>
-      <span className="row gap wrap">{pill && <span className={`badge ${tone}`}>{pill}</span>}{tag && <span className="badge">{tag}</span>}{badge && <span className="badge">{badge}</span>}{sub && <span className="hint truncate">{sub}</span>}</span>
+      {(pill || tag || badge || sub) && <span className="row gap wrap">{pill && <span className={`badge ${tone}`}>{pill}</span>}{tag && <span className="badge">{tag}</span>}{badge && <span className="badge">{badge}</span>}{sub && <span className="hint truncate">{sub}</span>}</span>}
     </button>
   )
   return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card

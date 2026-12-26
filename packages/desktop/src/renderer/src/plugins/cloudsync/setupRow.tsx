@@ -7,12 +7,12 @@ import { Setup } from './CloudSyncView'
 
 const cloud = createShared(cloudApi.get)
 
-function Body({ onDone }: { onDone(): void }) {
+function Body({ onDone, onLeave }: { onDone(): void; onLeave?(): void }) {
   const { data: st, error } = cloud.use()
   return (
     <div className="sec-body">
       {error && <Banner kind="error" onRetry={() => void cloud.refresh()}>{error}</Banner>}
-      {st ? st.connected ? <p className="sec-ok" role="status">{t('Connected')}</p> : <Setup st={st} onState={() => void cloud.refresh()} /> : !error && <Spinner label={t('Loading…')} />}
+      {st ? st.connected ? <p className="sec-ok" role="status">{t('Connected')}</p> : <Setup st={st} onState={() => void cloud.refresh()} onLeave={onLeave} /> : !error && <Spinner label={t('Loading…')} />}
       <div className="sec-actions"><Button size="sm" variant={st?.connected ? 'primary' : 'secondary'} onClick={onDone}>{st?.connected ? t('Done') : t('Later')}</Button></div>
     </div>
   )

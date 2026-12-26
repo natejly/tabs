@@ -73,7 +73,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New Bot', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.locator('textarea').fill('Keep my inbox tidy and manage my calendar')
   await dlg.getByRole('button', { name: 'Continue' }).click()

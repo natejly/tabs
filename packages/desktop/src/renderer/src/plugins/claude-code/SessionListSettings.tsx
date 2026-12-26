@@ -15,7 +15,7 @@ export function SessionListSettings() {
   const putKeep = (v: boolean) => { setKeep(v); save(api.patchSettings(schemaPatch('claude-code', 'autoSettleKeepPrs', v)).then(() => {}, (e) => { setKeep(!v); throw e })) }
   const save = (p: Promise<void>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
   return (
-    <div data-testid="session-list-settings" style={{ display: 'contents' }}>
+    <>
       <SettingRow setting="coding.project-grouping" label={t('Group checkouts')} desc={t('Which checkouts show as one project.')}>
         <Select label={t('Group checkouts')} value={prefs.projectGrouping} options={[{ value: 'repository', label: t('By repository') }, { value: 'path', label: t('By repository path') }, { value: 'separate', label: t('Keep separate') }]} onChange={(v) => save(set('projectGrouping', v as typeof prefs.projectGrouping))} />
       </SettingRow>
@@ -35,6 +35,6 @@ export function SessionListSettings() {
         <input aria-label={t('Tags to hide')} className="grow" placeholder={t('wip, later')} disabled={!prefs.hideTaggedThreads} defaultValue={prefs.hiddenThreadTags} key={prefs.hiddenThreadTags} onBlur={(e) => { const v = e.currentTarget.value; if (v !== prefs.hiddenThreadTags) save(set('hiddenThreadTags', v)) }} />
       </SettingRow>
       {err && <Banner kind="error">{err}</Banner>}
-    </div>
+    </>
   )
 }
