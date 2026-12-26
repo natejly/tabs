@@ -1,4 +1,4 @@
-/** Snooze presets (the thread snooze menu). Stored as the claude-code plugin setting `snoozePresets`: JSON array of specs, '' = the defaults.
+/** Snooze presets. Stored as the claude-code plugin setting `snoozePresets`: JSON array of specs, '' = the defaults.
  *  Spec: `in:<minutes>` or `at:<today|tomorrow|0-6 (Sunday=0)>:<HH:MM>`. */
 export const SNOOZE_FOREVER = 8_640_000_000_000_000
 export const MAX_SNOOZE_PRESETS = 8

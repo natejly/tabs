@@ -8,7 +8,7 @@ import { openCodingAgents, openSettingsPage, PAGE_LABELS } from '../settingsNav'
 const shots = process.env.SETTINGS_SHOTS
 const PAGES = Object.keys(PAGE_LABELS)
 
-test('every Settings page: nav, active state, row style, no horizontal overflow', async ({ page, theme }, info) => {
+test('every Settings page: nav, active state, the row style, no horizontal overflow', async ({ page, theme }, info) => {
   test.setTimeout(180_000)
   await devOn(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()

@@ -57,7 +57,7 @@ export interface Work {
 }
 
 export interface Approval { title: string; command?: string }
-/** One file's net edits over a turn (Claude Code's Changes card, the turn diff summary). */
+/** One file's net edits over a turn (Claude Code's Changes card). */
 export interface FileChange { file: string; add: number; del: number; edits: number; diff: DiffLine[] }
 export interface Changes { files: FileChange[]; add: number; del: number }
 export type Item =

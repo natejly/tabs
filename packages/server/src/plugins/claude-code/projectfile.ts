@@ -9,7 +9,7 @@ import { readRootProjectFile } from './rootfile.js'
 import { CODE_ACTION_ICONS } from '@boathouse/protocol'
 
 /**
- * Project actions: named shell commands from a checked-in `.tabs/project.json`. Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).
+ * Project actions: named shell commands from a checked-in `.tabs/project.json` (or a `t3.json`). Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).
  * Not a terminal: the output lands in the session as a note, so it works headless and outside Dev mode. The file is always read from the owner's checkout (repo.path), never from the task worktree, which the agent writes to.
  * Automatic runs need the per-repo `projectScripts` switch (default off) and an owner-started, untainted session; a manual run is an owner click that names the exact command.
  */

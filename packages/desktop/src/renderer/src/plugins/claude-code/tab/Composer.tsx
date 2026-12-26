@@ -172,7 +172,7 @@ export function CodeComposer({ editLast, history, s, onSend, onGoal, onStop, onE
   const filesHere = useFilesHere(s.machineId) // a folder is added by its path, which means something only where the session runs
   const addFolders = (paths: string[]) => { if (!paths.length) return; if (!filesHere) return att.setNotice('Folders can only be added when the session runs on this computer'); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${folderPathText(paths)} `); area.current?.focus() }
   const { settings } = useApp()
-  // Composer footer: below 620 px the secondary controls fold into a "More composer controls" menu, and the branch strip keeps only the branch.
+  // The composer footer: below 620 px the secondary controls fold into a "More composer controls" menu, and the branch strip keeps only the branch.
   const shell = useRef<HTMLElement>(null)
   const narrow = compactComposer(useWidth(shell))
   const stripOn = contextStripShows(s, settings.keepComposerContext === true)

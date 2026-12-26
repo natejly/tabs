@@ -13,7 +13,7 @@ import { buildRuntime, pack, probe, remoteDaemon, updateRemote, upload, type Bui
 import { exec, Prompts, realRunner, sshError, writeAskpass, type RunOpts, type Runner } from './ssh.js'
 import { keepTunnel, startRelay, type TunnelState } from './tunnel.js'
 
-// SSH-managed environments ("Add environment > SSH"): pick a host by alias, and Tabs copies its daemon runtime there over ssh, starts it, tunnels back to this server and pairs it as a computer.
+// SSH-managed environments: pick a host by alias, and Tabs copies its daemon runtime there over ssh, starts it, tunnels back to this server and pairs it as a computer.
 // Opens a shell on another machine, so it is off until the owner turns it on, and only the owner's own token on this Mac may use it. Built against a fake ssh in tests; not tried against a real host.
 
 const ID = 'sshenv'
@@ -180,7 +180,7 @@ function routes(app: Hono, ctx: Ctx): void {
     if (!st(ctx).prompts.answer(c.req.param('id'), b.value)) throw new HttpError(404, 'That question is no longer waiting')
     return c.json({ ok: true })
   })
-  // Reach a port on the host from this computer (forwarded ports): 127.0.0.1:<free port> here -> 127.0.0.1:<port> there.
+  // Reach a port on the host from this computer: 127.0.0.1:<free port> here -> 127.0.0.1:<port> there.
   app.post('/api/ssh/envs/:id/forwards', async (c) => {
     gate(c)
     const e = find(c.req.param('id'))

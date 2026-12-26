@@ -10,12 +10,12 @@ type Ev = Record<string, unknown>
 const task = (id: string, sub: string, d: string): Ev => ({ kind: 'tool_use', id, name: 'Task', input: { subagent_type: sub, description: d, prompt: `Do: ${d}` } })
 const kid = (id: string, parent: string, sub: string, name: string, input: Record<string, unknown>): Ev[] => [{ kind: 'tool_use', id, name, input, agent: sub, parent }, { kind: 'tool_result', toolUseId: id, tail: '', isError: false }]
 const settled: Ev[] = [
-  { kind: 'note', text: 'Owner: compare how subagents are drawn', from: 'owner', first: true },
+  { kind: 'note', text: 'Owner: compare how Boathouse draws subagents', from: 'owner', first: true },
   { kind: 'text', text: 'I will send three researchers out in parallel.' },
   task('A', 'researcher', 'Research transcript rows'), task('B', 'researcher', 'Research the approval card'), task('C', 'reviewer', 'Review the diff model'),
   ...kid('a1', 'A', 'researcher', 'Read', { file_path: '/repo/TimelineV2EventRow.tsx' }), ...kid('a2', 'A', 'researcher', 'Grep', { pattern: 'SubagentGroup' }),
   ...kid('b1', 'B', 'researcher', 'Read', { file_path: '/repo/prompts.ts' }),
-  { kind: 'tool_result', toolUseId: 'A', tail: 'Stacked avatars show counts.', isError: false },
+  { kind: 'tool_result', toolUseId: 'A', tail: 'Stacked avatars and counts.', isError: false },
   { kind: 'tool_result', toolUseId: 'B', tail: 'The card has no preview for a command.', isError: false },
   { kind: 'tool_result', toolUseId: 'C', tail: 'Model looks right.', isError: false },
   { kind: 'text', text: 'All three are back: the group card is a small view-model change.' },

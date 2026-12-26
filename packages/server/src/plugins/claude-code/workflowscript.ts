@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import type { Rec } from './store.js'
 
-/** The script of a Claude Code workflow (getWorkflowScript): the Workflow call's inline `script`, else the `.js` file Claude Code persisted for it (scriptPath in the call or its result). */
+/** The script of a Claude Code workflow: the Workflow call's inline `script`, else the `.js` file Claude Code persisted for it (scriptPath in the call or its result). */
 const CAP = 256 * 1024
 const row = (ctx: Ctx, sid: string, kind: string, key: string, id: string): Record<string, any> | undefined => {
   const r = ctx.db.prepare(`SELECT data FROM claude_code_events WHERE session_id=? AND data LIKE ? AND data LIKE ? ORDER BY seq DESC LIMIT 1`).get(sid, `%"kind":"${kind}"%`, `%"${key}":${JSON.stringify(id)}%`) as { data: string } | undefined
