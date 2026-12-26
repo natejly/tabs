@@ -17,7 +17,7 @@ async function openAutonomy(page: import('@playwright/test').Page) {
 test('U1: Activity is a Dev-mode section of Settings > Privacy & Approvals (no page of its own, no link to leave for)', async ({ page }) => {
   await openAutonomy(page)
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Bot messages' })).toHaveCount(0) // Activity shows in Dev mode only (270f53d05)
+  await expect(page.getByRole('region', { name: 'Bot messages' })).toHaveCount(0) // Activity shows in Dev mode only (f481520a8)
   await enableDevMode(page)
   await openSettingsPage(page, 'Approvals & privacy')
   await expect(page.getByRole('region', { name: 'Bot messages' })).toBeVisible()

@@ -25,7 +25,7 @@ test('memory settings shows search, source and date; no conflict or summary sect
   await expect(mem.getByText('No match').first()).toBeVisible()
   await expect(row).toHaveCount(0)
 
-  await expect(mem.getByRole('region', { name: 'Conflicts' })).toHaveCount(0) // the Conflicts list was removed from the Memory tab (7db226bb)
+  await expect(mem.getByRole('region', { name: 'Conflicts' })).toHaveCount(0) // the Conflicts list was removed from the Memory tab (157cfcae)
   await expect(mem.getByRole('region', { name: 'Summaries' })).toHaveCount(0)
   await expect(mem.getByText('Keep which?')).toHaveCount(0)
 })

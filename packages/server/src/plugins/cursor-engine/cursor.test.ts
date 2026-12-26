@@ -312,7 +312,7 @@ t('start, message, finish: a card names the limit first, then the agent runs wit
   assert.deepEqual(create.model, { id: 'default' })
   const cfg = JSON.parse(fs.readFileSync(path.join(x.ctx.cfg.dataRoot, 'cursor', 'sessions', id, 'home', '.cursor', 'hooks.json'), 'utf8'))
   assert.equal(cfg.hooks.preToolUse[0].failClosed, true)
-  assert.ok(lines().some((l) => l.send === 'say hello'), 'an owner-started session (origin user) sends the owner\'s words alone: no engine hint (Bot sessions keep it, 18170c505)')
+  assert.ok(lines().some((l) => l.send === 'say hello'), 'an owner-started session (origin user) sends the owner\'s words alone: no engine hint (Bot sessions keep it, 2cffff3b1)')
   assert.ok(!lines().some((l) => typeof l.send === 'string' && l.send.includes(HINT.slice(0, 40))))
 })
 

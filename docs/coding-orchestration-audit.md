@@ -19,7 +19,7 @@ Focused checks also cover checkpoint restoration, project defaults, attachments,
 
 Audited 2026-11-26. Follows `docs/coding-orchestration.md` (2026-11-18).
 
-Source: Tabs at `origin/build` `1a63234ba`. "Confirmed" below means traced in code, not reproduced by running, unless a test is named.
+Source: Tabs at `origin/build` `ebff76741`. "Confirmed" below means traced in code, not reproduced by running, unless a test is named.
 
 ## 1. The Claude adapter in Tabs
 

@@ -1,6 +1,6 @@
 # Voice (archived 2026-11-26)
 
-All voice features were removed from the app. The code is not hidden: it is in git under the tag `archive/voice-2026-11-26` (the `origin/build` commit just before the removal, 92ff361aa).
+All voice features were removed from the app. The code is not hidden: it is in git under the tag `archive/voice-2026-11-26` (the `origin/build` commit just before the removal, 593873cd7).
 
 ## Restore
 

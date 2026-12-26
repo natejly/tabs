@@ -76,7 +76,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await page.keyboard.press(`${MOD}+Shift+BracketRight`)
   const b = await cur()
   expect(b).not.toBe(a)
-  const strip = await page.locator('.top-rail .bs-tab').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId)) // Ctrl+Tab steps through the strip (ab11f51b7); with one web tab or none it falls back to the most recent
+  const strip = await page.locator('.top-rail .bs-tab').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId)) // Ctrl+Tab steps through the strip (298b066ad); with one web tab or none it falls back to the most recent
   await page.keyboard.press('Control+Tab')
   expect(await cur()).toBe(strip.length > 1 ? strip[(strip.indexOf(b!) + 1) % strip.length] : a)
   // Details (the Bot pill's name), Library and Computer (the New tab) are ordinary tabs; the front tab is remembered per Bot.

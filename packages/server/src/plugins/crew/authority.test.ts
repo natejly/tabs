@@ -44,7 +44,7 @@ const plain = (s: S, ...ids: string[]) => { for (const id of ids) s.ctx.agents.u
 const guard = (s: S, ...ids: string[]) => { for (const id of ids) s.ctx.agents.update(id, { approvalModes: { box_shell: 'needs-approval' } }) }
 
 test('authority: a crew turn answering the owner is attended; a turn a crewmate handed over is a colleague request (unattended, expiring)', run(async (s) => {
-  s.ctx.approvals.ttlMs = 60_000 // unattended approvals have no clock by default (394a47c71); this is the documented way to give them one
+  s.ctx.approvals.ttlMs = 60_000 // unattended approvals have no clock by default (70efe5ebb); this is the documented way to give them one
   guard(s, s.b.id, s.c.id)
   // owner tags Ben: his own approval is attended (the owner is right there)
   s.cast.say(s.b.id, { tool: { name: 'box_shell', input: { command: 'ls' } } }, { text: 'listed' })
