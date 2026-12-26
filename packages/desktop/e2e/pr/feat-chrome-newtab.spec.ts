@@ -16,7 +16,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.closeAllConnections(); srv.close() })
 
-const NAMES = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf']
+const NAMES = ['Alpha', 'Bravo', 'Charlie', 'Delta'] // one row, with room for Add
 /** Own shortcuts only: what other specs visited must not change what is on the page. */
 const seedShortcuts = async (page: Page, names = NAMES) => {
   await page.evaluate(([names, base]) => localStorage.setItem('boathouse.ntp', JSON.stringify({ mine: (names as string[]).map((title) => ({ title, url: `${base as string}/${title.toLowerCase()}` })), hidden: [], off: ['sites'] })), [names, base] as const)

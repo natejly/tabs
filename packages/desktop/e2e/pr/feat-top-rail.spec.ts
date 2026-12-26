@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
@@ -6,7 +8,7 @@ import { devOn } from '../devMode'
 
 // The top rail: one 40px row across the window top (pill, Stage tabs, all tabs, Open, layout), no segmented row, panels as tabs, and the layout cycle.
 // Fixture pages only (blank browser pages), mocked model.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
+const SHOTS = process.env.TOP_RAIL_SHOTS ?? join(tmpdir(), 'tabs-top-rail')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 async function newPage(page: Page): Promise<void> {
   const field = page.getByTestId('newtab').getByRole('combobox')
