@@ -12,6 +12,14 @@ export default function Canvas() {
   return <div><BarChart data={[{label:'Jan',value:12},{label:'Feb',value:19},{label:'Mar',value:7}]} /><LineChart series={[{name:'North',data:[{label:'Jan',value:4},{label:'Feb',value:9},{label:'Mar',value:6}]},{name:'South',data:[{label:'Jan',value:8},{label:'Feb',value:3},{label:'Mar',value:11}]}]} /></div>
 }
 `
+// a gap in the data, a gap in a pie, and a series name longer than the card
+const LONG = 'The northern and western territories together with all of their outlying islands '.repeat(3).trim()
+const GAPS_SPEC = `root = Stack([Chart("bar", ["a","b"], [{name:"${LONG}", values:[1,2]}, {name:"South", values:[3,4]}]), Chart("pie", ["Rent","Gap"], [{name:"Spend", values:[1200,null]}])])`
+const GAPS_TSX = `import { BarChart, LineChart } from 'boathouse/canvas'
+export default function Canvas() {
+  return <div><BarChart data={[{label:'Jan',value:12},{label:'Feb',value:null}]} /><LineChart series={[{name:'${LONG}',data:[{label:'Jan',value:4},{label:'Feb',value:null}]}]} /></div>
+}
+`
 const MERMAID = 'Flow:\n\n```mermaid\nflowchart LR\n  A[Draft] --> B[Review] --> C[Approve] --> D[Publish] --> E[Announce] --> F[Archive]\n```\n'
 
 async function start(page: Page, env: { url: string; token: string; fakeScript: string }, boot: () => Promise<void>, name: string) {
@@ -23,6 +31,8 @@ async function start(page: Page, env: { url: string; token: string; fakeScript: 
   const script = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
   script['art-ui'] = { match: 'artifacts widget', tool: 'ui_render', input: { title: 'Sales by region', spec: SPEC, data: DATA } }
   script['art-canvas'] = { match: 'artifacts canvas', tool: 'canvas_create', input: { title: 'Venue numbers', tsx: TSX } }
+  script['art-gaps'] = { match: 'artifacts gaps', tool: 'ui_render', input: { title: 'Gaps', spec: GAPS_SPEC } }
+  script['art-gaps-canvas'] = { match: 'canvas with gaps', tool: 'canvas_create', input: { title: 'Gap canvas', tsx: GAPS_TSX } }
   script['art-diagram'] = { match: 'artifacts diagram', tool: 'none', input: {}, reply: MERMAID }
   writeFileSync(env.fakeScript, JSON.stringify(script))
   const cur = await call('GET', '/api/settings')
@@ -249,4 +259,39 @@ test('a diagram opened larger fits, zooms at the pointer, pans and fits again', 
   await expect.poll(value).toBe(fit)
   await page.keyboard.press('Escape')
   await expect(stage).toHaveCount(0)
+})
+
+/** The tooltip stays inside its chart, and nothing in it runs out of the tooltip. */
+const fits = (chart: import('@playwright/test').Locator, cls: string) => chart.evaluate((f, c) => {
+  const tip = f.querySelector<HTMLElement>(`.${c}-tip`)!, a = f.getBoundingClientRect(), b = tip.getBoundingClientRect()
+  return b.left >= a.left - 1 && b.right <= a.right + 1 && tip.scrollWidth <= tip.clientWidth + 1
+}, cls)
+
+test('gaps in the data and very long names: no made-up zero, nothing spills, a canvas still draws', async ({ page, env, boot }, info) => {
+  const send = await start(page, env, boot, 'Gappy')
+  await send('artifacts gaps')
+  const card = page.locator(`${SHOWN_CHAT} .transcript .gu-card-chat:not([aria-busy])`).first()
+  await expect(card.locator('.gu-chart')).toHaveCount(2, { timeout: 30_000 })
+  await closeStage(page)
+  const [bar, pie] = [card.locator('.gu-chart').nth(0), card.locator('.gu-chart').nth(1)]
+  await bar.focus()
+  await page.keyboard.press('End')
+  await expect(bar.locator('.gu-tip')).toContainText('outlying islands')
+  await expect.poll(() => fits(bar, 'gu')).toBe(true)
+  await shot(page, info, 'long-name')
+  await pie.focus()
+  await page.keyboard.press('End')
+  await expect(pie.locator('.gu-tip')).toHaveText('GapSpendNo data')
+
+  await send('canvas with gaps')
+  const canvas = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
+  await expect(canvas).toBeVisible({ timeout: 30_000 })
+  await closeStage(page)
+  await canvas.scrollIntoViewIfNeeded()
+  const charts = canvas.frameLocator('iframe').locator('.bh-chart')
+  await expect(charts).toHaveCount(2)
+  await charts.nth(0).press('End')
+  await expect(charts.nth(0).locator('.bh-tip')).toHaveText('Feb-')
+  await charts.nth(1).press('Home')
+  await expect.poll(() => fits(charts.nth(1), 'bh')).toBe(true)
 })

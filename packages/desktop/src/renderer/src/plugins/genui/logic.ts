@@ -116,7 +116,9 @@ export function statChange(value: unknown, previous: unknown, unit: unknown): { 
   if (!Number.isFinite(v) || !Number.isFinite(was) || (!points && was === 0)) return null
   const by = Math.round((points ? v - was : ((v - was) / Math.abs(was)) * 100) * 10) / 10
   const n = by.toLocaleString('en-US', { maximumFractionDigits: 1 })
-  return { dir: by > 0 ? 'up' : by < 0 ? 'down' : null, text: `${by > 0 ? '+' : ''}${n}${points ? '' : '%'}`, points }
+  // a move too small to print is still a move, never "No change"
+  const small = by === 0 && v !== was
+  return { dir: v === was ? null : v > was ? 'up' : 'down', text: `${small ? '<0.1' : `${by > 0 ? '+' : ''}${n}`}${points ? '' : '%'}`, points }
 }
 
 // ---- table ----

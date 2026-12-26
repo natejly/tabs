@@ -1741,6 +1741,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .mermaid-img img { max-width: 100%; height: auto; }
 .ui-dialog.lg:has(.panzoom) { width: min(1280px, 100%); }
 .panzoom { position: relative; height: min(70vh, 720px); overflow: hidden; background: var(--bg); border-radius: var(--radius-md); touch-action: none; }
+.panzoom:focus-visible { outline-offset: -3px; } /* the dialog clips anything outside */
 .panzoom img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; }
 .panzoom-pill { position: absolute; right: var(--s-2); bottom: var(--s-2); display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--surface-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
 .panzoom-pct { min-width: 5ch; text-align: center; font-size: var(--t-12); color: var(--text-2); }
