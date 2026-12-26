@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 
-// SSH host discovery (a searchable list discovered from SSH config and known_hosts): concrete Host aliases from ~/.ssh/config (with Include) and plain host names from known_hosts. No wildcards, no hashed entries.
+// SSH host discovery: concrete Host aliases from ~/.ssh/config (with Include) and plain host names from known_hosts. No wildcards, no hashed entries.
 
 export interface SshHost { alias: string; hostName?: string; user?: string; port?: number; source: 'config' | 'known_hosts' }
 export interface Target { host: string; user?: string; port?: number }

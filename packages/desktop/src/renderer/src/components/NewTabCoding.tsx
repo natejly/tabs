@@ -291,7 +291,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const workspace = away ? 'current' : isMulti ? wantWs : effectiveWorkspace(repo, wantWs)
   const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
   const canSwitch = !scratch && !plainOnly && !away && !continuing
-  useEffect(() => { // Mod+Shift+X (mod+shift+x): flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
+  useEffect(() => { // Mod+Shift+X: flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
     const rules = settings.keybindings ?? []
     const onKey = (e: KeyboardEvent): void => {
       if (!canSwitch || chordOf(e, MAC) !== effective(rules).wsmode?.key) return

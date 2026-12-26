@@ -1,8 +1,8 @@
 # Settings: Computer and Vault
 
-Audit of Boathouse Settings, with emphasis on Computer and Vault.
+Audit of Boathouse Settings against a settings brief Nate supplied, with emphasis on Computer and Vault.
 
-## Reference (as supplied)
+## Brief (as supplied)
 
 - Tabs: General, Computer, Vault, Usage & Billing, Updates. You open Settings from the sidebar account button, Cmd+, or the command palette.
 - General: account, theme and accent, language, spell-check, microphone, hardware acceleration, notification sound, timezone, auto-review and its rules, security keys.
@@ -15,26 +15,26 @@ Audit of Boathouse Settings, with emphasis on Computer and Vault.
 
 | Area | Where | State |
 |---|---|---|
-| Open Settings | Cmd+, (`context.tsx`), sidebar, ⌘K | Same as Grok. |
+| Open Settings | Cmd+, (`context.tsx`), sidebar, ⌘K | Matches the brief. |
 | Computer | `pages/SettingsComputer.tsx` | Only a runtime picker (Docker vs Apple containers). |
 | Boxes | Settings › System › "Bot computers" (Dev mode only, `SettingsAdvanced.tsx` `BotBoxes`) | State badge and one **Reset**, which runs `docker rm` plus `volume rm` on home and Chrome volumes. One click, no confirm, and it wipes files and logins. |
 | Box resources | `computer/docker.ts` | `--memory 2g --cpus 2` is hard-coded. No CPU, RAM or disk display. No snapshot. No cleanup. |
-| Local execution | Settings › System › `LocalExecution` | Ask/always/never for the Mac, with a confirm before "always". Comparable to Grok's "registered machines" for a single Mac. |
+| Local execution | Settings › System › `LocalExecution` | Ask/always/never for the Mac, with a confirm before "always". Comparable to the brief's "registered machines" for a single Mac. |
 | Vault | Apps › Vault (`components/apps/VaultView.tsx`, `plugins/vault`) | Single-value secrets (password, api_key, card, other). Allowed tools and sites, Touch ID for cards, reveal behind Touch ID, in-chat `vault_request` card, `{{vault:name}}` placeholders in `vault_http` and `box_shell`, output scrubbing, `vault_use` audit rows. |
 | Vault encryption | `secrets.ts` | AES-256-GCM with a key in `<dataRoot>/secrets.key` (a 0600 file). Not in the Keychain. |
 | Vault in the browser | none | The `computer` tool cannot fill a secret. The Bot would have to see the value to type it. |
 | 1Password | `store.ts` `source: 'local'` | A seam exists (`SecretSource`), nothing is built. |
 | Access log | `audit` table | `vault_use` / `vault_save` / `vault_reveal` are recorded, but no UI shows them. `Audit.list` cannot filter by kind. |
-| Devices | Settings › Devices | Paired phones and the iOS pairing flow. Comparable to Grok. |
-| Autonomy | Settings › Autonomy | Levels, gate rules and Undo. Covers Grok's "auto-review and its rules". |
+| Devices | Settings › Devices | Paired phones and the iOS pairing flow. Matches the brief. |
+| Autonomy | Settings › Autonomy | Levels, gate rules and Undo. Covers the brief's "auto-review and its rules". |
 | Updates | `main/updater.ts` | No release-track choice. |
-| Info pane | ⌘I Details | Routines, workers, crew members. Covers most of Grok's pane, but no live computer preview there. |
+| Info pane | ⌘I Details | Routines, workers, crew members. Covers most of the brief's pane, but no live computer preview there. |
 
 ## Gaps and recommendations
 
 ### Computer (high value)
 
-1. **The one-click destructive Reset.** It is the riskiest control in Settings. Split it the way Grok does:
+1. **The one-click destructive Reset.** It is the riskiest control in Settings. Split it in two:
    - **Update** recreates the container from the current image and keeps the home and Chrome volumes, so files and logins survive. Use a two-click confirm and take a snapshot first.
    - **Reset** restores the last snapshot of the volumes. With no snapshot, it falls back to today's wipe, and the copy says so. Use a two-click confirm with red, explicit copy.
 2. **Make boxes first-class in Settings › Computer**, not hidden behind Dev mode in System. Give each Bot a row with state, CPU %, memory used/limit and disk used, a live preview thumbnail (from the existing `/display/screenshot`), and Start/Stop.

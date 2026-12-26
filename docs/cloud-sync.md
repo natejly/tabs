@@ -2,7 +2,6 @@
 
 Sync coding sessions between your computers and keep a copy of your backups, on your own free Cloudflare account.
 
-
 ## Shape
 
 | Piece | Where | What it does |

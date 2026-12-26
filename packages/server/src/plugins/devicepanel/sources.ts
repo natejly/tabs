@@ -16,7 +16,7 @@ export interface Source {
   createdAt: number
 }
 export const LOCAL = 'local'
-export const DEFAULT_CAPS = { sessionMinutes: 30, idleMinutes: 10, maxSessions: 2 } as const // defaults; the session cap runs 1-115 minutes
+export const DEFAULT_CAPS = { sessionMinutes: 30, idleMinutes: 10, maxSessions: 2 } as const // the defaults; the session cap runs 1-115 minutes
 
 const mins = z.number().int().min(1).max(115)
 const base = { name: z.string().trim().min(1).max(60) }
@@ -99,7 +99,7 @@ export async function testSsh(s: Source): Promise<{ ok: boolean; checks: Check[]
   const p = parseProbe(r.stdout.toString())
   return { ok: p.checks.slice(0, 4).every((c) => c.ok), ...p }
 }
-/** First listing: put idb on the host when it is missing (device helpers are installed on first use). Once per source; a failure is reported, not retried on every listing. */
+/** First listing: put idb on the host when it is missing. Once per source; a failure is reported, not retried on every listing. */
 export async function ensureHelpers(s: Source): Promise<{ installed: boolean; error?: string }> {
   if (s.helpersAt || s.installHelpers === false) return { installed: false }
   const have = await sshScript(s, 'command -v idb >/dev/null 2>&1 && echo yes')

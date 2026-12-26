@@ -14,6 +14,6 @@ test('filterNotices matches every word against the name or the license text', ()
   const l = [{ name: 'Example kit (Meta)', body: 'MIT License' }, { name: 'Other tool', body: 'MIT License Copyright Someone' }, { name: 'Other', body: 'Apache License' }]
   assert.deepEqual(filterNotices(l, '').length, 3)
   assert.deepEqual(filterNotices(l, 'mit').map((n) => n.name), ['Example kit (Meta)', 'Other tool'])
-  assert.deepEqual(filterNotices(l, 'mit other').map((n) => n.name), ['Other tool'])
+  assert.deepEqual(filterNotices(l, 'mit someone').map((n) => n.name), ['Other tool'])
   assert.deepEqual(filterNotices(l, 'nope'), [])
 })

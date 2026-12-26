@@ -1,5 +1,5 @@
 // Restarts Chromium's audio service. A microphone that went quiet (a device unplugged, a sleep, a failed Pulse context) stays quiet for new getUserMedia calls until the service
-// process exits; Chromium starts a fresh one by itself. This restarts the audio service; macOS has the utility process too.
+// process exits; Chromium starts a fresh one by itself. macOS and Linux both have this utility process.
 import { app } from 'electron'
 import { AUDIO_SERVICE, findAudioService } from './audioServiceLogic'
 

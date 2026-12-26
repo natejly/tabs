@@ -380,19 +380,17 @@ What is left, and why:
 | C38 | Missing | Missing | **Full** | `parity C38` (parity.test.ts:1263); and SendUserMessage shows as a message |
 | S00 | — | — | **Full** | `parity S00` (parity.test.ts:621); any SDK message type this build does not know becomes a visible note |
 
-## Agent SDK comparison
+## Feature summary
 
-One approach drives Claude Code through the Agent SDK. It keeps one long-lived `query()` per thread, probes capabilities with `initializationResult()`, and always installs `canUseTool`.
-
-| Other A | Boathouse now |
+| Feature | Boathouse now |
 |---|---|
 | Token and thinking streaming | Streaming over the event stream; thinking rows (build) |
 | `api_retry` items, `rate_limit_event` windows | Notes and chips |
 | Model list from init plus a manifest | Discovery from Claude Code itself (supportedModels, probe) |
-| Live `setModel`, effort through `applyFlagSettings` | Same (build), plus mode, thinking, output style, fast mode, auto-compact |
-| Images and PDFs as blocks, files as paths | Same (build) |
+| Live `setModel`, effort through `applyFlagSettings` | Live `setModel`, effort through `applyFlagSettings` (build), plus mode, thinking, output style, fast mode, auto-compact |
+| Images and PDFs as blocks, files as paths | Built |
 | Fork with `forkSession`; "edit from here" with `resumeSessionAt` | Fork into a worktree and rewind with `resumeSessionAt` (build); continue the latest conversation as a fork |
-| TodoWrite list; `task_*` subagents; `stopTask`, `backgroundTasks` | Same (build todos; background tasks for owner sessions) |
+| TodoWrite list; `task_*` subagents; `stopTask`, `backgroundTasks` | Built (todos; background tasks for owner sessions) |
 | Context meter | Context chip |
 | A slash menu merging init commands | The "/" menu adds Claude Code's own commands |
 | MCP OAuth sign-in, elicitation | `claude mcp login`, followed to the end; an elicitation card |

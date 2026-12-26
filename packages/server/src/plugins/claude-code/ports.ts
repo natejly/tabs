@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
-/** Listening-port discovery for the details panel's Servers section (port scanner): `lsof` lists listeners, `ps -E` (macOS) or /proc/<pid>/environ (Linux) shows each one's launch environment, and a listener belongs to a session when that environment carries BOATHOUSE_CC_SESSION=<id> (set in the SDK query env, so everything the agent starts inherits it). */
+/** Listening-port discovery for the details panel's Servers section: `lsof` lists listeners, `ps -E` (macOS) or /proc/<pid>/environ (Linux) shows each one's launch environment, and a listener belongs to a session when that environment carries BOATHOUSE_CC_SESSION=<id> (set in the SDK query env, so everything the agent starts inherits it). */
 export interface Listener { pid: number; command: string; port: number }
 export interface SessionPort { port: number; pid: number; process: string }
 

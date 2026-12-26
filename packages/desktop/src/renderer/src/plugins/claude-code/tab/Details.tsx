@@ -40,8 +40,8 @@ import './view.css'
 import '../../../components/planbars.css'
 
 /*
- * The session tab's Details panel (notices: THIRD_PARTY_NOTICES.md):
- * a 280px card of sections split by hairlines, h-8 13px rows with 16px icons, split buttons (primary + chevron half), a Servers list paged by 4, a collapsed Lineage row.
+ * The session tab's Details panel. See THIRD_PARTY_NOTICES.md.
+ * A 280px card of sections split by hairlines, h-8 13px rows with 16px icons, split buttons (primary + chevron half), a Servers list paged by 4, a collapsed Lineage row.
  * Translated to Boathouse tokens and icons; the data comes from the plugin's own routes (routes.details.ts).
  */
 const SERVER_PAGE = 4

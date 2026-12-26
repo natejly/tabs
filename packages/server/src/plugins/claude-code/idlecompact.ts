@@ -1,4 +1,4 @@
-// Compacting a long idle session (P23, idle compaction): a Claude Code session over 200k tokens that sits idle loses its prompt cache after its lifetime (cachettl.ts), so the next message pays for the whole context again.
+// Compacting a long idle session (P23): a Claude Code session over 200k tokens that sits idle loses its prompt cache after its lifetime (cachettl.ts), so the next message pays for the whole context again.
 
 export const IDLE_OVER = 200_000
 export const CACHE_MS = 5 * 60_000

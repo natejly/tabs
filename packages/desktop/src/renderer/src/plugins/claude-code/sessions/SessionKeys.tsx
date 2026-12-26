@@ -18,7 +18,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 /** Pull requests are written as https://host/owner/repo/pull/12 (also merge_requests, pullrequests). */
 export const PR_URL = /^https:\/\/[\w.-]+\/[\w./-]+\/(?:pull|pulls|merge_requests|pullrequests|pullrequest)\/\d+$/
 
-/** Link a pull request to a session by hand, or unlink one (Link pull request to thread). The server also links an open PR that matches the session's branch by itself. */
+/** Link a pull request to a session by hand, or unlink one. The server also links an open PR that matches the session's branch by itself. */
 export function LinkPrDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const [list, setList] = useState<CodeLinkedPr[] | null>(null)
   const [url, setUrl] = useState('')

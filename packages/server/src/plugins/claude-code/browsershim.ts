@@ -1,4 +1,4 @@
-// The BROWSER shim for owner terminals (sets BROWSER so that a page a command opens becomes a tab). On unless Browser settings > terminalBrowserShim is off.
+// The BROWSER shim for owner terminals (on Linux and remote hosts a page a command opens becomes a tab). On unless Browser settings > terminalBrowserShim is off.
 // The shim prints an OSC sequence into the terminal; the terminal view opens the tab (protocol/browsershim.ts). macOS and Windows have their own `open`, so a local terminal there is left alone.
 import fs from 'node:fs'
 import path from 'node:path'

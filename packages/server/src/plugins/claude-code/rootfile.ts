@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /**
- * A repository's `t3.json` (a project file), read from the owner's checkout when it has no `.tabs/project.json`, or for the fields ours lacks.
- * Its scripts become project actions under the same approval rule. `worktreeLayout` is not read: its commands expect variables of their own.
+ * A repository's `t3.json` project file, read from the owner's checkout when it has no `.tabs/project.json`, or for the fields ours lacks.
+ * Its scripts become project actions under the same approval rule. `worktreeLayout` is not read: its commands expect variables that are not set here.
  */
 export const ROOT_PROJECT_FILE = 't3.json'
 const MAX_FILE = 64 * 1024

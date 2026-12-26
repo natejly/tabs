@@ -85,7 +85,7 @@ export async function trace(argv: readonly string[], g: Global, c: () => Promise
 interface EnvList { current: { id: string; setAt: number } | null; themes: { id: string; name: string; base: string; image?: string; error?: string }[] }
 const THEME_HELP = `tabs theme list                       the themes in the server's themes folder (<data root>/themes/<id>.json, optional <id>.jpg|png|webp)
 tabs theme set <id>                  make that theme the default and switch every connected window to it, once
-tabs theme set <file.json> [--id x] [--image bg.jpg]   publish a theme file (VS Code format), then set it
+tabs theme set <file.json> [--id x] [--image bg.jpg]   publish a theme file (theme file or VS Code format), then set it
 tabs theme show                      what is set now
 tabs theme clear                     stop publishing a default (themes already added stay)`
 export async function theme(argv: readonly string[], g: Global, c: () => Promise<Conn>): Promise<number> {

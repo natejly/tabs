@@ -275,9 +275,9 @@ export interface Settings {
   codeWordWrap: boolean
   /** Ask before deleting a Bot or a crew from the sidebar menu. */
   confirmDelete: boolean
-  /** Ask before a pinned Bot, site or coding session is unpinned. */
+  /** Ask before a pinned Bot, site or coding session is unpinned (off by default). */
   confirmUnpin: boolean
-  /** Ask before a coding session is settled (archived). */
+  /** Ask before a coding session is settled (archived) (off by default). */
   confirmArchive: boolean
   /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
   envBadge: 'pill' | 'artwork' | 'none'
@@ -321,7 +321,7 @@ export interface Settings {
   showHomeButton: boolean
   /** Where Home goes in the same tab (http or https). Empty: the New tab page. */
   homepage: string
-  /** Floating preview: a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
+  /** Floating preview (Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
   autoFloatPreview: boolean
   /** Where a page a Bot or coding session opens shows up while that Bot or session is on screen. 'beside' becomes floating for Bot pages with autoFloatPreview on. */
   agentPages: 'beside' | 'floating' | 'off'
@@ -349,7 +349,7 @@ export interface Settings {
   showCodeToolCalls: boolean
   /** Theme of the coding tabs, separate from the app's: `pair:<family>` (its light or dark half, as the app is), a theme id (built-in or `custom-...`), or '' to follow the app. */
   codeTheme: string
-  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running. */
+  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running ("Hide successful"). */
   toolCallFilter: 'all' | 'failures' | 'zen'
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
   followUpDefault: 'steer' | 'queue'
@@ -765,7 +765,7 @@ export const DEFAULT_SETTINGS: Settings = {
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
-  providerCheckMinutes: 5, // the default
+  providerCheckMinutes: 5,
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -786,7 +786,7 @@ export const DEFAULT_SETTINGS: Settings = {
   messageBubbles: 'on',
   showBotToolCalls: false,
   showCodeToolCalls: true,
-  codeTheme: 'pair:t3-code',
+  codeTheme: 'pair:onyx',
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',
@@ -1122,7 +1122,7 @@ export type RoutineTrigger =
 export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string; /** Set when the error has a fix the UI can offer (see NEEDS_UNATTENDED_MODEL). */ code?: string }
 /** Where a routine's run lands in a coding session: a new session each run, one session that keeps its conversation, or one session that forgets between runs. */
 export type RoutineDestination = 'new' | 'continue' | 'fresh'
-/** A routine that starts or feeds a coding session instead of prompting its Bot. */
+/** A routine that starts or feeds a coding session instead of prompting its Bot (scheduled tasks). */
 export interface RoutineCode {
   repoId: string
   engine?: CodeEngineId
@@ -3403,7 +3403,7 @@ export interface CodeRepo { /** The owner's own actions from Settings; one with 
   pinned?: boolean; archived?: boolean
   /** Overrides Settings > Group checkouts for this project (SIDEBAR_GROUPINGS). */
   grouping?: 'repository' | 'path' | 'separate'
-  /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as. The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
+  /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as (several GitHub accounts). The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
   ghUser?: string
   /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
   defaults?: import('./projectDefaults.js').CodeProjectDefaults }
@@ -3501,7 +3501,7 @@ export interface CodeConfig {
   workspace?: 'new' | 'current'
   /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
   fetchMinutes?: number
-  /** Seconds between those fetches (default 30; 0 = never). Wins over `fetchMinutes`, which an older build wrote. */
+  /** Seconds between those fetches (the Git fetch interval, default 30; 0 = never). Wins over `fetchMinutes`, which an older build wrote. */
   fetchSeconds?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'

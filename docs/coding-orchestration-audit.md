@@ -19,61 +19,22 @@ Focused checks also cover checkpoint restoration, project defaults, attachments,
 
 Audited 2026-11-26. Follows `docs/coding-orchestration.md` (2026-11-18).
 
-Sources: Tabs at `origin/build` `1a63234ba`. Citations into the `dist/*.mjs` bundle are `S:` `server-hANTJVk5.mjs`, `R:` `runtimeLayer-CMUqXtti.mjs`, `M:` `ManagedEndpointRuntime-BwLSmT4D.mjs`, `RT:` `relayTracing-DzPH5i5n.mjs`. "Confirmed" below means traced in code, not reproduced by running, unless a test is named.
+Source: Tabs at `origin/build` `1a63234ba`. "Confirmed" below means traced in code, not reproduced by running, unless a test is named.
 
-## 1. Orchestrating Claude Code
+## 1. The Claude adapter in Tabs
 
-### One MCP server per thread
-
-Every Claude Code session gets one extra MCP server, `t3-code`, over loopback HTTP (`http://127.0.0.1:<port>/mcp`, R:118100, R:50463), not stdio and not an in-process SDK server.
-
-- **Auth.** A per-thread bearer (32 random bytes, stored hashed) scoped to `{threadId, providerSessionId, providerInstanceId, subagent}` plus capabilities (`orchestration`, `worktree`, `pull-requests`, optional `preview`, `device`). Reissue revokes the earlier token; idle tokens die after 24 h; any request with an `Origin` header is refused (R:50465-50509, S:102781). Writes also require the caller to own a live run (S:96568).
-- **Pre-approval.** One approach: allow the orchestration server's tools up front, so the agent never sees a card for them. Under a read-only sandbox a fixed list of 17 read tools is allowed instead (R:118073).
-- **Registration.** `mcpServers` is stripped from the `query()` options and registered after init with `setMcpServers` (R:117544, R:117649).
-- **Prompt.** About 600 words appended to the `claude_code` preset: when to delegate versus use the native subagent tool, never poll a delegate, how to address another machine, PR linking and watching, `request_secret`, `send_to_user` (R:18708-18727).
-
-### `delegate_task`
-
-Input: `task`, `target {providerInstanceId, driverKind, model, options, environmentId, projectId}`, `title`, `role`, `isolation: shared|worktree`, `mode: async|wait`, `runtimeMode`, `interactionMode` (M:35865).
-
-- The child gets only `task`. No parent history.
-- **A child is never broader than its parent** (S:96434). An inherited mode the target provider lacks steps down; an explicitly requested broader one is refused.
-- `isolation: worktree` starts from the parent checkout's `HEAD` commit; uncommitted edits stay out (S:99079).
-- **The result is pushed, not polled.** On completion the orchestrator queues a wake message into the parent: `Delegated task <id> (title) [status]:` plus the child's last assistant message, inlined up to 16,000 bytes (R:87865). The response's `next` field says "Completion wakes this thread. Do not wait on it or poll it."
-- `mode: wait` blocks at most 45 s and then falls back to the wake.
-- No depth or concurrency cap in code. "Children start no subagents" is prompt text only (R:18716).
-- `task_cancel` stops the child, its descendants, its queued runs and its PR watches.
-
-### Thread control, scheduling, PRs, secrets
-
-| Area | Tools | What matters |
-|---|---|---|
-| Scheduling | `schedule_task`, list, run now, delete | interval, fixed time, once, webhook. Stored with the creator's modes. |
-| Pull requests | link, unlink, list, `watch_pull_request`, guides | A watch wakes the thread on failed checks, passed checks, new reviews, conflicts; ends on merge, after 8 read failures, or 10 comment-only wakes (S:5132, R:47712). |
-| Secrets | `request_secret` | The agent gets a one-use reference or a 0600 file path, never the value. |
-
-### The Claude adapter
-
-One `query()` call site (R:117634), streaming input always, one CLI process per thread.
-
-| Topic | Other A | Tabs (`plugins/claude-code/runner.ts`) |
-|---|---|---|
-| Permission mode | Maps thread mode to SDK `default / acceptEdits / auto / bypassPermissions / plan`; `canUseTool` always installed | Always `'default'`; every decision in `canUseTool` and `policy.ts`. Stricter, on purpose. |
-| Plan mode | SDK `plan` mode; `ExitPlanMode` becomes a plan card | `ExitPlanMode` is a plan card, but there is no way to enter plan mode; `/plan` sends text |
-| Partial messages | `includePartialMessages: true`, coalesced at 50 ms | `false` |
-| Background tasks | On. Frames after a turn go to a wake buffer and trigger a "Background task completed." turn (R:122374, R:127280) | On. A turn that ends with tasks running keeps the session open until their notifications and the CLI's follow-up turn finish (`turnEnded` in `runner.ts`) |
-| Settings isolation | None: `settingSources` and `strictMcpConfig` never passed | Bot sessions: project and local only, `strictMcpConfig: true` |
-| Checkpoints | Hidden git refs, conversation rewound with `resumeSessionAt` | Same design (`checkpoint.ts`, `rewind.ts`) |
-| Model switch | Live `setModel` + `applyFlagSettings` | Same (`modelswitch.ts`) |
-| Cost | `total_cost_usd` never read; context-window usage shown | Cost shown; context usage not |
-| Restart | Auto-continue, at most 3 per 5 min | Sessions go idle; owner resumes. Crash recovery restarts at most 3 per 5 min |
-| Orphan cleanup | Watcher shell kills the process group when the server's pipe closes | pid reaped at next boot |
-
-### Machines and "cloud"
-
-- **No cloud compute and no moving a thread between machines.** `ManagedEndpointRuntime` supervises a `cloudflared` tunnel so phones and the web client reach the user's own machine (M:149828). A thread lives in the environment that created it.
-- **Linked environments** (Labs flag, off by default): one server stores a token for another and forwards the same MCP tool calls to it (`POST {url}/mcp`, S:96620). The link carries an access ceiling, the caller's mode travels in a mode-limit header, and work started through a link may only touch threads that link started (S:96458). Plain http is refused except on loopback or a Tailscale address (RT:9205).
-- Worth copying: retry keys on every mutating tool (`clientRequestId` derives the command, thread and message ids, S:99905); compare-and-set on worktree rebinding; capability flags in the peer descriptor so a mismatched version is refused with a clear message.
+| Topic | Tabs (`plugins/claude-code/runner.ts`) |
+|---|---|
+| Permission mode | Always `'default'`; every decision in `canUseTool` and `policy.ts`. Stricter, on purpose. |
+| Plan mode | `ExitPlanMode` is a plan card, but there is no way to enter plan mode; `/plan` sends text |
+| Partial messages | `false` |
+| Background tasks | On. A turn that ends with tasks running keeps the session open until their notifications and the CLI's follow-up turn finish (`turnEnded` in `runner.ts`) |
+| Settings isolation | Bot sessions: project and local only, `strictMcpConfig: true` |
+| Checkpoints | Hidden git refs, conversation rewound with `resumeSessionAt` (`checkpoint.ts`, `rewind.ts`) |
+| Model switch | Live `setModel` + `applyFlagSettings` (`modelswitch.ts`) |
+| Cost | Cost shown; context usage not |
+| Restart | Sessions go idle; owner resumes. Crash recovery restarts at most 3 per 5 min |
+| Orphan cleanup | pid reaped at next boot |
 
 ## 2. Where Tabs stands
 
@@ -127,8 +88,8 @@ Decisions made here, each open to change:
 
 1. **Session orchestration (G1)** goes on the existing per-session `boathouse` MCP host, so Claude, Codex, OpenCode and ACP sessions get it with no engine changes. Tools: `list_engines`, `delegate_task`, `task_status`, `task_send`, `task_cancel`.
 2. **A child is never broader than its parent**: same home Bot, participants, repo and effective approval mode; it inherits taint; `origin: 'agent'` because a model wrote its brief.
-3. **One level deep, enforced in code**. A delegated session gets no orchestration tools.
-4. **No new gate.** Mutating calls go through the session's own permission pipeline, so the parent's mode decides whether `delegate_task` shows a card. Tabs does not pre-approve them.
+3. **One level deep, enforced in code.** A delegated session gets no orchestration tools.
+4. **No new gate.** Mutating calls go through the session's own permission pipeline, so the parent's mode decides whether `delegate_task` shows a card. Tabs does not pre-approve its own tools.
 5. **Worktree isolation only.** A child starts from the parent's last commit. Shared-checkout help stays with the engine's own subagent tool. Upgrade path: a clash exemption for a live parent's children.
 6. **Wake on completion**, once per child run, as the parent's next turn; a finished parent is resumed unless the owner stopped it.
 7. **Guidance lives in tool descriptions**, the one channel every engine reads, not in a system prompt.
@@ -143,7 +104,7 @@ Shipped:
 |---|---|
 | #1244 `fix/handoff-browser-leases` | H1, H2, M1, M5, L1 |
 | #1245 `fix/handoff-device-gates` | M7 (as `denyNonApp`: app clients keep delete and merge, `web` and `telegram` tokens are refused), M8, L4, L5 |
-| `feat/orchestration` | G1; M6; session delete owner-only; 50,000-character follow-ups; rename; helper lineage; server-side queued count; the coding tab's Fork, Hand to Bot, rename, delete and Helpers (G3, part of G4); coding permissions default to Auto; a session's question, approval and clean finish said once |
+| `feat/coding-orchestration` | G1; M6; session delete owner-only; 50,000-character follow-ups; rename; helper lineage; server-side queued count; the coding tab's Fork, Hand to Bot, rename, delete and Helpers (G3, part of G4); coding permissions default to Auto; a session's question, approval and clean finish said once |
 
 L3 (retry keys) was dropped: no client was found that retries a POST, so it is speculative until one does.
 
@@ -156,5 +117,5 @@ L3 (retry keys) was dropped: no client was found that retries a POST, so it is s
 | M2 tabs across devices | Needs a product decision: a shared layout, or a per-device list other devices can open from. The second is small (one collection, two routes, a New tab section) and has no conflict resolution. |
 | M3, G8 execution location | Needs a `hostId` on session records and the desktop disabling local-only actions when it differs. Prerequisite for any real "run this elsewhere". |
 | M4 one capability check | Mechanical, wide diff; do it alone so review is easy. |
-| Linked machines | One version is an agent on machine A calling tools on machine B's server. Tabs' outside-agent `/mcp` endpoint is the same shape but loopback-only; opening it to a paired server needs the mode ceiling and a started-by fence, and M3 first. |
+| Linked machines | An agent on machine A calling tools on machine B's server. Tabs' outside-agent `/mcp` endpoint is the same shape but loopback-only; opening it to a paired server needs a mode ceiling and a started-by fence, and M3 first. |
 | L2, L6, L7 | Low severity; L7 may be intended for restore. |

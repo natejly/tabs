@@ -5,7 +5,7 @@ import { usePanelEnv } from './panelEnv'
 import { surfaceRows } from './surfaces'
 import { t } from '../../../../../shared/i18n'
 
-/** The "+" of a coding session's panel: every surface it can add, each with its letter, a greyed one with the reason under it (the right panel "+"). */
+/** The "+" of a coding session's panel: every surface it can add, each with its letter, a greyed one with the reason under it. */
 export function PanelPlus({ s, agents }: { s: CodeSession; agents: { id: string; label: string }[] }) {
   useTabMeta()
   const env = usePanelEnv(s, agents)
