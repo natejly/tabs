@@ -9,6 +9,7 @@ import { addRepo } from './repos.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
 import { footprint, g, gitDirOf, isScratchDir, removeScratchDir, scratchEnv, scratchRoot } from './scratch.js'
 import { addEvent, codeBus, config, saveConfig, sessions, type Rec } from './store.js'
+import { keepStarting } from './unsent.js'
 
 const real = (p: string): string => { try { return fs.realpathSync.native(p) } catch { return p } }
 const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
@@ -239,6 +240,7 @@ export async function deleteScratch(ctx: Ctx, id: string, confirm: boolean): Pro
     removeScratchDir(ctx, s.cwd)
     ctx.inbox.retract(`code:${id}`)
     sessions(ctx).del(id)
+    keepStarting(ctx, id, undefined)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(id)
     ctx.audit.log('code_scratch', s.agentId, { sessionId: id, action: 'delete', by: 'owner' })
     return true

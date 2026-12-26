@@ -8,6 +8,7 @@ import { addRepo } from './repos.js'
 import { create, dropJobFiles, stopConfirmed } from './runner.js'
 import { dropAll } from './attach.js'
 import { events, sessions, type Rec } from './store.js'
+import { keepStarting } from './unsent.js'
 
 /**
  * Moving a session to the server on the computer it runs on. Ownership rule: a session is owned by the server on the computer it RUNS on. A session this server drives on another
@@ -58,6 +59,7 @@ export async function moveSession(ctx: Ctx, id: string, by: string): Promise<{ p
   sessions(ctx).del(id)
   dropAll(ctx, id)
   dropJobFiles(ctx, id)
+  keepStarting(ctx, id, undefined)
   ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(id)
   ctx.audit.log('claude_code_session_moved', id, { to: peer.id, name: peer.name, events: body.events.length, wasRunning, by })
   if (wasRunning) { const g = await relayJson(ctx, peer, 'POST', `/api/claude-code/sessions/${id}/resume`, {}); if (!g.ok) ctx.audit.log('claude_code_move_resume_failed', id, { reason: g.message }) } // 4

@@ -186,6 +186,8 @@ const patchSchema = z
     codeModelHidden: z.array(z.string().trim().min(1).max(200)).max(200),
     codeCustomModels: z.array(z.string().trim().min(1).max(200)).max(100),
     codeLimitRecovery: z.enum(['resume', 'snooze', 'off']),
+    codeDeleteOldTools: z.boolean(),
+    codeHandoffTokens: z.number().int().min(1024).max(64_000),
     codeFallbackModel: z.string().trim().max(200),
     codeAutoCompact: z.number().int().refine((n) => n === 0 || (n >= 100_000 && n <= 1_000_000), 'Use 0 or 100000 to 1000000'),
     codeIdleCompaction: z.enum(['never', 'on-return', 'before-expiry']),
