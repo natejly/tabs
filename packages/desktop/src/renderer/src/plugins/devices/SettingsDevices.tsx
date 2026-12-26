@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
+import { backText, commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
 import { formatRelative } from '../../lib/format'
 import { askConfirm, Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
@@ -201,7 +201,15 @@ export async function pairAndTell(to: string, code: string | null, name = hostOf
   try {
     const r = await window.desktop.pairWithHome!({ url: to, ...(code === null ? {} : { code }) })
     if (!r.ok && r.error === 'Cancelled') return null // they said no in the confirmation: not an error
-    return r.ok ? { kind: 'ok', text: pairedText(name, r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') }
+    return r.ok ? { kind: 'ok', text: `${pairedText(name, r.grant, r.secrets)}${r.back ? ` ${backText(name, r.back)}` : ''}` } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') }
+  } catch (e) { return { kind: 'error', text: errText(e) } }
+}
+
+/** Sets up the other direction with a computer this one is already paired with, and says what came of it. */
+export async function pairBackAndTell(backendId: string, name: string): Promise<{ kind: 'ok' | 'error'; text: string }> {
+  try {
+    const back = await window.desktop.pairBack!(backendId)
+    return { kind: back === 'both' || back === 'asked' || back === 'waiting' ? 'ok' : 'error', text: backText(name, back) }
   } catch (e) { return { kind: 'error', text: errText(e) } }
 }
 

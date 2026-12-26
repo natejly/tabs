@@ -1,13 +1,17 @@
 import { hostname } from 'node:os'
 import { BrowserWindow, dialog } from 'electron'
-import type { JoinResult, PairGrant } from '@boathouse/protocol'
+import type { JoinResult, PairBack, PairBackOffer, PairGrant } from '@boathouse/protocol'
 import { machineId, syncDaemonServers } from './daemon'
-import { addBackend, getBackendState } from './local-settings'
+import { addBackend, getBackendState, renameBackend, setBackendMachine } from './local-settings'
 import { mintJoinBundle, parseJoin } from './join'
 import { readLocalToken, serverToken, serverUrl } from './server'
 import { reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { instanceNameOf, nameForUrl } from './backends'
+import type { ServingDeps } from './localserving'
+import { nativeNote } from './notify'
+import { claimOffers, pairBack } from './pairback'
+import * as tailscale from './tailscale'
 import { switchBackend } from './workspaceMain'
 import { pairRequestText } from './pairtext'
 import { isPairableUrl, LOCAL_URL, normalizeServerUrl } from './remote'
@@ -16,13 +20,13 @@ import { isPairableUrl, LOCAL_URL, normalizeServerUrl } from './remote'
 export async function confirmServerSwitch(url: string): Promise<boolean> {
   let host = url
   try { host = new URL(url).host } catch { /* show raw */ }
-  const opts = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${url}\n\nOnce you switch to it, Tabs on this computer will use that server and run the commands it sends. Only continue if you set this up yourself.`, buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const opts = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${url}\n\nThe two computers can then use each other: each can run Bots, commands and coding sessions on the other. The other direction needs "Let other computers use this server" to be on here. Only continue if you set this up yourself.`, buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
   const win = BrowserWindow.getFocusedWindow()
   return (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0
 }
 
 /** Redeems a pairing code; on success the server is added to the backends list with this desktop's own device token (the same URL updates its token), then the owner is asked whether to switch to it now. */
-export async function pairWithHome(s: { url: string; code?: string }): Promise<{ ok: boolean; error?: string; grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }> {
+export async function pairWithHome(s: { url: string; code?: string }): Promise<{ ok: boolean; error?: string; grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string; back?: PairBack }> {
   const n = normalizeServerUrl(String(s?.url))
   if ('error' in n) return { ok: false, error: n.error } // warning (http to non-local) is ignored: Tailscale serve is https
   if (!isPairableUrl(n.url)) return { ok: false, error: 'Pairing needs https (or http to a Tailscale address)' }
@@ -43,16 +47,62 @@ export async function pairWithHome(s: { url: string; code?: string }): Promise<{
     }
     if (!j?.deviceToken) return { ok: false, error: 'Pairing failed' }
     const grant = j.grant === 'owner' ? 'owner' as const : 'device' as const // the grant is the server's answer, shown after the fact; the code's minter chose it
-    const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
-    const name = nameForUrl(n.url, health)
+    const name = await nameOf(n.url, j.deviceToken)
     const backendId = addBackend({ url: n.url, token: j.deviceToken, name, grant, secrets: j.secrets === true })
     void syncDaemonServers().catch(() => {}) // the daemon serves this server too, no relaunch
+    const back = letItUseThis(backendId) // the other direction, while the question below is open
     await offerSwitch(name, backendId)
-    return { ok: true, grant, secrets: j.secrets === true, backendId, name }
+    return { ok: true, grant, secrets: j.secrets === true, backendId, name, back: await back }
   } catch (e) {
     return { ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }
   }
 }
+
+/** What that server calls itself: its /health says nothing over a network, so it is asked with the token it just gave. */
+async function nameOf(url: string, token: string): Promise<string> {
+  const ask = (path: string, headers: Record<string, string> = {}) => fetch(`${url}${path}`, { headers, signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null)
+  return instanceNameOf(await ask('/api/instance', { authorization: `Bearer ${token}` })) ?? nameForUrl(url, await ask('/health'))
+}
+
+/** This computer's own server, whichever one is active. */
+export const serving: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
+
+/** Lets a paired computer use this one as well (pairback.ts). Remembers which computer it is, and its name when the list only has an address. */
+export async function letItUseThis(backendId: string): Promise<PairBack> {
+  const b = getBackendState().backends.find((x) => x.id === backendId && x.kind === 'remote')
+  if (!b) return 'failed'
+  const r = await pairBack({ ...serving, machineId: machineId(), name: hostname().replace(/\.local$/i, ''), sleep: (ms) => new Promise((f) => setTimeout(f, ms)) }, b)
+  if (r.machineId) setBackendMachine(backendId, r.machineId)
+  if (b.name === new URL(b.url).host) { const n = await nameOf(b.url, b.token); if (n !== b.name) renameBackend(backendId, n) }
+  return r.back
+}
+
+/** The offers other computers left at this one's server: a computer the owner's own Tailscale switch already lets in is added at once, any other after a question. The owner is told either way. */
+let taking = false
+export async function takeOffers(): Promise<void> {
+  if (taking) return
+  taking = true
+  try { for (const o of await claimOffers(serving)) await takeOffer(o) } finally { taking = false }
+}
+async function takeOffer(o: PairBackOffer): Promise<void> {
+  if (!isPairableUrl(o.url)) return
+  const say = (title: string, body: string) => nativeNote({ title, body }).show()
+  if (o.ask) {
+    const opts = { type: 'question' as const, message: `Let this computer and ${o.name} use each other?`, detail: `${o.url}\n\n${o.name} is paired with this computer. Say yes and this one can use ${o.name} too, and ${o.name} can run Bots, commands and coding sessions here. Only continue if you set this up yourself.`, buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
+    const win = BrowserWindow.getFocusedWindow()
+    if ((await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response !== 0) return
+  }
+  try {
+    const r = await fetch(`${o.url}/pair/complete`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: o.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
+    const j = (await r.json().catch(() => null)) as { deviceToken?: string; error?: string; grant?: PairGrant } | null
+    if (!r.ok || !j?.deviceToken) { if (r.status !== 409) say(`Could not pair with ${o.name}`, j?.error ?? `It answered ${r.status}.`); return } // 409: already paired, nothing to do
+    addBackend({ url: o.url, token: j.deviceToken, name: o.name, grant: j.grant === 'owner' ? 'owner' : 'device', machineId: o.machineId })
+    void syncDaemonServers().catch(() => {})
+    say(`Paired with ${o.name}`, `This computer and ${o.name} can now use each other. Remove it in Settings > Serving.`)
+  } catch { say(`Could not pair with ${o.name}`, "Its server can't be reached from here.") }
+}
+/** Offers go to this computer's own server, which may not be the one the app is using, so it is asked rather than listened to. */
+export function watchOffers(): void { setInterval(() => void takeOffers().catch(() => {}), 4000).unref() }
 
 async function offerSwitch(name: string, backendId: string): Promise<void> {
   const win = BrowserWindow.getFocusedWindow()

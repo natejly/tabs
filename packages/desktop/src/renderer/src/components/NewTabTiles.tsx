@@ -29,17 +29,6 @@ export function Tile({ row, icon, sel, props, onEdit, onRemove }: { row: BoxRow;
   )
 }
 
-export function AddTile({ onAdd }: { onAdd(): void }) {
-  return (
-    <div className="ntp-tilewrap">
-      <button type="button" className="ntp-tile" data-testid="ntp-add-shortcut" onClick={onAdd}>
-        <span className="ntp-tile-ico"><Icon name="plus" size={20} /></span>
-        <span className="ntp-tile-t truncate">{t('Add shortcut')}</span>
-      </button>
-    </div>
-  )
-}
-
 /** Chrome's Add / Edit shortcut dialog: a name and an address; Done stays off until the address is one. */
 export function ShortcutDialog({ was, taken, onSave, onClose }: { was?: { title: string; url: string }; /** Another shortcut already goes to this address. */ taken(url: string): boolean; onSave(s: Shortcut): void; onClose(): void }) {
   const [title, setTitle] = useState(was?.title ?? '')
@@ -64,8 +53,9 @@ export function ShortcutDialog({ was, taken, onSave, onClose }: { was?: { title:
 const partName = (p: NtpPart): string => ({ sites: t('Most visited sites'), running: t('Running now'), library: t('Library'), servers: t('Local servers') })[p]
 
 /** The corner button (Chrome's "Customize Chrome"): what the page shows, and the way to the app's themes. */
-export function CustomizeButton({ prefs, change, onThemes }: { prefs: NtpPrefs; change(f: (p: NtpPrefs) => NtpPrefs): void; onThemes(): void }) {
+export function CustomizeButton({ prefs, change, onThemes, onAdd }: { prefs: NtpPrefs; change(f: (p: NtpPrefs) => NtpPrefs): void; onThemes(): void; /** Absent: no room for another shortcut. */ onAdd?(): void }) {
   const items: MenuEntry[] = [
+    ...(onAdd ? [{ label: t('Add shortcut'), icon: 'plus', onSelect: onAdd } as MenuEntry, 'sep' as const] : []),
     ...NTP_PARTS.map((p): MenuEntry => ({ label: partName(p), checked: !prefs.off.includes(p), keepOpen: true, onSelect: () => change((x) => togglePart(x, p)) })),
     ...(prefs.hidden.length ? ['sep' as const, { label: t('Restore removed sites'), icon: 'undo', onSelect: () => change((x) => ({ ...x, hidden: [] })) } as MenuEntry] : []),
     'sep', { label: t('Themes and colors'), icon: 'canvas', onSelect: onThemes },

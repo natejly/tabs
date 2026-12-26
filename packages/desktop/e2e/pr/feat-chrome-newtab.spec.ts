@@ -50,13 +50,12 @@ test('the New tab is laid out as Chrome\'s in split and full: face, big focused 
     expect(search.width).toBeLessThanOrEqual(600.5)
     expect(face.y + face.height).toBeLessThanOrEqual(search.y)
     expect(Math.abs(search.x + search.width / 2 - (panel.x + panel.width / 2))).toBeLessThanOrEqual(8) // centred (a scrollbar takes a few px)
-    await expect(ntp(page).locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap')).toHaveCount(NAMES.length + 1) // and Add shortcut after them
+    await expect(ntp(page).locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap')).toHaveCount(NAMES.length) // sites only
     const ico = await rect(tile(page, 'Alpha').locator('.ntp-tile-ico'))
     expect([ico.width, ico.height]).toEqual([48, 48])
     expect(parseFloat(await tile(page, 'Alpha').locator('.ntp-tile-ico').evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThanOrEqual(24)
     for (const t of await ntp(page).locator('.ntp-tilewrap').all()) { const b = await rect(t); expect(b.x).toBeGreaterThanOrEqual(panel.x - 1); expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width + 1) }
-    await expect(ntp(page).locator('.ntp-sec[data-id="computer"] .ntp-tile-t', { hasText: /^Library$/ })).toBeVisible()
-    await expect(ntp(page).getByTestId('ntp-add-shortcut')).toBeVisible()
+    await expect(ntp(page).locator('.ntp-tile-t', { hasText: /^(Coding|Terminal|Library|Add shortcut)$/ })).toHaveCount(0)
     await expect(ntp(page).getByTestId('ntp-customize')).toBeInViewport()
     await expect(ntp(page).locator('[aria-selected="true"]')).toHaveCount(0)
     await page.screenshot({ path: shotPath('feat-chrome-newtab', `${size.width}-${layout}-${theme}.png`) })
@@ -69,7 +68,8 @@ test('the New tab is laid out as Chrome\'s in split and full: face, big focused 
 test('shortcuts: add (only a web address), edit, remove with Undo, and they survive a reload', async ({ page }) => {
   await seedShortcuts(page, ['Alpha'])
   await openNewTab(page)
-  await ntp(page).getByTestId('ntp-add-shortcut').click()
+  await ntp(page).getByTestId('ntp-customize').click()
+  await page.getByRole('menuitem', { name: 'Add shortcut' }).click()
   const add = page.getByRole('dialog', { name: 'Add shortcut' })
   const done = add.getByRole('button', { name: 'Done' })
   await expect(add.getByLabel('Name')).toBeFocused()

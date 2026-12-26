@@ -84,7 +84,7 @@ export function getRemoteServer(): RemoteServer | null {
 }
 
 /** Pairing: adds the backend (or updates the token of the same URL). Does not switch to it. */
-export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean }): string {
+export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean; machineId?: string }): string {
   let id = ''
   mutate((s) => { const r = upsertRemote(s.backends, p); id = r.id; return { backends: r.backends, activeId: s.activeId } })
   return id
@@ -92,6 +92,7 @@ export function addBackend(p: { url: string; token: string; name: string; grant?
 export const setActiveBackend = (id: string): boolean => mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, activeId: id, backends: s.backends.map((b) => (b.id === id ? { ...b, lastUsedAt: Date.now() } : b)) } : null))
 export const renameBackend = (id: string, name: string): boolean => mutate((s) => { const b = nameBackend(s.backends, id, name); return b && { ...s, backends: b } })
 export const setBackendRoutes = (id: string, routes: unknown[]): boolean => mutate((s) => { const b = setRoutes(s.backends, id, routes); return b && { ...s, backends: b } })
+export const setBackendMachine = (id: string, machineId: string): boolean => mutate((s) => (s.backends.some((b) => b.id === id && b.machineId !== machineId) ? { ...s, backends: s.backends.map((b) => (b.id === id ? { ...b, machineId } : b)) } : null))
 export const setBackendPinned = (id: string, pinned: boolean): boolean => mutate((s) => { const b = setPinned(s.backends, id, pinned); return b && { ...s, backends: b } })
 /** Removing the active backend makes local active. */
 export const removeBackend = (id: string): boolean => mutate((s) => dropBackend(s.backends, s.activeId, id))

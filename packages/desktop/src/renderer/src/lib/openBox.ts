@@ -237,7 +237,7 @@ function slashShortcuts(q: string, src: BoxSource): BoxRow[] {
 }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty, as Chrome's: Shortcuts (round site tiles), then the Bot's own tiles (its computer, Coding, Terminal, Library), then what there is: Running now, Library (newest 6), Local servers. Groups with nothing in them are left out.
+ * Empty, as Chrome's: Shortcuts (round site tiles), then the Bot's computer, then what there is: Running now, Library (newest 6), Local servers. Groups with nothing in them are left out.
  * Typed `/`: the matching slash shortcuts alone (SLASH), when one applies. Otherwise typed: Go first, then Library, Open tabs, Chats, Coding sessions, Computer, History (bookmarks match there; the same rows as the Open box).
  */
 /** New tab slash shortcuts: `/` + an alias (or the start of one) jumps to a row the page already offers. One table; row ids are the page's own. */
@@ -268,8 +268,7 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   let sections: TabSection[]
   if (!q) {
     const libRows = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, NTP_RECENT).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
-    const tile = (r: BoxRow, name: string): BoxRow => ({ ...r, tile: name })
-    const apps = [...(src.computer?.screens ?? []).map(screenRow).map((r) => tile(r, 'Computer')), ...(src.coding ? [tile(codeRow(), 'Coding')] : []), ...(src.terminal ? [tile(termRow(), 'Terminal')] : []), tile(libRow(), 'Library')]
+    const apps = (src.computer?.screens ?? []).map((s): BoxRow => ({ ...screenRow(s), tile: 'Computer' })) // coding, a terminal and the Library are a few typed letters away (and in the title bar): no tiles for them
     const ports = [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)]
     sections = [
       { id: 'shortcuts', title: 'Shortcuts', layout: 'tiles', noHead: true, rows: (src.shortcuts ?? []).map((x, i) => ({ ...siteRow(x, 'Recent', i), ...(x.mine ? { mine: x.mine } : {}) })) },

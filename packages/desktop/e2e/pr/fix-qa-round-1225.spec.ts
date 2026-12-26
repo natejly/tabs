@@ -86,7 +86,8 @@ test('the New tab: ten shortcuts at most, none twice, and Undo brings back only 
   }
   const ntp = page.getByTestId('newtab'), names = () => ntp.locator('.ntp-sec[data-id="shortcuts"] .ntp-tile-t').allInnerTexts()
   const add = async (name: string, url: string) => {
-    await ntp.getByTestId('ntp-add-shortcut').click()
+    await ntp.getByTestId('ntp-customize').click()
+    await page.getByRole('menuitem', { name: 'Add shortcut' }).click()
     const d = page.getByRole('dialog', { name: 'Add shortcut' })
     await d.getByLabel('Name').fill(name); await d.getByLabel('URL').fill(url)
     return d
@@ -101,13 +102,15 @@ test('the New tab: ten shortcuts at most, none twice, and Undo brings back only 
   await a1.hover(); await a1.getByRole('button', { name: 'More actions for a1' }).click()
   await page.getByRole('menuitem', { name: 'Remove' }).click()
   await (await add('later', `${base}/later`)).getByRole('button', { name: 'Done' }).click()
-  await expect.poll(names).toEqual(['a0', 'a2', 'later', 'Add shortcut'])
+  await expect.poll(names).toEqual(['a0', 'a2', 'later'])
   await page.locator('[data-sileo-button]', { hasText: 'Undo' }).last().click()
-  await expect.poll(names).toEqual(['a0', 'a1', 'a2', 'later', 'Add shortcut'])
+  await expect.poll(names).toEqual(['a0', 'a1', 'a2', 'later'])
   await seed(Array.from({ length: 10 }, (_, i) => `b${i}`))
   await openNewTab(page)
   await expect(ntp.locator('.ntp-sec[data-id="shortcuts"] .ntp-tilewrap')).toHaveCount(10)
-  await expect(ntp.getByTestId('ntp-add-shortcut')).toHaveCount(0)
+  await ntp.getByTestId('ntp-customize').click()
+  await expect(page.getByRole('menuitem', { name: 'Themes and colors' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Add shortcut' })).toHaveCount(0) // full
 })
 
 test('a tab\'s right-click menu is over the web toolbar, with one Mute', async ({ page }) => {

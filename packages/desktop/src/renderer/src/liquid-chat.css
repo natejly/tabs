@@ -7,8 +7,9 @@
   html.glass:not(.glass-solid) .chat[data-focused]:has(.composer-wrap)::before, html.glass:not(.glass-solid) .chat[data-focused]:has(.composer-wrap)::after { display: none; }
   html.glass:not(.glass-solid) .chat[data-focused] .transcript.transcript {
     --edge-top: calc(var(--g-h-bar) + var(--g-inset) + 12px);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--edge-top), var(--black) calc(100% - var(--composer-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px)));
-    mask-image: linear-gradient(to bottom, transparent 0, var(--black) var(--edge-top), var(--black) calc(100% - var(--composer-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px)));
+    --edge: calc(var(--edge-top) + var(--s-6)); /* text is gone before the edge and comes in slowly: a straight ramp left it readable right up to the top */
+    -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px)));
+    mask-image: linear-gradient(to bottom, transparent calc(var(--edge) * .2), color-mix(in srgb, var(--black) 28%, transparent) calc(var(--edge) * .6), var(--black) var(--edge), var(--black) calc(100% - var(--composer-h, 0px) - 24px), transparent calc(100% - var(--composer-h, 0px)));
   }
 }
 html.glass .chat:has(.chat-bar) .transcript.transcript, html.glass .chat:has(.chat-head) .transcript.transcript { padding-top: calc(var(--g-h-bar) + var(--g-inset) + 12px); scroll-padding-top: calc(var(--g-h-bar) + var(--g-inset) + 12px); }

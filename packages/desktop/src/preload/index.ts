@@ -56,6 +56,7 @@ const api: DesktopApi = {
   tailnetComputers: () => ipcRenderer.invoke('desktop:tailnetComputers'),
   tailscaleReachable: (ip) => ipcRenderer.invoke('desktop:tailscaleReachable', ip),
   pairWithHome: (s) => ipcRenderer.invoke('desktop:pairWithHome', s),
+  pairBack: (id) => ipcRenderer.invoke('desktop:pairBack', id),
   refreshAuth: () => ipcRenderer.invoke('desktop:refreshAuth'),
   mintJoinBundle: () => ipcRenderer.invoke('desktop:mintJoinBundle'),
   localServing: () => ipcRenderer.invoke('desktop:localServing'),

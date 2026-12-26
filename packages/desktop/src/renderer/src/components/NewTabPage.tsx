@@ -21,7 +21,7 @@ import { FileThumb } from './FileThumb'
 import { Avatar, Button } from '../ui'
 import { Icon, type IconName } from './icons'
 import { TabIcon } from './TabIcon'
-import { AddTile, CustomizeButton, ShortcutDialog, Tile } from './NewTabTiles'
+import { CustomizeButton, ShortcutDialog, Tile } from './NewTabTiles'
 import { t } from '../../../shared/i18n'
 import './newtab.css'
 
@@ -57,7 +57,7 @@ export interface NewTabPageProps {
   focusToken?: number
 }
 
-/** The New tab, as Chrome's: the Bot's face for a logo, the search box, site shortcuts, the Bot's own tiles (computer, coding, terminal, Library), then what is running, the newest Library items and local servers. No bookmarks bar or link strip above the box. Typing opens a list under the box; the page behind it stays put. Rows: lib/openBox.ts `tabModel`. */
+/** The New tab, as Chrome's: the Bot's face for a logo, the search box, site shortcuts, the Bot's computer, then what is running, the newest Library items and local servers. No bookmarks bar or link strip above the box. Typing opens a list under the box; the page behind it stays put. Rows: lib/openBox.ts `tabModel`. */
 export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTabPageProps) {
   const { agents, selectedCrew, settings, tasks, toast, navigate } = useApp()
   const st = useStage()
@@ -239,13 +239,11 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const common = (r: BoxRow, live: boolean) => (live ? { id: `${listId}-${at(r)}`, role: 'option' as const, tabIndex: typed ? -1 : 0, 'aria-selected': at(r) === idx, 'data-kind': r.kind, ...(typed ? { onMouseMove: () => setIdx(at(r)) } : {}), onClick: (e: React.MouseEvent) => pick(r, modeOf(e), e.metaKey || e.ctrlKey) } : { tabIndex: -1 })
   const testId = (r: BoxRow, live: boolean) => (!live ? undefined : r.id === 'startcode' ? 'ntp-start-coding' : r.id === 'library' ? 'ntp-more-library' : undefined)
   // Chrome's place for it: after the last shortcut. A full row leaves it beside the tools, and ten of your own leave none.
-  const addIn = prefs.mine.length >= NTP_MAX ? undefined : shortcuts.length && shortcuts.length < NTP_MAX ? 'shortcuts' : 'computer'
   const draw = (list: TabSection[], live: boolean) => list.map((s) => (
     <section key={s.id} className="ntp-sec" data-id={s.id} aria-label={s.title}>
       {!s.noHead && <header className="ntp-head"><h3>{s.title}</h3>{s.more && <Button size="sm" variant="ghost" className="ntp-all" data-testid="ntp-show-all" tabIndex={live ? 0 : -1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}</header>}
       {s.layout === 'tiles' && <div className="ntp-tiles">
         {s.rows.map((r) => <Tile key={r.id} row={r} icon={icon(r, 22)} sel={live && at(r) === idx} props={{ ...common(r, live), 'data-testid': testId(r, live) }} {...(s.id === 'shortcuts' ? { onEdit: () => setEdit({ title: r.mine ? r.label : tabSite(r.url!), url: r.url!, ...(r.mine ? { mine: true } : {}) }), onRemove: () => removeSite(r) } : {})} />)}
-        {s.id === addIn && <AddTile onAdd={() => setEdit('add')} />}
       </div>}
       {s.layout === 'recent' && !!s.rows.length && <div className="ntp-recent">{s.rows.map((r) => <button key={r.id} type="button" className={`ntp-item${live && at(r) === idx ? ' sel' : ''}`} data-testid="ntp-library-item" title={r.file?.title ?? r.label} {...common(r, live)}>
         <FileThumb title={r.label} {...thumbOf(r)} /><span className="ntp-item-text"><span className="truncate">{r.label}</span><span className="ntp-sub truncate">{[r.sub, r.age].filter(Boolean).join(' · ')}</span></span>
@@ -282,7 +280,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
           inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length && idx >= 0 ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
         <div className="ntp-sections" {...(typed ? { 'aria-hidden': true, inert: '' } as object : listProps)}>{draw(model.home, !typed)}</div>
       </div>
-      <CustomizeButton prefs={prefs} change={change} onThemes={() => navigate('settings:appearance')} />
+      <CustomizeButton prefs={prefs} change={change} onThemes={() => navigate('settings:appearance')} {...(prefs.mine.length < NTP_MAX ? { onAdd: () => setEdit('add') } : {})} />
       {edit && <ShortcutDialog {...(edit === 'add' ? {} : { was: edit })} taken={(url) => hasShortcut(readNtp(), url, edit === 'add' ? undefined : edit)} onClose={() => setEdit(null)} onSave={(s) => change((p) => putShortcut(p, s, edit === 'add' ? undefined : edit))} />}
     </div>
   )

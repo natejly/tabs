@@ -18,7 +18,7 @@ import type { Overlay } from './overlay'
 import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
 import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { argvTargets, osHtmlFile, osLinkTarget } from './links'
-import { askPairRequest, joinNodes } from './pairing'
+import { askPairRequest, joinNodes, watchOffers } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
@@ -336,6 +336,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     void ready
       .then(() => {
         taps.pairrequest.add((r) => void askPairRequest(r))
+        watchOffers()
         taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()

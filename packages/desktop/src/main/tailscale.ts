@@ -118,8 +118,8 @@ const pairsAlone = async (url: string): Promise<boolean> => {
   try { return rec(await (await fetch(`${url}/pair/tailnet`, { signal: AbortSignal.timeout(2500), redirect: 'error' })).json()).on === true } catch { return false }
 }
 
-/** The owner's other computers, ones with a Tabs that answers first. Only /health is asked, and no token is sent. `known`: addresses already in the server list. */
-export async function computers(known: readonly string[] = [], d: { run?: Run; cli?: string; answers?: (url: string) => Promise<boolean>; auto?: (url: string) => Promise<boolean> } = {}): Promise<TailnetComputer[]> {
+/** The owner's other computers, ones with a Tabs that answers first. Only /health is asked, and no token is sent. `known`: the servers already in the list, with their addresses. */
+export async function computers(known: readonly { id: string; urls: readonly string[] }[] = [], d: { run?: Run; cli?: string; answers?: (url: string) => Promise<boolean>; auto?: (url: string) => Promise<boolean> } = {}): Promise<TailnetComputer[]> {
   const cli = d.cli ?? findCli()
   if (!cli) return []
   let peers: Peer[]
@@ -131,7 +131,8 @@ export async function computers(known: readonly string[] = [], d: { run?: Run; c
     const direct = urls.at(-1)!
     const auto = !!ok.at(-1) && await (d.auto ?? pairsAlone)(direct) // only the direct address: behind `tailscale serve` the server cannot see whose computer asks
     const url = auto ? direct : urls.find((_, i) => ok[i])
-    return { name: p.name, os: p.os, online: p.online, ...(url ? { url } : {}), ...(urls.some((u) => known.includes(u)) ? { paired: true } : {}), ...(auto ? { auto } : {}) }
+    const mine = known.find((k) => k.urls.some((u) => urls.includes(u)))
+    return { name: p.name, os: p.os, online: p.online, ...(url ? { url } : {}), ...(mine ? { paired: true, backendId: mine.id } : {}), ...(auto ? { auto } : {}) }
   }))
   const rank = (c: TailnetComputer) => (c.url ? 0 : c.online ? 1 : 2)
   return list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))

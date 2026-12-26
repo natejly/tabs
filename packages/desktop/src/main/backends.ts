@@ -23,7 +23,7 @@ function clean(b: unknown, now: number): Backend | null {
   const r = b as Partial<Backend> | null
   if (!r || typeof r.id !== 'string' || r.id === LOCAL_ID || typeof r.url !== 'string' || typeof r.token !== 'string' || !r.url || !r.token) return null
   const grant = grantOf(r.grant)
-  return { id: r.id, name: typeof r.name === 'string' && r.name.trim() ? r.name : hostOf(r.url), url: r.url, token: r.token, kind: 'remote', pairedAt: num(r.pairedAt, now), lastUsedAt: num(r.lastUsedAt, now), ...(grant && { grant }), ...(r.secrets === true && { secrets: true }), ...(Array.isArray(r.routes) && r.routes.length && { routes: r.routes.filter((u): u is string => typeof u === 'string') }), ...(r.pinned === true && { pinned: true }) }
+  return { id: r.id, name: typeof r.name === 'string' && r.name.trim() ? r.name : hostOf(r.url), url: r.url, token: r.token, kind: 'remote', pairedAt: num(r.pairedAt, now), lastUsedAt: num(r.lastUsedAt, now), ...(grant && { grant }), ...(r.secrets === true && { secrets: true }), ...(Array.isArray(r.routes) && r.routes.length && { routes: r.routes.filter((u): u is string => typeof u === 'string') }), ...(r.pinned === true && { pinned: true }), ...(typeof r.machineId === 'string' && r.machineId && { machineId: r.machineId }) }
 }
 
 /**
@@ -51,9 +51,9 @@ export function readBackends(raw: Raw, l: LocalInfo, now = Date.now(), newId: ()
 }
 
 /** Pairing adds a backend; the same URL updates its token (and grant) instead of duplicating. */
-export function upsertRemote(list: readonly Backend[], p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Backend[]; id: string } {
+export function upsertRemote(list: readonly Backend[], p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean; machineId?: string }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Backend[]; id: string } {
   const hit = list.find((b) => b.kind === 'remote' && keyOf(b.url) === keyOf(p.url))
-  const entry = (id: string, prev?: Backend): Backend => ({ id, name: prev?.name ?? p.name, url: p.url, token: p.token, kind: 'remote', pairedAt: now, lastUsedAt: prev?.lastUsedAt ?? now, ...(p.grant && { grant: p.grant }), ...(p.secrets && { secrets: true }), ...((p.noServe ?? prev?.noServe) && { noServe: true }), ...(prev?.routes?.length && { routes: prev.routes }), ...(prev?.pinned && { pinned: true }) })
+  const entry = (id: string, prev?: Backend): Backend => ({ id, name: prev?.name ?? p.name, url: p.url, token: p.token, kind: 'remote', pairedAt: now, lastUsedAt: prev?.lastUsedAt ?? now, ...(p.grant && { grant: p.grant }), ...(p.secrets && { secrets: true }), ...((p.noServe ?? prev?.noServe) && { noServe: true }), ...(prev?.routes?.length && { routes: prev.routes }), ...(prev?.pinned && { pinned: true }), ...((p.machineId ?? prev?.machineId) && { machineId: p.machineId ?? prev?.machineId }) })
   if (hit) return { backends: list.map((b) => (b === hit ? entry(hit.id, hit) : b)), id: hit.id }
   const id = newId()
   return { backends: [...list, entry(id)], id }

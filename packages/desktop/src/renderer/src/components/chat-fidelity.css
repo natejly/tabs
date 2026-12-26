@@ -53,8 +53,8 @@
 
 /* owner messages: the Bot colour at 14% over the raised surface, right aligned inside the same column */
 .chat .msg-user { max-width: min(70%, var(--chat-col)); }
-/* Bot bubbles, status, plan line and cards share the column's left edge and its width (720) */
-.chat .transcript.bubbles .transcript-col > .bub-agent { max-width: 100%; }
+/* Bot bubbles, status, plan line and cards share the column's left edge. A bubble stops a fifth short of the right, so the two sides read as a text conversation; status, plan line and cards keep the column's width. */
+.chat .transcript.bubbles .transcript-col > .bub-agent { max-width: 80%; }
 .chat .bubbles .bub-agent > div { max-width: 100%; }
 .chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 8px 12px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--bot) 14%, var(--surface)); color: var(--text); font-size: var(--t-15); line-height: 22px; }
 

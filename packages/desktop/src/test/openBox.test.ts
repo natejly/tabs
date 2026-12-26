@@ -123,14 +123,14 @@ test('Tab and ⇧Tab jump between groups, wrapping', () => {
 const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: i % 2 ? 'canvas' as const : 'file' as const, id: `f${i}`, title: `File ${i}` }, botId: 'a', updatedAt: 1_000_000 + i * 3_600_000 }))
 
 const sec = (t: ReturnType<typeof tabModel>, id: string) => t.sections.find((x) => x.id === id)
-test('New tab, empty: site tiles, then the Bot\'s own tiles, then cards only for what there is (open pages are the strip chips, bookmarks the bar)', () => {
+test('New tab, empty: site tiles, then the Bot\'s computer, then cards only for what there is (open pages are the strip chips, bookmarks the bar)', () => {
   const bare = tabModel('', src())
-  assert.deepEqual(bare.all.map((r) => r.tile), ['Library']) // nothing yet: Library is always a tile, and no empty cards
+  assert.deepEqual(bare.all, []) // nothing yet: no tiles for coding, a terminal or the Library, and no empty cards
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
   const t = tabModel('', src({ pages, computer, coding: true, terminal: true, botId: 'a', files: lib(6), shortcuts: [{ ...site('https://gh.test/', 'GH'), mine: true }, site('https://news.test/', 'News')], home: { bookmarks: [site('https://f.test/', 'F', 'bookmark')], recent: [site('https://old.test/', 'Old')] } }), 1_000_000 + 10 * 3_600_000)
   assert.deepEqual(t.sections.map((x) => x.id), ['shortcuts', 'computer', 'running', 'library'])
   assert.deepEqual(sec(t, 'shortcuts')!.rows.map((r) => [r.label, r.mine ?? false]), [['GH', true], ['News', false]])
-  assert.deepEqual(sec(t, 'computer')!.rows.map((r) => r.tile), ['Computer', 'Coding', 'Terminal', 'Library'])
+  assert.deepEqual(sec(t, 'computer')!.rows.map((r) => r.tile), ['Computer'])
   assert.equal(sec(t, 'computer')!.rows[0]!.label, "Scout's computer") // the tile's full name is what a screen reader and a tooltip say
   assert.equal(sec(t, 'computer')!.rows[0]!.live, true)
   assert.ok(sec(t, 'running')!.rows.every((r) => r.status === 'running' && r.kind !== 'computer'))
@@ -155,7 +155,7 @@ test('New tab Library: it keeps its place while it loads, says so when empty, an
   assert.deepEqual([wait.wait, wait.empty, wait.rows.length], [true, undefined, 0])
   const none = tabModel('', src({ library: 'ready', home }))
   assert.ok(sec(none, 'library')!.empty && !sec(none, 'library')!.wait)
-  assert.deepEqual(none.sections.map((x) => x.id), ['computer', 'library'])
+  assert.deepEqual(none.sections.map((x) => x.id), ['library'])
 })
 
 test('New tab, typed: Library (server matches too), open tabs, chats and coding sessions, each under its own heading; Go stays first', () => {
@@ -240,18 +240,17 @@ test('Computer: active first (live screen, running sessions), then sessions newe
   assert.deepEqual(computerRows(c, '', 9).map((r) => r.label), ["L's computer", 'run', 'new', 'old', "S's computer"])
 })
 
-test('The Bot\'s tiles: its computer, then Start coding session (only when coding is on), then New terminal', () => {
-  const rows = (coding: boolean) => tabModel('', src({ coding, terminal: true, computer })).sections.find((x) => x.id === 'computer')!.rows
-  assert.deepEqual(rows(true).slice(-3).map((r) => r.label), ['Start coding session', 'New terminal', 'Library'])
-  assert.deepEqual(rows(true).at(-3)!.act, { do: 'compose' })
-  assert.equal(rows(true).at(-3)!.kind, 'code')
-  assert.ok(!rows(false).some((r) => r.id === 'startcode'))
+test('The Bot\'s tiles are its computer alone; a coding session and a terminal are found by typing', () => {
+  const t = tabModel('', src({ coding: true, terminal: true, computer }))
+  assert.ok(t.sections.find((x) => x.id === 'computer')!.rows.every((r) => r.kind === 'computer'))
+  assert.ok(!t.all.some((r) => ['startcode', 'newterm', 'library'].includes(r.id)))
+  assert.deepEqual(tabModel('/code', src({ coding: true })).all.map((r) => r.act), [{ do: 'compose' }])
 })
 
-test('New terminal: on the New tab only when the claude-code plugin is on; typing terminal or shell finds it', () => {
+test('New terminal: only when the claude-code plugin is on; typing terminal or shell finds it', () => {
   const rows = (q: string, terminal?: boolean) => tabModel(q, src({ terminal })).all.filter((r) => r.id === 'newterm')
-  assert.deepEqual(rows('', true).map((r) => r.act), [{ do: 'terminal' }])
-  assert.equal(rows('', false).length + rows('terminal', false).length, 0)
+  assert.deepEqual(rows('terminal', true).map((r) => r.act), [{ do: 'terminal' }])
+  assert.equal(rows('', true).length + rows('terminal', false).length, 0)
   assert.equal(rows('term', true).length, 1)
   assert.equal(rows('shell', true).length, 1)
   assert.equal(rows('example.com', true).length, 0)
