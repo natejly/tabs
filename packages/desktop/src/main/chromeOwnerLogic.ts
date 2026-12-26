@@ -1,6 +1,6 @@
 // The owner's own Chrome import, pure half (Electron-free: tests load it directly). Everything here runs in the desktop main process only.
 // A saved password exists as plaintext in main's memory for one fill and nowhere else: never in a return value that crosses IPC, never in a log.
-import { isPublicSuffix, registrableDomain, type ChromeCookie, type OwnerLoginInfo, type OwnerProfile, type OwnerSite, type OwnerSuggest } from '@boathouse/protocol'
+import { isPublicSuffix, registrableDomain, SEARCH_ENGINES, type SearchEngineId, type ChromeCookie, type OwnerLoginInfo, type OwnerProfile, type OwnerSite, type OwnerSuggest } from '@boathouse/protocol'
 import { PROFILE_RE, WIN_EPOCH_S, decryptValue, type CookieKey } from '@boathouse/protocol/chromecrypto'
 import { randomUUID } from 'node:crypto'
 import { isWebUrl } from '../shared/webUrl'
@@ -12,7 +12,7 @@ export interface OwnerLogin { id: string; origin: string; username: string; pass
 /** A visited page: `imported` rows came from Chrome (removed with the import); the rest were recorded from the owner's own Browser-tab visits. */
 /** `botIds`: the Bots whose Browser tabs recorded the visit (the per-project history); imported rows have none. */
 export type HistoryRow = OwnerSite & { visits: number; imported?: boolean; botIds?: string[] }
-export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string>; /** Settings > Browser > Autofill passwords; unset means on. */ autofill?: boolean; /** The browser the stored cookies came from; a new import from the same one replaces them, from another adds. */ source?: string }
+export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string>; /** Settings > Browser > Autofill passwords; unset means on. */ autofill?: boolean; /** The browser the stored cookies came from; a new import from the same one replaces them, from another adds. */ source?: string; /** The same for saved passwords. */ pwSource?: string }
 export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [], icons: {} })
 /** The store read back from disk, forced to its shape: arrays that are arrays, rows that are objects with string titles and addresses. A hand-edited or half-written file costs its bad rows, never the New tab. */
 export function cleanStore(raw: unknown): OwnerStore {
@@ -24,7 +24,7 @@ export function cleanStore(raw: unknown): OwnerStore {
   const logins = rows(r.logins).filter((x): x is Record<string, unknown> & OwnerLogin => ['id', 'origin', 'username', 'password'].every((k) => typeof x[k] === 'string'))
   const cookies = rows(r.cookies).filter((x): x is Record<string, unknown> & { url: string; name: string } => typeof x.url === 'string' && typeof x.name === 'string')
   const icons = r.icons && typeof r.icons === 'object' && !Array.isArray(r.icons) ? Object.fromEntries(Object.entries(r.icons).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
-  return { importedAt: Number(r.importedAt) || 0, cookies, logins, bookmarks, history, icons, ...(r.autofill === false ? { autofill: false } : {}), ...(typeof r.source === 'string' ? { source: r.source.slice(0, 20) } : {}) }
+  return { importedAt: Number(r.importedAt) || 0, cookies, logins, bookmarks, history, icons, ...(r.autofill === false ? { autofill: false } : {}), ...(typeof r.source === 'string' ? { source: r.source.slice(0, 20) } : {}), ...(typeof r.pwSource === 'string' ? { pwSource: r.pwSource.slice(0, 20) } : {}) }
 }
 export const HISTORY_DAYS = 90
 export const CAPS = { cookies: 50_000, logins: 5_000, bookmarks: 5_000, history: 5_000, recorded: 20_000 }
@@ -57,9 +57,9 @@ export function cookieToDetails(c: ChromeCookie, nowS: number): Details | null {
 }
 
 /** Cookie rows (decrypted by the caller) to the owner's import. `skipped` counts what could not be read (a v11 value, a changed key). */
-export function cookiesFromRows(rows: Row[], key: CookieKey, dbVersion: number, nowS: number): { cookies: ChromeCookie[]; skipped: number } {
+export function cookiesFromRows(rows: Row[], key: CookieKey, dbVersion: number, nowS: number): { cookies: ChromeCookie[]; skipped: number; unsupported: number } {
   const cookies: ChromeCookie[] = []
-  let skipped = 0
+  let skipped = 0, unsupported = 0
   for (const r of rows) {
     const host = str(r.host_key, 253)
     const exp = num(r.expires_utc)
@@ -67,11 +67,11 @@ export function cookiesFromRows(rows: Row[], key: CookieKey, dbVersion: number, 
     if (expires !== undefined && expires <= nowS) continue
     const enc = Buffer.from(str(r.enc, 1 << 20), 'hex')
     const plain = enc.length ? decryptValue(key, enc, host, dbVersion) : str(r.value, 1 << 16)
-    if (plain === undefined || plain === '') { skipped++; continue }
+    if (plain === undefined || plain === '') { skipped++; if (enc.length && !/^v1[01]/.test(enc.toString('latin1', 0, 3))) unsupported++; continue }
     cookies.push({ host, name: str(r.name), value: plain, path: str(r.path || '/'), secure: !!num(r.is_secure), httpOnly: !!num(r.is_httponly), sameSite: ({ 0: 'None', 1: 'Lax', 2: 'Strict' } as const)[num(r.samesite) as 0 | 1 | 2] ?? 'unspecified', ...(expires !== undefined ? { expires } : {}) })
     if (cookies.length >= CAPS.cookies) break
   }
-  return { cookies, skipped }
+  return { cookies, skipped, unsupported }
 }
 
 /** Saved logins from `Login Data` rows. Never-save entries, blank passwords, non-web origins and ones that cannot be decrypted are dropped; one account per origin and username. */
@@ -90,7 +90,18 @@ export function loginsFromRows(rows: Row[], key: CookieKey): OwnerLogin[] {
   return [...out.values()]
 }
 
-/** Chrome's Bookmarks file (bar, other, mobile) flattened to rows, folders skipped, web addresses only. A direct child of the bookmarks bar is flagged `bar` (Chrome's favorites). */
+/** The engine a Chromium profile searches with, when Tabs has the same one (`Preferences`). */
+export function searchEngineOf(preferences: string): SearchEngineId | undefined {
+  try {
+    const d = (JSON.parse(preferences) as { default_search_provider_data?: { template_url_data?: { url?: unknown } } }).default_search_provider_data?.template_url_data
+    const url = str(d?.url, 500)
+    if (url.startsWith('{google:')) return 'google'
+    const host = new URL(url).hostname.replace(/^www\./, '')
+    return SEARCH_ENGINES.find((e) => e.host && e.host.replace(/^www\./, '') === host)?.id
+  } catch { return undefined }
+}
+
+/** Chrome's Bookmarks file (bar, other, mobile) flattened to rows, folders skipped, web addresses only. A direct child of the bookmarks bar is flagged `bar` (Chrome's favorites). Throws on a damaged file. */
 export function bookmarksOf(json: string): OwnerSite[] {
   const out: OwnerSite[] = []
   const walk = (n: any, bar: boolean, path: string[]): void => {
@@ -99,10 +110,9 @@ export function bookmarksOf(json: string): OwnerSite[] {
     const into = n.type === 'folder' && n.name ? [...path, str(n.name, 80).replace(/\//g, '-')] : path
     for (const c of Array.isArray(n.children) ? n.children : []) walk(c, false, into)
   }
-  try {
-    const roots = (JSON.parse(json) as { roots?: Record<string, any> }).roots ?? {}
-    for (const [k, r] of Object.entries(roots)) for (const c of Array.isArray(r?.children) ? r.children : []) walk(c, k === 'bookmark_bar', [k === 'bookmark_bar' ? 'bar' : 'other']) // a root's own name ("Other bookmarks") is not a folder of ours
-  } catch { /* unreadable: none */ }
+  const roots = (JSON.parse(json) as { roots?: Record<string, any> }).roots
+  if (!roots || typeof roots !== 'object') throw new Error('Not a bookmarks file.')
+  for (const [k, r] of Object.entries(roots)) for (const c of Array.isArray(r?.children) ? r.children : []) walk(c, k === 'bookmark_bar', [k === 'bookmark_bar' ? 'bar' : 'other']) // a root's own name ("Other bookmarks") is not a folder of ours
   return out
 }
 

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { createCipheriv, createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { resolveChromeRoot, readProfiles } from './chromeOwnerRead'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
+import { sqliteRows } from '@boathouse/protocol/linuxbrowser'
 import { favoriteTitle, siteName, tabSite } from '../shared/siteName'
 import { bookmarksOf, cookieToDetails, iconsOf, isAuthPage, titleKey, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, topSites, forgetVisit, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
@@ -22,7 +23,7 @@ const enc = (plain: string, host = '', v24 = false): string => {
   const body = v24 ? Buffer.concat([createHash('sha256').update(host).digest(), Buffer.from(plain)]) : Buffer.from(plain)
   return Buffer.concat([Buffer.from('v10'), c.update(body), c.final()]).toString('hex')
 }
-const sql = (db: string, s: string) => execFileSync('/usr/bin/sqlite3', [db], { input: s })
+const sql = (db: string, s: string) => { const d = new DatabaseSync(db); try { d.exec(s) } finally { d.close() } }
 const SECRET = 'SENTINEL_PASSWORD_VALUE'
 /** A 1x1 PNG, hex: the fixture's favicon. */
 const PNG = '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5f645400000000049454e44ae426082'
@@ -54,20 +55,21 @@ function fixture() {
   return root
 }
 const want = { cookies: true, passwords: true, bookmarks: true, history: true }
-const darwin = { skip: process.platform !== 'darwin' }
+/** The Mac key and layout on any computer: Node's own SQLite stands in for /usr/bin/sqlite3. */
+const MAC = { platform: 'darwin' as const, sqlite: sqliteRows }
 
 test('profiles: Local State names, emails, only real profile folders', () => {
   assert.deepEqual(profilesOf(readFileSync(join(fixture(), 'Local State'), 'utf8')), [{ dir: 'Default', name: 'Person 1', email: 'me@example.com' }, { dir: 'Profile 2', name: 'Work' }])
   assert.deepEqual(profilesOf('not json'), [{ dir: 'Default', name: 'Default' }])
 })
 
-test('reader: decrypts cookies, passwords, bookmarks, history from fixture files and filters', darwin, async () => {
+test('reader: decrypts cookies, passwords, bookmarks, history from fixture files and filters', async () => {
   const root = fixture()
   const ours = () => readdirSync(tmpdir()).filter((n) => n.startsWith('boathouse-owner-chrome-'))
   const before = new Set(ours()) // another run (or a crashed one) may have left its own copy in the shared temp dir
   let asked = 0
   const steps: string[] = []
-  const r = await readChrome('Default', want, { root, now: () => NOW, keychain: async () => (asked++, PASSWORD) }, (s) => steps.push(s))
+  const r = await readChrome('Default', want, { ...MAC, root, now: () => NOW, keychain: async () => (asked++, PASSWORD) }, (s) => steps.push(s))
   assert.equal(asked, 1)
   assert.deepEqual(steps, ['cookies', 'passwords', 'bookmarks', 'history'])
   assert.deepEqual(r.cookies.map((c) => c.name).sort(), ['n', 'sess']) // expired and wrong-host-hash dropped
@@ -76,12 +78,12 @@ test('reader: decrypts cookies, passwords, bookmarks, history from fixture files
   assert.deepEqual(r.bookmarks.map((b) => b.url), ['https://docs.example.com/'])
   assert.deepEqual(r.history.map((h) => [h.url, h.visits]), [['https://news.example.org/a', 4]]) // 90 days, web only
   assert.deepEqual(ours().filter((n) => !before.has(n)), []) // temp copies removed
-  await assert.rejects(readChrome('../../etc', want, { root }), /not a Chrome profile/)
+  await assert.rejects(readChrome('../../etc', want, { ...MAC, root }), /not a Chrome profile/)
 })
 
-test('reader: no Keychain prompt when only bookmarks and history are wanted', darwin, async () => {
+test('reader: no Keychain prompt when only bookmarks and history are wanted', async () => {
   let asked = 0
-  const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: true }, { root: fixture(), now: () => NOW, keychain: async () => (asked++, PASSWORD) })
+  const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: true }, { ...MAC, root: fixture(), now: () => NOW, keychain: async () => (asked++, PASSWORD) })
   assert.equal(asked, 0)
   assert.equal(r.cookies.length + r.logins.length, 0)
 })
@@ -259,8 +261,7 @@ test('Chrome favicons: the widest-nearest-32 PNG per wanted origin, sealed with 
   const icons = iconsOf(rows, new Set(['https://a.test', 'https://b.test']))
   assert.deepEqual(Object.keys(icons), ['https://a.test'])
   assert.match(icons['https://a.test']!, /^data:image\/png;base64,/)
-  if (process.platform !== 'darwin') return
-  const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: true }, { root: fixture(), now: () => NOW })
+  const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: true }, { ...MAC, root: fixture(), now: () => NOW })
   assert.deepEqual(Object.keys(r.icons).sort(), ['https://docs.example.com', 'https://news.example.org'], 'only bookmarked and recent sites, not the unrelated one')
 })
 
@@ -279,11 +280,11 @@ test('sign-in offer: siteHost allows https and loopback http only; forSite keeps
   assert.ok(!/password_value|\.value\b/.test(LOGIN_FORM_SCRIPT)) // the detector reads no field values
 })
 
-test('reader: a corrupt History or Login Data db costs that one part, not the bookmarks or the import', darwin, async () => {
+test('reader: a corrupt History or Login Data db costs that one part, not the bookmarks or the import', async () => {
   const root = fixture()
   writeFileSync(join(root, 'Default', 'History'), 'this is not a sqlite database')
   writeFileSync(join(root, 'Default', 'Login Data'), 'neither is this')
-  const r = await readChrome('Default', { cookies: true, passwords: true, bookmarks: true, history: true }, { root, now: () => NOW, keychain: async () => PASSWORD })
+  const r = await readChrome('Default', { cookies: true, passwords: true, bookmarks: true, history: true }, { ...MAC, root, now: () => NOW, keychain: async () => PASSWORD })
   assert.ok(r.bookmarks.length > 0, 'bookmarks still read')
   assert.ok(r.cookies.length > 0, 'cookies still read')
   assert.deepEqual([r.history.length, r.logins.length], [0, 0])
