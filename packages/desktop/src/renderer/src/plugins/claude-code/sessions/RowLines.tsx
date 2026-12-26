@@ -1,8 +1,10 @@
-import { engineLabel, splitItem, type CodeSession, type RowLayout } from '@boathouse/protocol'
+import { engineLabel, splitItem, type CodeRepo, type CodeSession, type RowLayout } from '@boathouse/protocol'
 import type { ReactNode } from 'react'
 import { Icon } from '../../../components/icons'
+import { ProviderLogo } from '../../../components/ProviderLogo'
 import { formatRelative } from '../../../lib/format'
 import { prHint, prsOf } from '../tab/prState'
+import { ProjectMark } from './Folders'
 import { stateLabel } from './model'
 import { sessionPill } from './pills'
 
@@ -34,6 +36,18 @@ export function RowLines({ layout, s, ctx }: { layout: RowLayout; s: CodeSession
         if (!shown.some((p) => p.id !== 'spacer') && line !== 'top') return null
         return <span key={line} className={line === 'top' ? 'ss-line' : 'ss-line hint ss-sub'} data-line={line}>{shown.map((p, i) => <span key={i} className={p.id === 'spacer' ? 'grow' : 'ss-item'} data-item={p.id}>{p.id === 'spacer' ? null : p.node}</span>)}</span>
       })}
+    </>
+  )
+}
+
+/** A row of the sidebar as T3 draws it: the project and the time, the title, then where it runs and on which provider. Used until the owner arranges the rows themself. */
+export function RailLines({ s, ctx, repo }: { s: CodeSession; ctx: Ctx; repo?: CodeRepo }) {
+  const pill = sessionPill(s)
+  return (
+    <>
+      <span className="ss-line ss-rail-top hint"><ProjectMark repo={repo} label={ctx.project} /><span className="truncate">{ctx.project}</span><span className="grow" />{pill ? <span className="ss-pill" data-tone={pill.tone} data-kind={pill.kind} data-testid="session-pill">{pill.label}</span> : <span className="ss-rail-time">{formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, ctx.now)}</span>}</span>
+      <span className="item-title truncate">{s.title}</span>
+      <span className="ss-line hint"><Icon name={s.branch ? 'branch' : 'laptop'} size={12} /><span className="truncate">{s.branch ?? s.machineLabel ?? s.peer?.label ?? stateLabel(s)}</span><span className="grow" /><ProviderLogo model={s.model} engine={s.engine ?? 'claude-code'} size={12} /></span>
     </>
   )
 }

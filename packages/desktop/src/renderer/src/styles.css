@@ -13,7 +13,7 @@
  *
  * CLASSES (contract):
  *   Layout   .app .main .page(.wide|.narrow) .page-head(.page-title .page-desc .page-actions) .section(.section-head .section-title)
- *            .row .gap(.gap-1 .gap-3 .gap-4) .grow .spacer .stack .wrap .end .center
+ *            .row .gap(.gap-1 .gap-2 .gap-3 .gap-4) .grow .spacer .stack .wrap .end .center
  *   Buttons  .btn [.primary|.danger|.ghost] [.sm] [.icon] [.block]  (:disabled, :hover, :active, [aria-busy=true] shows spinner)
  *   Forms    .input .select .textarea (bare input/select/textarea styled too) .field(label + control + .hint)
  *            .check (label with checkbox/radio); switches, segmented controls, dialogs, menus, tooltips and comboboxes are the ui/ primitives (ui/primitives.css)
@@ -280,7 +280,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .row { display: flex; align-items: center; }
 .stack { display: flex; flex-direction: column; }
 .wrap { flex-wrap: wrap; }
-.gap { gap: var(--s-2); }
+.gap, .gap-2 { gap: var(--s-2); }
 .gap-1 { gap: var(--s-1); } .gap-3 { gap: var(--s-3); } .gap-4 { gap: var(--s-4); }
 .grow { flex: 1; min-width: 0; }
 .spacer { flex: 1; }
@@ -812,7 +812,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 /* Animated disclosure (components/entries/Collapse.tsx). Reduced motion zeroes transitions and animations globally. */
 .collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-snap) var(--ease-out), opacity var(--dur-snap) var(--ease-out), visibility 0s linear var(--dur-snap); }
-.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: inherit; /* not visible: that showed an open section through the tab in front of its parked one */ transition-delay: 0s; }
 .collapse-in { min-height: 0; overflow: hidden; }
 /* Leading icon slot: neutral icon cross-fades to the chevron on hover, focus and open. */
 .row-lead { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; }

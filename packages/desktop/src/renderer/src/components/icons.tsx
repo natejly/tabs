@@ -20,6 +20,8 @@ const P = {
   arrowRight: 'M3 8h10M9 4l4 4-4 4',
   chevronLeft: 'M10 3.5 5.5 8 10 12.5',
   panel: 'M2.5 3h11v10h-11zM10 3v10',
+  panelLeft: 'M2.5 3h11v10h-11zM6 3v10',
+  wrap: 'M2.5 4h11M2.5 8h8.5a2 2 0 0 1 0 4H8M9.5 10.5 8 12l1.5 1.5M2.5 12h3',
   layoutFull: 'M2.5 3h11v10h-11zM5 5.5h6v5H5z',
   layoutChat: 'M2.5 3h11v10h-11zM5 6.5h6M5 9.5h4',
   edit: 'M10.5 2.5l3 3L5 14H2v-3zM9 4l3 3',
