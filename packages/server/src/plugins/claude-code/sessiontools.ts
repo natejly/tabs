@@ -71,6 +71,7 @@ async function showTab(ctx: Ctx, s: Rec, a: Record<string, unknown>): Promise<Mc
   const w = a.what, ref = typeof a.ref === 'string' && a.ref.trim() ? a.ref.trim().slice(0, 200) : undefined
   if (w === 'web') {
     const url = webAddress(a.url)
+    if (s.remote && isLoopbackOrigin(url)) throw new Error('This session runs on another computer, so its localhost is not this app\'s. Give an address the owner\'s computer can reach.')
     refuseLeak(ctx, s, url)
     publishTab(ctx, { ...beside(s), kind: 'web', ref: url, title: new URL(url).host })
     return text(`Opened ${url} beside the session. It is a browser tab: use the browser tool to read or drive the page.`)

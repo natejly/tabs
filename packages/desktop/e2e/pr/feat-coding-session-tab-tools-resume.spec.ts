@@ -75,6 +75,9 @@ test('a coding session opens pages and a dashboard beside itself, lists them and
     expect(await tool('html_render', { title: 'Build dashboard', html: DASH, tab: true })).toContain('opened as a tab beside it')
     await expect(tabNamed(/Build dashboard/)).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 })
     await stays()
+    const dash = page.getByTestId('code-view-page').locator('iframe')
+    await expect(dash).toHaveCSS('opacity', '1', { timeout: 20_000 }) // the frame stays transparent until the page has loaded
+    await expect(dash.contentFrame().getByRole('heading', { name: 'Build dashboard' })).toBeVisible()
     await page.screenshot({ path: info.outputPath('3-dashboard.png') })
 
     const listed = await tool('show_tab', { what: 'list' })
@@ -95,7 +98,8 @@ test('a coding session opens pages and a dashboard beside itself, lists them and
     await expect(tab).toBeVisible()
 
     await openSettingsPage(page, 'Tools')
-    await expect(page.getByText('Tabs beside the session')).toBeVisible()
+    await page.getByText('Tabs beside the session').scrollIntoViewIfNeeded()
+    await expect(page.getByText('Tabs beside the session')).toBeInViewport()
     await page.screenshot({ path: info.outputPath('4-settings.png') })
   } finally { site.close(); dev.close() }
 })

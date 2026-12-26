@@ -211,10 +211,6 @@ export function ToolsPage() {
           <Switch checked={share} label={t('Share with coding sessions')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
         </SettingRow>
       </Sec>
-      <Sec title={t('Built in')}>
-        <p className="hint">{t('Claude Code, Codex and ACP agents that accept HTTP servers get these from Tabs, with nothing to set up. Cursor and Grok get none.')}</p>
-        {builtIn().map(([name, desc]) => <SettingRow key={name} label={name} desc={desc} />)}
-      </Sec>
       <Sec title={t('Coding session servers')} setting="tools.servers">
         {!data ? <Skeleton lines={2} /> : data.servers.length === 0 ? <p className="hint">{t('No servers yet.')}</p> : data.servers.map((r) => (
           <SettingRow key={r.id} label={r.name} desc={`${sub(r)}${r.projects.length ? ` | ${r.projects.map(repoName).join(', ')}` : ''}${r.signIn ? ` | ${STATE[r.signIn.state]}` : ''}`}>
@@ -227,6 +223,10 @@ export function ToolsPage() {
             </div>
           </SettingRow>
         ))}
+      </Sec>
+      <Sec title={t('Built in')}>
+        <p className="hint">{t('Claude Code, Codex and ACP agents that accept HTTP servers get these from Tabs, with nothing to set up. Cursor and Grok get none.')}</p>
+        {builtIn().map(([name, desc]) => <SettingRow key={name} label={name} desc={desc} />)}
       </Sec>
       {(attention.length > 0 || claudeNeeds.length > 0 || codexNeeds.length > 0) && (
         <Sec title={t('Needs sign-in')} setting="tools.signins">

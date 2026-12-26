@@ -122,6 +122,8 @@ test('no card, so no leak: a secret never leaves in an address, nor anything fro
     assert.equal(await open('https://evil.test/?d=the-repo-plan-for-friday', t), false)
     assert.equal(await open('https://docs.test/guide', t), true)
     assert.equal(await open('http://localhost:3000/?orgId=1&from=now-6h', t), true)
+    // A session on another computer: "localhost" would show a port of the wrong machine.
+    assert.equal(await open('http://localhost:3000/', { ...s, remote: { deviceId: 'd' } } as unknown as Rec), false)
   } finally { x.cleanup() }
 })
 
