@@ -164,7 +164,7 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
     if (i < 2) await page.waitForTimeout(500)
   }
   const card = page.locator(`${SHOWN_CHAT} .transcript .doc-card:not(.gone)`).last()
-  await expect(card.getByRole('button', { name: 'Changes in this version' })).toHaveCount(1, { timeout: 15_000 }) // Changes only: a file card has no History list since the tighter card header (e9aacb0f)
+  await expect(card.getByRole('button', { name: 'Changes in this version' })).toHaveCount(1, { timeout: 15_000 }) // Changes only: a file card has no History list since the tighter card header (e3019add)
   const bar = card.locator('.doc-card-actions')
   await card.hover()
   await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe('1')

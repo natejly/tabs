@@ -75,9 +75,9 @@ export function SideRows({ s, idle, onNote }: { s: CodeSession; idle: boolean; o
   const here = async () => { setBusy(true); onNote(null); try { await startHere(s) } catch (e) { onNote(errText(e)) } finally { setBusy(false) } }
   return (
     <>
-      {!s.sideOf && <Button variant="ghost" className="dp-row" data-testid="dp-side" title={t('Ask a question in a separate conversation that starts from this session')} onClick={() => setSide(true)}><Icon name="chat" /><span className="dp-label truncate">{t('Ask in side chat')}</span></Button>}
-      {!s.scratch && !s.peer && <Button variant="ghost" className="dp-row" data-testid="dp-new-here" disabled={busy} title={t('A new session in this worktree, without making another')} onClick={() => void here()}><Icon name="plus" /><span className="dp-label truncate">{t('New session on {v0}', { v0: s.branch ?? 'this worktree' })}</span></Button>}
-      {!s.peer && <Button variant="ghost" className="dp-row" data-testid="dp-move" disabled={!idle} title={idle ? t('Keep the conversation, run the next message in another project') : t('Stop it or wait until it is idle')} onClick={() => setMove(true)}><Icon name="folder" /><span className="dp-label truncate">{t('Move to project…')}</span></Button>}
+      {!s.sideOf && <Button variant="ghost" className="dp-row" data-testid="dp-side" tip={t('Ask a question in a separate conversation that starts from this session')} onClick={() => setSide(true)}><Icon name="chat" /><span className="dp-label truncate">{t('Ask in side chat')}</span></Button>}
+      {!s.scratch && !s.peer && <Button variant="ghost" className="dp-row" data-testid="dp-new-here" disabled={busy} tip={t('A new session in this worktree, without making another')} onClick={() => void here()}><Icon name="plus" /><span className="dp-label truncate">{t('New session on {v0}', { v0: s.branch ?? 'this worktree' })}</span></Button>}
+      {!s.peer && <Button variant="ghost" className="dp-row" data-testid="dp-move" disabled={!idle} tip={idle ? t('Keep the conversation, run the next message in another project') : t('Stop it or wait until it is idle')} onClick={() => setMove(true)}><Icon name="folder" /><span className="dp-label truncate">{t('Move to project…')}</span></Button>}
       {side && <SideChatDialog s={s} onClose={() => setSide(false)} />}
       {move && <MoveProjectDialog s={s} onClose={() => setMove(false)} />}
     </>

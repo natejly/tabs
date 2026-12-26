@@ -140,7 +140,7 @@ test('global switch: on makes it usable, off removes guide and skills from the p
 
 test('global disable also works for built-ins (mac; web and code are part of Core and refuse): tools gone, "not connected" index drops it', async () => {
   const t = mk()
-  addMac(t.ctx) // mac keeps its switch (corefold.test.ts); code joined Core on 2992f8570, so it is not used here
+  addMac(t.ctx) // mac keeps its switch (corefold.test.ts); code joined Core on b6e54dc7f, so it is not used here
   const names = (t: M) => [...buildSnapshot(t.ctx, t.ctx.agents.get(t.main.id)!).owner.keys()]
   const tool = t.ctx.plugins.get('mac')!.tools[0]!.name
   const before = names(t)

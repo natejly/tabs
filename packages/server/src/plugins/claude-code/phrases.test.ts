@@ -63,7 +63,7 @@ test('a. "fix the failing test in login-app": starts, zero cards of any kind, in
   assert.match(r.out[0]!, /^Started session/)
   assert.deepEqual([r.cards.length, r.approvals.length], [0, 0])
   const s = sessions(w.ctx).list()[0]!
-  // Bot-started sessions default to a fresh worktree since 3648b9966 (security review); only owner-started ones may use the checkout itself.
+  // Bot-started sessions default to a fresh worktree since 0e0a17752 (security review); only owner-started ones may use the checkout itself.
   assert.deepEqual([s.repoId, s.engine, s.cwd.includes('/worktrees/'), !!s.madeWt, s.cwd !== w.repos['login-app']], ['login-app', undefined, true, true, true])
 }))
 

@@ -3,6 +3,7 @@ import { errText } from '../../../api'
 import { codeApi } from '../api'
 import { renameTarget } from './orchestration'
 import { t } from '../../../../../shared/i18n'
+import { Tip } from '../../../ui'
 
 /** The tab header's title: a click turns it into a one-line input. Enter or blur saves, Escape cancels, an empty or unchanged name reverts; a refusal reverts the title and says why. The new name shows at once, before the server's re-read. */
 export function RenameTitle({ id, title, onSaved }: { id: string; title: string; onSaved(title: string): void }) {
@@ -23,7 +24,7 @@ export function RenameTitle({ id, title, onSaved }: { id: string; title: string;
   }
   return (
     <>
-      <button type="button" className="ct-title truncate" title={err ?? name} aria-label={`Rename session: ${name}`} data-testid="ct-title" onClick={() => { setErr(null); setDraft(name) }}>{name}</button>
+      <Tip label={err ?? name} whenCut={!err}><button type="button" className="ct-title truncate" aria-label={`Rename session: ${name}`} data-testid="ct-title" onClick={() => { setErr(null); setDraft(name) }}>{name}</button></Tip>
       {err && <span className="ct-title-err" role="alert" data-testid="ct-rename-err">{err}</span>}
     </>
   )

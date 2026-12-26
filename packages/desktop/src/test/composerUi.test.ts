@@ -7,7 +7,7 @@ const editor = readFileSync(new URL('../renderer/src/components/BotEditor.tsx', 
 
 test('composer: "+" Attach files button, no mic button, no talk mode, no read-aloud control, no attach caps', () => {
   // With no open Browser tab the "+" is the plain file picker; with one it becomes the Attach menu (Attach files, Open pages).
-  // The labels are wrapped in t() for the interface language (P131, 8ebcdb55d); the source is t('Attach') / t('Attach files').
+  // The labels are wrapped in t() for the interface language (P131, 2554dfa18); the source is t('Attach') / t('Attach files').
   // A simple Bot chat keeps mode, model and context in the same menu, and the label says so.
   assert.match(src, /pages\.length \? t\('Attach'\) : t\('Attach files'\)[\s\S]*?<Tip label=\{plusLabel\}/)
   assert.match(src, /aria-label=\{plusLabel\}[\s\S]*?if \(!plusMenu\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)

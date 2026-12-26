@@ -113,7 +113,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 /** Rail icons (22px box): 2px strokes in currentColor, no cut-outs, so they read on any ground (vibrancy, hover and selected fills) and the three share one weight. */
 export function DuoIcon({ name, size = 22 }: { name: 'library' | 'search' | 'gear' | 'pr' | 'issue' | 'usage' | 'update'; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false" className="duo-icon" style={{ flex: 'none' }}>
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false" className="duo-icon" data-icon={name} style={{ flex: 'none' }}>
       {name === 'library' && <><rect x="4" y="3" width="14" height="16" rx="3.25" fill="none" stroke="currentColor" strokeWidth="2" /><rect x="8" y="8" width="6" height="2" rx="1" fill="currentColor" /><rect x="8" y="12" width="4" height="2" rx="1" fill="currentColor" /></>}
       {name === 'search' && <><circle cx="9.5" cy="9.5" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><rect x="14.5" y="15" width="2" height="7" rx="1" fill="currentColor" transform="rotate(-45 15.5 18.5)" /></>}
       {name === 'pr' && <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="6" cy="5.5" r="2" /><circle cx="6" cy="16.5" r="2" /><circle cx="16" cy="16.5" r="2" /><path d="M6 7.5v7M16 14.5V9.5a3 3 0 0 0-3-3h-2.5" /></g>}

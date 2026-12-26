@@ -8,12 +8,12 @@
 .dp-session .ct-row:empty { display: none; }
 .ct-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex-wrap: wrap; }
 .ct-title { font: inherit; font-size: var(--t-15); font-weight: 600; color: var(--text); background: none; border: 0; padding: 0 var(--s-1); border-radius: var(--radius-sm); text-align: left; cursor: text; flex: 0 1 auto; min-width: 0; max-width: 100%; } /* ellipsis only when the row really runs out of room: no reserved width, no hidden pencil, no Sessions label or chip in front of it */
-.ct-title:hover { background: var(--surface-hover); }
+.ct-title:hover { background: var(--hv-fill); }
 /* Model and effort: one compact chip, the same box running or idle (a disabled one only dims the chevron) */
 .ct-modelbox { display: inline-flex; align-items: center; min-width: 0; flex: 0 0 auto; }
 .ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: none; color: var(--text); font: inherit; font-size: var(--t-13); }
 .ct-model > svg { flex: none; }
-.ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
+.ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--hv-fill); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
 .ct-model:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .ct-pr { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
@@ -61,7 +61,7 @@
 .ct-tool { min-width: 0; border-radius: var(--radius-sm); }
 .ct-tool > summary, .ct-tool-head, .ct-group > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; padding: 0 var(--s-1); font-size: var(--t-13); color: var(--text-3); list-style: none; border-radius: var(--radius-sm); min-width: 0; }
 .ct-tool > summary::-webkit-details-marker, .ct-group > summary::-webkit-details-marker { display: none; }
-.ct-tool > summary:hover, .ct-group > summary:hover { background: var(--surface-hover); }
+.ct-tool > summary:hover, .ct-group > summary:hover { background: var(--hv-card); }
 .ct-tool > summary:focus-visible, .ct-group > summary:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .ct-tool > summary > svg:last-child, .ct-group > summary > svg:last-child { flex: none; margin-left: auto; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
 .ct-tool[open] > summary > svg:last-child, .ct-group[open] > summary > svg:last-child { transform: rotate(90deg); }
@@ -163,7 +163,7 @@
 /* Button primitive under the model chip skin (see timeline.css). */
 .ct-model.ui-btn { font-weight: inherit; white-space: nowrap; }
 .ct-model > .ui-btn-label { display: contents; }
-.ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--surface-hover); }
+.ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--hv-fill); }
 .ct-model.ui-btn:disabled { background: none; }
 
 /* Session switcher: a plain Sessions button at the start of the header row; its menu opens under it. */
@@ -235,7 +235,7 @@
 .ct-picker-wide { width: 520px; max-width: calc(100vw - 32px); flex-direction: row; align-items: stretch; }
 .ct-picker-rail { display: flex; flex-direction: column; gap: 2px; width: 150px; flex: none; padding-right: var(--s-2); border-right: var(--hairline) solid var(--border); }
 .ct-picker-prov { justify-content: flex-start; gap: var(--s-2); width: 100%; }
-.ct-picker-prov.on { background: var(--ui-hv); }
+.ct-picker-prov.on { background: var(--hl-fill); }
 .ct-picker-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: none; }
 .ct-picker-dot.ok { background: var(--ok, var(--accent)); }
 .ct-picker-main { display: flex; flex-direction: column; gap: var(--s-2); flex: 1; min-width: 0; }
@@ -244,7 +244,7 @@
 .ct-picker-row[aria-disabled="true"] { cursor: default; color: var(--label-3); }
 .ct-picker-q { width: 100%; height: 32px; padding: 0 var(--s-2); border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); }
 .ct-picker-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
-.ct-picker-row[data-active] { background: var(--ui-hv); }
+.ct-picker-row[data-active] { background: var(--hl-fill); }
 .ct-picker-row .ct-picker-acts { display: none; gap: 2px; }
 .ct-picker-row:hover .ct-picker-acts, .ct-picker-row[data-active] .ct-picker-acts, .ct-picker-row:focus-within .ct-picker-acts { display: inline-flex; }
 .ct-picker-id, .ct-picker-now { color: var(--text-3); font-size: var(--t-12); }

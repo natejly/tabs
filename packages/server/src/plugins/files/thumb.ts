@@ -7,7 +7,8 @@ import type { Hono } from 'hono'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { readBlob } from '../../uploads/blobs.js'
-import { kitSource, renderHtmlPng, tsxPage } from '../../uploads/sandboxRender.js'
+import { kitSource, renderBin, renderHtmlPng, tsxPage } from '../../uploads/sandboxRender.js'
+import { offlinePage, renderHtml } from '../genui/htmlpreview.js'
 import { HttpError } from '../../util.js'
 import { canvases } from '../canvas/tools.js'
 import { compiledFor } from '../canvas/compile.js'
@@ -88,8 +89,14 @@ async function withTmp<T>(s: Src, fn: (file: string, dir: string) => Promise<T>)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
+export type PageShot = (html: string) => Promise<Buffer | undefined>
+/** Where the macOS helper is absent: the headless Chromium that html_preview uses (throwaway profile, every request refused). undefined without one. */
+export const chromiumShot: PageShot = async (html) => {
+  try { return Buffer.from((await renderHtml(offlinePage(html), { width: 480, height: 360, dark: false, settle: 900, timeout: 10_000 })).png, 'base64') } catch { return undefined }
+}
+
 /** SVG for text, `sips` for images, Quick Look for documents; undefined (404, the client shows the type icon) when none can. */
-export const renderThumb: Render = async (s) => {
+export const renderThumb = async (s: Src, shot: PageShot = chromiumShot): Promise<Out | undefined> => {
   const ext = extOf(s.name)
   if (s.page === undefined && (ext === 'html' || ext === 'htm')) { // a page from a file, an attachment or a doc: the same offline renderer a canvas gets, never Quick Look
     const html = s.text ?? s.bytes?.toString('utf8')
@@ -97,7 +104,7 @@ export const renderThumb: Render = async (s) => {
     s = { name: s.name, text: html, page: html }
   }
   if (s.page !== undefined) {
-    const png = await renderHtmlPng(s.page, { width: 480, height: 360, wait: 600 })
+    const png = renderBin() ? await renderHtmlPng(s.page, { width: 480, height: 360, wait: 600 }) : await shot(s.page)
     if (png) return { bytes: png, type: 'image/png' }
     return undefined // no renderer (or it failed): the type icon. Never Quick Look, and never the page's markup drawn as text
   }
@@ -168,7 +175,7 @@ export function createThumbs(o: { dir: string; cap: number; render: Render; limi
 }
 
 const cache = new CtxWeakMap<ReturnType<typeof createThumbs>>()
-export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: renderThumb })); return t }
+export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: (s) => renderThumb(s) })); return t }
 
 /** The cache key of a file's thumbnail. HTML files have their own prefix: PNGs Quick Look drew for them before it was taken off that path are never served. */
 export const fileThumbKey = (f: { id: string; name: string; version: number; blobId?: string }): string => `${/\.html?$/i.test(f.name) ? 'file4' : 'file3'}-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`

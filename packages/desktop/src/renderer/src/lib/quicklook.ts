@@ -22,6 +22,7 @@ export type PreviewMode = 'image' | 'audio' | 'video' | 'md' | 'text' | 'thumb' 
 export function previewMode(i: Pick<LibraryItem, 'title' | 'open'>): PreviewMode {
   const e = ext(i.title)
   if (i.open?.type === 'canvas') return 'thumb'
+  if (i.open?.type === 'ui') return 'text'
   if (i.open?.type === 'file' && /^(docx|xlsx|pptx)$/.test(e)) return 'office' // the real read-only viewer, in place
   if (i.open?.type === 'file' && /^(doc|xls|ppt|rtf|odt|ods|odp)$/.test(e)) return 'legacy' // LibreOffice PDF when installed
   if (i.open?.type === 'doc') return 'md'

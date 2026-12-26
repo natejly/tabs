@@ -109,6 +109,18 @@ const fmtDate = (v: unknown): string => {
   return m ? dayText(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!), { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }) : show(v)
 }
 
+/** How `value` moved since `previous`, or null when that can't be said (no number, or a percent change from 0). `dir` null is no change. */
+export function statChange(value: unknown, previous: unknown, unit: unknown): { dir: 'up' | 'down' | null; text: string; points: boolean } | null {
+  const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() !== '' ? Number(x) : NaN)
+  const v = num(value), was = num(previous), points = unit === '%'
+  if (!Number.isFinite(v) || !Number.isFinite(was) || (!points && was === 0)) return null
+  const by = Math.round((points ? v - was : ((v - was) / Math.abs(was)) * 100) * 10) / 10
+  const n = by.toLocaleString('en-US', { maximumFractionDigits: 1 })
+  // a move too small to print is still a move, never "No change"
+  const small = by === 0 && v !== was
+  return { dir: v === was ? null : v > was ? 'up' : 'down', text: `${small ? '<0.1' : `${by > 0 ? '+' : ''}${n}`}${points ? '' : '%'}`, points }
+}
+
 // ---- table ----
 export type ColType = 'string' | 'number' | 'date'
 export interface Col { key: string; label: string; type: ColType; format?: string }

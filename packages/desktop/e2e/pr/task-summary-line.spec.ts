@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
-// A plan with a step to go shows in the dock and its line is hidden (6af7bebdc); a finished plan has no dock, so the one-line record stays: these tasks are already completed.
+// A plan with a step to go shows in the dock and its line is hidden (0e058b316); a finished plan has no dock, so the one-line record stays: these tasks are already completed.
 test('multiple tasks in one turn collapse to a summary line expandable via chevron', async ({ page, env }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
   const script = JSON.parse(raw) as Record<string, unknown>

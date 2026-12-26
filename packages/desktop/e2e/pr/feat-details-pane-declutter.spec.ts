@@ -17,9 +17,9 @@ test('empty routines: one empty state, no routines text, no orphan heading, one 
   await expect(pane).toBeVisible()
   await expect(pane.getByText('No routines')).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
-  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(1) // the empty state's one action (f87fc1721, #1180)
+  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(1) // the empty state's one action (83294d240, #1180)
   await expect(pane.getByText('Nothing here yet')).toHaveCount(0)
-  await expect(pane.locator('.empty-state')).toHaveText(/^\s*Nothing running\s*Plans, background work and routines for this Bot show up here\.\s*Add routine$/) // only the one empty state (34e49dcf), no routine chrome beyond its one Add routine action; the "This thread" section above it (98febe61) is not part of the Routines area
+  await expect(pane.locator('.empty-state')).toHaveText(/^\s*Nothing running\s*Plans, background work and routines for this Bot show up here\.\s*Add routine$/) // only the one empty state (41e83142), no routine chrome beyond its one Add routine action; the "This thread" section above it (236f302c) is not part of the Routines area
 })
 
 test('a seeded routine is listed; Run and Delete live in one More menu, keyboard reachable, delete confirms', async ({ page, env }) => {
@@ -48,7 +48,7 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   await page.getByRole('menuitem', { name: 'Delete' }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(false)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
-  await expect(pane).not.toContainText('Nothing running') // deleting the last routine leaves no heading and no empty text (the "This thread" section, 98febe61, stays)
+  await expect(pane).not.toContainText('Nothing running') // deleting the last routine leaves no heading and no empty text (the "This thread" section, 236f302c, stays)
 })
 
 test('the Bot editor Routines tab keeps its own Run and Delete buttons', async ({ page, env }) => {

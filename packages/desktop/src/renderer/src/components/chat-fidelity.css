@@ -54,8 +54,8 @@
 .chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 8px 12px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--bot) 14%, var(--surface)); color: var(--text); font-size: var(--t-15); line-height: 22px; }
 
 /* ---- activity: faint borderless one-line rows (Claude Code / Codex CLI look), Bot-color dot, chevron right ---- */
-.chat .tool-group-head, .chat .tool-head { min-height: 28px; padding: 0 8px; gap: 8px; border: 0; border-radius: 0; background: none; color: var(--text-3); font-size: var(--t-13); }
-.chat .tool-group-head:hover, .chat .tool-head:hover { background: none; color: var(--text-2); }
+.chat .tool-group-head, .chat .tool-head { min-height: 28px; padding: 0 8px; gap: 8px; border: 0; border-radius: 8px; background: none; color: var(--text-3); font-size: var(--t-13); }
+.chat .tool-group-head:hover, .chat .tool-head:hover { background: var(--hv-card); color: var(--text-2); }
 .chat .tool-group-label { color: inherit; font-weight: 400; white-space: nowrap; }
 .chat .tool-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); } /* done is neutral: a red Bot's finished group must not read as failed */
 .chat .tool-dot.running { background: var(--bot); animation: dot-pulse 1.4s ease-in-out infinite; }

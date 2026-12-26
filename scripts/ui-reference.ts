@@ -171,7 +171,7 @@ Use the whole-pixel \`--t-*\` scale (caption 11/16, meta 12/16, UI 13/20, readin
 ### Surfaces, text, status
 ${surfaces}
 
-L0 to L2 are flat with a border; only L3 (menus, dialogs) has a shadow (\`--overlay-shadow\`). Hover, pressed and selected are alpha overlays. Never dim text with opacity; use \`--text-2\` or \`--text-3\`.
+L0 to L2 are flat with a border; only L3 (menus, dialogs) has a shadow (\`--overlay-shadow\`). Hover, pressed and selected are alpha overlays (strengths and rules: docs/motion.md). Never dim text with opacity; use \`--text-2\` or \`--text-3\`.
 
 ### Focus
 ${focus.length ? table(/^--focus/) : 'No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outline: 2px solid var(--info); outline-offset: 2px` (`-1px` on inputs) on `:focus-visible`.'}
@@ -179,7 +179,7 @@ ${focus.length ? table(/^--focus/) : 'No `--focus-*` token exists yet. The ring 
 ### Overlays and motion
 ${table(/^--(overlay|backdrop|dur-1|ease$)/)}
 
-Motion tokens live in \`motion.css\` (it loads after \`styles.css\`, so the values above are fallbacks). One UI curve, \`--ease-out\` (\`cubic-bezier(0.23, 1, 0.32, 1)\`); \`--spring-snappy\` for layout and disclosure; \`--spring-bouncy\` (4.6% overshoot) only for the Bot character and rare first-time moments. Durations: \`--dur-hover\` 140, \`--dur-snap\`/\`--dur-pop\` 160, \`--dur-reveal\` 240, \`--dur-spring\` 280. UI motion stays under 300ms. Keyboard-driven changes (\`html[data-input=key]\`, \`keyDriven()\` in \`lib/motion.ts\`) never animate. Reduced motion keeps fades and spinners, drops movement. See \`docs/motion.md\`.
+Motion tokens live in \`motion.css\` (it loads after \`styles.css\`, so the values above are fallbacks). One UI curve, \`--ease-out\` (\`cubic-bezier(0.23, 1, 0.32, 1)\`); \`--spring-snappy\` for layout and disclosure; \`--spring-bouncy\` (4.6% overshoot) only for the Bot character and rare first-time moments. Durations: \`--dur-hover\` 100, \`--dur-snap\`/\`--dur-pop\` 160, \`--dur-reveal\` 240, \`--dur-spring\` 280. UI motion stays under 300ms. Keyboard-driven changes (\`html[data-input=key]\`, \`keyDriven()\` in \`lib/motion.ts\`) never animate. Reduced motion keeps fades and spinners, drops movement. See \`docs/motion.md\`.
 
 ### Off-scale radius tokens
 ${offRadius.join(', ') || 'none'}. These exist for legacy surfaces; do not reach for them in new code.
@@ -192,7 +192,7 @@ const rules = `## Rules
 - Controls (buttons, inputs, selects, segmented) are 24 pt tall (\`--ctl-h-medium\`; 20 small in dense chrome, 16 mini) with radius 6 (\`--r-control\`); large (28) and extra large (36) controls are capsules. (Liquid Glass on: capsules and round buttons are full radius, from \`--gr-*\`.)
 - Cards 10 (\`--r-card\`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel is concentric with the 21 pt window corner (\`--radius-panel\` is \`--window-r\` minus the 8 px inset). Full radius only for chips, toggles, avatars, status dots.
 - Focus is one global ring in \`styles.css\`: a 3px outline in \`--focus-ring-color\` (the accent at 50 percent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No \`box-shadow\` rings, no Bot-colour glow, no \`--info\` ring, no \`outline: none\` without a \`:focus-visible\` replacement.
-- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (\`.g-*\`, \`R/ui/glass.css\`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press, never move.
+- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (\`.g-*\`, \`R/ui/glass.css\`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press (only icon-only buttons and Send also shrink a little; see docs/motion.md).
 - Menus and popovers: radius 16, padding 8, items radius 8 and 24px tall (the HIG menu row), full-bleed separators, one shadow. Use \`ContextMenu\`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
 - Dialogs: radius 16, padding 24, widths 400, 520 or 720, 24px buttons with radius 6, destructive action is a filled red button. Use \`Modal\` or \`askConfirm\`.
 - Labels and buttons are sentence case. No uppercase tracked eyebrows, no negative letter-spacing on small text.

@@ -23,7 +23,7 @@ test('a link in chat opens as a page tab on the Stage; ⌘-click opens a second 
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
   if (vp.width < 1000) return // a narrow window shows the Stage or the chat, never both
   await shot('link-tab')
-  // (The "@ this page" chip was removed (71bcadb49); a page is attached from the composer's Attach menu.)
+  // (The "@ this page" chip was removed (5b1b4ab02); a page is attached from the composer's Attach menu.)
   await setLayout(page, 'split') // a page opens the Stage in Full, where the chat is a drawer: show both
   // ⌘-click opens a second one beside
   await link.click({ modifiers: [MOD] })

@@ -1,6 +1,6 @@
 # LLM and model calls
 
-An inventory of every model call Boathouse can make. It covers generation, quick checks, embeddings, speech, external coding CLIs, on-device models and dev scripts. It was built by reading the code on `build` at `19c1d506b` (2026-11-24), plus the model-call changes in PRs #1202 to #1205. Paths are relative to `packages/server/src/` unless they start with `packages/`, `ios/` or `scripts/`. Line numbers are approximate anchors. Anything not confirmed in code is marked **UNCERTAIN**.
+An inventory of every model call Boathouse can make. It covers generation, quick checks, embeddings, speech, external coding CLIs, on-device models and dev scripts. It was built by reading the code on `build` at `75a067b7c` (2026-11-24), plus the model-call changes in PRs #1202 to #1205. Paths are relative to `packages/server/src/` unless they start with `packages/`, `ios/` or `scripts/`. Line numbers are approximate anchors. Anything not confirmed in code is marked **UNCERTAIN**.
 
 Terms used below:
 
@@ -495,7 +495,7 @@ Shorthand for retry layers:
 
 ## System design
 
-This section describes how the parts fit together. It was read from code on `build` at `19c1d506b`. Paths follow the same rule as the top of this document. Anything not confirmed is marked **UNCERTAIN**.
+This section describes how the parts fit together. It was read from code on `build` at `75a067b7c`. Paths follow the same rule as the top of this document. Anything not confirmed is marked **UNCERTAIN**.
 
 ### High-level design
 

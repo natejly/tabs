@@ -7,6 +7,7 @@ import { trackInputMode } from './lib/inputMode'
 import { isAppPop, parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import { initDragShield } from './lib/dragShield'
+import { applyLowFx } from './lib/lowFx'
 import './tokens-art.css'
 import './styles.css'
 import './motion.css'
@@ -21,6 +22,7 @@ import './liquid-overlay.css'
 import './liquid-tabs.css'
 import './widgets/widgets.css'
 import './plugins/genui/genui.css'
+import './ui/hover.css'
 import './plugins/genui/register'
 import { setSystemHour12, setSystemLocale } from './lib/timeFormat'
 
@@ -39,6 +41,7 @@ const PopOut = lazy(() => import('./components/PopOut').then((m) => ({ default: 
 
 installErrorReporting()
 prepaint()
+applyLowFx()
 trackInputMode()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 if (window.desktop?.environment.vibrancy) document.documentElement.classList.add('vibrant') // transparent page over native vibrancy (glass.css)

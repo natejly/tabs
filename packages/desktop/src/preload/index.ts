@@ -11,7 +11,7 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
 }
 
 const api: DesktopApi = {
-  environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.BOATHOUSE_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG) },
+  environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.BOATHOUSE_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG), lowFx: process.env.BOATHOUSE_LOWFX },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
   tryHome: () => ipcRenderer.invoke('desktop:tryHome'),
   onReconnect: (cb) => sub('workspace:reconnect', cb),
