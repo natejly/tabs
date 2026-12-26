@@ -40,6 +40,7 @@ import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
 import { PanelPlus } from './PanelPlus'
+import { noteAgents } from './panelEnv'
 import { canPr } from './surfaces'
 import { openSubagentTab } from './subagentRef'
 import { ProactiveAgents } from '../sessions/ProactiveAgents'
@@ -358,6 +359,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const todos = todosOf(events)
   const upRows = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live)
   const agentsUp = upRows.length
+  noteAgents(id, upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))) // the empty panel's launcher lists them too
   const reported = reportedModels(events)
   const upModels = upRows.map((r) => { const m = subagentModel({ reported: reported.get(r.id), input: (r.input as { model?: unknown } | undefined)?.model, inherited: s.model }); return `${r.summary.replace(/^Subagent /, '')}${m ? ` · ${m.label}${m.source === 'inherited' ? ' (inherited)' : ''}` : ''}` })
   const phase = phaseOf(s)

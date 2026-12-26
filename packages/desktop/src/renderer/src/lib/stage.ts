@@ -164,6 +164,8 @@ function reduce(s: StageState, a: StageAction): StageState {
         ? { ...s, items: s.items.map((i) => (i.id === id ? { ...i, title: a.item.title || i.title, ...(a.item.item ? { item: a.item.item } : {}), ...(a.item.preview ? {} : { preview: undefined }) } : i)) } // opening it for real keeps it
         : { ...s, items: placeOpened(s.items, { ...a.item, id }) }
       if (a.focus === false) return { ...next, mru: next.mru.includes(id) ? next.mru : [...next.mru, id] } // a background tab is the least recently viewed
+      // Opened beside while the empty pane has the keyboard: it fills that pane.
+      if (a.beside && s.shown && s.pane !== null && s.split && !inGroup(s, id)) return stageReducer(next, { t: 'fillPane', index: s.pane, id })
       // Beside: two things at most. Only when something else is on show; otherwise it is a plain open.
       if (a.beside && s.shown && s.current && s.current !== id && !inGroup(s, id)) {
         const cur = s.current // an explicit split: it replaces any other group

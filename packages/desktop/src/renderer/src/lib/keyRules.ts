@@ -14,18 +14,28 @@ function initOf(chord: string, mac: boolean): KeyboardEventInit {
     shiftKey: p.includes('Shift'), altKey: p.includes('Alt'), metaKey: mod && mac, ctrlKey: (mod && !mac) || p[0] === 'Ctrl', bubbles: true, cancelable: true }
 }
 
-const AREAS = ['.rail', '.cs-chat', '.tp', '.stage'] // .tp: a terminal pane on the Stage (before .stage: focus inside it matches both)
-const shown = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).offsetParent !== null
-/** F6 / Shift+F6: move focus to the next / previous area (sidebar, chat, tabs), wrapping. */
+const shown = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).offsetParent !== null && !el.closest('[inert]')
+/** The sidebar, the chat, then each pane on the Stage, each followed by the side panels it marks `data-area`. */
+function areas(): HTMLElement[] {
+  const panes = [...document.querySelectorAll<HTMLElement>('.stage .stage-item:not(.kept)')].filter(shown).sort((a, b) => Number(a.dataset.slot ?? 0) - Number(b.dataset.slot ?? 0))
+  const stage = document.querySelector<HTMLElement>('.stage')
+  return [document.querySelector<HTMLElement>('.rail'), document.querySelector<HTMLElement>('.cs-chat'), ...(panes.length ? panes.flatMap((p) => [p, ...p.querySelectorAll<HTMLElement>('[data-area]')]) : [stage])].filter(shown)
+}
+/** What takes the keyboard in an area, best first: a marked field, a message box or terminal, the page, then its first control. */
+const AREA_FOCUS = ['[data-area-focus]', 'textarea:not(:disabled)', 'webview', '[data-nav-item][aria-current]', '[data-nav-item]', '[role="tab"][aria-selected="true"]', 'button:not(:disabled):not(.pane-x), [href], input, [tabindex="0"]']
+/** F6 / Shift+F6: move focus to the next / previous area, wrapping. */
 function cycleArea(dir: 1 | -1) {
-  const vis = AREAS.filter((s) => shown(document.querySelector(s)))
+  const vis = areas()
   if (!vis.length) return
-  const cur = vis.findIndex((s) => document.activeElement?.closest(s))
-  const to = vis[(cur + dir + vis.length * 2) % vis.length]!
-  if (to === '.cs-chat') return emit('focus-composer')
-  const root = document.querySelector<HTMLElement>(to)!
-  if (to === '.tp') return void root.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus()
-  root.querySelector<HTMLElement>('[data-nav-item][aria-current], [data-nav-item], [role="tab"][aria-selected="true"], button, [href], input, [tabindex="0"]')?.focus()
+  let cur = -1
+  vis.forEach((a, i) => { if (a.contains(document.activeElement)) cur = i }) // a side panel sits inside its pane: the innermost wins
+  const root = vis[(cur < 0 ? (dir > 0 ? 0 : vis.length - 1) : (cur + dir + vis.length) % vis.length)]!
+  if (root.matches('.cs-chat')) return emit('focus-composer')
+  for (const q of AREA_FOCUS) {
+    const el = [...root.querySelectorAll<HTMLElement>(q)].find(shown)
+    if (el) return el.focus()
+  }
+  root.focus()
 }
 /** Shift+F10: the context menu of the focused item, as a right click on it. */
 function openMenu() {

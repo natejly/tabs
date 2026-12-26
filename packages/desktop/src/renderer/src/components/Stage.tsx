@@ -323,6 +323,8 @@ export function ChatStage() {
         if ((e.target as HTMLElement | null)?.closest?.('.ct[data-esc-turn]') || document.querySelector(`[data-tab="${CSS.escape(s.current)}"] .ct[data-esc-turn]`)) return // a running coding tab: Esc interrupts its turn first (its own handler); a second Esc, once idle, leaves the split
         if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return // an open popover (or an overlay that closes itself) owns Escape even when focus has left it
+        const from = e.target as HTMLElement | null
+        if (from && s.split.ids.some((id) => { const i = itemOf(s, id); return !!i && !!tabKindOf(i.kind)?.escBack?.(i, from) })) { e.preventDefault(); return } // the pane beside hands the keyboard back first
         e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
         return
       }
@@ -482,7 +484,7 @@ export function ChatStage() {
 function focusPaneEl(slot: number): void {
   requestAnimationFrame(() => {
     const el = document.querySelector<HTMLElement>(`.stage-body [data-slot="${slot}"]`)
-    const t = el?.querySelector<HTMLElement>('.pane-picker input, webview, textarea, [contenteditable="true"], .xterm-helper-textarea, input')
+    const t = el?.querySelector<HTMLElement>('[data-area-focus], .pane-picker input, webview, textarea, [contenteditable="true"], .xterm-helper-textarea, input')
     ;(t ?? el)?.focus()
   })
 }
@@ -493,10 +495,16 @@ const paneBox = (rect: PaneRect) => ({ style: { left: `${rect.left * 100}%`, top
 /** The empty pane of a grid: the picker for its tab. */
 function EmptyPane({ slot, rect, focused, active, bots, shown }: { slot: number; rect: PaneRect; focused: boolean; active: boolean; bots: ReadonlySet<string>; shown: ReadonlySet<string> }) {
   const b = paneBox(rect)
+  const st = useStage()
+  const host = (st.split?.ids ?? []).map((id) => itemOf(st, id)).find((i) => i && tabKindOf(i.kind)?.launcher)
+  const Launch = host && tabKindOf(host.kind)!.launcher
+  const [search, setSearch] = useState(false)
   return (
     <div className={`stage-item split pane-empty${focused ? ' focused' : ''}`} data-slot={slot} data-l={b['data-l']} data-t={b['data-t']} data-kind="picker" role="group" aria-label={t('Empty pane')} style={b.style}
       onPointerDownCapture={() => { if (!focused) stageDispatch({ t: 'focusPane', index: slot }) }}>
-      <PanePicker index={slot} focused={focused} active={active} bots={bots} shown={shown} />
+      {Launch && !search
+        ? <Launch tab={host!} focused={focused && active} search={() => setSearch(true)} />
+        : <PanePicker index={slot} focused={focused} active={active} bots={bots} shown={shown} />}
     </div>
   )
 }
