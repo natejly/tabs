@@ -124,7 +124,7 @@ export interface CodeReviewFacts {
 }
 export interface CodeReviewNarrative { summary: string; order: string[]; checks: string[]; model: string; /** USD; missing when the call was not priced (subscription, local). */ costUsd?: number; at: number }
 /** GET /api/claude-code/sessions/:id/review (owner only). `narrative` is the last one written for the same changes. */
-export interface CodeReviewRes { facts: CodeReviewFacts; narrative?: CodeReviewNarrative }
+export interface CodeReviewRes { facts: CodeReviewFacts; narrative?: CodeReviewNarrative; /** The last guide, written before the changes moved on. */ stale?: CodeReviewNarrative }
 
 // ---- attachments, @file and /goal (docs/t3-parity.md rows 30 and 35) ----
 
@@ -135,7 +135,7 @@ export interface CodeAttachmentRef { id: string; name: string; kind: CodeAttachK
 /** What the coding agent may send the owner on purpose (its `send_to_owner` tool): by sniffed type. `file` is shown as a download card only. */
 export type CodeMediaKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'file'
 /** A file the agent sent, kept in the session's media folder. `id` is a server-made name (`<16 hex>.<ext>`), never a path. */
-export interface CodeMediaRef { id: string; name: string; kind: CodeMediaKind; mime: string; size: number; /** The agent's own HTML page (html_render): shown live in a sandbox. Stored and served as plain text, so a client that ignores this shows a file. */ page?: true }
+export interface CodeMediaRef { id: string; name: string; kind: CodeMediaKind; mime: string; size: number; /** A page's visible words, capped: what find in thread matches. */ text?: string; /** The agent's own HTML page (html_render): shown live in a sandbox. Stored and served as plain text, so a client that ignores this shows a file. */ page?: true }
 /** Caps per file, per message and per session. The server enforces them; the composer shows them. */
 export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024 * 1024, perMessage: 6, messageBytes: 20 * 1024 * 1024, perSession: 60, sessionBytes: 256 * 1024 * 1024, globalBytes: 2 * 1024 * 1024 * 1024, unsentMs: 24 * 3600_000, imageBytes: 3 * 1024 * 1024 + 768 * 1024, imagePx: 7900, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
 /** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */

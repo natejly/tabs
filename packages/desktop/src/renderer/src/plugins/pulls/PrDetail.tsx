@@ -8,6 +8,7 @@ import { pullsApi, type ActBody, type Detail, type Method, type PullsConfig, typ
 import { mergeRisk } from './model'
 import { PrCheckoutDialog, HandoffMenu } from './PrCheckout'
 import { PrArtifacts } from './PrArtifacts'
+import { ReviewGuide } from '../claude-code/tab/ReviewGuide'
 import { PrStack } from './PrStack'
 import { PrFiles, headMoved, prRef, quickApprove } from './PrReview'
 import { fixChecks, resolveConflicts } from './handoff'
@@ -67,7 +68,8 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
   const [method, setMethod] = useState<Method>('squash')
   const [delBranch, setDelBranch] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'summary' | 'files' | 'timeline' | 'artifacts'>('summary')
+  const [tab, setTab] = useState<'summary' | 'files' | 'guide' | 'timeline' | 'artifacts'>('summary')
+  const [goto, setGoto] = useState<{ path: string; n: number }>()
   const [newest, setNewest] = useState(true)
   const [showBots, setShowBots] = useState(true)
   const [showResolved, setShowResolved] = useState(false)
@@ -168,9 +170,9 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
         </div>
       )}
       {d.state === 'closed' && <div className="pr-bar"><Button size="sm" variant="secondary" disabled={busy} onClick={() => setComment('reopen')}>{t('Reopen')}</Button></div>}
-      <SegmentedControl label={t('View')} value={tab} options={[{ value: 'summary', label: t('Summary') }, { value: 'files', label: t('Files changed') }, { value: 'timeline', label: t('Timeline') }, { value: 'artifacts', label: t('Artifacts') }]} onChange={setTab} />
+      <SegmentedControl label={t('View')} value={tab} options={[{ value: 'summary', label: t('Summary') }, { value: 'files', label: t('Files changed') }, { value: 'guide', label: t('Guide') }, { value: 'timeline', label: t('Timeline') }, { value: 'artifacts', label: t('Artifacts') }]} onChange={(v) => { setGoto(undefined); setTab(v) }} />
       <div className="pr-body">
-        {tab === 'files' ? <PrFiles d={d} toast={toast} onSubmitted={() => void load()} /> : tab === 'artifacts' ? <PrArtifacts url={url} sha={d.sha} /> : tab === 'summary' ? (
+        {tab === 'files' ? <PrFiles d={d} toast={toast} goto={goto} onSubmitted={() => void load()} /> : tab === 'guide' ? <ReviewGuide k={`${url}@${d.sha ?? ''}`} load={() => pullsApi.guide(url)} write={() => pullsApi.writeGuide(url)} onOpen={(path) => { setGoto({ path, n: Date.now() }); setTab('files') }} /> : tab === 'artifacts' ? <PrArtifacts url={url} sha={d.sha} /> : tab === 'summary' ? (
           <>
             {editing ? (
               <div className="pr-edit">

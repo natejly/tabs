@@ -23,6 +23,8 @@ import { rememberScroll, scrollOf } from './fileScroll'
 import { ReviewSelection } from './ReviewSelection'
 import { useReviews } from './reviewComments'
 import { HOST, hostApi, viewApi, type FileEntry, type HostFolder, type Listing, type Preview } from './viewApi'
+import { EditConflict } from './EditConflict'
+import { PdfFile, previewKind, TableFile, ZipFile } from './FilePreviews'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
 import { codeWrapDefault } from '../../../lib/codeWrap'
@@ -157,6 +159,16 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
       setP((x) => (x ? { ...x, text: sent, size: r.size, version: r.version } : x)); if (!auto) setDraft(null); setSaved(true); setTimeout(() => setSaved(false), 2500)
     } catch (e) { setSaveErr(saveFailure(e)) } finally { inflight.current = false; setSaving(false); setTick((t) => t + 1) }
   }
+  /** Saves the owner's text over the version they were just shown; a newer one still refuses, and asks again. */
+  const keepMine = async (theirs: Preview) => {
+    if (draft === null || !p || !theirs.version || inflight.current) return
+    inflight.current = true; setSaving(true)
+    const sent = restoreEndings(p.text, draft)
+    try {
+      const r = await viewApi.saveFile(session.id, path, sent, theirs.version)
+      setP({ ...theirs, text: sent, size: r.size, version: r.version }); setSaveErr(null); setSaved(true); setTimeout(() => setSaved(false), 2500)
+    } catch (e) { setSaveErr(saveFailure(e)) } finally { inflight.current = false; setSaving(false) }
+  }
   useEffect(() => { // autosave 500 ms after the last keystroke (a failed save waits for the next edit)
     if (!autosave || draft === null || !dirty || (saveErr && !saveErr.retry)) return
     const t = setTimeout(() => void save(true), 500)
@@ -189,6 +201,10 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const [svgSrc, setSvgSrc] = useState(false) // an SVG shows as an image; this shows and edits its source
   const media = svgSrc ? null : mediaKind(name)
   const mdFile = isMarkdownName(name), mmdFile = isMermaidName(name), nbFile = isNotebookName(name)
+  const doc = previewKind(name)
+  const [table, setTable] = usePref('fv.table', true) // CSV / TSV: the table or the source
+  const whole = doc === 'pdf' || doc === 'zip' // bytes, not text: nothing to copy, wrap or edit
+  const asTable = doc === 'table' && table && draft === null && !!p && !p.binary && !p.truncated
   const toggleBox = (next: string) => { if (!p?.version) return; setSaveErr(null); void viewApi.saveFile(session.id, path, next, p.version).then((r) => setP((x) => (x ? { ...x, text: next, size: r.size, version: r.version } : x)), (e) => setSaveErr(saveFailure(e))) }
   const saveAs = () => void viewApi.download(session.id, path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => setErr(errText(x)))
   const ta = useRef<HTMLTextAreaElement>(null)
@@ -211,11 +227,12 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
           </span>) })}{dirty && <span className="fv-dirty" role="img" aria-label={t('Unsaved changes')} title={t('Unsaved changes')}> ●</span>}</span>
         {p && <span className="hint tnum">{kb(p.size)}</span>}
         {saved && <span className="hint" role="status" data-testid="files-saved">{t('Saved')}</span>}
-        {p && !p.binary && !media && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? t('Copied') : t('Copy')}</Button>}
+        {p && !p.binary && !media && !whole && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? t('Copied') : t('Copy')}</Button>}
         {name.toLowerCase().endsWith('.svg') && draft === null && <Button size="sm" variant="ghost" aria-pressed={svgSrc} data-testid="files-svg-src" onClick={() => setSvgSrc(!svgSrc)}>{svgSrc ? t('Image') : t('Source')}</Button>}
-        {p && !p.binary && !media && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>{t('Wrap')}</Button>}
+        {p && !p.binary && !media && !whole && !asTable && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>{t('Wrap')}</Button>}
         {(mdFile || mmdFile) && draft === null && p && !p.binary && <Button size="sm" variant="ghost" aria-pressed={rendered} data-testid="files-render" onClick={() => setRendered(!rendered)}>{rendered ? t('Source') : t('Preview')}</Button>}
-        {p?.version && !gone && !media && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
+        {doc === 'table' && draft === null && p && !p.binary && !p.truncated && <Button size="sm" variant="ghost" aria-pressed={table} data-testid="files-table-toggle" onClick={() => setTable(!table)}>{table ? t('Source') : t('Table')}</Button>}
+        {p?.version && !gone && !media && !whole && !asTable && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
         {draft !== null && <>
           <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: t('Discard your changes?'), body: `${name} has unsaved edits.`, confirmLabel: t('Discard'), danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>{t('Cancel')}</Button>
           <Checkbox checked={autosave} onChange={setAutosave} label={t('Autosave')} />
@@ -226,11 +243,15 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
       {crumbMenu && <ContextMenu x={crumbMenu.x} y={crumbMenu.y} items={crumbMenu.items} onClose={() => setCrumbMenu(null)} label={crumbMenu.label} />}
       {gone && <div className="fv-note" data-testid="files-gone"><Banner kind="error">{t('This file was renamed or deleted. It is shown as it was.')}</Banner></div>}
       {p?.encoding && <p className="hint fv-note" data-testid="files-encoding">{t('Not UTF-8: decoded as {v0}. Read only.', { v0: p.encoding.toUpperCase() })}</p>}
-      {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>{t('Load the file as it is now (drops your edit)')}</Button>}</div>}
+      {saveErr?.stale && draft !== null ? <EditConflict read={() => viewApi.file(session.id, path)} mine={draft} at={saveErr} onKeep={(x) => void keepMine(x)} onTake={(x) => { setP(x); setDraft(null); setSaveErr(null) }} />
+        : saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>{t('Load the file as it is now')}</Button>}</div>}
       {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">{t('The session is working. If it changes this file first, your save is refused and nothing is overwritten.')}</p>}
       {err ? <div className="fv-note"><Banner kind="error">{err}</Banner></div>
         : !p ? <div className="fv-note"><Skeleton lines={4} /></div>
         : media ? <MediaPreview sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} cwd={filesHere ? session.cwd.replace(/\/$/, '') : undefined} onSave={saveAs} />
+        : doc === 'pdf' ? <PdfFile sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} />
+        : doc === 'zip' ? <ZipFile sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} />
+        : asTable ? <TableFile name={name} text={p.text} />
         : p.binary ? <p className="hint fv-note" data-testid="files-binary">{t('No preview for this file. Binary, {size}.', { size: kb(p.size) })} <Button size="sm" variant="ghost" onClick={saveAs}>{t('Save')}</Button></p>
         : draft !== null ? <textarea ref={ta} className="fv-edit" data-testid="files-editor" aria-label={`Edit ${name}`} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft} readOnly={saving} data-wrap={wrap || undefined} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
