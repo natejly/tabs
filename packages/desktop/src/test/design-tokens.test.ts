@@ -76,7 +76,7 @@ test('a long doc in the clipping .file-body can still shrink and scroll', () => 
 
 // Settings: spacing and type sit on the design-review scale (design-review-1115/decisions.md).
 const strip = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const settingsRules = [strip('styles.css'), strip('openbot.css')].flatMap((c) => [...c.matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+const settingsRules = [strip('styles.css'), strip('structure.css')].flatMap((c) => [...c.matchAll(/([^{}]+)\{([^{}]*)\}/g)])
   .filter(([, sel]) => /\.settings\b|\.settings-|\.set-|\.theme-(row|opt|thumb)/.test(sel!) && !/@media|@keyframes/.test(sel!.replace(/@container[^\n]*/g, '')))
   .flatMap(([, sel, body]) => body!.split(';').map((d) => d.trim()).filter(Boolean).map((d) => `${sel!.trim().split('\n').pop()} { ${d} }`))
 const SPACE = new Set([0, 2, 4, 8, 12, 16, 24, 32, 48])
@@ -178,7 +178,7 @@ test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () =>
 
 // PR fix/bubbles-composer: composer, bubbles, column and type (measured by e2e/pr/fix-bubbles-composer.spec.ts).
 const composerCss = strip('components/composer-shell.css') + strip('components/composer-fidelity.css')
-const globalCss = strip('styles.css') + strip('glass.css') + strip('openbot.css')
+const globalCss = strip('styles.css') + strip('glass.css') + strip('structure.css')
 test('type tokens are whole px and the column is 960', () => {
   for (const [, n] of strip('styles.css').matchAll(/--fs-\d+:\s*([\d.]+)px/g)) assert.ok(Number.isInteger(Number(n)), `--fs ${n}`)
   assert.match(strip('styles.css'), /--col-w:\s*960px/)

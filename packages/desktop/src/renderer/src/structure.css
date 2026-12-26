@@ -1,4 +1,4 @@
-/* OpenBot feel, layered on Liquid Glass. Loaded after glass.css; tokens live in styles.css (same variable names, new values).
+/* Page structure and content, layered on Liquid Glass. Loaded after glass.css; tokens live in styles.css (same variable names, new values).
  *
  * Split: glass.css keeps the chrome and floating controls (sidebar vibrancy, composer, popovers, dialogs, toasts, palette).
  * This file is structure and content: three tinted surfaces (frame < page < card), unbubbled Bot prose, quiet tool rows,
