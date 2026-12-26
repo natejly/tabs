@@ -367,6 +367,8 @@ export interface Settings {
   responseStreaming: 'full' | 'paragraph'
   /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
   largePasteAttach: boolean
+  /** The Bot chat's message box. 'simple' (default): + , the text and Send on one line; mode, model and context live in the + menu and show as chips only when they need a look. 'full' keeps all three in a row under the text. */
+  composerControls: 'simple' | 'full'
   /** The composer shows Markdown live (styled, markers revealed at the caret, list and code-fence helpers); the agent still receives the exact Markdown. Off is the plain text box. */
   richComposer: boolean
   /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
@@ -786,6 +788,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
+  composerControls: 'simple',
   richComposer: false, // ponytail: off until QA has run the composer e2e on it; flip here
   secretPasteGuard: true,
   recentSwitcher: false,

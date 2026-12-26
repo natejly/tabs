@@ -1,5 +1,5 @@
 import { type Agent, type BoxResponse, type Crew, type BoxState, type PlanItem } from '@boathouse/protocol'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { aimSettings, onAim, takeAim } from '../lib/botSettings'
 import { formatRelative } from '../lib/format'
 import { oldThreads, threadTitle, useThreads } from '../lib/threads'
@@ -34,7 +34,8 @@ import { computerItem, itemFor, openItem, openPanel, type PanelName, type StageI
 import { useChatInfo, type ChatInfo } from '../lib/chatInfo'
 import { SessionsPanel } from '../plugins/claude-code/sessions/SessionsPanel'
 import { AddRoutine } from './AddRoutine'
-import { PluginPanels } from './PluginSurfaces'
+import { PluginPanels, usePanelCount } from './PluginSurfaces'
+import { BotCrewmate } from './crewmate/BotCrewmate'
 import { emptyCopy } from '../plugins/waiting/waiting'
 import './stagepanels.css'
 import { useViewActive } from './KeepAlive'
@@ -131,10 +132,13 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
   useEffect(() => onAim(() => { const a = takeAim(agent.id); if (a) setAim(a) }), [agent.id])
   const settingsRef = useRef<HTMLDivElement>(null)
   useEffect(() => { if (aim) requestAnimationFrame(() => settingsRef.current?.scrollIntoView({ block: 'start' })) }, [aim])
+  const past = oldThreads(useThreads(agent.id, thread?.sessionId ?? agent.currentSessionId))
+  const setup = usePanelCount('bot-setup', () => true), links = usePanelCount('bot-links', () => true)
+  const quiet = !showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && coding.length === 0
   return (
     <>
-      {thread && <ThreadSection agent={agent} {...thread} />}
-      <ChatActions agent={agent} sessionId={thread?.sessionId ?? agent.currentSessionId} />
+      <BotHead agent={agent} current={(thread?.sessionId ?? agent.currentSessionId) === agent.currentSessionId} />
+      {thread && <ThreadSection agent={agent} {...thread} bare />}
       {plan && showPlan && (
         <section className="pane-section">
           <h3 className="pane-title">{t('Todo')}</h3>
@@ -155,33 +159,82 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
           <TaskList tasks={jobs} />
         </section>
       )}
+      <BotScreenRow agent={agent} />
       <RoutineList routines={mine} pane addFor={agent.id} />
       {meetings > 0 && (
         <section className="pane-section" aria-label={t('More')}>
           {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">{t('Meetings · {meetings}', { meetings })}</span><Icon name="chevron" size={14} /></Button>}
         </section>
       )}
-      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && coding.length === 0 && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
+      {quiet && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
       <PluginPanels slot="bot-details" agentId={agent.id} />
-      <div ref={settingsRef}><Suspense fallback={null}><BotEditor key={`${agent.id}:${aim?.n ?? 0}`} embed={{ agent, tab: aim?.tab, more: aim?.more }} /></Suspense></div>
+      {links > 0 && (
+        <section className="pane-section bd-links" aria-label={t('Open')}>
+          <PluginPanels slot="bot-links" agentId={agent.id} />
+        </section>
+      )}
+      {/* What you set once and rarely look at stays folded, so the panel opens on the Bot and its work. */}
+      <div className="bd-folds">
+        <div ref={settingsRef}><Fold id="settings" title={t('Bot settings')} force={aim?.n}><Suspense fallback={null}><BotEditor key={`${agent.id}:${aim?.n ?? 0}`} embed={{ agent, tab: aim?.tab, more: aim?.more }} /></Suspense></Fold></div>
+        {setup > 0 && <Fold id="setup" title={t('Computer and logins')}><PluginPanels slot="bot-setup" agentId={agent.id} /></Fold>}
+        {past.length > 0 && (
+          <Fold id="past" title={t('Past threads')} count={past.length}>
+            <section className="pane-section" data-testid="details-past">
+              {past.slice(0, 30).map((t) => <Button key={t.id} variant="ghost" className="pane-row" onClick={() => openItem({ kind: 'history', ref: t.id, botId: agent.id, title: t.title })}><span className="grow truncate">{threadTitle(t)}</span><span className="hint">{formatRelative(t.lastActivityAt, Date.now())}</span></Button>)}
+            </section>
+          </Fold>
+        )}
+      </div>
     </>
   )
 }
 
-/** What the chat header's ⋯ menu held: Start fresh, Bot settings (the editor below), and the Bot's old threads (read-only history). */
-function ChatActions({ agent, sessionId }: { agent: Agent; sessionId: string }) {
-  const old = oldThreads(useThreads(agent.id, sessionId))
-  const current = sessionId === agent.currentSessionId // an old thread is read-only: nothing to start fresh in
+const FOLDS = 'boathouse.details.folds'
+const openFolds = (): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(FOLDS) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] } }
+/** A closed-by-default section of Details, remembered on this computer for every Bot. `force` opens it (a request to show it); its content is not mounted while closed. */
+function Fold({ id, title, count, force, children }: { id: string; title: string; count?: number; force?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(() => !!force || openFolds().includes(id))
+  useEffect(() => { if (force) setOpen(true) }, [force])
+  const toggle = () => { const next = !open; setOpen(next); try { localStorage.setItem(FOLDS, JSON.stringify([...openFolds().filter((x) => x !== id), ...(next ? [id] : [])])) } catch { /* private mode */ } }
   return (
-    <section className="pane-section" aria-label={t('Chat')} data-testid="details-chat">
-      {current && <Button variant="ghost" className="pane-row" onClick={() => { api.freshSession(agent.id).catch(notifyError) }}><Icon name="newchat" size={14} /><span className="grow">{t('Start fresh')}</span></Button>}
-      <Button variant="ghost" className="pane-row" onClick={() => aimSettings(agent.id)}><Icon name="edit" size={14} /><span className="grow">{t('Bot settings')}</span></Button>
-      {old.length > 0 && (
-        <>
-          <h3 className="pane-title">{t('Past threads')}</h3>
-          {old.slice(0, 30).map((t) => <Button key={t.id} variant="ghost" className="pane-row" onClick={() => openItem({ kind: 'history', ref: t.id, botId: agent.id, title: t.title })}><span className="grow truncate">{threadTitle(t)}</span><span className="hint">{formatRelative(t.lastActivityAt, Date.now())}</span></Button>)}
-        </>
-      )}
+    <section className="bd-fold" aria-label={title} data-fold={id}>
+      <button type="button" className="bd-fold-head" aria-expanded={open} onClick={toggle}><span className="grow">{title}</span>{count !== undefined && <span className="hint tnum">{count}</span>}<Icon name="chevron" size={14} /></button>
+      {open && <div className="bd-fold-body">{children}</div>}
+    </section>
+  )
+}
+
+/** Who this is: face (its mood is the status), name and job, then what the chat header's menu held: Start fresh and Bot settings. */
+function BotHead({ agent, current }: { agent: Agent; /** An old thread is read-only: nothing to start fresh in. */ current: boolean }) {
+  const line = agent.role || (agent.isMain ? '' : roleLine(agent.instructions, 80)), role = line === agent.name ? '' : line
+  return (
+    <header className="bd-head">
+      <BotCrewmate agent={agent} size={64} />
+      <div className="bd-id"><h2 className="bd-name truncate">{agent.name}</h2>{role && <p className="bd-role">{role}</p>}</div>
+      <div className="bd-acts" role="group" aria-label={t('Chat')} data-testid="details-chat">
+        {current && <Button variant="secondary" size="sm" onClick={() => { api.freshSession(agent.id).catch(notifyError) }}><Icon name="newchat" size={14} />{t('Start fresh')}</Button>}
+        <Button variant="secondary" size="sm" onClick={() => aimSettings(agent.id)}><Icon name="settings" size={14} />{t('Bot settings')}</Button>
+      </div>
+    </header>
+  )
+}
+
+/** The Bot's own screen, once it has one: a row that opens it as a tab. */
+function BotScreenRow({ agent }: { agent: Agent }) {
+  const [state, setState] = useState<BoxState>()
+  const has = !agent.plugins || agent.plugins.includes('computer')
+  useEffect(() => {
+    if (!has) { setState(undefined); return }
+    let off = false
+    api.box(agent.id).then((b) => { if (!off) setState(b.state) }).catch(() => { if (!off) setState(undefined) })
+    return () => { off = true }
+  }, [agent.id, agent.status, has])
+  if (!boxExists(state)) return null
+  return (
+    <section className="pane-section" data-testid="details-screen">
+      <Button variant="ghost" className="pane-row" onClick={() => openItem(computerItem(agent), modClick ? { beside: true } : {})}>
+        <Icon name="computer" size={16} /><span className="grow truncate">{t("{name}'s screen", { name: agent.name })}</span><span className="hint">{state === 'running' ? t('Live') : t('Stopped')}</span><Icon name="chevron" size={14} />
+      </Button>
     </section>
   )
 }

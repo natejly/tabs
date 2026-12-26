@@ -34,7 +34,7 @@ test('(a) plugins import no kernel gate module (approvals, feel, toolpipeline, a
 })
 
 test('(a) gateapi exports exactly the pure helpers: adding a power needs an edit here (and owner review)', async () => {
-  assert.deepEqual(Object.keys(await import('../gateapi.js')).sort(), ['CANCEL_ALL', 'EXPIRED_REASON', 'alwaysHuman', 'auditView', 'cancelAllTyped', 'classify', 'dangerHit', 'deterministicIntent', 'forceOrReset', 'isNarration', 'looksVerified', 'mergeHit', 'ownerTexts', 'repoDeleteHit', 'routineIntent', 'skipFloor', 'skipSource', 'targetOf'])
+  assert.deepEqual(Object.keys(await import('../gateapi.js')).sort(), ['CANCEL_ALL', 'EXPIRED_REASON', 'alwaysHuman', 'auditView', 'cancelAllTyped', 'classify', 'dangerHit', 'deterministicIntent', 'forceOrReset', 'isNarration', 'looksVerified', 'mergeHit', 'ownerTexts', 'remindAt', 'repoDeleteHit', 'routineIntent', 'skipFloor', 'skipSource', 'targetOf'])
 })
 
 test("(a) built-ins declaring the 'gate' capability (ctx.gate.ask can self-waive a card): this list may only shrink without owner review", () => {

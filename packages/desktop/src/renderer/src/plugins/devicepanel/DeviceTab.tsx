@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Icon } from '../../components/icons'
 import { rawFetch, rawOk, req, errText } from '../../api'
 import { useApp } from '../../context'
 import type { TabViewProps } from '../../lib/tabKinds'
@@ -134,11 +135,9 @@ function DeviceTab({ tab }: TabViewProps) { return <div className="dv-host" data
 export function DeviceLauncher({ agentId }: { agentId?: string }) {
   if (!agentId) return null
   return (
-    <section className="pane-section" aria-label={t('Simulator')} data-testid="bot-devices">
-      <h3 className="pane-title">{t('Simulator')}</h3>
-      <p className="hint">{t('Watch and drive an iOS Simulator beside your work. Needs Use devices in Settings > Devices. The Bot’s device tools need Agents can use devices and ask before they tap or type.')}</p>
-      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'device', ref: 'sim', botId: agentId, title: t('Simulator') }, { beside: true })}>{t('Open device panel')}</Button>
-    </section>
+    <Button variant="ghost" className="pane-row" data-testid="bot-devices" aria-label={t('Open device panel')} title={t('Watch and drive an iOS Simulator beside your work. Needs Use devices in Settings > Devices. The Bot’s device tools need Agents can use devices and ask before they tap or type.')} onClick={() => openItem({ kind: 'device', ref: 'sim', botId: agentId, title: t('Simulator') }, { beside: true })}>
+      <Icon name="phone" size={16} /><span className="grow">{t('Simulator')}</span><Icon name="chevron" size={14} />
+    </Button>
   )
 }
 
