@@ -4,8 +4,7 @@
 
 A Bot can have its own Linux computer (a container on Docker, or Apple containers on a Mac) with a shell, files and a screen. Your own computer is reached only through tools that ask you.
 
-<!-- check: a computer starts only when the owner says so (changed by another worker) -->
-A computer starts only when you say so.
+A computer starts only when you say so: write something like "start the VM" or "start your computer", or press **Start** where the app offers it. A Bot that needs one asks with a card instead of starting it. Asking for a task that would need one is not a yes. A computer stops after 30 idle minutes and when Tabs quits; starting it again needs a new yes.
 
 1. Install Docker (or Apple containers).
 2. Turn computers on for the Bot (**Settings > Connections**, or the Bot's **Computer** tab in Bot settings) and start it. The image is built once, in the app or with `pnpm box:build`.

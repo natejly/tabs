@@ -11,7 +11,7 @@ import './addressbar.css'
 /** "Search Google or type a URL": names the engine the owner picked (Google when none, as webTarget does). */
 export const addressPlaceholder = (engine?: SearchEngineId): string => engine === 'custom' ? 'Search or type a URL' : `Search ${(SEARCH_ENGINES.find((e) => e.id === engine) ?? SEARCH_ENGINES[1]).label} or type a URL`
 
-/** The New tab's: "Search Google or Tabs", naming the owner's engine. */
+/** The New tab page's box (the bar above it only searches the web): "Search Google or Tabs", naming the owner's engine. */
 export const tabsPlaceholder = (engine?: SearchEngineId): string => engine === 'custom' ? t('Search the web or Tabs') : t('Search {engine} or Tabs', { engine: (SEARCH_ENGINES.find((e) => e.id === engine) ?? SEARCH_ENGINES[1]).label.replace(/ Search$/, '') })
 
 /**

@@ -4,8 +4,7 @@
 
 Tabs open beside the chat. Ctrl+T (or Ctrl+N) opens a **New tab**, Ctrl+W closes one, Ctrl+Shift+T reopens it. Ctrl+I shows chat and tabs together, Ctrl+U the chat only, Ctrl+O tabs only.
 
-<!-- check: New tab box says "Search Google or Tabs", shows Library items and no bookmarks at the top (changed by another worker) -->
-The New tab box says **Search Google or Tabs**: type a web address, a search, or the name of something in Tabs. Library items appear there, and there is no bookmarks bar at the top of the page. Below it are the Bot's computer, Coding, Terminal and Library, your own shortcuts, and the local servers running on this computer (with Stop). **Customize** hides parts you do not want.
+The New tab box says **Search Google or Tabs** (or the search engine you chose): type a web address, a search, or the name of something in Tabs. It finds Library items, open tabs, chats and coding sessions; Enter on plain words searches the web. Below it are your own shortcuts, the Bot's computer, Coding, Terminal and Library, the newest Library items, and the local servers running on this computer (with Stop). **Customize** hides parts you do not want.
 
 Web tabs have the usual browser tools: back and forward, find in page (Ctrl+F), bookmarks (Ctrl+D), history (Ctrl+Y), downloads (Ctrl+Shift+J), profiles and private windows. Search engine, default browser and memory saving are in **Settings > General**.
 
