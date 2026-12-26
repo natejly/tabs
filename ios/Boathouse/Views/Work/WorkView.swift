@@ -16,73 +16,36 @@ struct WorkView: View {
     @State private var newSession = false
     @State private var newMission = false
     @State private var quick = false
+    @State private var query = ""
+    @State private var renaming: CodeSessionRow?
+    @State private var newTitle = ""
+    @State private var snoozing: CodeSessionRow?
 
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var running: [TaskItem] { tasks.filter { $0.status == "running" } }
 
     var body: some View {
         List {
-            if !terminals.isEmpty {
-                Section("Terminals") {
-                    ForEach(terminals, id: \.t.id) { row in
-                        NavigationLink(value: row.t) {
-                            HStack(spacing: 10) {
-                                Circle().fill(row.t.live ? Theme.ok : Theme.text3).frame(width: 8, height: 8)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.t.cli).font(.body.weight(.medium))
-                                    Text([terminalAgents == nil || terminalAgents!.count > 1 ? state.name(of: row.agent) : nil, row.t.title].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                }
+            // A search shows only what it searches.
+            if !searching {
+                terminalsSection
+                toolsSection
             }
-            Section {
-                Button { quick = true } label: { Label("Send a task to a Bot", systemImage: "paperplane") }
-                NavigationLink { PullRequestsView() } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
-                NavigationLink { WorkflowsView() } label: { Label("Workflows", systemImage: "list.bullet.rectangle") }
-                NavigationLink { BrowserWatchListView() } label: { Label("Bot browsers", systemImage: "safari") }
+            codingSection
+            if !searching {
+                missionsSection
+                crewsSection
+                workersSection
             }
-            Section {
-                Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
-                if let codeNote { Text(codeNote).font(.footnote).foregroundStyle(Theme.warn) }
-                ForEach(sessions.prefix(30)) { s in
-                    NavigationLink { CodeSessionView(id: s.id, onChange: { Task { await load() } }) } label: { SessionRow(s: s) }
-                        .swipeActions { if s.isActive { Button("Stop", role: .destructive) { stop(s) } } }
-                }
-            } header: { Text("Coding sessions") }
-
-            Section {
-                Button { newMission = true } label: { Label("New mission", systemImage: "flag") }.disabled(state.crews.crews.isEmpty)
-                if let missionNote { Text(missionNote).font(.footnote).foregroundStyle(Theme.text3) }
-                ForEach(missions.filter(\.isOpen)) { m in MissionRowView(m: m, crew: state.crew(m.crewId)?.name) { await load() } }
-            } header: { Text("Missions") } footer: { Text("A crew goal that runs over days. The lead drafts a plan; plan and review cards come to Needs you.") }
-
-            if !state.crews.crews.isEmpty {
-                Section("Crews") {
-                    ForEach(state.crews.crews) { c in
-                        HStack {
-                            Button { state.open(.crew(c.id)) } label: { Text(c.name).foregroundStyle(Theme.text) }
-                            Spacer()
-                            Button("Stop", role: .destructive) { Task { await state.stopCrew(c.id) } }.buttonStyle(.bordered).disabled(!state.canWrite)
-                        }
-                    }
-                }
-            }
-
-            Section("Background workers") {
-                if running.isEmpty { Text("Nothing running.").font(.footnote).foregroundStyle(Theme.text3) }
-                ForEach(running) { t in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.title).lineLimit(1)
-                            Text(state.name(of: t.agentId)).font(.caption).foregroundStyle(Theme.text3)
-                        }
-                        Spacer()
-                        Pill(text: t.kind == "cli" ? "Coding" : (t.kind ?? "Task").capitalized, tone: .info)
-                        Button("Stop", role: .destructive) { Task { await state.attempt { _ = try await state.api?.cancelTask(t.id) }; await load() } }.buttonStyle(.bordered)
-                    }
-                }
-            }
+        }
+        .searchable(text: $query, prompt: "Search coding sessions")
+        .alert("Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { s in
+            TextField("Name", text: $newTitle)
+            Button("Rename") { rename(s) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Snooze until", isPresented: Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } }), titleVisibility: .visible, presenting: snoozing) { s in
+            snoozeButtons(s)
         }
         .parityChrome("Coding")
         .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: state.api ?? PreviewTerminalSource()) }
@@ -91,6 +54,162 @@ struct WorkView: View {
         .sheet(isPresented: $newSession) { NewCodeSessionSheet { Task { await load() } } }
         .sheet(isPresented: $newMission) { NewMissionSheet { Task { await load() } } }
         .sheet(isPresented: $quick) { QuickComposeSheet() }
+    }
+
+    @ViewBuilder private var terminalsSection: some View {
+        if !terminals.isEmpty {
+            Section("Terminals") {
+                ForEach(terminals, id: \.t.id) { row in
+                    NavigationLink(value: row.t) {
+                        HStack(spacing: 10) {
+                            Circle().fill(row.t.live ? Theme.ok : Theme.text3).frame(width: 8, height: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.t.cli).font(.body.weight(.medium))
+                                Text([terminalAgents == nil || terminalAgents!.count > 1 ? state.name(of: row.agent) : nil, row.t.title].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var toolsSection: some View {
+        Section {
+            Button { quick = true } label: { Label("Send a task to a Bot", systemImage: "paperplane") }
+            NavigationLink { PullRequestsView() } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
+            NavigationLink { WorkflowsView() } label: { Label("Workflows", systemImage: "list.bullet.rectangle") }
+            NavigationLink { BrowserWatchListView() } label: { Label("Bot browsers", systemImage: "safari") }
+        }
+    }
+
+    @ViewBuilder private var codingSection: some View {
+        let sections = SessionOrder.sections(sessions, query: query, nowMs: Date().timeIntervalSince1970 * 1000)
+        Section {
+            if !searching { Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") } }
+            if let codeNote { Text(codeNote).font(.footnote).foregroundStyle(Theme.warn) }
+            if searching && sections.isEmpty { Text("No sessions match.").font(.footnote).foregroundStyle(Theme.text3) }
+        } header: { Text("Coding sessions") }
+        ForEach(sections) { section in
+            Section(section.group.title) {
+                ForEach(section.rows) { sessionLink($0) }
+            }
+        }
+    }
+
+    private func sessionLink(_ s: CodeSessionRow) -> some View {
+        NavigationLink { CodeSessionView(id: s.id, onChange: { Task { await load() } }) } label: { SessionRow(s: s) }
+            // A linked server's session takes none of these through this server.
+            .swipeActions(edge: .leading) {
+                if s.peer == nil {
+                    if s.settledAt == nil { pinButton(s).tint(Theme.info) }
+                    unreadButton(s)
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if s.peer == nil {
+                    if s.isActive { Button("Stop", role: .destructive) { stop(s) } }
+                    if !s.live { settleButton(s) }
+                    if s.settledAt == nil {
+                        Button { snoozing = s } label: { Label("Snooze", systemImage: "moon.zzz") }.tint(Theme.warn)
+                    }
+                }
+            }
+            .contextMenu {
+                if s.peer == nil { sessionMenu(s) }
+            }
+    }
+
+    @ViewBuilder private func sessionMenu(_ s: CodeSessionRow) -> some View {
+        if s.settledAt == nil {
+            pinButton(s)
+            Menu { snoozeButtons(s) } label: { Label("Snooze", systemImage: "moon.zzz") }
+        }
+        Button { newTitle = s.title; renaming = s } label: { Label("Rename", systemImage: "pencil") }
+        unreadButton(s)
+        if !s.live { settleButton(s) }
+        if s.isActive { Button(role: .destructive) { stop(s) } label: { Label("Stop", systemImage: "stop.circle") } }
+    }
+
+    private func pinButton(_ s: CodeSessionRow) -> some View {
+        let on = s.pinnedAt != nil
+        return Button { act("pin sessions") { try await $0.codeSetPinned(s.id, !on) } } label: { Label(on ? "Unpin" : "Pin", systemImage: on ? "pin.slash" : "pin") }
+    }
+
+    private func unreadButton(_ s: CodeSessionRow) -> some View {
+        let on = s.isUnread
+        return Button { act("mark sessions") { try await $0.codeSetUnread(s.id, !on) } } label: { Label(on ? "Mark read" : "Mark unread", systemImage: on ? "envelope.open" : "envelope.badge") }
+    }
+
+    private func settleButton(_ s: CodeSessionRow) -> some View {
+        let on = s.settledAt != nil
+        return Button { act("settle sessions") { try await $0.codeSetSettled(s.id, !on) } } label: { Label(on ? "Bring back" : "Settle", systemImage: on ? "tray.and.arrow.up" : "checkmark.circle") }
+    }
+
+    @ViewBuilder private func snoozeButtons(_ s: CodeSessionRow) -> some View {
+        if let until = s.snoozedUntil, until > Date().timeIntervalSince1970 * 1000 {
+            Button("Wake now") { act("snooze sessions") { try await $0.codeSnooze(s.id, until: nil) } }
+        }
+        ForEach(SnoozePreset.allCases) { p in
+            if p.until(now: Date()) != nil {
+                Button(p.label) {
+                    // Worked out again at the tap: the menu may have been open a while.
+                    if let until = p.until(now: Date()) { act("snooze sessions") { try await $0.codeSnooze(s.id, until: until) } }
+                }
+            }
+        }
+    }
+
+    private func rename(_ s: CodeSessionRow) {
+        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { act("rename sessions") { try await $0.codeRename(s.id, title: title) } }
+    }
+
+    private func act(_ what: String, _ f: @escaping (BoathouseAPI) async throws -> Void) {
+        guard state.canWrite else { state.show("You are offline. Try again when you are back at the dock."); return }
+        Task {
+            guard let api = state.api else { return }
+            do { try await f(api); await load() } catch { state.fail(error, doing: what) }
+        }
+    }
+
+    @ViewBuilder private var missionsSection: some View {
+        Section {
+            Button { newMission = true } label: { Label("New mission", systemImage: "flag") }.disabled(state.crews.crews.isEmpty)
+            if let missionNote { Text(missionNote).font(.footnote).foregroundStyle(Theme.text3) }
+            ForEach(missions.filter(\.isOpen)) { m in MissionRowView(m: m, crew: state.crew(m.crewId)?.name) { await load() } }
+        } header: { Text("Missions") } footer: { Text("A crew goal that runs over days. The lead drafts a plan; plan and review cards come to Needs you.") }
+    }
+
+    @ViewBuilder private var crewsSection: some View {
+        if !state.crews.crews.isEmpty {
+            Section("Crews") {
+                ForEach(state.crews.crews) { c in
+                    HStack {
+                        Button { state.open(.crew(c.id)) } label: { Text(c.name).foregroundStyle(Theme.text) }
+                        Spacer()
+                        Button(role: .destructive) { Task { await state.stopCrew(c.id) } } label: { Text("Stop").tapTarget() }.buttonStyle(.borderless).disabled(!state.canWrite)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var workersSection: some View {
+        Section("Background workers") {
+            if running.isEmpty { Text("Nothing running.").font(.footnote).foregroundStyle(Theme.text3) }
+            ForEach(running) { t in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.title).lineLimit(1)
+                        Text(state.name(of: t.agentId)).font(.caption).foregroundStyle(Theme.text3)
+                    }
+                    Spacer()
+                    Pill(text: t.kind == "cli" ? "Coding" : (t.kind ?? "Task").capitalized, tone: .info)
+                    Button(role: .destructive) { Task { await state.attempt { _ = try await state.api?.cancelTask(t.id) }; await load() } } label: { Text("Stop").tapTarget() }.buttonStyle(.borderless)
+                }
+            }
+        }
     }
 
     private func load() async {
@@ -118,9 +237,10 @@ private struct SessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
+                if s.pinnedAt != nil { Image(systemName: "pin.fill").font(.caption).foregroundStyle(Theme.text3).accessibilityLabel("Pinned") }
                 Text(s.title).lineLimit(1).foregroundStyle(Theme.text)
                 Spacer()
-                Pill(text: s.stateLabel, tone: s.state == "failed" ? .bad : s.state == "waiting" ? .warn : s.isActive ? .ok : .plain)
+                Pill(text: s.stateLabel, tone: s.state == "failed" ? .bad : s.needsYou ? .warn : s.isActive ? .ok : .plain)
             }
             let where_ = nameOr(s.machineLabel, state.machineName(s.machineId))
             Text([where_.isEmpty ? nil : "on " + where_, s.step].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
@@ -146,19 +266,19 @@ private struct MissionRowView: View {
                 if m.status == "planning" && (m.plan ?? []).isEmpty == false { act("Start", "start") }
                 if m.canPause { act("Pause", "pause") }
                 if m.canResume { act("Resume", "resume") }
-                if m.status == "review_plan" || m.status == "needs_you" { Button("Open crew") { state.open(.crew(m.crewId)) }.buttonStyle(.bordered) }
+                if m.status == "review_plan" || m.status == "needs_you" { Button { state.open(.crew(m.crewId)) } label: { Text("Open crew").tapTarget() }.buttonStyle(.borderless) }
                 Spacer()
                 act("Stop", "stop", destructive: true)
             }.font(.footnote)
         }
     }
     private func act(_ title: String, _ action: String, destructive: Bool = false) -> some View {
-        Button(title, role: destructive ? .destructive : nil) {
+        Button(role: destructive ? .destructive : nil) {
             Task {
                 do { try await state.api?.missionAction(m.id, action) } catch { state.fail(error, doing: "control missions") }
                 await reload()
             }
-        }.buttonStyle(.bordered).disabled(!state.canWrite)
+        } label: { Text(title).tapTarget() }.buttonStyle(.borderless).disabled(!state.canWrite)
     }
 }
 
@@ -179,15 +299,13 @@ struct CodeSessionView: View {
     @State private var stream: EventStream?
     @State private var live = false
     @State private var seqBox = SeqBox()
+    /// The unread mark already cleared, so a refused or slow call is not repeated every poll.
+    @State private var readMark: Double?
 
     var body: some View {
         VStack(spacing: 0) {
             if let s = row { header(s) }
             transcript
-            if let a = approval, a.status == .pending, a.folded != true, let s = row {
-                if let peer = s.peer?.id { PeerApprovalCard(approval: a, peer: peer, answered: { Task { await load() } }).padding(.horizontal, 12).padding(.bottom, 8) }
-                else { ApprovalCardView(approval: a, agentId: s.agentId).padding(.horizontal, 12).padding(.bottom, 8) }
-            }
             composer
         }
         .background(Theme.bg).navigationTitle(row?.title ?? "Session").navigationBarTitleDisplayMode(.inline)
@@ -217,7 +335,7 @@ struct CodeSessionView: View {
     private func header(_ s: CodeSessionRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(s.stateLabel).font(.footnote.weight(.semibold)).foregroundStyle(s.state == "waiting" ? Theme.warn : s.state == "failed" ? Theme.bad : Theme.text2)
+                Text(s.stateLabel).font(.footnote.weight(.semibold)).foregroundStyle(s.needsYou ? Theme.warn : s.state == "failed" ? Theme.bad : Theme.text2)
                 let w = nameOr(s.peer?.label ?? s.machineLabel, state.machineName(s.machineId))
                 if !w.isEmpty { Text(w).font(.footnote).foregroundStyle(Theme.text3) }
                 if let b = s.branch { Text(b).font(.footnote.monospaced()).foregroundStyle(Theme.text3).lineLimit(1) }
@@ -229,7 +347,7 @@ struct CodeSessionView: View {
             if waiting > 0 {
                 HStack(spacing: 8) {
                     Text("\(waiting) queued").font(.footnote).foregroundStyle(Theme.text3)
-                    Button("Send now") { run { try await $0.codeSendHeld(id) } }.font(.footnote.weight(.semibold))
+                    Button { run { try await $0.codeSendHeld(id) } } label: { Text("Send now").tapTarget() }.font(.footnote.weight(.semibold))
                 }
             }
         }
@@ -248,7 +366,7 @@ struct CodeSessionView: View {
                     ForEach(list) { m in Button { switchModel(model: m.id, effort: nil) } label: { if s.model == m.id { Label(m.label, systemImage: "checkmark") } else { Text(m.label) } } }
                 }
                 Section("Effort") { ForEach(codeEfforts, id: \.self) { e in Button(e.capitalized) { switchModel(model: nil, effort: e) } } }
-            } label: { label }
+            } label: { label.tapTarget() }
         } else if s.model != nil { label }
     }
 
@@ -262,10 +380,25 @@ struct CodeSessionView: View {
                         CodeRowView(row: r, sessionId: id, onEdit: { edit($0) }, onRemove: { remove($0) }).id(r.id)
                     }
                     if let p = partial, !p.isEmpty { Text(p).font(.body).foregroundStyle(Theme.text2).frame(maxWidth: .infinity, alignment: .leading).id("partial") }
+                    // Claude Code's cards are `folded` (the chat draws none): this view is where they are answered.
+                    if let a = approval, a.status == .pending, let s = row {
+                        VStack(spacing: 0) { pendingApproval(a, s) }.id("approval")
+                    }
                 }.padding(.horizontal, 16).padding(.vertical, 8)
             }
-            .onChange(of: rows.last?.id) { _, last in if let last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) } } }
-            .onChange(of: partial) { _, p in if p != nil { proxy.scrollTo("partial", anchor: .bottom) } }
+            // While one waits, new rows must not push the command off screen.
+            .onChange(of: rows.last?.id) { _, last in if let last, approval == nil { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) } } }
+            .onChange(of: partial) { _, p in if p != nil, approval == nil { proxy.scrollTo("partial", anchor: .bottom) } }
+            .onChange(of: approval?.approvalId) { _, a in if a != nil { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("approval", anchor: .top) } } }
+        }
+    }
+
+    /// The card draws the exact command and holds Approve back while any of it is out of sight.
+    @ViewBuilder private func pendingApproval(_ a: ApprovalBody, _ s: CodeSessionRow) -> some View {
+        if let peer = s.peer?.id {
+            PeerApprovalCard(approval: a, peer: peer, answered: { Task { await load() } }).id(a.approvalId)
+        } else {
+            ApprovalCardView(approval: a, agentId: s.agentId).id(a.approvalId) // fresh @State per approval
         }
     }
 
@@ -276,16 +409,16 @@ struct CodeSessionView: View {
             if queuedNote { Text("Queued: it goes in when the current step ends.").font(.caption).foregroundStyle(Theme.text3) }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(row?.canSend == true ? "Tell it what to do next" : "Session is not running", text: $text, axis: .vertical).lineLimit(1...5)
-                    .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                    .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: Metrics.tap).background(Theme.surface, in: RoundedRectangle(cornerRadius: 22))
                 if row?.state == "running" {
                     // Tap queues behind the turn; the menu steers: "now" cuts the step in flight, "next" goes in when the turn ends.
                     Menu {
                         Button { steer(now: true) } label: { Label("Steer now (cut the step)", systemImage: "arrow.turn.up.right") }
                         Button { steer(now: false) } label: { Label("Steer next (after this turn)", systemImage: "arrow.right.to.line") }
-                    } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)) } primaryAction: { send() }
+                    } label: { Image(systemName: "arrow.up.circle.fill").font(.title).tapTarget() } primaryAction: { send() }
                     .disabled(off).accessibilityLabel("Send")
                 } else {
-                    Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)) }.disabled(off).accessibilityLabel("Send")
+                    Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title).tapTarget() }.disabled(off).accessibilityLabel("Send")
                 }
             }
         }
@@ -316,6 +449,8 @@ struct CodeSessionView: View {
         if models.isEmpty, let m = try? await api.codeEngineModels() { models = m }
         if force || !live, let page = try? await api.codeEvents(id, after: events.last?.seq ?? 0), !page.isEmpty { events = CodeTranscript.merge(events, page); seqBox.seq = events.last?.seq ?? 0 }
         approval = row?.state == "waiting" ? ((try? await api.codeApproval(id)) ?? nil) : nil
+        // Opening it is reading it, as on desktop. The server takes this from an owner code only.
+        if let r = row, r.peer == nil, r.isUnread, r.unreadAt != readMark { readMark = r.unreadAt; try? await api.codeSetUnread(id, false) }
     }
 
     private func send() {
@@ -388,13 +523,13 @@ struct PeerApprovalCard: View {
             Text(approval.title).font(.subheadline.weight(.semibold))
             let shown = ApprovalDetail.shown(approval)
             let d = shown?.text ?? approval.summary
-            if !d.isEmpty { Text(d).font(.footnote.monospaced()).foregroundStyle(Theme.text2).lineLimit(8) }
+            if !d.isEmpty { Text(d).font(.footnote.monospaced()).foregroundStyle(Theme.text2) }
             if !ApprovalDetail.canApprove(approval) { Text(ApprovalDetail.cutNote).font(.footnote).foregroundStyle(Theme.warn) }
             HStack {
                 Button("Deny", role: .destructive) { answer(.deny) }
                 Spacer()
                 Button("Approve") { answer(.allowOnce) }.buttonStyle(.borderedProminent).disabled(!ApprovalDetail.canApprove(approval))
-            }.disabled(busy || approval.actionHash == nil || !state.canWrite)
+            }.controlSize(.large).disabled(busy || approval.actionHash == nil || !state.canWrite)
         }
         .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
@@ -404,6 +539,7 @@ struct PeerApprovalCard: View {
         busy = true
         Task {
             defer { busy = false }
+            if r != .deny, ApprovalSensitivity.isSensitive(approval), !(await Lock.authenticate(reason: "Approve: \(approval.title)")) { return }
             do { try await state.api?.resolveApproval(approval.approvalId, r, actionHash: h, peer: peer); Haptics.nudge(); answered() }
             catch APIError.notFound { state.show("Already answered."); answered() }
             catch { state.fail(error, doing: "answer this") }

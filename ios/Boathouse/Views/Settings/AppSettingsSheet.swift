@@ -4,11 +4,12 @@ import SwiftUI
 
 /// Home avatar: the whole Settings tree (every desktop page, plus "This phone") in a sheet.
 struct AppSettingsSheet: View {
+    @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            SettingsPagesView()
+            SettingsPagesView(open: { dismiss(); state.open($0) })
                 .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
@@ -144,15 +145,18 @@ struct AppearanceSection: View {
                             Text(Appearance.label(id)).font(.caption).fontWeight(theme == id ? .bold : .regular).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
                         }
                     }.buttonStyle(.plain)
+                        .accessibilityAddTraits(theme == id ? .isSelected : [])
                 }
             }.padding(.vertical, 4)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 34), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.tap), spacing: Metrics.tight)], spacing: Metrics.tight) {
                 ForEach(Appearance.accentIds, id: \.self) { a in
                     Button { accent = a; save(["accent": .string(a)]) } label: {
                         Circle().fill(swatch(a))
                             .frame(width: 26, height: 26)
                             .overlay(Circle().strokeBorder(Theme.text, lineWidth: accent == a ? 2 : 0).padding(-4))
+                            .tapTarget()
                     }.buttonStyle(.plain).accessibilityLabel(a.capitalized)
+                        .accessibilityAddTraits(accent == a ? .isSelected : [])
                 }
             }.padding(.vertical, 4)
         } header: { Text("Appearance") } footer: { Text("Shared with every device on this backend.") }
