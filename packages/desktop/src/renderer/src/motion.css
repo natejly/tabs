@@ -5,7 +5,9 @@
   --dur-btn-press: 50ms;
   --dur-btn-release: 200ms;
   --dur-btn-launch: 200ms;
-  --dur-hover: 140ms;
+  --dur-hover: 100ms; /* how softly a hover leaves; it arrives at once (ui/hover.css) */
+  --dur-release: 120ms;
+  --press-scale: 0.96; /* icon-only buttons and Send while held */
   --dur-snap: 160ms;
   --dur-spring: 280ms;
   --dur-window: 200ms;
@@ -44,6 +46,7 @@
     --dur-panel: 0.01ms; --dur-exit: 0.01ms; --shift-panel: 0px; /* styles.css also kills every transition: panels and tabs just appear */
     --dur-enter: 0.01ms; --dur-close: 0.01ms; --dur-btn-press: 0.01ms; --dur-btn-release: 0.01ms; --dur-btn-launch: 0.01ms;
     --press-sink: 0px;
+    --dur-release: 0.01ms; --press-scale: 1;
     --dur-pop: 0.01ms; --dur-reveal: 0.01ms; --dur-tile: 0.01ms;
   }
 }
@@ -70,12 +73,12 @@ html[data-still], html[data-input='key'] { --view-from: 1; --view-scale: 1; --vi
 .approval.pending { animation: card-rise var(--dur-enter) var(--ease-out); }
 .approval.resolved { animation: fade var(--dur-enter) var(--ease-out); }
 
-/* No hover lift, no press movement. */
+/* No hover lift. Hover is a fill: controls --hv-fill, rows and cards --hv-card (ui/hover.css); no border change on inputs (NM-030). */
 .btn, .chip, .card.interactive {
   transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
 }
-/* Press (NM-013): a button darkens while the mouse is down, instantly, and never moves. Rows, cards and tiles have no press change. */
-:is(.btn, .ui-btn, .chip, .g-round, .lib-chip, .mp-trigger):active:not(:disabled) {
+/* Press (NM-013): a button darkens while the mouse is down, instantly. Only icon-only buttons and Send also give way (ui/hover.css); rows, cards and tiles have no press change. */
+:is(.btn, .ui-btn, .chip, .g-round, .lib-chip, .mp-trigger):active:not(:disabled):not(.pane-row) {
   background-image: linear-gradient(var(--fill-press), var(--fill-press));
   transition: none;
 }

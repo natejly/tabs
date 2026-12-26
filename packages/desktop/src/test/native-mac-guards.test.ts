@@ -63,6 +63,18 @@ const inKeyframes = (r: Rule) => r.at.some((a) => a.startsWith('@keyframes') || 
 const merge = (...cs: Counts[]): Counts => { const c: Counts = {}; for (const x of cs) for (const [k, v] of Object.entries(x)) add(c, k, v); return c }
 const tsCount = (files: string[], re: RegExp, suffix = ''): Counts => { const c: Counts = {}; for (const f of files) add(c, f + suffix, (read(f).match(re) ?? []).length); return c }
 
+// ---------- G-07 and G-18: what a press and a hover may do (docs/motion.md) ----------
+/** A selector list cut at its top-level commas: the commas inside :is() and :not() stay. */
+const topSels = (sel: string) => { const out = ['']; let depth = 0; for (const c of sel) { depth += c === '(' ? 1 : c === ')' ? -1 : 0; if (c === ',' && !depth) out.push(''); else out[out.length - 1] += c } return out.map((x) => x.trim()) }
+/** What the selector's subject names, without its :not() and attribute filters. */
+const subject = (s: string) => s.replace(/:not\([^()]*\)|\[[^\]]*\]/g, '').split(/[\s>+~]+/).pop()!
+const ICON_ONLY = /(\.(ui-btn|btn)\.icon|\.send|\.cshell-icon)(?![\w-])/
+/** NM-013, changed on purpose: a press is a fill. The one movement allowed is scale: var(--press-scale) on icon-only buttons and Send, so a small target visibly takes the click; wider controls, rows and cards stay put. */
+const badPress = (r: Rule) => r.sel.includes(':active') && r.decls.some((d) => d.p === 'transform' || (d.p === 'scale' && !(d.v === 'var(--press-scale)' && topSels(r.sel).every((s) => ICON_ONLY.test(subject(s))))))
+/** NM-030, changed on purpose: rows and cards now light up under the pointer, but only with the two shared hover tokens, so every surface answers by the same amount. */
+const HOVER_TOKEN = /^var\(--hv-(fill|card)\)$/
+const badRowHover = (r: Rule) => r.sel.includes(':hover') && r.decls.some((d) => (d.p === 'background' || d.p === 'background-color') && !HOVER_TOKEN.test(d.v)) && /row|item|\bli\b|card|tile/.test(r.sel)
+
 // ---------- the guards ----------
 const ART = /(^|\/)(tokens-art\.css|artColors\.ts|AvatarParts\.tsx|Pebble\.tsx|TermView\.tsx|CalendarGallery\.tsx)$/
 const LINK = /(^|[\s,>+~(])a(\[|:|\.|,|\s|$)|\.link\b|link-btn|ext-link|\.md a/
@@ -94,8 +106,8 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
     // outline none|0 stays on a :focus replacement rule, a text field in a bordered container and a container that takes programmatic focus (keepsOutlineNone, scripts/nm-s1-sweep.mjs)
     countBy(decls((p, v) => p === 'outline' && /^(none|0)\b/.test(v), (r) => keepsOutlineNone(r.sel)), (x) => x.r.f + '#none'),
     countBy(decls((p, v) => p === 'outline' && /--info/.test(v)), (x) => x.r.f + '#info')) },
-  { id: 'G-07', what: 'transform or scale inside an :active rule', hint: 'NM-013: press is a fill, not a scale', measure: () =>
-    countBy(RULES.filter((r) => r.sel.includes(':active') && r.decls.some((d) => d.p === 'transform' || d.p === 'scale')).map((r) => ({ r }))) },
+  { id: 'G-07', what: 'transform in :active, or scale in :active other than var(--press-scale) on icon-only buttons and Send', hint: 'NM-013: press is a fill; see badPress', measure: () =>
+    countBy(RULES.filter(badPress).map((r) => ({ r }))) },
   { id: 'G-08', what: 'opacity dimming outside keyframes and image fades', hint: 'NM-062: --label-3/4 or --fill-disabled', measure: () =>
     countBy(decls((p, v) => p === 'opacity' && /^0?\.\d+$/.test(v), (r) => inKeyframes(r) || DECORATIVE_OPACITY_RE.test(r.sel))) },
   { id: 'G-09', what: 'font weight 700+ and 600', hint: 'NM-002: 400, and 600 only on titles', measure: () => merge(
@@ -117,8 +129,8 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
     tsCount(TS.filter((f) => f.endsWith('.tsx') && !f.startsWith('ui/') && f !== 'ui.tsx'), /<(?:button|div|span|a|img|svg|li|label|summary)\b(?:[^<>]|=>)*?\stitle=/g) },
   { id: 'G-17', what: 'raw <select> outside ui/', hint: 'NM-031/064: ui/Select', measure: () =>
     tsCount(TS.filter((f) => f.endsWith('.tsx') && !f.startsWith('ui/') && f !== 'ui.tsx'), /<select[\s>]/g) },
-  { id: 'G-18', what: ':hover backgrounds on rows, items, cards, tiles; :hover borders on inputs', hint: 'NM-013/030', measure: () => merge(
-    countBy(RULES.filter((r) => r.sel.includes(':hover') && r.decls.some((d) => d.p === 'background' || d.p === 'background-color') && /row|item|\bli\b|card|tile/.test(r.sel)).map((r) => ({ r })), (x) => x.r.f + '#bg'),
+  { id: 'G-18', what: ':hover backgrounds on rows, items, cards, tiles other than the shared hover tokens; :hover borders on inputs', hint: 'NM-013/030: use var(--hv-card) or var(--hv-fill)', measure: () => merge(
+    countBy(RULES.filter(badRowHover).map((r) => ({ r })), (x) => x.r.f + '#bg'),
     countBy(RULES.filter((r) => r.sel.includes(':hover') && /(^|[\s.,>])(input|select|textarea)\b/.test(r.sel) && r.decls.some((d) => d.p.startsWith('border'))).map((r) => ({ r })), (x) => x.r.f + '#input')) },
   { id: 'G-19', what: 'box-shadow outside overlays', hint: 'NM-008: shadows on floating surfaces only (a floating elevation token, --overlay-shadow or --shadow-*, says "this floats")', measure: () =>
     countBy(decls((p, v) => p === 'box-shadow' && v !== 'none' && !/^var\(--(overlay-shadow|shadow-[\w-]+|glass-shadow[\w-]*)\b/.test(v), (r) => /overlay|menu|pop|dialog|toast|modal|palette|quick|tooltip|\.g-/.test(r.sel))) },
@@ -187,6 +199,27 @@ test('the ratchet fails when a count rises, passes when it falls', () => {
   assert.deepEqual(overBaseline({ a: 4 }, { a: 3 }).over, ['a: 4 (limit 3)'])
   assert.deepEqual(overBaseline({ c: 1 }, {}).over, ['c: 1 (limit 0)'], 'a new file or key starts at zero')
   assert.deepEqual(overBaseline({ b: 1 }, { a: 3, b: 2 }).lower, ['a 3 -> 0', 'b 2 -> 1'])
+})
+
+test('G-07 allows the press scale only as the token on icon-only buttons and Send', () => {
+  const bad = (css: string) => parseCss('x.css', css).filter(badPress).length
+  assert.equal(bad('.ui-btn.icon:active:hover:not(:disabled, [aria-haspopup]) { scale: var(--press-scale) }'), 0)
+  assert.equal(bad('html:not([data-lowfx]) .send:active, .cshell-icon:active, .btn.icon:active { scale: var(--press-scale) }'), 0)
+  assert.equal(bad('.ui-btn.icon:active { scale: 0.9 }'), 1, 'another amount')
+  assert.equal(bad('.ui-btn.icon:active { transform: scale(var(--press-scale)) }'), 1, 'transform')
+  assert.equal(bad('.ui-btn:active { scale: var(--press-scale) }'), 1, 'a wide button')
+  assert.equal(bad('.pane-row:active { scale: var(--press-scale) }'), 1, 'a row')
+  assert.equal(bad('.ui-btn.icon:active, .card:active { scale: var(--press-scale) }'), 1, 'every selector in the list')
+  assert.equal(bad('.ui-btn.icon:active .card { scale: var(--press-scale) }'), 1, 'the subject, not an ancestor')
+  assert.equal(bad('.send-menu:active { scale: var(--press-scale) }'), 1, 'a class that only starts the same')
+})
+
+test('G-18 allows the shared hover tokens on rows and cards, and counts any other colour', () => {
+  const bad = (css: string) => parseCss('x.css', css).filter(badRowHover).length
+  assert.equal(bad('.pane-row:hover { background: var(--hv-card) } .rail-tile:hover { background-color: var(--hv-fill) }'), 0)
+  assert.equal(bad('.pane-row:hover { background: var(--surface-hover) }'), 1)
+  assert.equal(bad('.session-card:hover { background-color: red }'), 1)
+  assert.equal(bad('.item:hover { background: none }'), 1)
 })
 
 test('the CSS parser reads nested at-rules, skips custom properties and keyframes steps stay in keyframes', () => {

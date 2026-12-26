@@ -592,6 +592,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .rail-nav { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-2) 0 var(--s-3); flex: none; width: 100%; }
 .rail-tile { -webkit-app-region: no-drag; position: relative; flex: none; width: 48px; height: 48px; padding: 0; /* the browser's 6px sides pushed a full-size crew icon 4px right */ display: grid; place-items: center; border: 0; border-radius: var(--radius-lg); background: none; color: var(--text-3); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .rail-tile:hover { color: var(--text); }
+html:not(.glass) .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):not(.active):hover { background: var(--hv-fill); } /* with glass on, liquid-sidebar.css lays the fill over the material instead */
 .rail-tile.active { background: var(--surface-hover); color: var(--text); }
 .rail-tile:focus-visible { outline-offset: 0; border-radius: var(--radius-lg); }
 .rail-mark, .rail-mark.active { color: var(--accent-text); }
@@ -790,7 +791,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .tool-row { border-radius: var(--radius-md); min-width: 0; }
 .tool-head, .tool-group-head { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 28px; padding: 2px var(--s-2); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font-size: var(--t-13); text-align: left; transition: background var(--dur-1) var(--ease); }
 .tool-head > :is(.hint, .badge) { flex: none; white-space: nowrap; } /* the truncating preview gives way, never the duration ("2.4 / s" wrapped) */
-.tool-head:hover, .tool-group-head:hover { background: none; color: var(--text-2); }
+.tool-head:hover, .tool-group-head:hover { background: var(--hv-card); color: var(--text-2); }
 .tool-ico { color: var(--text-3); display: grid; place-content: center; }
 .tool-label { flex: 0 0 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--text-3); } /* the description outranks the command: it shrinks only past half the line */
 .tool-preview { color: var(--text-3); font-size: var(--t-12); flex: 0 1 auto; min-width: 0; }
@@ -1026,7 +1027,8 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .pane-instructions { margin: 0; padding: var(--s-3); background: var(--surface-2); border-radius: var(--radius-md); font: inherit; font-size: var(--t-13); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }
 .ui-btn.pane-row { justify-content: flex-start; width: 100%; height: auto; min-height: 32px; padding: 0; border-radius: var(--radius-md); font-size: inherit; line-height: inherit; font-weight: inherit; text-align: left; white-space: normal; }
 .ui-btn.pane-row .ui-btn-label { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; }
-.ui-btn.ghost.pane-row:hover:not(:disabled), .ui-btn.ghost.pane-row:active:not(:disabled) { background: transparent; } /* a bare list row: no hover fill, the tile around it carries the hover */
+.ui-btn.ghost.pane-row:hover:not(:disabled):not([aria-current='true']), .ui-btn.ghost.pane-row:active:not(:disabled):not([aria-current='true']) { background: var(--hv-card); }
+.pane-tile .ui-btn.ghost.pane-row.pane-row:hover:not(:disabled):not([aria-current='true']), .pane-tile .ui-btn.ghost.pane-row.pane-row:active:not(:disabled):not([aria-current='true']) { background: transparent; } /* in a card the card lights up (ui/hover.css) */
 .ui-btn.pane-row[aria-current='true'] { background: var(--surface-hover); border-radius: var(--radius-md); }
 .session-card { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s-1); width: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--surface-2); }
 .session-card:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
@@ -2269,7 +2271,8 @@ body:has(.ov) { background: transparent; }
 .msg:hover > .reaction-bar, .msg:focus-within > .reaction-bar, .reaction-bar:hover, .reaction-bar:focus-within, .reaction-bar.open { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .reaction-bar { opacity: 1; pointer-events: auto; } }
 .reaction-bar button { display: inline-flex; align-items: center; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font: inherit; font-size: var(--t-13); line-height: 22px; }
-.reaction-bar button:hover:not(:disabled), .reaction-bar button[aria-pressed="true"], .reaction-bar button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
+.reaction-bar button:hover:not(:disabled) { background: var(--hv-fill); color: var(--text); }
+.reaction-bar button[aria-pressed="true"], .reaction-bar button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
 /* Copy: the two glyphs share one cell; copying crossfades copy -> check with a small scale, so the success registers without a toast. */
 .reaction-bar .copy-btn { width: 24px; height: 24px; min-height: 0; padding: 0; color: var(--text-2); }
 .copy-ico { display: grid; place-items: center; }
