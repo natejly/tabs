@@ -1,6 +1,6 @@
 # Architecture
 
-Boathouse is an agent server with an Electron desktop app, an iOS app and a local-exec daemon as clients. Core is only the chat loop; everything else is a plugin (rule in `CLAUDE.md`).
+Tabs is an agent server with an Electron desktop app, an iOS app, a local-exec daemon and the `tabs` command as clients. The package, folder and data names still say `boathouse`. Core is only the chat loop; everything else is a plugin (rule in `CLAUDE.md`).
 
 ## Packages
 
@@ -10,13 +10,14 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 |---|---|---|
 | `packages/protocol` | `@boathouse/protocol` | Types and pure logic shared by every client: entries, settings and API types, slot ids, data-root resolution (`dataroot.ts`), Bot id, avatar, voice and `where` helpers. No runtime dependencies on the others. |
 | `packages/server` | `@boathouse/server` | The agent server (Hono on Node, SQLite). Agent loop, transcript, approvals, audit, plugin registry, HTTP + SSE API, model providers, all built-in plugins. |
-| `packages/daemon` | `@boathouse/daemon` | Local-exec daemon: runs shell, file, Chrome and iMessage requests from the server on the owner's Mac, behind a per-surface permission check and its own audit log. |
+| `packages/daemon` | `@boathouse/daemon` | Local-exec daemon: runs shell, file, browser and iMessage requests from the server on a linked computer (macOS or Linux), behind a per-surface permission check and its own audit log. Also the `tabs` command (`src/tabs/`, `docs/cli.md`). |
 | `packages/desktop` | `@boathouse/desktop` | Electron app: main process, preload, React renderer (electron-vite), Swift helpers in `native/`, Playwright e2e in `e2e/`, packaging config. |
+| `packages/cloud` | | Tabs Cloud: a Cloudflare Worker and D1 schema that keep sealed session and backup data on the owner's own account (`docs/cloud-sync.md`). |
 | `packages/siwc` | `@siwc/local` | ChatGPT sign-in (OAuth) and Responses client used by the `chatgpt` plugin. Typecheck only. |
 | `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
 | `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |
 | `mobile-ref/` | | Currently one reference screenshot. Not built. |
-| `scripts/` | | `package.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
+| `scripts/` | | `package.mjs` (macOS and Linux; no Windows), `install-local.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
 
 ## Processes at runtime
 
@@ -61,17 +62,24 @@ The Bot browser plugin (`plugins/boathouse-browser`) has two places a Bot's page
 - **Cloud** (`cloud`): a Chromium on the server computer with the Bot's own profile at `<dataRoot>/boathouse-browser/profiles/<botId>`. It keeps going when no app is connected. It runs headless (`--headless=new`; a Linux server without `DISPLAY` or `WAYLAND_DISPLAY` always does), and any connected app watches it as a screencast (`view.ts`, `peek.ts`) and takes over by forwarding input, so no display or Xvfb is needed.
 - **Automatic** (`auto`, the default): the app while one is connected, else cloud. `app` with no app connected refuses with a plain sentence rather than quietly browsing elsewhere.
 
-Several apps can be connected at once (a Mac and a desktop PC). Each sends a stable computer id (a second WebSocket subprotocol, never a query string), its name and an `active` ping when the owner focuses or types in it. A Bot's browser session is pinned to one computer when it starts, so its tabs never split; a new session goes to the computer chosen in Settings > Browser > "Bot tabs open on", else the most recently used one. If a session's computer drops and does not return within the grace period the session ends rather than moving.
+Several apps can be connected at once (a Mac and a desktop PC). Each sends a stable computer id (a second WebSocket subprotocol, never a query string), its name and an `active` ping when the owner focuses or types in it. A Bot's browser session is pinned to one computer when it starts, so its tabs never split; a new session goes to the computer chosen in Settings > General > "Bot tabs open on", else the most recently used one. If a session's computer drops and does not return within the grace period the session ends rather than moving.
 
 ### Copied logins
 
-Settings > Browser > Logins for Bots > "Copy logins from my Chrome" is the only way a login reaches a Bot's server-side browser, and it runs only on the owner's click. The Mac app (which holds the Chrome import; passwords are decrypted via Keychain there) sends the picked sites' cookies, and optionally saved passwords, to `POST /api/boathouse-browser/logins/copy` over the authenticated server connection (https required for a remote server). Nothing is copied in the background.
+Settings > General > Logins for Bots > "Copy logins from my Chrome" is the only way a login reaches a Bot's server-side browser, and it runs only on the owner's click. The Mac app (which holds the Chrome import; passwords are decrypted via Keychain there) sends the picked sites' cookies, and optionally saved passwords, to `POST /api/boathouse-browser/logins/copy` over the authenticated server connection (https required for a remote server). Nothing is copied in the background.
 
 - Cookies: installed into the Bot's running browser, kept as sealed rows (`chromeimport_websealed`, AES-256-GCM, key wrapped by the server secret store: Keychain on a Mac, the data root's `secrets.key` file on Linux) and restored when the browser starts. Sensitive sites (`isSensitiveSite`) need a typed confirmation and last at most one day.
 - Passwords: sealed in `boathouse_browser_vault` and read only by `autofill.ts`, which fills empty sign-in fields in an isolated world and never submits. The model gets no password: tool results are scrubbed (`scrubPasswords`), page snapshots mask password fields, and audit entries list sites only.
 - localStorage is not copied. Revoke is per Bot and site ("Sign the Bot out") or everywhere; each copy and sign-out is audited by site name.
 - The Linux server key protects database copies and backups, not an attacker holding the server account; the profile's cookie store relies on 0700 file permissions.
 
+
+## Newer plugins worth knowing
+
+- `claude-code`, `codex-cli`, `cursor-cli`, `grok-cli` and `acp-engine`: coding sessions and the engines behind them; `coding` holds what they share.
+- `cloudsync`: session sync and backups through `packages/cloud`, sealed with a key from the owner's passphrase before upload.
+- `workflows`: durable TypeScript workflows from the workflows folder, behind a Labs switch, with schedule, webhook, issue and pull-request triggers that are each off until turned on.
+- `tabscli`: the routes the `tabs` command needs. Tabs also serves MCP (`/mcp`) so other apps can use it.
 
 ## Database migrations and backups
 
@@ -85,6 +93,8 @@ Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MI
 - `docs/testing.md`: scoped QA, smoke, nightly full suite, CI.
 - `docs/shipping.md`: signing, notarization and update channels.
 - `docs/HARDENING.md`, `docs/autonomy-audit.md`: security and approval model.
-- `docs/ui-rules.md`, `docs/guide/`, `docs/skills/`: UI rules; the in-app guide and skills shipped with the app.
+- `docs/ui-rules.md`, `docs/skills/`: UI rules; skills shipped with the app.
+- `docs/guide/`: the user guide. `BOATHOUSE.md` there is what `/guide` and the `boathouse-guide` skill show.
 - `docs/ios-parity.md`, `ios/SETUP.md`: iOS status and device setup.
+- `docs/cloud-sync.md`: Tabs Cloud. `docs/cli.md`: the `tabs` command.
 - `docs/local-fallbacks.md`: bundled whisper and llama.cpp fallbacks.
