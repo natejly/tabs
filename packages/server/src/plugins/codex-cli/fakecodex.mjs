@@ -239,6 +239,7 @@ async function handle(m) {
       reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
       return void runTurn(text)
     }
+    case 'thread/sample': return reply({ text: 'Run the tests' })
     case 'thread/goal/set': case 'thread/goal/clear': {
       log({ [m.method]: p }); reply({})
       if (m.method === 'thread/goal/set') note('thread/goal/updated', { threadId: thread, goal: { threadId: thread, objective: p.objective, status: process.env.FAKE_CODEX_GOAL_DONE ? 'complete' : 'active', createdAt: 1, updatedAt: 1, timeUsedSeconds: 0, tokensUsed: 0, tokenBudget: null } })

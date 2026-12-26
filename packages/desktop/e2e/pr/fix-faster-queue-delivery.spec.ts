@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// Steering keys in the Claude Code composer (stubbed sessions): ⌘/Ctrl+Enter is Claude Code's chat:sendNow, Esc interrupts a running turn.
+// Follow-up keys in the Claude Code composer (stubbed sessions): Enter is the default follow-up (the engine's own queue), ⌘/Ctrl+Enter the other one (held until the turn ends), Esc interrupts.
 // The queue's delivery itself (a `next` message into the CLI's queue, echoed when taken) is covered by the server's queuenext.test.ts and a real-CLI run (see the PR).
 async function stub(page: import('@playwright/test').Page, agentId: string) {
   await page.addInitScript(({ agentId }) => {
@@ -56,15 +56,15 @@ const calls = (page: import('@playwright/test').Page) => page.evaluate(() => (wi
 test.describe('Claude Code composer steering keys', () => {
   test.beforeEach(async ({ page, env }) => { await stub(page, env.throwaway); await page.reload() })
 
-  test('text plus Ctrl+Enter while running steers it in now', async ({ page, env }, info) => {
+  test('text plus Ctrl+Enter while running holds it for after the turn', async ({ page, env }, info) => {
     info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
     const tab = await open(page, env, 'r1')
     const box = tab.getByLabel('Message to the session')
-    await expect(box).toHaveAttribute('placeholder', /Enter queues, .*Enter sends now, Esc interrupts/)
-    await box.fill('stop and do this instead')
+    await expect(box).toHaveAttribute('placeholder', /Enter queues, .*Enter after turn, Esc interrupts/)
+    await box.fill('once that is done, do this')
     await box.press('ControlOrMeta+Enter')
     await expect.poll(async () => (await calls(page)).filter((c) => c.path === '/send').length).toBe(1)
-    expect((await calls(page)).find((c) => c.path === '/send')!.body).toMatchObject({ text: 'stop and do this instead', steer: true })
+    expect((await calls(page)).find((c) => c.path === '/send')!.body).toMatchObject({ text: 'once that is done, do this', hold: true })
   })
 
   test('plain Enter while running sends it as a queued message, not a steer', async ({ page, env }, info) => {

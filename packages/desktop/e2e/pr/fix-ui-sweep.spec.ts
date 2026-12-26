@@ -6,6 +6,12 @@ import { join } from 'node:path'
 import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl, openNewTab, openSessionTab, openSessions } from '../stage'
 
+/** While a turn runs, ⌘/Ctrl+Enter holds the message for later; a second one on the empty box sends it now. */
+const sendNow = async (msg: import('@playwright/test').Locator) => {
+  await msg.press('ControlOrMeta+Enter')
+  if (await msg.page().getByTestId('ct-send-now').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) await msg.press('ControlOrMeta+Enter')
+}
+
 // The Settings gear is drawn like its rail neighbours: same DuoIcon component, 2px stroke, no fill, no rail-ground cut-out.
 {
   test('rail icons share one family', async ({ page }) => {
@@ -198,7 +204,7 @@ test.describe('coding session', () => {
     await page.keyboard.press('Escape')
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('ct-title')
     const msg = tab.getByLabel('Message to the session')
-    await msg.fill('delegate Write the changelog entry'); await msg.press('ControlOrMeta+Enter')
+    await msg.fill('delegate Write the changelog entry'); await sendNow(msg)
     await expect(tab.locator('.ct-scroll')).toContainText('Skip permissions: Start a helper', { timeout: 30_000 })
     await expect(tab.locator('.ct-scroll')).not.toContainText('Mcp boathouse')
     await expect.poll(async () => (await call(env, 'GET', '/api/claude-code/sessions')).filter((s: any) => s.delegatedBy === parent.id).length, { timeout: 30_000 }).toBe(1)

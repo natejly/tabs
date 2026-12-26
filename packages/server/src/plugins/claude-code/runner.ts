@@ -271,6 +271,7 @@ function beginTurn(ctx: Ctx, s: Rec, text: string, command = false): string {
   s.turnId = uid().slice(0, 6)
   s.turnAt = clock.now()
   s.lastBrief = text
+  delete s.suggestion // it was for the turn before
   if (command) return text // a command must reach the CLI as typed: a note or a goal line in front would turn it into chat
   const undone = takeUndoNote(s.id) // the owner undid the last turn: the worker is told once
   const body = pinnedGoal(s, text) // a goal the engine does not hold itself rides every turn
@@ -291,13 +292,13 @@ function hold(ctx: Ctx, s: Rec, by: By, text: string, extra?: Extra): void {
   save(ctx, s)
 }
 function heldOf(text: string, by: By, extra?: Extra): HeldMsg {
-  const m: HeldMsg = { text, from: extra?.goal ? 'system' : by.from, ...(extra?.goal ? { goal: extra.goal } : {}), ...(by.cmd ? { cmd: true as const } : {}), ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.wakeOf ? { wakeOf: by.wakeOf } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }
+  const m: HeldMsg = { text, from: extra?.goal ? 'system' : by.from, ...(extra?.goal ? { goal: extra.goal } : {}), ...(by.cmd ? { cmd: true as const } : {}), ...(by.wait ? { wait: true as const } : {}), ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.wakeOf ? { wakeOf: by.wakeOf } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }
   if (extra?.blocks.length) heldBlocks.set(m, extra.blocks)
   return m
 }
 
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
-export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string; /** The text is a slash command the engine runs: the row is shown as a command. */ cmd?: true; /** A helper's end (delegate.ts): this helper's id, so a held one can be taken back once the parent has read the result. */ wakeOf?: string }
+export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string; /** The text is a slash command the engine runs: the row is shown as a command. */ cmd?: true; /** A helper's end (delegate.ts): this helper's id, so a held one can be taken back once the parent has read the result. */ wakeOf?: string; /** The owner's Queue follow-up: held until the turn ends. */ wait?: true }
 export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void noteSeq(ctx, s, text, by, first, attachments)
 /** `note`, answering the log position it got. */
 export const noteSeq = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): number => addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.cmd ? { cmd: true as const } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) }).seq
@@ -535,7 +536,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (!s.engine) void refreshStatusLine(ctx, s).catch(() => {})
   }
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
-  else if (!s.engine && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
+  else if ((!s.engine || (m as { type: string }).type === 'prompt_suggestion') && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'background_tasks_changed' && Array.isArray((m as { tasks?: unknown }).tasks)) l.bgLevel = new Set(((m as unknown as { tasks: Loose[] }).tasks).map((x) => String(x.task_id ?? x.id ?? '')))
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'compact_boundary') { const post = (m as unknown as { compact_metadata?: { post_tokens?: number } }).compact_metadata?.post_tokens; l.ctxTokens = post && post > 0 ? post : undefined; delete l.ctxCached; askContext(ctx, l) } // the pre-compaction count must not come back from a failed getContextUsage; post_tokens leaves out the system prompt and tools, so Claude Code is asked for the full count
   if (l.bgWait && m.type === 'system') bgDrained(ctx, l)
@@ -871,7 +872,7 @@ function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
   const asks = pendingAsks.get(s) ?? []
   if (s.state !== 'running' && !(force && s.state === 'waiting')) return false
   if (asks.length && !force) return false
-  const p = takeHeld(ctx, s, (m) => m.from === 'owner', !force)
+  const p = takeHeld(ctx, s, (m) => m.from === 'owner' && (force || !m.wait), !force)
   if (!p) return false
   l.seq = (l.seq ?? 0) + 1
   l.steered = true // the CLI's abort answers with a result that is not the end of the work (result())
@@ -891,7 +892,7 @@ const canMove = (l: Live): boolean => !l.rec.engine && !l.pty && l.ready === tru
  */
 async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, tail = '', moved = false): Promise<void> {
   const s = l.rec
-  const held = takeHeld(ctx, s, (m) => m.from === 'owner') // owner words the server still holds go after the ones the CLI has
+  const held = takeHeld(ctx, s, (m) => m.from === 'owner' && !(text && m.wait)) // owner words the server still holds go after the ones the CLI has
   const add = (t: string, blocks?: readonly MsgBlock[]): void => void l.input.push(userMsg(t, 'next', blocks, randomUUID())) // untracked: the held ones' bubbles were unmuted by takeHeld, and the typed one is a plain row
   if (held) { handed(s, held.q); add(held.joined + held.tails, held.blocks.length ? held.blocks : undefined); s.lastBrief = held.joined } // takeHeld already said `sent`: the bubble is not queued any more, so this uuid is not tracked
   if (text) { handed(s, [heldOf(text, { from: 'owner' }, { blocks: [], refs: [], ...extra, tail })]); add(text + tail, extra?.blocks) }
@@ -1470,6 +1471,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { ...remoteHooks(ctx, s), ...(taken ? { taken } : {}), onSpawn: (p) => { holder.p = p; if (!taken) trackRemote(ctx, s, p) } }) } : {}),
     }
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))
+    if (!eng && s.origin === 'user' && ctx.settings.get().codeSuggestPrompt) options.promptSuggestions = true
     if (!eng && shared.deny.length) options.disallowedTools = [...(options.disallowedTools ?? []), ...shared.deny] // this thread's skill switches
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
     if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true, hooks: { ...options.hooks, ...bypassHooks(ctx, s) } }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
@@ -2046,7 +2048,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const moved = priority === 'now' && by.from === 'owner' && canMove(l) && await moveAside(l.query, l.movable!) // what is running keeps running, and the words go in at the next step
   const shown = text, tail = (extra?.tail ?? '') + (by.from === 'owner' && !text.startsWith('/') ? takeContext(id) : '') // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
   if (l.pty) {
-    if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
+    if (by.from === 'bot' || by.wait) { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
         hold(ctx, s, by, shown)
         return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by)
@@ -2082,7 +2084,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
   if ((!l.ready || extra?.goal) && !wake) priority = 'next' // a goal change never rides a running turn (the CLI would read `/goal` as words): it waits for the turn's end. // no turn exists to interrupt before the engine's init: queue it behind the first
   const codex = s.engine === 'codex' || s.engine === 'cursor' // Codex's app-server (and Cursor's Run.steer) fold the words in natively; Cursor's worker echoes the uuid too. // its app-server folds the words in with `turn/steer` (query.ts) and echoes the uuid like the CLI; priority 'now' keeps the interrupt path there, so it never goes through sendNowQueued
-  const direct = !wake && by.from === 'owner' && (!s.engine || codex) && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
+  const direct = !wake && by.from === 'owner' && !by.wait && (!s.engine || codex) && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
   if (priority === 'now' && direct && !codex && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail, moved) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {
     const uuid = randomUUID()
@@ -2126,7 +2128,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
 }
 
 /** The owner types into a session (POST /sessions/:id/send), any time: the starting Bot may be sending too. `steer` interrupts the running turn; otherwise it queues behind it, after whatever either side already queued. A session whose process closed is resumed with the text. */
-export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean, extra?: Extra): Promise<{ queued: boolean }> {
+export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean, extra?: Extra, wait?: boolean): Promise<{ queued: boolean }> {
   const s = need(ctx, id)
   refuseArchived(s)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
@@ -2139,7 +2141,7 @@ export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: bo
     return { queued: false }
   }
   const busy = s.state === 'running' || s.state === 'waiting'
-  await steer(ctx, id, text, steerNow ? 'now' : 'next', undefined, undefined, undefined, extra)
+  await steer(ctx, id, text, steerNow ? 'now' : 'next', undefined, undefined, wait && !steerNow ? { from: 'owner', wait: true } : undefined, extra)
   return { queued: busy && !steerNow }
 }
 
