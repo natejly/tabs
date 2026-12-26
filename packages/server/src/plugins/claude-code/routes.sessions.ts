@@ -6,7 +6,7 @@ import { PROJECT_COLORS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyCli, denyNonOwner, trackSession, bearerOf } from '../../auth.js'
+import { denyCli, denyNonOwner, isCli, trackSession, bearerOf } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { enqueueSSE } from '../../events.js'
 import { subscribeEvents } from './eventstream.js'
@@ -28,6 +28,7 @@ import { discard, refresh, sharedWorktree } from './finish.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
 import { sessionPages } from './browsermcp.js'
+import { declineWithReply } from './declinereply.js'
 import { ownerSendWith } from './routes.attach.js'
 import { sendOnce } from './sendonce.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
@@ -141,7 +142,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (p.data.scratchRoot && p.data.scratchRoot !== config(ctx).scratchRoot) { const m = scratchRootProblem(ctx.cfg.dataRoot, p.data.scratchRoot); if (m) throw new HttpError(400, `scratchRoot: ${m}`) }
     if (p.data.worktreeFolder && p.data.worktreeFolder !== config(ctx).worktreeFolder) { const m = safeDir(p.data.worktreeFolder); if (m) throw new HttpError(400, `worktreeFolder: ${m}`) }
     const wasBypass = config(ctx).allowBypass === true
-    saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
+    const { defaultMode } = config(ctx) // only routes.permdefault.ts changes it: the schema drops it from this body
+    saveConfig(ctx, { ...p.data, ...(defaultMode ? { defaultMode } : {}), permissions: { ...config(ctx).permissions, ...p.data.permissions } })
     void cleanupTick(ctx, true).catch(() => {}) // a rule change takes effect now, not at the next hour
     if ((p.data.allowBypass === true) !== wasBypass) ctx.audit.log('code_bypass_setting', undefined, { allowBypass: p.data.allowBypass === true, by: 'owner' })
     if (wasBypass && p.data.allowBypass !== true) await endBypassAll(ctx)
@@ -226,7 +228,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (b.sessions?.length) { const owner = denyNonOwner(c); if (owner) return owner } // another session's record is the owner's to attach, not a paired phone's
     const s = get(c.req.param('id'))
     const gone = folderProblem(ctx, s); if (gone) throw new HttpError(409, gone) // sending pauses until the owner picks a folder
-    const r = await sendOnce(s.id, b.clientId, () => ownerSendWith(ctx, s, b))
+    const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0]) // a Bot's shell is not the owner typing
+    const r = await sendOnce(s.id, b.clientId, () => (!cli && declineWithReply(ctx, s, b) ? Promise.resolve({ queued: false }) : ownerSendWith(ctx, s, b)))
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
   // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so the home device or a paired phone. `applied`: now (the SDK took it) or next-turn.

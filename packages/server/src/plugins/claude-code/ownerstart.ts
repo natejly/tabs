@@ -1,4 +1,4 @@
-import { CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
+import { CODE_BYPASS_MODE, CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, decidesSentence, engineLabel, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyCli, denyNonOwner, isCli } from '../../auth.js'
@@ -8,12 +8,13 @@ import { adopt, resolve, STAGE } from './attach.js'
 import { assemble } from './attachmap.js'
 import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
-import { registeredEngine, type EngineStatus } from './engines.js'
+import { engineFor, registeredEngine, type EngineStatus } from './engines.js'
 import { SCRATCH_REPO } from '@boathouse/protocol'
 import { REF_OK } from './git.js'
 import { beginSetup, SETUP_ID } from './wtsetup.js'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
+import { control } from './sessionctl.js'
 import { redactSecrets } from '../../redact.js'
 import { isServerMachine, machineLabel, resolveMachine } from './machines.js'
 import { missingOn, remoteBinOf, remoteBinPath } from './remoteengine.js'
@@ -21,7 +22,7 @@ import { linkMachine } from './autolink.js'
 import { confirmLink } from './automove.js'
 import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
-import { config, repoOf, sessions } from './store.js'
+import { config, originOf, repoOf, sessions } from './store.js'
 import { preparePr } from './prcheckout.js'
 import { linkPr } from './prwatch.js'
 import { git } from './git.js'
@@ -122,7 +123,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const b = p.data
     const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0])
-    if (cli && (b.mode === 'skip' || b.mode === 'act')) return c.json({ error: 'The tabs command cannot start a session in Act or Skip. Pick the mode in the app.' }, 403)
+    if (cli && (b.mode === 'skip' || b.mode === 'act' || b.mode === 'edits')) return c.json({ error: 'The tabs command can only start a session in Supervised or Auto. Pick the mode in the app.' }, 403)
     // The chosen computer runs its own Tabs server: that server creates and owns the session (it keeps running when this computer closes), with its own Claude login.
     // A computer with a daemon here and a Tabs server of its own is linked on the spot (its daemon offers a code): the session is then created and owned there.
     const peer = peerForMachine(ctx, b.machineId) ?? (b.machineId && !isServerMachine(ctx, b.machineId) && !b.machineId.startsWith('peer:') ? (confirmLink(ctx, b.machineId), await linkMachine(ctx, b.machineId, 'owner').catch(() => undefined)) : undefined)
@@ -139,7 +140,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
-    const startMode = startModeFor(b.mode ?? (cli ? 'ask' : undefined), repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked (the tabs command: Ask)
+    const startMode = startModeFor(b.mode ?? (cli ? 'ask' : config(ctx).defaultMode), repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; with no pick: the owner's default, else Act on its own for a trusted repo (the tabs command: Ask)
     const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
     if (!b.prompt && staged.length) throw new HttpError(400, 'Add a message to send the files with')
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
@@ -158,16 +159,24 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
     return c.json({ id: rec.id, agentId: rec.agentId, title: rec.title } satisfies CodeStartRes)
   })
-  // The mode chip in the session tab: only a session the owner started with a mode (startMode set) takes this; others follow their Bot's mode (Settings, chat chip).
+  // The Permissions menu in the session tab: the session's own mode from here on, whether or not it was started with one.
   app.patch('/api/claude-code/sessions/:id/mode', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = z.object({ mode: z.enum(CODE_MODES) }).safeParse(await c.req.json().catch(() => null))
-    if (!p.success) throw new HttpError(400, 'mode must be ask, review, act or skip')
-    if (p.data.mode === 'skip' || p.data.mode === 'act') { const cn = denyCli(c, 'The tabs command cannot move a session to Act or Skip. Do it in the app.'); if (cn) return cn }
+    if (!p.success) throw new HttpError(400, `mode must be one of ${CODE_MODES.join(', ')}`)
+    if (p.data.mode === 'skip' || p.data.mode === 'act' || p.data.mode === 'edits') { const cn = denyCli(c, 'The tabs command can only move a session to Supervised or Auto. Do it in the app.'); if (cn) return cn }
     const s = sessions(ctx).get(c.req.param('id'))
     if (!s) throw new HttpError(404, 'No such session')
-    if (!s.startMode) throw new HttpError(409, "This session follows its Bot's mode.")
-    const rec = liveRec(ctx, s.id) ?? s
+    if (engineFor(s)?.enforcesAsk === false) throw new HttpError(409, decidesSentence(engineLabel(s)))
+    if (p.data.mode === 'skip' && originOf(s) !== 'user') throw new HttpError(409, "A Bot started this session, so Full access follows that Bot's Skip permissions.")
+    // Claude Code's own mode (Auto-accept edits, Don't ask, bypass) would override the pick: back to its normal one first.
+    if (!s.engine && (s.bypassPermissions || ['acceptEdits', 'dontAsk', CODE_BYPASS_MODE].includes((liveRec(ctx, s.id) ?? s).ccMode ?? s.cc?.mode ?? 'default'))) {
+      await control(ctx, s.id, { op: 'mode', value: 'default' }, 'owner')
+      const after = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)!
+      after.ccMode = 'default'
+      save(ctx, after, true)
+    }
+    const rec = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)!
     rec.startMode = p.data.mode
     save(ctx, rec, true)
     if (p.data.mode === 'skip') approveSkipped(ctx, rec.agentId, rec.id) // cards already waiting that Skip now waives (never a floor)

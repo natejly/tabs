@@ -235,7 +235,7 @@ test('the main Bot\'s live Skip beats the picked mode (Ask, Review and Act alike
   for (const e of w.ctx.tx.page(main.id)) if (e.body.kind === 'approval' && (e.body as { status?: string }).status === 'pending') w.ctx.approvals.resolve((e.body as unknown as { approvalId: string }).approvalId, 'deny' as never)
 }))
 
-test('the session tab can change the picked mode (owner only); a session without one refuses', opts, () => world(async (w) => {
+test('the session tab can change the picked mode (owner only), also on a session that had none', opts, () => world(async (w) => {
   const a = await w.post(w.as('owner'), body({ mode: 'ask', workspace: 'current' }))
   const id = ((await a.json()) as { id: string }).id
   const patch = (app: Hono, sid: string, b: unknown) => app.request(`/api/claude-code/sessions/${sid}/mode`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
@@ -246,7 +246,8 @@ test('the session tab can change the picked mode (owner only); a session without
   assert.equal(sessions(w.ctx).get(id)!.startMode, 'review')
   const plain = newRec(w.ctx.agents.ensureMain().id, w.repo, { source: 'user' })
   sessions(w.ctx).put(plain)
-  assert.equal((await patch(w.as('owner'), plain.id, { mode: 'ask' })).status, 409)
+  assert.equal((await patch(w.as('owner'), plain.id, { mode: 'skip' })).status, 409, 'a Bot\'s session gets no Full access here')
+  assert.equal((await patch(w.as('owner'), plain.id, { mode: 'ask' })).status, 200)
 }))
 
 test('classifier context for an owner-started session is what the owner said to it, not the main chat', opts, () => world(async (w) => {

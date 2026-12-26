@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { openSessions } from '../stage'
 
-// Claude Code bypass-permissions mode: the owner's switch (off by default, saved by the owner-only config route) and the red Bypass badge on a session that runs in it.
+// Claude Code bypass-permissions mode: the owner's switch (off by default, saved by the owner-only config route) and the Full access badge on a session that runs in it.
 
 test('the "Allow bypass-permissions coding sessions" switch is off by default and saves on', async ({ page }) => {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), true)
@@ -32,7 +32,7 @@ test('the "Allow bypass-permissions coding sessions" switch is off by default an
 type Post = { path: string; body: unknown }
 const posts = (page: import('@playwright/test').Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __posts: Post[] }).__posts.map((p) => `${p.path.split('/').pop()}:${JSON.stringify(p.body)}`))
 
-test('a bypass session shows the red Bypass badge, and with the switch on the mode menu offers it', async ({ page, env }) => {
+test('a bypass session shows the Full access badge; the one Permissions menu leaves it', async ({ page, env }) => {
   await page.evaluate(({ agentId }) => {
     const w = window as unknown as { __posts: Post[] }
     w.__posts = []
@@ -50,7 +50,7 @@ test('a bypass session shows the red Bypass badge, and with the switch on the mo
       const method = (init?.method ?? 'GET').toUpperCase()
       if (method !== 'GET' && path.startsWith('/api/claude-code/sessions/s-bp/')) {
         w.__posts.push({ path, body: typeof init?.body === 'string' ? JSON.parse(init.body) : null })
-        return json(path.endsWith('/control') ? { ok: true, applied: 'now' } : { ok: true })
+        return json(path.endsWith('/mode') ? { startMode: 'ask' } : { ok: true })
       }
       if (path === '/api/claude-code/config' && method === 'GET') { const r = await orig(input, init); return json({ ...(await r.json()), allowBypass: true }) }
       if (path === '/api/claude-code/sessions') return json([session])
@@ -67,14 +67,12 @@ test('a bypass session shows the red Bypass badge, and with the switch on the mo
   await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s-bp"]').click()
   const tab = page.getByTestId('code-session')
-  await expect(tab.getByTestId('ct-bypass')).toHaveText('Bypass')
+  const perm = tab.locator('.cshell-perm.full')
+  await expect(perm).toContainText('Full access')
   await expect(tab.getByTestId('ct-cc')).toHaveAttribute('data-mode', 'bypassPermissions')
-  await expect(tab.getByTestId('ct-cc')).toContainText('Bypass permissions')
 
-  await tab.getByTestId('ct-cc').click()
-  await page.getByRole('menuitem', { name: /^Mode/ }).click()
-  const modes = page.getByRole('menu', { name: /^Mode/ })
-  await expect(modes.locator('[role^=menuitem]', { hasText: 'Bypass permissions' })).toBeVisible()
-  await modes.locator('[role^=menuitem]', { hasText: 'Normal' }).click()
-  await expect.poll(() => posts(page)).toContain('control:{"op":"mode","value":"default"}')
+  await perm.click()
+  await expect(page.getByRole('menu', { name: 'Permissions' }).getByRole('menuitemcheckbox')).toHaveText([/^Supervised/, /^Auto-accept edits/, /^Auto/, /^Full access/])
+  await page.getByRole('menuitemcheckbox', { name: /^Supervised/ }).click()
+  await expect.poll(() => posts(page)).toContain('mode:{"mode":"ask"}')
 })

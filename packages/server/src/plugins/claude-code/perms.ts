@@ -197,6 +197,15 @@ export function editsAllowed(rec: { cwd: string; branch?: string; madeWt?: strin
   return ![path.relative(path.resolve(rec.cwd), path.resolve(rec.cwd, p)), path.relative(c, real(path.resolve(rec.cwd, p)))].some(sensitive)
 }
 
+export const isFileEdit = (toolName: string): boolean => EDITS.includes(toolName)
+/** Auto-accept edits: a file edit inside the session's folder, never in an untrusted session, never a file that runs something later. */
+export function acceptsEdit(rec: { cwd: string; tainted?: boolean }, toolName: string, input: Record<string, unknown>): boolean {
+  const p = pathIn(input)
+  if (!EDITS.includes(toolName) || !p || rec.tainted || !inside(rec.cwd, p)) return false
+  const c = real(path.resolve(rec.cwd))
+  return ![path.relative(path.resolve(rec.cwd), path.resolve(rec.cwd, p)), path.relative(c, real(path.resolve(rec.cwd, p)))].some(sensitive)
+}
+
 /** Builds the SDK `canUseTool` callback for one session; the decision itself is `ask` (shared with the TUI's PermissionRequest hook). `rec` is the live shared record. */
 export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
   return (toolName, input, o) => { const sub = subOf(rec, o.toolUseID, o.agentID); return ask(ctx, rec, toolName, input, o.signal, { title: o.title, displayName: o.displayName, toolUseId: o.toolUseID, ...(sub ? { sub } : {}) }) }

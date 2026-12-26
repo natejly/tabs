@@ -9,7 +9,7 @@ import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, parseSteps, segments, steps, surfaceFor, targetFor, words } from './perms.js'
+import { acceptsEdit, isFileEdit, autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, parseSteps, segments, steps, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
@@ -17,6 +17,7 @@ import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } fro
 import { engineFor } from './engines.js'
 import { isAgentMcpCall, isWtRead, isWtWrite, isBrowserCall, isMediaCall, isRenameCall, isSecretCall, isOrchRead, isOrchWrite } from './browsermcp.js'
 import { modeLevel, ownerWords, skipOn } from './startmode.js'
+import { takeReply } from './declinereply.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { ownWorktree, shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
@@ -238,8 +239,10 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (!risky && !plan && !o.view) { // a plan is only ever accepted by the owner: no allow list, edits mode or session rule applies (nor to a call a third-party view asked for)
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     // Auto is now the default, so a rule 'ask' (secrets, .git, hooks) is never waved through by it. E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
-    if (!noAuto && rule.r !== 'ask' && (!['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName) || ownWorktree(rec) || rec.scratch) && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
-    if (!noAuto && editsAllowed(rec, repoOf(ctx, rec.repoId), toolName, input)) return allow('rule', 'allowed: file edit in the task worktree (repo mode edits)')
+    const supervised = rec.startMode === 'ask' && isFileEdit(toolName) // the owner picked Supervised: no standing setting accepts an edit for them
+    if (!noAuto && !supervised && rule.r !== 'ask' && (!['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName) || ownWorktree(rec) || rec.scratch) && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
+    if (!noAuto && !supervised && editsAllowed(rec, repoOf(ctx, rec.repoId), toolName, input)) return allow('rule', 'allowed: file edit in the task worktree (repo mode edits)')
+    if (!noAuto && rule.r !== 'ask' && rec.startMode === 'edits' && acceptsEdit(rec, toolName, input)) return allow('rule', 'allowed: file edit (Auto-accept edits)')
     if (!noAuto && rec.engine === 'codex' && toolName === 'Bash' && autoOn(ctx, levelOf(ctx, rec)) && localCheck(pi) === 'read') return allow('rule', 'allowed: read-only command') // Claude Code's own CLI waves these through before it asks us; Codex asks for every command
   }
   // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
@@ -300,6 +303,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   pending.delete(pid)
   const editedPlan = plan ? takeEdit(pid) : undefined, rejectedWhy = plan ? takeReason(pid) : undefined // read once, whatever way the ask ended
   if (plan) dropPlan(pid)
+  const reply = takeReply(pid)
   if (ctx.settings.get().halted) { // F1: Stop all hit while the card waited (denied by it, or an owner click raced it): never allow, say why
     note(ctx, rec, `Denied: ${toolName} (Tabs is stopped)`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Tabs is stopped'), { behavior: 'deny', message: HALTED })
@@ -319,6 +323,11 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return { behavior: 'allow', updatedInput: changed ? { ...input, plan: edited } : g.input ?? input }
   }
   const why = rejectedWhy
+  if (reply !== undefined && !plan) { // the owner typed instead of clicking: a decline that says what to do
+    note(ctx, rec, `Declined: ${toolName} (you replied)`)
+    audit(ctx, rec, toolName, 'deny', 'owner', 'declined with a reply')
+    return { behavior: 'deny', message: `The owner declined this and replied: ${reply}` }
+  }
   if (plan && !g.steered) { // a plan nobody accepted leaves the agent in plan mode: it revises or asks, it never starts
     const expired = g.reason === EXPIRED_REASON
     note(ctx, rec, expired ? 'Plan not answered in time, so it was not accepted' : `Plan rejected${why ? `: ${why}` : ''}`.slice(0, 300))

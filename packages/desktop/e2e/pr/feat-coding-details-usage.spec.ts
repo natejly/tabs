@@ -69,7 +69,7 @@ test('details: Usage block with context breakdown and cost; More is collapsed un
   await more.focus()
   await page.keyboard.press('Enter')
   await expect(more).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByTestId('dp-cc-mode')).toContainText('Accept edits')
+  await expect(page.getByTestId('dp-cc-mode')).toContainText('Auto-accept edits')
   await expect(page.getByTestId('dp-cc-tools')).toBeVisible()
   await expect(page.getByTestId('dp-cc-facts')).not.toContainText('cache read')
   await page.screenshot({ path: `${SHOTS}/expanded-${info.project.name}.png` })
