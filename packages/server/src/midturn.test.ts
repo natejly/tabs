@@ -145,13 +145,15 @@ test('⌘Enter on an empty box: pushes what is queued now; idle does nothing', a
     assert.equal((await send(ctx, main.id, 'q', 'queued thing', { queue: true })).mode, 'queued')
     assert.equal(flags(ctx, 'q').queued, true)
     assert.equal(ctx.loop.sendNow(main.id), 1)
-    assert.equal(flags(ctx, 'q').steering, true)
+    const placed = flags(ctx, 'q') as { queued?: boolean; steering?: boolean; deliveredSeq?: number }
+    assert.ok(!placed.queued && !placed.steering && typeof placed.deliveredSeq === 'number') // a normal bubble at once, not when the model reads it
     await waitFor(() => claude.calls.length === 1)
     assert.match(JSON.stringify(claude.calls[0].messages.at(-1)), /queued thing/)
     assert.equal(hang.aborted(), true)
     await ctx.loop.idle(main.id)
-    const q = flags(ctx, 'q')
+    const q = flags(ctx, 'q') as { queued?: boolean; steering?: boolean; deliveredSeq?: number }
     assert.ok(!q.queued && !q.steering)
+    assert.equal(q.deliveredSeq, placed.deliveredSeq) // reading it did not move the bubble
     assert.equal(ctx.loop.sendNow(main.id), 0)
   } finally { cleanup() }
 })
