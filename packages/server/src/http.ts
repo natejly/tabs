@@ -12,6 +12,7 @@ import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
+import { ownerSeen } from './ownerseen.js'
 import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { buildInfo } from './buildInfo.js'
@@ -348,6 +349,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const p = pc(c).get('principal')
     const clientId = p.kind === 'device' ? p.deviceId : p.via ?? (ownerDirect(c) ? ctx.bridge.machines.list().find((m) => m.home)?.machineId : undefined)
     ctx.bridge.noteClient(body.agentId, clientId)
+    if (!isCli(p)) ownerSeen(ctx)
     return c.json(await ctx.loop.sendPrompt(body))
   })
   // H7 kill switch. Order matters: halt first so nothing new starts while we tear down.

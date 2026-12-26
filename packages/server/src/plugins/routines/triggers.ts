@@ -55,7 +55,7 @@ export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('ki
 
 /** Where a push goes. A later capability-slots refactor makes this the notify slot. */
 export interface Notifier {
-  push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; id?: string }): Promise<PushResult>
+  push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; id?: string; evenQuiet?: boolean }): Promise<PushResult>
 }
 
 export interface Payload { label: string; text: string }
@@ -519,7 +519,7 @@ export class Triggers {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: now, errStreak: 0, state: done ? 'done' : r.state, lastResult: { at: now, outcome: 'reported', text: r.reminderUntrusted ? 'Reminder sent' : r.reminder! } }, done ? 'done' : undefined)
       const sent = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: r.reminder!, streaming: false, tag: late ? '⏰ Reminder (late)' : '⏰ Reminder', ...(r.reminderUntrusted ? { plain: true } : {}), proactive: { source: 'routine', why: `Reminder "${r.name}"` } })
       putRun(ctx, r.id, r.agentId, { id: uid(), startedAt: now, endedAt: now, status: 'ok', summary: 'Reminder sent', entryId: sent.entryId })
-      await this.notifier.push(ctx, agent.id, { title: agent.name, message: r.reminder! + (late ? ' (late)' : '') })
+      await this.notifier.push(ctx, agent.id, { title: agent.name, message: r.reminder! + (late ? ' (late)' : ''), evenQuiet: true })
     } catch (e) {
       ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: scrub(errMsg(e)) })
     } finally {
@@ -548,7 +548,7 @@ export class Triggers {
       else {
         // Headline only: the report text stays in the app (E25).
         const res = await this.notifier.push(ctx, agent.id, { title: agent.name, message: `Report from ${r.name}`, click: `boathouse://chat/${agent.id}?entry=${entry.entryId}`, id: item.id })
-        if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
+        if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : res === 'held' ? 'Report saved; quiet hours, so it goes in the morning summary' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'
     }

@@ -1,6 +1,7 @@
 import { afterFresh } from '../../transcript.js'
 import type { AmbitionPlanData } from '@boathouse/protocol'
 import { looksVerified } from '../../gateapi.js'
+import { lastFileWrite } from '../../outcome.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
@@ -34,7 +35,8 @@ function checked(ctx: Ctx, c: ToolCtx, since: number, judge?: string): boolean {
   const cs = calls(ctx, c.t.tAgentId, c.t.tSessionId, since)
   const prior = cs.map((b) => ({ name: b.name, input: (b.input ?? {}) as Record<string, unknown>, output: b.output ?? '', isError: b.status === 'error' }))
   // An unrelated finished tool call proves nothing: 'tests' and 'tool' both pass only on a read-back or real check.
-  if (prior.some((b, n) => looksVerified(b.name, b.input, b.output, b.isError, prior.slice(0, n)))) return true
+  const lastWrite = lastFileWrite(prior) // a check before the last file write checked something else
+  if (prior.some((b, n) => n > lastWrite && looksVerified(b.name, b.input, b.output, b.isError, prior.slice(0, n)))) return true
   if (judge === 'verifier') return cs.some((b) => WORKERS.includes(b.name) && b.status === 'done')
   return false
 }

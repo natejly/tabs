@@ -42,3 +42,40 @@ test('a stopped checkpoint (a thread keeps its plan across messages) never lists
     assert.equal(openSteps(loadCheckpoint(ctx.db, main.id), cp.sessionId).length, 2)
   } finally { cleanup() }
 })
+
+const write = [toolUse('w1', 'box_write_file', { path: 'a.txt', content: 'x' })]
+const nudges = (claude: FakeClaude) => claude.calls.filter((c) => /have not checked it/.test(JSON.stringify(c.messages.at(-1)))).length
+const oneTurn = async (script: ConstructorParameters<typeof FakeClaude>[0]) => {
+  const claude = new FakeClaude(script, () => ({ verdict: 'allow', reason: 'test' }))
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    return claude
+  } finally { cleanup() }
+}
+
+test('a turn that would end on an unchecked write is asked once to check it', async () => {
+  const claude = await oneTurn([write, [text('Saved.')], [text('Nothing to run for that file.')], [text('extra')]])
+  assert.equal(nudges(claude), 1)
+  assert.equal(claude.calls.length, 3)
+})
+
+test('no check nudge without a write, or after a check', async () => {
+  assert.equal((await oneTurn([[toolUse('r1', 'box_read_file', { path: 'a.txt' })], [text('Here.')]])).calls.length, 2)
+  assert.equal((await oneTurn([write, [toolUse('r1', 'box_read_file', { path: 'a.txt' })], [text('Saved and read back.')]])).calls.length, 3)
+})
+
+test('no check nudge when the owner stopped the turn', async () => {
+  let stop = () => {}
+  const claude = new FakeClaude([write, () => { stop(); return [text('Saved.')] }, [text('extra')]], () => ({ verdict: 'allow', reason: 'test' }))
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    stop = () => void ctx.loop.interrupt(main.id)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2)
+  } finally { cleanup() }
+})

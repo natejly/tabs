@@ -38,7 +38,7 @@ test('reminder: fires with no model run, one tagged Bot message, same text as th
     const m = msgs[0]!
     assert.equal(m.kind, 'assistant_text')
     if (m.kind === 'assistant_text') { assert.equal(m.text, 'Time to look for jobs.'); assert.equal(m.tag, '⏰ Reminder'); assert.equal(m.held, undefined) }
-    assert.deepEqual(pushes, [{ title: ctx.agents.get(main)!.name, message: 'Time to look for jobs.' }])
+    assert.deepEqual(pushes, [{ title: ctx.agents.get(main)!.name, message: 'Time to look for jobs.', evenQuiet: true }])
     assert.equal(ctx.scheduler.get(r.id)!.state, 'done')
   })
 })
