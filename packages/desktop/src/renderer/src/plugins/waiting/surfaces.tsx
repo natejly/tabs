@@ -37,7 +37,8 @@ function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitin
             <li key={i.id} className="waiting-row">
               <div className="waiting-txt">
                 <span className="item-title truncate">{i.botName}</span>
-                <span className="hint waiting-what">{i.what}</span>
+                <span className={`hint waiting-what${i.inline ? '' : ' cut'}`}>{i.what}</span>
+                {i.detail && <span className={`mono waiting-detail${i.inline ? '' : ' cut'}`}>{i.detail}</span>}
                 <span className="hint tnum">{i.age}</span>
               </div>
               <div className="waiting-actions">

@@ -1,5 +1,6 @@
 import { skillBlurb, skillTitle } from '../lib/skillText'
 import { useAppsFilter } from '../lib/appsFilter'
+import { SETTINGS_PAGE_LABELS } from '@boathouse/protocol'
 import type { AppRow, RecommendedItem, RecommendedResponse, Skill, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
@@ -78,7 +79,7 @@ export function Apps({ onDetail, view = 'connections', blocks = [] }: { onDetail
   const row = open?.type === 'app' ? rows?.find((r) => r.id === open.id) : undefined
   const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:'))
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
-  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
+  if (open?.type === 'app' && row) return <><AppDetail row={row} from={main ? undefined : SETTINGS_PAGE_LABELS['advanced/engines']} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
   if (catalog.detail) return <>{catalog.detail}{catalog.dialog}</>
 

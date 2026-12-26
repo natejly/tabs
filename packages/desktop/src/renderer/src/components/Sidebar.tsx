@@ -419,7 +419,7 @@ export function Sidebar() {
     const n = m.files ?? 0
     // Ungroup keeps the files (they move to the main Bot, and a toast says so). Only Delete crew deletes them, after a second click that states the count.
     const ungroup: MenuItem = {
-      label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
+      label: n ? `Ungroup (${n} ${n === 1 ? 'file moves' : 'files move'} to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
       onSelect: () => {
         void confirmDelete(crewDeleteCopy(c.name, n, false)).then((ok) => { if (!ok) return
           api.deleteCrew(c.id).then((r) => {

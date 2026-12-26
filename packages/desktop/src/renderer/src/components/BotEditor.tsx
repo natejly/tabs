@@ -168,10 +168,10 @@ function BotSpending({ agentId }: { agentId: string }) {
   )
 }
 
-/** The editor's frame: a dialog for a new Bot; inline (the Details tab's settings) for an existing one. */
+/** The editor's frame: a dialog for a new Bot; inline (the Details tab's settings, whose fold already says "Bot settings") for an existing one. */
 function EditorShell({ inline, title, onClose, footer, children }: { inline: boolean; title: ReactNode; onClose(): void; footer: ReactNode; children: ReactNode }) {
   if (!inline) return <Modal title={title} onClose={onClose} footer={footer}>{children}</Modal>
-  return <section className="pane-section" id="bot-settings" data-testid="bot-settings"><h3 className="pane-title">{title}</h3>{children}<div className="row gap">{footer}</div></section>
+  return <section className="pane-section" id="bot-settings" data-testid="bot-settings">{children}{footer && <div className="row gap">{footer}</div>}</section>
 }
 
 export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; more?: boolean } } = {}) {
@@ -382,6 +382,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   const shownAv: FullAvatar = cleanAvatar(av) ?? fallbackAvatar({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : undefined, instructions, plugins: existing?.plugins })
   const setPart = (k: keyof FullAvatar, v: unknown) => setAv({ ...shownAv, [k]: v } as AvatarSpec)
   const crew = mateFor(existing?.id, shownAv, existing?.isMain)
+  const saves = tab === 'general' || tab === 'proactivity' || tab === 'context' // the other tabs save each change by themselves
   const setCrew = (c: Partial<typeof crew>) => setAv({ ...shownAv, mate: { ...crew, ...c } })
   const upload = (f: File | undefined) => { // downscale to a 256px square so the stored photo stays small
     if (!f) return
@@ -399,15 +400,15 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   return (
     <EditorShell
       inline={!!embed}
-      title={embed ? t('Bot settings') : <>{title}<span className="ed-sub" aria-hidden="true">{existing && (tab === 'routines' || tab === 'memory') ? (tab === 'memory' ? t('Memory changes save as you make them. Bot settings save when you press Save.') : t('Routine changes save as you make them. Bot settings save when you press Save.')) : <>{t('Changes show live. Nothing is saved until you press {v0}.', { v0: existing ? 'Save' : 'Create' })}</>}</span></>}
+      title={<>{title}<span className="ed-sub" aria-hidden="true">{saves ? t('Changes show live. Nothing is saved until you press {v0}.', { v0: existing ? 'Save' : 'Create' }) : t('Changes save as you make them.')}</span></>}
       onClose={close}
-      footer={
+      footer={(saves || !embed) &&
         <>
-          {existing && !existing.isMain && <Button type="button" onClick={del} variant="danger">{t('Delete')}</Button>}
+          {existing && !existing.isMain && tab === 'general' && <Button type="button" onClick={del} variant="danger">{t('Delete Bot')}</Button>}
           <span className="spacer" />
-          {!name.trim() && !busy && <span className="hint" id="ed-why">{t('Give the Bot a name to {v0}.', { v0: existing ? 'save' : 'create it' })}</span>}
+          {saves && !name.trim() && !busy && <span className="hint" id="ed-why">{t('Give the Bot a name to {v0}.', { v0: existing ? 'save' : 'create it' })}</span>}
           {!embed && <Button type="button" onClick={close} className="ed-cancel">{t('Cancel')}</Button>}
-          <Button type="submit" form="bot-editor" style={{ '--ed': tint, '--ed-contrast': contrastOn(tint) } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? t('Save') : t('Create')}</Button>
+          {saves && <Button type="submit" form="bot-editor" style={{ '--ed': tint, '--ed-contrast': contrastOn(tint) } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? t('Save') : t('Create')}</Button>}
         </>
       }
     >
@@ -492,8 +493,8 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                 )}
                 <fieldset>
                   <legend>{t('Accent color')}</legend>
-                  <div className="ob-swatches" role="radiogroup" aria-label={t('Color')}>
-                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <Tip key={n} label={n}><button type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} /></Tip>)}
+                  <div className="crew-row ed-colors" role="radiogroup" aria-label={t('Accent color')}>
+                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <Tip key={n} label={n}><button type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} className={color.toLowerCase() === hex.toLowerCase() ? 'crew-swatch on' : 'crew-swatch'} style={{ background: hex }} onClick={() => setColor(hex)} /></Tip>)}
                   </div>
                 </fieldset>
                 <Field setting="models.per-bot" label={t('Model')}>{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>

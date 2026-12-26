@@ -3,6 +3,7 @@ import type { SkillDetail as SkillDetailT } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
+import { skillBlurb, skillTitle } from '../../lib/skillText'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Avatar, SkeletonList, Switch, Button } from '../../ui'
 import { Markdown } from '../Markdown'
@@ -12,7 +13,7 @@ import { t } from '../../../../shared/i18n'
 
 /** The full SKILL.md (read-only), its files, which Bots use it, review-after-change and remove. */
 export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(): void; onChanged(): void }) {
-  const { agents, refreshAgents } = useApp()
+  const { agents, refreshAgents, devMode } = useApp()
   const [s, setS] = useState<SkillDetailT | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -44,7 +45,7 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
       <Back onBack={onBack} />
       <div className="page-head">
         <AppIcon icon="sparkle" name={name} size={52} />
-        <div className="grow"><h1 className="page-title">{name}</h1><p className="hint">{s?.description}</p></div>
+        <div className="grow"><h1 className="page-title">{devMode ? name : skillTitle(name)}</h1><p className="hint">{devMode ? s?.description : skillBlurb(s?.description ?? '')}</p></div>
         <div className="page-actions">
           {s?.source.startsWith('pkg:') ? <Button disabled tip="Remove the package in Settings" variant="danger">{t('Remove')}</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">{t('Confirm remove')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
             : <Button disabled={busy} onClick={remove} variant="danger">{t('Remove')}</Button>}

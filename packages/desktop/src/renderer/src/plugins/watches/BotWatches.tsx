@@ -51,13 +51,13 @@ export function BotWatches({ agentId }: { agentId?: string }) {
     <section className="pane-section bc" aria-label={t('Watches')} data-testid="bot-watches">
       <div className="bset-block">
         <div className="row gap"><h3 className="pane-title grow">{t('Watches')}</h3>{!adding && <Button size="sm" variant="secondary" onClick={() => setAdding(true)}>{t('Add a watch')}</Button>}</div>
-        <p className="hint">{t('A watch wakes this Bot only when something really changes. It checks no faster than every {min} minutes for the kind you pick.', { min })}</p>
+        <p className="hint">{t('A watch wakes this Bot only when something really changes.')}</p>
         {d.watches.length === 0 && !adding && <p className="hint">{t('No watches yet.')}</p>}
         {d.watches.map((w) => (
           <div className="bset-row" key={w.id} data-testid={`watch-${w.id}`}>
             <div><strong>{w.name}</strong>
               <span className="hint truncate">{KINDS.find((k) => k.value === w.kind)?.label} · {describe(w)}</span>
-              <span className="hint">{w.status === 'watching' ? `Every ${w.everyMinutes} min` : w.status}{w.lastCheckedAt ? ` · looked ${formatRelative(w.lastCheckedAt, Date.now())}` : ''}{w.lastChangeAt ? ` · changed ${formatRelative(w.lastChangeAt, Date.now())}` : ''}{w.createdBy === 'bot' ? t(' · made by the Bot') : ''}</span>
+              <span className="hint">{w.status === 'watching' ? `Every ${w.everyMinutes} min` : w.status === 'paused (approval)' ? t('Waiting for your OK') : w.status}{w.lastCheckedAt ? ` · looked ${formatRelative(w.lastCheckedAt, Date.now())}` : ''}{w.lastChangeAt ? ` · changed ${formatRelative(w.lastChangeAt, Date.now())}` : ''}{w.createdBy === 'bot' ? t(' · made by the Bot') : ''}</span>
               {w.lastError && w.failures > 0 && <span className="hint">{t('Last error: {lastError}', { lastError: w.lastError })}</span>}</div>
             <div className="row gap bc-btns">
               {w.status === 'paused (approval)' && <Button size="sm" variant="primary" loading={busy === w.id} onClick={() => void act(w.id, () => req('POST', `/api/watches/${w.id}/approve`, {}), 'Allowed')}>{t('Allow')}</Button>}
