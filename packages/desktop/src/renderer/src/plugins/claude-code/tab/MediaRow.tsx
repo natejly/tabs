@@ -4,6 +4,8 @@ import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
 import { tabApi } from './api'
+import { PageRender } from './PageRender'
+import { pageTitle } from './pageTab'
 import { lbAttrs, useImage } from './ToolThumbs'
 import { t } from '../../../../../shared/i18n'
 import { dragChipOut, stageChip } from '../../../lib/chipDrag'
@@ -91,12 +93,12 @@ function FileCard({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
 }
 
 /** What the agent sent the owner on purpose (its send_to_owner tool), drawn as the agent's own message. */
-export function MediaRow({ sessionId, items, caption }: { sessionId: string; items: CodeMediaRef[]; caption?: string }) {
+export function MediaRow({ sessionId, items, caption, onOpenPage }: { sessionId: string; items: CodeMediaRef[]; caption?: string; /** Open an html_render page as its own tab; absent = no button. */ onOpenPage?(m: CodeMediaRef): void }) {
   return (
     <div className="cm-row" data-testid="cm-row" role="group" aria-label={t('Files the agent sent you')}>
       {caption && <p className="ct-text cm-caption">{caption}</p>}
       <div className="cm-items">
-        {items.map((m) => m.kind === 'image' ? <Image key={m.id} sessionId={sessionId} m={m} /> : m.kind === 'video' || m.kind === 'audio' ? <Player key={m.id} sessionId={sessionId} m={m} /> : <FileCard key={m.id} sessionId={sessionId} m={m} />)}
+        {items.map((m) => m.page ? <PageRender key={m.id} sessionId={sessionId} id={m.id} title={pageTitle(m)} onOpen={onOpenPage && (() => onOpenPage(m))} actions={<Download sessionId={sessionId} m={m} />} /> : m.kind === 'image' ? <Image key={m.id} sessionId={sessionId} m={m} /> : m.kind === 'video' || m.kind === 'audio' ? <Player key={m.id} sessionId={sessionId} m={m} /> : <FileCard key={m.id} sessionId={sessionId} m={m} />)}
       </div>
     </div>
   )

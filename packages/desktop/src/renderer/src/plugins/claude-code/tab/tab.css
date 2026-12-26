@@ -298,3 +298,8 @@
 .dp-session .env-picker .env-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* GP-5: a long machine label shrinks with an ellipsis instead of being cut at the pane edge */
 .dp-session .env-picker > svg, .dp-session .env-picker > .hint { flex: none; }
 .dp-session .ct-title { min-width: min(12ch, 100%); }
+/* html_render pages (PageRender.tsx) */
+.cm-page { flex-basis: 100%; }
+.cm-page iframe, .cm-page-fill iframe { display: block; width: 100%; border: 0; background: transparent; }
+.cm-page-note { margin: 0; padding: var(--s-2) var(--s-3); }
+.cm-page-fill { height: 100%; width: 100%; overflow: hidden; }

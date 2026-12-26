@@ -15,6 +15,7 @@ import { browse } from './registry.js'
 registerEngine({
   id: 'acp' as CodeEngineId,
   enforcesAsk: false,
+  hostTools: true,
   hint: 'Tabs shows the owner a card for each tool call this agent asks permission for; the agent decides which calls it asks about. Combine related checks into ONE shell command instead of several.',
   admit(ctx) {
     if (ctx.plugins.isOff('acp-engine')) throw new HttpError(409, 'Other agents are off. Turn them on from the Plugins page, or change the coding engine.')

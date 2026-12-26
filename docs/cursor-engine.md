@@ -73,3 +73,16 @@ So, because it is false: every session starts with a card (`mcp__cursor__start_s
 ## Not done / unverified against real Cursor
 
 Everything about the real SDK (hook loading, tool names and args in hook payloads and events, sandbox, Stop, resume store layout under the private HOME, whether `~/.cursor/sdk` as a symlink is accepted), the packaged app, images, sub-agents, mid-run steering (messages queue for the next turn), a USD budget (tokens only). Tests use `fakesdk.mjs`, whose hook runner mimics the documented behaviour; `evil/bigline.mjs` is the oversize-line fixture.
+
+## Tabs' own tools (browser, delegate, send a file): off
+
+Claude Code, Codex and ACP sessions get the session tool host (`claude-code/browsermcp.ts`, `CodeEngine.hostTools`). This engine does not, and so gets none of those tools. Read from `@cursor/sdk` 1.4.1's types and code, never from a live session.
+
+What would work: `mcpServers` (or `local.customTools`) can carry one server for one agent. The repo's and plugins' servers stay unloaded (`settingSources` has neither), the "user" `mcp.json` is the private HOME's (removed at start and watched), and the SDK's loader reads no MCP file for `team` or `mdm`. The host's handler would gate each call itself, and Stop closes the host.
+
+Why it stays off:
+
+1. **The browser brings web pages into a session whose shell Tabs cannot make ask.** A page read marks the session tainted, and this engine refuses a tainted session (`TAINTED`) because the hook gate is unproven. Offering the browser would taint it mid-run, then refuse its next start.
+2. **The hook cannot tell our calls from another server's.** Any MCP server needs `mcp` in `tools`, which switches on the whole MCP family. The SDK runs `preToolUse` for such a call with `tool_name: "MCP:<tool>"` and no server name. `hookCalls` treats that as an unknown write (a second card, to edit `/`), and letting it through by name would let through a tool of the same name from any server.
+
+To turn it on: a live session first has to show the hook gate holds (the list above), and that a hook payload names the server. Then add `'mcp'` to the worker's tools, pass the host from `query.ts` and set `hostTools`.

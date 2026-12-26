@@ -175,7 +175,7 @@ export function DetailsPanel({ children, s, devMode, onView, goal, onGoal, goalB
   const showVc = !!d?.branch
   const stateLabel = d ? '' : det.err ? 'Details could not be read.' : ''
   return (
-    <aside className="dp" ref={panel} data-testid="code-details" aria-label={t('Session details')}>
+    <aside className="dp" data-area ref={panel} data-testid="code-details" aria-label={t('Session details')}>
       <div className="dp-card">
         {children && <div className="dp-sec dp-session">{children}</div>}
         {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || t('Loading…')}</p></div>}

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
-import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, summarize, tempOf } from './sendmedia.js'
+import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, storePage, summarize, tempOf } from './sendmedia.js'
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(32, 1)])
 const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sendmedia-')))
@@ -127,4 +127,14 @@ test('the tool says what it is for and where files may live', () => {
   assert.equal(t.name, 'send_to_owner')
   assert.match(t.description, /screenshot/); assert.match(t.description, /not for every file/); assert.match(t.description, new RegExp(tempOf('abc').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.deepEqual((t.inputSchema as { required: string[] }).required, ['files'])
+})
+
+test('an html_render page is kept as plain text, never as a file the server serves as HTML', () => {
+  const data = tmp(), c = fake(data)
+  const p = storePage(c, rec(tmp()), '../<b> My chart', '<svg></svg><script>x()</script>')
+  assert.deepEqual({ ...p, id: '' }, { id: '', name: '<b> My chart.html', kind: 'text', mime: 'text/plain', size: 31, page: true })
+  assert.equal(readMedia(c, 'sess1', p.id)!.mime, 'text/plain')
+  assert.equal(storePage(c, rec(tmp()), undefined, '<p>').name, 'page.html')
+  refusal(() => storePage(c, rec(tmp()), 'k', '-----BEGIN PRIVATE KEY-----'), /private key/)
+  assert.equal(summarize([p]), 'a page')
 })
