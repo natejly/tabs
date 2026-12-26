@@ -44,8 +44,10 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
-/** Main model for a fresh install (Opus 5.5). Per-provider defaults live in server providers/models.ts TIERS. */
-export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
+/** Main model for a fresh install (Opus 5.6). Per-provider defaults live in server providers/models.ts TIERS. */
+export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-6'
+/** The main model a fresh install had before it: a stored one moves to DEFAULT_MODEL once (settings.ts), later picks of it stay. */
+export const PREVIOUS_DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */

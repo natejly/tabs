@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, isThemePair, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, currentThemeId, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
+import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, isThemePair, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, currentThemeId, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, PREVIOUS_DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -515,10 +515,12 @@ export class SettingsStore {
     const raw = kvGet(this.db, 'settings')
     const legacyAuto = !kvGet(this.db, 'reviewerAutoSentinel') // once: Automatic used to be stored as Haiku 5.5's own id, so that id then meant "unset"
     if (legacyAuto) kvSet(this.db, 'reviewerAutoSentinel', '1')
-    if (!raw) return
+    if (!raw) { kvSet(this.db, 'settings_opus_56_migrated', '1'); return }
     const s = JSON.parse(raw) as Partial<Settings>
     const next = { ...s }
     if (s.model) next.model = migrateOpenAi(normModel(s.model))
+    // Once: every save writes the whole blob, so the last default is stored whether or not it was picked. It follows the new default; picking it again afterwards sticks.
+    if (!kvGet(this.db, 'settings_opus_56_migrated')) { if (next.model === PREVIOUS_DEFAULT_MODEL) next.model = DEFAULT_MODEL; kvSet(this.db, 'settings_opus_56_migrated', '1') }
     if (s.reviewerModel) next.reviewerModel = s.reviewerModel === REVIEWER_MODEL ? s.reviewerModel : legacyAuto && normModel(s.reviewerModel) === 'claude-cli:claude-haiku-5-5' ? REVIEWER_MODEL : migrateOpenAi(normModel(s.reviewerModel), true)
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
@@ -626,9 +628,9 @@ export class SettingsStore {
   onChange?: (s: Settings) => void
   /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
   lowFallback?: (p: AnyProviderId) => string | undefined
-  /** Set by the onboarding plugin: the first model of a connected route when the Claude plan is off, else undefined. Read only; nothing it returns is stored. */
+  /** Set by the onboarding plugin: what to run instead of the default when it cannot run here (the Claude plan is off, or its Claude Code is too old to know the model), else undefined. Read only; nothing it returns is stored. */
   routeFallback?: () => string | undefined
-  /** The model chats use when a Bot has none: the stored one. The untouched default (Claude Opus) is read as the first connected route's model when the Claude plan is off, so a first chat works with ChatGPT, a local server, Cursor or Grok. The stored value is never rewritten. */
+  /** The model chats use when a Bot has none: the stored one. The default (Claude Opus) is read as the first connected route's model when the Claude plan is off, and as the newest Opus the installed Claude Code knows when that is an older one, so a first chat works with ChatGPT, a local server, Cursor or Grok. The stored value is never rewritten. */
   globalModel(): string {
     const m = this.get().model
     if (!knownModelProvider(m)) return DEFAULT_MODEL
