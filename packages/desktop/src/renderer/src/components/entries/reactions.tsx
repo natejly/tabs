@@ -1,6 +1,5 @@
 import { REACTION_EMOJI, type Entry, type Reaction, type ReactionEmoji } from '@boathouse/protocol'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { createPortal } from 'react-dom'
 import { api } from '../../api'
 import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
@@ -149,32 +148,5 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
         )}
       </div>
     </div>
-  )
-}
-
-/** Floating "Add to chat" button over a text selection inside the transcript; quotes it into the composer. */
-export function SelectionQuote({ agentId }: { agentId: string }) {
-  const [sel, setSel] = useState<{ x: number; y: number; text: string } | null>(null)
-  useEffect(() => {
-    const hide = () => setSel(null)
-    const change = () => {
-      const s = window.getSelection()
-      const text = s?.toString().trim()
-      const node = s?.anchorNode
-      const host = (node instanceof Element ? node : node?.parentElement)?.closest('.transcript')
-      if (!s || !text || s.rangeCount === 0 || !host || !host.contains(s.focusNode) || host.getAttribute('data-agent') !== agentId) return hide()
-      const r = s.getRangeAt(0).getBoundingClientRect()
-      const next = { x: r.left + r.width / 2, y: r.top, text }
-      setSel((cur) => cur?.text === text ? cur : next)
-    }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
-    document.addEventListener('selectionchange', change); document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('selectionchange', change); document.removeEventListener('keydown', key) }
-  }, [agentId])
-  if (!sel) return null
-  // Portaled: a fixed button inside the scrolling transcript sits under that scroller, so the click never lands.
-  return createPortal(
-    <Button type="button" style={{ left: sel.x, top: sel.y - 34 }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }} size="sm" className="selection-quote">{t('Add to chat')}</Button>,
-    document.body,
   )
 }

@@ -161,9 +161,9 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await page.getByRole('menuitem', { name: 'Quote' }).click()
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> /)
     await page.getByRole('textbox', { name: 'Message' }).fill('')
-    // selecting transcript text offers "Add to chat"
+    // selecting transcript text offers the selection bar
     await reply.selectText()
-    await page.getByRole('button', { name: 'Add to chat' }).click()
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Quote' }).click()
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> Mock reply/)
     await page.getByRole('textbox', { name: 'Message' }).fill('')
     await reply.hover()
