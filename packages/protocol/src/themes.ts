@@ -35,7 +35,7 @@ export const THEMES: readonly ThemeDef[] = [
   T('catppuccin-mocha', 'Catppuccin Mocha', 'dark', '#1e1e2e #252537 #2c2c40 #2f2f42 #313244 #45475a #cdd6f4 #bac2de #a1a6bc #cba6f7 #d9bdfa #1e1e2e #a6e3a1 #f9e2af #f38ba8 #89b4fa #181825 #cba6f7 #a6e3a1 #9399b2 #fab387'),
   T('catppuccin-latte', 'Catppuccin Latte', 'light', '#eff1f5 #e6e9ef #dce0e8 #d4d8e1 #ccd0da #acb0be #4c4f69 #4f5266 #52556a #6834c2 #6a30c8 #ffffff #25631a #784e00 #a71235 #174fbd #e6e9ef #713bd0 #276a1a #5a5d75 #9a430c'),
   T('high-contrast', 'High Contrast', 'dark', '#000000 #0a0a0a #141414 #1a1a1a #4d4d4d #8c8c8c #ffffff #ffffff #e0e0e0 #ffd60a #ffe45c #000000 #3dff8a #ffd60a #ff6b6b #5cc8ff #0a0a0a #ff9eff #3dff8a #cfcfcf #ffb454'),
-  // Onyx: a true black canvas with neutral cards in dark, zinc on white in light; zinc greys and the blues nudged until the AA tests pass.
+  // Onyx: a true black canvas with neutral cards in dark, zinc on white in light; zinc greys and the blues nudged until the AA tests pass. See THIRD_PARTY_NOTICES.md.
   T('onyx', 'Onyx Light', 'light', '#ffffff #f4f4f5 #fafafa #ececee #e4e4e7 #cdcdd3 #18181b #3f3f46 #5b5b63 #2350d0 #1d43b0 #ffffff #13693f #7d5200 #b0242a #4750c4 #f4f4f5 #7b3fd0 #146b41 #5b5b63 #9c4a1a'),
   T('onyx-dark', 'Onyx Dark', 'dark', '#000000 #111111 #1e1e1e #1a1a1a #242424 #3a3a3a #f5f5f5 #d4d4d4 #a3a3a3 #7391ff #8aa4ff #0a0a0a #34d399 #fbbf24 #f87171 #7ab0ff #0d0d0d #b794ff #8fd9a8 #a3a3a3 #7cc7ff'),
   // Orchid, Grove, Ocean, Ember and Iris, each a light and a dark variant, nudged until the AA tests pass. See THIRD_PARTY_NOTICES.md.
