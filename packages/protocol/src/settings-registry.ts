@@ -101,6 +101,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.homepage', 'Home page', 'general', { key: 'homepage', cond: true, kw: ['home', 'start page', 'new tab', 'browser', 'chrome'] }),
   e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
   e('general.auto-float-preview', 'Auto-show floating preview', 'general', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
+  e('general.agent-pages', 'Show pages agents open', 'general', { key: 'agentPages', kw: ['browser', 'bot page', 'coding session', 'preview', 'beside', 'floating', 'pop up'] }),
   e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
   e('general.memory-saver', 'Memory Saver', 'general', { key: 'memorySaver', kw: ['memory', 'discard', 'inactive tabs', 'sleep', 'performance', 'ram', 'browser', 'chrome'] }),
   e('general.memory-saver-minutes', 'Free up tabs after', 'general', { key: 'memorySaverMinutes', cond: true, kw: ['memory saver', 'inactive', 'discard', 'timer', 'hours', 'minutes', 'browser'] }),

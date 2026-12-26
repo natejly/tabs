@@ -94,6 +94,9 @@ export function BrowserSettings() {
       <SettingRow setting="general.show-full-urls" label={t('Always show full URLs')} desc={t('Keep the whole address, with https:// and the path, in the address bar. Off shows the site name only until you click it.')}>
         {(id) => <Switch id={id} checked={settings.showFullUrls === true} onChange={(on) => void patchSettings({ showFullUrls: on }).catch(notifyError)} label={t('Always show full URLs')} />}
       </SettingRow>
+      <SettingRow setting="general.agent-pages" label={t('Show pages agents open')} desc={t('Where a page a Bot or coding session opens appears while you are on that Bot or session. Otherwise its row is marked.')}>
+        {() => <Select label={t('Show pages agents open')} value={settings.agentPages ?? 'beside'} options={[{ value: 'beside', label: t('Beside') }, { value: 'floating', label: t('Floating') }, { value: 'off', label: t("Don't show") }]} onChange={(v) => void patchSettings({ agentPages: v as SettingsT['agentPages'] }).catch(notifyError)} />}
+      </SettingRow>
       <SettingRow setting="general.auto-float-preview" label={t('Auto-show floating preview')} desc={t('A page a Bot opens floats over the chat as a small player you can drag and resize, and hiding the Stage floats its front browser tab. Off keeps pages in the Stage.')}>
         {(id) => <Switch id={id} checked={settings.autoFloatPreview === true} onChange={(on) => void patchSettings({ autoFloatPreview: on }).catch(notifyError)} label={t('Auto-show floating preview')} />}
       </SettingRow>

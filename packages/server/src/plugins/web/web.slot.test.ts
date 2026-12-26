@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { searchContract } from '../../slots.contract.js'
@@ -6,6 +8,7 @@ import type { SearchProvider } from '../../slots.js'
 import { buildSnapshot } from '../../snapshot.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ProviderId } from '@boathouse/protocol'
+import { setCliSearch } from '../../providers/cliclient.js'
 
 const withKey = (key: string | undefined) => { if (key === undefined) delete process.env.BRAVE_API_KEY; else process.env.BRAVE_API_KEY = key }
 const setup = (key: string | undefined, slotDefaults?: { search: string }) => {
@@ -71,4 +74,33 @@ test('web: a Brave key saved in Settings is stored sealed and enables local sear
   assert.ok(stored.startsWith('v1:') && !stored.includes('BSA-secret'))
   assert.deepEqual(names(s.ctx, s.agent, 'fireworks').defs.sort(), ['web_fetch', 'web_search'])
   s.done()
+})
+
+test('web: with no key, the owner\'s Claude sign-in searches for every model without a built-in; a Brave key still wins', async () => {
+  let ready = true
+  setCliSearch({ ready: () => ready, search: async (q) => `plan:${q}` })
+  try {
+    let s = setup(undefined)
+    assert.deepEqual(names(s.ctx, s.agent, 'fireworks').defs.sort(), ['web_fetch', 'web_search'])
+    const sp = s.ctx.slots.get('search', { agent: s.agent }) as SearchProvider
+    assert.equal(await sp.search!('x', {}), 'plan:x')
+    assert.equal(sp.host, 'api.anthropic.com')
+    ready = false // signed out, or the plan switched off
+    assert.deepEqual(names(s.ctx, s.agent, 'fireworks').defs, ['web_fetch'])
+    s.done()
+    ready = true
+    s = setup('k')
+    assert.equal((s.ctx.slots.get('search', { agent: s.agent }) as SearchProvider).host, 'api.search.brave.com')
+    s.done()
+  } finally { setCliSearch(undefined) }
+})
+test('web: ChatGPT through the Codex CLI gets the local search, since that route sends no hosted tools', () => {
+  setCliSearch({ ready: () => true, search: async () => '' })
+  const s = setup(undefined)
+  try {
+    const dir = path.join(s.ctx.cfg.dataRoot, 'chatgpt')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify({ status: 'connected', sharing: true, viaCodex: true }))
+    assert.deepEqual(names(s.ctx, s.agent, 'openai'), { defs: ['web_fetch', 'web_search'], server: [] })
+  } finally { setCliSearch(undefined); s.done() }
 })

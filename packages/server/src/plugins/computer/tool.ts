@@ -283,7 +283,7 @@ export const computerTool: ToolDef = {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
     start_coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] where a left_click_drag starts' },
-    text: S('Text to type (action "type", "type_element" or "set_text"), key names such as "Return" or "ctrl+l" (action "key"), one key name such as "shift" (key_down, key_up, hold_key), or the text to copy (clipboard_write)'),
+    text: S('Text to type (type, type_element, set_text), key names such as "Return" or "ctrl+l" (key), one key name such as "shift" (key_down, key_up, hold_key), or the text to copy (clipboard_write)'),
     element: { type: 'integer', description: 'The [n] from the latest page map or window list, for the element actions (click_element, type_element, press_element, focus_element, set_text, select_element)' },
     label: S('For the element actions: the name of the element as you saw it in the list; if [n] now has another name the action is not done'),
     scroll_direction: { type: 'string', enum: [...DIRS], description: 'For action "scroll"' },

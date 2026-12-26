@@ -470,6 +470,8 @@ stageSubscribe(() => { // coming to the front is seeing it; a closed tab is gone
   if (hit) unseenEmit()
 })
 export const isUnseen = (id: string): boolean => unseen.has(id)
+/** Marks a tab that is not in front as having something new. */
+export const markUnseen = (id: string): void => { const s = get(); if (!unseen.has(id) && has(s, id) && !(s.current === id && s.shown)) { unseen.add(id); unseenEmit() } }
 let snapKey = '', snap: ReadonlySet<string> = new Set()
 function unseenSnap(): ReadonlySet<string> { const k = [...unseen].join('\n'); if (k !== snapKey) { snapKey = k; snap = new Set(unseen) } return snap }
 export const useUnseenTabs = (): ReadonlySet<string> => useSyncExternalStore((f) => (unseenSubs.add(f), () => void unseenSubs.delete(f)), unseenSnap)

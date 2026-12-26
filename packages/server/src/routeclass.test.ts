@@ -128,6 +128,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/apps/notify': 'owner',
   'PUT /api/bind': 'owner',
   'POST /api/boathouse-browser/:id/control': 'owner',
+  'POST /api/boathouse-browser/:id/ask': 'owner', // "I'm done", Skip or a login share on a waiting handoff
   'POST /api/boathouse-browser/setup': 'owner', // download Chromium on the server computer (tabs browser setup)
   'POST /api/boathouse-browser/:id/chooser': 'mixed', // a file for a streamed tab's file chooser: the owner, or a paired phone while both phone switches are on (P77)
   'POST /api/boathouse-browser/logins/copy': 'owner', // copy logins from the owner's computer to Bots (the app posts on the owner's click)

@@ -1,5 +1,6 @@
 import type { Task } from '@boathouse/protocol'
 import { Icon } from './icons'
+import { SessionPageMark } from './PageMark'
 import { useHeavySessions } from './HostPressure'
 import { useApp } from '../context'
 import { useCodingSessions, type SessionRow } from '../lib/codingSessions'
@@ -41,6 +42,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
         <Button variant="ghost" className="pane-row" data-session={r.id} onClick={(e) => openSession(r, agentId, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${r.state}`} aria-hidden="true" />
           <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+          <SessionPageMark sessionId={r.id} />
           {heavy.has(r.id) && <span title={t('Using a lot of memory or CPU on a computer that is struggling')} data-testid="cs-heavy"><Icon name="warn" size={12} /></span>}
           {r.engine && <span className="hint" data-engine={r.engine}>{r.engine}</span>}
           <span className="hint">{r.step && r.live ? r.step : STATE_WORD[r.state] ?? r.state}</span>

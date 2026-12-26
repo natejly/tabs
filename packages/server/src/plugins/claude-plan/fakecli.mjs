@@ -44,7 +44,19 @@ if (args[0] === '--version') { process.stdout.write('9.9.9 (Claude Code)\n'); pr
 
 log({ ev: 'start', pid: process.pid, argv: args, envKeys: Object.keys(process.env), cwd: process.cwd() })
 
-if (args.includes('--output-format') && arg('--output-format') === 'json') {
+if (arg('--tools') === 'WebSearch') {
+  // search mode: { search: { links: [{title,url}], text, error? } }
+  let prompt = ''
+  process.stdin.on('data', (d) => (prompt += d))
+  process.stdin.on('end', () => {
+    log({ ev: 'search', pid: process.pid, prompt })
+    const s = script.search ?? {}
+    emit({ type: 'system', subtype: 'init', tools: ['WebSearch'] })
+    emit({ type: 'user', message: { role: 'user', content: [] }, tool_use_result: { query: prompt, results: [{ tool_use_id: 'x', content: s.links ?? [] }, 'note'] } })
+    emit({ type: 'result', is_error: !!s.error, result: s.error ?? s.text ?? '' })
+    process.exit(s.error ? 1 : 0)
+  })
+} else if (args.includes('--output-format') && arg('--output-format') === 'json') {
   // review mode
   let prompt = ''
   process.stdin.on('data', (d) => (prompt += d))
