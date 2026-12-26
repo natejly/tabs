@@ -61,7 +61,7 @@ test('Apps cards carry brand icons (svg/img, not just letters)', async ({ page }
 
 test('every Settings page opens without console errors', async ({ page }) => {
   await settings(page)
-  for (const n of Object.values(PAGE_LABELS).filter((l) => !['Agent tuning', 'Engines & plugins', 'Server & logs'].includes(l))) { // the plain pages; Dev pages need Dev mode
+  for (const n of Object.values(PAGE_LABELS).filter((l) => !['Agent tuning', 'Engines & plugins', 'Server & logs', ...(process.platform === 'darwin' ? [] : ['SnapShots'])].includes(l))) { // the plain pages; Dev pages need Dev mode, SnapShots needs a Mac
     await goto(page, n)
     await page.waitForTimeout(400)
     await expect(page.locator('.settings-page')).not.toContainText(/Something went wrong|undefined|\[object Object\]/)
