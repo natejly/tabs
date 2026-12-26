@@ -10,10 +10,12 @@ import { PopOutButton } from '../../components/PopOutButton'
 import { ResizableEmbed } from '../../components/ResizableEmbed'
 import { Button } from '../../ui'
 import { t } from '../../../../shared/i18n'
+import { CanvasError } from './CanvasError'
 
-function CanvasFrame({ id, title, version, zoom, onHeight }: { id: string; title: string; version: number; zoom: number; onHeight(h: number): void }) {
+function CanvasFrame({ id, title, version, zoom, onHeight, onError }: { id: string; title: string; version: number; zoom: number; onHeight(h: number): void; onError(e: string): void }) {
   const frame = useRef<HTMLIFrameElement>(null)
-  useCanvasHost(frame, id)
+  const { error } = useCanvasHost(frame, id)
+  useEffect(() => onError(error), [error, onError])
   useEffect(() => {
     const on = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return
@@ -28,7 +30,13 @@ function CanvasFrame({ id, title, version, zoom, onHeight }: { id: string; title
 
 function CanvasBody({ id, title, version, zoom }: { id: string; title: string; version: number; zoom: number }) {
   const [h, setH] = useState(AUTO_MIN_H) // a frame never reports under its own height, so start small and grow
-  return <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} zoom={zoom} onHeight={setH} /></ResizableEmbed>
+  const [error, setError] = useState('')
+  return (
+    <>
+      {error && <CanvasError id={id} version={version} error={error} />}
+      <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} zoom={zoom} onHeight={setH} onError={setError} /></ResizableEmbed>
+    </>
+  )
 }
 
 /** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded, resizable) under a slim header whose button opens it in a new tab. */
