@@ -14,7 +14,7 @@ export default function Canvas() {
 `
 const tag = (size: { width: number }, theme: string) => `${size.width < 1000 ? '900' : '1600'}-${theme}`
 
-test('New tab: no Bookmarks, Favorites only with items, Start coding session a tile above the cards, and it opens the Coding tab; a pinned canvas has no floating card', async ({ page, env, boot, theme, size }, info) => {
+test('New tab: no Bookmarks or Favorites, Start coding session a tile above the cards, and it opens the Coding tab; a pinned canvas has no floating card', async ({ page, env, boot, theme, size }, info) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const call = async (method: string, path: string, body?: unknown) => {
@@ -50,12 +50,13 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session a t
   expect(startBox.y + startBox.height, 'Start coding session is above the cards').toBeLessThanOrEqual(libCard.y + 1)
   await page.screenshot({ path: `${SHOTS}/newtab-${tag(size, theme)}.png` })
 
-  // pin the canvas: it is a Favorite on ⌘T, and the canvas itself shows no floating Pinned card (Unpin stays in the More menu)
+  // pin the canvas: it is in the New tab's Library like any other item, and the canvas itself shows no floating Pinned card (Unpin stays in the More menu)
   const cv = (await call('GET', `/api/canvases?agentId=${agent.id}`))[0]
   await call('POST', `/api/canvases/${cv.id}/pin`, { pinned: true })
-  await page.keyboard.press('Escape') // closes the empty New tab; ⌘T opens a fresh one that reads the pin
+  await page.keyboard.press('Escape') // closes the empty New tab; ⌘T opens a fresh one
   await page.keyboard.press('ControlOrMeta+t')
-  await expect(page.getByTestId('newtab').locator('section[aria-label="Favorites"]').getByText('Venue shortlist')).toBeVisible()
+  await expect(page.getByTestId('newtab').locator('section[aria-label="Library"]').getByText('Venue shortlist')).toBeVisible()
+  await expect(page.getByTestId('newtab').locator('section[aria-label="Favorites"]')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Kite canvas"]')
