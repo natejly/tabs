@@ -430,6 +430,7 @@ const CLASS: Record<string, Class> = {
   'POST /uc/submit': 'public',
   // Routes merged without a class during the 2026-12-19 QA skip; all owner-gated (checked by the 403 test below).
   'DELETE /api/bookmarks/:id': 'owner',
+  'DELETE /api/bookmarks/import': 'owner',
   'DELETE /api/claude-code/cli/marketplaces/:name': 'owner',
   'DELETE /api/claude-code/cli/mcp/:name': 'owner',
   'DELETE /api/claude-code/groups/:id': 'owner',

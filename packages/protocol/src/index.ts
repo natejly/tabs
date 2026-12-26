@@ -903,6 +903,8 @@ export interface Agent {
   lastHeartbeatAt?: number
   /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
   plugins?: string[]
+  /** Plugin ids the owner turned off for this Bot, so a connection made later stays off. */
+  pluginsOff?: string[]
   /** Enabled skill names (v3 K1). */
   skills?: string[]
   /** Last time the Bot did anything for the owner (a turn, a message): the rail's Recent / Bench split. */
@@ -2179,9 +2181,14 @@ export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: s
 /** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
 export interface OwnerSuggest { rows: OwnerSite[]; inline?: string }
 /** One of the owner's own bookmarks (plugin bookmarks; owner-only routes). `parent` is 'bar', 'other' or a folder's id. */
-export interface Bookmark { id: string; kind: 'url' | 'folder'; parent: string; title: string; url?: string; /** Order inside the parent. */ pos: number; at: number }
+export interface Bookmark { id: string; kind: 'url' | 'folder'; parent: string; title: string; url?: string; /** Order inside the parent. */ pos: number; at: number; /** Brought in from another browser: "Remove imported data" takes it out. */ imported?: boolean }
 export interface OwnerCounts { cookies: number; sites: number; passwords: number; bookmarks: number; history: number }
 export interface OwnerWant { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
+/** What a profile holds, counted without opening anything locked. A missing part could not be read. */
+export type OwnerPeek = Partial<Record<keyof OwnerWant, number>>
+export type OwnerRunResult =
+  | { ok: true; counts: OwnerCounts; skipped: number; /** Of `skipped`: locked in a way Tabs cannot open. */ unsupported?: number; /** Asked for but not read; what was there before is kept. */ failed?: (keyof OwnerWant)[]; /** The browser's default search engine, when it is one Tabs has. */ searchEngine?: SearchEngineId; note?: string }
+  | { ok: false; error: string; cancelled?: boolean }
 export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 
@@ -2746,8 +2753,12 @@ export interface DesktopApi {
     /** Browsers found on this Mac that can be imported from. */
     sources(): Promise<OwnerSource[]>
     profiles(source?: BrowserSourceId): Promise<OwnerProfile[]>
-    run(profile: string, want: OwnerWant, source?: BrowserSourceId, into?: string): Promise<{ ok: true; counts: OwnerCounts; skipped: number; note?: string } | { ok: false; error: string }>
-    onProgress(cb: (step: keyof OwnerWant) => void): () => void
+    run(profile: string, want: OwnerWant, source?: BrowserSourceId, into?: string): Promise<OwnerRunResult>
+    /** Stops a running import before anything is written. */
+    cancel?(): Promise<void>
+    /** Counts what the profile holds, only when the owner asks. */
+    peek?(profile: string, source?: BrowserSourceId): Promise<OwnerPeek>
+    onProgress(cb: (step: keyof OwnerWant | 'save') => void): () => void
     status(): Promise<OwnerCounts & { importedAt: number }>
     /** Linux without a system keyring: imported data is only lightly protected on disk. */
     weakStorage?(): Promise<boolean>
@@ -3080,6 +3091,8 @@ export interface AppRow {
   alwaysOn?: boolean
   /** Folded into Core: always on, listed under the Core card. */
   partOfCore?: boolean
+  /** A connection: every Bot gets it unless the owner turned it off for one (`Agent.pluginsOff`). */
+  everyBot?: boolean
   /** On for a newly created Bot (absent on always-on rows). */
   defaultOn?: boolean
   /** Listed under this section of the Core card instead of having a card of its own (always-on `partOfCore` rows and rows that keep a per-Bot switch). */

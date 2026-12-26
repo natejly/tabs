@@ -138,6 +138,12 @@ test('setup opens over Settings and gives it back; the window buttons stay in re
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Setup' })).toHaveCount(0)
   await expect(settings).toBeVisible()
+  await page.waitForTimeout(1500) // and it stays: leaving setup refreshes the Bots, which must not move on to the chat
+  await expect(settings).toBeVisible()
+  await page.getByRole('button', { name: 'Run setup again' }).click()
+  await page.getByRole('dialog', { name: 'Setup' }).getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Setup' })).toHaveCount(0)
+  await expect(settings).toHaveCount(0) // Start goes to the chat
 })
 
 test('Settings: Esc while recording a shortcut stays in Settings, and search lands on the row', async ({ page }) => {

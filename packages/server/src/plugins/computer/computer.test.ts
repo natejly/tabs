@@ -51,7 +51,7 @@ function dockerFor(probe: string, bytes: Buffer = Buffer.from('DATA')) {
     calls.push(args)
     return bytes.length > o.maxBytes ? { stdout: Buffer.alloc(0), stderr: '', code: null, truncated: true } : { stdout: bytes, stderr: '', code: 0, truncated: false }
   }
-  return { calls, box: createDockerBox('img', { docker, dockerBin }) }
+  return { calls, box: createDockerBox('img', { lazyStart: true, docker, dockerBin }) }
 }
 test('copyOut: copies a plain file as raw bytes; refuses symlinks, directories, missing, oversize and outside paths', async () => {
   const raw = Buffer.from([0, 255, 128, 10, 13])
@@ -379,7 +379,7 @@ test('box reset/stop surface the sandbox failure reason as a 503, not Internal e
 })
 
 test('the docker provider labels with boxName and the plugin consumes only the sandbox', () => {
-  assert.equal(createDockerBox('img').label('a1'), boxName('a1'))
+  assert.equal(createDockerBox('img', { lazyStart: true }).label('a1'), boxName('a1'))
   assert.deepEqual(computer.consumes, ['sandbox'])
   assert.deepEqual(computer.provides?.map((p) => `${p.slot}:${p.id}`), ['sandbox:docker', 'sandbox:apple-container', 'browser:box'])
 })

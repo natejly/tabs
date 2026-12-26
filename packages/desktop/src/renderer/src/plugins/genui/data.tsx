@@ -11,10 +11,13 @@ import { t } from '../../../../shared/i18n'
 
 const toneCls = (p: Record<string, unknown>) => (['good', 'warn', 'bad', 'info', 'muted'].includes(p.tone as string) ? ` ${p.tone as string}` : '')
 
+const FIRST_ROWS = 20 // a long table starts short, so a reply stays readable without its own scrollbar
+
 export function Table({ p }: CP) {
   const cols = normCols(p.columns)
   const [sort, setSort] = useState<Sort>(null)
   const [filter, setFilter] = useState('')
+  const [all, setAll] = useState(false)
   const rawCount = Array.isArray(p.rows) ? p.rows.length : 0
   const v = tableView(p.rows, cols, sort, filter)
   return (
@@ -32,11 +35,12 @@ export function Table({ p }: CP) {
             </tr>
           </thead>
           <tbody>
-            {v.rows.map((r, i) => <tr key={i}>{cols.map((c) => <td key={c.key} className={c.type === 'number' ? 'num tnum' : ''}>{cellText(r, c)}</td>)}</tr>)}
+            {(all ? v.rows : v.rows.slice(0, FIRST_ROWS)).map((r, i) => <tr key={i}>{cols.map((c) => <td key={c.key} className={c.type === 'number' ? 'num tnum' : ''}>{cellText(r, c)}</td>)}</tr>)}
           </tbody>
         </table>
       </div>
-      {(v.capped || filter) && <p className="hint">{v.capped ? `Showing ${Math.min(v.total, 500)} of ${v.total} rows` : ''}{v.capped && filter ? ' · ' : ''}{filter ? `${v.rows.length} match` : ''}</p>}
+      {!all && v.rows.length > FIRST_ROWS && <Button type="button" className="gu-more" onClick={() => setAll(true)} variant="ghost" size="sm">{t('Show all {n} rows', { n: v.rows.length })}</Button>}
+      {((v.capped && all) || filter) && <p className="hint">{v.capped && all ? `Showing ${Math.min(v.total, 500)} of ${v.total} rows` : ''}{v.capped && all && filter ? ' · ' : ''}{filter ? `${v.rows.length} match` : ''}</p>}
     </div>
   )
 }

@@ -24,7 +24,7 @@ export function useLeavingCards(entries: Entry[], dev: boolean, chatKey: string)
     for (const [id, set] of leaving.current) {
       if (set) continue
       leaving.current.set(id, true)
-      setTimeout(() => { leaving.current.delete(id); bump((n) => n + 1) }, motionMs('--dur-reveal', 240))
+      setTimeout(() => { leaving.current.delete(id); bump((n) => n + 1) }, motionMs('--dur-enter', 200))
     }
   }, [ids])
   return useMemo(() => new Set(ids ? ids.split(',') : []), [ids])

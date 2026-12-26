@@ -24,12 +24,12 @@ export function consoleLines(events: CdpEvent[]): string[] {
 
 export interface Rendered { png: string; height: number; lines: string[] }
 
-/** Render the page in a throwaway headless Chromium (own temp profile, requests through the private-address guard) and look at it. */
+/** Render the page in a throwaway headless Chromium (own temp profile, every request refused) and look at it. */
 export async function renderHtml(html: string, o: { width: number; dark: boolean }): Promise<Rendered> {
   // Loaded here, not at the top: the browser plugin imports the tool registry, so a static import is circular.
   const [{ startGuardProxy }, { launcher }] = await Promise.all([import('../boathouse-browser/net.js'), import('../boathouse-browser/session.js')])
   const dir = mkdtempSync(join(tmpdir(), 'html-preview-'))
-  const proxy = await startGuardProxy()
+  const proxy = await startGuardProxy(true) // the published page reaches nothing, so its preview reaches nothing
   let l: Awaited<ReturnType<typeof launcher.launch>> | undefined
   try {
     l = await launcher.launch({ profile: dir, visible: false, proxyPort: proxy.port })
@@ -67,7 +67,7 @@ export async function renderHtml(html: string, o: { width: number; dark: boolean
 export const htmlPreviewTool: ToolDef = {
   name: 'html_preview',
   readOnly: true,
-  description: 'Check a self-contained HTML page (a chart, diagram or mockup) before you publish it: renders it in a headless browser and returns a PNG of it, its content height and any console errors. Fix what it shows, then publish with html_render. Network requests to private addresses are blocked.',
+  description: 'Check a self-contained HTML page (a chart, diagram or mockup) before you publish it: renders it in a headless browser and returns a PNG of it, its content height and any console errors. Fix what it shows, then publish with html_render. Network requests are blocked, as in the published page.',
   properties: { html: S('The full HTML document'), width: { type: 'number', description: 'Viewport width in px (320 to 1920, default 800)' }, theme: { type: 'string', enum: ['light', 'dark'], description: 'Colour scheme the page sees (default light)' } },
   required: ['html'],
   auditRedact: ['html'],

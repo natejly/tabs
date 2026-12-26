@@ -94,7 +94,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 1; }
 .approval-more { order: 0; margin-left: 0; margin-right: auto; }
 .approval-actions .kbd { font-family: var(--mono); font-size: var(--t-11); }
-.approval.resolved { animation: fade 0.22s var(--ease-out); max-width: 672px; }
+.approval.resolved { max-width: 672px; }
 .approval-line { color: var(--text-3); font-size: var(--t-13); }
 .approval.ok .approval-line { color: var(--text-2); }
 
@@ -104,21 +104,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .empty-icon { width: 32px; height: 32px; font-size: var(--t-17); border-radius: var(--radius-sm); background: var(--surface); border: var(--hairline) solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
 .empty-title { font-size: var(--t-13); font-weight: 500; }
 .empty-desc { font-size: var(--t-13); color: var(--text-3); }
-
-/* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
-@keyframes dialog-in { from { opacity: 0; scale: 0.98; } }
-.palette { animation: dialog-in 200ms var(--ease-out); }
-.modal-backdrop { animation: fade 160ms var(--ease-out); }
-.transcript-col > .enter > * { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
-.approval.pending { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
-
-/* Reduced motion keeps the fades and drops the movement. */
-@media (prefers-reduced-motion: reduce) {
-  @keyframes fade-only { from { opacity: 0; } }
-  .palette, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
-  .tool-row.status-running .tool-head { animation: none !important; }
-}
-
 
 /* ---------- app chrome is not selectable (a stray selection painted grey boxes behind tabs); content stays selectable ---------- */
 button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }

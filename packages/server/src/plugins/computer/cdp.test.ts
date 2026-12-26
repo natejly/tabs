@@ -55,6 +55,7 @@ const isoSandbox = (f: { pipe(): DisplayStream }, o: { isolated?: boolean } = {}
   const cmds: { c: string; as?: string }[] = []
   const targets: unknown[] = []
   const sb = {
+    state: async () => 'running' as const,
     display: { ensure: async () => 'ready' as const },
     isolated: async () => o.isolated ?? true,
     pipe: async (_i: string, t: unknown) => (targets.push(t), f.pipe()),

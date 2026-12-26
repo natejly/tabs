@@ -1,0 +1,13 @@
+# The Bot's computer
+
+[Guide](README.md) · Previous: [coding](coding.md) · Next: [automations](automations.md)
+
+A Bot can have its own Linux computer (a container on Docker, or Apple containers on a Mac) with a shell, files and a screen. Your own computer is reached only through tools that ask you.
+
+A computer starts only when you say so: write something like "start the VM" or "start your computer", or press **Start** where the app offers it. A Bot that needs one asks with a card instead of starting it. Asking for a task that would need one is not a yes. A computer stops after 30 idle minutes and when Tabs quits; starting it again needs a new yes.
+
+1. Install Docker (or Apple containers).
+2. Turn computers on for the Bot (**Settings > Connections**, or the Bot's **Computer** tab in Bot settings) and start it. The image is built once, in the app or with `pnpm box:build`.
+3. Open **Computer** on the New tab, or type `/screen`, to watch. **Take over** gives you the mouse and keyboard and pauses the Bot.
+
+Clicking and typing on the Bot's screen is an action that can ask first. Files the Bot makes there are yours to see only once it delivers them, or when it saves them in its own files folder. A Bot can also keep a home folder on the server that outlives the app; its settings set budgets and how much it may do alone.

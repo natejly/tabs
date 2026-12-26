@@ -28,6 +28,12 @@ export function groupPage(rows: AppRow[], query = '', dev = false): { apps: AppR
   return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => dev || r.enabledGlobally)] }
 }
 
+/** A Bot's "Apps this Bot can use" list: apps and servers, plus every built-in connection. A catalog service nobody connected is not listed. */
+export function botApps(rows: AppRow[]): AppRow[] {
+  const { apps } = groupPage(rows)
+  return [...apps, ...rows.filter((r) => r.everyBot && !apps.includes(r))].filter((r) => !r.alwaysOn && !(r.integration && r.state === 'needs_connection' && !r.tools.length))
+}
+
 /** The Apps page Plugins group: folded plugins have no card of their own, so a search that matches one shows the Core card instead. `groupPage` stays untouched because the More menu still lists Memory. */
 export function pluginCards(rows: AppRow[], plugins: AppRow[], query = ''): AppRow[] {
   const inCore = (r: AppRow) => r.partOfCore || r.coreSection // always-on or with a per-Bot switch: either way it is listed inside Core

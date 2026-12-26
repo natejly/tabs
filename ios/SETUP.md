@@ -1,11 +1,11 @@
 # Boathouse on your iPhone: setup
 
-Everything here runs on your Mac, in `app/ios/` of the checkout that has the `ios-app` branch. You need Xcode, Tailscale on both the Mac and the iPhone (same tailnet), a USB cable, and the Boathouse server running on the Mac.
+Everything here runs on your Mac, in `ios/` of your checkout. You need Xcode, Tailscale on both the Mac and the iPhone (same tailnet), a USB cable, and the Boathouse server running on the Mac.
 
 ## 1. One-time: Xcode and your free Apple ID
 
 1. Open Xcode › Settings › Accounts, click **+**, then **Apple ID**, and sign in. A "Personal Team" appears under your name.
-2. Open `app/ios/Boathouse.xcodeproj` in Xcode once. Select the **Boathouse** target, open **Signing & Capabilities**, keep "Automatically manage signing" on, and set **Team** to *Your Name (Personal Team)*.
+2. Open `ios/Boathouse.xcodeproj` in Xcode once. Select the **Boathouse** target, open **Signing & Capabilities**, keep "Automatically manage signing" on, and set **Team** to *Your Name (Personal Team)*.
 3. If Xcode says the bundle id is taken, change it to something unique such as `com.<yourname>.boathouse`. Use the same value as `BUNDLE_ID` below (install.sh passes it as `BOATHOUSE_BUNDLE_ID`).
 4. Find your Team ID, the 10-character `OU` value:
    ```sh
@@ -23,7 +23,7 @@ Everything here runs on your Mac, in `app/ios/` of the checkout that has the `io
 ## 3. Build, sign and install (and re-sign every 7 days)
 
 ```sh
-cd app/ios
+cd ios
 TEAM_ID=<your 10-char team id> BUNDLE_ID=com.natejly.boathouse ./install.sh
 ```
 

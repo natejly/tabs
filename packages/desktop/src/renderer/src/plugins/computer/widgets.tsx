@@ -89,4 +89,18 @@ function Handoff({ data, state, act }: WidgetProps) {
   )
 }
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'computer.newfiles': NewFiles, 'computer.handoff': Handoff }
+/** A Bot wants its computer and it is off. Only this button (or asking in chat) starts it. */
+function Start({ data, state, note, act }: WidgetProps) {
+  const vm = Number(data?.vmGb ?? 0)
+  return (
+    <Card label={t('Computer is off')}>
+      <Row><strong className="wg-title">{t('Start {name}\'s computer?', { name: String(data?.bot ?? '') })}</strong></Row>
+      <Row><span className="wg-meta-line">{t('It starts a Linux container on this computer, using up to {gb} GB of memory and 2 processor cores. The first start downloads a few GB.', { gb: Number(data?.memoryGb ?? 2) })}</span></Row>
+      {vm > 0 && <Row><span className="wg-meta-line">{t('If Docker is not running, its virtual machine starts too, with up to {gb} GB of memory.', { gb: vm })}</span></Row>}
+      {note && <Row><span className="wg-meta-line" role="status">{note}</span></Row>}
+      {state === 'active' && <Actions><ActionButton primary label={t('Start the computer')} onClick={() => void act('start')} /></Actions>}
+    </Card>
+  )
+}
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'computer.newfiles': NewFiles, 'computer.handoff': Handoff, 'computer.start': Start }

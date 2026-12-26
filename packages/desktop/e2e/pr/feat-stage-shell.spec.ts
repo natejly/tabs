@@ -38,7 +38,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await page.keyboard.press(`${MOD}+t`)
   const box = page.getByTestId('newtab') // ⌘T is the New tab: a tab with a large field, not an overlay
   await expect(box.getByRole('combobox')).toBeFocused()
-  await expect(box.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
+  await expect(box.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or Tabs$/)
   await shot('open-box')
 
   // New browser page: always works, not Dev-mode only.

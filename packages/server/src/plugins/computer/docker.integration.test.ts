@@ -13,7 +13,7 @@ import { diskFiles } from '../files/disk.js'
 
 // Needs a running Docker and the image: BOATHOUSE_DOCKER_TESTS=1 [BOATHOUSE_BOX_IMAGE=node:20-bookworm] pnpm test
 test('real Docker box: a PDF and a PNG made in the box are delivered byte for byte; symlinks and outside paths are refused; the scan sees new files', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 180_000 }, async () => {
-  const box = createDockerBox(process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm')
+  const box = createDockerBox(process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm', { lazyStart: true })
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
   const main = ctx.agents.ensureMain()
   try {

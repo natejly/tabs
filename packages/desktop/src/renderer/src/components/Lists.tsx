@@ -3,6 +3,7 @@ import type { Routine, Task } from '@boathouse/protocol'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'
+import { useRowMotion } from '../lib/motion'
 import { deleteRoutineUndoable } from '../lib/trashActions'
 import { formatRelative } from '../lib/format'
 import { subagentCards, subagentState, subagentStep } from '../lib/subagents'
@@ -120,6 +121,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane, addFor }: {
   const now = useNow(30_000)
   const { visible: shown, completed } = splitRoutines(routines.filter((r) => !removed.has(r.id)))
   const [showDone, setShowDone] = useState(false)
+  const rowsRef = useRowMotion<HTMLUListElement>()
   const run = (p: Promise<unknown>) => p.catch(setErr)
   if (shown.length === 0 && completed.length === 0 && runs.length === 0) return pane ? null : <EmptyState title={t('No routines yet')} /> // the pane shows nothing, heading included
   const go = (r: Routine) => void runRoutineNow(r, { open: openHref, onError: setErr })
@@ -145,7 +147,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane, addFor }: {
   return (
     <Wrap {...(pane ? { addFor } : {})}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="routine-cards" tabIndex={-1}>
+      <ul className="routine-cards" tabIndex={-1} ref={rowsRef}>
         {[...shown, ...(showDone ? completed : [])].map((r) => (
           <RoutineCard
             key={r.id} routine={r} now={now} editing={editId === r.id} onEdit={() => setEditId(r.id)} onEditDone={() => setEditId(null)} agentName={showAgent ? agentName(r.agentId) : undefined} onError={setErr}

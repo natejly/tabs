@@ -28,7 +28,7 @@ test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeove
   await page.keyboard.press(`${MOD}+t`)
   const ntp = page.getByTestId('newtab').getByTestId('omnibox')
   await expect(ntp).toBeVisible() // the New tab page draws the same pill
-  await expect(ntp.getByRole('combobox')).toHaveAttribute('placeholder', /^Search \w+.* or type a URL$/)
+  await expect(ntp.getByRole('combobox')).toHaveAttribute('placeholder', /^Search \w+.* or Tabs$/)
   await shot('newtab')
   { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') }
   const item = page.locator('.stage-item[data-kind="web"]:not(.kept)')
