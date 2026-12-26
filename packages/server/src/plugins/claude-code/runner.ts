@@ -1278,6 +1278,10 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 }
 
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
+/** What rides the owner's next message without showing in their row: carried-in history, then bash-mode output. */
+const ridersOf = (s: Rec): string => [s.nextCtx, ...(s.bashCtx ?? [])].filter(Boolean).map((x) => `\n\n${x}`).join('')
+const takeRiders = (s: Rec): string => { const t = ridersOf(s); delete s.bashCtx; delete s.nextCtx; return t }
+
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
 function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0, taken?: RemoteProcess): void {
   const c = config(ctx)
@@ -1311,6 +1315,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   const brief = taken ? undefined : briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
   const withContract = !!brief?.contract
   if (brief?.contract && !slashFirst) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
+  const rides = !!s.nextCtx && by?.from === 'owner' && !slashFirst && !taken // a session opened idle with carried history: the owner's first message wakes it through here, not steer
+  if (rides) text += ridersOf(s)
   s.stderrTail = ''
   if (remote && !s.startedAt) note(ctx, s, `Running on ${machineLabel(ctx, s.machineId)}, in that folder directly: no worktree, diff or branch tracking here yet.`)
   if (!eng && !remote && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
@@ -1359,6 +1365,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   live.activeAt = clock.now()
   if (s.sleepingAt) { delete s.sleepingAt; if (s.notice?.kind === 'info' && s.notice.text.startsWith('Sleeping')) clearNotice(s) } // woken by a message: one process again
   livesOf(ctx).set(s.id, live)
+  if (rides) { delete s.nextCtx; delete s.bashCtx } // only once the start has taken it
   termRegister(ctx, {
     id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
     seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
@@ -1919,8 +1926,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (priority === 'now' && direct && !codex && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {
     const uuid = randomUUID()
-    const bash = s.bashCtx?.length ? `\n\n${s.bashCtx.join('\n\n')}` : ''
-    if (bash) delete s.bashCtx
+    const bash = by.from === 'owner' ? takeRiders(s) : ''
     ;(l.inCli ??= []).push({ uuid, text: shown })
     l.seq = (l.seq ?? 0) + 1 // a turn end that is sealing now must not publish idle: the CLI starts this message's turn next if no tool result takes it first
     l.input.push(userMsg(shown + tail + bash, 'next', extra?.blocks, uuid))
@@ -1941,8 +1947,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (by.from === 'owner') for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut. Only the owner's steer: a Bot never settles an ask (RT2), and gate.skip is recorded as the owner's act
   }
   const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
-  const bash = slash === 'run' ? '' : by.from === 'owner' && s.bashCtx?.length ? `\n\n${s.bashCtx.join('\n\n')}` : '' // commands the owner ran in bash mode ride their next message, as in Claude Code (never a slash command's: it must reach the CLI whole)
-  if (bash) delete s.bashCtx
+  const bash = slash === 'run' || by.from !== 'owner' ? '' : takeRiders(s) // commands the owner ran in bash mode ride their next message, as in Claude Code (never a slash command's: it must reach the CLI whole)
   if (extra?.goal) { claimGoal(s, extra.goal.id); save(ctx, s) }
   const msg = userMsg((wake ? beginTurn(ctx, s, said, slash === 'run' || !!extra?.goal) : said) + tail + bash, slash === 'run' ? undefined : priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)

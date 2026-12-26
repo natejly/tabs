@@ -33,12 +33,13 @@ import { loadProjectOrder, saveProjectOrder, useListPrefs } from './listPrefs'
 import { uiPrefs } from '../../../lib/uiPrefs'
 import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
+import { openCode } from './openCode'
+import { PluginPanels } from '../../../components/PluginSurfaces'
 import { useViewActive } from '../../../components/KeepAlive'
 import { emit, on } from '../../../lib/bus'
 import { t, tn, localeTag } from '../../../../../shared/i18n'
 
-/** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
-export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
+export { openCode }
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
 
@@ -472,6 +473,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           {settledOpen && !settled.err && settled.rows.length < settled.total && <Button variant="ghost" size="sm" className="ss-more" loading={settled.busy} data-testid="sessions-settled-more" onClick={() => void loadSettled(true)}>{t('Show more')}</Button>}
         </section>
       )}
+      {!hits && <PluginPanels slot="sessions-foot" agentId={agent.id} />}
       {custom && <CustomSnooze title={custom.length === 1 ? custom[0]!.title : `${custom.length} sessions`} onClose={() => setCustom(null)} onPick={(until) => { const c = custom; setCustom(null); void snooze(c, until) }} />}
     </div>
   )

@@ -30,6 +30,7 @@ import botcomputer from './botcomputer'
 import chromeimport from './chromeimport'
 import claudeCode from './claude-code'
 import claudePlan from './claude-plan'
+import cloudsync from './cloudsync'
 import codexCli from './codex-cli'
 import coding from './coding'
 import commands from './commands'
@@ -54,7 +55,7 @@ import voice from './voice'
 import waiting from './waiting'
 import watches from './watches'
 import workflows from './workflows'
-export const FALLBACK_MODULES: PluginModule[] = [acpEngine, avatar, botcomputer, chromeimport, claudeCode, claudePlan, codexCli, coding, commands, computer, cursorCli, cursorEngine, devicepanel, dictation, files, google, grokCli, handoff, insight, issues, library, meetings, memory, missions, pulls, steerplan, voice, waiting, watches, workflows]
+export const FALLBACK_MODULES: PluginModule[] = [acpEngine, avatar, botcomputer, chromeimport, claudeCode, claudePlan, cloudsync, codexCli, coding, commands, computer, cursorCli, cursorEngine, devicepanel, dictation, files, google, grokCli, handoff, insight, issues, library, meetings, memory, missions, pulls, steerplan, voice, waiting, watches, workflows]
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
   try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return FALLBACK_MODULES }
