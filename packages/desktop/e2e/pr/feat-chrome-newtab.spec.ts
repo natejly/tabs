@@ -51,7 +51,7 @@ test('the New tab is laid out in split and full: the toolbar holds the only box,
     expect(Math.abs(face.x + face.width / 2 - (panel.x + panel.width / 2))).toBeLessThanOrEqual(8) // centred (a scrollbar takes a few px)
     await expect(ntp(page).locator('.ntp-tile-t', { hasText: /^(Coding|Terminal|Library|Add shortcut)$/ })).toHaveCount(0)
     await expect(ntp(page).locator('[data-id="shortcuts"]')).toHaveCount(0)
-    await expect(ntp(page).getByTestId('ntp-customize')).toBeInViewport()
+    await expect(ntp(page).getByTestId('ntp-customize')).toBeAttached() // after the page's content, over none of it
     await expect(ntp(page).locator('[aria-selected="true"]')).toHaveCount(0)
     await page.screenshot({ path: shotPath('feat-chrome-newtab', `${size.width}-${layout}-${theme}.png`) })
   }

@@ -71,7 +71,7 @@ test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeove
   // the agent button: its menu asks, hands over, or picks another Bot (a list, never text)
   const bots = (await call(env, 'GET', '/api/agents')) as { id: string; name: string; kind: string }[]
   const agent = item.locator('.wtb .wtb-agent')
-  const mine = ((await page.getByTestId('chat-identity').first().getAttribute('aria-label')) ?? '').replace(/ — details$/, '').replace(/, \d+ Bots?$/, '') // the selected Bot: the chip always shows it (the toolbar's in Split and Chat only; in Full the top rail's carries Ask and Hand off)
+  const mine = ((await page.getByTestId('chat-identity').first().getAttribute('aria-label')) ?? '').replace(/ — (details|chat)$/, '').replace(/, \d+ Bots?$/, '') // the selected Bot: the chip always shows it (the toolbar's in Split and Chat only; in Full the top rail's carries Ask and Hand off)
   const target = bots.find((b) => b.name === mine)!
   await call(env, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
   const t0 = (await call(env, 'GET', '/api/agents')).find((b: { id: string }) => b.id === target.id)

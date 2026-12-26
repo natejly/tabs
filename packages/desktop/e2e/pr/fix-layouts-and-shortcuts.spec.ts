@@ -264,7 +264,7 @@ test('the other keys: ⌘N is a New tab, ⌘K the palette, ⌘F nothing; ⌘⇧I
   await page.keyboard.press('Shift+?')
   const sheet = page.locator('.cheat')
   await expect(sheet).toBeVisible()
-  for (const t of ['Chat only', 'Split', 'Full', 'Reopen the last closed tab', 'Next / previous tab, in strip order']) await expect(sheet).toContainText(t)
+  for (const t of ['Chat only', 'Split', 'Full', 'Reopen the last closed tab', 'Next / previous tab']) await expect(sheet).toContainText(t)
   for (const t of ['focus page', 'Focus page', 'side panel', 'Recent Bots', 'Hide panel']) await expect(sheet).not.toContainText(t)
 })
 

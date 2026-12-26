@@ -511,7 +511,7 @@ export function Sidebar() {
         )}
         {unlisted.length > 0 && (
           <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
-            <span className="bench-n tnum">{unlisted.length}</span>
+            <span className="bench-n tnum">+{unlisted.length}</span>
           </Tile>
         )}
         {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}

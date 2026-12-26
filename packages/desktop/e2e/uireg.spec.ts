@@ -42,7 +42,7 @@ test('⌘N empty state: no Settings, Activity, or Usage; offers New crew and New
   const banned = labels.filter((l) => l === 'Settings' || l === 'Activity' || l === 'Usage' || l.startsWith('Settings:'))
   expect(banned, `palette labels: ${labels.join(' | ')}`).toEqual([])
   expect(labels, `palette labels: ${labels.join(' | ')}`).toContain('New crew')
-  expect(labels, `palette labels: ${labels.join(' | ')}`).toContain('New bot')
+  expect(labels, `palette labels: ${labels.join(' | ')}`).toContain('New Bot')
 })
 
 test('sidebar: each agent row shows its icon', async ({ page }) => {
