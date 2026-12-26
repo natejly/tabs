@@ -125,7 +125,7 @@ export function SafetyPage({ save }: { save: Save }) {
       <Sec title={t('What Bots can do')}>
         {custom && (
           <Banner kind="warn" retryLabel="Reset to this level" onRetry={async () => { await setAutonomy(stepOfAutonomy(settings.autonomy)); if (customLocal) await window.desktop.setLocalToolPermission('ask').then(() => setLocal('ask')).catch(() => {}) }}>
-            {t('Some areas have custom permissions{v0}. They are set under Approvals by area below.', { v0: customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
+            {t('Some areas have custom permissions{v0}. They are set under Approvals by area below.', { v0: customLocal ? ` (commands on this computer: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
         )}
         <SettingRow setting="autonomy.level" label={t('How much Bots do on their own')} desc={shown === 'custom' ? t('Pick a step to reset the custom areas.') : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
           <Segmented<string> label={t('Autonomy level')} value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
